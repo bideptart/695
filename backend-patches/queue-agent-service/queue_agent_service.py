@@ -545,6 +545,24 @@ def _endpoint_keys(value):
     return {"%s@%s" % (plain, domain), "%s@%s" % (user, domain)}
 
 
+# Channel states that mean somebody is actually on a call. RINGING and EARLY
+# are deliberately absent: those are phones ringing, not conversations.
+ANSWERED_CALL_STATES = ("active", "held")
+
+
+def _channel_is_answered(chan):
+    """True when this channel is a call in progress rather than one ringing.
+
+    A channel with no state at all is treated as answered: an unfamiliar
+    FreeSWITCH build must not silently switch the busy check off and bring back
+    the original bug of ringing agents who are mid-conversation.
+    """
+    state = str(chan.get("callstate") or "").strip().lower()
+    if not state:
+        return True
+    return state in ANSWERED_CALL_STATES
+
+
 def busy_agent_names(now=None):
     """Names of agents the switch currently shows on a call.
 
@@ -567,6 +585,12 @@ def busy_agent_names(now=None):
     try:
         data = json.loads(raw)
         for chan in (data.get("rows") or []):
+            # Answered only. A ringing phone is not a busy agent - under Ring
+            # All every offered agent has a channel within milliseconds, and
+            # counting those would tell the next caller that a queue full of
+            # ringing, unanswered phones has nobody free.
+            if not _channel_is_answered(chan):
+                continue
             for field in ("name", "presence_id", "cid_num", "dest", "callee_num"):
                 names |= _endpoint_keys(chan.get(field))
     except Exception:
