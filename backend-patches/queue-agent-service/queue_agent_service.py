@@ -29,6 +29,7 @@ import os
 import random
 import re
 import socket
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -188,12 +189,16 @@ AGENT_FIELDS = {
     "last_bridge_start": 1, "last_bridge_end": 1, "last_offered_call": 1,
     "last_status_change": 1, "no_answer_count": 1, "calls_answered": 1,
     "talk_time": 1, "ready_time": 1,
+    # Set by campaign-api when the person is suspended or removed; never ring them.
+    "suspended_member": 1,
 }
 
 QUEUE_FIELDS = {
     "_id": 1, "name": 1, "extension": 1, "domain": 1, "type": 1,
-    "settings": 1, "wrap_seconds": 1, "max_wait_time": 1,
+    "settings": 1, "wrap_seconds": 1, "max_wait_time": 1, "members": 1,
 }
+
+LAST_AGENTS = "queue_last_agents"
 
 
 def load_queue(queue_key):
@@ -317,6 +322,9 @@ WRAPPING_UP = "wrapping-up"
 OFF_DUTY = "off-duty"
 
 
+from queue_exit import queue_exit, queue_timeout_seconds, max_callers
+
+
 def _as_int(value, default=0):
     try:
         if value is None or value == "":
@@ -402,6 +410,191 @@ def wrap_seconds_for(row, wrap_default=0):
     return _as_int(row.get("wrap_up_time")) or _as_int(wrap_default)
 
 
+# ---------------------------------------------------------------------------
+# Who is on a call, according to the switch itself
+# ---------------------------------------------------------------------------
+#
+# The status field that was supposed to answer this is never written (see the
+# patch header). A live channel is the fact underneath it, so it is read
+# directly and cached for a moment, because the switch asks this question
+# every couple of seconds per waiting caller.
+
+FS_ESL_HOST = os.environ.get("FS_ESL_HOST", "127.0.0.1")
+FS_ESL_PORT = int(os.environ.get("FS_ESL_PORT", "8021") or 8021)
+FS_ESL_PASSWORD = os.environ.get("FS_ESL_PASSWORD", "")
+FS_ESL_CONTAINER = os.environ.get("FS_ESL_CONTAINER", "mcm-freeswitch")
+# Short: two callers arriving a second apart must not share a stale answer.
+BUSY_CACHE_SECONDS = float(os.environ.get("FS_BUSY_CACHE_SECONDS", "2") or 2)
+# The caller is on hold while this runs, so it gives up quickly.
+FS_ESL_TIMEOUT = float(os.environ.get("FS_ESL_TIMEOUT", "2") or 2)
+
+_busy_lock = threading.Lock()
+_busy_cache = {"at": 0.0, "names": None}
+_esl_password_cache = {"value": None}
+
+
+def _esl_password():
+    """The socket password. From the environment when set; otherwise read once
+    from the switch's own config, so this works on a box where nobody has
+    copied the secret into a second place."""
+    if FS_ESL_PASSWORD:
+        return FS_ESL_PASSWORD
+    if _esl_password_cache["value"] is not None:
+        return _esl_password_cache["value"]
+
+    value = ""
+    try:
+        out = subprocess.run(
+            ["docker", "exec", FS_ESL_CONTAINER, "cat",
+             "/etc/freeswitch/autoload_configs/event_socket.conf.xml"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout
+        for line in out.splitlines():
+            if 'name="password"' in line and 'value="' in line:
+                value = line.split('value="', 1)[1].split('"', 1)[0]
+                break
+    except Exception as e:
+        log("warn", "could not read the switch socket password", error=str(e))
+
+    _esl_password_cache["value"] = value
+    return value
+
+
+def _esl_api(command):
+    """One api command over the event socket. Returns the body, or "" on any
+    problem - callers treat "" as "the switch did not answer"."""
+    password = _esl_password()
+    if not password:
+        return ""
+
+    sock = None
+    try:
+        sock = socket.create_connection((FS_ESL_HOST, FS_ESL_PORT), timeout=FS_ESL_TIMEOUT)
+        sock.settimeout(FS_ESL_TIMEOUT)
+        buf = b""
+
+        while b"auth/request" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return ""
+            buf += chunk
+
+        sock.sendall(("auth %s\n\n" % password).encode())
+        buf = b""
+        while b"\n\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return ""
+            buf += chunk
+
+        sock.sendall(("api %s\n\n" % command).encode())
+        buf = b""
+        while b"\n\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return ""
+            buf += chunk
+
+        head, _, rest = buf.partition(b"\n\n")
+        length = 0
+        for line in head.decode("utf-8", "replace").splitlines():
+            if line.lower().startswith("content-length:"):
+                try:
+                    length = int(line.split(":", 1)[1].strip())
+                except ValueError:
+                    length = 0
+        body = rest
+        while len(body) < length:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            body += chunk
+        return body[:length].decode("utf-8", "replace")
+    except Exception as e:
+        log("warn", "the switch did not answer a channel query", error=str(e))
+        return ""
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+
+def _endpoint_keys(value):
+    """Every "extension@domain" this text could refer to, normalised.
+
+    A channel names the same person several ways - sofia/internal/1000_web@d,
+    a presence id of 1000@d, a destination of 1000. Each is reduced to
+    extension@domain with the device suffix stripped, so it can be compared
+    with an agent's name.
+    """
+    text = str(value or "").strip().lower()
+    if not text or "@" not in text:
+        return set()
+    # Drop any "sofia/internal/" style prefix before the user part.
+    if "/" in text:
+        text = text.rsplit("/", 1)[-1]
+    user, _, domain = text.partition("@")
+    # Trailing ";parameters" or a port on the domain are not part of identity.
+    domain = domain.split(";", 1)[0].split(":", 1)[0].strip()
+    user = user.split(";", 1)[0].strip()
+    if not user or not domain:
+        return set()
+    plain = strip_device_suffix(user)
+    return {"%s@%s" % (plain, domain), "%s@%s" % (user, domain)}
+
+
+def busy_agent_names(now=None):
+    """Names of agents the switch currently shows on a call.
+
+    Returns None when the switch could not be asked, which callers treat as
+    "no opinion" and carry on - see the note about failing open.
+    """
+    started = time.time()
+    with _busy_lock:
+        if _busy_cache["names"] is not None and (started - _busy_cache["at"]) < BUSY_CACHE_SECONDS:
+            return _busy_cache["names"]
+
+    raw = _esl_api("show channels as json")
+    if not raw:
+        with _busy_lock:
+            _busy_cache["at"] = started
+            _busy_cache["names"] = None
+        return None
+
+    names = set()
+    try:
+        data = json.loads(raw)
+        for chan in (data.get("rows") or []):
+            for field in ("name", "presence_id", "cid_num", "dest", "callee_num"):
+                names |= _endpoint_keys(chan.get(field))
+    except Exception:
+        # "0 total." and similar non-JSON replies mean no channels, which is a
+        # real answer: nobody is busy.
+        if "total" not in raw.lower():
+            with _busy_lock:
+                _busy_cache["at"] = started
+                _busy_cache["names"] = None
+            return None
+
+    with _busy_lock:
+        _busy_cache["at"] = started
+        _busy_cache["names"] = names
+    return names
+
+
+def agent_on_live_call(row):
+    """True only when the switch positively shows this agent on a channel."""
+    busy = busy_agent_names()
+    if not busy:
+        return False
+    for value in (row.get("name"), row.get("contact")):
+        if _endpoint_keys(value) & busy:
+            return True
+    return False
+
+
 def duty_state(row, now, wrap_default=0):
     """What somebody is doing right now, in the same words the rest of the product
     uses. Being free is not the same as being on duty for this queue: somebody can
@@ -418,6 +611,11 @@ def duty_state(row, now, wrap_default=0):
     if status in LOGGED_OUT_STATUSES or state in LOGGED_OUT_STATUSES:
         return OFF_DUTY
     if status in ON_CALL_STATUSES or state in ON_CALL_STATES:
+        return ON_A_CALL
+    # The switch's own view, which is the one that is actually maintained.
+    # Placed here so it reaches every ring strategy at once: each of them ends
+    # up asking is_ringable(), and is_ringable() asks this.
+    if agent_on_live_call(row):
         return ON_A_CALL
     if status in BREAK_STATUSES:
         return BUSY
@@ -459,6 +657,10 @@ def missed_too_many(row, now):
 
 def is_ringable(row, now, wrap_default=0):
     if not str(row.get("contact") or "").strip():
+        return False
+    # A suspended or removed person keeps their seat (so a restore is exact)
+    # but is never offered a call, whatever their status says.
+    if row.get("suspended_member"):
         return False
     if missed_too_many(row, now):
         return False
@@ -552,8 +754,119 @@ def order_agents(rows, strategy, tiers, now):
     return ordered
 
 
+ESCALATION_STEP_MIN = 15
+ESCALATION_STEP_MAX = 600
+
+LAST_AGENT_MODES = ("QUEUE_MEMBERS_ONLY", "ANY_AGENT")
+LAST_AGENT_WINDOW_MAX_HOURS = 720
+
+
+def queue_last_agent_setting(queue):
+    """(mode, window_seconds) from the queue's after-call block; ("", 0) when off."""
+    settings = queue.get("settings") if isinstance(queue, dict) else None
+    after = settings.get("after_call") if isinstance(settings, dict) else None
+    block = after.get("last_agent") if isinstance(after, dict) else None
+    if not isinstance(block, dict):
+        return "", 0
+    mode = str(block.get("mode") or "").strip().upper()
+    if mode not in LAST_AGENT_MODES:
+        return "", 0
+    hours = _as_int(block.get("window_hours"), 24)
+    hours = max(1, min(LAST_AGENT_WINDOW_MAX_HOURS, hours))
+    return mode, hours * 3600
+
+
+def queue_min_rating(queue):
+    """The lowest rating allowed in the first ring, 0 when there is no bar."""
+    settings = queue.get("settings") if isinstance(queue, dict) else None
+    block = settings.get("escalation") if isinstance(settings, dict) else None
+    if not isinstance(block, dict):
+        return 0
+    return max(0, min(100, _as_int(block.get("minimum_rating"), 0)))
+
+
+def member_ratings(queue):
+    """{extension: rating} for this queue's members. Unrated is 100: a queue that
+    has never rated anybody must behave exactly as before."""
+    ratings = {}
+    members = queue.get("members") if isinstance(queue, dict) else None
+    if isinstance(members, str):
+        try:
+            members = json.loads(members)
+        except Exception:
+            members = None
+    for member in members or []:
+        if not isinstance(member, dict):
+            continue
+        extension = strip_device_suffix(str(member.get("extension") or member.get("value") or "").strip())
+        if not extension:
+            continue
+        raw = member.get("rating")
+        ratings[extension] = 100 if raw is None or raw == "" else max(0, min(100, _as_int(raw, 100)))
+    return ratings
+
+
+def rating_of(row, ratings):
+    extension = strip_device_suffix(split_agent_name(str(row.get("name") or ""))[0])
+    return ratings.get(extension, 100) if ratings else 100
+
+
+def remember_last_agent(domain, queue_id, caller, agent_name, now):
+    """Write down who took this caller's call, so they can be asked for again."""
+    caller = str(caller or "").strip()
+    if not caller or caller == "unknown" or not agent_name or not domain:
+        return False
+    try:
+        get_database()[LAST_AGENTS].update_one(
+            {"domain": domain, "queue_id": str(queue_id or ""), "caller": caller},
+            {"$set": {"agent": agent_name, "at": int(now)}},
+            upsert=True,
+        )
+        return True
+    except Exception as e:
+        log("error", "could not remember the last agent", caller=caller, error=str(e))
+        return False
+
+
+def last_agent_for(domain, queue_id, caller, mode, window_seconds, now):
+    """The agent this caller spoke to last, within the window, or None."""
+    caller = str(caller or "").strip()
+    if not caller or caller == "unknown" or not mode or window_seconds <= 0:
+        return None
+    query = {"domain": domain, "caller": caller, "at": {"$gte": int(now) - int(window_seconds)}}
+    if mode == "QUEUE_MEMBERS_ONLY":
+        query["queue_id"] = str(queue_id or "")
+    try:
+        rows = find_docs(LAST_AGENTS, query, {"_id": 0, "agent": 1, "at": 1}, limit=20)
+    except Exception as e:
+        log("error", "last agent lookup failed", caller=caller, error=str(e))
+        return None
+    rows = sorted(rows or [], key=lambda r: _as_int(r.get("at")), reverse=True)
+    return str(rows[0].get("agent") or "") or None if rows else None
+
+
+def queue_escalation(queue):
+    """(widen, step_seconds) as the queue's admin chose them.
+
+    (True, None) when the record says nothing, which keeps the service's own
+    default step; (False, None) when widening is switched off; (True, seconds)
+    when it is on, with the seconds clamped to what the editor allows.
+    """
+    settings = queue.get("settings") if isinstance(queue, dict) else None
+    block = settings.get("escalation") if isinstance(settings, dict) else None
+    if not isinstance(block, dict):
+        return True, None
+    if block.get("enabled") is not True:
+        return False, None
+    seconds = _as_int(block.get("widen_after_seconds"), 0)
+    if seconds <= 0:
+        return True, None
+    return True, max(ESCALATION_STEP_MIN, min(ESCALATION_STEP_MAX, seconds))
+
+
 def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
-                now=None, step_seconds=None, wrap_default=0):
+                now=None, step_seconds=None, wrap_default=0, widen=True,
+                ratings=None, min_rating=0):
     """Who this caller should ring right now, and why.
 
     A queue can widen: the first group is tried first, and a wider group is added
@@ -569,7 +882,10 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
     levels = sorted({(tiers.get(r.get("name")) or {}).get("level", 0) for r in rows})
     if not levels:
         levels = [0]
-    if step_seconds > 0:
+    if not widen:
+        # Widening is off for this queue: every tier is open from the start.
+        step_index = len(levels) - 1
+    elif step_seconds > 0:
         step_index = int(max(0, waited_seconds) // step_seconds)
     else:
         step_index = 0
@@ -583,6 +899,21 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
             continue
         if is_ringable(row, now, wrap_default):
             ringable.append(row)
+
+    # The first ring may ask for a minimum rating. Only the first: the wider
+    # rings exist precisely to drop a requirement when the best people cannot
+    # answer. And never to the point of nobody - a bar that empties the ring is
+    # ignored, and the reason says so.
+    rating_note = ""
+    if widen and min_rating > 0 and step_index == 0 and ringable:
+        qualified = [r for r in ringable if rating_of(r, ratings) >= min_rating]
+        if qualified:
+            skipped = len(ringable) - len(qualified)
+            if skipped:
+                rating_note = " (%d rated under %d held back for the first ring)" % (skipped, min_rating)
+            ringable = qualified
+        else:
+            rating_note = " (nobody free is rated %d or above, so the bar was waived)" % min_rating
 
     ordered = order_agents(ringable, strategy, tiers, now)
 
@@ -600,7 +931,7 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
             ordered = fresh
 
     candidates = []
-    if step_seconds > 0 and step_index < len(levels) - 1:
+    if widen and step_seconds > 0 and step_index < len(levels) - 1:
         candidates.append(int((step_index + 1) * step_seconds - waited_seconds))
     for row in rows:
         remaining = seconds_until_free(row, now, wrap_default)
@@ -616,7 +947,7 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
         "steps": len(levels),
         "changes_in_seconds": changes_in,
         "reason": explain(rows, ordered, strategy, step_index, len(levels),
-                          skipped_as_tried, now, wrap_default),
+                          skipped_as_tried, now, wrap_default) + rating_note,
     }
 
 
@@ -777,7 +1108,7 @@ EMPTY_ANSWER = {"agents": []}
 
 AGENT_ACTIONS = (
     "state", "status", "call-end", "call-start", "call-complete",
-    "wrapup-start", "no-answer",
+    "wrapup-start", "no-answer", "handled",
 )
 
 
@@ -902,13 +1233,37 @@ class QueueAgentHandler(BaseHTTPRequestHandler):
         if not (strategy or "").strip():
             strategy = queue_ring_strategy(queue)
 
+        widen, step_seconds = queue_escalation(queue)
+        tried = tried_names(entry, call_timeout, started)
         decision = decide_ring(
             rows, tiers, strategy, waited,
-            already_tried=tried_names(entry, call_timeout, started),
+            already_tried=tried,
             now=now,
+            step_seconds=step_seconds,
             wrap_default=queue_wrap_seconds(queue),
+            widen=widen,
+            ratings=member_ratings(queue),
+            min_rating=queue_min_rating(queue),
         )
         chosen = decision["agents"]
+
+        # A repeat caller goes back to whoever they spoke to last - if the queue
+        # asks for it, and only if that person is free and has not already been
+        # rung for this call. One attempt, alone; then normal routing.
+        caller = (query.get("caller") or [""])[0]
+        mode, window_seconds = queue_last_agent_setting(queue)
+        if mode and caller and chosen:
+            _, queue_domain = split_agent_name(queue_key)
+            queue_domain = queue_domain or str(queue.get("domain") or "")
+            preferred = last_agent_for(queue_domain, (queue or {}).get("_id") or queue_key,
+                                       caller, mode, window_seconds, now)
+            if preferred and preferred not in tried:
+                match = [r for r in chosen if r.get("name") == preferred]
+                if match:
+                    chosen = match
+                    decision["agents"] = match
+                    decision["rings_together"] = False
+                    decision["reason"] = ("Ringing %s first: they took this caller's last call. " % preferred) + decision["reason"]
 
         # Only the people actually about to be rung are remembered as tried. When
         # they all ring together there is no next one to move on to, so nothing is
@@ -916,8 +1271,20 @@ class QueueAgentHandler(BaseHTTPRequestHandler):
         if not decision["rings_together"] and chosen:
             remember_offer(call_uuid, [chosen[0].get("name")], started)
 
+        # What this queue was told to do when nobody picks up. Saved by the
+        # product all along and read by nothing until now, so a caller waited a
+        # hardcoded sixty seconds and was then hung up on whatever the queue said.
+        #
+        # Sent on every answer rather than only when the list is empty: the
+        # switch has to know how long to wait BEFORE it starts waiting, and it
+        # asks this service once at the start of the call.
+        exit_to = queue_exit(queue)
+
         payload = {
             "agents": [agent_payload(r) for r in chosen],
+            "queue_timeout": queue_timeout_seconds(queue),
+            "max_callers": max_callers(queue),
+            "exit": exit_to,
             "queue": queue_key,
             "strategy": normalize_strategy(strategy),
             "rings_together": decision["rings_together"],
@@ -994,6 +1361,14 @@ class QueueAgentHandler(BaseHTTPRequestHandler):
         elif action == "no-answer":
             assignments["last_offered_call"] = now
             increments["no_answer_count"] = 1
+        elif action == "handled":
+            # The switch's own report: this person took this caller's call and
+            # spoke for this long. The only place talk time is ever added, so
+            # the event manager's call-end (which carries none) cannot double it.
+            talk = _as_int(body.get("talk_time_seconds"))
+            if talk > 0:
+                increments["talk_time"] = talk
+            remember_last_agent(domain, queue_id, body.get("caller_number"), name, now)
 
         recorded = update_agent(name, queue_id, assignments, increments)
         # The answer just changed for this queue, so the short-lived copy is dropped
