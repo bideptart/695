@@ -1293,7 +1293,33 @@ class QueueAgentHandler(BaseHTTPRequestHandler):
         # they all ring together there is no next one to move on to, so nothing is
         # written down and the same group is offered again next time.
         if not decision["rings_together"] and chosen:
-            remember_offer(call_uuid, [chosen[0].get("name")], started)
+            offered_name = chosen[0].get("name")
+            # Whether this is a NEW offer, or the same caller polling again for
+            # the agent who is already ringing. Checked before remember_offer,
+            # because that is what records it.
+            is_new_offer = bool(offered_name) and offered_name not in (entry.get("tried") or {})
+            remember_offer(call_uuid, [offered_name], started)
+
+            # Rotation is only possible if taking a turn is written down. Without
+            # this, round-robin sorts every agent on a last_offered_call of 0,
+            # ties, falls back to the configured order, and rings the first
+            # person every time - which is top-down wearing a different name.
+            if is_new_offer:
+                try:
+                    update_agent(
+                        offered_name,
+                        str((queue or {}).get("_id") or queue_key or ""),
+                        {"last_offered_call": now},
+                    )
+                    # The roster is cached for a couple of seconds. Left alone,
+                    # the very next poll would sort on the figure this just
+                    # replaced and could pick the same person again.
+                    with _cache_lock:
+                        _agent_cache.clear()
+                except Exception as e:
+                    # Never worth failing a routing decision over. The caller is
+                    # on hold; a missed stamp costs one turn of the rotation.
+                    log("warn", "could not record the offer", agent=offered_name, error=str(e))
 
         # What this queue was told to do when nobody picks up. Saved by the
         # product all along and read by nothing until now, so a caller waited a
