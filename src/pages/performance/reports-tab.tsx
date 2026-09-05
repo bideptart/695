@@ -94,7 +94,8 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         limit: 200,
         timezone: browserTimezone,
         filter_date: selectedRange,
-        filter: [],
+        /* See use-live-contact-centre: the agents report refuses a `filter`
+           key, and an empty array was never filtering anything. */
       }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     enabled: needsAgents,

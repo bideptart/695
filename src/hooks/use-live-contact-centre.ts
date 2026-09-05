@@ -95,7 +95,9 @@ export const useLiveContactCentre = (selectedRange: any) => {
         limit: 200,
         timezone: browserTimezone,
         filter_date: selectedRange,
-        filter: [],
+        /* No `filter` key. The agents report rejects it outright - the screen
+           showed a red '"filter" is not allowed' every time this view opened -
+           and an empty array filtered nothing anyway. */
       }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     refetchInterval: KPI_REFRESH_MS,
