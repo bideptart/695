@@ -18,13 +18,14 @@ import AudioModal from '@/pages/phone/audio-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { dropdownCallInitialVal, handleDate } from '@/components/custom/date-dropdown/constant';
-import { Loader2, Merge } from 'lucide-react';
+import { Loader2, Merge, Sparkles } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
 
 import { CALL_TYPE, FORWARD_TYPES_ARR, handleStatus, STATUS_TYPE } from '../constant';
 import SideDrawer from '@/components/custom/side-drawer';
+import AiCallRecap from '@/components/custom/ai-call-recap';
 import IVRDetailsView from '@/components/activity-list/side-drawers/ivr-details-view';
 import DepartmentDetailsView from '@/components/activity-list/side-drawers/department-details-view';
 import QueueDetailsView from '@/components/activity-list/side-drawers/queue-details-view';
@@ -139,8 +140,15 @@ const CallHistory = ({
     IVR: false,
     QUEUE: false,
     transcription: false,
+    recap: false,
   });
-  const [transcriptionState, setTranscriptionState] = useState({ url: '', src: '' });
+  const [transcriptionState, setTranscriptionState] = useState({ url: '', src: '', callUuid: '' });
+  /* The call the AI Recap drawer is showing. Holds the transcript file too,
+     because a recap can only be generated for a call that was transcribed. */
+  const [recapState, setRecapState] = useState<{ callUuid: string; transcriptFile: string }>({
+    callUuid: '',
+    transcriptFile: '',
+  });
 
   const [rowData, setRowData] = useState({});
   const [recordingUrl, serRecordingUrl] = useState<any>('');
@@ -400,7 +408,7 @@ const CallHistory = ({
             displayDirection = ACTIVITYLIST?.Announcement;
           } else if (
             data?.direction === ACTIVITYLIST?.Inbound &&
-            data?.billsec === 0 &&
+            (timeStringToSeconds(data?.billsec) ?? 0) === 0 &&
             data?.is_voicemail === 0
           ) {
             displayDirection = ACTIVITYLIST?.Missed;
@@ -663,7 +671,23 @@ const CallHistory = ({
           const data = row?.original;
           const number = pickCounterpartNumber(data || {});
           const hasRecording = data?.recording_file || null;
-          const hasTranscription = Boolean(data?.transcript_file);
+          /* Same reasoning as canTryRecap just below, and for the same
+             reason: transcript_file is NULL for most real calls (the
+             upload callback that fills it in 404s), but the transcript
+             usually exists on the switch's disk regardless - the recap
+             backend derives the file name from the call id and finds it
+             either way. Gating on the column would greyed-out this icon on
+             exactly the calls people just made. */
+          const hasTranscription = Boolean(data?.answer_stamp) || Number(data?.billsec) > 0;
+          /* A recap needs a transcript, but NOT a transcript_file column.
+             That column is filled in by a callback that currently 404s, so
+             recent calls have a transcript sitting on the switch's disk and
+             an empty column. The server derives the file name from the call
+             id and finds it either way, so gating the button on the column
+             would hide the feature on exactly the calls people just made.
+             Answered calls are offered instead; the panel says plainly when
+             no transcript turns up. */
+          const canTryRecap = Boolean(data?.answer_stamp) || (timeStringToSeconds(data?.billsec) ?? 0) > 0;
 
           const recordingSrcUrl = data?.recording_file
             ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`
@@ -700,7 +724,7 @@ const CallHistory = ({
               )}
               {canShowTranscriptionAction && (
                 <CustomTooltip
-                  text={hasTranscription ? 'View transcription' : 'No transcription available'}
+                  text={hasTranscription ? 'Call Intelligence' : 'Call was not answered, so no transcript'}
                   side="top"
                 >
                   <div
@@ -710,12 +734,40 @@ const CallHistory = ({
                       const src = data?.recording_file
                         ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`
                         : '';
-                      setTranscriptionState({ url, src });
+                      setTranscriptionState({
+                        url,
+                        src,
+                        callUuid: String(data?.xml_cdr_uuid || '').trim(),
+                      });
                       setDrawerState((prev) => ({ ...prev, transcription: true }));
                     }}
                     className={`flex items-center justify-center rounded-full w-8 h-8 ${hasTranscription ? 'bg-purple-100 text-purple-500 hover:bg-purple-400 hover:text-white cursor-pointer' : 'cursor-not-allowed bg-gray-200 border-transparent'}`}
                   >
                     <Icon name="TranscriptLineIcon" className="w-4 h-4" />
+                  </div>
+                </CustomTooltip>
+              )}
+              {canShowTranscriptionAction && (
+                <CustomTooltip
+                  text={canTryRecap ? 'AI Recap' : 'Call was not answered, so no recap'}
+                  side="top"
+                >
+                  <div
+                    onClick={() => {
+                      if (!canTryRecap) return;
+                      setRecapState({
+                        callUuid: String(data?.xml_cdr_uuid || '').trim(),
+                        transcriptFile: String(data?.transcript_file || '').trim(),
+                      });
+                      setDrawerState((prev) => ({ ...prev, recap: true }));
+                    }}
+                    className={`flex items-center justify-center rounded-full w-8 h-8 ${
+                      canTryRecap
+                        ? 'bg-amber-100 text-amber-600 hover:bg-amber-400 hover:text-white cursor-pointer'
+                        : 'cursor-not-allowed bg-gray-200 border-transparent'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4" />
                   </div>
                 </CustomTooltip>
               )}
@@ -948,6 +1000,24 @@ const CallHistory = ({
           content={<QueueDetailsView rowData={rowData} />}
         />
       )}
+      {drawerState?.recap && (
+        <SideDrawer
+          isHeader
+          isOpen={drawerState?.recap}
+          title="AI Recap"
+          backgroundStyle="bg-transparent"
+          handleClose={() => setDrawerState((prev) => ({ ...prev, recap: false }))}
+          content={
+            <div className="p-3">
+              <AiCallRecap
+                callUuid={recapState.callUuid}
+                transcriptFile={recapState.transcriptFile}
+              />
+            </div>
+          }
+        />
+      )}
+
       {drawerState?.transcription && (
         <SideDrawer
           isHeader
@@ -959,6 +1029,7 @@ const CallHistory = ({
             <TranscriptInfo
               initialData={transcriptionState.src}
               transcriptSrcURL={transcriptionState.url}
+              callUuid={transcriptionState.callUuid}
               setTranscriptionState={setTranscriptionState}
             />
           }

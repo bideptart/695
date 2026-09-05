@@ -265,7 +265,7 @@ const Invoice = () => {
     <AdminPage
       section="Billing"
       title="Invoices"
-      description="Every charge raised on the account, with its tax broken out. Open a row to see what it covered."
+      description="Every charge raised on the account. Open a row to see what it covered."
       actions={
         <Button
           className="cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"

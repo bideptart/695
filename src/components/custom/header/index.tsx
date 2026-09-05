@@ -200,6 +200,9 @@ const Header = () => {
         (window as any).isSessionTerminated = true;
       }
       toast.dismiss();
+      // Same clean-up as a forced logout: the presence socket must not keep
+      // reconnecting with a token the server has already rejected.
+      disconnectSocket();
       setForceLogoutOpen(true);
     };
 

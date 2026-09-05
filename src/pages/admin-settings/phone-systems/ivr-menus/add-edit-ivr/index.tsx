@@ -324,11 +324,24 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
 
   const getGreetingConfig = (
     key: string,
-    greetings: Record<string, { enabled?: boolean; value?: { label?: string; value?: string } }>,
+    greetings: Record<
+      string,
+      {
+        enabled?: boolean;
+        value?: { label?: string; value?: string; uuid?: string; is_default?: boolean | number };
+      }
+    >,
   ) => ({
     enabled: greetings?.[key]?.enabled,
     label: greetings?.[key]?.value?.label,
     value: greetings?.[key]?.value?.value,
+    /* Without these two, a stock recording plays fine right after picking it
+       and says "Unable to load this recording." the moment the page reloads -
+       the player only knows to fetch from the shared default path (not this
+       menu's own folder, where a stock file does not exist) when it can see
+       is_default or a recognised uuid. See greeting-select.tsx's own note. */
+    uuid: greetings?.[key]?.value?.uuid,
+    is_default: greetings?.[key]?.value?.is_default,
   });
 
   useEffect(() => {
@@ -476,6 +489,8 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
         value: {
           label: media?.welcome?.label || 'Select',
           value: media?.welcome?.value || '',
+          uuid: media?.welcome?.uuid,
+          is_default: media?.welcome?.is_default,
         },
       },
       menu: {
@@ -483,6 +498,8 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
         value: {
           label: media?.menu?.label || 'Select',
           value: media?.menu?.value || '',
+          uuid: media?.menu?.uuid,
+          is_default: media?.menu?.is_default,
         },
       },
       invalid: {
@@ -490,6 +507,8 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
         value: {
           label: media?.invalid?.label || 'Select',
           value: media?.invalid?.value || '',
+          uuid: media?.invalid?.uuid,
+          is_default: media?.invalid?.is_default,
         },
       },
     });

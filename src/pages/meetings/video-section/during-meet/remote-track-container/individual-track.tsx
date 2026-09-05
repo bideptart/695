@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import CustomAvatar from '@/components/custom/custom-avatar';
 import AudioLevelMeter from '@/components/custom/audio-level-meter';
 import ConnectionStateBadge from '@/components/custom/connection-state-badge';

@@ -55,7 +55,6 @@ const CaptainFaqs = () => {
     if (!selectedId) return;
     const timer = setTimeout(() => fetchFaqs(selectedId, search), 300);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, selectedId]);
 
   const openCreateModal = () => {

@@ -62,6 +62,10 @@ const CaptainSettings = lazy(() => import('@/pages/admin-settings/captain/settin
 const CompanyLayout = lazy(() => import('@/pages/admin-settings/company/company-layout'));
 const CompanyPhoneRules = lazy(() => import('@/pages/admin-settings/company/page-phone-rules'));
 const CompanyGreetings = lazy(() => import('@/pages/admin-settings/company/page-greetings'));
+const CompanyVoicemailPage = lazy(() => import('@/pages/admin-settings/company/page-voicemail'));
+const CompanyCalling = lazy(
+  () => import('@/pages/admin-settings/company/company-calling-permissions'),
+);
 const CompanyHolidaysPage = lazy(() => import('@/pages/admin-settings/company/page-holidays'));
 const CompanyEmergency = lazy(
   () => import('@/pages/admin-settings/company/company-emergency-address'),
@@ -134,6 +138,7 @@ const AllCallMonitoring = lazy(() => import('@/pages/monitoring/all-calls'));
 const RecordingDetails = lazy(() => import('@/pages/video-meetings/recordings/recording-details'));
 const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
+const AcceptInvite = lazy(() => import('@/pages/login/accept-invite'));
 const SocialMediaChannels = lazy(() => import('@/pages/admin-settings/social-media-channels'));
 const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
@@ -315,6 +320,11 @@ export const router = createBrowserRouter([
       {
         path: 'reset-password',
         element: <ResetPassword />,
+      },
+      {
+        /* Public: a new person lands here from the invite e-mail. */
+        path: 'accept-invite',
+        element: <AcceptInvite />,
       },
       {
         path: 'renew-plan',
@@ -634,8 +644,10 @@ export const router = createBrowserRouter([
                 children: [
                   { path: 'phone-rules', element: <CompanyPhoneRules /> },
                   { path: 'greetings', element: <CompanyGreetings /> },
+                  { path: 'voicemail', element: <CompanyVoicemailPage /> },
                   { path: 'emergency-address', element: <CompanyEmergency /> },
                   { path: 'holidays', element: <CompanyHolidaysPage /> },
+                  { path: 'calling', element: <CompanyCalling /> },
                   { path: 'messaging', element: <CompanyMessagingPage /> },
                   { path: 'policies', element: <CompanyPoliciesPage /> },
                   {
@@ -742,19 +754,43 @@ export const router = createBrowserRouter([
                 ),
               },
               {
+                /* The media library moved to Phone System > Media Files
+                   (`/admin-settings/phone/media`) on 3 Sep 2026: it is the
+                   company's audio, not one person's. These paths are in
+                   bookmarks and support articles, so every one of them still
+                   lands on the same screen at its new address. The `type-`
+                   slugs are the older spelling of the same three libraries. */
                 path: 'media',
                 element: <Outlet />,
                 children: [
-                  { index: true, element: <GreetingContent /> },
-                  /* `greetings`, `prompts`, `voicemail` — what the thing is
-                     called, not how it is typed internally. The `type-` slugs
-                     below stay forever: they are in people's bookmarks. */
-                  { path: 'greetings', element: <GreetingContent /> },
-                  { path: 'prompts', element: <GreetingContent /> },
-                  { path: 'voicemail', element: <GreetingContent /> },
-                  { path: 'type-greeting', element: <Navigate to="../greetings" replace /> },
-                  { path: 'type-prompt', element: <Navigate to="../prompts" replace /> },
-                  { path: 'type-voicemail', element: <Navigate to="../voicemail" replace /> },
+                  {
+                    index: true,
+                    element: <Navigate to="/admin-settings/phone/media" replace />,
+                  },
+                  {
+                    path: 'greetings',
+                    element: <Navigate to="/admin-settings/phone/media/greetings" replace />,
+                  },
+                  {
+                    path: 'prompts',
+                    element: <Navigate to="/admin-settings/phone/media/prompts" replace />,
+                  },
+                  {
+                    path: 'voicemail',
+                    element: <Navigate to="/admin-settings/phone/media/voicemail" replace />,
+                  },
+                  {
+                    path: 'type-greeting',
+                    element: <Navigate to="/admin-settings/phone/media/greetings" replace />,
+                  },
+                  {
+                    path: 'type-prompt',
+                    element: <Navigate to="/admin-settings/phone/media/prompts" replace />,
+                  },
+                  {
+                    path: 'type-voicemail',
+                    element: <Navigate to="/admin-settings/phone/media/voicemail" replace />,
+                  },
                 ],
               },
               { path: 'security', element: <Security /> },
@@ -851,11 +887,17 @@ export const router = createBrowserRouter([
           },
           {
             /* Who each administrator covers, as opposed to what they may do.
-               Administrator-only for the same reason the Roles screen is: it
-               describes the shape of authority across the whole company. */
+               The account owner and account admins set scopes (the server
+               refuses anybody else), so the gate is the people-edit box rather
+               than owner-only; the screen itself is read-only for the rest. */
             path: 'admin-scope',
             id: 'admin-scope',
-            element: <ProtectedRoute element={<AdminScope />} guard={{ adminOnly: true }} />,
+            element: (
+              <ProtectedRoute
+                element={<AdminScope />}
+                guard={{ permission: 'account_setting.access.USER.action.edit' }}
+              />
+            ),
           },
           {
             /* What each kind of person should be able to do on their first day.
@@ -1073,6 +1115,27 @@ export const router = createBrowserRouter([
               {
                 path: 'ivr-menus',
                 element: <Navigate to="/admin-settings/phone/ivr" replace />,
+              },
+              {
+                /* The company's audio library — IVR prompts, greetings,
+                   voicemail — beside the menus that play it. Moved here from
+                   My Account > Media Files; the old address redirects. Not
+                   wrapped in a phone-system guard on purpose: the old route
+                   had none, and the screen's own greeting permission already
+                   decides who may add or delete. `?mine=1` narrows the list
+                   to files the signed-in person added, so My Account >
+                   Greetings can open it on their own files. */
+                path: 'media',
+                element: <Outlet />,
+                children: [
+                  { index: true, element: <GreetingContent /> },
+                  { path: 'greetings', element: <GreetingContent /> },
+                  { path: 'prompts', element: <GreetingContent /> },
+                  { path: 'voicemail', element: <GreetingContent /> },
+                  { path: 'type-greeting', element: <Navigate to="../greetings" replace /> },
+                  { path: 'type-prompt', element: <Navigate to="../prompts" replace /> },
+                  { path: 'type-voicemail', element: <Navigate to="../voicemail" replace /> },
+                ],
               },
               {
                 /* A queue, and the tab inside it, each have their own address.

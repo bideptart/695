@@ -7,13 +7,8 @@ import StageColumn from './stage-column';
 import PanelColumn from './panel-column';
 import { useConsoleCall } from './use-console-call';
 import { useCallLogRefresh } from './use-call-log-refresh';
-import {
-  checklistState,
-  contactDisplayName,
-  scoreSentiment,
-  talkRatio,
-  toConsoleTurns,
-} from './copilot-adapter';
+import { useCallerName } from './use-caller-name';
+import { checklistState, scoreSentiment, talkRatio, toConsoleTurns } from './copilot-adapter';
 import './console.css';
 
 /**
@@ -37,6 +32,10 @@ const PhoneConsole = () => {
      the query happened to refetch. This watches for hangup and refreshes. */
   useCallLogRefresh();
   const [selectedCall, setSelectedCall] = useState<ConsoleCallRow | null>(null);
+  /* A row stands for every call to a number; this is the one call inside it the
+     panel should describe. Cleared whenever the row changes, so the panel never
+     shows a leg from the group you just left. */
+  const [selectedLeg, setSelectedLeg] = useState<any>(null);
   const [logSource, setLogSource] = useState<ConsoleLogSource>('call');
   // a request from the stage to open a specific panel tab (transcript for a leg)
   const [panelRequest, setPanelRequest] = useState<{
@@ -48,9 +47,13 @@ const PhoneConsole = () => {
   const agentName =
     `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'You';
 
+  /* Transcript rows are labelled with who spoke, so they need the resolved
+     name too — otherwise every turn from the colleague at ext 7242 reads
+     "Unknown". */
+  const { callerName } = useCallerName();
   const turns = useMemo(
-    () => toConsoleTurns(session?.transcriptionMessages, agentName, contactDisplayName(session)),
-    [session?.transcriptionMessages, agentName, session],
+    () => toConsoleTurns(session?.transcriptionMessages, agentName, callerName(session)),
+    [session?.transcriptionMessages, agentName, session, callerName],
   );
 
   const spoken = useMemo(() => turns.filter((t) => !t.isSummary), [turns]);
@@ -72,12 +75,14 @@ const PhoneConsole = () => {
           selectedId={selectedCall?.id || null}
           onSelect={(row) => {
             setSelectedCall(row);
+            setSelectedLeg(null);
             setPanelRequest(null);
           }}
           source={logSource}
           onSourceChange={(next) => {
             setLogSource(next);
             setSelectedCall(null);
+            setSelectedLeg(null);
             setPanelRequest(null);
           }}
           liveNumber={session?.remoteNumber}
@@ -91,7 +96,11 @@ const PhoneConsole = () => {
           checklist={checklist}
           onEndWrapup={endWrapup}
           selectedCall={selectedCall}
-          onBackToDialer={() => setSelectedCall(null)}
+          onBackToDialer={() => {
+            setSelectedCall(null);
+            setSelectedLeg(null);
+          }}
+          onSelectLeg={setSelectedLeg}
           onOpenTranscript={(leg) => setPanelRequest({ tab: 'transcript', leg, at: Date.now() })}
         />
         <PanelColumn
@@ -103,6 +112,7 @@ const PhoneConsole = () => {
           checklist={checklist}
           selectedNumber={selectedCall?.number}
           selectedCall={selectedCall}
+          selectedLeg={selectedLeg}
           panelRequest={panelRequest}
         />
       </div>

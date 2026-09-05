@@ -10,7 +10,22 @@ import { fileURLToPath } from 'node:url';
 const tsconfigRootDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'connect-web/**'] },
+  {
+    ignores: [
+      'dist',
+      'node_modules',
+      'connect-web/**',
+      // Not part of the app: agent worktrees and notes, server-side patches,
+      // operations scripts and test fixtures. None of them are in a tsconfig
+      // the parser knows about, so linting them only ever produced parse errors.
+      '.claude/**',
+      'backend-patches/**',
+      'ops/**',
+      'scripts/**',
+      'tests/**',
+      '**/*.bak*',
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

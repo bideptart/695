@@ -220,7 +220,7 @@ const Outbound = () => {
           displayDirection = ACTIVITYLIST?.Announcement;
         } else if (
           data?.direction === ACTIVITYLIST?.Inbound &&
-          data?.billsec === 0 &&
+          (timeStringToSeconds(data?.billsec) ?? 0) === 0 &&
           data?.is_voicemail === 0
         ) {
           displayDirection = ACTIVITYLIST?.Missed;

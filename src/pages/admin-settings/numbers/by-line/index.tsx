@@ -41,7 +41,10 @@ import {
    dropped. Kept as a list rather than a sentence because it is the thing that
    changes as the switch gains destinations, and a stale banner claiming a queue
    does not work is worse than no banner at all. */
-const NOT_CARRIED_OUT: string[] = ['DEPARTMENT', 'AI'];
+// DEPARTMENT came off this list on 5 Sep 2026: the switch's dialplan router now
+// has a Group branch (backend-patches/fs-xml-api/group-routing), so a number
+// pointed at a Group rings its members.
+const NOT_CARRIED_OUT: string[] = ['AI'];
 
 const TYPE_WORDS: Record<string, string> = {
   DEPARTMENT: 'Department',

@@ -1,118 +1,73 @@
-/* Who an administrator is allowed to administer.
+/* Admin scope — who an administrator is allowed to administer.
  *
- * A role in this product answers one question: what can this person do? Edit a
- * user, buy a number, listen to a recording. It does not answer the second
- * question every company with more than one location asks: *to whom?*
+ * A role answers "what can this person do": edit a user, buy a number, listen
+ * to a recording. It does not answer the second question every company with
+ * more than one location asks: to whom? Until scope existed the answer was
+ * "everybody": the admin of one location could edit somebody at another.
  *
- * Today the answer is "everybody". A role that grants "edit user" grants it over
- * every person in the company, so the manager of the Manchester location can edit
- * somebody in London, and the person who runs the support queue can edit the
- * sales team. For a company with one location that is invisible. For a company
- * with ten, it is the reason they cannot let anybody but head location administer
- * anything.
+ * Scope is a property of the grant, and it lives on the person's own record:
  *
- * This module is the missing half. A scope says which part of the organisation
- * an administrator covers:
+ *   users.settings.admin_scope = { level, location_uuids, group_uuids }
  *
- *   company      the whole company - the person who signed up, and anybody they
- *                choose to make their equal
- *   location     one location, or the several locations somebody manages
- *   department   one department or call queue and nothing else
+ *   company    the whole company — what every administrator has today, and what
+ *              an absent scope means
+ *   location   the people at the chosen locations
+ *   group      the members of the chosen groups (departments), wherever they sit
  *
- * and `canActOn` answers, for one administrator and one thing they are trying to
- * change, yes or no and why. The "why" matters: a refusal that says only "not
- * allowed" sends somebody to support, and a refusal that says "Priya is at the
- * London location, which you do not manage" does not.
+ * The server owns the rules (default-api helpers/adminScope.ts): it decides who
+ * may set a scope and, on every request that acts on a person, whether that
+ * person is inside the caller's scope. What is here is the same model written
+ * for the screen, so the screen refuses what the server would refuse instead
+ * of letting somebody find out from a 403.
  *
- * Two rules here exist because of how this goes wrong in practice rather than in
- * theory:
- *
- *   an unknown home is a refusal   if we cannot tell which location a person
- *                                  belongs to, a location administrator does not
- *                                  get to edit them. Guessing "probably mine"
- *                                  is how somebody edits the wrong person.
- *
- *   nobody widens their own reach  an administrator cannot change their own
- *                                  scope, and only a company-wide administrator
- *                                  can change anybody's. Otherwise the location
- *                                  manager grants themselves the company.
- *
- * IMPORTANT, and the reason the screen that uses this says so on its face: the
- * platform's API does not check any of this yet. Every one of these decisions is
- * made in the browser, and the browser is not where a security rule can live.
- * What is here is the model, written down and tested, so that the day the API
- * enforces scope the answer it gives and the answer the screen gives are the
- * same one. Until then a scope records who *should* manage what; it does not
- * stop anybody from doing anything.
+ * The server check runs in REPORT mode until it is switched on: it writes down
+ * what it would have refused and lets the request through. The screen says so.
  */
 
-export type ScopeTier = 'company' | 'location' | 'department';
+export type ScopeLevel = 'company' | 'location' | 'group';
 
 export interface AdminScope {
-  /** The administrator this scope belongs to. */
-  personUuid: string;
-  tier: ScopeTier;
-  /** Locations covered. Only meaningful when the tier is `location`. */
-  locationUuids: string[];
-  /** Departments and queues covered. Only meaningful when the tier is `department`. */
-  departmentUuids: string[];
+  level: ScopeLevel;
+  location_uuids: string[];
+  group_uuids: string[];
 }
 
-/** Something an administrator is trying to view or change. */
-export interface ScopeTarget {
-  kind: 'person' | 'department' | 'location' | 'company';
-  /** The location this thing belongs to. `null` when the platform does not say. */
-  locationUuid?: string | null;
-  /** For a person: the departments they are a member of. */
-  departmentUuids?: string[];
-  /** For a department or a location target: its own id. */
-  uuid?: string;
-  /** Used only in the sentence explaining a decision. */
-  name?: string;
+export type SystemRole = 'ADMIN' | 'MANAGER' | 'SUB-ADMIN' | 'AGENT' | null;
+
+/** One row of POST /api/person/scope. */
+export interface ScopeRow {
+  uuid: string;
+  system_role: SystemRole;
+  admin_scope: AdminScope | null;
 }
 
-export interface TierInfo {
-  tier: ScopeTier;
+export interface LevelInfo {
+  level: ScopeLevel;
   label: string;
   /** One sentence an administrator can read and act on. */
   description: string;
 }
 
-export const TIERS: TierInfo[] = [
+export const LEVELS: LevelInfo[] = [
   {
-    tier: 'company',
+    level: 'company',
     label: 'Whole company',
-    description: 'Every location, every department and every person. The widest there is.',
+    description: 'Every location, every group and every person. This is what everybody has today.',
   },
   {
-    tier: 'location',
+    level: 'location',
     label: 'Chosen locations',
     description:
-      'The people, departments and numbers that belong to the locations you pick. One location for an location manager, several for somebody who covers a region.',
+      'The people at the locations you pick. One location for a location admin, several for somebody who covers a region.',
   },
   {
-    tier: 'department',
-    label: 'Chosen departments',
-    description:
-      'One department or call queue and the people in it. Nothing about the location around it.',
+    level: 'group',
+    label: 'Chosen groups',
+    description: 'The members of the groups you pick, wherever those people sit.',
   },
 ];
 
-export interface Directory {
-  /** Every location in the company. */
-  locations: { uuid: string; name?: string }[];
-  /** Every department and queue in the company. */
-  departments: { uuid: string; name?: string; locationUuid?: string | null }[];
-}
-
-export interface ScopeProblem {
-  field: 'person' | 'tier' | 'locations' | 'departments';
-  message: string;
-  /** A blocking problem means the scope cannot be saved as it stands. */
-  blocking: boolean;
-}
-
-const clean = (list: unknown): string[] => {
+const cleanList = (list: unknown): string[] => {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   const out: string[] = [];
@@ -125,90 +80,115 @@ const clean = (list: unknown): string[] => {
   return out;
 };
 
-const isTier = (value: unknown): value is ScopeTier =>
-  value === 'company' || value === 'location' || value === 'department';
+export const isLevel = (value: unknown): value is ScopeLevel =>
+  value === 'company' || value === 'location' || value === 'group';
 
-/* Stored scopes are read back out of a JSON blob that older versions of this
-   screen, and hand edits, have both written to. Anything unrecognised becomes
-   the narrowest safe answer rather than an error, and the lists the chosen tier
-   does not use are dropped so a scope cannot carry a stale location list that
-   nobody can see but that would come back if the tier changed. */
-export const normaliseScope = (raw: unknown): AdminScope => {
-  const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const tier: ScopeTier = isTier(source.tier) ? source.tier : 'department';
-
+/** A stored scope -> a scope, or null (= company-wide) when there is none. */
+export const normaliseScope = (raw: unknown): AdminScope | null => {
+  const source = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
+  if (!source || !isLevel(source.level)) return null;
   return {
-    personUuid: typeof source.personUuid === 'string' ? source.personUuid.trim() : '',
-    tier,
-    locationUuids: tier === 'location' ? clean(source.locationUuids) : [],
-    departmentUuids: tier === 'department' ? clean(source.departmentUuids) : [],
+    level: source.level,
+    location_uuids: source.level === 'location' ? cleanList(source.location_uuids) : [],
+    group_uuids: source.level === 'group' ? cleanList(source.group_uuids) : [],
   };
 };
 
-const nameOf = (list: { uuid: string; name?: string }[], uuid: string): string =>
+export const companyWide = (scope: AdminScope | null | undefined): boolean =>
+  !scope || scope.level === 'company';
+
+export const blankScope = (): AdminScope => ({ level: 'company', location_uuids: [], group_uuids: [] });
+
+export interface Directory {
+  locations: { uuid: string; name?: string }[];
+  groups: { uuid: string; name?: string }[];
+}
+
+const nameIn = (list: { uuid: string; name?: string }[], uuid: string): string =>
   list.find((item) => item.uuid === uuid)?.name || 'a deleted entry';
+
+/**
+ * The short form for the People list: "Delhi", "Delhi, Mumbai", "Delhi +2".
+ * Empty for a company-wide scope — no suffix is the honest reading of "reaches
+ * everybody", and it keeps the list quiet for the companies that never set one.
+ */
+export const scopeSuffix = (scope: AdminScope | null | undefined, directory: Directory): string => {
+  if (companyWide(scope)) return '';
+  const uuids = scope!.level === 'location' ? scope!.location_uuids : scope!.group_uuids;
+  const list = scope!.level === 'location' ? directory.locations : directory.groups;
+  const names = uuids.map((uuid) => nameIn(list, uuid));
+  if (names.length === 0) return 'nobody';
+  if (names.length <= 2) return names.join(', ');
+  return `${names[0]} +${names.length - 1}`;
+};
+
+/** The long form for the scope screen. */
+export const describeScope = (scope: AdminScope | null | undefined, directory: Directory): string => {
+  if (companyWide(scope)) return 'Whole company';
+  const uuids = scope!.level === 'location' ? scope!.location_uuids : scope!.group_uuids;
+  const list = scope!.level === 'location' ? directory.locations : directory.groups;
+  const what = scope!.level === 'location' ? 'location' : 'group';
+  if (uuids.length === 0) return `No ${what}s chosen — covers nobody`;
+  return `${uuids.length === 1 ? what : `${what}s`}: ${uuids.map((uuid) => nameIn(list, uuid)).join(', ')}`;
+};
+
+export interface ScopeProblem {
+  field: 'level' | 'locations' | 'groups';
+  message: string;
+  /** A blocking problem means the scope cannot be saved as it stands. */
+  blocking: boolean;
+}
 
 /** Everything wrong with a scope, in the order somebody would fix it. */
 export const checkScope = (scope: AdminScope, directory: Directory): ScopeProblem[] => {
   const problems: ScopeProblem[] = [];
-  const locations = directory?.locations || [];
-  const departments = directory?.departments || [];
 
-  if (!scope.personUuid) {
-    problems.push({ field: 'person', message: 'Choose who this applies to.', blocking: true });
-  }
-
-  if (scope.tier === 'location') {
-    if (scope.locationUuids.length === 0) {
+  if (scope.level === 'location') {
+    if (scope.location_uuids.length === 0) {
       problems.push({
         field: 'locations',
-        message: 'Pick at least one location, or this administrator covers nobody at all.',
+        message: 'Pick at least one location, or this admin covers nobody at all.',
         blocking: true,
       });
     }
-
-    const known = new Set(locations.map((item) => item.uuid));
-    scope.locationUuids
+    const known = new Set(directory.locations.map((item) => item.uuid));
+    scope.location_uuids
       .filter((uuid) => !known.has(uuid))
-      .forEach((uuid) => {
+      .forEach((uuid) =>
         problems.push({
           field: 'locations',
-          message: `An location on this list no longer exists (${uuid}). Remove it.`,
+          message: `A location on this list no longer exists (${uuid}). Remove it.`,
           blocking: true,
-        });
-      });
-
-    /* Not an error, but worth saying out loud: somebody who covers every location
-       has the company, and giving them the company tier says that plainly. */
-    if (locations.length > 0 && scope.locationUuids.length === locations.length) {
+        }),
+      );
+    if (directory.locations.length > 0 && scope.location_uuids.length === directory.locations.length) {
       problems.push({
-        field: 'tier',
+        field: 'level',
         message:
-          'This covers every location you have, which is the same as the whole company. Use "Whole company" so it stays true when you open the next location.',
+          'This covers every location you have, which is the same as the whole company. Choose "Whole company" so it stays true when you open the next location.',
         blocking: false,
       });
     }
   }
 
-  if (scope.tier === 'department') {
-    if (scope.departmentUuids.length === 0) {
+  if (scope.level === 'group') {
+    if (scope.group_uuids.length === 0) {
       problems.push({
-        field: 'departments',
-        message: 'Pick at least one department, or this administrator covers nobody at all.',
+        field: 'groups',
+        message: 'Pick at least one group, or this admin covers nobody at all.',
         blocking: true,
       });
     }
-
-    const known = new Set(departments.map((item) => item.uuid));
-    scope.departmentUuids
+    const known = new Set(directory.groups.map((item) => item.uuid));
+    scope.group_uuids
       .filter((uuid) => !known.has(uuid))
-      .forEach((uuid) => {
+      .forEach((uuid) =>
         problems.push({
-          field: 'departments',
-          message: `A department on this list no longer exists (${uuid}). Remove it.`,
+          field: 'groups',
+          message: `A group on this list no longer exists (${uuid}). Remove it.`,
           blocking: true,
-        });
-      });
+        }),
+      );
   }
 
   return problems;
@@ -223,206 +203,73 @@ export interface Decision {
   reason: string;
 }
 
+export interface ScopeActor {
+  uuid: string;
+  role: SystemRole;
+  scope: AdminScope | null;
+}
+
 /**
- * May this administrator act on this thing?
- *
- * The scope says nothing about *what* the action is — that is the role's job,
- * and the two are meant to be asked together: the role says "may edit people",
- * this says "may act on this person".
+ * May `me` set `them`'s scope? The same rules as the server, in the same order:
+ * only the owner or an account admin; never yourself; not while you are scoped
+ * yourself; never the owner; only the owner for an account admin; admins only.
  */
-export const canActOn = (scope: AdminScope, target: ScopeTarget): Decision => {
-  const what = target?.name ? `"${target.name}"` : `this ${target?.kind || 'item'}`;
-
-  if (scope.tier === 'company') {
-    return { allowed: true, reason: 'Covers the whole company.' };
+export const canSetScope = (me: ScopeActor, them: ScopeActor): Decision => {
+  if (!me.role) {
+    return { allowed: false, reason: 'Your role could not be determined.' };
   }
-
-  if (target.kind === 'company') {
+  if (me.uuid === them.uuid) {
+    return { allowed: false, reason: 'You cannot change your own scope. Ask the account owner.' };
+  }
+  if (me.role !== 'ADMIN' && me.role !== 'MANAGER') {
+    return { allowed: false, reason: 'Only the account owner or an account admin can set scopes.' };
+  }
+  if (me.role !== 'ADMIN' && !companyWide(me.scope)) {
     return {
       allowed: false,
-      reason: 'Company-wide settings can only be changed by an administrator over the whole company.',
+      reason: 'Only an administrator over the whole company can set scopes.',
     };
   }
-
-  if (scope.tier === 'location') {
-    const covered = new Set(scope.locationUuids);
-
-    if (target.kind === 'location') {
-      return covered.has(String(target.uuid))
-        ? { allowed: true, reason: `${what} is one of the locations you manage.` }
-        : { allowed: false, reason: `${what} is not one of the locations you manage.` };
-    }
-
-    /* A person or department whose location the platform does not report. The
-       honest answer is no: assuming it is one of theirs is how an admin ends up
-       editing somebody in another country. */
-    if (!target.locationUuid) {
-      return {
-        allowed: false,
-        reason: `We cannot tell which location ${what} belongs to, so it is left alone. Set an location on it first.`,
-      };
-    }
-
-    return covered.has(target.locationUuid)
-      ? { allowed: true, reason: `${what} belongs to an location you manage.` }
-      : { allowed: false, reason: `${what} belongs to an location you do not manage.` };
+  if (them.role === 'ADMIN') {
+    return { allowed: false, reason: 'The account owner always covers the whole company.' };
   }
-
-  /* Department tier. */
-  const covered = new Set(scope.departmentUuids);
-
-  if (target.kind === 'location') {
-    return {
-      allowed: false,
-      reason: 'Location settings are wider than the departments you manage.',
-    };
+  if (them.role === 'MANAGER' && me.role !== 'ADMIN') {
+    return { allowed: false, reason: "Only the account owner can change an account admin's scope." };
   }
-
-  if (target.kind === 'department') {
-    return covered.has(String(target.uuid))
-      ? { allowed: true, reason: `${what} is one of the departments you manage.` }
-      : { allowed: false, reason: `${what} is not one of the departments you manage.` };
+  if (them.role !== 'MANAGER' && them.role !== 'SUB-ADMIN') {
+    return { allowed: false, reason: 'Scope applies to administrators only.' };
   }
-
-  const memberships = clean(target.departmentUuids);
-  const shared = memberships.filter((uuid) => covered.has(uuid));
-  if (shared.length > 0) {
-    return { allowed: true, reason: `${what} is in a department you manage.` };
-  }
-
-  return {
-    allowed: false,
-    reason: memberships.length
-      ? `${what} is not in any department you manage.`
-      : `${what} is not in a department, so nobody with a department scope can manage them.`,
-  };
+  return { allowed: true, reason: '' };
 };
 
 export interface Person {
   uuid: string;
   name?: string;
   locationUuid?: string | null;
-  departmentUuids?: string[];
+  groupUuids?: string[];
 }
 
-export interface Coverage {
+export interface Reach {
   people: number;
-  /** People whose location or department the platform does not report. */
+  /** People whose location or group the platform does not report. */
   unplaced: number;
-  departments: number;
-  locations: number;
   totalPeople: number;
 }
 
-/** How much of the company a scope actually reaches, counted from real records. */
-export const coverageOf = (
-  scope: AdminScope,
-  people: Person[],
-  directory: Directory,
-): Coverage => {
+/** How many people a scope actually reaches, counted from real records. */
+export const reachOf = (scope: AdminScope, people: Person[]): Reach => {
   const list = Array.isArray(people) ? people : [];
-  const departments = directory?.departments || [];
-  const locations = directory?.locations || [];
+  if (scope.level === 'company') return { people: list.length, unplaced: 0, totalPeople: list.length };
 
-  if (scope.tier === 'company') {
-    return {
-      people: list.length,
-      unplaced: 0,
-      departments: departments.length,
-      locations: locations.length,
-      totalPeople: list.length,
-    };
+  if (scope.level === 'location') {
+    const covered = new Set(scope.location_uuids);
+    const unplaced = list.filter((person) => !person.locationUuid).length;
+    const reached = list.filter((person) => person.locationUuid && covered.has(person.locationUuid)).length;
+    return { people: reached, unplaced, totalPeople: list.length };
   }
 
-  const reached = list.filter(
-    (person) =>
-      canActOn(scope, {
-        kind: 'person',
-        locationUuid: person.locationUuid ?? null,
-        departmentUuids: person.departmentUuids,
-      }).allowed,
-  );
-
-  /* Counted separately because it is the number that explains a surprise. An
-     location administrator who expected forty people and covers twelve usually
-     has twenty-eight people with no location set, not a broken scope. */
-  const unplaced =
-    scope.tier === 'location'
-      ? list.filter((person) => !person.locationUuid).length
-      : list.filter((person) => clean(person.departmentUuids).length === 0).length;
-
-  return {
-    people: reached.length,
-    unplaced,
-    departments:
-      scope.tier === 'department'
-        ? scope.departmentUuids.length
-        : departments.filter(
-            (department) =>
-              !!department.locationUuid &&
-              scope.locationUuids.includes(String(department.locationUuid)),
-          ).length,
-    locations: scope.tier === 'location' ? scope.locationUuids.length : 0,
-    totalPeople: list.length,
-  };
+  const covered = new Set(scope.group_uuids);
+  const unplaced = list.filter((person) => !(person.groupUuids || []).length).length;
+  const reached = list.filter((person) => (person.groupUuids || []).some((uuid) => covered.has(uuid))).length;
+  return { people: reached, unplaced, totalPeople: list.length };
 };
-
-/** One line describing a scope, for a table cell or a summary. */
-export const describeScope = (scope: AdminScope, directory: Directory): string => {
-  if (scope.tier === 'company') return 'The whole company';
-
-  if (scope.tier === 'location') {
-    if (scope.locationUuids.length === 0) return 'No locations chosen yet';
-    const names = scope.locationUuids.map((uuid) => nameOf(directory?.locations || [], uuid));
-    if (names.length <= 2) return names.join(' and ');
-    return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
-  }
-
-  if (scope.departmentUuids.length === 0) return 'No departments chosen yet';
-  const names = scope.departmentUuids.map((uuid) => nameOf(directory?.departments || [], uuid));
-  if (names.length <= 2) return names.join(' and ');
-  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
-};
-
-/**
- * May this administrator change somebody's scope?
- *
- * Kept apart from `canActOn` because it is not about locations at all. Editing a
- * scope is editing the boundary itself, and a boundary that the people inside it
- * can move is not a boundary.
- */
-export const canEditScope = (editor: AdminScope, subject: AdminScope): Decision => {
-  if (editor.tier !== 'company') {
-    return {
-      allowed: false,
-      reason: 'Only an administrator over the whole company can decide who administers what.',
-    };
-  }
-
-  if (editor.personUuid && editor.personUuid === subject.personUuid) {
-    return {
-      allowed: false,
-      reason: 'You cannot change what you yourself cover. Ask another company administrator.',
-    };
-  }
-
-  return { allowed: true, reason: 'Allowed.' };
-};
-
-/** Reads the stored list, dropping anything unusable and the second entry for a person. */
-export const readScopes = (raw: unknown): AdminScope[] => {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const out: AdminScope[] = [];
-  raw.forEach((entry) => {
-    const scope = normaliseScope(entry);
-    if (!scope.personUuid || seen.has(scope.personUuid)) return;
-    seen.add(scope.personUuid);
-    out.push(scope);
-  });
-  return out;
-};
-
-/** The scope that applies to somebody. Nobody listed means no scope of their own. */
-export const scopeFor = (scopes: AdminScope[], personUuid: string): AdminScope | null =>
-  (Array.isArray(scopes) ? scopes : []).find((scope) => scope.personUuid === personUuid) || null;

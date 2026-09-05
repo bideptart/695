@@ -15,7 +15,7 @@ from urllib.parse import parse_qs
 import pymysql
 import pymysql.cursors
 from channel_limit import limit_actions
-from queue_media import queue_audio_actions, queue_closed_route
+from queue_media import queue_audio_actions, queue_closed_route, fetch_greeting, safe_name
 
 LISTEN_ADDR = os.environ.get("HTTP_LISTEN_ADDR", "localhost:9000")
 BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "mycountrymobile.com")
@@ -118,7 +118,7 @@ def lookup_user(domain, username):
                        CONCAT(u.first_name, ' ', u.last_name) AS name
                 FROM users u
                 JOIN companies c ON c.uuid = u.company_uuid
-                WHERE c.db_name = %s AND u.extension = %s AND u.status = 'ACTIVE'
+                WHERE c.db_name = %s AND u.extension = %s AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
                 LIMIT 1
             """, (db_name, username))
             row = cur.fetchone()
@@ -139,7 +139,7 @@ def lookup_user_by_extension(domain, extension):
                        CONCAT(u.first_name, ' ', u.last_name) AS name
                 FROM users u
                 JOIN companies c ON c.uuid = u.company_uuid
-                WHERE c.db_name = %s AND u.extension = %s AND u.status = 'ACTIVE'
+                WHERE c.db_name = %s AND u.extension = %s AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
                 LIMIT 1
             """, (db_name, extension))
             row = cur.fetchone()
@@ -182,6 +182,124 @@ def get_caller_did(company_uuid):
     except Exception as e:
         log("error", f"caller DID lookup error: {e}")
         return None
+
+
+# site_caller_id: a location's caller-ID rule reaches the outbound call
+#
+# Company > Locations offers three rules per location, saved on `sites` in
+# the main database beside `users` and `did_numbers`:
+#   MAIN    "Company main number" - show the company's main number, not the
+#           person's own
+#   CUSTOM  "Custom name"         - show `caller_id_name` as the name
+#   BLANK   "Withheld"            - caller ID withheld
+# Anything else (NULL, '', an unknown word) is "no rule": the call goes out
+# exactly as it does today. Cached per location because this sits on the
+# critical path of every outbound call.
+_site_caller_id_cache = {}
+_site_caller_id_time = {}
+SITE_CALLER_ID_TYPES = ("MAIN", "CUSTOM", "BLANK")
+# What a withheld call shows as its name. The number is kept on purpose:
+# carriers need a real number in From / P-Asserted-Identity, and it is the
+# privacy header, not a missing number, that withholds it from the callee.
+WITHHELD_CALLER_NAME = "Anonymous"
+
+
+def _caller_id_text(value):
+    """A name as it may safely appear in the dialplan XML this service hands
+    the switch. build_internal_xml does not escape attribute values, so the
+    four characters that would break the document are dropped rather than
+    passed through."""
+    text = str(value or "").strip()
+    return re.sub(r'[<>&"]', "", text).strip()
+
+
+def site_caller_id_rule(site_uuid, company_uuid):
+    """The caller-ID rule of one location: {"type": ..., "name": ...} or None
+    where there is no location, no rule, or the lookup fails.
+
+    None must always mean "what happens today". The rule is a courtesy to the
+    callee; a database hiccup silencing a company's outbound calls would be
+    the far worse failure, so nothing here is allowed to raise.
+
+    The company is part of the WHERE so a `users.site_uuid` pointing at some
+    other company's location is ignored rather than trusted.
+    """
+    if not site_uuid or not company_uuid:
+        return None
+    key = "%s:%s" % (company_uuid, site_uuid)
+    now = time.time()
+    if key in _site_caller_id_cache and (now - _site_caller_id_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _site_caller_id_cache[key]
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT caller_id_type, caller_id_name FROM sites
+                WHERE uuid = %s AND company_uuid = %s
+                LIMIT 1
+            """, (site_uuid, company_uuid))
+            row = cur.fetchone()
+    except Exception as e:
+        # Not cached: the next call tries again, and until then goes out as
+        # today.
+        log("error", "site caller-id lookup failed, leaving caller id as it is: %s" % e,
+            site=site_uuid, company=company_uuid)
+        return None
+    rule = None
+    if row:
+        rule_type = str(row.get("caller_id_type") or "").strip().upper()
+        if rule_type in SITE_CALLER_ID_TYPES:
+            rule = {"type": rule_type, "name": _caller_id_text(row.get("caller_id_name"))}
+    # "No site" and "no rule" are cached too - they are the common case and
+    # cost a query per call otherwise.
+    _site_caller_id_cache[key] = rule
+    _site_caller_id_time[key] = now
+    return rule
+
+
+def site_caller_id_actions(rule, caller_id, company_uuid):
+    """What the rule adds to the outbound dialplan: (extra actions, the number
+    the call goes out with). The caller splices the actions in right after
+    the effective_caller_id_* sets, so everything after them - recording,
+    the bridge - sees the final values. An empty list and the same number
+    means the rule changed nothing."""
+    if not rule:
+        return [], caller_id
+    rule_type = rule.get("type")
+
+    if rule_type == "CUSTOM":
+        name = _caller_id_text(rule.get("name"))
+        if not name:
+            return [], caller_id
+        log("info", "site caller-id rule applied", rule="CUSTOM", name=name, number=caller_id)
+        return [
+            {"application": "set", "data": "mcm_site_caller_id=CUSTOM"},
+            {"application": "set", "data": f"effective_caller_id_name={name}"},
+        ], caller_id
+
+    if rule_type == "MAIN":
+        main_number = get_caller_did(company_uuid)
+        if not main_number:
+            return [], caller_id
+        log("info", "site caller-id rule applied", rule="MAIN", number=main_number, was=caller_id)
+        # The caller rebinds caller_id to main_number, so the existing
+        # effective_caller_id_number set and the bridge's From both carry it.
+        return [
+            {"application": "set", "data": "mcm_site_caller_id=MAIN"},
+        ], main_number
+
+    if rule_type == "BLANK":
+        log("info", "site caller-id rule applied", rule="BLANK", number=caller_id)
+        # export, not set, so the privacy request reaches the carrier leg the
+        # bridge creates - the same way the outbound X- headers travel.
+        return [
+            {"application": "set", "data": "mcm_site_caller_id=BLANK"},
+            {"application": "export", "data": "origination_privacy=hide_name:hide_number"},
+            {"application": "export", "data": "sip_h_Privacy=id"},
+            {"application": "set", "data": f"effective_caller_id_name={WITHHELD_CALLER_NAME}"},
+        ], caller_id
+
+    return [], caller_id
 
 
 _cached_provider = None
@@ -1083,6 +1201,72 @@ def _as_object(value):
     return value or {}
 
 
+# company_settings: sections are read through company_section()
+#
+# A tenant that has not been given the table yet is remembered here, so the
+# lookup that is known to fail is skipped for CALLING_RULES_CACHE_SECONDS
+# rather than tried on every call. db_name -> the time the table was missing.
+_company_settings_missing = {}
+
+# MySQL's code for "table doesn't exist". pymysql raises it as args[0].
+MYSQL_NO_SUCH_TABLE = 1146
+
+
+def _mysql_error_code(exc):
+    args = getattr(exc, "args", None) or ()
+    return args[0] if args and isinstance(args[0], int) else None
+
+
+def company_section(db_name, section):
+    """One company-wide setting, e.g. 'recording', 'operational_hours'.
+
+    Read from `<db>.company_settings`, the table the API writes company
+    settings to now, one row per section. Where that table has not arrived
+    yet, or has no row for this section, the value comes from the same place
+    it always did: the top-level key of that name on the "Company Default"
+    template row. So a tenant migrated yesterday, one migrated next week and
+    one never migrated all read correctly through the one function.
+
+    Returns the parsed JSON for the section, or None where nobody has set it.
+    Only the fallback read is allowed to raise: a failure there reaches the
+    caller's own `except`, which is where today's defaults live. A failure on
+    the new table never does - it just means "read the old place".
+    """
+    if not db_name:
+        return None
+    conn = get_db()
+    now = time.time()
+    missing_at = _company_settings_missing.get(db_name)
+    if missing_at is None or (now - missing_at) >= CALLING_RULES_CACHE_SECONDS:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT settings FROM `%s`.company_settings WHERE section = %%s LIMIT 1" % db_name,
+                    (section,),
+                )
+                row = cur.fetchone()
+            _company_settings_missing.pop(db_name, None)
+            # A row with a NULL value is "not set here", not "set to nothing".
+            if row and row.get("settings") is not None:
+                return _as_object(row.get("settings"))
+        except Exception as e:
+            if _mysql_error_code(e) == MYSQL_NO_SUCH_TABLE:
+                if missing_at is None:
+                    log("info", "no company_settings table yet, reading the template row", db=db_name)
+                _company_settings_missing[db_name] = now
+            else:
+                log("error", "company_settings lookup failed, reading the template row: %s" % e,
+                    db=db_name, section=section)
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT settings FROM `%s`.user_template WHERE name = %%s LIMIT 1" % db_name,
+            (COMPANY_DEFAULT_TEMPLATE,),
+        )
+        row = cur.fetchone() or {}
+    return _as_object(row.get("settings")).get(section)
+
+
 RING_SECONDS_DEFAULT = 30
 RING_SECONDS_MIN = 5
 RING_SECONDS_MAX = 120
@@ -1108,18 +1292,10 @@ def company_ring_seconds(db_name, company_uuid, fallback=RING_SECONDS_DEFAULT):
     seconds = fallback
     try:
         if db_name:
-            conn = get_db()
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT settings FROM `%s`.user_template WHERE name = %%s LIMIT 1" % db_name,
-                    (COMPANY_DEFAULT_TEMPLATE,),
-                )
-                row = cur.fetchone() or {}
-                settings = _as_object(row.get("settings"))
-                block = _as_object(settings.get("company_ring_time"))
-                value = int(block.get("seconds") or 0)
-                if RING_SECONDS_MIN <= value <= RING_SECONDS_MAX:
-                    seconds = value
+            block = _as_object(company_section(db_name, "company_ring_time"))
+            value = int(block.get("seconds") or 0)
+            if RING_SECONDS_MIN <= value <= RING_SECONDS_MAX:
+                seconds = value
     except Exception as e:
         log("error", "ring time lookup failed, using the default: %s" % e)
         return fallback
@@ -1129,41 +1305,47 @@ def company_ring_seconds(db_name, company_uuid, fallback=RING_SECONDS_DEFAULT):
     return seconds
 
 
-_number_count_cache = {}
-_number_count_cache_time = {}
+_licence_count_cache = {}
+_licence_count_cache_time = {}
 
 
-def company_number_count(company_uuid):
-    """How many numbers this customer has, or None if it cannot be counted.
+def company_licence_count(company_uuid):
+    """How many licences this customer has bought, or None if it cannot be read.
 
-    None is not zero. A count that fails must leave the call unlimited rather
+    Concurrency follows licences, not numbers. Three licences answer four calls
+    at once; a phone line bought without a licence adds nothing. The figure is
+    `companies.licenses`: it is what the customer is shown as "purchased" and
+    what the API raises on every licence purchase, so the switch and the bill
+    agree.
+
+    None is not zero. A read that fails must leave the call unlimited rather
     than limited to nothing, so the failure path returns None and the caller
-    then adds no limit at all. `status = 'A'` is the same test the DID lookup on
-    this call path already uses, so "a number they own" means one thing here.
+    then adds no limit at all. A company with no licences at all still gets
+    the spare channel, exactly as a company with no numbers did before.
     """
     uuid = str(company_uuid or "").strip()
     if not uuid:
         return None
 
     now = time.time()
-    if uuid in _number_count_cache and (now - _number_count_cache_time.get(uuid, 0)) < CALLING_RULES_CACHE_SECONDS:
-        return _number_count_cache[uuid]
+    if uuid in _licence_count_cache and (now - _licence_count_cache_time.get(uuid, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _licence_count_cache[uuid]
 
     try:
         conn = get_db()
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT COUNT(*) AS n FROM did_numbers WHERE company_uuid = %s AND status = 'A'",
+                "SELECT licenses FROM companies WHERE uuid = %s",
                 (uuid,),
             )
             row = cur.fetchone() or {}
-            count = int(row.get("n") or 0)
+            count = int(row.get("licenses") or 0)
     except Exception as e:
-        log("error", "number count lookup failed, call left unlimited: %s" % e)
+        log("error", "licence count lookup failed, call left unlimited: %s" % e)
         return None
 
-    _number_count_cache[uuid] = count
-    _number_count_cache_time[uuid] = now
+    _licence_count_cache[uuid] = count
+    _licence_count_cache_time[uuid] = now
     return count
 
 
@@ -1357,24 +1539,17 @@ def company_operational_hours(db_name):
 
     hours = {}
     try:
-        conn = get_db()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT settings FROM `%s`.user_template WHERE name = %%s LIMIT 1" % db_name,
-                (COMPANY_DEFAULT_TEMPLATE,),
-            )
-            row = cur.fetchone() or {}
-            settings = _as_object(row.get("settings"))
-            hours = dict(_as_object(settings.get("operational_hours")))
-            # Company > Holidays keeps its list under its own key, separate from
-            # the holidays typed into the opening-hours dialog. Both are the
-            # company saying "we are shut on this day", so both are honoured and
-            # neither overwrites the other.
-            declared = settings.get("company_holidays")
-            declared_items = declared.get("items") if isinstance(declared, dict) else declared
-            if isinstance(declared_items, list) and declared_items:
-                existing = hours.get("holidays")
-                hours["holidays"] = (existing if isinstance(existing, list) else []) + declared_items
+        hours = dict(_as_object(company_section(db_name, "operational_hours")))
+        # Company > Holidays keeps its list under its own key, separate from
+        # the holidays typed into the opening-hours dialog. Both are the
+        # company saying "we are shut on this day", so both are honoured and
+        # neither overwrites the other. It is its own section in the new
+        # table, just as it was its own key on the template row.
+        declared = company_section(db_name, "company_holidays")
+        declared_items = declared.get("items") if isinstance(declared, dict) else declared
+        if isinstance(declared_items, list) and declared_items:
+            existing = hours.get("holidays")
+            hours["holidays"] = (existing if isinstance(existing, list) else []) + declared_items
     except Exception as e:
         log("error", "opening hours lookup failed, treating as unknown: %s" % e)
         return {}
@@ -1382,6 +1557,386 @@ def company_operational_hours(db_name):
     _hours_cache[db_name] = hours
     _hours_cache_time[db_name] = now
     return hours
+
+
+# line_hours: a number's and a menu's own hours are honoured
+
+def number_operational_hours(forward_actions):
+    """The opening hours saved on the number itself, or {} if it keeps none.
+
+    Numbers > call handling stores them under `condition.operational_hours`,
+    in the same shape as the company block, so `business_hours_state` reads
+    them unchanged. Anything missing or malformed is {}, which that function
+    answers "unknown" - and unknown never diverts a call.
+    """
+    try:
+        hours = _as_object(_as_object(_as_object(forward_actions).get("condition")).get("operational_hours"))
+    except Exception:
+        return {}
+    return hours if isinstance(hours, dict) else {}
+
+
+def closed_hour_action_route(operational_hours):
+    """Where a line sends callers while it is shut, or None.
+
+    Read off the `closed_hour_action` block that the number, menu and queue
+    screens all save in the same shape. Only an action that is switched on
+    AND has both a type and a value counts: a type with no value is not a
+    destination, and sending a call at one drops it. The result is shaped
+    like a call_handling block (`type`, `value`, `label`, `name`) so the
+    route-type branches below can read it exactly as they read the number's
+    own routing.
+    """
+    action = _as_object(_as_object(operational_hours).get("closed_hour_action"))
+    if not isinstance(action, dict) or not action.get("enabled"):
+        return None
+    kind = str(action.get("type") or "").strip().upper()
+    value = str(action.get("value") or "").strip()
+    if not kind or not value:
+        return None
+    label = str(action.get("value_label") or "")
+    return {"type": kind, "value": value, "label": label, "name": label}
+
+
+_ivr_hours_cache = {}
+_ivr_hours_cache_time = {}
+
+
+def ivr_operational_hours(db_name, ivr_uuid):
+    """A menu's own opening hours, from `ivrs.settings.operational_hours`.
+
+    Cached briefly per (database, menu), because this runs on the path of
+    every call into a menu. Missing, unreadable or unreachable all return {},
+    which the caller reads as "unknown" and therefore as today's behaviour:
+    the menu runs.
+    """
+    uuid = str(ivr_uuid or "").strip()
+    if not db_name or not uuid:
+        return {}
+    key = (db_name, uuid)
+    now = time.time()
+    if key in _ivr_hours_cache and (now - _ivr_hours_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _ivr_hours_cache[key]
+
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT settings FROM `%s`.ivrs WHERE uuid = %%s LIMIT 1" % db_name, (uuid,))
+            row = cur.fetchone() or {}
+        hours = _as_object(_as_object(row.get("settings")).get("operational_hours"))
+        if not isinstance(hours, dict):
+            hours = {}
+    except Exception as e:
+        log("error", "menu hours lookup failed, treating the menu as open: %s" % e, db=db_name, ivr=uuid)
+        return {}
+
+    _ivr_hours_cache[key] = hours
+    _ivr_hours_cache_time[key] = now
+    return hours
+
+
+# person_rules: a person's own call rules reach direct calls to them
+#
+# Read off the person's own row: `settings.operational_hours` (Preferences),
+# `call_forwarding` (My Phone / the admin Call Rules drawer) and `greetings`
+# (Greetings). Applied to DIRECT calls only - the EXTENSION route - never to a
+# queue call. Cached per (company, extension) because this runs on the path of
+# every call to a person.
+_person_cache = {}
+_person_cache_time = {}
+
+# The destination types the route chain below the hook knows how to run.
+PERSON_ROUTE_TYPES = ("VOICEMAIL", "EXTENSION", "PHONE", "QUEUE", "IVR", "HANGUP")
+# The ones that can also run AFTER a failed bridge, from inside the same
+# extension. A queue or a menu needs the answer/script sequence of its own
+# branch; a carrier leg needs a provider lookup. Those are rerouted before the
+# ring (forward-all, do-not-disturb, closed) but not after it.
+PERSON_AFTER_RING_TYPES = ("VOICEMAIL", "EXTENSION", "HANGUP")
+# What a stored value may look like: an extension, a uuid, a Mongo id, an
+# E.164 number. build_internal_xml does not escape attribute values, so
+# anything else is refused rather than passed into the document.
+_PERSON_VALUE_RE = re.compile(r"^[A-Za-z0-9+_.@-]{1,64}$")
+
+
+# person_states: a person who is not ACTIVE, or is removed, does not ring
+#
+# Suspended (status SUSPENDED), invited but not yet accepted (PENDING) and
+# removed (deleted_at set - a soft delete leaves status ACTIVE) people must
+# not be rung. Read here, once per person per CALLING_RULES_CACHE_SECONDS.
+# None means "no such person, no status on the row, or the read failed" and
+# must leave the call exactly as it is today.
+_person_state_cache = {}
+_person_state_time = {}
+
+PERSON_STATE_ACTIVE = "ACTIVE"
+
+
+def person_state_of(row):
+    """The state a users row is in, as the product names it. Pure."""
+    if not row:
+        return None
+    if row.get("deleted_at"):
+        return "REMOVED"
+    status = str(row.get("status") or "").strip().upper()
+    if not status:
+        # No status at all is not a decision. Ring as today rather than
+        # silently diverting a person whose row is merely odd.
+        return None
+    if status == PERSON_STATE_ACTIVE:
+        return PERSON_STATE_ACTIVE
+    if status == "PENDING":
+        return "PENDING"
+    return "SUSPENDED"
+
+
+def person_switch_state(company_uuid, extension):
+    ext = str(extension or "").strip()
+    if not company_uuid or not ext:
+        return None
+    key = (company_uuid, ext)
+    now = time.time()
+    if key in _person_state_cache and (now - _person_state_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _person_state_cache[key]
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT status, deleted_at FROM users
+                WHERE company_uuid = %s AND extension = %s
+                LIMIT 1
+            """, (company_uuid, ext))
+            row = cur.fetchone()
+    except Exception as e:
+        log("error", "person state lookup failed, ringing as today: %s" % e,
+            company=company_uuid, extension=ext)
+        return None
+    state = person_state_of(row)
+    _person_state_cache[key] = state
+    _person_state_time[key] = now
+    return state
+
+
+def person_record(company_uuid, extension):
+    """The person's stored rules: {"settings", "call_forwarding", "greetings"}
+    each parsed to an object, or None where there is no such person or the
+    read failed. None must always mean "what happens today".
+    """
+    ext = str(extension or "").strip()
+    if not company_uuid or not ext:
+        return None
+    key = (company_uuid, ext)
+    now = time.time()
+    if key in _person_cache and (now - _person_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _person_cache[key]
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT settings, call_forwarding, greetings FROM users
+                WHERE company_uuid = %s AND extension = %s AND status = 'ACTIVE'
+                LIMIT 1
+            """, (company_uuid, ext))
+            row = cur.fetchone()
+    except Exception as e:
+        # Not cached: the next call tries again, and until then rings as today.
+        log("error", "person rules lookup failed, ringing as today: %s" % e,
+            company=company_uuid, extension=ext)
+        return None
+    record = None
+    if row:
+        record = {}
+        for column in ("settings", "call_forwarding", "greetings"):
+            value = _as_object(row.get(column))
+            record[column] = value if isinstance(value, dict) else {}
+    # "No such person" is cached too - it costs a query per call otherwise.
+    _person_cache[key] = record
+    _person_cache_time[key] = now
+    return record
+
+
+def _person_value(value):
+    text = str(value or "").strip()
+    return text if _PERSON_VALUE_RE.match(text) else ""
+
+
+def _person_dict(value):
+    """A stored block as a dict, or {} - a list, a number or bad JSON where an
+    object was expected is "nothing set", not an error."""
+    value = _as_object(value)
+    return value if isinstance(value, dict) else {}
+
+
+def person_route(action, own_ext, allowed=PERSON_ROUTE_TYPES):
+    """A stored destination block {type, value, enabled, personal, ...} as a
+    route {"type", "value", "label", "name"} the branch chain can run, or
+    None. Only a block that is switched on AND has a known type AND a value
+    counts. Two things the screens do are read back: a VOICEMAIL block marked
+    `personal` may carry an empty value and means the person's own voicemail;
+    a HANGUP block needs no value at all.
+    """
+    action = _person_dict(action)
+    if not action.get("enabled"):
+        return None
+    kind = str(action.get("type") or "").strip().upper()
+    if kind not in allowed:
+        return None
+    value = _person_value(action.get("value"))
+    if not value and kind == "VOICEMAIL" and action.get("personal"):
+        value = _person_value(own_ext)
+    if not value and kind == "HANGUP":
+        value = "HANGUP"
+    if not value:
+        return None
+    label = str(action.get("value_label") or action.get("label") or action.get("name") or "")
+    return {"type": kind, "value": value, "label": label, "name": label}
+
+
+def _own_voicemail(own_ext):
+    return {"type": "VOICEMAIL", "value": own_ext, "label": "", "name": ""}
+
+
+def person_ring_seconds(forwarding, own_ext, company_seconds):
+    """The shorter of the person's own ring time and the company's.
+
+    The person's is the longest `timeout` among their own ACTIVE device rows
+    (`value` == their extension; colleague rows are somebody else's phone)
+    held to RING_SECONDS_MIN..MAX. One bridge rings every device at once, so
+    the device that asked for the most time gets it - an under-ring loses a
+    call, an over-ring does not. Returns (seconds, person_seconds or None).
+    """
+    incoming = _person_dict(_person_dict(forwarding).get("incoming_calls"))
+    devices = incoming.get("device_options")
+    longest = None
+    if isinstance(devices, list):
+        for row in devices:
+            if not isinstance(row, dict) or not row.get("status"):
+                continue
+            if str(row.get("value") or "").strip() != own_ext:
+                continue
+            try:
+                seconds = int(str(row.get("timeout") or "").strip())
+            except (TypeError, ValueError):
+                continue
+            if not (RING_SECONDS_MIN <= seconds <= RING_SECONDS_MAX):
+                continue
+            if longest is None or seconds > longest:
+                longest = seconds
+    if longest is None:
+        return company_seconds, None
+    return min(longest, company_seconds), longest
+
+
+def person_call_plan(record, own_ext, company_seconds):
+    """What this person's own rules say about a direct call to them.
+
+    {"reroute": route or None, "rule": the rule that rerouted or None,
+     "ring_seconds": int, "person_seconds": int or None,
+     "after_ring": route or None, "after_ring_skipped": type or None}
+
+    Never raises: anything unreadable is "no rule", and the caller wraps this
+    in its own guard besides.
+    """
+    plan = {"reroute": None, "rule": None, "ring_seconds": company_seconds,
+            "person_seconds": None, "after_ring": None, "after_ring_skipped": None}
+    own_ext = _person_value(own_ext)
+    if not isinstance(record, dict) or not own_ext:
+        return plan
+    settings = _person_dict(record.get("settings"))
+    forwarding = _person_dict(record.get("call_forwarding"))
+    incoming = _person_dict(forwarding.get("incoming_calls"))
+
+    # 1. Forward all calls - "checked first" on the screen.
+    route = person_route(forwarding.get("forward_calls"), own_ext)
+    if route and not (route["type"] == "EXTENSION" and route["value"] == own_ext):
+        plan["reroute"], plan["rule"] = route, "forward all calls"
+        return plan
+
+    # 2. Do not disturb. Stored as a plain true by every screen today; an
+    # enabled {type, value} block is read as a destination should one appear.
+    dnd = forwarding.get("dnd")
+    if dnd is True or (isinstance(dnd, dict) and dnd.get("enabled")):
+        route = person_route(dnd, own_ext) if isinstance(dnd, dict) else None
+        if not route or (route["type"] == "EXTENSION" and route["value"] == own_ext):
+            route = _own_voicemail(own_ext)
+        plan["reroute"], plan["rule"] = route, "do not disturb"
+        return plan
+
+    # 3. The person's own hours. Same judge as the company's; only a definite
+    # "closed" diverts.
+    hours = _person_dict(settings.get("operational_hours"))
+    if hours and business_hours_state(hours) == OPERATIONAL_HOURS_CLOSED:
+        route = (person_route(hours.get("closed_hour_action"), own_ext)
+                 or person_route(incoming.get("closed_hour_action"), own_ext))
+        if not route or (route["type"] == "EXTENSION" and route["value"] == own_ext):
+            route = _own_voicemail(own_ext)
+        plan["reroute"], plan["rule"] = route, "personal hours closed"
+        return plan
+
+    # 4. The call rings. How long, and what happens if nobody picks up.
+    plan["ring_seconds"], plan["person_seconds"] = person_ring_seconds(forwarding, own_ext, company_seconds)
+    failure = _person_dict(incoming.get("failure_action"))
+    route = person_route(failure, own_ext, allowed=PERSON_AFTER_RING_TYPES)
+    if route and not (route["type"] == "EXTENSION" and route["value"] == own_ext):
+        plan["after_ring"] = route
+    elif not route:
+        kind = str(failure.get("type") or "").strip().upper()
+        if failure.get("enabled") and kind in PERSON_ROUTE_TYPES and kind not in PERSON_AFTER_RING_TYPES:
+            plan["after_ring_skipped"] = kind
+    return plan
+
+
+def person_greeting_actions(company_uuid, extension):
+    """The playback of the person's own voicemail greeting, or [] for the
+    plain beep. Read as `greetings.voicemail`, `voicemail_greeting` or `vm`,
+    whichever is present; fetched once from object storage by the same helper
+    the queue greetings use and played from disk after that.
+    """
+    try:
+        record = person_record(company_uuid, extension)
+        greetings = _person_dict(record.get("greetings")) if isinstance(record, dict) else {}
+        block = None
+        for key in ("voicemail", "voicemail_greeting", "vm"):
+            candidate = _person_dict(greetings.get(key))
+            if candidate:
+                block = candidate
+                break
+        if not block or not block.get("enabled"):
+            return []
+        name = safe_name(block.get("value"))
+        if not name:
+            return []
+        path = fetch_greeting(company_uuid, name, log=log)
+        if not path:
+            log("warn", "personal voicemail greeting could not be fetched, playing the beep only",
+                extension=extension, file=name)
+            return []
+        log("info", "person rule applied", rule="voicemail greeting", extension=extension, file=name)
+        return [{"application": "playback", "data": path}]
+    except Exception as e:
+        log("error", "personal voicemail greeting failed, playing the beep only: %s" % e,
+            extension=extension)
+        return []
+
+
+def person_after_ring_actions(route, own_ext, domain, company_uuid):
+    """What runs after the bridge to the person has failed - busy, no answer,
+    not registered - for a route person_call_plan allowed there."""
+    if not route:
+        return []
+    kind, value = route["type"], route["value"]
+    if kind == "VOICEMAIL":
+        return [
+            {"application": "set", "data": f"accountcode={company_uuid}"},
+            {"application": "set", "data": f"vm_target_extension={value}"},
+            {"application": "answer", "data": ""},
+        ] + person_greeting_actions(company_uuid, value) + [
+            {"application": "lua", "data": FS_SCRIPTS + "save-voicemail.lua"},
+        ]
+    if kind == "EXTENSION":
+        return [{"application": "bridge", "data": f"user/{value}_web@{domain},user/{value}@{domain}"}]
+    if kind == "HANGUP":
+        return [{"application": "hangup", "data": "NORMAL_CLEARING"}]
+    return []
 
 
 _recording_cache = {}
@@ -1409,21 +1964,13 @@ def company_recording_policy(db_name):
     # Recording is on unless a company has explicitly turned it off.
     mode = DEFAULT_RECORDING_MODE
     try:
-        conn = get_db()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT settings FROM `%s`.user_template WHERE name = %%s LIMIT 1" % db_name,
-                (COMPANY_DEFAULT_TEMPLATE,),
-            )
-            row = cur.fetchone() or {}
-            settings = _as_object(row.get("settings"))
-            automatic = _as_object(_as_object(settings.get("recording")).get("automatic"))
-            if "enabled" in automatic:
-                if automatic.get("enabled") is True:
-                    value = str(automatic.get("value") or "").strip().lower()
-                    mode = value if value in ("all", "incoming", "outgoing") else DEFAULT_RECORDING_MODE
-                else:
-                    mode = "off"
+        automatic = _as_object(_as_object(company_section(db_name, "recording")).get("automatic"))
+        if "enabled" in automatic:
+            if automatic.get("enabled") is True:
+                value = str(automatic.get("value") or "").strip().lower()
+                mode = value if value in ("all", "incoming", "outgoing") else DEFAULT_RECORDING_MODE
+            else:
+                mode = "off"
     except Exception as e:
         log("error", "recording policy lookup failed, not recording: %s" % e)
         return "off"
@@ -1449,16 +1996,8 @@ def company_on_demand_enabled(db_name):
     if not db_name:
         return False
     try:
-        conn = get_db()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT settings FROM `%s`.user_template WHERE name = %%s LIMIT 1" % db_name,
-                (COMPANY_DEFAULT_TEMPLATE,),
-            )
-            row = cur.fetchone() or {}
-            settings = _as_object(row.get("settings"))
-            on_demand = _as_object(_as_object(settings.get("recording")).get("on_demand"))
-            return on_demand.get("enabled") is True
+        on_demand = _as_object(_as_object(company_section(db_name, "recording")).get("on_demand"))
+        return on_demand.get("enabled") is True
     except Exception as e:
         log("error", "on-demand policy lookup failed: %s" % e)
         return False
@@ -1520,14 +2059,8 @@ def get_calling_rules(db_name, company_uuid, user_uuid):
         with conn.cursor() as cur:
             # The company rule sits in that company's own database.
             if db_name:
-                cur.execute(
-                    "SELECT settings FROM `%s`.user_template WHERE name = %%s LIMIT 1" % db_name,
-                    (COMPANY_DEFAULT_TEMPLATE,),
-                )
-                row = cur.fetchone() or {}
-                settings = _as_object(row.get("settings"))
                 block = _as_object(
-                    (settings.get("company_calling_permissions") or {}).get("international_calling")
+                    (company_section(db_name, "company_calling_permissions") or {}).get("international_calling")
                 )
                 # Only a literal true restricts. Absent, false or anything else
                 # means no restriction, which is what every account has today.
@@ -1627,6 +2160,13 @@ def build_user_dialplan(params, user, domain):
     provider_ip = provider["host_ip_outbound"]
     formatted_dest = format_outbound_number(dest, provider)
 
+    # site_caller_id: the location's rule. Read after the country check, which
+    # judges the person's OWN number and is left as it is, and before the
+    # carrier leg is built, so the log line, the effective_caller_id_number
+    # set and the From of the bridge all carry the number the rule chose.
+    site_actions, caller_id = site_caller_id_actions(
+        site_caller_id_rule(user.get("site_uuid"), company_uuid), caller_id, company_uuid)
+
     log("info", "outbound call", src=caller_ext, dst=dest, domain=domain,
         caller_id=caller_id, provider=provider["name"],
         formatted=formatted_dest, provider_ip=provider_ip)
@@ -1638,6 +2178,7 @@ def build_user_dialplan(params, user, domain):
         {"application": "set", "data": f"call_dialed=Y"},
         {"application": "set", "data": f"effective_caller_id_name={caller_name}"},
         {"application": "set", "data": f"effective_caller_id_number={caller_id}"},
+    ] + site_actions + [
         {"application": "export", "data": f"sip_h_X-Billable=Y"},
         {"application": "export", "data": f"sip_h_X-Billing-Owner-UUID={company_uuid}"},
         {"application": "export", "data": f"sip_h_X-Outbound=Y"},
@@ -1693,7 +2234,7 @@ def build_inbound_dialplan(params, did_row, domain):
     # Empty whenever the allowance cannot be worked out, which leaves the call
     # unlimited. A limit nobody can calculate must never become a limit of zero:
     # that would silently reject every call to that customer.
-    channel_guard = limit_actions(company_uuid, company_number_count(company_uuid))
+    channel_guard = limit_actions(company_uuid, company_licence_count(company_uuid))
     if channel_guard:
         log("info", "channel limit applied", did=dest, company=company_uuid,
             limit=channel_guard[0]["data"].split()[3])
@@ -1705,15 +2246,43 @@ def build_inbound_dialplan(params, did_row, domain):
     #
     # Only a definite "closed" diverts. "unknown" - no hours set, an
     # unresolvable timezone, unparseable times - behaves exactly as before.
-    if business_hours_state(company_operational_hours(db_name)) == OPERATIONAL_HOURS_CLOSED:
-        # What the owner configured for out of hours, if anything.
-        closed_block = _as_object(call_handling.get("closed_hours"))
+    #
+    # The number keeps hours of its own as well (Numbers > call handling), and
+    # until now nothing read them. Either the company or the number saying
+    # "closed" is enough: a branch line can shut while head office is open, and
+    # a company holiday shuts every line. The number's block carries its own
+    # timezone, so a line in one city owned by a company in another closes on
+    # its own clock.
+    company_closed = business_hours_state(company_operational_hours(db_name)) == OPERATIONAL_HOURS_CLOSED
+    number_hours = number_operational_hours(forward_actions)
+    try:
+        number_closed = business_hours_state(number_hours) == OPERATIONAL_HOURS_CLOSED
+    except Exception as e:
+        log("error", "number hours could not be judged, treating as open: %s" % e, did=dest)
+        number_closed = False
+
+    if company_closed or number_closed:
+        log("info", "outside opening hours", did=dest,
+            closed_by=" and ".join(name for name, shut in (("company", company_closed),
+                                                             ("number", number_closed)) if shut))
+
+        # Where to send the caller, most specific first: the destination set on
+        # the number's own hours screen, then the closed-hours block of the
+        # number's call handling, then (below) voicemail for a number that
+        # rings a person.
+        number_route = closed_hour_action_route(number_hours)
+        if number_route:
+            closed_block = number_route
+            closed_source = "number hours"
+        else:
+            closed_block = _as_object(call_handling.get("closed_hours"))
+            closed_source = "call handling"
         closed_type = str(closed_block.get("type") or "").strip().upper()
         closed_value = closed_block.get("value") or ""
 
         if closed_type and closed_value:
             log("info", "outside opening hours, using the closed-hours destination",
-                did=dest, closed_type=closed_type)
+                did=dest, closed_type=closed_type, source=closed_source)
             route_type = closed_type
             route_value = closed_value
             # The QUEUE branch reads the queue's display name off this block, so
@@ -1755,6 +2324,100 @@ def build_inbound_dialplan(params, did_row, domain):
                 did=dest, queue=route_value, closed_type=queue_closed_type)
             route_type, route_value = queue_closed_type, queue_closed_value
 
+    # A menu may keep its own hours in just the same way - "after six, go to
+    # voicemail" while the company itself is still open - and, like the queue's,
+    # they were read by nothing. Same rule: only a menu that is shut AND has an
+    # enabled destination is diverted. A shut menu with nothing configured runs
+    # exactly as it does today. Every route-type branch sits below this point,
+    # so wherever the menu points - a person, voicemail, a queue, an outside
+    # number - the reroute reaches it.
+    if route_type == "IVR":
+        try:
+            menu_hours = ivr_operational_hours(db_name, route_value)
+            if business_hours_state(menu_hours) == OPERATIONAL_HOURS_CLOSED:
+                menu_route = closed_hour_action_route(menu_hours)
+                if menu_route:
+                    log("info", "the menu itself is closed, using its own destination",
+                        did=dest, ivr=route_value, closed_type=menu_route["type"])
+                    route_type, route_value = menu_route["type"], menu_route["value"]
+                    biz_hours = menu_route
+                else:
+                    log("info", "the menu itself is closed but has no closed-hours destination, running the menu",
+                        did=dest, ivr=route_value)
+        except Exception as e:
+            log("error", "menu hours could not be judged, running the menu: %s" % e,
+                did=dest, ivr=route_value)
+
+    # person_rules: a call that has come through every company, number, queue
+    # and menu check and is about to ring one person is the ONE place that
+    # person's own rules apply (decided 3 Sep 2026: direct calls only, never
+    # queue calls). Forward-all, do-not-disturb and the person's own closed
+    # hours reroute the call into the branch chain below, once, for the
+    # extension originally dialled; the ring time and the after-ring
+    # destination shape the EXTENSION branch itself. Anything unreadable, and
+    # any exception, leaves the call exactly as it is today.
+    ring_seconds = None
+    after_ring = []
+    if route_type == "EXTENSION":
+        try:
+            own_ext = str(route_value or "").strip()
+            plan = person_call_plan(person_record(company_uuid, own_ext), own_ext,
+                                    company_ring_seconds(db_name, company_uuid))
+            if plan["reroute"]:
+                log("info", "person rule applied", rule=plan["rule"], did=dest, extension=own_ext,
+                    to_type=plan["reroute"]["type"], to_value=plan["reroute"]["value"])
+                route_type, route_value = plan["reroute"]["type"], plan["reroute"]["value"]
+                # The QUEUE branch names the queue off this block, as it does
+                # for the number's own closed-hours route.
+                biz_hours = plan["reroute"]
+            else:
+                if plan["person_seconds"] is not None and plan["ring_seconds"] != company_ring_seconds(db_name, company_uuid):
+                    log("info", "person rule applied", rule="ring time", did=dest, extension=own_ext,
+                        seconds=plan["ring_seconds"], person=plan["person_seconds"])
+                ring_seconds = plan["ring_seconds"]
+                if plan["after_ring"]:
+                    log("info", "person rule applied", rule="busy or no answer", did=dest, extension=own_ext,
+                        to_type=plan["after_ring"]["type"], to_value=plan["after_ring"]["value"])
+                    after_ring = person_after_ring_actions(plan["after_ring"], own_ext, domain, company_uuid)
+                elif plan["after_ring_skipped"]:
+                    log("info", "person's busy/no-answer destination cannot run after the ring yet, ending as today",
+                        did=dest, extension=own_ext, to_type=plan["after_ring_skipped"])
+        except Exception as e:
+            log("error", "person rules could not be judged, ringing as today: %s" % e,
+                did=dest, extension=route_value)
+            ring_seconds = None
+            after_ring = []
+
+    # person_states: whichever extension is about to be bridged - the one
+    # dialled, or the colleague a forward-all rule picked - must be ACTIVE. A
+    # suspended, invited-only or removed person has no phone on the switch
+    # (the directory refuses them), so ringing them is a guaranteed failure
+    # that ends in silence. The number's own closed-hours destination is the
+    # admin's stated answer for "nobody is here"; failing that, the person's
+    # voicemail. No ring means no ring-time and no after-ring rule.
+    if route_type == "EXTENSION":
+        try:
+            own_ext = str(route_value or "").strip()
+            person_state = person_switch_state(company_uuid, own_ext)
+            if person_state and person_state != PERSON_STATE_ACTIVE:
+                closed_block = _as_object(call_handling.get("closed_hours"))
+                closed_type = str(closed_block.get("type") or "").strip().upper()
+                closed_value = closed_block.get("value") or ""
+                if closed_type and closed_value and not (closed_type == "EXTENSION" and str(closed_value).strip() == own_ext):
+                    log("info", "person unavailable, using the number's closed-hours destination",
+                        did=dest, extension=own_ext, state=person_state, to_type=closed_type, to_value=closed_value)
+                    route_type, route_value = closed_type, closed_value
+                    biz_hours = closed_block
+                else:
+                    log("info", "person unavailable, using voicemail",
+                        did=dest, extension=own_ext, state=person_state)
+                    route_type = "VOICEMAIL"
+                ring_seconds = None
+                after_ring = []
+        except Exception as e:
+            log("error", "person state could not be judged, ringing as today: %s" % e,
+                did=dest, extension=route_value)
+
     if route_type == "EXTENSION":
         target_ext = route_value
         recording_mode = company_recording_policy(db_name)
@@ -1762,12 +2425,12 @@ def build_inbound_dialplan(params, did_row, domain):
             {"application": "set", "data": f"sip_h_X-Domain={domain}"},
             {"application": "set", "data": f"company_uuid={company_uuid}"},
             {"application": "set", "data": f"sip_h_X-Billing-Owner-UUID={company_uuid}"},
-            {"application": "set", "data": f"call_timeout={company_ring_seconds(db_name, company_uuid)}"},
+            {"application": "set", "data": f"call_timeout={ring_seconds or company_ring_seconds(db_name, company_uuid)}"},
             {"application": "set", "data": "continue_on_fail=true"},
             {"application": "set", "data": "hangup_after_bridge=true"},
         ] + (recording_actions(company_uuid) if should_record(recording_mode, "inbound") else []) + (ondemand_actions(company_uuid, "peer") if company_on_demand_enabled(db_name) else []) + [
             {"application": "bridge", "data": f"user/{target_ext}_web@{domain},user/{target_ext}@{domain}"},
-        ]
+        ] + after_ring
         return build_internal_xml("public", f"inbound-{dest}", channel_guard + actions)
 
     if route_type == "VOICEMAIL":
@@ -1781,6 +2444,10 @@ def build_inbound_dialplan(params, did_row, domain):
             {"application": "set", "data": f"accountcode={company_uuid}"},
             {"application": "set", "data": f"vm_target_extension={target_ext}"},
             {"application": "answer", "data": ""},
+        # person_rules: the person's own greeting, if they saved one and it
+        # can be fetched, played before the beep. Otherwise the beep alone,
+        # as today.
+        ] + person_greeting_actions(company_uuid, target_ext) + [
             # Not the `voicemail` application: mod_voicemail is not loaded on
             # this system and cannot be. This is the path the old generator
             # used, and it needs no module and no sound files - the beep is a
@@ -1948,7 +2615,16 @@ class DialplanHandler(BaseHTTPRequestHandler):
 
         response = NOT_FOUND_TPL
 
-        if context in ("internal", "default") and domain and username:
+        # "xfer" is the context FreeSWITCH routes a REFER target through when
+        # someone transfers a live call. It was not listed here, so every
+        # transfer got NOT_FOUND back, had nowhere to go, and the switch tore
+        # down BOTH legs - the caller and the agent were cut off together.
+        #
+        # A transfer target is just a destination dialled by the same user in
+        # the same tenant, so it takes exactly the internal path: the request
+        # carries the same domain and username, and dest is the extension or
+        # external number being transferred to.
+        if context in ("internal", "default", "xfer") and domain and username:
             user = lookup_user(domain, username)
             if user:
                 response = build_user_dialplan(params, user, domain)

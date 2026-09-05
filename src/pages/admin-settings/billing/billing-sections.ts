@@ -76,7 +76,7 @@ export const BILLING_SECTIONS: BillingSection[] = [
     path: 'invoices',
     label: 'Invoices',
     icon: 'InvoiceIcon',
-    purpose: 'Every charge, with its tax broken out.',
+    purpose: 'Every charge raised on the account, and what it covered.',
   },
   {
     path: 'statement',

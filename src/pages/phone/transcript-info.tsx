@@ -1,4 +1,5 @@
-import { FC, useEffect, useMemo, useState } from 'react';
+import { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { Icon } from '@/assets/icons/icon';
 import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
@@ -6,12 +7,21 @@ import { handleDownloadFile, parseTime } from '@/lib/utils';
 import { ICallDetails } from '.';
 import { AuthenticatedAudio } from '@/components/custom/authenticated-media';
 import { fetchAuthenticatedMedia } from '@/hooks/use-authenticated-media';
+import { generateCallRecap, getCallRecap } from '@/services/api';
+import type { CallRecap } from '@/services/api';
 
 interface TranscriptInfoProps {
   setTranscriptionState: (val: any) => void;
   initialData: string;
   transcriptSrcURL: string;
   callDetails?: ICallDetails;
+  /* The call's own id, when the caller already has it (e.g. xml_cdr_uuid from
+     a call_history row). Preferred over deriving it from transcriptSrcURL:
+     that URL is built from the transcript_file column, which is NULL for
+     most real calls (the esl-manager upload callback that fills it in 404s)
+     - so a screen that only has that column can't offer a recap at all
+     unless it hands over the id it already has some other way. */
+  callUuid?: string;
 }
 
 type SpeakerItem = {
@@ -26,32 +36,9 @@ type SpeakerItem = {
   };
 };
 
-type SentimentScores = {
-  positive: number;
-  neutral: number;
-  negative: number;
-};
-
 type SpeakerWordCount = {
   name: string;
   wordCount: number;
-};
-
-const normalizeKeywords = (rawKeywords: unknown): string[] => {
-  const keywordValues = Array.isArray(rawKeywords) ? rawKeywords : [rawKeywords];
-  const uniqueKeywords = new Map<string, string>();
-
-  keywordValues.forEach((keywordValue) => {
-    if (typeof keywordValue !== 'string') return;
-
-    keywordValue.split(/[,;|]/).forEach((keyword) => {
-      const trimmedKeyword = keyword.trim();
-      if (!trimmedKeyword) return;
-      uniqueKeywords.set(trimmedKeyword.toLowerCase(), trimmedKeyword);
-    });
-  });
-
-  return Array.from(uniqueKeywords.values());
 };
 
 const formatSpeakerName = (name: string, index: number) => {
@@ -151,29 +138,47 @@ const formatSpeakerStartTime = (time?: string) => {
   return `${String(hour12).padStart(2, '0')}:${String(clampedMinutes).padStart(2, '0')} ${meridiem}`;
 };
 
-// const asNumber = (value: unknown) => {
-//   if (typeof value === 'number' && Number.isFinite(value)) return value;
-//   const parsed = Number(value);
-//   return Number.isFinite(parsed) ? parsed : 0;
-// };
+/* The transcript filename is always `<call-uuid>_transcript.json` (esl-manager
+   writes it, the recap backend derives it the same way when the DB link is
+   missing) - so the call's own id can be recovered from the URL that was
+   already built to fetch the file, with no new prop needed at any of this
+   component's five call sites. */
+const deriveCallUuid = (url: string): string => {
+  if (!url) return '';
+  const filename = decodeURIComponent(url.split('/').pop() || '').split('?')[0];
+  const match = filename.match(/^(.*)_transcript\.json$/);
+  return match ? match[1] : '';
+};
 
-// const toPercent = (value: number) => `${Math.round(value * 100)}%`;
+const unwrapRecap = (response: any): CallRecap | null =>
+  response?.data?.data?.result?.recap ?? response?.data?.data?.result ?? response?.data?.result ?? null;
 
 const TranscriptInfo: FC<TranscriptInfoProps> = ({
   setTranscriptionState,
   initialData,
   transcriptSrcURL = '',
+  callUuid: callUuidProp = '',
 }) => {
   const [currentTime, setCurrentTime] = useState<number>(0);
-  const [summary, setSummary] = useState<string>('');
-  const [keywords, setKeywords] = useState<string[]>([]);
   const [speaker, setSpeaker] = useState<SpeakerItem[]>([]);
   const [speakerWordCounts, setSpeakerWordCounts] = useState<SpeakerWordCount[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [hasError, setHasError] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
-  const [sentimentScores, setSentimentScores] = useState<SentimentScores | null>(null);
-  console.log(sentimentScores, 'sentimentScoressentimentScores 1');
+
+  const callUuid = useMemo(
+    () => String(callUuidProp || '').trim() || deriveCallUuid(transcriptSrcURL),
+    [callUuidProp, transcriptSrcURL],
+  );
+
+  /* The AI recap - summary, keywords, intent, sentiment - is a real model
+     call the brand pays for, so (same rule as the Reports > Call History
+     panel) it is read back for free on open and only generated on request.
+     Both surfaces share the same stored row, keyed by call_uuid, so a recap
+     generated from either place shows up in the other for free. */
+  const [recap, setRecap] = useState<CallRecap | null>(null);
+  const [isRecapLoading, setIsRecapLoading] = useState<boolean>(false);
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
   const isTranscriptInvalid = useMemo(
     () =>
@@ -183,15 +188,47 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
     [transcriptSrcURL],
   );
 
+  const loadRecap = useCallback(async () => {
+    if (!callUuid) {
+      setRecap(null);
+      return;
+    }
+    setIsRecapLoading(true);
+    try {
+      const response = await getCallRecap({ call_uuid: callUuid });
+      setRecap(unwrapRecap(response));
+    } catch {
+      setRecap(null);
+    } finally {
+      setIsRecapLoading(false);
+    }
+  }, [callUuid]);
+
+  useEffect(() => {
+    loadRecap();
+  }, [loadRecap]);
+
+  const generateRecapNow = async (force = false) => {
+    if (!callUuid || isGenerating) return;
+    setIsGenerating(true);
+    try {
+      const response = await generateCallRecap({ call_uuid: callUuid, force });
+      const result = unwrapRecap(response);
+      if (result) setRecap(result);
+    } catch {
+      // The panel already has a "Try again" affordance for this - no toast
+      // needed for a call the person can just retry from here.
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   useEffect(() => {
     let isActive = true;
 
     if (isTranscriptInvalid) {
-      setSummary('No summary available');
-      setKeywords([]);
       setSpeaker([]);
       setSpeakerWordCounts([]);
-      setSentimentScores(null);
       setHasError(false);
       setErrorMessage('');
       setIsLoading(false);
@@ -211,39 +248,6 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
           if (!isActive) return;
           if (!data || typeof data !== 'object') {
             throw new Error('Invalid transcript data format');
-          }
-
-          setSummary(typeof data?.summary === 'string' ? data.summary : 'No summary available');
-
-          setKeywords(normalizeKeywords(data?.keywords));
-
-          const average = data;
-          if (average && typeof average === 'object') {
-            const label = String(average.sentiment || '').toLowerCase();
-            // const score = Math.abs(asNumber(average.sentiment_score));
-            console.log(
-              '🚀 ~ scoreTranscriptInfo ~ average:',
-              data,
-              'score',
-              average.sentiment_score,
-              'average',
-              average,
-              'label',
-              label,
-            );
-            setSentimentScores({
-              positive: average.sentiment_scores?.positive
-                ? Number(average.sentiment_scores?.positive)
-                : 0,
-              neutral: average.sentiment_scores?.neutral
-                ? Number(average.sentiment_scores?.neutral)
-                : 0,
-              negative: average.sentiment_scores?.negative
-                ? Number(average.sentiment_scores?.negative)
-                : 0,
-            });
-          } else {
-            setSentimentScores(null);
           }
 
           const transcriptSpeakers: SpeakerItem[] = Array.isArray(data?.speaker)
@@ -334,6 +338,9 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
     );
   }
 
+  const recapBusy = isRecapLoading || isGenerating;
+  const hasRecapContent = Boolean(recap?.summary);
+
   return (
     <div className="w-full h-full min-h-0 bg-white flex flex-col overflow-hidden">
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.7fr)_minmax(19rem,1fr)] flex-1 min-h-0">
@@ -401,10 +408,22 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
         </section>
 
         <aside className="flex flex-col min-h-0">
-          <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70">
+          <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
             <p className="text-xs font-semibold tracking-wide text-gray-600 uppercase">
               Conversation Insights
             </p>
+            {hasRecapContent ? (
+              <button
+                type="button"
+                title="Regenerate from the transcript"
+                aria-label="Regenerate insights"
+                disabled={recapBusy || !callUuid}
+                onClick={() => generateRecapNow(true)}
+                className="cursor-pointer rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
+              </button>
+            ) : null}
           </div>
 
           <div className="min-h-0 overflow-y-auto px-4 py-4 space-y-5">
@@ -413,21 +432,21 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
                 Sentiment
               </p>
 
-              {sentimentScores ? (
+              {recap?.sentiment ? (
                 <div className="mt-auto rounded-2xl border border-ucass-active-bg bg-[linear-gradient(180deg,#ffffff_0%,#f8fbff_100%)] px-2 py-2 ">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#5d7394] max-[380px]:text-[9px] sm:text-[11px]">
-                    Live sentiment
+                    Sentiment · AI estimate
                   </p>
 
                   <div className="mt-2 grid grid-cols-3 gap-2 max-[380px]:gap-1.5 sm:mt-3 sm:gap-3">
                     {[
-                      { label: 'Positive', value: sentimentScores.positive, color: '#22c55e' },
+                      { label: 'Positive', value: recap.sentiment.positive, color: '#22c55e' },
                       {
                         label: 'Neutral',
-                        value: sentimentScores.neutral,
+                        value: recap.sentiment.neutral,
                         color: 'var(--color-ucass-active)',
                       },
-                      { label: 'Negative', value: sentimentScores.negative, color: '#ef4444' },
+                      { label: 'Negative', value: recap.sentiment.negative, color: '#ef4444' },
                     ].map((item) => {
                       const progressAngle = Math.round((item.value / 100) * 360);
 
@@ -441,7 +460,7 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
                           >
                             <div className="flex h-[80%] w-[80%] items-center justify-center rounded-full bg-white text-[#1e3352]">
                               <span className="text-[10px] font-semibold max-[380px]:text-[9px] sm:text-[11px]">
-                                {item.value.toFixed(2)}%
+                                {item.value}%
                               </span>
                             </div>
                           </div>
@@ -455,29 +474,80 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-gray-300 px-3 py-5 text-sm text-gray-500 text-center">
-                  Sentiment data is not available.
+                  {isRecapLoading ? 'Loading…' : 'Generate the recap below to see sentiment.'}
                 </div>
               )}
             </section>
 
-            <section>
-              <p className="text-xs font-semibold tracking-wide text-gray-600 uppercase mb-2">
-                Call Summary
-              </p>
-              <div className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-3">
-                <p className="text-sm text-gray-700 leading-6">
-                  {summary || 'No summary available for this call.'}
-                </p>
-              </div>
-            </section>
-
-            {keywords.length > 0 && (
+            {recap?.intent ? (
               <section>
                 <p className="text-xs font-semibold tracking-wide text-gray-600 uppercase mb-2">
-                  Key Topics
+                  Intent
+                </p>
+                <span className="inline-flex items-center rounded-full border border-primary/25 bg-primary/5 px-3 py-1 text-xs font-semibold text-primary">
+                  {recap.intent}
+                </span>
+              </section>
+            ) : null}
+
+            <section>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold tracking-wide text-gray-600 uppercase">
+                  Call Summary
+                </p>
+                {!hasRecapContent && !recap?.unavailable_reason ? (
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                ) : null}
+              </div>
+
+              {isRecapLoading ? (
+                <p className="flex items-center gap-2 text-xs text-gray-500">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Loading…
+                </p>
+              ) : hasRecapContent ? (
+                <div className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-3">
+                  <p className="text-sm text-gray-700 leading-6">{recap!.summary}</p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-gray-300 px-3 py-4 text-center">
+                  <p className="text-xs text-gray-500 mb-3">
+                    {recap?.unavailable_reason ||
+                      (callUuid
+                        ? 'No AI recap yet for this call.'
+                        : 'This call has no reference to generate a recap from.')}
+                  </p>
+                  {callUuid ? (
+                    <Button
+                      type="button"
+                      variant={recap?.unavailable_reason ? 'outline' : 'primary'}
+                      size="sm"
+                      disabled={isGenerating}
+                      onClick={() => generateRecapNow(true)}
+                    >
+                      {isGenerating ? (
+                        <span className="flex items-center gap-1.5">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Reading the call…
+                        </span>
+                      ) : recap?.unavailable_reason ? (
+                        'Try again'
+                      ) : (
+                        'Generate recap'
+                      )}
+                    </Button>
+                  ) : null}
+                </div>
+              )}
+            </section>
+
+            {recap?.keywords && recap.keywords.length > 0 && (
+              <section>
+                <p className="text-xs font-semibold tracking-wide text-gray-600 uppercase mb-2">
+                  Keywords / Call Tags
                 </p>
                 <div className="flex flex-wrap gap-2 rounded-xl border border-ucass-active-bg bg-[#f7faff] p-2.5">
-                  {keywords.map((kw, index) => (
+                  {recap.keywords.map((kw, index) => (
                     <span
                       key={`${kw}-${index}`}
                       className="inline-flex items-center gap-1.5 rounded-full border border-[#b8d4ff] bg-white px-3 py-1.5 text-xs font-semibold text-primary shadow-[0_1px_3px_rgba(25,99,210,0.1)]"
@@ -493,7 +563,7 @@ const TranscriptInfo: FC<TranscriptInfoProps> = ({
             {speakerRatios.length > 0 && (
               <section>
                 <p className="text-xs font-semibold tracking-wide text-gray-600 uppercase mb-2">
-                  Speak Word Ratio
+                  Talk Ratio
                 </p>
                 <div className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 space-y-3">
                   {speakerRatios.map((item, index) => (

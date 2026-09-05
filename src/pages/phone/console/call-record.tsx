@@ -6,9 +6,10 @@ import { useGetExtensions } from '@/hooks/common';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
 import { getUserNameByExtension } from '@/lib/extension-utility';
+import NumberWithFlag from '@/components/custom/number-with-flag';
 import { Ic } from './icons';
 import { DialNumber, useConsoleDialer } from './dial-number';
-import { initialsOf, isNumberLike } from './copilot-adapter';
+import { formatDuration, initialsOf, isNumberLike, talkSeconds } from './copilot-adapter';
 import type { ConsoleCallRow } from './call-list-column';
 
 /**
@@ -27,10 +28,14 @@ const isMeaningful = (v: unknown) => {
   return Boolean(s) && s.toLowerCase() !== 'na' && s.toLowerCase() !== 'null';
 };
 
-const clock = (value: unknown) => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return '00:00';
-  return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
+/* The API sends `billsec`/`duration` as "HH:MM:SS" strings and only
+   `billsectotal` as a number, so Number() here produced NaN and every leg read
+   00:00. durationSeconds understands all three. */
+/* Unanswered legs show no length: `duration` on those is ring time, not talk
+   time, and printing it claims a conversation that never happened. */
+const clock = (log: any) => {
+  const seconds = talkSeconds(log);
+  return seconds > 0 ? formatDuration(seconds) : '—';
 };
 
 export type RecordLeg = {
@@ -49,10 +54,13 @@ const CallRecord = ({
   row,
   onBack,
   onOpenTranscript,
+  onSelectLeg,
 }: {
   row: ConsoleCallRow;
   onBack: () => void;
   onOpenTranscript: (leg: any) => void;
+  /** Which call in this group the right-hand panel should describe. */
+  onSelectLeg?: (leg: RecordLeg | null) => void;
 }) => {
   const { user } = useUser();
   const { features } = useCompanyFeatures();
@@ -64,6 +72,17 @@ const CallRecord = ({
     search: '',
   });
   const [playingId, setPlayingId] = useState<string | null>(null);
+  /* Opening a leg's transcript used to give no indication of WHICH leg the
+     right-hand panel was describing, once a call had more than one. */
+  const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
+
+  /* One place to record the choice, so the row, the keyboard and all four
+     action buttons agree — and so the panel on the right describes THIS call
+     rather than the whole group it belongs to. */
+  const selectLeg = (leg: RecordLeg) => {
+    setSelectedLegId(leg.id);
+    onSelectLeg?.(leg);
+  };
   const [downloading, setDownloading] = useState<Record<string, boolean>>({});
 
   const companyUuid = String(user?.company_info?.uuid || '').trim();
@@ -85,7 +104,16 @@ const CallRecord = ({
       const selectedUser = extensionList?.find(
         (ex: any) => String(ex?.extension ?? '') === String(log?.extension ?? ''),
       );
+      /* `log.extension` is always whoever PLACED the call, on every leg - so
+         resolving "by" from it named the same person on both an outbound and
+         an inbound leg of the same internal conversation (e.g. "Called by
+         sushil yadav" then "Received by Neel Sahani" back to back, reading as
+         two different people). `contact_name` is already the other party
+         relative to whoever is viewing (fixed server-side in
+         CallListRepository.formatPhoneCallRow), so it takes priority; the
+         extension lookup stays as a fallback for rows without it. */
       const by =
+        String(log?.contact_name || '').trim() ||
         (selectedUser
           ? `${selectedUser?.first_name || ''} ${selectedUser?.last_name || ''}`.trim()
           : '') ||
@@ -95,11 +123,15 @@ const CallRecord = ({
       const start = String(log?.start_stamp ?? '').trim();
 
       return {
-        id: String(log?.uuid || log?.sipcall_id || log?.xml_cdr_uuid || `${i}`),
+        /* `uuid` identifies the call, not the leg, so sibling legs shared an
+           id: pressing play matched every one of them and mounted several
+           autoplaying players on the same file (and React saw duplicate keys).
+           The row index makes each leg's id its own. */
+        id: `${String(log?.uuid || log?.sipcall_id || log?.xml_cdr_uuid || 'leg')}#${i}`,
         raw: log,
         direction: isMissed ? 'miss' : isOutbound ? 'out' : 'in',
         when: start && moment(start).isValid() ? moment(start).format('DD MMM, h:mm A') : '—',
-        duration: clock(log?.billsec ?? log?.duration),
+        duration: clock(log),
         by,
         viaDid: isMeaningful(log?.via_did) ? String(log.via_did).trim() : '',
         recordingUrl:
@@ -131,7 +163,9 @@ const CallRecord = ({
             {row.contactId ? <span className="tag acc">Contact</span> : null}
           </div>
           <div className="record-sub num">
-            <DialNumber number={row.number} />
+            <DialNumber number={row.number}>
+              <NumberWithFlag number={row.number} />
+            </DialNumber>
             <span style={{ color: 'var(--ink-4)' }}>
               {' '}
               · {legs.length} {legs.length === 1 ? 'call' : 'calls'}
@@ -153,9 +187,22 @@ const CallRecord = ({
       <div className="card record-legs">
         {legs.map((leg) => {
           const playing = playingId === leg.id;
+          const selected = selectedLegId === leg.id;
           return (
-            <div className={`leg ${playing ? 'open' : ''}`} key={leg.id}>
-              <div className="leg-row">
+            <div className={`leg ${playing ? 'open' : ''} ${selected ? 'on' : ''}`} key={leg.id}>
+              <div
+                className="leg-row"
+                role="button"
+                tabIndex={0}
+                aria-pressed={selected}
+                onClick={() => selectLeg(leg)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectLeg(leg);
+                  }
+                }}
+              >
                 <div className={`cr-av ${leg.direction === 'miss' ? 'miss' : leg.direction}`}>
                   <Ic
                     n={
@@ -183,7 +230,7 @@ const CallRecord = ({
                     <span className="leg-when num">{leg.when}</span>
                     {leg.viaDid ? (
                       <span>
-                        via <span className="num">{leg.viaDid}</span>
+                        via <NumberWithFlag number={leg.viaDid} className="num" />
                       </span>
                     ) : null}
                     <span className="num">{leg.duration}</span>
@@ -195,7 +242,7 @@ const CallRecord = ({
                 <div className="leg-acts">
                   <button
                     type="button"
-                    className={`legbtn ${playing ? 'on' : ''}`}
+                    className={`legbtn play ${playing ? 'on' : ''}`}
                     title={
                       !leg.recordingUrl
                         ? 'No recording'
@@ -206,16 +253,22 @@ const CallRecord = ({
                             : 'Play recording'
                     }
                     disabled={!leg.recordingUrl || !canListen}
-                    onClick={() => setPlayingId(playing ? null : leg.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectLeg(leg);
+                      setPlayingId(playing ? null : leg.id);
+                    }}
                   >
                     <Ic n={playing ? 'pause' : 'play'} size={14} />
                   </button>
                   <button
                     type="button"
-                    className="legbtn"
+                    className="legbtn dl"
                     title={leg.recordingUrl ? 'Download recording' : 'No recording'}
                     disabled={!leg.recordingUrl || downloading[leg.id]}
-                    onClick={() =>
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectLeg(leg);
                       handleDownloadFile({
                         fileUrl: leg.recordingUrl,
                         name: `${row.name || row.number}-${leg.when}`,
@@ -224,8 +277,8 @@ const CallRecord = ({
                             ...prev,
                             [leg.id]: typeof value === 'function' ? value(prev[leg.id]) : value,
                           })),
-                      })
-                    }
+                      });
+                    }}
                   >
                     <Ic n="dl" size={14} />
                   </button>
@@ -240,16 +293,24 @@ const CallRecord = ({
                           : 'Open transcript'
                     }
                     disabled={!leg.transcriptUrl || !canTranscribe}
-                    onClick={() => onOpenTranscript(leg.raw)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectLeg(leg);
+                      onOpenTranscript(leg.raw);
+                    }}
                   >
-                    <Ic n="book" size={14} />
+                    <Ic n="transcript" size={14} />
                   </button>
                   <button
                     type="button"
                     className="legbtn call"
                     title={`Call ${row.number}`}
                     disabled={!row.number}
-                    onClick={() => dial(row.number)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectLeg(leg);
+                      dial(row.number);
+                    }}
                   >
                     <Ic n="phone" size={14} />
                   </button>

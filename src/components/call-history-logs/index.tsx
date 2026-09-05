@@ -38,7 +38,7 @@ const CallHistoryLogs = ({ data }: ActivityListProps) => {
   const navigate = useNavigate();
   const [recordingUrl, setRecordingUrl] = useState('');
   const [modalState, setModalState] = useState(false);
-  const [{ url, src }, setTranscriptionState] = useState<any>(initialDrawerState);
+  const [{ url, src, callUuid }, setTranscriptionState] = useState<any>(initialDrawerState);
   const [sipcallId, setSipcallId] = useState<string>('');
   const [drawerCallData, setDrawerCallData] = useState<RawCallLog | null>(null);
   const [drawerState, setDrawerState] = useState({
@@ -57,7 +57,7 @@ const CallHistoryLogs = ({ data }: ActivityListProps) => {
   const handleOpenTranscription = (data: RawCallLog) => {
     const url = `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data?.transcript_file}`;
     const src = `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data?.recording_file}`;
-    setTranscriptionState({ url, src });
+    setTranscriptionState({ url, src, callUuid: String(data?.xml_cdr_uuid || '').trim() });
     setDrawerState((prev) => ({ ...prev, transcription: true }));
   };
   const columns = useMemo<ColumnDef<RawCallLog>[]>(
@@ -201,7 +201,12 @@ const CallHistoryLogs = ({ data }: ActivityListProps) => {
         meta: { textAlign: 'center' },
         cell: ({ row }) => {
           const number = row?.original?.caller_id_number;
-          const hasTranscription = Boolean(row?.original?.transcript_file);
+          /* transcript_file is NULL for most real calls (the upload callback
+             that fills it in 404s) even though a transcript usually exists on
+             the switch's disk regardless - see call-history/index.tsx for the
+             same reasoning. Gate on whether the call was answered instead. */
+          const hasTranscription =
+            Boolean(row?.original?.answer_stamp) || Number(row?.original?.billsec) > 0;
           const recordFile = row?.original?.recording_file;
           const recordingSrcUrl = `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${recordFile}`;
           return (
@@ -241,7 +246,7 @@ const CallHistoryLogs = ({ data }: ActivityListProps) => {
               ) : null}
               {canShowTranscriptionAction ? (
                 <CustomTooltip
-                  text={hasTranscription ? 'View transcription' : 'No transcription available'}
+                  text={hasTranscription ? 'Call Intelligence' : 'Call was not answered, so no transcript'}
                   side="top"
                 >
                   <div
@@ -303,6 +308,7 @@ const CallHistoryLogs = ({ data }: ActivityListProps) => {
             <TranscriptInfo
               initialData={src}
               transcriptSrcURL={url}
+              callUuid={callUuid}
               setTranscriptionState={setTranscriptionState}
             />
           }

@@ -35,9 +35,26 @@ import { callList, getInvoice } from '@/services/api';
 import { useGetMyPlanDetails, useGetSavedCards } from '@/hooks/common';
 import { readTotals } from '@/lib/spend-breakdown';
 import { UNAVAILABLE, dateOrUnavailable, knownNumber, moneyOrUnavailable } from '@/lib/billing-money';
-import { describeStoredAllowance } from '@/lib/plan-catalogue';
+import { describeBillingInterval, describeStoredAllowance } from '@/lib/plan-catalogue';
 import { billingAlert } from '@/lib/billing-alerts';
 import { ABSOLUTE, CALL_HISTORY_PATH } from '../billing-sections';
+
+/* Both allowances on one line, or an honest blank.
+ *
+ * A plan record with a zero next to a missing figure has not been filled in -
+ * every plan sold includes minutes - so "0 minutes · Not available yet" is a
+ * claim, not a fact. Figures that are known are printed; a zero standing next
+ * to an unknown is treated as unknown too. */
+const describeIncludedAllowances = (minutes: unknown, texts: unknown): string => {
+  const parts = [
+    describeStoredAllowance(minutes, 'minutes'),
+    describeStoredAllowance(texts, 'texts'),
+  ];
+  const known = parts.filter((part) => part !== UNAVAILABLE);
+  if (known.length === parts.length) return parts.join(' · ');
+  const meaningful = known.filter((part) => !/^0 /.test(part));
+  return meaningful.length ? meaningful.join(' · ') : UNAVAILABLE;
+};
 
 /* Today and the first of this month, as plain calendar dates. Used both for the
    "this month" tile and for every "is this soon?" decision on the page, so the
@@ -257,7 +274,7 @@ const BillingSummary = () => {
                 description={current?.plan_name || 'No plan chosen yet'}
                 control={
                   <span className="text-sm font-semibold text-gray-900">
-                    {current?.plan_duration ? `Billed every ${current.plan_duration}` : UNAVAILABLE}
+                    {describeBillingInterval(current?.plan_duration) ?? UNAVAILABLE}
                   </span>
                 }
               />
@@ -272,8 +289,7 @@ const BillingSummary = () => {
                 description="Per seat. Past an allowance the service keeps working and each further minute or text comes off your credit."
                 control={
                   <span className="text-sm font-semibold tabular-nums text-gray-900">
-                    {describeStoredAllowance(current?.call_duration, 'minutes')} ·{' '}
-                    {describeStoredAllowance(current?.sms, 'texts')}
+                    {describeIncludedAllowances(current?.call_duration, current?.sms)}
                   </span>
                 }
               />

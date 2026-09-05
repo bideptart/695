@@ -2,27 +2,24 @@
  *
  * The Roles screen next door answers "what may this person do". It has no answer
  * for "to whom", so a role that grants "edit user" grants it over everybody. This
- * screen is where the second half is written down: this person covers the whole
- * company, this one covers London and Manchester, this one covers the support
- * queue and nothing else.
+ * screen writes down the second half, per person: this admin covers the whole
+ * company, this one covers Delhi and Mumbai, this one covers Sales and nothing
+ * else. "Location admin, in Delhi." "Group admin, for Sales."
  *
- * The rules — what a valid scope is, who each scope reaches, who may change one —
- * live in `lib/admin-scope.ts` with their own tests. This file is only the part
- * somebody touches.
+ * The scope is saved on the person's own record through POST /api/person/scope/:uuid
+ * and the server reads it on every request that acts on a person (edit, remove,
+ * change role, suspend, reactivate, restore). The server check runs in report
+ * mode until it is switched on: it writes down what it would have refused and
+ * lets the request through. The card says exactly that.
  *
- * It is deliberately honest about what it is. The platform's API does not check
- * scope on any request today, so what is saved here is a written record of who
- * should administer what, not a lock. The card says exactly that, and it will
- * keep saying it until the API enforces it. An administrator told their locations
- * are separated, when nothing separates them, would find out the wrong way.
- *
- * Stored under `settings.admin_scopes` on the company record, the same place the
- * other company-wide lists live.
+ * The rules — who may set a scope, what a valid one is — are in
+ * `lib/admin-scope.ts`, the same rules the server applies. This file is only the
+ * part somebody touches.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { Building2, ShieldCheck, Users } from 'lucide-react';
 
 import Loader from '@/components/custom/loader';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
@@ -30,32 +27,30 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { handleAlert } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
-import { getDepartmentList, getUserList, siteList } from '@/services/api';
+import { getDepartmentList, getPersonScopes, getUserList, setPersonScope, siteList } from '@/services/api';
 import {
-  COMPANY_DEFAULTS_QUERY_KEY,
-  fetchCompanyDefaults,
-  saveCompanyDefaults,
-} from '@/lib/company-defaults';
-import {
-  TIERS,
-  canEditScope,
+  LEVELS,
+  blankScope,
+  canSetScope,
   checkScope,
-  coverageOf,
   describeScope,
   isScopeSaveable,
   normaliseScope,
-  readScopes,
-  scopeFor,
+  reachOf,
   type AdminScope,
   type Directory,
   type Person,
-  type ScopeTier,
+  type ScopeActor,
+  type ScopeLevel,
+  type ScopeRow,
+  type SystemRole,
 } from '@/lib/admin-scope';
 
-const STORE_KEY = 'admin_scopes';
+export const PERSON_SCOPES_QUERY_KEY = ['personScopes'];
 
 const nameOf = (person: any): string =>
   `${person?.first_name || ''} ${person?.last_name || ''}`.trim() ||
@@ -63,50 +58,38 @@ const nameOf = (person: any): string =>
   person?.extension ||
   'Unknown';
 
-/* A department's location arrives as a JSON string of `{ label, value }`, which is
-   how the department form writes it. Anything else means no location is set, and
-   the scope rules treat that as "we cannot tell" rather than guessing. */
-const departmentSiteUuid = (raw: unknown): string | null => {
-  if (!raw) return null;
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    const value = (parsed as any)?.value;
-    return typeof value === 'string' && value ? value : null;
-  } catch {
-    return null;
-  }
-};
-
-const departmentMembers = (raw: unknown): string[] => {
+const parseMembers = (raw: unknown): string[] => {
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((member: any) => String(member?.user_uuid || member?.uuid || ''))
-      .filter(Boolean);
+    return parsed.map((member: any) => String(member?.user_uuid || member?.uuid || '')).filter(Boolean);
   } catch {
     return [];
   }
 };
 
-const blankScope = (personUuid: string): AdminScope => ({
-  personUuid,
-  tier: 'location',
-  locationUuids: [],
-  departmentUuids: [],
-});
+const toggleIn = (list: string[], uuid: string) =>
+  list.includes(uuid) ? list.filter((item) => item !== uuid) : [...list, uuid];
 
 const AdminScopePage = () => {
   const queryClient: any = useQueryClient();
   const { user } = useUser();
   const myUuid = String((user as any)?.user_info?.uuid || '');
-  const [scopes, setScopes] = useState<AdminScope[]>([]);
-  const [editing, setEditing] = useState<AdminScope | null>(null);
-  const [dirty, setDirty] = useState(false);
 
-  const { data: stored, isLoading } = useQuery({
-    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
-    queryFn: fetchCompanyDefaults,
+  const [chosen, setChosen] = useState<string>('');
+  const [draft, setDraft] = useState<AdminScope | null>(null);
+
+  const { data: scopeRows = [], isLoading: scopesLoading } = useQuery({
+    queryKey: PERSON_SCOPES_QUERY_KEY,
+    queryFn: getPersonScopes,
+    select: (res: any): ScopeRow[] => {
+      const list = res?.data?.data?.result?.rows;
+      return (Array.isArray(list) ? list : []).map((row: any) => ({
+        uuid: String(row?.uuid || ''),
+        system_role: (row?.system_role || null) as SystemRole,
+        admin_scope: normaliseScope(row?.admin_scope),
+      }));
+    },
   });
 
   const { data: people = [], isLoading: peopleLoading } = useQuery({
@@ -124,124 +107,106 @@ const AdminScopePage = () => {
     queryFn: () => fetchAllPages(getDepartmentList),
   });
 
-  useEffect(() => {
-    if (!stored) return;
-    setScopes(readScopes((stored as any)?.settings?.[STORE_KEY]));
-    setDirty(false);
-  }, [stored]);
-
   const directory: Directory = useMemo(
     () => ({
       locations: (sites as any[]).map((site) => ({
         uuid: String(site?.uuid || ''),
         name: site?.name || 'Unnamed location',
       })),
-      departments: (departments as any[]).map((department) => ({
+      groups: (departments as any[]).map((department) => ({
         uuid: String(department?.uuid || ''),
-        name: department?.name || 'Unnamed department',
-        locationUuid: departmentSiteUuid(department?.site),
+        name: department?.name || 'Unnamed group',
       })),
     }),
     [sites, departments],
   );
 
-  /** People with their location and their department memberships attached. */
+  const roleByUuid = useMemo(() => {
+    const map = new Map<string, ScopeRow>();
+    scopeRows.forEach((row) => map.set(row.uuid, row));
+    return map;
+  }, [scopeRows]);
+
+  /** People with their location and their group memberships attached. */
   const roster: Person[] = useMemo(() => {
     const byUser = new Map<string, string[]>();
     (departments as any[]).forEach((department) => {
       const uuid = String(department?.uuid || '');
-      departmentMembers(department?.members).forEach((member) => {
+      parseMembers(department?.members).forEach((member) => {
         byUser.set(member, [...(byUser.get(member) || []), uuid]);
       });
     });
-
     return (people as any[]).map((person) => ({
       uuid: String(person?.uuid || ''),
       name: nameOf(person),
       locationUuid: person?.site_uuid || null,
-      departmentUuids: byUser.get(String(person?.uuid || '')) || [],
+      groupUuids: byUser.get(String(person?.uuid || '')) || [],
     }));
   }, [people, departments]);
 
   const personName = (uuid: string) =>
     roster.find((person) => person.uuid === uuid)?.name || 'Somebody who has since left';
 
+  const actorOf = (uuid: string): ScopeActor => {
+    const row = roleByUuid.get(uuid);
+    return { uuid, role: row?.system_role ?? null, scope: row?.admin_scope ?? null };
+  };
+  const me = actorOf(myUuid);
+
+  /* The administrators: everybody the server resolves to an admin role other
+     than the owner. Sorted so the ones with a scope written down come first. */
+  const admins = useMemo(
+    () =>
+      scopeRows
+        .filter((row) => row.system_role === 'MANAGER' || row.system_role === 'SUB-ADMIN')
+        .map((row) => ({ ...row, name: personName(row.uuid), decision: canSetScope(me, actorOf(row.uuid)) }))
+        .sort((a, b) => {
+          const aHas = a.admin_scope && a.admin_scope.level !== 'company' ? 0 : 1;
+          const bHas = b.admin_scope && b.admin_scope.level !== 'company' ? 0 : 1;
+          return aHas - bHas || a.name.localeCompare(b.name);
+        }),
+    [scopeRows, roster, myUuid],
+  );
+
   const { mutate: save, isPending } = useMutation({
-    mutationFn: saveCompanyDefaults,
+    mutationFn: ({ uuid, scope }: { uuid: string; scope: AdminScope }) => setPersonScope(uuid, scope),
     onSuccess: () => {
-      handleAlert({ text: 'Admin scopes saved.', type: 'success' });
-      queryClient.invalidateQueries({ queryKey: COMPANY_DEFAULTS_QUERY_KEY });
-      setDirty(false);
+      handleAlert({ text: 'Admin scope saved.', type: 'success' });
+      queryClient.invalidateQueries({ queryKey: PERSON_SCOPES_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: ['directoryPersonScopes'] });
+      setChosen('');
+      setDraft(null);
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: error?.response?.data?.message || 'The scope could not be saved.',
+        type: 'error',
+      });
     },
   });
 
-  /* Everything else on the company record travels through untouched — writing
-     only this key would delete the rest. */
-  const persist = (next: AdminScope[]) => {
-    const settings = { ...((stored as any)?.settings || {}), [STORE_KEY]: next };
-    save({
-      uuid: (stored as any)?.uuid,
-      settings,
-      greetings: (stored as any)?.greetings ?? {},
-    });
+  const startEditing = (uuid: string) => {
+    setChosen(uuid);
+    setDraft(roleByUuid.get(uuid)?.admin_scope ?? blankScope());
   };
 
-  /* The scope the signed-in person is working from. Nobody has one written down
-     until somebody writes one, and until then every administrator covers the
-     whole company — so that is what an absent entry means here too. */
-  const mine: AdminScope = scopeFor(scopes, myUuid) || {
-    personUuid: myUuid,
-    tier: 'company',
-    locationUuids: [],
-    departmentUuids: [],
-  };
+  const problems = draft ? checkScope(draft, directory) : [];
+  const chosenDecision = chosen ? canSetScope(me, actorOf(chosen)) : { allowed: false, reason: '' };
+  const canSave = Boolean(draft) && isScopeSaveable(problems) && chosenDecision.allowed;
+  const reach = draft ? reachOf(draft, roster) : null;
 
-  /* Nobody widens their own reach. The refusal is shown as its own sentence
-     rather than as a button that quietly does nothing. */
-  const mayEdit = (subject: AdminScope) => canEditScope(mine, subject);
-
-  const problems = editing ? checkScope(editing, directory) : [];
-  const canSaveEditor = editing ? isScopeSaveable(problems) && mayEdit(editing).allowed : false;
-  const preview = editing ? coverageOf(editing, roster, directory) : null;
-
-  const commitEditor = () => {
-    if (!editing || !canSaveEditor) return;
-    const clean = normaliseScope(editing);
-    const next = [
-      ...scopes.filter((scope) => scope.personUuid !== clean.personUuid),
-      clean,
-    ].sort((a, b) => personName(a.personUuid).localeCompare(personName(b.personUuid)));
-    setScopes(next);
-    setEditing(null);
-    setDirty(true);
-  };
-
-  const removeScope = (personUuid: string) => {
-    setScopes((list) => list.filter((scope) => scope.personUuid !== personUuid));
-    setDirty(true);
-  };
-
-  const toggleIn = (list: string[], uuid: string) =>
-    list.includes(uuid) ? list.filter((item) => item !== uuid) : [...list, uuid];
-
-  /* Who is not on the list yet. Somebody can only hold one scope, so the picker
-     offers everybody who does not already have one — and never the signed-in
-     person, who is not allowed to decide their own reach. */
-  const unassigned = roster.filter(
-    (person) =>
-      !scopes.some((scope) => scope.personUuid === person.uuid) &&
-      mayEdit(blankScope(person.uuid)).allowed,
-  );
+  const setLevel = (level: ScopeLevel) =>
+    setDraft((current) => (current ? { ...current, level } : current));
 
   return (
     <AdminPage
       section="People"
       title="Admin scope"
-      description="Step 3 of four. A role says what somebody may do. This says who they may do it to — the whole company, chosen locations, or chosen departments."
+      description="A role says what an administrator may do. This says who they may do it to: the whole company, chosen locations, or chosen groups."
       actions={<AreaNav current="/admin-settings/admin-scope" />}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        {isLoading || peopleLoading ? (
+        {scopesLoading || peopleLoading ? (
           <Loader />
         ) : (
           <>
@@ -249,150 +214,77 @@ const AdminScopePage = () => {
               title="Who administers what"
               icon={<ShieldCheck className="h-4 w-4" />}
               description={
-                scopes.length
-                  ? `${scopes.length} ${scopes.length === 1 ? 'person has' : 'people have'} a scope written down. Anybody not listed is treated as covering the whole company, which is what happens today.`
-                  : 'Nobody has a scope yet, so every administrator covers the whole company — including people at other locations.'
+                admins.length
+                  ? 'Every administrator except the account owner. Anybody without a scope covers the whole company, which is what happens today.'
+                  : 'Nobody holds an admin role yet, apart from the account owner. Give somebody one under Roles first.'
               }
               status="coming-soon"
               note={
                 <>
-                  Coming soon. This is saved on your company record and nothing acts on it yet: an
-                  administrator&rsquo;s scope is never checked, so it is a written record of who{' '}
-                  <em>should</em> manage what rather than a restriction. Decide it now and it is
-                  ready the day it arrives.
+                  Saved now. Enforced on the server in report mode until switched on: the server
+                  writes down what it would have refused, and does not refuse it yet. The account
+                  owner always covers the whole company.
                 </>
               }
-              aside={
-                dirty ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    disabled={isPending}
-                    onClick={() => persist(scopes)}
-                  >
-                    {isPending ? 'Saving…' : 'Save changes'}
-                  </Button>
-                ) : null
-              }
             >
-              {scopes.length === 0 ? (
+              {!me.role || (me.role !== 'ADMIN' && me.role !== 'MANAGER') ? (
                 <SettingRow
-                  label="Nothing written down"
-                  description="Most companies start with the person who runs each location."
+                  label="Read only for you"
+                  description="Only the account owner or an account admin can change a scope."
                 />
-              ) : (
-                scopes.map((scope) => {
-                  const cover = coverageOf(scope, roster, directory);
-                  const decision = mayEdit(scope);
-                  return (
-                    <SettingRow
-                      key={scope.personUuid}
-                      label={personName(scope.personUuid)}
-                      description={
-                        <>
-                          {describeScope(scope, directory)} — reaches {cover.people} of{' '}
-                          {cover.totalPeople} people
-                          {cover.unplaced > 0 ? (
-                            <>
-                              {' '}
-                              ({cover.unplaced}{' '}
-                              {scope.tier === 'location'
-                                ? 'have no location set, so they are left out'
-                                : 'are in no department, so they are left out'}
-                              )
-                            </>
-                          ) : null}
-                          .{decision.allowed ? null : <> {decision.reason}</>}
-                        </>
-                      }
-                      control={
-                        <div className="flex items-center gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={!decision.allowed}
-                            onClick={() => setEditing({ ...scope })}
-                          >
-                            Change
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="transparent"
-                            disabled={!decision.allowed}
-                            onClick={() => removeScope(scope.personUuid)}
-                            aria-label={`Remove the scope for ${personName(scope.personUuid)}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      }
-                    />
-                  );
-                })
-              )}
+              ) : null}
 
-              <SettingRow
-                label="Give somebody a scope"
-                description={
-                  unassigned.length
-                    ? 'Pick the person, then choose how far they reach.'
-                    : 'Everybody already has one.'
-                }
-                control={
-                  <select
-                    aria-label="Choose a person to give a scope to"
-                    className="h-10 w-full min-w-56 rounded-md border border-gray-300 bg-white px-3 text-sm outline-none focus:border-primary disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-slate-500"
-                    value=""
-                    disabled={unassigned.length === 0}
-                    onChange={(event) => {
-                      if (!event.target.value) return;
-                      setEditing(blankScope(event.target.value));
-                    }}
-                  >
-                    <option value="">Choose a person…</option>
-                    {unassigned.map((person) => (
-                      <option key={person.uuid} value={person.uuid}>
-                        {person.name}
-                      </option>
-                    ))}
-                  </select>
-                }
-              />
+              {admins.map((admin) => (
+                <SettingRow
+                  key={admin.uuid}
+                  label={admin.name}
+                  description={
+                    <>
+                      {roleDisplayName(admin.system_role || '')} · {describeScope(admin.admin_scope, directory)}
+                      {admin.decision.allowed ? null : <> — {admin.decision.reason}</>}
+                    </>
+                  }
+                  control={
+                    <Button
+                      type="button"
+                      variant={chosen === admin.uuid ? 'primary' : 'outline'}
+                      disabled={!admin.decision.allowed}
+                      onClick={() => startEditing(admin.uuid)}
+                    >
+                      {chosen === admin.uuid ? 'Editing' : 'Change'}
+                    </Button>
+                  }
+                />
+              ))}
             </SettingCard>
 
-            {editing ? (
+            {draft && chosen ? (
               <SettingCard
-                title={`How far ${personName(editing.personUuid)} reaches`}
+                title={`How far ${personName(chosen)} reaches`}
                 icon={<Users className="h-4 w-4" />}
                 description="Everything inside the scope is theirs to administer. Everything outside it is not."
               >
-                {TIERS.map((tier) => (
+                {LEVELS.map((item) => (
                   <SettingRow
-                    key={tier.tier}
-                    label={tier.label}
-                    description={tier.description}
+                    key={item.level}
+                    label={item.label}
+                    description={item.description}
                     control={
                       <input
                         type="radio"
-                        name="admin-scope-tier"
-                        aria-label={tier.label}
-                        checked={editing.tier === tier.tier}
-                        onChange={() =>
-                          setEditing((current) =>
-                            current
-                              ? normaliseScope({ ...current, tier: tier.tier as ScopeTier })
-                              : current,
-                          )
-                        }
+                        name="admin-scope-level"
+                        aria-label={item.label}
+                        checked={draft.level === item.level}
+                        onChange={() => setLevel(item.level)}
                       />
                     }
                   />
                 ))}
 
-                {editing.tier === 'location' ? (
+                {draft.level === 'location' ? (
                   <SettingRow
                     label="Locations they manage"
-                    description="One for an location manager, several for somebody who covers a region."
+                    description="One for a location admin, several for somebody who covers a region."
                   >
                     <div className="flex flex-col gap-2">
                       {directory.locations.length === 0 ? (
@@ -403,16 +295,13 @@ const AdminScopePage = () => {
                         directory.locations.map((location) => (
                           <label key={location.uuid} className="flex items-center gap-3 text-sm">
                             <Checkbox
-                              checked={editing.locationUuids.includes(location.uuid)}
+                              checked={draft.location_uuids.includes(location.uuid)}
                               onCheckedChange={() =>
-                                setEditing((current) =>
+                                setDraft((current) =>
                                   current
                                     ? {
                                         ...current,
-                                        locationUuids: toggleIn(
-                                          current.locationUuids,
-                                          location.uuid,
-                                        ),
+                                        location_uuids: toggleIn(current.location_uuids, location.uuid),
                                       }
                                     : current,
                                 )
@@ -427,36 +316,30 @@ const AdminScopePage = () => {
                   </SettingRow>
                 ) : null}
 
-                {editing.tier === 'department' ? (
+                {draft.level === 'group' ? (
                   <SettingRow
-                    label="Departments they manage"
-                    description="They reach the people in these departments, wherever those people sit."
+                    label="Groups they manage"
+                    description="They reach the people in these groups, wherever those people sit."
                   >
                     <div className="flex flex-col gap-2">
-                      {directory.departments.length === 0 ? (
+                      {directory.groups.length === 0 ? (
                         <p className="text-sm text-gray-600">
-                          No departments yet. Add one under Phone System before using this scope.
+                          No groups yet. Add one under Phone System before using this scope.
                         </p>
                       ) : (
-                        directory.departments.map((department) => (
-                          <label key={department.uuid} className="flex items-center gap-3 text-sm">
+                        directory.groups.map((group) => (
+                          <label key={group.uuid} className="flex items-center gap-3 text-sm">
                             <Checkbox
-                              checked={editing.departmentUuids.includes(department.uuid)}
+                              checked={draft.group_uuids.includes(group.uuid)}
                               onCheckedChange={() =>
-                                setEditing((current) =>
+                                setDraft((current) =>
                                   current
-                                    ? {
-                                        ...current,
-                                        departmentUuids: toggleIn(
-                                          current.departmentUuids,
-                                          department.uuid,
-                                        ),
-                                      }
+                                    ? { ...current, group_uuids: toggleIn(current.group_uuids, group.uuid) }
                                     : current,
                                 )
                               }
                             />
-                            {department.name}
+                            {group.name}
                           </label>
                         ))
                       )}
@@ -464,18 +347,18 @@ const AdminScopePage = () => {
                   </SettingRow>
                 ) : null}
 
-                {preview ? (
+                {reach ? (
                   <SettingRow
                     label="What this reaches"
                     description={
-                      editing.tier === 'company'
-                        ? `Everybody — all ${preview.totalPeople} people, ${preview.locations || directory.locations.length} locations and ${preview.departments} departments.`
-                        : `${preview.people} of ${preview.totalPeople} people${
-                            preview.unplaced > 0
-                              ? `. ${preview.unplaced} ${
-                                  editing.tier === 'location'
+                      draft.level === 'company'
+                        ? `Everybody — all ${reach.totalPeople} people.`
+                        : `${reach.people} of ${reach.totalPeople} people${
+                            reach.unplaced > 0
+                              ? `. ${reach.unplaced} ${
+                                  draft.level === 'location'
                                     ? 'have no location set and are left out'
-                                    : 'are in no department and are left out'
+                                    : 'are in no group and are left out'
                                 }`
                               : ''
                           }.`
@@ -492,16 +375,23 @@ const AdminScopePage = () => {
                 ))}
 
                 <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-                  <Button type="button" variant="transparent" onClick={() => setEditing(null)}>
+                  <Button
+                    type="button"
+                    variant="transparent"
+                    onClick={() => {
+                      setChosen('');
+                      setDraft(null);
+                    }}
+                  >
                     Cancel
                   </Button>
                   <Button
                     type="button"
                     variant="primary"
-                    disabled={!canSaveEditor}
-                    onClick={commitEditor}
+                    disabled={!canSave || isPending}
+                    onClick={() => draft && save({ uuid: chosen, scope: draft })}
                   >
-                    Use this scope
+                    {isPending ? 'Saving…' : 'Save scope'}
                   </Button>
                 </div>
               </SettingCard>

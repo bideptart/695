@@ -23,7 +23,9 @@ export const canShowItem = (item: any, isAdmin: boolean) => {
   return true;
 };
 
-export const adminSettingArr = (features: any, IS_ADMIN: boolean) =>
+/* IS_ACCOUNT_ADMIN: the person holds the account-admin role (the one shown as
+   "Location admin"), which may set admin scopes alongside the owner. */
+export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADMIN = false) =>
   [
     {
       title: 'Captain',
@@ -95,7 +97,10 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean) =>
           icon: 'GreetingIcon',
           path: '/admin-settings/account/greetings',
         },
-        { title: 'Media Files', icon: 'MediaIcon', path: '/admin-settings/account/media' },
+        /* Media Files used to sit here. The library holds the whole company's
+           audio — IVR prompts, queue greetings, voicemail — not one person's,
+           so it now lives under Phone System beside IVR Menus. The old path
+           still redirects there. */
         {
           title: 'Security & Privacy',
           icon: 'ShieldIcon',
@@ -129,14 +134,18 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean) =>
           enabled: IS_ADMIN,
           visible: IS_ADMIN,
         },
-        /* Admin scope is not listed. It is a working screen -- a real form with a
-           real save -- but nothing reads what it saves: `canActOn` in
-           src/lib/admin-scope.ts is not called anywhere in the product, so an
-           administrator scoped to one location can still edit every other. The
-           screen says so itself, and being honest about it is right, but a
-           navigation entry is a claim that a thing is available. The route and
-           the code stay; put this back the day canActOn is wired into the
-           permission checks. */
+        {
+          /* Who a role reaches: the whole company, chosen locations or chosen
+             groups. Saved on the person's record and read by the server on
+             every request that acts on a person (report mode until switched
+             on). The account owner and account admins set it; the entry is
+             shown to both. */
+          title: 'Admin scope',
+          icon: 'RoleIcon',
+          path: '/admin-settings/admin-scope',
+          enabled: IS_ADMIN || IS_ACCOUNT_ADMIN,
+          visible: IS_ADMIN || IS_ACCOUNT_ADMIN,
+        },
       ].filter(Boolean),
     },
     {
@@ -215,9 +224,10 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean) =>
           visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
         },
         {
-          /* A department is a group calls route to, so it belongs beside the
-             other routing groups rather than under People. */
-          title: 'Departments',
+          /* A group is a team calls route to, so it belongs beside the other
+             routing targets rather than under People. The path keeps the
+             platform's own word; only the label changes. */
+          title: 'Groups',
           path: '/admin-settings/phone/departments',
           icon: 'DepartmentIcon1',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
@@ -229,6 +239,17 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean) =>
           icon: 'PhoneCallingLine',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.IVR),
           visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
+        },
+        {
+          /* The company's audio library: the prompts IVR menus play, the
+             greetings queues and groups use, and voicemail messages. It was
+             under My Account, where it read as one person's files and an admin
+             building a menu could not find it. The screen's own permission
+             (settings.action.greeting) still decides who may add or delete. */
+          title: 'Media Files',
+          path: '/admin-settings/phone/media',
+          icon: 'MediaIcon',
+          extraActiveTab: ['phone/media/'],
         },
       ].filter(Boolean),
     },
@@ -431,7 +452,11 @@ const Sidebar = () => {
   const { user = {} } = useUser();
   const { features } = useCompanyFeatures();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
-  const settingsItems = useMemo(() => adminSettingArr(features, IS_ADMIN), [features, IS_ADMIN]);
+  const IS_ACCOUNT_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'MANAGER';
+  const settingsItems = useMemo(
+    () => adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN),
+    [features, IS_ADMIN, IS_ACCOUNT_ADMIN],
+  );
 
   /* Admin has ~35 screens; typing beats opening sections one by one. A section
      matches if its own name matches, or any screen inside it does — and when it

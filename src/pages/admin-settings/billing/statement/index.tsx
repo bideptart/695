@@ -9,7 +9,7 @@ import Loader from '@/components/custom/loader';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { allowanceMeter } from '@/lib/allowance-meter';
 import { knownNumber, moneyOrUnavailable } from '@/lib/billing-money';
-import { UNLIMITED_STORED_THRESHOLD } from '@/lib/plan-catalogue';
+import { UNLIMITED_STORED_THRESHOLD, describeBillingPeriod } from '@/lib/plan-catalogue';
 import '@/components/mcm/mcm-page.css';
 
 /**
@@ -240,7 +240,8 @@ const StatementOfAccount = () => {
             <div>
               <h2>{plan?.plan_name || 'Current plan'}</h2>
               <p>
-                {moneyOrUnavailable(planPrice)} per {plan?.plan_duration || 'month'}
+                {moneyOrUnavailable(planPrice)} per{' '}
+                {describeBillingPeriod(plan?.plan_duration) ?? 'billing period'}
                 {plan?.discount_enabled ? ' · discounted' : ''}
                 {plan?.is_trial === 'Y' ? ' · trial' : ''}
               </p>

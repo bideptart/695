@@ -143,12 +143,17 @@ export const useLiveContactCentre = (selectedRange: any) => {
     return map;
   }, [queueStatsRows]);
 
+  // A queue that has not been offered a call has no service level yet. The
+  // feed still sends 0% for it (the percentage is forced to zero when
+  // total_calls is zero), and read as a figure that 0% is a breach — Home
+  // raised a red "breaching service level" for a queue nobody had rung. Such
+  // queues are left out here, so every reader sees "no data" rather than 0.
   const liveSlaByName = useMemo(() => {
     const map: Record<string, number> = {};
     (liveQueueCalls || []).forEach((queue: any) => {
-      if (queue?.name && typeof queue?.sla_within_20_sec_percent === 'number') {
-        map[String(queue.name).toLowerCase()] = queue.sla_within_20_sec_percent;
-      }
+      if (!queue?.name || typeof queue?.sla_within_20_sec_percent !== 'number') return;
+      if (typeof queue?.total_calls === 'number' && queue.total_calls <= 0) return;
+      map[String(queue.name).toLowerCase()] = queue.sla_within_20_sec_percent;
     });
     return map;
   }, [liveQueueCalls]);

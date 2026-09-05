@@ -3,7 +3,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { formInitialState } from '../../constants';
 import AddUserInfo from './add-user-info';
 import SetupOption from './setup-options';
-import Stepper from '@/components/custom/stepper';
+import { ChevronRight } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addMember } from '@/services/api';
 import Loader from '@/components/custom/loader';
@@ -149,13 +149,24 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState }) => {
   const StepContent = [
     {
       number: 1,
-      title: 'Add User Info',
+      title: 'Add user info',
     },
     {
       number: 2,
-      title: 'Setup Options',
+      title: 'Setup options',
     },
   ];
+
+  /* Seats, said once along the top rather than in a panel of its own. The
+     numbers come from the step that computes them, so the two cannot disagree;
+     until it has run there is nothing worth showing. */
+  const seatLine = orderSummary
+    ? {
+        free: orderSummary?.availableLicenses ?? 0,
+        adding: orderSummary?.watchUserLength ?? 0,
+        toBuy: orderSummary?.totalPayableUnit ?? 0,
+      }
+    : null;
 
   const onSubmit = (data: any) => {
     const { password_type, users, site } = data || {};
@@ -287,13 +298,96 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState }) => {
     <>
       <FormProvider {...formInstance}>
         <div className="mcm-page mcm-invite w-full h-full min-h-0 overflow-hidden flex flex-col justify-between">
-          <Stepper steps={StepContent} currentStep={currentStep} mobileHorizontal />
+          {/* Where you are, and what it will cost, on one line. A two-step
+              stepper centred across a 1180px drawer spent the whole top of the
+              screen saying "1 — 2"; a breadcrumb says the same thing in the
+              corner and gives the finished step back as a way to return. */}
+          <div className="mcm-invite-head">
+            <nav className="mcm-crumbs" aria-label="Progress">
+              {StepContent.map((step, index) => {
+                const done = currentStep > step.number;
+                const current = currentStep === step.number;
+
+                return (
+                  <span key={step.number} className="mcm-crumb-wrap">
+                    {index > 0 ? (
+                      <ChevronRight className="mcm-crumb-sep" aria-hidden="true" />
+                    ) : null}
+                    {/* Only a step you can actually go back to is a button. A
+                        crumb you cannot click was a `disabled` one, and
+                        index.css paints every disabled control grey with
+                        `!important` — which is where the chip behind these came
+                        from. Plain text also reads correctly to a screen
+                        reader, where a disabled button does not. */}
+                    {done ? (
+                      <button
+                        type="button"
+                        className="mcm-crumb is-done"
+                        onClick={() => {
+                          setCurrentStep(step.number);
+                          setStatus('');
+                        }}
+                      >
+                        {step.title}
+                      </button>
+                    ) : (
+                      <span
+                        aria-current={current ? 'step' : undefined}
+                        className={`mcm-crumb ${current ? 'is-current' : ''}`}
+                      >
+                        {step.title}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
+            </nav>
+
+            {seatLine ? (
+              <div className="mcm-seatline">
+                <span className="mcm-seatstat">
+                  <i className="is-free" aria-hidden="true" />
+                  {seatLine.free} free
+                </span>
+                <span className="mcm-seatstat">
+                  <i className="is-add" aria-hidden="true" />
+                  {seatLine.adding} adding
+                </span>
+                {seatLine.toBuy > 0 ? (
+                  <span className="mcm-seatstat is-buy">
+                    <i className="is-buy" aria-hidden="true" />
+                    {seatLine.toBuy} to buy
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           <form
             onSubmit={handleSubmit(onSubmit)}
-            className="h-full min-h-0 w-full flex flex-1 flex-col justify-between gap-4 overflow-hidden"
+            className="h-full min-h-0 w-full flex flex-1 flex-col overflow-hidden"
           >
-            <div className="min-h-0 flex-1 overflow-y-auto">{stepLookUp?.[currentStep]}</div>
-            <div className="mt-2 shrink-0 border-t border-gray-200 bg-white pt-4 lg:mt-0 lg:border-t-0 lg:bg-transparent lg:pt-0">
+            {/* The buttons sit at the end of the form and scroll with it, rather
+                than being pinned across the bottom of the panel. Pinned, they
+                covered the last field on a short screen and sat under the
+                Windows watermark; at the end of the scroll they are where
+                somebody finishing the form is already looking. */}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {stepLookUp?.[currentStep]}
+              <div className="mcm-invite-foot">
+                {/* What is about to happen, next to the button that does it. */}
+              <p className="mcm-invite-foot-summary">
+                <strong>
+                  {watchUsers?.length || 0} {watchUsers?.length === 1 ? 'person' : 'people'}
+                </strong>
+                {orderSummary?.totalPayableUnit > 0 ? (
+                  <span className="is-buy">
+                    {orderSummary.totalPayableUnit} seat
+                    {orderSummary.totalPayableUnit === 1 ? '' : 's'} to buy
+                  </span>
+                ) : (
+                  <span>no extra charge</span>
+                )}
+              </p>
               <div className="flex min-w-max flex-nowrap justify-start gap-2 overflow-x-auto overflow-y-hidden sm:justify-end lg:min-w-0 lg:justify-end lg:overflow-visible">
                 <button
                   onClick={() => {
@@ -327,6 +421,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState }) => {
                     )}
                   </button>
                 )}
+                </div>
               </div>
             </div>
           </form>

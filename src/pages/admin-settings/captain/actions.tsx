@@ -294,7 +294,6 @@ const CaptainActions = () => {
     setIsLoadingActions(true);
     for (const action of targets) {
       if (enable) {
-        // eslint-disable-next-line no-await-in-loop
         await fetch(`${CAPTAIN_API_BASE}/composio/enable-tool`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -305,7 +304,6 @@ const CaptainActions = () => {
         });
       } else {
         const match = tools.find((t) => t.composio_tool_slug === action.slug && t.composio_connection_id === browseConnection.connected_account_id);
-        // eslint-disable-next-line no-await-in-loop
         if (match) await fetch(`${CAPTAIN_API_BASE}/custom-tools/${match.id}`, { method: 'DELETE' });
       }
     }

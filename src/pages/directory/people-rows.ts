@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getDepartmentList, getUserList } from '@/services/api';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { getDepartmentList, getPersonScopes, getPersonStates, getUserList } from '@/services/api';
+import { normaliseScope, scopeSuffix } from '@/lib/admin-scope';
 import { useGetSite } from '@/hooks/common';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useLiveContactCentre, KPI_REFRESH_MS } from '@/hooks/use-live-contact-centre';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { getAgentLiveState } from '@/pages/performance/agent-rows';
+import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 
 /**
  * The organisation roster, as the console's People page reads it.
@@ -18,9 +20,53 @@ import { getAgentLiveState } from '@/pages/performance/agent-rows';
  *
  * Location comes from the site a user is assigned to (`site.name`), which is
  * what the platform calls the same thing.
+ *
+ * TWO WAYS TO READ IT
+ *
+ * People (the list page) reads one page at a time — `POST /api/user/list` has
+ * always taken `page`/`limit`/`search` and returned `total`/`totalPages`, and
+ * asking for one page of 50 is what every other list in the product does. The
+ * old single request for 500 rows silently cut off any company bigger than
+ * that, and the export button then called the cut-off list "everybody".
+ *
+ * Favourites and Locations still need the whole roster in one go (to find the
+ * pinned people, and to count heads per location), so calling the hook with no
+ * query keeps the old single-request shape. That request is still capped at
+ * ROSTER_LIMIT; the cap is now written down here rather than hidden.
  */
 
 export type PresenceTone = 'good' | 'busy' | 'warn' | 'idle';
+
+/**
+ * What a person's account is, as distinct from their live presence.
+ *
+ *   PENDING    invited, has not signed in yet
+ *   ACTIVE     normal
+ *   SUSPENDED  an administrator switched them off: signed out everywhere and
+ *              cannot sign in. The phone follows once the switch update is applied.
+ *   REMOVED    removed, restorable for 72 hours (the Removed tab)
+ *
+ * `/api/user/list` does not carry the stored status, so the states come from
+ * one extra request (`POST /api/person/state`) and are joined here by uuid.
+ * A person the states request does not know is `null`, never assumed Active.
+ */
+export type PersonState = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REMOVED';
+
+/** How each state reads on screen, and the honest note behind it. */
+export const PERSON_STATE_LABEL: Record<PersonState, { label: string; tone: PresenceTone; note: string }> = {
+  PENDING: {
+    label: 'Pending',
+    tone: 'warn',
+    note: 'Invited, has not signed in yet. Cannot sign in until the invitation is accepted.',
+  },
+  ACTIVE: { label: 'Active', tone: 'good', note: 'Can sign in and use their phone.' },
+  SUSPENDED: {
+    label: 'Suspended',
+    tone: 'busy',
+    note: 'Login blocked and the phone is blocked: it cannot register, and calls to their extension go to voicemail or the closed-hours destination of the number.',
+  },
+  REMOVED: { label: 'Removed', tone: 'idle', note: 'Removed. Can be restored for 72 hours.' },
+};
 
 export type PersonRow = {
   uuid: string;
@@ -28,7 +74,13 @@ export type PersonRow = {
   initials: string;
   image?: string;
   email: string;
+  /** The stored role name — an authorisation key, never shown as is. */
   role: string;
+  /** The role as a person should read it: "Location admin", not "MANAGER". */
+  roleLabel: string;
+  /** Who the role reaches, when it is not the whole company: "Delhi", "Sales +1".
+      Empty for everybody else, so the column stays quiet where nothing is set. */
+  scopeSuffix: string;
   department: string;
   extension: string;
   /** The site's name — in most tenants this reads like a company name. */
@@ -45,9 +97,24 @@ export type PersonRow = {
   /** The availability stored against the person, which an admin can change. */
   availability: string;
   tone: PresenceTone;
+  /** Pending / Active / Suspended. Null until the states request has answered. */
+  state: PersonState | null;
   /** The untouched user record, for surfaces that expect the platform shape. */
   raw: any;
 };
+
+/** One page of the list, as the People page asks for it. */
+export type PeopleQuery = {
+  page: number;
+  limit: number;
+  /** Matched by the server against name, e-mail and extension. */
+  search?: string;
+  /** A location name; the server matches the site's name. 'All' means no filter. */
+  location?: string;
+};
+
+/** The most the whole-roster shape will ever fetch. */
+export const ROSTER_LIMIT = 500;
 
 const initialsOf = (name: string) =>
   name
@@ -77,17 +144,83 @@ const parseMembers = (members: unknown): any[] => {
   }
 };
 
-export const usePeopleRows = () => {
+/** What is actually posted to /api/user/list for a given query. */
+const listPayload = (query?: PeopleQuery) => {
+  if (!query) return { page: 1, limit: ROSTER_LIMIT };
+  const search = String(query.search || '').trim();
+  const location = String(query.location || '').trim();
+  return {
+    page: Math.max(1, query.page || 1),
+    limit: query.limit || 50,
+    ...(search ? { search } : {}),
+    ...(location && location !== 'All'
+      ? { filter: [{ key: 'site_name', value: location }] }
+      : {}),
+  };
+};
+
+export const usePeopleRows = (query?: PeopleQuery) => {
   const today = useMemo(() => handleDate('Today'), []);
   const { queues, activeQueueCalls } = useLiveContactCentre(today);
   const { usersOnlineStatus } = useSocketEvents();
 
-  const { data: roster = [], isPending: isRosterLoading } = useQuery({
-    queryKey: ['directoryPeople'],
-    queryFn: () => getUserList({ page: 1, limit: 500 }),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
+  const payload = useMemo(
+    () => listPayload(query),
+    [query?.page, query?.limit, query?.search, query?.location, Boolean(query)],
+  );
+
+  const { data: page, isPending: isRosterLoading, isFetching } = useQuery({
+    /* 'directoryPeople' stays the first key so the existing invalidations
+       (remove person, change role, caller ID) still refresh every page. */
+    queryKey: ['directoryPeople', payload],
+    queryFn: () => getUserList(payload),
+    select: (res: any) => res?.data?.data?.result || {},
     refetchInterval: KPI_REFRESH_MS,
+    /* Keep the last page on screen while the next one loads, so paging does
+       not flash an empty table. */
+    placeholderData: keepPreviousData,
   });
+
+  const roster: any[] = useMemo(() => (Array.isArray(page?.rows) ? page.rows : []), [page]);
+
+  /* One request for every person's state, joined by uuid below. Refreshed on
+     the same clock as the roster, and invalidated by suspend / reactivate /
+     remove / restore. A failed request leaves every state null, and the
+     screen then shows no pill rather than a wrong one. */
+  const { data: stateByUuid } = useQuery({
+    queryKey: ['directoryPersonStates'],
+    queryFn: getPersonStates,
+    select: (res: any) => {
+      const map = new Map<string, PersonState>();
+      const list = res?.data?.data?.result?.rows;
+      (Array.isArray(list) ? list : []).forEach((row: any) => {
+        const state = String(row?.state || '').toUpperCase() as PersonState;
+        if (row?.uuid && state in PERSON_STATE_LABEL) map.set(String(row.uuid), state);
+      });
+      return map;
+    },
+    refetchInterval: KPI_REFRESH_MS,
+    retry: false,
+  });
+  /* One request for every person's admin scope (POST /api/person/scope),
+     joined by uuid below and shown as a suffix on the role. A failed request
+     leaves every suffix empty rather than wrong. */
+  const { data: scopeByUuid } = useQuery({
+    queryKey: ['directoryPersonScopes'],
+    queryFn: getPersonScopes,
+    select: (res: any) => {
+      const map = new Map<string, ReturnType<typeof normaliseScope>>();
+      const list = res?.data?.data?.result?.rows;
+      (Array.isArray(list) ? list : []).forEach((row: any) => {
+        const scope = normaliseScope(row?.admin_scope);
+        if (row?.uuid && scope) map.set(String(row.uuid), scope);
+      });
+      return map;
+    },
+    retry: false,
+  });
+  const total = Number(page?.total);
+  const totalPages = Number(page?.totalPages);
 
   /* Sites carry city/country; the user row only carries the site's name. Joining
      them lets the roster show where someone actually is, not just the label
@@ -101,6 +234,18 @@ export const usePeopleRows = () => {
     queryFn: () => getDepartmentList({ page: 1, limit: 200 }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
   });
+
+  /** Names for the scope suffix: a scope holds ids, the column shows words. */
+  const scopeDirectory = useMemo(
+    () => ({
+      locations: (sites as any[]).map((site) => ({ uuid: String(site?.uuid || ''), name: site?.name })),
+      groups: departments.map((department: any) => ({
+        uuid: String(department?.uuid || ''),
+        name: department?.name,
+      })),
+    }),
+    [sites, departments],
+  );
 
   /** user uuid -> the departments they belong to */
   const departmentByUser = useMemo(() => {
@@ -128,6 +273,7 @@ export const usePeopleRows = () => {
           .map((queue: any) => queue.name);
 
         const live = getAgentLiveState(extension, usersOnlineStatus, activeQueueCalls);
+        const role = person?.custom_role_data?.name || person?.role_data?.name || person?.role || '';
 
         return {
           uuid: String(person?.uuid || extension || name),
@@ -135,7 +281,9 @@ export const usePeopleRows = () => {
           initials: initialsOf(name),
           image: person?.profile,
           email: person?.email || '',
-          role: person?.custom_role_data?.name || person?.role_data?.name || person?.role || '—',
+          role: role || '—',
+          roleLabel: role ? roleDisplayName(role) : '—',
+          scopeSuffix: scopeSuffix(scopeByUuid?.get(String(person?.uuid)) ?? null, scopeDirectory),
           department: (departmentByUser.get(String(person?.uuid)) || []).join(', ') || '—',
           extension,
           location: person?.site?.name || '—',
@@ -167,13 +315,33 @@ export const usePeopleRows = () => {
             return rules?.status || 'online';
           })(),
           tone: TONE[live.status] || 'idle',
+          state: stateByUuid?.get(String(person?.uuid)) ?? null,
           raw: person,
         };
       }),
-    [roster, queues, usersOnlineStatus, activeQueueCalls, departmentByUser, sites],
+    [roster, queues, usersOnlineStatus, activeQueueCalls, departmentByUser, sites, stateByUuid, scopeByUuid, scopeDirectory],
   );
 
-  return { rows, isLoading: isRosterLoading };
+  /** Every location the company has, for a filter that must list locations the
+      current page happens not to show. */
+  const locationNames = useMemo(
+    () =>
+      Array.from(
+        new Set((sites as any[]).map((site) => String(site?.name || '')).filter(Boolean)),
+      ).sort(),
+    [sites],
+  );
+
+  return {
+    rows,
+    isLoading: isRosterLoading,
+    isFetching,
+    /* Fall back to what is on screen when the server sends no total, so a
+       count is never shown as zero for a list that is plainly not empty. */
+    total: Number.isFinite(total) ? total : rows.length,
+    totalPages: Number.isFinite(totalPages) && totalPages > 0 ? totalPages : 1,
+    locationNames,
+  };
 };
 
 export default usePeopleRows;

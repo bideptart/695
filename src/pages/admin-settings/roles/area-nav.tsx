@@ -1,19 +1,23 @@
-/* The four screens that decide access, in the order they should be used.
+/* The screens that decide access, in the order they should be used.
  *
- * They were built one at a time and ended up as four unrelated entries in the
+ * They were built one at a time and ended up as unrelated entries in the
  * sidebar, so an administrator landing on any one of them had no way of knowing
- * there were three more, or which came first. Access is not four settings; it is
+ * there were more, or which came first. Access is not several settings; it is
  * one decision made in four steps, and the steps have an order:
  *
  *   1. Understand the kinds of person, and what each is meant to be able to do.
  *   2. Set what a role can do.
- *   3. Set how far that reaches — which locations or departments.
- *   4. Choose what a brand-new person starts on.
+ *   3. Choose what a brand-new person starts on.
+ *
+ *   4. Say how far each administrator reaches: the whole company, chosen
+ *      locations, or chosen groups.
  *
  * This strip sits at the top of each of them and says where you are in that
  * order. It is deliberately the same list on every screen, in the same order,
  * with the current one marked: the shape of the area should be learnable from
- * any one of its pages.
+ * any one of its pages. Only step 2 (Roles) is in the sidebar, so the strip is
+ * the only way from Roles to steps 1 and 3 and to the reference table — which
+ * is why the Roles page must render it too.
  */
 
 import { useNavigate } from 'react-router-dom';
@@ -31,7 +35,7 @@ export const ACCESS_STEPS: AreaStep[] = [
     step: 1,
     title: 'How access works',
     path: '/admin-settings/access-control',
-    purpose: 'The six kinds of person and what each one is for',
+    purpose: 'The kinds of person and what each one is for',
   },
   {
     step: 2,
@@ -45,10 +49,24 @@ export const ACCESS_STEPS: AreaStep[] = [
     path: '/admin-settings/default-permissions',
     purpose: 'What a new person starts on',
   },
+  {
+    step: 4,
+    title: 'Admin scope',
+    path: '/admin-settings/admin-scope',
+    purpose: 'Who each administrator reaches',
+  },
 ];
 
-/** The reference table. Reachable from step 1, and its own entry in the nav. */
+/** The reference table. Not a step: it explains the model and decides nothing.
+    It is not in the sidebar either, so the strip carries it as a last entry. */
 export const MATRIX_PATH = '/admin-settings/capability-matrix';
+
+const REFERENCE: AreaStep = {
+  step: 0,
+  title: 'Reference table',
+  path: MATRIX_PATH,
+  purpose: 'What each kind of person can do, side by side',
+};
 
 /**
  * The strip. `current` is the path of the screen showing it, so the step you are
@@ -59,7 +77,7 @@ export const AreaNav = ({ current }: { current: string }) => {
 
   return (
     <nav className="flex flex-wrap items-center gap-1.5" aria-label="Access control steps">
-      {ACCESS_STEPS.map((item) => {
+      {[...ACCESS_STEPS, REFERENCE].map((item) => {
         const here = item.path === current;
         return (
           <button
@@ -74,7 +92,7 @@ export const AreaNav = ({ current }: { current: string }) => {
                 : 'border-gray-200 bg-white text-gray-700 hover:border-primary hover:text-primary'
             }`}
           >
-            <span className="opacity-60">{item.step}.</span> {item.title}
+            {item.step ? <span className="opacity-60">{item.step}.</span> : null} {item.title}
           </button>
         );
       })}

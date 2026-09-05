@@ -78,6 +78,19 @@ apiClient.interceptors.request.use(
     config.headers = config.headers ?? {};
 
     const accessToken = localStorage.getItem(SESSION_NAME) || '';
+
+    /* Once the session has been terminated (a 401, or the idle timeout) the
+       screens behind the sign-out dialog keep polling on their intervals and
+       every poll used to hit the API with no token and get another 401 — ten
+       sessions did that every 40 s for three hours on 4 Sep. Fail those
+       requests here, before the network. A fresh sign-in stores a new token,
+       which lifts the guard without a reload. */
+    if (!accessToken && typeof window !== 'undefined' && (window as any).isSessionTerminated) {
+      return Promise.reject(
+        Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
+      );
+    }
+
     if (accessToken) {
       config.headers['Authorization'] = `Bearer ${accessToken}`;
     }

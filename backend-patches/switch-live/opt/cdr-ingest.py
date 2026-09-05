@@ -232,6 +232,12 @@ def parse(path):
         # call actually connects, so a call that never bridged falls back to
         # signal_bond, which is set at call setup regardless of outcome.
         "_correlation_uuid": bridge_uuid or signal_bond,
+        # When FreeSWITCH forks a call to several registered endpoints (a ring
+        # group), or bridges a transfer, each leg it originates points back at
+        # the call that spawned it. Such a leg is a fragment of that call, not a
+        # call of its own.
+        "_parent_uuid": cut(g("originating_leg_uuid") or g("originator")
+                            or g("call_uuid"), 36),
     }
 
 
@@ -312,6 +318,121 @@ def merge_fields(carrier, user):
     }
 
 
+EXTENSION_RE = re.compile(r"^\d{2,7}$")
+
+# A WebRTC session token ("13h65n26", "t1qt1rhg") - eight lower-case alphanumerics
+# with at least one letter, so a real 8-digit number is never mistaken for one.
+# FreeSWITCH uses it as the "destination" of a leg it originates towards a browser
+# endpoint; it is not a number anyone dialled and must never be shown as one.
+SESSION_TOKEN_RE = re.compile(r"^(?=.*[a-z])[a-z0-9]{8}$")
+
+
+def strip_web(v):
+    """A WebRTC registration is "<extension>_web"; the extension is the part
+    before the suffix. merge_fields() already does this for carrier calls - the
+    internal path needs it too, or the reports show "3639_web" as the number."""
+    return ((v or "").replace("_web", "")) or None
+
+
+def is_child_leg(leg):
+    """A leg FreeSWITCH originated towards a browser endpoint as part of another
+    call - a ring-group fork, or a transfer leg.
+
+    These are why the call list filled up with rows like "7242 -> 13h65n26":
+    one inbound call ringing three extensions left three extra rows, each
+    showing a session token where the other party should be. The parent call is
+    already recorded on its own row, so the fragment is stored but hidden.
+    """
+    parent = leg.get("_parent_uuid")
+    if not parent or parent == leg["xml_cdr_uuid"]:
+        return False
+    if not SESSION_TOKEN_RE.match(leg["destination_number"] or ""):
+        return False
+    # Only fragments of an EXTERNAL call, or of a transfer. The identical shape
+    # in the "internal" context is the receiving leg of an extension-to-extension
+    # call, which split_internal_legs() already folds into the originating leg -
+    # hiding it here as well would erase the whole call whenever the two legs
+    # happen to arrive in the other order.
+    return leg["context"] in ("public", "xfer")
+
+
+def split_internal_legs(x, y):
+    """Return (originating, receiving) for an extension-to-extension call, or
+    None when this pair is not one.
+
+    Neither leg of an internal call touches a carrier, so leg_role() calls both
+    "user" and the carrier/user merge above cannot fire - which is why every
+    internal call was landing as TWO rows. Direction tells the two sides apart:
+    FreeSWITCH labels the leg arriving from the caller's phone "inbound" and the
+    leg it originates towards the callee "outbound".
+
+    Only the originating leg knows both real extensions. On the receiving leg
+    the destination is a WebRTC session token ("t1qt1rhg"), which is what was
+    being written into display_caller_number and shown as the other party."""
+    if leg_role(x) != "user" or leg_role(y) != "user":
+        return None
+    if x["direction"] == "Inbound" and y["direction"] == "Outbound":
+        a, b = x, y
+    elif y["direction"] == "Inbound" and x["direction"] == "Outbound":
+        a, b = y, x
+    else:
+        return None
+    # The dialled number must be an extension, not an E.164 number: an external
+    # call whose carrier leg simply has not arrived yet must not be swept up.
+    if not EXTENSION_RE.match(a["destination_number"] or ""):
+        return None
+    return a, b
+
+
+def merge_internal_fields(a, b):
+    """The single row an extension-to-extension call should produce.
+
+    direction is "Local" - the value the existing internal-call rows already
+    carry and the one report/local-call-list selects on. Keeping the raw
+    per-leg direction is what filed a call the user PLACED as an inbound one,
+    and - when it went unanswered, so billsec = 0 - as a MISSED one."""
+    caller = strip_web(a["caller_id_number"])
+    callee = a["destination_number"] or strip_web(b["caller_id_number"])
+
+    starts = [s for s in (a["start_stamp"], b["start_stamp"]) if s]
+    ends = [e for e in (a["end_stamp"], b["end_stamp"]) if e]
+    answers = [t for t in (a["answer_stamp"], b["answer_stamp"]) if t]
+    answer_stamp = min(answers) if answers else None
+    answered = bool(answer_stamp)
+
+    # Same rule as merge_fields: the side that is not reporting the generic
+    # teardown is the one that explains the outcome. Here that is usually the
+    # receiving leg (declined / busy / unavailable).
+    a_cause, b_cause = a["hangup_cause"], b["hangup_cause"]
+    if b_cause and b_cause != "NORMAL_CLEARING":
+        hangup_cause = b_cause
+    elif a_cause and a_cause != "NORMAL_CLEARING":
+        hangup_cause = a_cause
+    else:
+        hangup_cause = b_cause or a_cause
+
+    return {
+        "direction": "Local",
+        "caller_id_number": cut(caller, 16),
+        "destination_number": cut(callee, 100),
+        # The caller's extension, matching how the existing Local rows are keyed
+        # - never the receiving leg's session token.
+        "display_caller_number": cut(caller, 16),
+        # Left blank on every Local row until now, which is why per-user report
+        # filtering could never attribute an internal call to anybody.
+        "extension": cut(caller, 16),
+        "contact_name": cut(a["contact_name"] or b["contact_name"], 30),
+        "start_stamp": min(starts) if starts else None,
+        "answer_stamp": answer_stamp,
+        "end_stamp": max(ends) if ends else None,
+        "duration": max(a["duration"] or 0, b["duration"] or 0),
+        "billsec": max(a["billsec"] or 0, b["billsec"] or 0),
+        "hangup_cause": cut(hangup_cause, 20),
+        "status": cut("COMPLETED" if answered else (hangup_cause or "NO_ANSWER"), 30),
+        "is_missed": 0 if answered else 1,
+    }
+
+
 def find_leg_file(uuid):
     matches = glob.glob(os.path.join(DONE_DIR, f"*{uuid}*.cdr.xml"))
     return matches[0] if matches else None
@@ -334,7 +455,7 @@ def main():
     if limit:
         files = files[:limit]
 
-    stats = {"inserted": 0, "merged": 0, "already": 0, "no_tenant": 0, "bad": 0}
+    stats = {"inserted": 0, "merged": 0, "internal": 0, "child_legs": 0, "already": 0, "no_tenant": 0, "bad": 0}
     conns = {}
 
     for path in files:
@@ -413,8 +534,27 @@ def main():
                                            "b_leg_uuid": row["xml_cdr_uuid"]})
                     stats["merged"] += 1
                     continue
-                # ambiguous role pairing (both carrier or both user) - fall
-                # through to a plain solo insert rather than guess a merge
+
+                internal = split_internal_legs(row, partner_raw)
+                if internal:
+                    merged = merge_internal_fields(*internal)
+                    if apply_:
+                        set_clause = ", ".join(f"`{c}` = %s" for c in MERGE_COLS)
+                        cur.execute(
+                            f"update call_history set {set_clause}, `b_leg_uuid` = %s where xml_cdr_uuid = %s",
+                            [merged[c] for c in MERGE_COLS] + [row["xml_cdr_uuid"], row["_correlation_uuid"]],
+                        )
+                        os.makedirs(DONE_DIR, exist_ok=True)
+                        shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
+                        push_call_update(db, partner_row["id"],
+                                          {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
+                                           "b_leg_uuid": row["xml_cdr_uuid"]})
+                    stats["internal"] += 1
+                    continue
+
+                # ambiguous role pairing (both carrier, or a user pair that is
+                # not extension-to-extension) - fall through to a plain solo
+                # insert rather than guess a merge
 
             # b_leg_uuid stays NULL on a solo insert - pre-filling it with the
             # expected partner's uuid made the idempotency check below treat
@@ -422,11 +562,20 @@ def main():
             # merge entirely, permanently stranding the call as two rows (or
             # one row stuck with raw, unmerged leg data). xml_cdr_uuid alone
             # already prevents a re-processed file from double-counting.
+            # Stored, never shown: keeping the row means nothing is lost and the
+            # decision is reversible, while every report already filters on
+            # is_deleted.
+            child = is_child_leg(row)
+            if child:
+                row = {**row, "is_deleted": "Y"}
+                stats["child_legs"] += 1
+
             if apply_:
-                cols = ", ".join(f"`{c}`" for c in COLS)
-                marks = ", ".join(["%s"] * len(COLS))
+                insert_cols = COLS + (["is_deleted"] if child else [])
+                cols = ", ".join(f"`{c}`" for c in insert_cols)
+                marks = ", ".join(["%s"] * len(insert_cols))
                 cur.execute(f"insert into call_history ({cols}) values ({marks})",
-                            [row[c] for c in COLS])
+                            [row[c] for c in insert_cols])
                 os.makedirs(DONE_DIR, exist_ok=True)
                 shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
                 push_call_update(db, cur.lastrowid, row)
@@ -437,6 +586,9 @@ def main():
     print(f"  files seen:        {len(files)}")
     print(f"  {verb}:{' ' * (17 - len(verb))}{stats['inserted']}")
     print(f"  {mverb}:{' ' * (17 - len(mverb))}{stats['merged']}")
+    iverb = "merged internal" if apply_ else "would merge internal"
+    print(f"  {iverb}:{' ' * max(1, 17 - len(iverb))}{stats['internal']}")
+    print(f"  child legs hidden: {stats['child_legs']}")
     print(f"  already present:   {stats['already']}")
     print(f"  no tenant (skipped): {stats['no_tenant']}")
     print(f"  unparsable:        {stats['bad']}")

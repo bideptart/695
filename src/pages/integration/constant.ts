@@ -23,6 +23,8 @@ export const getMcmLogoIcon = (mainSiteInfo?: MainSiteInfoWithSmallLogo): string
 
 const AiIcon = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="%236b7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>`;
 
+const EspoCrmIcon = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" rx="8" fill="%23FF7625"/><text x="50%25" y="54%25" text-anchor="middle" dominant-baseline="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="white">E</text></svg>`;
+
 export const getBelongsToIcons = (
   mainSiteInfo?: MainSiteInfoWithSmallLogo,
 ): Record<string, string> => {
@@ -41,6 +43,7 @@ export const getBelongsToIcons = (
     MSTEAMS: MsTeams,
     MONDAY: MondayLogo,
     AI: AiIcon,
+    ESPOCRM: EspoCrmIcon,
     DEFAULT: dynamicMcmLogo,
   };
 };
@@ -58,6 +61,7 @@ export const BELONGS_TO_LABELS: Record<string, string> = {
   MICROSOFT365: 'Microsoft 365',
   MSTEAMS: 'MS TEAMS',
   AI: 'AI',
+  ESPOCRM: 'EspoCRM',
   DEFAULT: 'MCM',
 };
 export const generalSettings = [
@@ -215,6 +219,16 @@ export const crmList: crmListProps[] = [
       'Integrate Monday.com to streamline your workflows and manage customer interactions efficiently.',
     comingSoon: false,
     id: 'Monday',
+  },
+  {
+    name: 'EspoCRM',
+    label: 'espocrm-crm',
+    image: EspoCrmIcon,
+    alt: 'EspoCRM',
+    description:
+      'Connect your self-hosted, open-source EspoCRM to sync contacts and log calls — free, no per-user fees.',
+    comingSoon: false,
+    id: 'EspoCRM',
   },
 ];
 

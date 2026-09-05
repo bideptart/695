@@ -348,3 +348,24 @@ export const describeStoredAllowance = (value: unknown, unit: string): string =>
   const n = Number(value);
   return Number.isFinite(n) ? `${n.toLocaleString()} ${unit}` : 'Not available yet';
 };
+
+/* How often the plan bills, from what the record stores. `plan_duration` is a
+   count of months — 1 or 12 everywhere else in the product — so printing it
+   bare ("Billed every 1") told a customer nothing. Null when the record does
+   not carry it, so the caller can say so rather than guess "monthly". */
+export const describeBillingPeriod = (planDuration: unknown): string | null => {
+  if (planDuration === null || planDuration === undefined || planDuration === '') return null;
+  const months = Number(planDuration);
+  if (!Number.isFinite(months) || months <= 0) return null;
+  if (months === 1) return 'month';
+  if (months === 12) return 'year';
+  return `${months} months`;
+};
+
+export const describeBillingInterval = (planDuration: unknown): string | null => {
+  const period = describeBillingPeriod(planDuration);
+  if (period === null) return null;
+  if (period === 'month') return 'Billed monthly';
+  if (period === 'year') return 'Billed yearly';
+  return `Billed every ${period}`;
+};

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import useDebounce from '@/hooks/use-debounce';
 import { Ic } from '@/components/mcm/icons';
 import SideDrawer from '@/components/custom/side-drawer';
 import UpdateForwarding from '@/pages/admin-settings/people/update-forwarding';
@@ -7,11 +8,12 @@ import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { useInstantMeeting } from '@/hooks/use-instant-meeting';
-import { usePeopleRows, type PersonRow } from './people-rows';
+import { PERSON_STATE_LABEL, usePeopleRows, type PersonRow } from './people-rows';
+import RemovedPeople from './people-removed';
 import { useDirectoryFavourites } from './use-directory-favourites';
 import { useUser } from '@/hooks/use-user';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { deleteMember, removeAssignNumber } from '@/services/api';
+import { deleteMember, reactivateMember, removeAssignNumber, suspendMember } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import AlertConfirm from '@/components/custom/alert-confirm';
@@ -36,10 +38,41 @@ import { buildRosterCsv, rosterFileName, toExportRow } from '@/lib/user-roster-e
  * take (the platform's nearest thing to an ACD skill), live presence, and one
  * click to call, message or start video.
  *
- * Row actions mirror the platform's own Extension page rather than inventing a
- * second vocabulary: on this platform "Edit" for a user means Update Forwarding,
- * and it is gated on the same admin + plan permissions, so People cannot offer
- * an action the Extension page would refuse.
+ * Row actions reuse the platform's own person editor rather than inventing a
+ * second one: "Edit" opens Update Forwarding, and every action is gated on the
+ * plan's USER permission tree.
+ *
+ * WHAT THE GATES HERE ARE, AND ARE NOT
+ *
+ * The buttons below are hidden or shown from the role's permission tree
+ * (account_setting.access.USER.action.edit / .delete). That is a browser-side
+ * courtesy: it keeps people from seeing buttons that would fail or that they
+ * should not use. The server does not read this tree at all — its only check
+ * on these routes is the stored role string (whether the caller is ADMIN), so
+ * nothing here should be described as enforcement. It is the same gate for
+ * all three actions on purpose: Edit and Change role used to demand the ADMIN
+ * role as well, while Remove did not, so a custom role holding the edit
+ * permission could delete a colleague but not rename them.
+ *
+ * ONE PAGE AT A TIME
+ *
+ * The list is read a page at a time from the same endpoint every other list
+ * uses. It used to ask for 500 rows once, and any company larger than that
+ * was silently cut off — with an export button that still said "everybody".
+ * Search and Location go to the server (it matches name, e-mail, extension and
+ * the location's name); Groups and Presence are only known once the page has
+ * arrived, so they narrow the page on screen. The export covers exactly the
+ * rows on screen and its label says so.
+ *
+ * STATES
+ *
+ * Every person has a state as well as a presence: Pending (invited, not yet
+ * signed in), Active, Suspended (an administrator switched them off), and
+ * Removed (soft-deleted, restorable for 72 hours on the Removed tab). The
+ * pill in the Status column is the state; Presence stays what it was. What
+ * Suspended actually blocks today is written on the pill itself, and it must
+ * stay honest: login is blocked the moment it is set, the phone only once
+ * the switch update is applied.
  */
 
 const TONE_CLASS: Record<string, string> = {
@@ -49,27 +82,45 @@ const TONE_CLASS: Record<string, string> = {
   idle: 'tag neu',
 };
 
+const PAGE_SIZE = 50;
+
 const People = () => {
   const navigate = useNavigate();
   const { dial } = useConsoleDialer();
   const { startVideoCall, isStarting } = useInstantMeeting();
-  const { rows, isLoading } = usePeopleRows();
+
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 400);
+  const [location, setLocation] = useState('All');
+  const [page, setPage] = useState(1);
+
+  /* A new search or location starts from the first page again. */
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, location]);
+
+  const { rows, isLoading, isFetching, total, totalPages, locationNames } = usePeopleRows({
+    page,
+    limit: PAGE_SIZE,
+    search: debouncedSearch,
+    location,
+  });
 
   const { user } = useUser();
   const { setMyPresence, isPending: isSettingPresence, myUuid } = useMyPresenceControl();
   const { features } = useCompanyFeatures();
 
-  /* Same source the Extension page reads, so the two pages can't disagree about
-     who may edit a user. */
+  /* Browser-side only — see the note at the top of the file. The server's gate
+     on every one of these routes is the stored role string, not this tree. */
   const userAccess = features?.plan_features?.account_setting?.access?.USER?.action;
   const isAdmin = user?.user_info?.role === 'ADMIN';
-  const canEdit = Boolean(isAdmin && userAccess?.edit);
+  const canEdit = Boolean(userAccess?.edit);
   const canAssignCallerId = Boolean(
     features?.plan_features?.virtual_numbers?.action?.assign_number,
   );
 
-  /* Same gate the Extension page puts on Add Users: trial accounts and users
-     without the add permission don't get an invite button that would fail. */
+  /* Trial accounts and people without the add permission don't get an invite
+     button that would fail. */
   const canInvite = Boolean(userAccess?.add) && user?.company_info?.is_trial !== 'Y';
   const canDelete = Boolean(userAccess?.delete);
 
@@ -78,10 +129,9 @@ const People = () => {
 
   /* Before anybody is removed, find what still points at them — a queue they
      are the last agent on, a menu key, a number forwarded to their extension.
-     The roster is already on screen, so it is handed over rather than fetched
-     a second time. */
-  const roster = useMemo(() => rows.map((row: any) => row.raw), [rows]);
-  const removal = useRemovalImpact((deleting?.raw ?? null) as any, Boolean(deleting), roster);
+     Only one page of the roster is on screen now, and "is this the last
+     administrator?" needs everybody, so the check fetches its own list. */
+  const removal = useRemovalImpact((deleting?.raw ?? null) as any, Boolean(deleting));
   const [unassigning, setUnassigning] = useState<PersonRow | null>(null);
 
   const { mutate: removePerson, isPending: isDeletingPerson } = useMutation({
@@ -93,6 +143,35 @@ const People = () => {
       invalidateGlobalUsersDirectory(queryClient);
       handleAlert({ text: data?.data?.message || 'Person removed', type: 'success' });
       setDeleting(null);
+    },
+  });
+
+  /* Suspend / reactivate. The server decides who may (an administrator,
+     never yourself, never the account owner); these only hide the buttons
+     from people it would refuse. Every failed request is toasted by the API
+     client, so there is no onError here. */
+  const [suspending, setSuspending] = useState<PersonRow | null>(null);
+  const [reactivating, setReactivating] = useState<PersonRow | null>(null);
+  const afterStateChange = (message: string) => {
+    queryClient.invalidateQueries({ queryKey: ['directoryPersonStates'] });
+    queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
+    queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+    handleAlert({ text: message, type: 'success' });
+  };
+  const { mutate: suspendPerson, isPending: isSuspending } = useMutation({
+    mutationKey: ['suspendMember'],
+    mutationFn: suspendMember,
+    onSuccess: ({ data }: any) => {
+      afterStateChange(data?.data?.message || 'Person suspended');
+      setSuspending(null);
+    },
+  });
+  const { mutate: reactivatePerson, isPending: isReactivating } = useMutation({
+    mutationKey: ['reactivateMember'],
+    mutationFn: reactivateMember,
+    onSuccess: ({ data }: any) => {
+      afterStateChange(data?.data?.message || 'Person reactivated');
+      setReactivating(null);
     },
   });
 
@@ -109,20 +188,31 @@ const People = () => {
     },
   });
 
-  /* Admins may change anyone's role except another admin's — the same rule the
-     Extension page applies to its inline role control. */
+  /* Anyone with the edit permission may change a role, except the owner's.
+     The role-change dialog refuses the owner role too. Browser-side only. */
   const canChangeRoleOf = (row: PersonRow) =>
-    isAdmin && String(row.role || '').toUpperCase() !== 'ADMIN';
+    canEdit && String(row.role || '').toUpperCase() !== 'ADMIN';
+
+  /* Same shape as Remove: the delete permission, never yourself, never the
+     owner. Only once the state is known — a null state means the states
+     request has not answered, and a button that acts on a guess is worse
+     than none. */
+  const canSuspendOf = (row: PersonRow) =>
+    canDelete &&
+    row.uuid !== myUuid &&
+    String(row.role || '').toUpperCase() !== 'ADMIN' &&
+    row.state !== null;
+
+  /* People, or the people removed in the last 72 hours. */
+  const [tab, setTab] = useState<'people' | 'removed'>('people');
 
   const [changingRole, setChangingRole] = useState<PersonRow | null>(null);
   const [assigningCallerId, setAssigningCallerId] = useState<PersonRow | null>(null);
   const [inviting, setInviting] = useState(false);
 
-  const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('All');
   const { isFavourite, toggleFavourite } = useDirectoryFavourites();
   const [presence, setPresence] = useState('Any');
-  const [location, setLocation] = useState('All');
   const [open, setOpen] = useState<PersonRow | null>(null);
   const [editing, setEditing] = useState<PersonRow | null>(null);
 
@@ -132,11 +222,9 @@ const People = () => {
     return ['All', ...Array.from(found).sort()];
   }, [rows]);
 
-  const locations = useMemo(() => {
-    const found = new Set<string>();
-    rows.forEach((row) => row.location !== '—' && found.add(row.location));
-    return ['All', ...Array.from(found).sort()];
-  }, [rows]);
+  /* Every location the company has, not just the ones on this page — otherwise
+     picking one would make the others vanish from the list. */
+  const locations = useMemo(() => ['All', ...locationNames], [locationNames]);
 
   const presences = useMemo(() => {
     const found = new Set<string>();
@@ -144,36 +232,32 @@ const People = () => {
     return ['Any', ...Array.from(found).sort()];
   }, [rows]);
 
-  const visible = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return rows.filter((row) => {
-      if (department !== 'All' && row.department !== department) return false;
-      if (location !== 'All' && row.location !== location) return false;
-      if (presence !== 'Any' && row.presence !== presence) return false;
-      if (!needle) return true;
-      return [
-        row.name,
-        row.role,
-        row.department,
-        row.location,
-        row.extension,
-        row.email,
-        ...row.skills,
-      ]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(needle));
-    });
-  }, [rows, search, department, presence, location]);
+  /* Search and location already went to the server; this narrows the page
+     that came back by the two filters the server does not know about. */
+  const visible = useMemo(
+    () =>
+      rows.filter((row) => {
+        if (department !== 'All' && row.department !== department) return false;
+        if (presence !== 'Any' && row.presence !== presence) return false;
+        return true;
+      }),
+    [rows, department, presence],
+  );
 
   const onQueue = rows.filter((row) => row.tone === 'good').length;
+
+  const pageFirst = total ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const pageLast = Math.min(page * PAGE_SIZE, total);
+  const pageIsEverybody = totalPages <= 1 && !debouncedSearch.trim() && location === 'All';
+  const exportIsEverybody = pageIsEverybody && visible.length === rows.length;
 
   /* Take the roster away as a spreadsheet.
    *
    * The platform has no export of any kind for people, so this is built here
-   * out of the list already on screen. That is why it exports what the filters
-   * are showing rather than "everybody": the rows are what this page fetched,
-   * and pretending otherwise would quietly hand somebody a partial file
-   * labelled as the whole company. The button says how many are in it.
+   * out of the list already on screen. It exports exactly the rows on screen —
+   * this page, after the filters — and never claims more: a file labelled
+   * "everybody" that quietly holds one page of fifty is worse than no export.
+   * The button says how many rows are in it and what they are.
    *
    * The file starts with a byte-order mark because otherwise a spreadsheet
    * opening it on Windows reads the accents in people's names as rubbish. */
@@ -213,22 +297,24 @@ const People = () => {
               <Ic n="users" />
               Groups
             </button>
-            {/* The count is in the label on purpose: filters are on this page,
-                and a button that just says "Export" invites somebody to file a
-                filtered list as the whole company. */}
+            {/* The count is in the label on purpose: filters and paging are
+                on this page, and a button that just says "Export" invites
+                somebody to file one page as the whole company. */}
             <button
               type="button"
               className="btn ghost"
               disabled={!visible.length}
               title={
-                visible.length === rows.length
-                  ? 'Download everybody as a spreadsheet'
-                  : 'Downloads the people these filters are showing, not the whole company'
+                exportIsEverybody
+                  ? `Download everybody (${visible.length}) as a spreadsheet`
+                  : `Downloads the ${visible.length} people shown on this page, not the whole company (${total})`
               }
               onClick={exportRoster}
             >
               <Ic n="dl" />
-              Export {visible.length}
+              {exportIsEverybody
+                ? `Export all ${visible.length}`
+                : `Export ${visible.length} on this page`}
             </button>
             {canInvite ? (
               <button type="button" className="btn primary" onClick={() => setInviting(true)}>
@@ -259,8 +345,18 @@ const People = () => {
               onChange={setPresence}
             />
             <SearchChip value={search} onChange={setSearch} placeholder="Search people" />
-            <span className="fchip live" style={{ marginLeft: 'auto' }}>
-              <span className="num">{onQueue}</span> available
+            <span className="fchip" style={{ marginLeft: 'auto' }}>
+              {total ? (
+                <>
+                  Showing <span className="num">{pageFirst}</span>–
+                  <span className="num">{pageLast}</span> of <span className="num">{total}</span>
+                </>
+              ) : (
+                'Nobody to show'
+              )}
+            </span>
+            <span className="fchip live">
+              <span className="num">{onQueue}</span> available on this page
             </span>
           </>
         }
@@ -270,11 +366,46 @@ const People = () => {
             everything is done, so an established account never sees it. */}
         <SetupGuide companyInfo={user?.company_info} />
 
+        {/* Two views of the same roster: the people here now, and the people
+            removed in the last 72 hours who can still be brought back. */}
+        <div
+          className="flex items-center gap-1"
+          role="tablist"
+          aria-label="People or removed people"
+          style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'people'}
+            className={tab === 'people' ? 'mini solid' : 'mini'}
+            onClick={() => setTab('people')}
+          >
+            <Ic n="users" size={12} />
+            People
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'removed'}
+            className={tab === 'removed' ? 'mini solid' : 'mini'}
+            title="People removed in the last 72 hours, who can still be restored"
+            onClick={() => setTab('removed')}
+          >
+            <Ic n="trash" size={12} />
+            Removed
+          </button>
+        </div>
+
+        {tab === 'removed' ? (
+          <RemovedPeople canRestore={canDelete} />
+        ) : (
         <table>
           <thead>
             <tr>
               <th>Person</th>
               <th>Role</th>
+              <th>Status</th>
               <th>Groups</th>
               <th>Location</th>
               <th>Numbers</th>
@@ -285,7 +416,7 @@ const People = () => {
           </thead>
           <tbody>
             {isLoading ? (
-              <EmptyRow span={8} message="Loading the roster…" />
+              <EmptyRow span={9} message="Loading the roster…" />
             ) : visible.length ? (
               visible.map((row: PersonRow) => (
                 <tr key={row.uuid}>
@@ -305,7 +436,30 @@ const People = () => {
                       </span>
                     </span>
                   </td>
-                  <td>{row.role}</td>
+                  {/* The friendly name, never the stored MANAGER/AGENT string;
+                      the same map every other role screen reads. The suffix is
+                      the admin scope, when one is set: "Location admin · Delhi". */}
+                  <td>
+                    {row.roleLabel}
+                    {row.scopeSuffix ? (
+                      <span style={{ fontSize: 11, color: 'var(--ink-4)' }}> · {row.scopeSuffix}</span>
+                    ) : null}
+                  </td>
+                  {/* The account's state, not their presence. The note on the
+                      pill says exactly what the state blocks today. Nothing is
+                      shown until the states request has answered. */}
+                  <td>
+                    {row.state ? (
+                      <span
+                        className={TONE_CLASS[PERSON_STATE_LABEL[row.state].tone] || 'tag neu'}
+                        title={PERSON_STATE_LABEL[row.state].note}
+                      >
+                        {PERSON_STATE_LABEL[row.state].label}
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--ink-4)' }}>—</span>
+                    )}
+                  </td>
                   <td>{row.department}</td>
                   <td>
                     <span style={{ display: 'block' }}>{row.location}</span>
@@ -441,6 +595,28 @@ const People = () => {
                           <Ic n="shield" size={12} />
                         </button>
                       ) : null}
+                      {canSuspendOf(row) && row.state !== 'SUSPENDED' ? (
+                        <button
+                          type="button"
+                          className="mini"
+                          title={`Suspend ${row.name}`}
+                          aria-label={`Suspend ${row.name}`}
+                          onClick={() => setSuspending(row)}
+                        >
+                          <Ic n="pause" size={12} />
+                        </button>
+                      ) : null}
+                      {canSuspendOf(row) && row.state === 'SUSPENDED' ? (
+                        <button
+                          type="button"
+                          className="mini"
+                          title={`Reactivate ${row.name}`}
+                          aria-label={`Reactivate ${row.name}`}
+                          onClick={() => setReactivating(row)}
+                        >
+                          <Ic n="play" size={12} />
+                        </button>
+                      ) : null}
                       {canAssignCallerId && row.callerId ? (
                         <button
                           type="button"
@@ -452,8 +628,9 @@ const People = () => {
                           <Ic n="x" size={12} />
                         </button>
                       ) : null}
-                      {/* Admins can remove a person; never yourself, and never
-                          another admin unless you are one. */}
+                      {/* Anyone with the delete permission can remove a person;
+                          never yourself. The server refuses to delete the
+                          owner whoever asks. Browser-side gate, like the rest. */}
                       {canDelete && row.uuid !== myUuid ? (
                         <button
                           type="button"
@@ -482,14 +659,52 @@ const People = () => {
               ))
             ) : (
               <EmptyRow
-                span={8}
+                span={9}
                 message={
-                  rows.length ? 'Nobody matches those filters.' : 'No people on the roster yet.'
+                  rows.length
+                    ? 'Nobody on this page matches those filters.'
+                    : debouncedSearch.trim() || location !== 'All'
+                      ? 'Nobody matches that search.'
+                      : 'No people yet.'
                 }
               />
             )}
           </tbody>
         </table>
+        )}
+
+        {/* One page at a time. The page you are on, out of how many, with the
+            two buttons that move it; nothing else, because nothing else is
+            needed to get to any person. */}
+        {tab === 'people' && totalPages > 1 ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2"
+            style={{ padding: '10px 12px', borderTop: '1px solid var(--line)' }}
+          >
+            <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
+              Page {page} of {totalPages}
+              {isFetching ? ' · loading…' : ''}
+            </span>
+            <span className="flex items-center gap-1">
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={page <= 1 || isFetching}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={page >= totalPages || isFetching}
+                onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              >
+                Next
+              </button>
+            </span>
+          </div>
+        ) : null}
 
         {open ? (
           <DirectoryDrawer
@@ -521,13 +736,22 @@ const People = () => {
               <CustomAvatar name={open.name} image={open.image} size="44" />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 15 }}>{open.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{open.role}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{open.roleLabel}</div>
               </div>
               <span
                 className={`${TONE_CLASS[open.tone] || 'tag neu'}`}
                 style={{ marginLeft: 'auto' }}
               >
                 {open.presence}
+              </span>
+            </div>
+
+            <div className="kv">
+              <span className="k">Status</span>
+              <span className="v">
+                {open.state
+                  ? `${PERSON_STATE_LABEL[open.state].label} · ${PERSON_STATE_LABEL[open.state].note}`
+                  : '—'}
               </span>
             </div>
 
@@ -612,7 +836,7 @@ const People = () => {
         <SideDrawer
           isOpen={inviting}
           title="Invite people"
-          width="min(1180px, 88vw)"
+          width="min(765px, 94vw)"
           isTab={false}
           handleClose={() => setInviting(false)}
           content={<AddUsers setDrawerState={() => setInviting(false)} />}
@@ -660,6 +884,46 @@ const People = () => {
             <div className="text-md">
               Remove <strong>{unassigning?.callerId}</strong> from {unassigning?.name}? The number
               stays on the account and can be assigned again.
+            </div>
+          ),
+        }}
+      />
+
+      <AlertConfirm
+        {...{
+          apiLoading: isSuspending,
+          open: Boolean(suspending),
+          setOpen: (value: boolean) => !value && setSuspending(null),
+          onConfirm: () => suspending?.uuid && suspendPerson(suspending.uuid),
+          onCancel: () => setSuspending(null),
+          onClose: () => setSuspending(null),
+          confirmBtnText: 'Suspend',
+          closeBtnText: 'Cancel',
+          descriptionTextComp: (
+            <div className="text-md">
+              Suspend <strong>{suspending?.name}</strong>? They are signed out everywhere at
+              once and cannot sign in until you reactivate them. Their phone stops working once
+              the switch update is applied. Nothing is deleted: their extension, e-mail, role and
+              settings stay as they are.
+            </div>
+          ),
+        }}
+      />
+
+      <AlertConfirm
+        {...{
+          apiLoading: isReactivating,
+          open: Boolean(reactivating),
+          setOpen: (value: boolean) => !value && setReactivating(null),
+          onConfirm: () => reactivating?.uuid && reactivatePerson(reactivating.uuid),
+          onCancel: () => setReactivating(null),
+          onClose: () => setReactivating(null),
+          confirmBtnText: 'Reactivate',
+          closeBtnText: 'Cancel',
+          descriptionTextComp: (
+            <div className="text-md">
+              Reactivate <strong>{reactivating?.name}</strong>? They can sign in again straight
+              away.
             </div>
           ),
         }}

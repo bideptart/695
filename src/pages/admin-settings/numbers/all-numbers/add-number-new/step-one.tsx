@@ -426,7 +426,6 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
 
     seededForFaxModeRef.current = isFaxNumber;
     if (seed) setValue('location', seed, { shouldValidate: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyDefaults, isFaxNumber, locationOptions, siteListData]);
 
   const numberTypeOptions = useMemo(

@@ -39,6 +39,10 @@
 
   --live: #0d9488;
   --live-wash: #dcf5f1;
+  /* "available to do" green, distinct from --live ("a call is up") — the leg
+     actions need a fourth hue that does not claim a call is connected. */
+  --ok: #15803d;
+  --ok-wash: #e3f5e9;
   --warn: #c2670a;
   --warn-wash: #fdf0dc;
   --crit: #d32f2f;
@@ -52,7 +56,15 @@
   --r: 12px;
   --r-sm: 8px;
   --r-lg: 18px;
-  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  /* 'Twemoji Country Flags' belongs in the MONO stack too, not only the sans
+     one. Phone numbers are rendered in monospace (`.num`), and that is exactly
+     where the country flags sit — so a stack without it fell back to the bare
+     regional-indicator letters and every number read "IN +91 90045 83988" or
+     "US +1 605 971 3935" instead of showing a flag. Windows has no flag emoji
+     font of its own, so the webfont the polyfill injects is the only thing that
+     draws them; its @font-face carries a unicode-range covering nothing but
+     those codepoints, so listing it first cannot affect the digits. */
+  --mono: 'Twemoji Country Flags', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   /* 'Twemoji Country Flags' is what renders flag emoji as flags rather than
      the bare letter pair ('IN', 'US'). The app's body stack includes it for
      exactly that reason; the console defined its own stack and dropped it,
@@ -82,6 +94,8 @@
   --ai-edge: #3c2d66;
   --live: #2dd4bf;
   --live-wash: #0f2f2c;
+  --ok: #4ade80;
+  --ok-wash: #12301d;
   --warn: #f0a24b;
   --warn-wash: #33240f;
   --crit: #f87171;
@@ -116,12 +130,23 @@
   width: 100%;
   height: 100%;
 }
-.mcm-console button {
-  font: inherit;
-  color: inherit;
-  border: 0;
-  background: none;
-  cursor: pointer;
+/* This reset exists so the ported artifact's bare <button> markup renders
+   unstyled. It must NOT reach the app's own components: a shadcn Button, a
+   Radix Checkbox and a Radix TabsTrigger are all <button> elements carrying
+   Tailwind utilities, and an unlayered rule BEATS a utility class — which is
+   how every icon button lost its border, every table checkbox became invisible,
+   and no wizard tab could show which one was active.
+
+   `@layer base` puts it below Tailwind's utilities layer, so anything with real
+   classes on it keeps them and only bare buttons are reset. */
+@layer base {
+  .mcm-console button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
 }
 .mcm-console input,
 .mcm-console textarea,
@@ -129,10 +154,15 @@
   font: inherit;
   color: inherit;
 }
+/* NO `border-radius` here. It is an ELEMENT property, not an outline one, so
+   setting it in a :focus-visible rule re-rounds the control itself: click a
+   `rounded-xl` input and its corners snapped from 12px to 4px, which is what
+   made the border look broken the moment a field was focused. Outlines already
+   follow the element's own border-radius in every browser we support, so the
+   ring is correctly shaped without it. */
 .mcm-console :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 .mcm-console ::-webkit-scrollbar {
   width: 9px;
@@ -1024,6 +1054,9 @@
   padding: 0 6px;
   flex: none;
   overflow-x: auto;
+  /* `overflow-x: auto` with nothing on the other axis makes overflow-y compute
+     to auto too, which drew a scrollbar down the side of the tab strip. */
+  overflow-y: hidden;
 }
 .mcm-console .panel-tabs::-webkit-scrollbar {
   height: 0;
@@ -1770,24 +1803,87 @@
   flex: none;
   margin-top: 2px;
 }
+/* ONE scroller for every suggestion group.
+   Capping each list on its own let a full contacts list and a full directory
+   list stack past the card's height and push the keypad out of view. ~212px is
+   about four rows: enough to read, short enough that the keypad stays put. */
+.mcm-console .dres-scroll {
+  max-height: 212px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .mcm-console .dres {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 200px;
-  overflow-y: auto;
 }
+.mcm-console .dres-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 10px;
+  background: var(--surface);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.mcm-console .dres-none {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* A suggestion is two actions, not one: the body fills the dialler, the phone
+   button on the right is the only thing that places a call. */
 .mcm-console .dres-row {
   display: flex;
-  gap: 10px;
+  gap: 4px;
   align-items: center;
-  padding: 8px 10px;
   border-radius: 10px;
-  text-align: left;
   width: 100%;
 }
 .mcm-console .dres-row:hover {
   background: var(--accent-wash);
+}
+.mcm-console .dres-pick {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 4px 8px 10px;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.mcm-console .dres-call {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  margin-right: 6px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ok);
+  background: var(--surface);
+  color: var(--ok);
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.mcm-console .dres-call:hover:not(:disabled) {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--surface);
+}
+.mcm-console .dres-pick:disabled,
+.mcm-console .dres-call:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 .mcm-console .dres-av {
   width: 30px;
@@ -3008,9 +3104,25 @@
   align-items: center;
   gap: 11px;
   padding: 11px 16px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
 }
 .mcm-console .leg:hover {
   background: var(--surface-2);
+}
+/* Which leg is the right-hand panel talking about? An accent wash plus a left
+   bar answers that at a glance when a call has several legs. */
+.mcm-console .leg.on {
+  background: var(--accent-wash);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.mcm-console .leg.on:hover {
+  background: var(--accent-wash);
+}
+.mcm-console .leg-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .mcm-console .leg-main {
   flex: 1;
@@ -3050,37 +3162,52 @@
   gap: 5px;
   flex: none;
 }
+/* Leg actions carry their own hue WHILE USABLE and fall back to plain grey when
+   disabled. That contrast is the whole point: a leg with a recording used to
+   look identical to one without, because every icon was the same grey. Colour
+   here means "this one will do something". */
 .mcm-console .legbtn {
+  --legbtn-hue: var(--ink-3);
+  --legbtn-edge: var(--line);
+  --legbtn-wash: var(--surface-2);
   width: 30px;
   height: 30px;
   border-radius: 9px;
   display: grid;
   place-items: center;
   flex: none;
-  border: 1px solid var(--line);
+  border: 1px solid var(--legbtn-edge);
   background: var(--surface);
-  color: var(--ink-3);
+  color: var(--legbtn-hue);
   transition: all 0.12s;
 }
-.mcm-console .legbtn:hover:not(:disabled) {
-  border-color: var(--accent-edge);
-  color: var(--accent-ink);
-  background: var(--accent-wash);
+.mcm-console .legbtn.play:not(:disabled) {
+  --legbtn-hue: var(--accent);
+  --legbtn-edge: var(--accent-edge);
+  --legbtn-wash: var(--accent-wash);
 }
-.mcm-console .legbtn.on {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+.mcm-console .legbtn.dl:not(:disabled) {
+  --legbtn-hue: var(--live);
+  --legbtn-edge: var(--live);
+  --legbtn-wash: var(--live-wash);
 }
-.mcm-console .legbtn.ai:hover:not(:disabled) {
-  border-color: var(--ai-edge);
-  color: var(--ai-ink);
-  background: var(--ai-wash);
+.mcm-console .legbtn.ai:not(:disabled) {
+  --legbtn-hue: var(--ai);
+  --legbtn-edge: var(--ai-edge);
+  --legbtn-wash: var(--ai-wash);
 }
-.mcm-console .legbtn.call:hover:not(:disabled) {
-  border-color: var(--live);
-  color: #fff;
-  background: var(--live);
+.mcm-console .legbtn.call:not(:disabled) {
+  --legbtn-hue: var(--ok);
+  --legbtn-edge: var(--ok);
+  --legbtn-wash: var(--ok-wash);
+}
+/* Solid fill on hover and while playing. The glyph takes --surface rather than
+   #fff so it stays readable against the lighter hues used in dark mode. */
+.mcm-console .legbtn:hover:not(:disabled),
+.mcm-console .legbtn.on:not(:disabled) {
+  background: var(--legbtn-hue);
+  border-color: var(--legbtn-hue);
+  color: var(--surface);
 }
 .mcm-console .legbtn:disabled {
   opacity: 0.35;
@@ -3175,10 +3302,53 @@
 .mcm-console .col-head {
   min-width: 0;
 }
+/* The direction filter used to force all four buttons to equal widths, which
+   truncated "Outbound" to "Outbou…". Size them to their own labels instead. */
 .mcm-console .seg button {
+  flex: 1 1 auto;
+  min-width: max-content;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* The three source tabs always fit, so they need no scroll container at all —
+   and a clipping one cut off the active tab's underline. */
+.mcm-console .panel-tabs.source-tabs {
+  overflow: visible;
+}
+
+/* header: the date range now shares the title row, so both need to be tighter */
+.mcm-console .col.calls .col-head {
+  padding: 10px 12px;
+  gap: 8px;
+}
+.mcm-console .col.calls .col-title {
+  gap: 8px;
+}
+.mcm-console .col.calls .panel-tabs .ptab {
+  padding: 9px 8px 8px;
+}
+/* The date range is an app form control — 40px tall with a 9vw value box, which
+   is a page filter's size, not a column header's. */
+.mcm-console .col-title .console-datefilter {
+  flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 62%;
+}
+.mcm-console .col-title .console-datefilter .custom-react-select__control {
+  min-height: 30px !important;
+  height: 30px !important;
+  border-radius: 8px !important;
+  padding-left: 8px !important;
+  padding-right: 6px !important;
+  font-size: 12.5px !important;
+}
+.mcm-console .col-title .console-datefilter .custom-react-select__value-container {
+  width: auto !important;
+  font-size: 12.5px !important;
+}
+.mcm-console .col-title .console-datefilter .custom-react-select__indicator {
+  padding: 2px !important;
 }
 
 /* ============================================================
@@ -3694,4 +3864,48 @@
   margin-left: 0;
   color: var(--ink-3);
   font-weight: 600;
+}
+
+/* How many calls a grouped row stands for. The list shows one row per number —
+   ringing the same person five times used to be five identical rows, which
+   pushed the rest of the day out of sight.
+
+   `flex: none` matters: this sits in .cr-top beside a name that truncates, and
+   without it the badge is the thing that gets squeezed — a count of 92 rendered
+   as a clipped "9". */
+.mcm-console .cr-count {
+  flex: none;
+  align-self: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+.mcm-console .call-row.on .cr-count {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+/* Source tabs (Calls / Recordings / Voicemails).
+   The strip carried its spacing in an inline style, which left the first tab's
+   label indented by its own padding — "Calls" sat 8px right of "Phone" and of
+   the search box below it, so the column had three different left edges. The
+   negative margin pulls the label back into line while the tab keeps its hit
+   area, and the gap below separates the strip from the direction filter. */
+.mcm-console .col.calls .panel-tabs.source-tabs {
+  padding: 0;
+  margin: 2px 0 4px -8px;
+  gap: 2px;
+}
+.mcm-console .col.calls .panel-tabs.source-tabs .ptab {
+  padding: 8px 8px 7px;
 }

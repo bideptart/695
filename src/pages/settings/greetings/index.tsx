@@ -1,4 +1,4 @@
-// import Breadcrumb from '@/components/custom/breadcrumb';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
@@ -6,7 +6,7 @@ import {
   FORWARDING_TAB_CONSTANT,
   greetingsInitialState,
 } from '@/pages/admin-settings/constants';
-import GreetingNotification from '@/pages/admin-settings/people/update-forwarding/greetings';
+import PersonalGreetings from './personal-greetings';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
 import { getUserDetails, updateUserSettings } from '@/services/api';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -17,6 +17,8 @@ import { FormProvider, useForm } from 'react-hook-form';
 type GreetingValue = {
   label?: string;
   value?: string;
+  uuid?: string;
+  is_default?: boolean | number;
 };
 
 type GreetingItem = {
@@ -34,6 +36,8 @@ interface GreetingField {
   value: {
     label: string;
     value: string;
+    uuid?: string;
+    is_default?: boolean | number;
   };
 }
 
@@ -92,10 +96,25 @@ const Greetings = () => {
   const getGreetingConfig = (
     key: string,
     greetings: GreetingsMap,
-  ): { enabled?: boolean; label?: string; value?: string } => ({
+  ): {
+    enabled?: boolean;
+    label?: string;
+    value?: string;
+    uuid?: string;
+    is_default?: boolean | number;
+  } => ({
     enabled: greetings?.[key]?.enabled,
     label: greetings?.[key]?.value?.label,
     value: greetings?.[key]?.value?.value,
+    /* Without these two, a stock recording that plays fine right after picking
+       it stops playing the moment the page reloads: the player only knows to
+       fetch from the shared default path (not this company's folder, where a
+       stock file does not exist) when it can see is_default or a uuid on the
+       recognised list — see greeting-select.tsx's own note. Losing them here,
+       at save, is what "Unable to load this recording." on a saved default
+       traces back to. */
+    uuid: greetings?.[key]?.value?.uuid,
+    is_default: greetings?.[key]?.value?.is_default,
   });
 
   useEffect(() => {
@@ -118,6 +137,8 @@ const Greetings = () => {
         value: {
           label: target?.label ?? '',
           value: target?.value ?? '',
+          uuid: target?.uuid,
+          is_default: target?.is_default,
         },
       };
       return acc;
@@ -146,9 +167,15 @@ const Greetings = () => {
         <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
           <div>
             <p className="text-gray-900 font-semibold text-lg">Greetings</p>
+            {/* The switch plays the person's voicemail greeting on a direct
+                call (patch of 3 Sep 2026); the other three slots are still
+                saved and not read, so the subtitle keeps the two apart. */}
             <p className="text-gray-500 text-xs">
-              The recordings callers hear on your extension — welcome message, hold music and
-              voicemail.
+              Your welcome message, hold music, voicemail greeting and ring tone. Callers hear your
+              voicemail greeting today. The other three are saved for when the switch plays them.{' '}
+              <Link to="/admin-settings/phone/media?mine=1" className="text-primary underline-offset-4 hover:underline">
+                Your recordings in the media library
+              </Link>
             </p>
           </div>
         </div>
@@ -158,10 +185,10 @@ const Greetings = () => {
               onSubmit={handleSubmit(onSubmit)}
               className="w-full h-full flex flex-col gap-3 justify-between"
             >
-              <GreetingNotification customClass="h-[calc(100vh_-_13rem)]" />
-              <div className="flex justify-end">
+              <PersonalGreetings customClass="h-[calc(100vh_-_13rem)]" />
+              <div className="mcm-stickyfoot">
                 <Button variant={'primary'} type="submit" disabled={PendingGreetingSetting}>
-                  {PendingGreetingSetting ? 'Please wait...' : 'Submit'}
+                  {PendingGreetingSetting ? 'Please wait...' : 'Save greetings'}
                 </Button>
               </div>
             </form>

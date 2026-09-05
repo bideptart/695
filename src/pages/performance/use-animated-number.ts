@@ -4,6 +4,13 @@ export const useAnimatedNumber = (target: number | null, durationMs = 1800) => {
   const [display, setDisplay] = useState(target ?? 0);
   const displayRef = useRef(target ?? 0);
   const rafRef = useRef<number | null>(null);
+  /* Whether a real figure has been on screen yet. Until the data arrives a
+     KPI reads 0 (or null); counting up from that placeholder put wrong numbers
+     on screen for nearly two seconds — Home read "Answered today 1" and
+     "Abandon rate 1%" while Performance, whose animation had finished, read 16
+     and 16% from the very same feed. The first real value lands at once; only
+     changes after that animate. */
+  const settledRef = useRef(target !== null && target !== 0);
 
   useEffect(() => {
     if (target === null) return;
@@ -11,7 +18,8 @@ export const useAnimatedNumber = (target: number | null, durationMs = 1800) => {
     const delta = target - from;
     let start: number | null = null;
 
-    if (!delta) {
+    if (!delta || !settledRef.current) {
+      if (target !== 0) settledRef.current = true;
       displayRef.current = target;
       setDisplay(target);
       return;

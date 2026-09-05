@@ -40,7 +40,8 @@ const routePrefetchers: RoutePrefetcher[] = [
   },
   {
     prefix: '/phone',
-    importers: [() => import('@/pages/phone')],
+    // The router renders the console for /phone, not the pages/phone index.
+    importers: [() => import('@/pages/phone/console')],
   },
   {
     prefix: '/messenger',
@@ -178,7 +179,7 @@ const routePrefetchers: RoutePrefetcher[] = [
   },
   {
     prefix: '/admin-settings/phone/shared-line',
-    importers: withAdmin(() => import('@/pages/directory/groups')),
+    importers: withAdmin(() => import('@/pages/admin-settings/phone-systems/departments')),
   },
   {
     prefix: '/admin-settings/knowledge/all-knowledge-base',

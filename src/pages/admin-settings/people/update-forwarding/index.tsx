@@ -13,6 +13,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { upsertUserSettingsSchema } from './schema';
 import BasicInformation from './basic-information';
 import GreetingNotification from './greetings';
+import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import CallRules from './call-rules';
 import { RING_TYPE_LABELS } from '@/constants/forwarding-consts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,6 +46,11 @@ interface DeviceOption {
 interface GreetingValue {
   label: string;
   value: string;
+  // Kept through save + hydrate so the switch can tell a stock default from a
+  // custom recording (see greeting-select). Both are optional: a freshly
+  // picked "Select" placeholder has neither.
+  uuid?: string;
+  is_default?: boolean | number;
 }
 
 interface GreetingState {
@@ -276,7 +282,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   const { mutate: mutateUpdateMember, isPending: isPendingUpdateMember } = useMutation({
     mutationFn: updateMemberForwading,
     onSuccess: (data) => {
-      handleAlert({ text: data?.data?.message || 'User updated successfully!', type: 'success' });
+      handleAlert({ text: data?.data?.message || 'Person updated', type: 'success' });
       queryClient.invalidateQueries(['fetchUsersList']);
       invalidateGlobalUsersDirectory(queryClient);
       setDrawerState(false);
@@ -400,6 +406,11 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
       last_name: basic?.last_name,
       job_title: basic?.job_title,
       caller_id: basic?.caller_id,
+      /* The photo, passed through exactly as stored. The server writes
+         `profile = profile ?? null` on every update, so leaving it out of this
+         payload wiped the person's photo on every save from this drawer. This
+         drawer does not edit the photo; it only has to hand it back. */
+      profile: data?.profile ?? null,
       /* Omitted rather than sent empty: a blank value here means we failed to
          resolve the current site, not that the admin cleared it. */
       ...(basic?.site?.value ? { site_uuid: basic.site.value } : {}),
@@ -426,11 +437,24 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
 
   const getGreetingConfig = (
     key: string,
-    greetings: Record<string, { enabled?: boolean; value?: { label?: string; value?: string } }>,
+    greetings: Record<
+      string,
+      {
+        enabled?: boolean;
+        value?: { label?: string; value?: string; uuid?: string; is_default?: boolean | number };
+      }
+    >,
   ) => ({
     enabled: greetings?.[key]?.enabled,
     label: greetings?.[key]?.value?.label,
     value: greetings?.[key]?.value?.value,
+    /* Without these two, a stock recording plays fine right after picking it
+       and says "Unable to load this recording." the moment the page reloads -
+       the player only knows to fetch from the shared default path (not this
+       person's own folder, where a stock file does not exist) when it can see
+       is_default or a recognised uuid. See greeting-select.tsx's own note. */
+    uuid: greetings?.[key]?.value?.uuid,
+    is_default: greetings?.[key]?.value?.is_default,
   });
 
   function transformPayloadNew(res: any[]) {
@@ -718,6 +742,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
             value: {
               label: welcomeGreetingData?.label || 'Select',
               value: welcomeGreetingData?.value || '',
+              uuid: welcomeGreetingData?.uuid,
+              is_default: welcomeGreetingData?.is_default,
             },
           },
           voicemail: {
@@ -725,6 +751,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
             value: {
               label: greetingsData?.voicemail?.label || 'Select',
               value: greetingsData?.voicemail?.value || '',
+              uuid: greetingsData?.voicemail?.uuid,
+              is_default: greetingsData?.voicemail?.is_default,
             },
           },
           ring_tone: {
@@ -732,6 +760,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
             value: {
               label: greetingsData?.ring_tone?.label || 'Select',
               value: greetingsData?.ring_tone?.value || '',
+              uuid: greetingsData?.ring_tone?.uuid,
+              is_default: greetingsData?.ring_tone?.is_default,
             },
           },
           on_hold_music: {
@@ -739,24 +769,20 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
             value: {
               label: onHoldMusicData?.label || 'Select',
               value: onHoldMusicData?.value || '',
+              uuid: onHoldMusicData?.uuid,
+              is_default: onHoldMusicData?.is_default,
             },
           },
         });
-        /* Same copy decision as `seSettingsData`, on the non-template path. The
-           question is "should this value be put onto the person", which is the
-           apply half; a record carrying only the old flag reads exactly as before. */
-        setValue(
-          'settings.transcription',
-          readRuleFlags(settingsData, 'transcription').apply
-            ? settingsData?.transcription?.enabled
-            : false,
-        );
-        setValue(
-          'settings.ai_call_monitoring',
-          readRuleFlags(settingsData, 'ai_call_monitoring').apply
-            ? settingsData?.ai_call_monitoring?.enabled
-            : false,
-        );
+        /* This is the person's own record, not a template, so the value shown is
+           the value stored - in either of its two shapes, a bare boolean from the
+           server's defaults or {enabled} from a later save. Gating it on the
+           person's own apply flag turned a stored "on" into "off" on every page
+           load, and the next save wrote that "off" back. */
+        const storedToggle = (node: any): boolean =>
+          typeof node === 'object' && node !== null ? !!node.enabled : !!node;
+        setValue('settings.transcription', storedToggle(settingsData?.transcription));
+        setValue('settings.ai_call_monitoring', storedToggle(settingsData?.ai_call_monitoring));
 
         setValue('basic', {
           email: data?.email || '',
@@ -884,6 +910,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
         value: {
           label: welcomeGreetingData?.label || 'Select',
           value: welcomeGreetingData?.value || '',
+          uuid: welcomeGreetingData?.uuid,
+          is_default: welcomeGreetingData?.is_default,
         },
       });
     }
@@ -893,6 +921,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
         value: {
           label: greetingsData?.voicemail?.label || 'Select',
           value: greetingsData?.voicemail?.value || '',
+          uuid: greetingsData?.voicemail?.uuid,
+          is_default: greetingsData?.voicemail?.is_default,
         },
       });
     }
@@ -902,6 +932,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
         value: {
           label: greetingsData?.ring_tone?.label || 'Select',
           value: greetingsData?.ring_tone?.value || '',
+          uuid: greetingsData?.ring_tone?.uuid,
+          is_default: greetingsData?.ring_tone?.is_default,
         },
       });
     }
@@ -911,6 +943,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
         value: {
           label: onHoldMusicData?.label || 'Select',
           value: onHoldMusicData?.value || '',
+          uuid: onHoldMusicData?.uuid,
+          is_default: onHoldMusicData?.is_default,
         },
       });
     }
@@ -936,13 +970,15 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                 />
                 <div style={{ minWidth: 0 }}>
                   <div className="mcm-personhead-name">
-                    {`${data?.first_name || ''} ${data?.last_name || ''}`.trim() || 'User'}
+                    {`${data?.first_name || ''} ${data?.last_name || ''}`.trim() || 'Person'}
                   </div>
                   <div className="mcm-personhead-meta">
                     {data?.extension ? <span className="tag neu">Ext {data.extension}</span> : null}
                     {data?.custom_role_data?.name || data?.role_data?.name || data?.role ? (
                       <span className="tag acc">
-                        {data?.custom_role_data?.name || data?.role_data?.name || data?.role}
+                        {roleDisplayName(
+                          data?.custom_role_data?.name || data?.role_data?.name || data?.role,
+                        )}
                       </span>
                     ) : null}
                     {data?.email ? <span className="mcm-field-note">{data.email}</span> : null}
