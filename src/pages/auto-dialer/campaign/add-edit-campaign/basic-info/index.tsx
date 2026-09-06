@@ -1,5 +1,6 @@
 import CustomSelect from '@/components/custom/custom-select';
 import UploadContacts from '@/pages/leads/upload-contacts.tsx';
+import { DIALER_TYPE } from '../consts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -38,6 +39,7 @@ const BasicInformation: FC<any> = ({
   const selectedGroupIds = watch('groupId');
   const rotateCallerId = Boolean(watch('rotateCallerId'));
   const [uploadOpen, setUploadOpen] = useState(false);
+  const isInbound = watch('dialMethod') === DIALER_TYPE.INBOUND;
   const callerIdOptions = useMemo(
     () =>
       (inventoryNumberList || []).map(
@@ -179,6 +181,14 @@ const BasicInformation: FC<any> = ({
             </p>
           </div>
         </div>
+        {isInbound ? (
+          <div className="flex flex-col gap-1.5 w-full justify-center">
+            <p className="text-sm text-gray-700">
+              An inbound campaign dials nobody. Calls to the number above go to the team you pick on the next
+              step; leads are not needed.
+            </p>
+          </div>
+        ) : (
         <div className="flex flex-col gap-1.5 w-full">
           <CustomSelect
             placeholder="Select Option"
@@ -221,6 +231,7 @@ const BasicInformation: FC<any> = ({
             }}
           />
         </div>
+        )}
       </div>
       <div className="flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">

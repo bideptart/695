@@ -153,6 +153,11 @@ const buildSettingsPayload = (formValues: any, inventoryNumberList: any[] = [], 
           ? { enabled: true, type: 'VOICEMAIL', value: String(inbound.closed.value), label: inbound?.closed?.label || '' }
           : { enabled: false, type: '', value: '', label: '' },
     },
+    /* The queue's ring order, same shape the call-queue form stores. */
+    ring_strategy: {
+      label: inbound?.ring_strategy?.label || 'Ring All',
+      value: inbound?.ring_strategy?.value || 'ring-all',
+    },
     media: {
       welcome: {
         enabled: toBoolean(welcome?.enabled, false),
@@ -274,7 +279,7 @@ export const buildCampaignUpsertPayload = ({
     callerId: (formValues?.callerId || []).map((item: Option) => item?.value),
     rotateCallerId: Boolean(formValues?.rotateCallerId) && (formValues?.callerId || []).length > 1,
     require_consent: Boolean(formValues?.require_consent),
-    groupId: (formValues?.groupId || []).map((item: Option) => item?.value),
+    groupId: dialMethod === DIALER_TYPE.INBOUND ? [] : (formValues?.groupId || []).map((item: Option) => item?.value),
     dialerSetting: buildDialerSettingsPayload(formValues?.dialerSetting || {}),
     agentDisposition: buildAgentDispositionPayload(formValues?.agentDisposition || []),
     members: uniqueMembers,
@@ -403,6 +408,13 @@ export const mapCampaignToFormDefaults = ({
     },
     inbound: {
       route_number: toBoolean(settings?.inbound?.route_number, false),
+      ring_strategy: {
+        label: settings?.ring_strategy?.label || settings?.ring_strategy?.value?.label || 'Ring All',
+        value:
+          (typeof settings?.ring_strategy?.value === 'string'
+            ? settings.ring_strategy.value
+            : settings?.ring_strategy?.value?.value) || 'ring-all',
+      },
       closed: settings?.operational_hours?.closed_hour_action?.enabled
         ? {
             type: 'VOICEMAIL',

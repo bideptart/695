@@ -18,7 +18,9 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
     [DIALER_TYPE.PREVIEW]: 'Preview: agents see each lead and press Call themselves.',
     [DIALER_TYPE.PROGRESSIVE]: 'Progressive: the system dials one lead per free agent and hands over the answered call.',
     [DIALER_TYPE.PREDICTIVE]: 'Predictive: the system dials ahead of the team, within the 3% abandon cap.',
+    [DIALER_TYPE.INBOUND]: 'Inbound: nobody is dialled; customers call the number and the team answers.',
   };
+  const isInbound = dialMethod === DIALER_TYPE.INBOUND;
 
   const numbers: string[] = (v?.callerId || []).map((c: any) => c?.label || c?.value || c);
   const leadGroups = (v?.groupId || []).map((g: any) => {
@@ -51,8 +53,12 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         lines: [
           `${v?.name || 'Untitled'} · ${modeWords[dialMethod || ''] || dialMethod || ''}`,
           `Shows the customer ${numbers.length ? numbers.join(', ') : 'no number chosen'}${v?.rotateCallerId && numbers.length > 1 ? ' (rotated by area code)' : ''}.`,
-          `Calls ${leadGroups.length ? leadGroups.join(', ') : 'no lead group chosen'}.`,
-          v?.require_consent ? 'Only leads with consent on file are dialled.' : 'Consent is not required.',
+          ...(isInbound
+            ? ['No leads: this campaign only receives calls.']
+            : [
+                `Calls ${leadGroups.length ? leadGroups.join(', ') : 'no lead group chosen'}.`,
+                v?.require_consent ? 'Only leads with consent on file are dialled.' : 'Consent is not required.',
+              ]),
         ],
       },
       {
@@ -67,9 +73,9 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
       {
         title: 'Calling rules',
         lines: [
-          `Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}.`,
+          ...(isInbound ? [] : [`Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}.`]),
           `Wrap-up ${ds?.wrapup_time ?? 30} s, ${wrapupWords[typeof ds?.wrapup_mode === 'string' ? ds.wrapup_mode : ds?.wrapup_mode?.value] || 'required, moves on when time runs out'}.`,
-          amd?.enabled ? `Answering machines: ${amd?.type === 'VOICEMAIL' ? `leave the message "${amd?.value?.label || ''}"` : 'hang up'}.` : 'Answering machines: not detected (calls go to the team as answered).',
+          ...(isInbound ? [] : [amd?.enabled ? `Answering machines: ${amd?.type === 'VOICEMAIL' ? `leave the message "${amd?.value?.label || ''}"` : 'hang up'}.` : 'Answering machines: not detected (calls go to the team as answered).']),
           dispositions.length ? `Outcomes agents can pick: ${dispositions.join(', ')}.` : 'No outcomes chosen yet.',
         ],
       },
@@ -84,10 +90,11 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
       {
         title: 'Inbound & callbacks',
         lines: [
-          'Leads who call the number back reach this team, tagged with their record.',
+          isInbound ? 'Every caller reaches this team.' : 'Leads who call the number back reach this team, tagged with their record.',
           inbound?.route_number
             ? `Every call to ${numbers[0] || 'the number'} goes to this team while the campaign runs (the old rule is kept).`
             : 'Other callers to the number follow its usual rule.',
+          `Team rung: ${inbound?.ring_strategy?.label || 'Ring All'}.`,
           greetings?.welcome?.enabled ? `Greeting: ${greetings?.welcome?.value?.label || 'chosen'}.` : 'No greeting.',
           greetings?.hold?.enabled ? `Hold music: ${greetings?.hold?.value?.label || 'chosen'}.` : 'Default hold music.',
           inbound?.closed?.type === 'VOICEMAIL' ? `Outside the hours: voicemail of ${inbound?.closed?.label || inbound?.closed?.value}.` : 'Outside the hours: the team keeps ringing.',

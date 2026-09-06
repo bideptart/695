@@ -64,6 +64,7 @@ export const PREVIW_INITIALS = {
      calls to the campaign team, and where callers go outside the hours. */
   inbound: {
     route_number: false,
+    ring_strategy: { label: 'Ring All', value: 'ring-all' },
     closed: { type: 'NONE', value: '', label: '' },
   },
   ...CAMPAIGN_SETTINGS_CONST,
@@ -79,6 +80,8 @@ export const DIALER_TYPE = {
   NORMAL: 'PROGRESSIVE',
   PREDICTIVE: 'PREDICTIVE',
   PREVIEW: 'PREVIEW',
+  /* No dialling out: a number, a team and what callers hear. */
+  INBOUND: 'INBOUND',
 };
 
 export const CAMPAIGN_TYPE_LIST = [
@@ -96,6 +99,11 @@ export const CAMPAIGN_TYPE_LIST = [
     label: 'Predictive',
     description: 'For large teams, max. efficiency, min. idle time',
     value: DIALER_TYPE.PREDICTIVE,
+  },
+  {
+    label: 'Inbound',
+    description: 'Customers call a number; the team answers. No dialling out',
+    value: DIALER_TYPE.INBOUND,
   },
 ];
 

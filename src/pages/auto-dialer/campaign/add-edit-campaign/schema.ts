@@ -10,7 +10,11 @@ export const CAMPAIGN_SCEHAM: any = {
     }),
     description: yup.string().max(500, 'Description cannot be more than 500 characters').optional(),
     callerId: yup.array().min(1, 'Choose the number the customer will see'),
-    groupId: yup.array().min(1, 'Choose at least one lead group to call'),
+    groupId: yup.array().when('$schemaContext', {
+      is: (ctx: any) => ctx?.dialMethod === 'INBOUND',
+      then: (schema) => schema.optional(),
+      otherwise: (schema) => schema.min(1, 'Choose at least one lead group to call'),
+    }),
   }),
 
   [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING_PERMISSION]: yup.object().shape({

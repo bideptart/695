@@ -354,6 +354,17 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     return () => subscription.unsubscribe();
   }, [watch]);
 
+  /* The mode lives in component state; the schemas read it from the form
+     values, and an inbound campaign starts with its number routed to the
+     team, which is the whole point of it. */
+  useEffect(() => {
+    if (!dialMethod) return;
+    setValue('dialMethod', dialMethod);
+    if (dialMethod === DIALER_TYPE.INBOUND && !isEditMode) {
+      setValue('inbound.route_number', true);
+    }
+  }, [dialMethod, isEditMode, setValue]);
+
   return (
     <>
       <Spin

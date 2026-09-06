@@ -173,6 +173,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               menuPlacement="auto"
             />
           ) : null}
+          {dialMethod !== DIALER_TYPE.INBOUND ? (<>
           <div className="relative flex flex-col gap-1.5 w-full">
             <Label className="text-sm font-medium leading-none">Default retry period</Label>
             <div className="flex gap-1">
@@ -235,8 +236,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             error={(errors?.dialerSetting as any)?.max_attempt_per_record?.message}
             menuPlacement="auto"
           />
-
-          {/* <Input label="Name" placeholder="Enter campaign name" /> */}
+          </>) : null}
         </div>
 
         {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
@@ -296,6 +296,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           </div>
         ) : null}
 
+        {dialMethod !== DIALER_TYPE.INBOUND ? (
         <div className="w-full flex items-start flex-col gap-1">
           <div className="flex items-center gap-2">
             <p className="text-gray-900 font-medium text-sm">Only call leads with consent on file</p>
@@ -310,9 +311,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             comes from the contact upload (consent, consentDate, consentSource columns) or the contact's record.
           </p>
         </div>
+        ) : null}
 
-        {dialMethod === DIALER_TYPE.PREDICTIVE ? (
+        {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
           <>
+            {dialMethod === DIALER_TYPE.PREDICTIVE ? (
             <div className="w-full flex items-start flex-col gap-2">
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Automatic Answer</p>
@@ -341,6 +344,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 </div>
               )} */}
             </div>
+            ) : null}
             <div className="w-full flex items-start gap-2 flex-col">
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Answering Machine Detection</p>

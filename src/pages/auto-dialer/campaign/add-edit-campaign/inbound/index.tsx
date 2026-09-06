@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/switch';
 import { GreetingItem, useGetGreetings } from '@/hooks/common';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { FC, useMemo } from 'react';
+import { CALL_DISTRIBUTION_DATA } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { useFormContext } from 'react-hook-form';
 
 /**
@@ -133,6 +134,19 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
           optionsData={optionsData}
           customClass="h-auto"
         />
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <p className="text-gray-900 font-medium text-sm">How the team is rung</p>
+        <p className="text-xs text-gray-500">Applies to callers waiting for this team. The deeper queue controls are under Admin, Call queues.</p>
+        <div className="max-w-md">
+          <CustomSelect
+            isDisabled={locked}
+            options={CALL_DISTRIBUTION_DATA}
+            value={watch('inbound.ring_strategy') || CALL_DISTRIBUTION_DATA[0]}
+            handleChange={(e: any) => setValue('inbound.ring_strategy', e || CALL_DISTRIBUTION_DATA[0], { shouldDirty: true })}
+          />
+        </div>
       </section>
 
       <section className="flex flex-col gap-2">

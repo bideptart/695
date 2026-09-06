@@ -68,6 +68,7 @@ export const campaignTypeOptions = [
   { label: 'Preview', value: 'PREVIEW' },
   { label: 'Predictive', value: 'PREDICTIVE' },
   { label: 'Progressive', value: 'PROGRESSIVE' },
+  { label: 'Inbound', value: 'INBOUND' },
 ];
 
 export const statusMessages: Record<string, { title: string; description: string }> = {
