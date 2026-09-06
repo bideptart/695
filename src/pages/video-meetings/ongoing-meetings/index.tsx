@@ -117,26 +117,61 @@ const OngoingMeetings = () => {
     },
   });
 
+  // Both actions are socket emits with an ack. Wait for the ack before
+  // claiming success, fall back to a "sent, but unconfirmed" warning if the
+  // server never answers, and always refetch so the list can't stay stale.
+  const runMeetingAction = (
+    emit: (payload: any, cb: (response: any) => void) => void,
+    meetingId: string,
+    successText: string,
+    failureText: string,
+  ) => {
+    let settled = false;
+    const finish = (alert: { text: string; type: any }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      handleAlert(alert);
+      setMeetingToEndForAll(null);
+      refetchOngoingMeeting();
+    };
+    const timer = window.setTimeout(
+      () =>
+        finish({
+          text: "The request was sent but we couldn't confirm it. Refreshing the list.",
+          type: 'warning',
+        }),
+      6000,
+    );
+    emit({ chatId: meetingId, userID: user!.uuid }, (response: any) => {
+      const failed =
+        response?.error || response?.success === false || response?.status === 'error';
+      finish(
+        failed
+          ? { text: response?.error?.message || response?.message || failureText, type: 'error' }
+          : { text: successText, type: 'success' },
+      );
+    });
+  };
+
   const emitEndForAllEvent = (meetingId?: string) => {
     if (!meetingId || !user?.uuid) return;
-    handleTerminateCall({
-      chatId: meetingId,
-      userID: user.uuid,
-    });
-    handleAlert({ text: 'Meeting ended for all successfully', type: 'success' });
-    setMeetingToEndForAll(null);
-    // queryClient.invalidateQueries({ queryKey: ['ongoingMeetingList'] });
+    runMeetingAction(
+      handleTerminateCall,
+      meetingId,
+      'Meeting ended for all',
+      "Couldn't end the meeting. Please try again.",
+    );
   };
 
   const emitLeaveForSelfEvent = (meetingId?: string) => {
     if (!meetingId || !user?.uuid) return;
-    handleMeetLeave({
-      chatId: meetingId,
-      userID: user.uuid,
-    });
-    handleAlert({ text: 'Meeting left successfully', type: 'success' });
-    setMeetingToEndForAll(null);
-    // queryClient.invalidateQueries({ queryKey: ['ongoingMeetingList'] });
+    runMeetingAction(
+      handleMeetLeave,
+      meetingId,
+      'You left the meeting',
+      "Couldn't leave the meeting. Please try again.",
+    );
   };
 
   // Flatten all pages into a single array

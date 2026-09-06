@@ -162,7 +162,8 @@ interface JitsiContextType extends InitialStateType {
   setLobbyRequestNotification: (data: any) => void;
   joinMeetHandler: (subject: string, options?: { withVideo?: boolean }) => Promise<void>;
   handleTestMic: () => void;
-  updateLocalVideoTrack: () => void;
+  updateLocalVideoTrack: (explicitDeviceId?: string) => void;
+  updateLocalAudioTrack: (explicitDeviceId?: string) => void;
   muteAVVideoTrack: (options?: { forceMuted?: boolean }) => Promise<void>;
   muteAVAudioTrack: () => void;
   destroyAVTracks: () => void;
@@ -239,6 +240,7 @@ export const JitsiContext = createContext<JitsiContextType>({
   joinMeetHandler: async () => void 0,
   handleTestMic: () => void 0,
   updateLocalVideoTrack: () => void 0,
+  updateLocalAudioTrack: () => void 0,
   muteAVVideoTrack: async () => void 0,
   muteAVAudioTrack: () => void 0,
   destroyAVTracks: () => void 0,
@@ -1784,8 +1786,9 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     });
   };
 
-  async function updateLocalVideoTrack() {
-    if (state.cameraDeviceId) {
+  async function updateLocalVideoTrack(explicitDeviceId?: string) {
+    const deviceId = explicitDeviceId || state.cameraDeviceId;
+    if (deviceId) {
       if (state.localVideoTrack) {
         void stopAndDisposeJitsiTrack(state.localVideoTrack);
       }
@@ -1793,7 +1796,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         const mediaGeneration = mediaGenerationRef.current;
         const newVideoTracks = await window.JitsiMeetJS.createLocalTracks({
           devices: ['video'],
-          cameraDeviceId: state.cameraDeviceId,
+          cameraDeviceId: deviceId,
         });
         if (await discardCreatedTracksIfStale(mediaGeneration, newVideoTracks)) return;
         const refTrack = newVideoTracks.filter((track: any) => track.getType() === 'video')[0];
@@ -1804,6 +1807,42 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       } catch (err) {
         console.log(err, 'Unable to update local video track');
       }
+    }
+  }
+
+  // Swap the published microphone track when the device is changed mid-call.
+  // Mirrors updateLocalVideoTrack; only meaningful once we have a conference to
+  // replaceTrack against (before joining, the pre-meet AV modal handles this).
+  async function updateLocalAudioTrack(explicitDeviceId?: string) {
+    const deviceId = explicitDeviceId || state.micDeviceId;
+    if (!deviceId || !state.roomInstance) return;
+    try {
+      const mediaGeneration = mediaGenerationRef.current;
+      const newAudioTracks = await window.JitsiMeetJS.createLocalTracks({
+        devices: ['audio'],
+        micDeviceId: deviceId,
+      });
+      if (await discardCreatedTracksIfStale(mediaGeneration, newAudioTracks)) return;
+      const refTrack = newAudioTracks.filter((track: any) => track.getType() === 'audio')[0];
+      if (!refTrack) return;
+
+      await state.roomInstance?.replaceTrack(state.localAudioTrack, refTrack);
+      if (await discardCreatedTracksIfStale(mediaGeneration, newAudioTracks)) return;
+
+      if (state.isLocalAudioMuted) {
+        try {
+          await refTrack.mute();
+        } catch {
+          // keep going; the track is still published
+        }
+      }
+      if (state.localAudioTrack) {
+        void stopAndDisposeJitsiTrack(state.localAudioTrack);
+      }
+      setLocalAudioTrack(refTrack);
+    } catch (err) {
+      console.log(err, 'Unable to update local audio track');
+      handleAlert({ text: "Couldn't switch to that microphone.", type: 'error' });
     }
   }
 
@@ -3612,6 +3651,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         joinMeetHandler,
         handleTestMic,
         updateLocalVideoTrack,
+        updateLocalAudioTrack,
         muteAVVideoTrack,
         muteAVAudioTrack,
         destroyAVTracks,

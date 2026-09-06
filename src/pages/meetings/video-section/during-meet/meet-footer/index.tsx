@@ -89,6 +89,8 @@ const MeetFooter = ({
     setCameraDeviceId,
     setMicDeviceId,
     setSpeakerDeviceId,
+    updateLocalVideoTrack,
+    updateLocalAudioTrack,
     roomCode,
     recordingLoader,
     currentActiveScreenShareId,
@@ -316,7 +318,10 @@ const MeetFooter = ({
                       <DropdownMenuItem
                         key={mic?.id}
                         className="flex items-center justify-between"
-                        onClick={() => setMicDeviceId(mic?.value)}
+                        onClick={() => {
+                          setMicDeviceId(mic?.value);
+                          updateLocalAudioTrack(mic?.value);
+                        }}
                       >
                         {mic?.label}
                         {isSelected && <Check className="w-4 h-4 text-green-600" />}
@@ -398,7 +403,10 @@ const MeetFooter = ({
                       <DropdownMenuItem
                         key={camera?.id}
                         className="flex items-center justify-between"
-                        onClick={() => setCameraDeviceId(camera?.value)}
+                        onClick={() => {
+                          setCameraDeviceId(camera?.value);
+                          updateLocalVideoTrack(camera?.value);
+                        }}
                       >
                         {camera?.label}
                         {isSelected && <Check className="w-4 h-4 text-green-600" />}

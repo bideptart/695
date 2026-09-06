@@ -67,6 +67,7 @@ const VideoSection = () => {
   const [readyForMeet, setReadyForMeet] = useState(false);
   const [viewType, setViewType] = useState('grid');
   const [modalState, setModalState] = useState(false);
+  const [connectStalled, setConnectStalled] = useState(false);
   const [startUtcTime, setStartUtcTime] = useState({
     time: '',
     timeZone: '',
@@ -236,6 +237,20 @@ const VideoSection = () => {
     }
   }, []);
 
+  // The connection screen used to spin forever on a failed connect
+  // (CONNECTION_FAILED only logs to the console). After 20s of not being
+  // connected, offer a retry instead of an endless loader.
+  useEffect(() => {
+    const stillConnecting =
+      !isMeetingEnded?.value && (!isJitsiLoaded || !isJitsiConnection || !isFetched);
+    if (!stillConnecting) {
+      setConnectStalled(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setConnectStalled(true), 20000);
+    return () => window.clearTimeout(timer);
+  }, [isJitsiLoaded, isJitsiConnection, isFetched, isMeetingEnded?.value]);
+
   useEffect(() => {
     if (roomCode && isJitsiLoaded) {
       createConnection();
@@ -377,14 +392,39 @@ const VideoSection = () => {
   // Ending a meeting intentionally disconnects Jitsi before rendering the
   // post-meeting state. Do not send participants back to the connection loader
   // after the host ends the meeting for everyone.
-  if (!isMeetingEnded?.value && (!isJitsiLoaded || !isJitsiConnection || !isFetched)) {
+  const isConnecting = !isMeetingEnded?.value && (!isJitsiLoaded || !isJitsiConnection || !isFetched);
+  if (isConnecting) {
     return (
-      <div className="w-screen min-h-screen bg-white ">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2  bg-white ">
+      <div className="flex w-screen min-h-screen items-center justify-center bg-white">
+        {connectStalled ? (
+          <div className="flex max-w-sm flex-col items-center gap-3 px-6 text-center">
+            <h5 className="font-semibold text-gray-800">Still trying to connect</h5>
+            <p className="text-sm text-gray-600">
+              We haven&apos;t been able to reach the meeting. Check your internet connection,
+              then try again.
+            </p>
+            <div className="mt-1 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-lg border border-primary bg-white px-4 py-2 text-sm font-medium text-primary hover:bg-primary hover:text-white"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(postMeetingRedirectPath)}
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        ) : (
           <div className="flex items-center justify-center p-5">
             <Loader variant="blue" size="lg" />
           </div>
-        </div>
+        )}
       </div>
     );
   }
