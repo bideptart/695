@@ -11,6 +11,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { shareRecording } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
+import { getApiErrorMessage } from '../../lib/list-feedback';
 
 interface ShareRecordingModalProps {
   modalState: boolean;
@@ -92,6 +93,12 @@ const ShareRecordingModal: FC<ShareRecordingModalProps> = ({
       });
       queryClient.invalidateQueries({ queryKey: ['recordingList'] });
       setModalState(false);
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't share this recording. Please try again."),
+        type: 'error',
+      });
     },
   });
 

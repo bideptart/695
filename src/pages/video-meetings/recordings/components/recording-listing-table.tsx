@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatFileSize, getEnv, SESSION_NAME } from '@/lib/utils';
+import { formatFileSize, getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
+import { ListErrorState } from '../../lib/list-feedback';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import NotFound from '@/assets/images/not-found-img.svg';
 import {
@@ -34,6 +35,9 @@ type SortKey =
 interface RecordingListingTableProps {
   records: any[];
   isLoading: boolean;
+  isError?: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
   onPlay: (record: any) => void;
   onChat?: (record: any) => void;
   onShare?: (record: any) => void;
@@ -163,6 +167,9 @@ const isSharedWithCurrentUserNonAdmin = (record: any, user: any): boolean => {
 const RecordingListingTable = ({
   records,
   isLoading,
+  isError,
+  isRetrying,
+  onRetry,
   onPlay,
   onChat,
   onShare,
@@ -294,6 +301,10 @@ const RecordingListingTable = ({
       link.remove();
     } catch (error) {
       console.error('Failed to download recording:', error);
+      handleAlert({
+        text: "Couldn't download this recording. Please try again.",
+        type: 'error',
+      });
     } finally {
       setDownloadingRecordId('');
     }
@@ -471,6 +482,12 @@ const RecordingListingTable = ({
           <div className="flex items-center justify-center p-8 text-sm text-[#64748b]">
             Loading recordings...
           </div>
+        ) : isError ? (
+          <ListErrorState
+            onRetry={onRetry}
+            isRetrying={isRetrying}
+            description="We couldn't load your recordings. Check your connection and try again."
+          />
         ) : filteredRecords.length ? (
           <>
             <div className="flex flex-col gap-3 p-3 sm:hidden">

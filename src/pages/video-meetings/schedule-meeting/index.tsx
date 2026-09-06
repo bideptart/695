@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import InviteOthersModal from '../send-invites/invite-others';
 import InviteMembersModal from '../send-invites/invite-members';
+import { getApiErrorMessage } from '../lib/list-feedback';
 import { Icon } from '@/assets/icons/icon';
 import { useCompanyFeatures } from '@/hooks/rbac';
 
@@ -150,8 +151,10 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
       }
     },
     onError: (error: any) => {
-      const errMsg = error?.response?.data?.error?.message || 'Failed to sync with calendar';
-      handleAlert({ text: errMsg, type: 'error' });
+      handleAlert({
+        text: getApiErrorMessage(error, 'Failed to sync with the calendar. Please try again.'),
+        type: 'error',
+      });
     },
   });
 
@@ -173,8 +176,15 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
       }
     },
     onError: (error: any) => {
-      const errMsg = error?.response?.data?.error?.message;
-      handleAlert({ text: errMsg, type: 'error' });
+      handleAlert({
+        text: getApiErrorMessage(
+          error,
+          initialData?.meetingId
+            ? "Couldn't update the meeting. Please try again."
+            : "Couldn't schedule the meeting. Please try again.",
+        ),
+        type: 'error',
+      });
     },
   });
 

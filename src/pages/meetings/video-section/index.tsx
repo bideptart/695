@@ -70,6 +70,7 @@ const VideoSection = () => {
   const [startUtcTime, setStartUtcTime] = useState({
     time: '',
     timeZone: '',
+    code: '',
     message: '',
   });
   const latestGuestStateRef = useRef({ isGuest: false, hasUuid: false });
@@ -194,12 +195,18 @@ const VideoSection = () => {
         isGuest: isGuest,
         isPasswordRequired: errorResponse?.password ? true : false,
       }));
-      if (errorResponse && !isGuest) {
+      if (!isGuest) {
+        const rawMessage =
+          (typeof errorResponse === 'string' && errorResponse) ||
+          errorResponse?.message ||
+          (typeof res === 'string' && res) ||
+          '';
         setModalState(true);
         setStartUtcTime({
           time: errorResponse?.data?.start_local_time,
           timeZone: errorResponse?.data?.timezone,
-          message: errorResponse?.message ? errorResponse?.message : errorResponse,
+          code: errorResponse?.code || '',
+          message: String(rawMessage || ''),
         });
       }
     }

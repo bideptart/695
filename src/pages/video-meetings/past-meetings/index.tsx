@@ -12,6 +12,7 @@ import MeetingInfo from '../meeting-info-modal';
 import { Button } from '@/components/ui/button';
 import { Clock4Icon, InfoIcon, X } from 'lucide-react';
 import NotFound from '@/assets/images/not-found-img.svg';
+import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import {
@@ -88,6 +89,8 @@ const PastMeetings = () => {
     hasNextPage,
     isFetchingNextPage,
     isPending: isPendingPastMeeting,
+    isError: isErrorPastMeeting,
+    isRefetching: isRefetchingPastMeeting,
     refetch: refetchPastMeetings,
   } = useInfiniteQuery({
     queryKey: ['pastMeetingList'],
@@ -118,6 +121,12 @@ const PastMeetings = () => {
         isDelete: false,
       });
       refetchPastMeetings();
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete the meeting. Please try again."),
+        type: 'error',
+      });
     },
   });
 
@@ -206,6 +215,12 @@ const PastMeetings = () => {
               <div className="flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
+            ) : isErrorPastMeeting ? (
+              <ListErrorState
+                onRetry={() => refetchPastMeetings()}
+                isRetrying={isRefetchingPastMeeting}
+                description="We couldn't load your meeting history. Check your connection and try again."
+              />
             ) : pastMeetingList && pastMeetingList?.length ? (
               pastMeetingList?.map((meeting: any) => {
                 if (!meeting) return null;

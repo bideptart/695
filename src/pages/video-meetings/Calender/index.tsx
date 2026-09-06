@@ -19,6 +19,7 @@ import {
   updateEventTaskStatus,
 } from '@/services/api/index.tsx';
 import AssignMembersStandaloneModal from '../send-invites/assign-members-standalone';
+import { getApiErrorMessage } from '../lib/list-feedback';
 import {
   calendars,
   colors,
@@ -223,6 +224,12 @@ const CalendarPage = () => {
       queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTaskList'] });
       handleAlert({ text: 'Status updated successfully', type: 'success' });
     },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't update the status. Please try again."),
+        type: 'error',
+      });
+    },
   });
 
   //today scheudle
@@ -314,6 +321,12 @@ const CalendarPage = () => {
     mutationKey: ['saveAccessToken'],
     mutationFn: saveAccessToken,
     onSuccess: () => queryClient.invalidateQueries(['getCalendarAccessToken'], { exact: true }),
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't finish connecting your calendar. Please try again."),
+        type: 'error',
+      });
+    },
     onSettled: () => navigate(window.location.pathname, { replace: true }),
   });
 
@@ -352,10 +365,22 @@ const CalendarPage = () => {
       const newText = deleteMessages[category] || 'Item deleted successfully';
       handleAlert({ text: newText, type: 'success' });
     },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete this item. Please try again."),
+        type: 'error',
+      });
+    },
   });
 
   const { mutateAsync: mutateMeetingDelete, isPending: isMeetingDeleting } = useMutation({
     mutationFn: meetingDelete,
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete the meeting. Please try again."),
+        type: 'error',
+      });
+    },
   });
 
   const toggle = () => {
@@ -565,9 +590,15 @@ const CalendarPage = () => {
   const handleCopyLink = () => {
     if (!detailsModal?.raw?.referenceId && !detailsModal?.referenceId) return;
     const meetUrl = `${window.location.origin}/video-meet?meetCode=${detailsModal?.raw?.referenceId || detailsModal?.referenceId}`;
-    navigator.clipboard.writeText(meetUrl);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
+    navigator.clipboard.writeText(meetUrl).then(
+      () => {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2000);
+      },
+      () => {
+        handleAlert({ text: "Couldn't copy the link to the clipboard.", type: 'error' });
+      },
+    );
   };
   const detailsStartDate = getScheduleDate(detailsModal?.start);
   const detailsEndDate = getScheduleDate(detailsModal?.end);

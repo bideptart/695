@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import MeetingInfo from '../meeting-info-modal';
 import { CircleX, Clock4Icon, InfoIcon } from 'lucide-react';
 import NotFound from '@/assets/images/not-found-img.svg';
+import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useUser } from '@/hooks/use-user';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -81,6 +82,9 @@ const OngoingMeetings = () => {
     hasNextPage,
     isFetchingNextPage,
     isPending: isPendingOnglingMeeting,
+    isError: isErrorOngoingMeeting,
+    isRefetching: isRefetchingOngoingMeeting,
+    refetch: refetchOngoingMeeting,
   } = useInfiniteQuery({
     queryKey: ['ongoingMeetingList'],
     queryFn: ({ pageParam = 1 }) =>
@@ -104,6 +108,12 @@ const OngoingMeetings = () => {
       handleAlert({ text: 'Meeting cancelled successfully', type: 'success' });
       setMeetingToCancel(null);
       queryClient.invalidateQueries({ queryKey: ['ongoingMeetingList'] });
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't cancel the meeting. Please try again."),
+        type: 'error',
+      });
     },
   });
 
@@ -178,6 +188,12 @@ const OngoingMeetings = () => {
               <div className="flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
+            ) : isErrorOngoingMeeting ? (
+              <ListErrorState
+                onRetry={() => refetchOngoingMeeting()}
+                isRetrying={isRefetchingOngoingMeeting}
+                description="We couldn't load the meetings that are running right now. Check your connection and try again."
+              />
             ) : ongoingMeetingList && ongoingMeetingList?.length ? (
               ongoingMeetingList?.map((meeting: any) => {
                 if (!meeting) return null;

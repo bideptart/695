@@ -20,6 +20,7 @@ import SideDrawer from '@/components/custom/side-drawer';
 import { Button } from '@/components/ui/button';
 import { Clock4Icon, InfoIcon } from 'lucide-react';
 import NotFound from '@/assets/images/not-found-img.svg';
+import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -88,6 +89,8 @@ const InvitedMeetings = () => {
     hasNextPage,
     isFetchingNextPage,
     isPending: isPendingUpcomingMeeting,
+    isError: isErrorInvitedMeeting,
+    isRefetching: isRefetchingInvitedMeeting,
     refetch: refetchUpcomingMeetings,
   } = useInfiniteQuery({
     queryKey: ['upcomingInvitedList'],
@@ -140,6 +143,12 @@ const InvitedMeetings = () => {
       setModalState({ meetingInfo: false });
       refetchUpcomingMeetings();
     },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete the meeting. Please try again."),
+        type: 'error',
+      });
+    },
   });
 
   useEffect(() => {
@@ -170,6 +179,12 @@ const InvitedMeetings = () => {
               <div className="flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
+            ) : isErrorInvitedMeeting ? (
+              <ListErrorState
+                onRetry={() => refetchUpcomingMeetings()}
+                isRetrying={isRefetchingInvitedMeeting}
+                description="We couldn't load the meetings you've been invited to. Check your connection and try again."
+              />
             ) : upcomingMeetingList && upcomingMeetingList?.length ? (
               upcomingMeetingList?.map((meeting: any) => {
                 if (!meeting) return null;
