@@ -1,6 +1,8 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { allNumbersList } from '@/services/api';
+import { findDidRow, numberRoutedToCampaign, restoreNumberRouting, routeNumberToCampaign } from '../inbound-routing';
 
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SocketEvents } from '@/context/socket-events-context';
@@ -89,6 +91,36 @@ const CampaignRecord = () => {
     enabled: Boolean(resolvedCampaignId),
     refetchOnWindowFocus: false,
   });
+  /* Inbound routing of the outgoing number: read the number's rule from the
+     inventory so the page can say where calls go today and offer the switch. */
+  const { data: inventoryRows = [], refetch: refetchInventory } = useQuery({
+    queryKey: ['allNumbersListInInventory'],
+    queryFn: () => allNumbersList({ page: 1, limit: 1000 }),
+    select: (data: any) => data?.data?.data?.result?.rows || [],
+  });
+  const [isRouting, setIsRouting] = useState(false);
+  const inboundNumber = campaign?.settings?.inbound?.did_number || (campaign?.callerId || [])[0] || '';
+  const inboundDidRow = findDidRow(inventoryRows, inboundNumber);
+  const routedHere = Boolean(inboundDidRow && numberRoutedToCampaign(inboundDidRow, campaign || {}));
+  const toggleInboundRouting = async () => {
+    if (!inboundDidRow) return;
+    setIsRouting(true);
+    try {
+      if (routedHere) {
+        await restoreNumberRouting(inboundDidRow, campaign?.settings?.inbound?.previous_business_hours || null);
+        handleAlert({ text: `+${String(inboundDidRow.did_number).replace(/^\+/, '')} follows its own rule again.`, type: 'success' });
+      } else {
+        await routeNumberToCampaign(inboundDidRow, campaign || {});
+        handleAlert({ text: `Calls to +${String(inboundDidRow.did_number).replace(/^\+/, '')} now go to this team.`, type: 'success' });
+      }
+      await refetchInventory();
+    } catch (error: any) {
+      handleAlert({ text: error?.response?.data?.error?.message || error?.message || 'Could not change the number routing', type: 'error' });
+    } finally {
+      setIsRouting(false);
+    }
+  };
+
 
   const campaign = detail || campaignDetails || {};
 
@@ -288,6 +320,20 @@ const CampaignRecord = () => {
                 : 'No campaign window set'}
               {campaign?.description ? ` · ${campaign.description}` : ''}
             </p>
+            {inboundNumber ? (
+              <p style={{ marginTop: 6 }}>
+                {routedHere
+                  ? `Calls to ${inboundNumber} go to this campaign's team.`
+                  : inboundDidRow
+                    ? `Calls to ${inboundNumber} follow the number's own rule.`
+                    : `${inboundNumber} is not in the inventory, so it cannot be re-routed here.`}{' '}
+                {inboundDidRow && campaign?.queue_uuid ? (
+                  <button type="button" className="btn ghost sm" disabled={isRouting} onClick={toggleInboundRouting}>
+                    {isRouting ? 'Working…' : routedHere ? 'Put the number back' : 'Send its calls to this team'}
+                  </button>
+                ) : null}
+              </p>
+            ) : null}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {liveIsFresh && health ? (

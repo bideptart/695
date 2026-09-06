@@ -57,13 +57,14 @@ export const PREVIW_INITIALS = {
     value: '',
   },
   greetings: {
-    hold: {
-      value: {
-        label: '',
-        value: '',
-      },
-      enabled: false,
-    },
+    welcome: { enabled: false, value: { label: '', value: '' } },
+    hold: { enabled: false, value: { label: '', value: '' } },
+  },
+  /* Inbound handling while the campaign runs: route the outgoing number's
+     calls to the campaign team, and where callers go outside the hours. */
+  inbound: {
+    route_number: false,
+    closed: { type: 'NONE', value: '', label: '' },
   },
   ...CAMPAIGN_SETTINGS_CONST,
 };

@@ -1,0 +1,119 @@
+import { FC, useMemo } from 'react';
+import { useFormContext } from 'react-hook-form';
+import { DIALER_TYPE } from '../consts';
+
+/**
+ * Everything the person chose, in plain words, before the campaign is saved.
+ * No inputs here: each block says which step to go back to.
+ */
+const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean }> = ({
+  dialMethod,
+  groupList = [],
+  isEditMode,
+}) => {
+  const { watch } = useFormContext<any>();
+  const v = watch();
+
+  const modeWords: Record<string, string> = {
+    [DIALER_TYPE.PREVIEW]: 'Preview: agents see each lead and press Call themselves.',
+    [DIALER_TYPE.PROGRESSIVE]: 'Progressive: the system dials one lead per free agent and hands over the answered call.',
+    [DIALER_TYPE.PREDICTIVE]: 'Predictive: the system dials ahead of the team, within the 3% abandon cap.',
+  };
+
+  const numbers: string[] = (v?.callerId || []).map((c: any) => c?.label || c?.value || c);
+  const leadGroups = (v?.groupId || []).map((g: any) => {
+    const found = groupList.find((x: any) => x?._id === (g?.value || g));
+    return g?.label || found?.groupName || found?.name || String(g?.value || g);
+  });
+  const members: any[] = v?.members || [];
+  const ds = v?.dialerSetting || {};
+  const hours = v?.settings?.operational_hours?.value || {};
+  const openDays = Object.entries(hours)
+    .filter(([, d]: any) => d?.open !== false && (d?.start || d?.end))
+    .map(([day, d]: any) => `${day.slice(0, 3)} ${d?.start || ''}-${d?.end || ''}`);
+  const recording = v?.settings?.recording?.automatic?.enabled;
+  const wrapupWords: Record<string, string> = {
+    OPTIONAL: 'optional',
+    MANDATORY: 'required, no time limit',
+    MANDATORY_TIMEOUT: 'required, moves on when time runs out',
+    MANDATORY_FORCED_TIMEOUT: 'required, forced closed when time runs out',
+    AGENT_REQUESTED: 'only when the agent asks',
+  };
+  const amd = ds?.answering_detection_machine || {};
+  const dispositions = (v?.agentDisposition || []).map((d: any) => d?.disposition?.name).filter(Boolean);
+  const inbound = v?.inbound || {};
+  const greetings = v?.greetings || {};
+
+  const blocks = useMemo(
+    () => [
+      {
+        title: 'Campaign',
+        lines: [
+          `${v?.name || 'Untitled'} · ${modeWords[dialMethod || ''] || dialMethod || ''}`,
+          `Shows the customer ${numbers.length ? numbers.join(', ') : 'no number chosen'}${v?.rotateCallerId && numbers.length > 1 ? ' (rotated by area code)' : ''}.`,
+          `Calls ${leadGroups.length ? leadGroups.join(', ') : 'no lead group chosen'}.`,
+          v?.require_consent ? 'Only leads with consent on file are dialled.' : 'Consent is not required.',
+        ],
+      },
+      {
+        title: 'Team',
+        lines: [
+          members.length
+            ? `${members.length} ${members.length === 1 ? 'person' : 'people'}: ${members.map((m: any) => m?.label || m?.name || m?.extension).filter(Boolean).join(', ')}`
+            : 'Nobody added yet.',
+          v?.agentScripting ? `Script: ${v?.script?.label || 'chosen'}.` : 'No script.',
+        ],
+      },
+      {
+        title: 'Calling rules',
+        lines: [
+          `Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}.`,
+          `Wrap-up ${ds?.wrapup_time ?? 30} s, ${wrapupWords[typeof ds?.wrapup_mode === 'string' ? ds.wrapup_mode : ds?.wrapup_mode?.value] || 'required, moves on when time runs out'}.`,
+          amd?.enabled ? `Answering machines: ${amd?.type === 'VOICEMAIL' ? `leave the message "${amd?.value?.label || ''}"` : 'hang up'}.` : 'Answering machines: not detected (calls go to the team as answered).',
+          dispositions.length ? `Outcomes agents can pick: ${dispositions.join(', ')}.` : 'No outcomes chosen yet.',
+        ],
+      },
+      {
+        title: 'Hours & recording',
+        lines: [
+          `${v?.startDate || ''} to ${v?.endDate || ''}${v?.settings?.operational_hours?.regional?.timezone?.value ? ` · ${v.settings.operational_hours.regional.timezone.value}` : ''}.`,
+          openDays.length ? `Open ${openDays.join(', ')}.` : 'Open all day, every day.',
+          recording ? 'Calls are recorded.' : 'Calls are not recorded.',
+        ],
+      },
+      {
+        title: 'Inbound & callbacks',
+        lines: [
+          'Leads who call the number back reach this team, tagged with their record.',
+          inbound?.route_number
+            ? `Every call to ${numbers[0] || 'the number'} goes to this team while the campaign runs (the old rule is kept).`
+            : 'Other callers to the number follow its usual rule.',
+          greetings?.welcome?.enabled ? `Greeting: ${greetings?.welcome?.value?.label || 'chosen'}.` : 'No greeting.',
+          greetings?.hold?.enabled ? `Hold music: ${greetings?.hold?.value?.label || 'chosen'}.` : 'Default hold music.',
+          inbound?.closed?.type === 'VOICEMAIL' ? `Outside the hours: voicemail of ${inbound?.closed?.label || inbound?.closed?.value}.` : 'Outside the hours: the team keeps ringing.',
+        ],
+      },
+    ],
+    [v, dialMethod, groupList],
+  );
+
+  return (
+    <div className="flex w-full flex-col gap-3 overflow-auto h-[calc(100vh_-_22.5rem)] pr-1">
+      <p className="text-sm text-gray-600">
+        Check the summary. Press <b>{isEditMode ? 'Save changes' : 'Launch campaign'}</b> when it reads right, or go back to a step to change it.
+      </p>
+      {blocks.map((b) => (
+        <section key={b.title} className="rounded-md border border-gray-200 bg-white p-3">
+          <p className="text-[11px] uppercase tracking-wide text-gray-500 font-semibold mb-1">{b.title}</p>
+          <ul className="text-sm text-gray-800 flex flex-col gap-0.5">
+            {b.lines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+};
+
+export default Review;

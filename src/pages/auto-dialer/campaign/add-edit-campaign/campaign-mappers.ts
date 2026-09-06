@@ -2,6 +2,7 @@ import moment from 'moment';
 import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/constants/forwarding-consts';
 import { CAMPAIGN_SETTINGS_CONST } from '@/constants/common-const';
 import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE } from './consts';
+import { currentBusinessHoursRule, findDidRow } from '../inbound-routing';
 
 type Option = { label: string; value: string };
 type CampaignMember = {
@@ -86,7 +87,7 @@ const normalizeMemberForForm = (member: any) => {
   };
 };
 
-const buildSettingsPayload = (formValues: any) => {
+const buildSettingsPayload = (formValues: any, inventoryNumberList: any[] = [], existingInbound: any = null) => {
   const {
     display_number: { masking = {}, incoming = {}, show_number_if_blocked = 'NO' } = {},
     operational_hours = {},
@@ -94,8 +95,14 @@ const buildSettingsPayload = (formValues: any) => {
     ai_call_monitoring = {},
     transcription = {},
   } = formValues?.settings || {};
-  const { hold = {} } = formValues?.greetings || {};
+  const { hold = {}, welcome = {} } = formValues?.greetings || {};
+  const inbound = formValues?.inbound || {};
   const automaticRecordingEnabled = toBoolean(recording?.automatic?.enabled, false);
+  /* The number's rule today, kept so it can be put back after the campaign.
+     Only recorded the first time the switch is turned on. */
+  const firstNumber = (formValues?.callerId || [])[0];
+  const didRow = findDidRow(inventoryNumberList, firstNumber?.value || firstNumber);
+  const previousRule = existingInbound?.previous_business_hours ?? currentBusinessHoursRule(didRow);
 
   return {
     recording: {
@@ -139,13 +146,30 @@ const buildSettingsPayload = (formValues: any) => {
         time_format: operational_hours?.regional?.time_format,
         country_code: operational_hours?.regional?.country_code,
       },
+      /* Read by the switch for the campaign's queue: where callers go when
+         the team is closed. Same shape a call queue uses. */
+      closed_hour_action:
+        inbound?.closed?.type === 'VOICEMAIL' && inbound?.closed?.value
+          ? { enabled: true, type: 'VOICEMAIL', value: String(inbound.closed.value), label: inbound?.closed?.label || '' }
+          : { enabled: false, type: '', value: '', label: '' },
     },
     media: {
+      welcome: {
+        enabled: toBoolean(welcome?.enabled, false),
+        value: welcome?.value?.value || '',
+        label: welcome?.value?.label || '',
+      },
       hold: {
         enabled: toBoolean(hold?.enabled, false),
         value: hold?.value?.value || '',
         label: hold?.value?.label || '',
       },
+    },
+    inbound: {
+      route_number: toBoolean(inbound?.route_number, false),
+      did_number: didRow?.did_number || (firstNumber?.value || firstNumber || ''),
+      did_uuid: didRow?.uuid || existingInbound?.did_uuid || '',
+      previous_business_hours: previousRule || null,
     },
   };
 };
@@ -214,12 +238,16 @@ export const buildCampaignUpsertPayload = ({
   campaignStatus,
   selectedCampaignId,
   fallbackDomain = '',
+  inventoryNumberList = [],
+  existingSettings = null,
 }: {
   formValues: any;
   dialMethod?: string;
   campaignStatus: string;
   selectedCampaignId?: string;
   fallbackDomain?: string;
+  inventoryNumberList?: any[];
+  existingSettings?: any;
 }) => {
   const scriptValue = formValues?.script;
   const normalizedMembers = (formValues?.members || []).map((member: any) =>
@@ -233,7 +261,7 @@ export const buildCampaignUpsertPayload = ({
   });
   const uniqueMembers = Array.from(uniqueMemberMap.values());
 
-  const settingsPayload = buildSettingsPayload(formValues);
+  const settingsPayload = buildSettingsPayload(formValues, inventoryNumberList, existingSettings?.inbound || null);
   const timezone = formValues?.settings?.operational_hours?.regional?.timezone?.value || '';
 
   return {
@@ -358,6 +386,13 @@ export const mapCampaignToFormDefaults = ({
       },
     },
     greetings: {
+      welcome: {
+        enabled: toBoolean(media?.welcome?.enabled, false),
+        value: {
+          label: media?.welcome?.label || '',
+          value: media?.welcome?.value || '',
+        },
+      },
       hold: {
         enabled: toBoolean(media?.hold?.enabled, false),
         value: {
@@ -365,6 +400,16 @@ export const mapCampaignToFormDefaults = ({
           value: media?.hold?.value || '',
         },
       },
+    },
+    inbound: {
+      route_number: toBoolean(settings?.inbound?.route_number, false),
+      closed: settings?.operational_hours?.closed_hour_action?.enabled
+        ? {
+            type: 'VOICEMAIL',
+            value: String(settings.operational_hours.closed_hour_action.value || ''),
+            label: settings.operational_hours.closed_hour_action.label || '',
+          }
+        : { type: 'NONE', value: '', label: '' },
     },
     agentDisposition: selectedCampaign?.agentDisposition || [],
     allowSkipping: toBoolean(selectedCampaign?.allowSkipping, true),

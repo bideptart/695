@@ -9,8 +9,8 @@ export const CAMPAIGN_SCEHAM: any = {
       value: yup.string().required('Site is required'),
     }),
     description: yup.string().max(500, 'Description cannot be more than 500 characters').optional(),
-    callerId: yup.array().min(1, 'Select atleast one caller ID'),
-    groupId: yup.array().min(1, 'Select atleast one lead'),
+    callerId: yup.array().min(1, 'Choose the number the customer will see'),
+    groupId: yup.array().min(1, 'Choose at least one lead group to call'),
   }),
 
   [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING_PERMISSION]: yup.object().shape({
@@ -85,7 +85,7 @@ export const CAMPAIGN_SCEHAM: any = {
         .number()
         .transform((value, originalValue) => (originalValue === '' || originalValue === null ? 3 : value))
         .min(0.1, 'Minimum is 0.1%')
-        .max(100, 'Maximum is 100%')
+        .max(3, 'The cap cannot be above 3%, the legal limit over 30 days')
         .optional(),
       compliance_abandon_seconds: yup
         .number()
@@ -119,7 +119,7 @@ export const CAMPAIGN_SCEHAM: any = {
           }),
         }),
       )
-      .min(1, 'Select atleast one disposition'),
+      .min(1, 'Pick at least one outcome the agent can choose after a call (Calling rules step)'),
   }),
 
   [CAMPAIGN_UPSERT_TAB_CONSTANT.AGENTS]: yup.object().shape({
@@ -130,7 +130,7 @@ export const CAMPAIGN_SCEHAM: any = {
           value: yup.string().trim().required('Member is required'),
         }),
       )
-      .min(1, 'At least one member is required'),
+      .min(1, 'Add at least one person to the team'),
     allowSkipping: yup.boolean(),
     agentScripting: yup.boolean(),
     script: yup.object().shape({
@@ -143,17 +143,27 @@ export const CAMPAIGN_SCEHAM: any = {
       }),
     }),
   }),
-  [CAMPAIGN_UPSERT_TAB_CONSTANT.MEDIA]: yup.object().shape({
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.INBOUND]: yup.object().shape({
     greetings: yup.object().shape({
+      welcome: yup.object().shape({
+        value: yup.object().shape({
+          value: yup.string().when('$schemaContext', {
+            is: (schema: any) => schema?.greetings?.welcome?.enabled,
+            then: () => yup.string().required('Choose the greeting callers hear, or switch it off'),
+            otherwise: () => yup.string().notRequired(),
+          }),
+        }),
+      }),
       hold: yup.object().shape({
         value: yup.object().shape({
           value: yup.string().when('$schemaContext', {
             is: (schema: any) => schema?.greetings?.hold?.enabled,
-            then: () => yup.string().required('On hold music is required'),
+            then: () => yup.string().required('Choose the hold music, or switch it off'),
             otherwise: () => yup.string().notRequired(),
           }),
         }),
       }),
     }),
   }),
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.REVIEW]: yup.object().shape({}),
 };

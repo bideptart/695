@@ -9,7 +9,8 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { capitalizeFirstLetter, convertDateFormateApis, handleAlert } from '@/lib/utils';
-import { campaignAnalytics, campaignList, deleteCampaign, playPauseCampaign } from '@/services/api';
+import { allNumbersList, campaignAnalytics, campaignList, deleteCampaign, getCampaignDetail, playPauseCampaign } from '@/services/api';
+import { findDidRow, numberRoutedToCampaign, restoreNumberRouting } from './inbound-routing';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import useDebounce from '@/hooks/use-debounce';
 import { SocketEvents } from '@/context/socket-events-context';
@@ -188,7 +189,24 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   });
 
   const { mutate: mutateDeleteCampaign, isPending: isPendingDeleteCampaign } = useMutation({
-    mutationFn: deleteCampaign,
+    /* A deleted campaign must not keep a company number pointed at a queue
+       that no longer exists: put the number's old rule back first. */
+    mutationFn: async (id: string) => {
+      try {
+        const detail = (await getCampaignDetail({ campaignId: id }))?.data?.data?.result;
+        const number = detail?.settings?.inbound?.did_number || (detail?.callerId || [])[0];
+        if (number && detail?.queue_uuid) {
+          const rows = (await allNumbersList({ page: 1, limit: 1000 }))?.data?.data?.result?.rows || [];
+          const didRow = findDidRow(rows, number);
+          if (didRow && numberRoutedToCampaign(didRow, detail)) {
+            await restoreNumberRouting(didRow, detail?.settings?.inbound?.previous_business_hours || null);
+          }
+        }
+      } catch (error: any) {
+        handleAlert({ text: `The number's routing could not be put back: ${error?.message || 'unknown error'}`, type: 'warning' });
+      }
+      return deleteCampaign(id);
+    },
     onSuccess: (data: any) => {
       if (!data?.data?.success) return;
       handleAlert({

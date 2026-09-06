@@ -1,12 +1,16 @@
 import moment from 'moment';
 import { DIALER_TYPE } from './add-edit-campaign/consts';
 
+/* The campaign wizard, in the order a person thinks about it: what and who,
+   then how the calls are handled, then what happens when customers call back.
+   The keys are stable; the labels are what the tabs show. */
 export const CAMPAIGN_UPSERT_TAB_CONSTANT = {
-  BASIC_INFORMATION: 'Basic Information',
-  SETTING_PERMISSION: 'Settings & Permissions',
-  SETTING: 'Campaign Settings',
-  AGENTS: 'Agents',
-  MEDIA: 'Media',
+  BASIC_INFORMATION: 'Campaign',
+  AGENTS: 'Team',
+  SETTING: 'Calling rules',
+  SETTING_PERMISSION: 'Hours & recording',
+  INBOUND: 'Inbound & callbacks',
+  REVIEW: 'Review & launch',
 };
 
 export const CAMPAIGN_STATUS_CONST = {

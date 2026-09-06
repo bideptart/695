@@ -17,18 +17,22 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import DispositionModal from '../../dispositions/add-edit-dispositions';
 import SettingsAndPermission from './settings-and-permission';
 import { useUser } from '@/hooks/use-user';
-import GreetingNotification from './greetings';
+import InboundAndCallbacks from './inbound';
+import Review from './review';
+import { findDidRow, routeNumberToCampaign } from '../inbound-routing';
 import Spin from '@/components/spin';
 import moment from 'moment';
 import { buildCampaignUpsertPayload, mapCampaignToFormDefaults } from './campaign-mappers';
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
-  CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING_PERMISSION,
-  CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING,
   CAMPAIGN_UPSERT_TAB_CONSTANT.AGENTS,
-  CAMPAIGN_UPSERT_TAB_CONSTANT.MEDIA,
+  CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING,
+  CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING_PERMISSION,
+  CAMPAIGN_UPSERT_TAB_CONSTANT.INBOUND,
+  CAMPAIGN_UPSERT_TAB_CONSTANT.REVIEW,
 ];
+const LAST_TAB = TABS_ORDER[TABS_ORDER.length - 1];
 
 const collectFormErrorMessages = (errorNode: any): string[] => {
   if (!errorNode) return [];
@@ -123,7 +127,9 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   } = formInstance;
 
   const notifyValidationErrors = (fallback?: string) => {
-    const messages = collectFormErrorMessages(errors).filter(Boolean);
+    /* Read the live error state: the closure copy lags one render behind and
+       used to turn every real message into the generic one. */
+    const messages = collectFormErrorMessages(formInstance.formState.errors).filter(Boolean);
     handleAlert({
       text: messages[0] || fallback || 'Please fix validation errors before continuing.',
       type: 'warning',
@@ -132,15 +138,39 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
 
   const { mutate: mutateAddCampaign, isPending: isPendingAddCampaign } = useMutation({
     mutationFn: createCampaign,
-    onSuccess: () => {
+    onSuccess: async (response: any, payload: any) => {
       handleAlert({
         text: isEditMode ? 'Campaign updated successfully!' : 'Campaign created successfully!',
         type: 'success',
       });
+      /* Inbound: point the outgoing number at the campaign's team when asked.
+         The queue is made by the save above, so its id is read back from the
+         campaign after the save. A failure here is reported, not hidden: the
+         campaign exists either way. */
+      if (payload?.settings?.inbound?.route_number) {
+        try {
+          const id = response?.data?.data?.result?.campaignObjId || campaignData?._id;
+          const detail = (await getCampaignDetail({ campaignId: id }))?.data?.data?.result;
+          const didRow = findDidRow(inventoryNumberList, payload?.settings?.inbound?.did_number);
+          await routeNumberToCampaign(didRow, detail || {});
+          handleAlert({
+            text: `Calls to ${didRow?.did_number ? `+${String(didRow.did_number).replace(/^\+/, '')}` : 'the number'} now go to the campaign team.`,
+            type: 'success',
+          });
+        } catch (error: any) {
+          handleAlert({
+            text: `The campaign is saved, but the number could not be routed to its team: ${error?.response?.data?.error?.message || error?.message || 'unknown error'}. You can set it on the campaign page.`,
+            type: 'warning',
+          });
+        }
+      }
       queryClient.invalidateQueries({
         queryKey: ['getCampaignListForPreview'],
         exact: false,
       });
+      /* The campaign list page reads its rows and KPI strip from this key,
+         so without it a new campaign only appeared after a full reload. */
+      queryClient.invalidateQueries({ queryKey: ['campaignListForKpis'] });
       setDrawerState(false);
     },
   });
@@ -231,7 +261,12 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       [CAMPAIGN_UPSERT_TAB_CONSTANT.AGENTS]: (
         <AgentsList scriptList={scriptList} dialMethod={dialMethod} />
       ),
-      [CAMPAIGN_UPSERT_TAB_CONSTANT.MEDIA]: <GreetingNotification />,
+      [CAMPAIGN_UPSERT_TAB_CONSTANT.INBOUND]: (
+        <InboundAndCallbacks campaignStatus={campaignStatus} inventoryNumberList={inventoryNumberList} />
+      ),
+      [CAMPAIGN_UPSERT_TAB_CONSTANT.REVIEW]: (
+        <Review dialMethod={dialMethod} groupList={groupList} isEditMode={isEditMode} />
+      ),
     }),
     [
       dataSiteList,
@@ -251,6 +286,8 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       campaignStatus,
       selectedCampaignId: campaignData?._id,
       fallbackDomain: user?.sip_credentials?.domain || '',
+      inventoryNumberList,
+      existingSettings: campaignData?.settings || null,
     });
     mutateAddCampaign(payload);
   };
@@ -394,14 +431,14 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                   >
                     Prev
                   </Button>
-                  {activeTab !== CAMPAIGN_UPSERT_TAB_CONSTANT.MEDIA && (
+                  {activeTab !== LAST_TAB && (
                     <Button variant={'outline'} type="button" onClick={handleNext}>
                       Next
                     </Button>
                   )}
-                  {activeTab === CAMPAIGN_UPSERT_TAB_CONSTANT.MEDIA && (
+                  {activeTab === LAST_TAB && (
                     <Button variant={'primary'} type="submit" disabled={isPendingAddCampaign}>
-                      {isPendingAddCampaign ? 'Submitting...' : 'Submit'}
+                      {isPendingAddCampaign ? 'Saving...' : isEditMode ? 'Save changes' : 'Launch campaign'}
                     </Button>
                   )}
                 </div>
