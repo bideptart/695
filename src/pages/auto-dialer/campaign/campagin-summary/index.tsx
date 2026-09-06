@@ -123,6 +123,8 @@ const CampaignRecord = () => {
     enabled: Boolean(resolvedCampaignId),
     refetchOnWindowFocus: false,
   });
+  const campaign = detail || campaignDetails || {};
+
   /* Inbound routing of the outgoing number: read the number's rule from the
      inventory so the page can say where calls go today and offer the switch. */
   const { data: inventoryRows = [], refetch: refetchInventory } = useQuery({
@@ -154,7 +156,6 @@ const CampaignRecord = () => {
   };
 
 
-  const campaign = detail || campaignDetails || {};
 
   const { mutate: refreshAnalytics, isPending: isRefreshing } = useMutation({
     mutationFn: campaignAnalytics,
