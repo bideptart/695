@@ -358,7 +358,7 @@ const InvitedMeetings = () => {
               })
             ) : (
               <div className="w-full max-w-96 min-h-52  p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
-                <img src={NotFound} alt="BusyImage" className="min-w-28 w-28" />
+                <img src={NotFound} alt="" className="min-w-28 w-28" />
                 <p className="flex items-center justify-center text-gray-900 font-medium">
                   No meeting invitations!
                 </p>

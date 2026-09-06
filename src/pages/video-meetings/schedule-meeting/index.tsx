@@ -108,7 +108,6 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
 
   const allParticipants = [...watchInviteMembers, ...watchInviteOthers];
   const isAllParticipantsNull = allParticipants?.some((item) => item?.email);
-  console.log(watchInviteMembers, 'watchInviteMembers');
 
   const handleRemoveMember = (member: any) => {
     if (member?.type === 'GUEST') {
@@ -183,7 +182,6 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
     enabled: !!initialData?.meetingId,
     select: (data) => data?.data?.data?.result,
   });
-  console.log(meetingDetailInfo, 'meetingDetailInfo');
 
   useEffect(() => {
     if (meetingDetailInfo) {

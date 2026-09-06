@@ -161,7 +161,6 @@ const CalendarPage = () => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [event, setEvent] = useState<ExtendedEvent | null>(null);
-  console.log(event, detailsModal);
 
   const [mainView, setMainView] = useState<'calendar' | 'task-list'>('calendar');
   const [taskViewMode, setTaskViewMode] = useState<'list' | 'grid'>('list');
@@ -574,8 +573,6 @@ const CalendarPage = () => {
     return value instanceof Date ? value : new Date(value);
   };
   const openCustomDetailsPopup = useCallback((schedule: any) => {
-    console.log(schedule, 'schedule????');
-
     setCopiedLink(false);
     setDetailsModal(schedule);
   }, []);
@@ -615,14 +612,6 @@ const CalendarPage = () => {
     detailsRaw?.endTime || detailsRaw?.endUtc,
     loggedInUserTimezone,
   );
-  const validAttendees = Array.isArray(detailsModal?.attendees)
-    ? detailsModal?.attendees?.filter(
-        (email: string): email is string => typeof email === 'string' && email.trim() !== '',
-      )
-    : [];
-
-  console.log(validAttendees);
-
   const isExpired = detailsEndDate ? moment(detailsEndDate).isBefore(moment()) : false;
   const isOngoing =
     detailsStartDate && detailsEndDate
@@ -964,7 +953,6 @@ const CalendarPage = () => {
                     <DropdownMenuItem
                       disabled={iamOnCall}
                       onClick={() => {
-                        console.log(schedule, 'scheduleschedule dropdown');
                         if (schedule.details?.contactPhone) {
                           makeCall(schedule.details.contactPhone, {
                             extraHeaders: [`X-ContactName: ${schedule.details.contactName || ' '}`],
@@ -1024,8 +1012,6 @@ const CalendarPage = () => {
                         <DropdownMenuItem
                           className=""
                           onClick={() => {
-                            console.log(schedule, 'scheduleschedule');
-
                             setDetailsModal(null);
                             setModal(true);
                             setEvent({ schedule: schedule });

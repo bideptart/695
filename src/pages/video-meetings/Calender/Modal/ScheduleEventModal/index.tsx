@@ -125,7 +125,6 @@ const ScheduleEventModal = ({
     'reminder_mode',
     'settings.operational_hours.regional.country',
   ]);
-  console.log(watchTimezone, 'watchTimezone');
 
   const defaultTaskMember = useMemo(() => {
     if (!isCreateTask) return null;
@@ -781,8 +780,6 @@ const ScheduleEventModal = ({
           meetingId: schedule?.referenceId || schedule?.raw?.referenceId || '',
         }),
       };
-      console.log(payload, 'payloadpayloadpayload', schedule);
-      // return;
       mutateCreateMeeting(payload);
     } else {
       payload = {

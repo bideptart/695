@@ -613,7 +613,7 @@ const RecordingListingTable = ({
               </>
             ) : (
               <>
-                <img src={NotFound} alt="NotFound" className="w-24 min-w-24" />
+                <img src={NotFound} alt="" className="w-24 min-w-24" />
                 <p className="text-base font-medium text-[#0f172a]">{emptyTitle}</p>
                 <p className="text-sm text-[#64748b]">{emptyDescription}</p>
               </>

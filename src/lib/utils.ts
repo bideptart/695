@@ -1726,14 +1726,15 @@ export const isMeetingActive = (startTime: string, endTime: string, status: stri
   return now.isBetween(start, end, null, '[]');
 };
 
-/** True when meeting has not started yet and current time is within 5 minutes before start. Uses startUtc (ISO) for reliable parsing. */
+/** True when the meeting has not started yet and is still at least 5 minutes
+ * away — i.e. there is time to cancel or reschedule it. Uses startUtc (ISO) for
+ * reliable parsing. */
 export const canEndMeetingBeforeStart = (startUtc: string) => {
   if (!startUtc) return false;
   const start = new Date(startUtc).getTime();
   const now = Date.now();
   const diffInMinutes = (start - now) / 1000 / 60;
-  console.log('diffInMinutes', diffInMinutes);
-  return diffInMinutes > 0 && diffInMinutes >= 5;
+  return diffInMinutes >= 5;
 };
 export const getInitials = (fullName: string) => {
   if (!fullName) return '';

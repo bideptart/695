@@ -158,10 +158,16 @@ const UpcomingMeetings = () => {
   const { mutate: mutateMeetingDelete, isPending } = useMutation({
     mutationFn: meetingDelete,
     onSuccess: async () => {
-      try {
-        await deleteEventAndTask({ referenceId: selectedMeeting?.meetingId || '' });
-      } catch {
-        // The meeting is deleted; the calendar cleanup is best-effort here.
+      // Best-effort: also remove the linked calendar event. deleteEventAndTask
+      // expects the event-task id, not the meeting id.
+      const eventTaskId =
+        selectedMeeting?.eventTaskId || selectedMeeting?._id || selectedMeeting?.eventTask?._id;
+      if (eventTaskId) {
+        try {
+          await deleteEventAndTask({ eventTaskId });
+        } catch {
+          // ignore; the meeting itself is already deleted
+        }
       }
       handleAlert({ text: 'Meeting deleted successfully', type: 'success' });
       setModalState({ meetingInfo: false });
@@ -550,7 +556,7 @@ const UpcomingMeetings = () => {
                 })
               ) : (
                 <div className="w-full mx-auto max-w-250 min-h-52 lg:min-h-80 bg-white p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
-                  <img src={NotFound} alt="BusyImage" className="min-w-28 w-28" />
+                  <img src={NotFound} alt="" className="min-w-28 w-28" />
                   <p className="flex items-center justify-center text-gray-900  font-medium">
                     No upcoming meetings!
                   </p>

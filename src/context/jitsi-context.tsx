@@ -387,8 +387,15 @@ const chatRecievedListener = (state: any, messageObj: any) => {
   return [...state.chatList, messageObj];
 };
 
+// Reactions are transient flying animations; only the most recent handful are
+// ever on screen. Cap the array so a long meeting doesn't accumulate thousands
+// of entries (and DOM nodes) that never get removed.
+const MAX_TRACKED_EMOJI_REACTIONS = 24;
 const emojiReactionReceivedListener = (state: any, messageObj: any) => {
-  return [...state.emojiReactions, messageObj];
+  const next = [...state.emojiReactions, messageObj];
+  return next.length > MAX_TRACKED_EMOJI_REACTIONS
+    ? next.slice(next.length - MAX_TRACKED_EMOJI_REACTIONS)
+    : next;
 };
 
 const parseJsonSafely = (value: any) => {
