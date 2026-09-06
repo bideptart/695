@@ -1,10 +1,10 @@
 import { useGetGroupList } from '@/hooks/common';
 import { DrowerProps } from '@/interfaces/common-interface';
 import { handleAlert } from '@/lib/utils';
-import { uploadContactInLead } from '@/services/api';
+import { createLeadGroup, uploadContactInLead } from '@/services/api';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FC, useEffect } from 'react';
+import { FC, useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import * as yup from 'yup';
 import { CloseIcon, Download } from '@/assets/icons';
@@ -21,6 +21,10 @@ import { Label } from '@/components/ui/label';
 
 interface IUploadContactProps extends DrowerProps {
   selectedGroupId?: string;
+  /** LEAD or CONTACT; defaults to what the page path says. */
+  contactType?: 'LEAD' | 'CONTACT';
+  /** Called once the upload is accepted, with the list it went into. */
+  onUploaded?: (group: { value: string; label: string } | null) => void;
 }
 
 const ALLOWED_FILE_TYPES = [
@@ -31,6 +35,8 @@ const ALLOWED_FILE_TYPES = [
 
 const UploadContacts: FC<IUploadContactProps> = ({
   selectedGroupId,
+  contactType,
+  onUploaded,
   setDrawerState,
   drawerState,
 }) => {
@@ -59,10 +65,29 @@ const UploadContacts: FC<IUploadContactProps> = ({
     mode: 'all',
   });
 
+  const [newListName, setNewListName] = useState('');
+  const [uploadedInto, setUploadedInto] = useState<{ value: string; label: string } | null>(null);
   const { mutate: mutateAddGroup, isPending } = useMutation({
-    mutationFn: uploadContactInLead,
+    /* "New list" typed in the box: make the list first, then upload into it.
+       One dialog, one step, no trip to the lists page. */
+    mutationFn: async (payload: any) => {
+      let belongsTo = payload.belongsTo;
+      let into = payload.belongsTo ? { value: payload.belongsTo, label: payload.groupLabel || '' } : null;
+      if (!belongsTo && newListName.trim()) {
+        const created = await createLeadGroup({ groupName: newListName.trim() });
+        const group = created?.data?.data?.result || created?.data?.data || {};
+        belongsTo = group?._id || group?.id || group?.uuid;
+        into = belongsTo ? { value: String(belongsTo), label: newListName.trim() } : null;
+        if (!belongsTo) throw new Error('The list could not be created');
+      }
+      setUploadedInto(into);
+      const { groupLabel, ...rest } = payload;
+      return uploadContactInLead({ ...rest, belongsTo });
+    },
     onSuccess: (data) => {
       if (data?.data?.success) {
+        onUploaded?.(uploadedInto);
+        setNewListName('');
         handleAlert({
           text: data?.data?.message || 'Upload started. Waiting for processing summary...',
           type: 'success',
@@ -82,9 +107,13 @@ const UploadContacts: FC<IUploadContactProps> = ({
 
   const onSubmit = (data: any) => {
     const countryPrefix = data?.countryCode?.prefix?.split('-')?.[0] || '';
+    if (!data?.groupId?.value && !newListName.trim() && !selectedGroupId) {
+      handleAlert({ text: 'Choose a list, or type a name for a new one.', type: 'warning' });
+      return;
+    }
     const payload = {
-      ...(data?.groupId?.value && { belongsTo: data.groupId.value }),
-      type: window.location.pathname.includes('leads') ? 'LEAD' : 'CONTACT',
+      ...(data?.groupId?.value && { belongsTo: data.groupId.value, groupLabel: data?.groupId?.label }),
+      type: contactType || (window.location.pathname.includes('leads') ? 'LEAD' : 'CONTACT'),
       file: data.file,
       ...(countryPrefix && {
         countryPrefix: countryPrefix?.startsWith('+') ? countryPrefix : `+${countryPrefix}`,
@@ -178,10 +207,27 @@ const UploadContacts: FC<IUploadContactProps> = ({
                       handleChange={(e: ISELECTVALUE | null) => {
                         setValue('groupId', e);
                       }}
-                      label={'Group'}
+                      label={'List'}
+                      placeholder="Choose an existing list"
+                      isClearable
                       value={watch('groupId')}
                       error={errors?.groupId?.message}
                     />
+                    {!watch('groupId')?.value ? (
+                      <div className="mt-2 flex flex-col gap-1">
+                        <Label className="text-xs text-gray-600">or start a new list</Label>
+                        <input
+                          className="h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                          placeholder="New list name, e.g. October leads"
+                          value={newListName}
+                          onChange={(e) => setNewListName(e.target.value)}
+                        />
+                      </div>
+                    ) : null}
+                    <p className="mt-2 text-xs text-gray-500">
+                      Any CSV or Excel file with a phone column works. Names, email and consent columns are optional;
+                      common headings such as "Mobile" or "Phone Number" are understood.
+                    </p>
                   </div>
                 )}
                 <CustomSelect

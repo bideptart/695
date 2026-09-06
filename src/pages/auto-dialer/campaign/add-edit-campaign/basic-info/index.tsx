@@ -1,6 +1,9 @@
 import CustomSelect from '@/components/custom/custom-select';
+import UploadContacts from '@/pages/leads/upload-contacts.tsx';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { FC, useMemo } from 'react';
+import { Switch } from '@/components/ui/switch';
+import { FC, useMemo , useState } from 'react';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { useFormContext } from 'react-hook-form';
 import { getBelongsToIcons } from '@/pages/integration/constant';
@@ -33,6 +36,26 @@ const BasicInformation: FC<any> = ({
     setValue,
   } = useFormContext();
   const selectedGroupIds = watch('groupId');
+  const rotateCallerId = Boolean(watch('rotateCallerId'));
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const callerIdOptions = useMemo(
+    () =>
+      (inventoryNumberList || []).map(
+        (item: { did_number: string; uuid: string; User?: any }) => {
+          const number = item?.did_number?.startsWith('+')
+            ? item?.did_number
+            : `+${item?.did_number}`;
+          const owner = item?.User?.first_name
+            ? `${item.User.first_name}${item.User.last_name ? ` ${item.User.last_name}` : ''}`
+            : '';
+          return {
+            label: owner ? `${number} · assigned to ${owner}` : number,
+            value: item?.did_number,
+          };
+        },
+      ),
+    [inventoryNumberList],
+  );
   const { mainSiteInfo } = useOrganization();
   const belongsToIcons = getBelongsToIcons(mainSiteInfo);
   const leadGroupOptions = useMemo(() => {
@@ -116,31 +139,45 @@ const BasicInformation: FC<any> = ({
       </div>
       <div className="flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">
+          {/* One outgoing number by default: the customer recognises it and
+              every callback lands on one rule. Rotation between several
+              numbers is a deliberate switch, for local presence, and the
+              dialer then prefers the number sharing the lead's area code.
+              Numbers assigned to a person are listed too, marked as such,
+              rather than hidden - a small company may have every number
+              assigned and would otherwise see an empty list. */}
           <CustomSelect
             placeholder="Select Option"
-            label={'Select Caller IDs'}
+            label={rotateCallerId ? 'Outgoing numbers (local presence pool)' : 'Outgoing number'}
             isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
-            options={
-              inventoryNumberList?.length > 0
-                ? inventoryNumberList
-                    .filter((item: { User: any }) => !item?.User)
-                    .map((item: { did_number: string; uuid: string }) => ({
-                      label: item?.did_number?.startsWith('+')
-                        ? item?.did_number
-                        : `+${item?.did_number}`,
-                      value: item?.did_number,
-                    }))
-                : []
-            }
-            handleChange={(e: ISELECTVALUE | null) => {
-              setValue('callerId', e, { shouldValidate: true });
+            options={callerIdOptions}
+            handleChange={(e: any) => {
+              const next = Array.isArray(e) ? e : e ? [e] : [];
+              setValue('callerId', next, { shouldValidate: true });
             }}
             inputClass="team_chat"
-            value={watch('callerId')}
-            isMulti={true}
+            value={rotateCallerId ? watch('callerId') : (watch('callerId') || [])[0] || null}
+            isMulti={rotateCallerId}
             error={(errors as any)?.callerId?.message}
             menuPlacement="auto"
           />
+          <div className="flex items-center gap-2 pt-1">
+            <Switch
+              disabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+              checked={rotateCallerId}
+              onCheckedChange={(checked) => {
+                setValue('rotateCallerId', checked, { shouldDirty: true });
+                if (!checked) {
+                  const first = (watch('callerId') || [])[0];
+                  setValue('callerId', first ? [first] : [], { shouldValidate: true });
+                }
+              }}
+            />
+            <p className="text-sm text-gray-700">
+              Rotate between several numbers (local presence: the number sharing the lead's area
+              code is used when there is one)
+            </p>
+          </div>
         </div>
         <div className="flex flex-col gap-1.5 w-full">
           <CustomSelect
@@ -157,6 +194,31 @@ const BasicInformation: FC<any> = ({
             error={(errors as any)?.groupId?.message}
             menuPlacement="auto"
             FormatOptionLabel={LeadGroupOptionView}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-gray-500">No list yet? Upload a file with a phone column and it becomes a list here.</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="shadow-none whitespace-nowrap"
+              disabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+              onClick={() => setUploadOpen(true)}
+            >
+              Upload a list
+            </Button>
+          </div>
+          <UploadContacts
+            drawerState={uploadOpen}
+            setDrawerState={(val: boolean) => setUploadOpen(val)}
+            contactType="LEAD"
+            onUploaded={(group) => {
+              if (!group?.value) return;
+              const current = watch('groupId') || [];
+              if (!current.some((g: any) => g?.value === group.value)) {
+                setValue('groupId', [...current, group], { shouldValidate: true });
+              }
+            }}
           />
         </div>
       </div>
