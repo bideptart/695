@@ -17,7 +17,10 @@
  * apply-campaign-context.sh), or a progressive agent will sit waiting for a
  * call that nothing places.
  */
-export const SERVER_DIALS_PROGRESSIVE = false;
+/* 6 Sep 2026: the engine is deployed (campaign-api, DIALER_ENGINE_ENABLED),
+   the switch has the campaign context and the originator reaches the rate
+   service, so progressive agents now wait for the server's call. */
+export const SERVER_DIALS_PROGRESSIVE = true;
 
 export const normalizeDialMode = (value: unknown): string => String(value ?? '').trim().toUpperCase();
 
@@ -60,6 +63,7 @@ export const CALL_STATUS_LABEL: Record<string, string> = {
 export const OUTCOME_LABEL: Record<string, string> = {
   ANSWERED: 'Answered',
   ABANDONED: 'Abandoned',
+  MACHINE: 'Answering machine',
   NO_ANSWER: 'No answer',
   BUSY: 'Busy',
   FAILED: 'Failed',

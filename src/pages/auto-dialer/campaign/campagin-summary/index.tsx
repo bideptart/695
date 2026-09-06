@@ -61,6 +61,38 @@ const RETRY_UNIT_LABEL: Record<string, string> = {
 
 type TabId = 'live' | 'overview' | 'agents' | 'config';
 
+const DIAL_LOG_LABEL: Record<string, string> = {
+  CONNECTED: 'Connected',
+  ABANDONED: 'Abandoned',
+  MACHINE: 'Machine',
+  NO_ANSWER: 'No answer',
+  BUSY: 'Busy',
+  FAILED: 'Failed',
+  CANCEL: 'Cancelled',
+  DNC_SKIP: 'DNC skip',
+  NO_CONSENT: 'No consent',
+  HELD: 'Held',
+  DIALING: 'Dialling',
+  RINGING: 'Ringing',
+  ANSWERED: 'Answered',
+  OFFERING: 'Offering',
+};
+const DIAL_LOG_TONE: Record<string, string> = {
+  CONNECTED: 'pos',
+  ABANDONED: 'crit',
+  MACHINE: 'warn',
+  NO_ANSWER: 'neu',
+  BUSY: 'neu',
+  FAILED: 'crit',
+  CANCEL: 'neu',
+  DNC_SKIP: 'crit',
+  NO_CONSENT: 'warn',
+  HELD: 'neu',
+  DIALING: 'neu',
+  RINGING: 'warn',
+  ANSWERED: 'warn',
+  OFFERING: 'warn',
+};
 const secondsSince = (ts?: number | null) => (ts ? Math.max(0, Math.floor((Date.now() - ts) / 1000)) : 0);
 const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const timeOf = (ts: number) =>
@@ -212,6 +244,22 @@ const CampaignRecord = () => {
   const recentEnded = liveCalls.filter((c) => c?.status === 'ended');
   const liveAgents: any[] = Array.isArray(live?.agents?.rows) ? live.agents.rows : [];
   const events: any[] = Array.isArray(live?.events) ? live.events : [];
+  /* One row per placed call or skipped lead, newest first, plus the calls
+     still up (so a ringing contact shows before its outcome exists). */
+  const dialLog: any[] = useMemo(() => {
+    const ended = events.filter((e) => e?.phone || e?.contactName);
+    const inFlight = liveCalls
+      .filter((c) => c?.status !== 'ended')
+      .map((c) => ({
+        ts: c.dialedAt,
+        kind: c.status,
+        contactName: c.contactName,
+        phone: c.phone,
+        outcome: c.status === 'talking' ? 'CONNECTED' : String(c.status || '').toUpperCase(),
+        detail: c.status === 'talking' ? `with ${c.agentName || c.agentExtension || 'an agent'}` : c.attempt ? `attempt ${c.attempt}${c.maxAttempts ? '/' + c.maxAttempts : ''}` : '',
+      }));
+    return [...inFlight, ...ended].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
+  }, [events, liveCalls]);
   const run = live?.run || {};
   const leads = live?.leads || null;
   const targetAbandon = Number(dialer?.target_abandon_rate ?? 3);
@@ -221,30 +269,32 @@ const CampaignRecord = () => {
   const KPI_CARDS = liveIsFresh
     ? [
         {
-          key: 'progress',
-          label: 'List progress',
-          value: `${num(leads?.progressPct)}%`,
-          sub: `${fmt(leads?.pending)} of ${fmt(leads?.total)} still to work`,
+          key: 'remaining',
+          label: 'Remaining',
+          value: fmt(leads?.pending),
+          sub: `contacts still to call · ${num(leads?.progressPct)}% done`,
         },
         {
-          key: 'outstanding',
-          label: 'Calls in flight',
-          value: fmt(live?.calls?.linesInUse),
-          sub: `${fmt(live?.calls?.talking)} talking · ${fmt(live?.calls?.waiting)} waiting for agent`,
+          key: 'attempted',
+          label: 'Attempted',
+          value: fmt(run?.dialed),
+          sub: `${fmt(live?.calls?.linesInUse)} in flight now`,
+        },
+        {
+          key: 'connected',
+          label: 'Connected',
+          value: fmt(run?.bridged),
+          sub: `${ratePct(run?.connectRate)} connect rate`,
           tone: 'good' as const,
         },
+        { key: 'noanswer', label: 'No answer', value: fmt(run?.noAnswer), sub: `${fmt(run?.busy)} busy · ${fmt(run?.failed)} failed` },
+        { key: 'machine', label: 'Machine', value: fmt(run?.machine), sub: 'answering machines' },
         {
-          key: 'agents',
-          label: 'Idle agents',
-          value: `${fmt(live?.agents?.idle)}/${fmt(live?.agents?.total)}`,
-          sub: `${fmt(live?.agents?.onCall)} on call · ${fmt(live?.agents?.wrapUp)} wrapping up`,
-          tone: num(live?.agents?.idle) === 0 && isRunning ? ('warnv' as const) : undefined,
-        },
-        {
-          key: 'connect',
-          label: 'Connect rate',
-          value: ratePct(run?.connectRate),
-          sub: `${fmt(run?.answeredLive)} answered of ${fmt(run?.dialed)} dialled this run`,
+          key: 'skips',
+          label: 'Skipped',
+          value: fmt(run?.skipped),
+          sub: `${fmt(leads?.dnc)} on the do-not-call list`,
+          tone: num(run?.skipped) > 0 ? ('warnv' as const) : undefined,
         },
         {
           key: 'abandon',
@@ -254,10 +304,11 @@ const CampaignRecord = () => {
           tone: paced ? (abandonOver ? ('warnv' as const) : ('good' as const)) : undefined,
         },
         {
-          key: 'cpa',
-          label: 'Calls per agent',
-          value: paced ? String(run?.callsPerAgent ?? 1) : '—',
-          sub: paced ? `${fmt(run?.linesOpenedLastTick)} opened last tick` : 'agent driven',
+          key: 'agents',
+          label: 'Agents',
+          value: `${fmt(live?.agents?.idle)}/${fmt(live?.agents?.total)}`,
+          sub: `available · ${fmt(live?.agents?.onCall)} on call · ${fmt(live?.agents?.wrapUp)} wrapping up`,
+          tone: num(live?.agents?.idle) === 0 && isRunning ? ('warnv' as const) : undefined,
         },
       ]
     : [
@@ -431,6 +482,52 @@ const CampaignRecord = () => {
                 </div>
               </div>
             ) : (
+              <>
+              <div className="panel-card" style={{ marginBottom: 14 }}>
+                <div className="pc-head">
+                  <h3>Live dial log</h3>
+                  <span className="src live pc-right">
+                    <Ic n="spark" size={10} />
+                    live · {secondsSince(liveReceivedAt)}s ago
+                  </span>
+                </div>
+                {dialLog.length ? (
+                  <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 80 }}>Time</th>
+                          <th>Contact</th>
+                          <th style={{ width: 160 }}>Number</th>
+                          <th style={{ width: 130 }}>Outcome</th>
+                          <th>Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {dialLog.map((row, index) => (
+                          <tr key={`${row.ts}-${index}`}>
+                            <td className="num">{timeOf(row.ts)}</td>
+                            <td><strong>{row.contactName || 'Unknown'}</strong></td>
+                            <td className="num">{row.phone || '—'}</td>
+                            <td>
+                              <span className={`tag ${DIAL_LOG_TONE[row.outcome] || 'neu'}`}>
+                                {DIAL_LOG_LABEL[row.outcome] || row.outcome || row.kind}
+                              </span>
+                            </td>
+                            <td style={{ color: 'var(--ink-3)' }}>{row.detail || row.text}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="empty">
+                    <Ic n="phone" />
+                    <b>Nothing dialled yet this run</b>
+                    <p>Every call appears here as it is placed: who, which number, how it ended.</p>
+                  </div>
+                )}
+              </div>
               <div className="grid2">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div className="panel-card">
@@ -556,6 +653,7 @@ const CampaignRecord = () => {
                   </div>
                 </div>
               </div>
+              </>
             )}
           </>
         )}

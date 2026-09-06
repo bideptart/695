@@ -185,6 +185,13 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       if (variables?.campaignStatus === 'RESCHEDULED') {
         handleAlert({ text: 'Campaign has been rescheduled successfully', type: 'success' });
       }
+      /* Starting a campaign opens its live board, where the dialling, the
+         connects and the misses show up as they happen. */
+      if (variables?.campaignStatus === 'PROCESSING' && variables?.campaignId) {
+        navigate('/campaign/all-campaigns/compaign-record', {
+          state: { campaignId: variables.campaignId, campaignDetails: variables?.campaignDetails || null },
+        });
+      }
     },
   });
 
@@ -256,6 +263,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const onPlayPause = (data: any) =>
     mutateStatus({
       campaignId: data?._id,
+      campaignDetails: data,
       campaignStatus: data?.campaignStatus === 'PROCESSING' ? 'PAUSE' : 'PROCESSING',
     });
 
