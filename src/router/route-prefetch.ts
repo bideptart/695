@@ -400,6 +400,10 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: withCampaign(() => import('@/pages/auto-dialer/campaign-logs')),
   },
   {
+    prefix: '/campaign/compliance',
+    importers: withCampaign(() => import('@/pages/auto-dialer/compliance')),
+  },
+  {
     prefix: '/campaign/disposition-logs',
     importers: withCampaign(() => import('@/pages/auto-dialer/disposition-logs')),
   },

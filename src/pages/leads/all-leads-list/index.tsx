@@ -155,6 +155,33 @@ const AllLeadsList: FC<any> = ({
         );
       },
     },
+    {
+      header: 'Consent',
+      accessorKey: 'consent',
+      cell: ({ row }: any) => {
+        const consent = row?.original?.consent || {};
+        const status = String(consent?.status || 'UNKNOWN').toUpperCase();
+        const tone =
+          status === 'GIVEN'
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : status === 'REFUSED'
+              ? 'bg-red-50 text-red-700 border-red-200'
+              : 'bg-gray-50 text-gray-600 border-gray-200';
+        const label = status === 'GIVEN' ? 'Given' : status === 'REFUSED' ? 'Refused' : 'Not recorded';
+        const detail = [
+          consent?.date ? new Date(consent.date).toLocaleDateString() : '',
+          consent?.source || '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        return (
+          <div className="flex flex-col gap-0.5">
+            <span className={`w-fit rounded-full border px-2 py-0.5 text-[11px] font-medium ${tone}`}>{label}</span>
+            {detail ? <span className="text-[11px] text-gray-500">{detail}</span> : null}
+          </div>
+        );
+      },
+    },
 
     {
       header: 'Updated By',

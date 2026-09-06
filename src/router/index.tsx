@@ -172,6 +172,7 @@ const CreateAgent = lazy(
   () => import('@/pages/admin-settings/knowledge-base/ai-agent/create-chatbot-agent'),
 );
 const CampaignLogs = lazy(() => import('@/pages/auto-dialer/campaign-logs'));
+const CampaignCompliance = lazy(() => import('@/pages/auto-dialer/compliance'));
 const DispositionLogs = lazy(() => import('@/pages/auto-dialer/disposition-logs'));
 const Security = lazy(() => import('@/pages/settings/security'));
 const RenewPlan = lazy(() => import('@/pages/login/renew-plan'));
@@ -1607,6 +1608,18 @@ export const router = createBrowserRouter([
             element: (
               <ProtectedRoute
                 element={<CampaignLogs />}
+                guard={{
+                  feature: 'campaign.IS_SHOW',
+                  permission: 'campaign.action.view',
+                }}
+              />
+            ),
+          },
+          {
+            path: 'compliance',
+            element: (
+              <ProtectedRoute
+                element={<CampaignCompliance />}
                 guard={{
                   feature: 'campaign.IS_SHOW',
                   permission: 'campaign.action.view',

@@ -1137,6 +1137,10 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/call/statistics',
   },
+  CAMPAIGN_COMPLIANCE_REPORT: {
+    METHOD: 'POST',
+    URL: '/api/campaign/compliance/report',
+  },
   CAMPAIGN_RETRY_CALL_LOG: {
     METHOD: 'POST',
     URL: '/api/campaign/retry/call-log',

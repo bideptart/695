@@ -160,6 +160,10 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
     preview_time: dialerSetting?.preview_time,
     ringing_agent_time: dialerSetting?.ringing_agent_time,
     wrapup_time: dialerSetting?.wrapup_time,
+    wrapup_mode:
+      typeof dialerSetting?.wrapup_mode === 'string'
+        ? dialerSetting.wrapup_mode
+        : dialerSetting?.wrapup_mode?.value || 'MANDATORY_TIMEOUT',
     max_ring_time: dialerSetting?.max_ring_time,
     max_attempt_per_record: dialerSetting?.max_attempt_per_record,
     default_retry_period: dialerSetting?.default_retry_period,
@@ -240,6 +244,8 @@ export const buildCampaignUpsertPayload = ({
     startDate: formValues?.startDate ? moment(formValues.startDate).format('YYYY-MM-DD') : '',
     endDate: formValues?.endDate ? moment(formValues.endDate).format('YYYY-MM-DD') : '',
     callerId: (formValues?.callerId || []).map((item: Option) => item?.value),
+    rotateCallerId: Boolean(formValues?.rotateCallerId) && (formValues?.callerId || []).length > 1,
+    require_consent: Boolean(formValues?.require_consent),
     groupId: (formValues?.groupId || []).map((item: Option) => item?.value),
     dialerSetting: buildDialerSettingsPayload(formValues?.dialerSetting || {}),
     agentDisposition: buildAgentDispositionPayload(formValues?.agentDisposition || []),
@@ -329,6 +335,7 @@ export const mapCampaignToFormDefaults = ({
       preview_time: selectedCampaign?.dialerSetting?.preview_time,
       ringing_agent_time: selectedCampaign?.dialerSetting?.ringing_agent_time,
       wrapup_time: selectedCampaign?.dialerSetting?.wrapup_time,
+      wrapup_mode: selectedCampaign?.dialerSetting?.wrapup_mode || 'MANDATORY_TIMEOUT',
       max_ring_time: selectedCampaign?.dialerSetting?.max_ring_time,
       default_retry_period: selectedCampaign?.dialerSetting?.default_retry_period,
       default_retry_period_type: {
@@ -391,5 +398,7 @@ export const mapCampaignToFormDefaults = ({
     siteId: { label: siteLabel, value: selectedCampaign?.siteId },
     groupId: groupIds,
     callerId: callerIds,
+    rotateCallerId: Boolean(selectedCampaign?.rotateCallerId) && callerIds.length > 1,
+    require_consent: Boolean(selectedCampaign?.require_consent),
   };
 };

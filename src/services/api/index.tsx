@@ -2064,6 +2064,21 @@ export const saveNoteInLeadContact = (data: any) => {
   });
 };
 
+/** Abandon rate per campaign per day and calls per number per day, for the regulator. */
+export const getCampaignComplianceReport = (data: {
+  from?: string;
+  to?: string;
+  timezone?: string;
+  campaignId?: string;
+  abandonCapPercent?: number;
+}) => {
+  return apiClient({
+    method: routes.CAMPAIGN_COMPLIANCE_REPORT.METHOD,
+    url: routes.CAMPAIGN_COMPLIANCE_REPORT.URL,
+    data,
+  });
+};
+
 export const getCampaignSummary = (data: any) => {
   return apiClient({
     method: routes.CAMPAIGN_SUMMARY.METHOD,

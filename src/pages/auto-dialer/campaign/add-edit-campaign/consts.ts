@@ -10,11 +10,18 @@ export const PREVIW_INITIALS = {
   startDate: '',
   endDate: '',
   callerId: [],
+  /* One outgoing number is the default. Rotation is a deliberate choice, for
+     local presence, never something a campaign gets by accident. */
+  rotateCallerId: false,
+  require_consent: false,
   groupId: [],
   dialerSetting: {
     preview_time: 30,
     ringing_agent_time: 30,
     wrapup_time: 30,
+    /* Same five wrap-up rules a queue has. The default is what a plain timer
+       always did, so an existing campaign changes nothing. */
+    wrapup_mode: 'MANDATORY_TIMEOUT',
     max_ring_time: 30,
     max_attempt_per_record: 1,
     default_retry_period: 3,

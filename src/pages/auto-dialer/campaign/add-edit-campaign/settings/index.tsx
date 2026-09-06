@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FC } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, TIME_LIST } from '../consts';
+import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
@@ -126,6 +127,27 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               label: watch('dialerSetting.wrapup_time'),
             }}
             error={(errors?.dialerSetting as any)?.wrapup_time?.message}
+            menuPlacement="auto"
+          />
+
+          {/* The same five wrap-up rules a queue offers, so a supervisor can
+              say whether an agent may skip the wrap-up, must label the call,
+              or is moved on when the time runs out. */}
+          <CustomSelect
+            label={'Wrap-up rule'}
+            isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+            placeholder="Select Option"
+            options={WRAPUP_PROMPT_MODES}
+            handleChange={(e: ISELECTVALUE | null) => {
+              setValue(`dialerSetting.wrapup_mode`, e?.value || 'MANDATORY_TIMEOUT', {
+                shouldDirty: true,
+              });
+            }}
+            value={
+              WRAPUP_PROMPT_MODES.find(
+                (mode) => mode.value === (watch('dialerSetting.wrapup_mode') || 'MANDATORY_TIMEOUT'),
+              ) || WRAPUP_PROMPT_MODES[2]
+            }
             menuPlacement="auto"
           />
 
@@ -250,11 +272,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     error={(errors?.dialerSetting as any)?.max_calls_per_agent?.message}
                   />
                   <Input
-                    label="Abandon rate cap (%)"
+                    label="Abandon rate cap (%, legal limit 3)"
                     type="number"
                     step="0.1"
                     min={0.1}
-                    max={100}
+                    max={3}
                     disabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
                     {...register('dialerSetting.target_abandon_rate')}
                     error={(errors?.dialerSetting as any)?.target_abandon_rate?.message}
@@ -273,6 +295,21 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             </div>
           </div>
         ) : null}
+
+        <div className="w-full flex items-start flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <p className="text-gray-900 font-medium text-sm">Only call leads with consent on file</p>
+            <Switch
+              disabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+              onCheckedChange={(checked) => setValue('require_consent', checked, { shouldDirty: true })}
+              checked={Boolean(watch('require_consent'))}
+            />
+          </div>
+          <p className="text-xs text-gray-500">
+            A lead whose contact has no recorded consent is parked as "No consent" instead of being dialled. Consent
+            comes from the contact upload (consent, consentDate, consentSource columns) or the contact's record.
+          </p>
+        </div>
 
         {dialMethod === DIALER_TYPE.PREDICTIVE ? (
           <>
@@ -307,8 +344,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div className="w-full flex items-start gap-2 flex-col">
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Answering Machine Detection</p>
-                <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                  saved, not enforced by the switch yet
+                <span
+                  className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                  title="The switch listens for about three seconds after the call is answered. A short greeting followed by silence is a person; a greeting that keeps going is a machine. When unsure it treats the call as a person."
+                >
+                  on server-dialled calls
                 </span>
                 <Switch
                   disabled={campaignStatus !== '' && campaignStatus !== 'NEW'}

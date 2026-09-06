@@ -81,6 +81,15 @@ const campaignMenuItems = (features: any, IS_ADMIN: boolean): MenuItem[] =>
       //   visible: Boolean(features?.plan_features?.campaign?.action?.view),
       // },
       {
+        label: 'Compliance',
+        value: 'compliance',
+        icon: <Icon name="CampaignLogsIcon" className="w-5 h-5" />,
+        key: 'compliance',
+        path: '/campaign/compliance',
+        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
+        visible: Boolean(features?.plan_features?.campaign?.action?.view),
+      },
+      {
         label: 'DNC',
         value: 'dnc',
         icon: <Icon name="LogsIcon" className="w-5 h-5" />,
