@@ -1343,6 +1343,43 @@ export const getTodayInTimeZone = (timezone: any) => {
   }
 };
 
+/**
+ * Given a UTC instant (ISO string / Date / ms) and an IANA timezone, return the
+ * wall-clock parts *in that zone* as numbers. Uses Intl.formatToParts so it does
+ * not depend on Date being able to re-parse a locale string (which is not
+ * spec-guaranteed and varies by engine).
+ */
+export const getZonedDateParts = (
+  utcValue: string | number | Date,
+  timezone?: string,
+): { year: number; month: number; day: number; hours: number; minutes: number } | null => {
+  const date = new Date(utcValue);
+  if (Number.isNaN(date.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone || undefined,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    let hours = get('hour');
+    if (hours === 24) hours = 0; // some engines emit "24" for midnight
+    return {
+      year: get('year'),
+      month: get('month'),
+      day: get('day'),
+      hours,
+      minutes: get('minute'),
+    };
+  } catch {
+    return null;
+  }
+};
+
 export const getMinDateForTimeZone = (timezone: string) => {
   const todayInTZ = getTodayInTimeZone(timezone)?.split(',')?.[0]?.trim();
   return todayInTZ ? moment(todayInTZ).toDate() : new Date();

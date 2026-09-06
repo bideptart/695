@@ -188,11 +188,9 @@ const InvitedMeetings = () => {
             ) : upcomingMeetingList && upcomingMeetingList?.length ? (
               upcomingMeetingList?.map((meeting: any) => {
                 if (!meeting) return null;
-                console.log({ meeting }, 'MEETING');
-                // const isFutureTime = isDateFuture(meeting?.startTimeLocal)
                 const isActive = isMeetingActive(
-                  meeting?.startTimeLocal,
-                  meeting?.endTimeLocal,
+                  meeting?.startUtc || meeting?.startTimeLocal,
+                  meeting?.endUtc || meeting?.endTimeLocal,
                   meeting?.status,
                 );
                 const formattedDate = formatMeetingDate(meeting?.startTimeLocal) || '';

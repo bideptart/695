@@ -1,5 +1,5 @@
 import { FC, useEffect, useState } from 'react';
-import { getNextFiveMinute, getTodayInTimeZone, handleAlert } from '@/lib/utils';
+import { getNextFiveMinute, getTodayInTimeZone, getZonedDateParts, handleAlert } from '@/lib/utils';
 import { createEventAndTask, createMeeting, meetingDetailList } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
@@ -199,23 +199,19 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
   useEffect(() => {
     if (meetingDetailInfo) {
       const detail = meetingDetailInfo?.[0];
-      const meetingTimezone = detail?.timezone || 'Asia/Kolkata';
-      const startUtc = new Date(detail?.startUtc);
-      const localeDateString = startUtc.toLocaleString('en-US', { timeZone: meetingTimezone });
-      const localDate = new Date(localeDateString);
+      const meetingTimezone =
+        detail?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
       setValue('name', detail?.name || '');
 
-      if (moment(localDate).isValid()) {
-        setValue('meeting_date', localDate?.toISOString().split('T')[0]);
-        setValue('hr', {
-          label: String(localDate.getHours()).padStart(2, '0'),
-          value: String(localDate.getHours()).padStart(2, '0'),
-        });
-        setValue('mins', {
-          label: String(localDate.getMinutes()).padStart(2, '0'),
-          value: String(localDate.getMinutes()).padStart(2, '0'),
-        });
+      // Read the meeting's wall-clock date/time *in its own timezone* without
+      // round-tripping a locale string through new Date() (engine-dependent).
+      const zoned = getZonedDateParts(detail?.startUtc, meetingTimezone);
+      if (zoned) {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        setValue('meeting_date', `${zoned.year}-${pad(zoned.month)}-${pad(zoned.day)}`);
+        setValue('hr', { label: pad(zoned.hours), value: pad(zoned.hours) });
+        setValue('mins', { label: pad(zoned.minutes), value: pad(zoned.minutes) });
       }
 
       setValue('timezone', { label: meetingTimezone, value: meetingTimezone });

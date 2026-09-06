@@ -214,21 +214,25 @@ const VideoSection = () => {
   }, [isError]);
 
   useEffect(() => {
-    getAVPermissions().then((res: any) => {
-      if (!res) {
-        try {
-          navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((response) => {
-            response?.getTracks()?.forEach((track) => {
-              track.stop();
+    getAVPermissions()
+      .then((res: any) => {
+        if (!res) {
+          // Prompt for permission; the pre-meet screen surfaces a denial.
+          navigator.mediaDevices
+            .getUserMedia({ video: true, audio: true })
+            .then((response) => {
+              response?.getTracks()?.forEach((track) => {
+                track.stop();
+              });
+            })
+            .catch((err) => {
+              console.log('Camera/mic permission not granted', err);
             });
-          });
-        } catch (err) {
-          console.log('Getting Media Devicess', err);
         }
-      } else {
-        console.log('Media access granted');
-      }
-    });
+      })
+      .catch((err) => {
+        console.log('Unable to read camera/mic permission state', err);
+      });
   }, []);
 
   useEffect(() => {

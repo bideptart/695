@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import * as yup from 'yup';
 import { useSocketEvents } from '@/hooks/use-socket-events';
+import { describeMediaError } from '../../utils';
 
 let removeListener: any = () => null;
 type AVStep = 'av_setup' | 'password_gate' | '';
@@ -83,6 +84,7 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
   const [pendingJoinAction, setPendingJoinAction] = useState<{ withVideo: boolean } | null>(null);
   const [isJoining, setIsJoining] = useState(false);
   const [isSetupComplete, setIsSetupComplete] = useState(false);
+  const [mediaError, setMediaError] = useState('');
 
   useEffect(() => {
     if (meetingActorUuid && isSocketConnected) {
@@ -155,6 +157,7 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
         video: true,
       })
       .then((response) => {
+        setMediaError('');
         response?.getTracks()?.forEach((track) => {
           track.stop();
         });
@@ -162,7 +165,8 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
           removeListener = await initializeSystemAVConfig();
         })();
       })
-      .catch(() => {
+      .catch((err) => {
+        setMediaError(describeMediaError(err));
         (async () => {
           removeListener = await initializeSystemAVConfig();
         })();
@@ -322,10 +326,12 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
                   <div
                     className={`w-full aspect-video px-3 flex items-center justify-center relative text-white ${AVVideoTrack?.stream?.active ? '' : 'bg-black-600 rounded-xl'}`}
                   >
-                    {errors?.['avVideo'] || !AVVideoTrack?.stream?.active ? (
-                      <div className="flex justify-center items-center w-full h-full rounded-xl object-cover text-center px-10 bg-black text-md text-white leading-7">
-                        {errors?.['avVideo'] ? (
-                          `${errors['avVideo']} - Your Camera device is being used by another application`
+                    {errors?.['avVideo'] || mediaError || !AVVideoTrack?.stream?.active ? (
+                      <div className="flex justify-center items-center w-full h-full rounded-xl object-cover text-center px-10 bg-black text-sm text-white leading-6">
+                        {mediaError ? (
+                          mediaError
+                        ) : errors?.['avVideo'] ? (
+                          'Camera preview is unavailable. Check your camera permissions and that no other app is using it.'
                         ) : (
                           <CustomAvatar name={displayName || 'Guest'} size="150" />
                         )}
@@ -415,6 +421,23 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
                   </div>
                 </div>
               </div>
+
+              {mediaError && (
+                <div className="flex w-full max-w-xl flex-col items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-center">
+                  <p className="text-sm text-red-700">{mediaError}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.location.reload()}
+                  >
+                    Reload
+                  </Button>
+                  <p className="text-xs text-gray-500">
+                    You can still join with audio only if a microphone is available.
+                  </p>
+                </div>
+              )}
 
               <div className="flex items-center gap-4">
                 {isRoomJoined && (

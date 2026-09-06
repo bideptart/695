@@ -234,8 +234,8 @@ const OngoingMeetings = () => {
                 if (!meeting) return null;
                 const formattedDate = formatMeetingDate(meeting?.startTimeLocal) || '';
                 const isActive = isMeetingActive(
-                  meeting?.startTimeLocal,
-                  meeting?.endTimeLocal,
+                  meeting?.startUtc || meeting?.startTimeLocal,
+                  meeting?.endUtc || meeting?.endTimeLocal,
                   meeting?.status,
                 );
                 const meetingMembers = Array.isArray(meeting?.members)
