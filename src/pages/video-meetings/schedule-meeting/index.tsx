@@ -1,4 +1,4 @@
-import { FC, useEffect, useState } from 'react';
+import { FC, useEffect, useMemo, useState } from 'react';
 import { getNextFiveMinute, getTodayInTimeZone, getZonedDateParts, handleAlert } from '@/lib/utils';
 import { createEventAndTask, createMeeting, meetingDetailList } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -54,8 +54,8 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
       .string()
       .required('Meeting Topic is required')
       .min(2, 'Meeting Topic must be at least 2 characters')
-      .max(50, 'Meeting Topic be at most 50 characters')
-      .matches(/^\S.*\S$|^\S$/, 'Spaces not allowed'),
+      .max(200, 'Meeting Topic must be at most 200 characters')
+      .matches(/^\S.*\S$|^\S$/, 'No leading or trailing spaces'),
     pin: yup.string().when('need_password', {
       is: (val: any) => val === 'Yes',
       then: () =>
@@ -64,7 +64,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
           .required('Password is required')
           .min(4, 'Password must be at least 4 characters')
           .max(12, 'Password must be at most 12 characters')
-          .matches(/^\S.*\S$|^\S$/, 'Spaces not allowed'),
+          .matches(/^\S.*\S$|^\S$/, 'No leading or trailing spaces'),
       otherwise: () => yup.string(),
     }),
     country_code: yup
@@ -72,25 +72,14 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
         value: yup.string(),
         label: yup.string(),
       })
-      .nullable()
-      .required('Country is required'),
+      .nullable(),
     timezone: yup
       .object({
         value: yup.string().required('Timezone is required'),
         label: yup.string(),
       })
       .nullable()
-      .when('country_code', {
-        is: (val: any) => !!val && !!val.value,
-        then: (schema) =>
-          schema
-            .shape({
-              value: yup.string().required('Timezone is required'),
-              label: yup.string(),
-            })
-            .required('Timezone is required'),
-        otherwise: (schema) => schema.nullable(),
-      }),
+      .required('Timezone is required'),
   });
   const { features } = useCompanyFeatures();
   const videAccess = features?.plan_features?.video?.action || {};
@@ -218,6 +207,8 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
       setValue('allowHost', detail?.allowHost === 'Y' ? 'Yes' : 'No');
       setValue('need_password', detail?.password ? 'Yes' : 'No');
       setValue('pin', detail?.password || '');
+      setValue('description', detail?.description || '');
+      setValue('reminder', !!detail?.reminder);
       setDuration(detail?.duration || 15);
 
       const formattedMembers = detail?.members?.[0]?.user_detail
@@ -257,12 +248,46 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
     }
   }, [meetingDetailInfo]);
 
+  // Full IANA timezone list so a user can pick their zone directly, without
+  // first finding their country in a two-item dropdown.
+  const allTimezoneOptions = useMemo(() => {
+    let zones: string[] = [];
+    try {
+      const supported = (Intl as any)?.supportedValuesOf?.('timeZone');
+      if (Array.isArray(supported) && supported.length) zones = supported;
+    } catch {
+      zones = [];
+    }
+    if (!zones.length) {
+      zones = Array.from(
+        new Set(
+          (countryList as any[])?.flatMap(
+            (c: any) => c?.timezones?.map((tz: any) => tz?.zoneName).filter(Boolean) || [],
+          ) || [],
+        ),
+      );
+    }
+    return zones.sort().map((zoneName) => ({ zoneName }));
+  }, []);
+
   useEffect(() => {
-    const getTimezones: any =
+    // Narrow to the selected country's zones when one is picked; otherwise
+    // offer the whole list.
+    const countryZones: any =
       countryList?.find((item: any) => item?.isoCode === (watchCountryCode as any)?.value)
         ?.timezones || [];
-    setTimezonesList(getTimezones);
-  }, [watchCountryCode]);
+    setTimezonesList(countryZones.length ? countryZones : (allTimezoneOptions as any));
+  }, [watchCountryCode, allTimezoneOptions]);
+
+  // Default the timezone to the user's own zone on a fresh schedule.
+  useEffect(() => {
+    if (meetingDetailInfo) return;
+    if ((watchTimezone as any)?.value) return;
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (browserZone) {
+      setValue('timezone', { label: browserZone, value: browserZone }, { shouldValidate: true });
+    }
+  }, [meetingDetailInfo]);
 
   useEffect(() => {
     const todayInTZ = getTodayInTimeZone(watchTimezone?.value);
@@ -296,8 +321,10 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
   };
 
   const onSubmit = (data: any) => {
-    const { name, meeting_date, timezone, pin, need_password, allowHost, hr, mins } = data;
+    const { name, meeting_date, timezone, pin, need_password, allowHost, hr, mins, description } =
+      data;
     const startTime = `${meeting_date} ${hr?.value}:${mins?.value}:00`;
+    const wantsReminder = !!data.reminder;
     const existingMembers = initialData?.members?.map((m: any) => m?.user_uuid || m?.userId) || [];
     const formattedMembers = allParticipants?.map((obj: any) => {
       const id = obj?.user_uuid || obj?.userId || '';
@@ -321,9 +348,9 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
       mode: 'VIDEO',
       members: formattedMembers,
       category: 'EVENT',
-      reminder: false,
-      reminderMode: [],
-      description: '',
+      reminder: wantsReminder,
+      reminderMode: wantsReminder ? ['EMAIL', 'NOTIFICATION'] : [],
+      description: (description || '').trim(),
       ...(initialData?.meetingId && { meetingId: initialData?.meetingId }),
       ...(meetingDetailInfo?.data?.data?.result?._id && {
         eventTaskId: meetingDetailInfo?.data?.data?.result?._id,
@@ -345,13 +372,14 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
             type="text"
             label={'Meeting Topic'}
             error={errors?.name?.message}
-            maxLength={50}
+            maxLength={200}
           />
 
           <div className="flex flex-col gap-4 md:flex-row">
             <CustomSelect
-              label={'Country Code'}
-              placeholder="Select Country"
+              label={'Country (optional)'}
+              placeholder="Narrow the timezone list"
+              isClearable
               options={countries?.map((item: any) => ({
                 label: `${item?.label} (${item?.value})`,
                 value: item?.value,
@@ -366,7 +394,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
             />
             <CustomSelect
               label={'Timezone'}
-              placeholder="Select Timezone"
+              placeholder="Select timezone"
               options={timezonesList?.map((item: any) => ({
                 label: item?.zoneName,
                 value: item?.zoneName,
@@ -374,7 +402,6 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
               handleChange={(value) => setValue('timezone', value, { shouldValidate: true })}
               value={watch('timezone')}
               error={errors?.timezone?.message}
-              isDisabled={!watchCountryCode}
             />
           </div>
           <div className="flex flex-col gap-4 md:flex-row md:items-end">
@@ -451,6 +478,18 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
             </div>
           </div>
 
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="meeting-description">Description (optional)</Label>
+            <textarea
+              id="meeting-description"
+              {...register('description')}
+              placeholder="Agenda, dial-in notes, links…"
+              rows={3}
+              maxLength={2000}
+              className="w-full rounded-xl border border-gray-200 p-3 text-sm hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none"
+            />
+          </div>
+
           <div className="flex flex-col">
             <div className="flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
               <Label>Allow join meeting before host</Label>
@@ -460,6 +499,15 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
                   setValue('allowHost', checked ? 'Yes' : 'No');
                 }}
                 checked={watch('allowHost') === 'Yes'}
+              />
+            </div>
+
+            <div className="flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
+              <Label>Email &amp; notification reminder</Label>
+              <Switch
+                className="cursor-pointer"
+                onCheckedChange={(checked) => setValue('reminder', checked)}
+                checked={!!watch('reminder')}
               />
             </div>
 

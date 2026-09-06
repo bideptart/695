@@ -1376,7 +1376,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       }));
       localStorage.setItem('activeRecorderSessionId', recorderid);
       handleAlert({
-        text: `${hostName ?? ''} started the Recording`,
+        text: `${(hostName ?? '').trim() || 'Someone'} started recording`,
         type: 'success',
       });
     }
@@ -1390,7 +1390,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         recordingTime: 0,
       }));
       handleAlert({
-        text: `${hostName ?? ''} stop the Recording`,
+        text: `${(hostName ?? '').trim() || 'Someone'} stopped recording`,
         type: 'success',
       });
       localStorage.removeItem('activeRecorderSessionId');
