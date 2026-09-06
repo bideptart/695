@@ -67,7 +67,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-5">
           {dialMethod === DIALER_TYPE.PREVIEW ? (
             <CustomSelect
-              isDisabled={isCampaignLocked(campaignStatus)}
+              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
               label={'Preview Time'}
               placeholder="Select Option"
               options={TIME_LIST.map((item) => ({
@@ -90,7 +90,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <CustomSelect
               label={'Ringing Agent Time'}
               placeholder="Select Option"
-              isDisabled={isCampaignLocked(campaignStatus)}
+              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
               options={TIME_LIST.map((item) => ({
                 label: item,
                 value: item,
@@ -111,7 +111,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
 
           <CustomSelect
             label={'Wrap-up time'}
-            isDisabled={isCampaignLocked(campaignStatus)}
+            isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
             placeholder="Select Option"
             options={TIME_LIST.map((item) => ({
               label: item,
@@ -135,7 +135,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               or is moved on when the time runs out. */}
           <CustomSelect
             label={'Wrap-up rule'}
-            isDisabled={isCampaignLocked(campaignStatus)}
+            isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
             placeholder="Select Option"
             options={WRAPUP_PROMPT_MODES}
             handleChange={(e: ISELECTVALUE | null) => {
@@ -155,7 +155,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <CustomSelect
               label={'Max ring time'}
               placeholder="Select Option"
-              isDisabled={isCampaignLocked(campaignStatus)}
+              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
               options={TIME_LIST.map((item) => ({
                 label: item,
                 value: item,
@@ -180,7 +180,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               <div className="w-full relative">
                 <Input
                   // label="Default retry period"
-                  disabled={isCampaignLocked(campaignStatus)}
+                  disabled={isCampaignLocked(campaignStatus, dialMethod)}
                   placeholder="Enter default retry period"
                   type="number"
                   {...register('dialerSetting.default_retry_period')}
@@ -198,7 +198,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               <CustomSelect
                 // label={'Default retry period type'}
                 className="max-w-[100px]  "
-                isDisabled={isCampaignLocked(campaignStatus)}
+                isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
                 placeholder="Select Option"
                 options={DEFAULT_RETRY_PERIOD_TYPE.map((item) => ({
                   label: item?.label,
@@ -219,7 +219,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           <CustomSelect
             label={'Max attempts per record'}
             placeholder="Select Option"
-            isDisabled={isCampaignLocked(campaignStatus)}
+            isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
             options={MAX_ATTEMPTS.map((item) => ({
               label: item,
               value: item,
@@ -255,7 +255,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 type="number"
                 min={0}
                 max={500}
-                disabled={isCampaignLocked(campaignStatus)}
+                disabled={isCampaignLocked(campaignStatus, dialMethod)}
                 {...register('dialerSetting.max_lines')}
                 error={(errors?.dialerSetting as any)?.max_lines?.message}
               />
@@ -267,7 +267,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     step="0.1"
                     min={1}
                     max={15}
-                    disabled={isCampaignLocked(campaignStatus)}
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
                     {...register('dialerSetting.max_calls_per_agent')}
                     error={(errors?.dialerSetting as any)?.max_calls_per_agent?.message}
                   />
@@ -277,7 +277,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     step="0.1"
                     min={0.1}
                     max={3}
-                    disabled={isCampaignLocked(campaignStatus)}
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
                     {...register('dialerSetting.target_abandon_rate')}
                     error={(errors?.dialerSetting as any)?.target_abandon_rate?.message}
                   />
@@ -286,7 +286,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     type="number"
                     min={0}
                     max={60}
-                    disabled={isCampaignLocked(campaignStatus)}
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
                     {...register('dialerSetting.compliance_abandon_seconds')}
                     error={(errors?.dialerSetting as any)?.compliance_abandon_seconds?.message}
                   />
@@ -301,7 +301,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           <div className="flex items-center gap-2">
             <p className="text-gray-900 font-medium text-sm">Only call leads with consent on file</p>
             <Switch
-              disabled={isCampaignLocked(campaignStatus)}
+              disabled={isCampaignLocked(campaignStatus, dialMethod)}
               onCheckedChange={(checked) => setValue('require_consent', checked, { shouldDirty: true })}
               checked={Boolean(watch('require_consent'))}
             />
@@ -320,7 +320,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Automatic Answer</p>
                 <Switch
-                  disabled={isCampaignLocked(campaignStatus)}
+                  disabled={isCampaignLocked(campaignStatus, dialMethod)}
                   onCheckedChange={(checked) => {
                     setValue(`dialerSetting.auto_answering.enabled`, checked, {
                       shouldDirty: true,
@@ -333,7 +333,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               {/* {watch('dialerSetting.auto_answering.enabled') && (
                 <div className="flex items-center gap-2">
                   <Input
-                    disabled={isCampaignLocked(campaignStatus)}
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
                     placeholder="Timeout in seconds"
                     type="number"
                     {...register('dialerSetting.auto_answering.timeout')}
@@ -355,7 +355,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   on server-dialled calls
                 </span>
                 <Switch
-                  disabled={isCampaignLocked(campaignStatus)}
+                  disabled={isCampaignLocked(campaignStatus, dialMethod)}
                   onCheckedChange={(checked) => {
                     setValue(`dialerSetting.answering_detection_machine.enabled`, checked);
                   }}
@@ -368,7 +368,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     <div className="flex gap-8 items-center ">
                       <Label>Select Action:</Label>
                       <RadioGroup
-                        disabled={isCampaignLocked(campaignStatus)}
+                        disabled={isCampaignLocked(campaignStatus, dialMethod)}
                         className="flex items-center gap-4 h-10"
                         value={watch('dialerSetting.answering_detection_machine.type')}
                         onValueChange={(value) =>
@@ -393,7 +393,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                       {watch('dialerSetting.answering_detection_machine.type') === 'VOICEMAIL' && (
                         <div className="flex gap-1.5 relative flex-row">
                           <CustomSelect
-                            isDisabled={isCampaignLocked(campaignStatus)}
+                            isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
                             options={
                               voicemailList?.length > 0
                                 ? voicemailList?.map((item: { name: string; uuid: string }) => ({
@@ -425,7 +425,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         ) : null}
 
         <div
-          className={`w-full flex gap-6 ${isCampaignLocked(campaignStatus) ? 'pointer-events-none opacity-50' : ''}`}
+          className={`w-full flex gap-6 ${isCampaignLocked(campaignStatus, dialMethod) ? 'pointer-events-none opacity-50' : ''}`}
         >
           <div className="w-full">
             <div className="w-full flex items-center gap-2 mb-2">

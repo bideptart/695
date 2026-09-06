@@ -23,7 +23,7 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
 }) => {
   const { watch, setValue } = useFormContext<any>();
   const { greetingList } = useGetGreetings();
-  const locked = isCampaignLocked(campaignStatus);
+  const locked = isCampaignLocked(campaignStatus, watch('dialMethod'));
 
   const callerIds: string[] = (watch('callerId') || []).map((c: any) => c?.value || c);
   const members: any[] = watch('members') || [];

@@ -426,7 +426,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
             })}
           </RadioGroup>
 
-          {campaignStatus === 'PROCESSING' ? (
+          {campaignStatus === 'PROCESSING' && dialMethod !== DIALER_TYPE.INBOUND ? (
             <div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               <span>This campaign is running, so its settings are locked. Pause it to make changes; start it again when done.</span>
               <Button type="button" variant="secondary" size="sm" className="shadow-none whitespace-nowrap" disabled={isPausing} onClick={() => mutatePause({ campaignId: campaignData?._id, campaignStatus: 'PAUSE' })}>

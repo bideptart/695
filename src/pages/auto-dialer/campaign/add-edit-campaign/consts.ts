@@ -129,5 +129,7 @@ export const DEFAULT_RETRY_PERIOD_TYPE = [
 /* A running campaign cannot be edited (pause it first). A paused or
    not-yet-started one can, except for its leads and number once any call
    has been placed: those are locked from the first start. */
-export const isCampaignLocked = (status?: string) => ['PROCESSING', 'COMPLETED'].includes(String(status || '').toUpperCase());
+export const isCampaignLocked = (status?: string, dialMethod?: string) =>
+  String(dialMethod || '').toUpperCase() !== 'INBOUND' &&
+  ['PROCESSING', 'COMPLETED'].includes(String(status || '').toUpperCase());
 export const areLeadsLocked = (status?: string) => Boolean(status) && String(status).toUpperCase() !== 'NEW';

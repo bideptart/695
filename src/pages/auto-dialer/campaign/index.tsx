@@ -502,8 +502,10 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             ? `The campaign window is ${windowText}. Edit the dates to start it now.`
             : null;
         const rescheduleBlocked = canReschedule ? null : isCompleted ? 'A completed campaign cannot be rescheduled; make a new one.' : 'Only a campaign past its end date can be rescheduled.';
-        const editBlocked = isRunning ? 'Pause the campaign first, then edit it.' : null;
-        const deleteBlocked = isRunning ? 'Pause the campaign first, then delete it.' : null;
+        /* An inbound line is always "running"; it can be edited or deleted as it is. */
+        const isInboundLine = String(data?.dialMethod).toUpperCase() === 'INBOUND';
+        const editBlocked = isRunning && !isInboundLine ? 'Pause the campaign first, then edit it.' : null;
+        const deleteBlocked = isRunning && !isInboundLine ? 'Pause the campaign first, then delete it.' : null;
         const dim = (blocked: string | null) => (blocked ? { opacity: 0.45 } : undefined);
 
         return (

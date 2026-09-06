@@ -125,7 +125,7 @@ const BasicInformation: FC<any> = ({
           <CustomSelect
             label={'Site'}
             placeholder="Select Option"
-            isDisabled={isCampaignLocked(campaignStatus)}
+            isDisabled={isCampaignLocked(campaignStatus, watch('dialMethod'))}
             options={dataSiteList?.map((site: { name: string; uuid: string }) => ({
               label: site?.name,
               value: site?.uuid,
