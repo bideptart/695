@@ -55,8 +55,9 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
 
   const optionsData: Record<string, GreetingItem[]> = { welcome: greetingList, hold: greetingList };
   const slots = [
-    { name: 'welcome', placeholder: 'Greeting', label: 'Greeting the caller hears first' },
-    { name: 'hold', placeholder: 'On hold music', label: 'Music while they wait for the team' },
+    /* The shared control phrases these as: Do you want to add "<label> message"? */
+    { name: 'welcome', placeholder: 'Greeting', label: 'a greeting' },
+    { name: 'hold', placeholder: 'On hold music', label: 'a hold music' },
   ];
 
   const memberOptions: ISELECTVALUE[] = members

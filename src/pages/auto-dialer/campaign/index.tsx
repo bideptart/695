@@ -288,7 +288,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       cell: ({ row }: any) => {
         const board = liveBoardFor(row?.original?._id);
         const health = board?.health?.state ? HEALTH_LABEL[board.health.state] : null;
-        if (!board || !health) return <StatusPill status={row?.original?.campaignStatus} />;
+        if (!board || !health) return <StatusPill status={row?.original?.campaignStatus} dialMethod={row?.original?.dialMethod} />;
         const tone = health.tone === 'good' ? 'pos' : health.tone === 'crit' ? 'neg' : health.tone === 'warn' ? 'warn' : 'neu';
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
@@ -508,7 +508,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
 
         return (
           <div className="rowacts" onClick={(event) => event.stopPropagation()}>
-            {campaignAccess?.pause && (
+            {campaignAccess?.pause && String(data?.dialMethod).toUpperCase() !== 'INBOUND' && (
               <CustomTooltip text={isRunning ? 'Pause campaign' : startBlocked || 'Start campaign'} side="top">
                 <button type="button" className="mini ic" style={dim(isRunning ? null : startBlocked)} onClick={act(isRunning ? null : startBlocked, () => onPlayPause(data))}>
                   <Ic n={isRunning ? 'pause' : 'play'} size={12} />

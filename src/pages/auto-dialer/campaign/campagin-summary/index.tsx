@@ -374,6 +374,11 @@ const CampaignRecord = () => {
             </p>
             {inboundNumber ? (
               <p style={{ marginTop: 6 }}>
+                {String(campaign?.dialMethod).toUpperCase() === 'INBOUND' ? (
+                  <span className={`tag ${routedHere ? 'pos' : 'warn'}`} style={{ marginRight: 8 }}>
+                    {routedHere ? 'Receiving calls' : 'Number not routed here'}
+                  </span>
+                ) : null}
                 {routedHere
                   ? `Calls to ${inboundNumber} go to this campaign's team.`
                   : inboundDidRow
@@ -394,9 +399,9 @@ const CampaignRecord = () => {
                 {health.label}
               </span>
             ) : (
-              <StatusPill status={campaign?.campaignStatus} />
+              <StatusPill status={campaign?.campaignStatus} dialMethod={campaign?.dialMethod} />
             )}
-            {campaignAccess?.pause && (
+            {campaignAccess?.pause && String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' && (
               <button
                 type="button"
                 className={`btn ${isRunning ? 'ghost' : 'primary'} sm`}

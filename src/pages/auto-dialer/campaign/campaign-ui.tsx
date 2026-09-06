@@ -76,9 +76,15 @@ export const DIAL_METHOD_LABEL: Record<string, string> = {
 };
 
 /** Status pill; running campaigns get a live dot. */
-export const StatusPill = ({ status }: { status?: string }) => {
-  const { label, cls } = statusOf(status);
+export const StatusPill = ({ status, dialMethod }: { status?: string; dialMethod?: string }) => {
   const running = String(status || '').toUpperCase() === 'PROCESSING';
+  /* An inbound line is never "started": it is receiving calls or it is off. */
+  const inbound = String(dialMethod || '').toUpperCase() === 'INBOUND';
+  const { label, cls } = inbound
+    ? running
+      ? { label: 'Receiving calls', cls: 'live' }
+      : { label: 'Line off', cls: 'busy' }
+    : statusOf(status);
   return (
     <span className={`state ${cls}`}>
       {running ? <span className="dot green pulse" /> : null}
