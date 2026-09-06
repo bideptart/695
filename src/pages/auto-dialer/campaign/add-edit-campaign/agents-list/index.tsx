@@ -243,15 +243,26 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
     ],
     [currentMembers],
   );
-  console.log('errors', errors?.script);
+  /* Every script the company has, the ones written for this dial mode first.
+     Filtering to the mode alone left the menu empty for any mode nobody had
+     written a script for yet, with no word about why. */
+  const scriptOptions = useMemo(() => {
+    const rows = Array.isArray(scriptList) ? scriptList : [];
+    const same = rows.filter((item: any) => item?.dialMethod === dialMethod);
+    const others = rows.filter((item: any) => item?.dialMethod !== dialMethod);
+    return [...same, ...others].map((script: any) => ({
+      label: script?.dialMethod && script?.dialMethod !== dialMethod ? `${script?.name} (${String(script.dialMethod).toLowerCase()})` : script?.name,
+      value: script?._id,
+    }));
+  }, [scriptList, dialMethod]);
   return (
     <div className="flex h-[calc(100vh_-_22.5rem)] flex-col overflow-auto">
       <div className="w-full">
         <div className="w-full flex flex-row items-end gap-6 flex-wrap ">
           {dialMethod === DIALER_TYPE.PREVIEW && (
             <div className="flex items-center gap-3 pb-1">
-              <h3 className="text-gray-900 font-semibold text-sm whitespace-nowrap">
-                Allow Skipping
+              <h3 className="text-gray-900 font-semibold text-sm whitespace-nowrap" title="Agents may skip a lead without calling it">
+                Allow skipping a lead
               </h3>
               <Switch
                 onCheckedChange={(checked) => {
@@ -264,8 +275,8 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
 
           <div className="flex items-end gap-3 flex-wrap">
             <div className="flex items-center gap-3 pb-1">
-              <h3 className="text-gray-900 font-semibold text-sm whitespace-nowrap">
-                Agent Scripting
+              <h3 className="text-gray-900 font-semibold text-sm whitespace-nowrap" title="Show the team a script to read during the call">
+                Show a script on calls
               </h3>
               <Switch
                 onCheckedChange={(checked) => {
@@ -274,18 +285,18 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
                 checked={watch('agentScripting')}
               />
             </div>
-            {watch('agentScripting') && (
+            {watch('agentScripting') && scriptOptions.length === 0 && (
+              <p className="text-xs text-amber-700 pb-2">
+                No call scripts yet. Write one under Campaign, Call Scripts, then pick it here.
+              </p>
+            )}
+            {watch('agentScripting') && scriptOptions.length > 0 && (
               <div className="w-[200px] sm:w-[240px]">
                 <CustomSelect
                   className="w-full"
-                  placeholder="Select Option"
+                  placeholder="Choose a script"
                   label=""
-                  options={scriptList
-                    ?.filter((item: any) => item?.dialMethod === dialMethod)
-                    .map((script: { name: string; _id: string }) => ({
-                      label: script?.name,
-                      value: script?._id,
-                    }))}
+                  options={scriptOptions}
                   handleChange={(e: ISELECTVALUE | null) => {
                     setValue(`script`, e || { label: '', value: '' }, { shouldValidate: true });
                   }}
