@@ -8,6 +8,7 @@ import {
   // addDispositionInLeadContatc,
   createEventAndTask,
   makeCallQueueAvailable,
+  saveNoteInLeadContact,
   // queueDisposition,
 } from '@/services/api';
 import moment from 'moment';
@@ -58,13 +59,17 @@ const getHeaderFirstValueFromSessionHeaders = (
   return String(values[0] || '').trim();
 };
 
+/** How long the no-answer strip waits before moving to the next contact.
+    Long enough to read it and reach a button, short enough not to drag. */
+const NO_ANSWER_STRIP_SECONDS = 10;
+
 const DialpadEndedScreen = ({
   session,
   onAddNotes,
   onCallAgain,
   onClose,
 }: DialpadEndedScreenProps) => {
-  const { clearAllSessions, clearSession, setCampaignContactCards, setActiveCampaign } =
+  const { clearAllSessions, clearSession, setCampaignContactCards, setActiveCampaign, makeCall } =
     useDialpad();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
@@ -84,6 +89,7 @@ const DialpadEndedScreen = ({
   );
   const wrapupAvailabilityCallRef = useRef<string | null>(null);
   const [isScheduleCallbackOpen, setIsScheduleCallbackOpen] = useState(false);
+  const [noAnswerCountdown, setNoAnswerCountdown] = useState<number | null>(null);
   const [isScheduling, setIsScheduling] = useState(false);
   const unansweredCampaignHandledSessionRef = useRef<string | null>(null);
   const endedCampaignWithoutWrapupHandledSessionRef = useRef<string | null>(null);
@@ -182,7 +188,11 @@ const DialpadEndedScreen = ({
      mandatory mode behave exactly as it does today, and only the modes that let
      the agent go are newly obeyed. Nothing gets stricter than it was. */
   const wrapupRule = wrapupVerdict({
-    mode: session?.queueMetaData?.response?.settings?.after_call?.wrapup_prompt,
+    /* A queue call reads the queue's rule; a campaign call reads the
+       campaign's (dialerSetting.wrapup_mode, same five values). */
+    mode:
+      session?.queueMetaData?.response?.settings?.after_call?.wrapup_prompt ||
+      session?.campaignMetaData?.response?.dialerSetting?.wrapup_mode,
     totalSeconds: wrapupTimeSeconds,
     elapsedSeconds: wrapupReferenceTimestampMs
       ? Math.max(0, Math.floor((Date.now() - Number(wrapupReferenceTimestampMs)) / 1000))
@@ -193,9 +203,8 @@ const DialpadEndedScreen = ({
   const shouldHideCloseButton =
     (isQueueCallFromSession || isCampaignCallFromSession) &&
     !isRejectedCause &&
-    /* A campaign keeps the behaviour it always had; only a queue call has a
-       rule of its own to read. */
-    (!isQueueCallFromSession || !wrapupRule.mayLeave);
+    /* Both a queue and a campaign now carry a rule of their own. */
+    !wrapupRule.mayLeave;
   const sessionDialTarget = String(session?.remoteNumber || session?.extension || '').trim();
   const isExtensionCallSession = isExtensionDialTarget(sessionDialTarget);
   const monitorCallLabel = getMonitoringCallLabel(
@@ -436,16 +445,41 @@ const DialpadEndedScreen = ({
     if (!isOutgoingNoAnswerCampaignCall) return;
     if (unansweredCampaignHandledSessionRef.current === sessionId) return;
 
+    /* A no-answer used to jump straight to the next lead, which felt like the
+       call had been swallowed. Now a short strip says what happened and gives
+       the agent a moment to retry or schedule a callback before moving on. */
     unansweredCampaignHandledSessionRef.current = sessionId;
-    clearSession(sessionId);
-    void fetchCampaignPreviewContacts(campaignIdForNoAnswerFetch, { status: 'NOT_DIALED' });
-  }, [
-    campaignIdForNoAnswerFetch,
-    clearSession,
-    fetchCampaignPreviewContacts,
-    isOutgoingNoAnswerCampaignCall,
-    session?.id,
-  ]);
+    setNoAnswerCountdown(NO_ANSWER_STRIP_SECONDS);
+  }, [campaignIdForNoAnswerFetch, isOutgoingNoAnswerCampaignCall, session?.id]);
+
+  const moveOnAfterNoAnswer = useCallback(() => {
+    const sessionId = String(session?.id || '').trim();
+    setNoAnswerCountdown(null);
+    if (sessionId) clearSession(sessionId);
+    if (campaignIdForNoAnswerFetch) {
+      void fetchCampaignPreviewContacts(campaignIdForNoAnswerFetch, { status: 'NOT_DIALED' });
+    }
+  }, [campaignIdForNoAnswerFetch, clearSession, fetchCampaignPreviewContacts, session?.id]);
+
+  useEffect(() => {
+    if (noAnswerCountdown === null) return;
+    if (noAnswerCountdown <= 0) {
+      moveOnAfterNoAnswer();
+      return;
+    }
+    const timer = setTimeout(() => setNoAnswerCountdown((value) => (value === null ? null : value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [moveOnAfterNoAnswer, noAnswerCountdown]);
+
+  const handleRetryNoAnswer = useCallback(() => {
+    const sessionId = String(session?.id || '').trim();
+    const target = String(session?.remoteNumber || '').trim();
+    setNoAnswerCountdown(null);
+    if (sessionId) clearSession(sessionId);
+    if (!target) return;
+    // Same lead, same campaign headers, so the switch treats it as the same attempt context.
+    void makeCall(target, { extraHeaders: Array.isArray(session?.extraHeaders) ? session.extraHeaders : [] });
+  }, [clearSession, makeCall, session?.extraHeaders, session?.id, session?.remoteNumber]);
 
   useEffect(() => {
     const sessionId = String(session?.id || '').trim();
@@ -731,15 +765,59 @@ const DialpadEndedScreen = ({
       //   }
       // }
 
-      console.log(
-        'Dialpad callback date-time selected:',
-        callbackScheduledDate,
-        selectedDateTime.toString(),
-      );
+      /* Until now the chosen date was only logged: the lead never became a
+         scheduled callback and nothing ever dialled it. The campaign service's
+         note-and-disposition save sets the lead to CALLBACK_SCHEDULED with the
+         date, which both the preview list and the server dialer pick up when
+         it comes due. */
+      if (hasCampaignSession) {
+        const campaignNumberId =
+          getHeaderFirstValue('x-campaignnumberuuid') ||
+          String((session as any)?.liveCallData?.campaign_number_uuid || '').trim();
+        const contactUuid =
+          getHeaderFirstValue('x-contactuuid') ||
+          String((session as any)?.liveCallData?.contact_uuid || '').trim();
+        try {
+          /* Only the keys the campaign service's validator names; anything
+             else is a 400. */
+          await saveNoteInLeadContact({
+            contact_uuid: contactUuid || null,
+            sipcall_id: sipCallId || null,
+            phone: contactPhone || null,
+            note: null,
+            creator_uuid: String(user?.uuid || '').trim(),
+            campaign_detail: {
+              campaignId,
+              campaignNumberId: campaignNumberId || null,
+              campaignName: session?.campaignMetaData?.response?.name || '',
+              campaignType: session?.campaignMetaData?.response?.dialMethod || '',
+            },
+            callback_scheduled_date: callbackScheduledDate,
+          });
+          handleAlert({
+            text: `Callback scheduled for ${moment(selectedDateTime).format('D MMM, h:mm a')}. The lead will be dialled again then.`,
+            type: 'success',
+          });
+          setNoAnswerCountdown(null);
+          const sessionId = String(session?.id || '').trim();
+          if (sessionId) clearSession(sessionId);
+          if (campaignId && !isServerDialed(session?.campaignMetaData?.response?.dialMethod)) {
+            void fetchCampaignPreviewContacts(campaignId, { status: '' });
+          }
+        } catch (error: any) {
+          handleAlert({
+            text: `Could not schedule the callback: ${error?.response?.data?.error?.message || error?.message || 'unknown error'}`,
+            type: 'error',
+          });
+        }
+      }
       setIsScheduleCallbackOpen(false);
     },
     [
       getHeaderFirstValue,
+      clearSession,
+      fetchCampaignPreviewContacts,
+      user?.uuid,
       session?.campaignMetaData?.id,
       session?.campaignMetaData?.response?.agentDisposition,
       session?.campaignMetaData?.response?.dialMethod,
@@ -791,6 +869,38 @@ const DialpadEndedScreen = ({
           </span>
           <span className="font-mono">{formatDialpadDuration(callDurationSeconds)}</span>
         </div>
+
+        {noAnswerCountdown !== null ? (
+          <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+            <p className="font-semibold">No answer. Next contact in {noAnswerCountdown}s.</p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                className="rounded-lg bg-primary px-3 py-1 text-[11px] font-semibold text-white"
+                onClick={handleRetryNoAnswer}
+              >
+                Retry now
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-[11px] font-semibold text-amber-900"
+                onClick={() => {
+                  setNoAnswerCountdown(null);
+                  setIsScheduleCallbackOpen(true);
+                }}
+              >
+                Schedule callback
+              </button>
+              <button
+                type="button"
+                className="rounded-lg px-3 py-1 text-[11px] font-semibold text-amber-900 underline"
+                onClick={moveOnAfterNoAnswer}
+              >
+                Next contact
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {shouldShowWrapupTimer ? (
           <div className="mt-3 flex w-full flex-col items-center justify-center gap-1.5 sm:mt-4">
