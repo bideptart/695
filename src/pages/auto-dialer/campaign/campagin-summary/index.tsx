@@ -133,18 +133,27 @@ const CampaignRecord = () => {
     select: (data: any) => data?.data?.data?.result?.rows || [],
   });
   const [isRouting, setIsRouting] = useState(false);
+  /* The number list can lag a moment behind a change just made here, so the
+     page remembers what it just did until the list catches up. */
+  const [routedOverride, setRoutedOverride] = useState<boolean | null>(null);
   const inboundNumber = campaign?.settings?.inbound?.did_number || (campaign?.callerId || [])[0] || '';
   const inboundDidRow = findDidRow(inventoryRows, inboundNumber);
-  const routedHere = Boolean(inboundDidRow && numberRoutedToCampaign(inboundDidRow, campaign || {}));
+  const routedFromList = Boolean(inboundDidRow && numberRoutedToCampaign(inboundDidRow, campaign || {}));
+  const routedHere = routedOverride ?? routedFromList;
+  useEffect(() => {
+    if (routedOverride !== null && routedFromList === routedOverride) setRoutedOverride(null);
+  }, [routedFromList, routedOverride]);
   const toggleInboundRouting = async () => {
     if (!inboundDidRow) return;
     setIsRouting(true);
     try {
       if (routedHere) {
         await restoreNumberRouting(inboundDidRow, campaign?.settings?.inbound?.previous_business_hours || null);
+        setRoutedOverride(false);
         handleAlert({ text: `+${String(inboundDidRow.did_number).replace(/^\+/, '')} follows its own rule again.`, type: 'success' });
       } else {
         await routeNumberToCampaign(inboundDidRow, campaign || {});
+        setRoutedOverride(true);
         handleAlert({ text: `Calls to +${String(inboundDidRow.did_number).replace(/^\+/, '')} now go to this team.`, type: 'success' });
       }
       await refetchInventory();
@@ -301,7 +310,7 @@ const CampaignRecord = () => {
           key: 'abandon',
           label: 'Abandon rate',
           value: paced ? `${abandonPct.toFixed(1)}%` : '—',
-          sub: paced ? `cap ${targetAbandon}% · ${fmt(run?.abandoned)} abandoned` : 'preview calls cannot abandon',
+          sub: paced ? `cap ${targetAbandon}% · ${fmt(run?.abandoned)} abandoned` : String(campaign?.dialMethod).toUpperCase() === 'INBOUND' ? `${fmt(run?.abandoned)} hung up before an agent answered` : 'preview calls cannot abandon',
           tone: paced ? (abandonOver ? ('warnv' as const) : ('good' as const)) : undefined,
         },
         {
