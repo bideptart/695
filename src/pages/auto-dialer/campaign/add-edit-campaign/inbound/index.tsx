@@ -6,6 +6,7 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { FC, useMemo } from 'react';
 import { CALL_DISTRIBUTION_DATA } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { useFormContext } from 'react-hook-form';
+import { isCampaignLocked } from '../consts';
 
 /**
  * What happens when a customer calls the campaign's number.
@@ -22,7 +23,7 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
 }) => {
   const { watch, setValue } = useFormContext<any>();
   const { greetingList } = useGetGreetings();
-  const locked = campaignStatus !== '' && campaignStatus !== 'NEW';
+  const locked = isCampaignLocked(campaignStatus);
 
   const callerIds: string[] = (watch('callerId') || []).map((c: any) => c?.value || c);
   const members: any[] = watch('members') || [];

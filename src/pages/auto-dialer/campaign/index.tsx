@@ -59,7 +59,7 @@ const STATUS_FILTERS: Array<[string, string]> = [
   ['ALL', 'All'],
   ['PROCESSING', 'Running'],
   ['PAUSE', 'Paused'],
-  ['NEW', 'Scheduled'],
+  ['NEW', 'Not started'],
   ['COMPLETED', 'Completed'],
 ];
 
@@ -487,62 +487,56 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         const canReschedule = data?.campaignStatus !== 'COMPLETED' && isExpired;
         const isRunning = data?.campaignStatus === 'PROCESSING';
 
+        const windowText = `${start ? start.format('D MMM') : '?'} to ${end ? end.format('D MMM') : '?'}`;
+        const say = (text: string) => handleAlert({ text, type: 'warning' });
+        const isCompleted = data?.campaignStatus === 'COMPLETED';
+        /* Every icon does something: the action when it can, a sentence
+           saying why not when it cannot. A greyed button with a tooltip that
+           never shows read as "broken". */
+        const act = (blocked: string | null, run: () => void) => () => (blocked ? say(blocked) : run());
+        const startBlocked = isCompleted
+          ? 'This campaign is completed. Edit it to change the dates, or reschedule it.'
+          : outOfWindow
+            ? `The campaign window is ${windowText}. Edit the dates to start it now.`
+            : null;
+        const rescheduleBlocked = canReschedule ? null : isCompleted ? 'A completed campaign cannot be rescheduled; make a new one.' : 'Only a campaign past its end date can be rescheduled.';
+        const editBlocked = isRunning ? 'Pause the campaign first, then edit it.' : null;
+        const deleteBlocked = isRunning ? 'Pause the campaign first, then delete it.' : null;
+        const dim = (blocked: string | null) => (blocked ? { opacity: 0.45 } : undefined);
+
         return (
           <div className="rowacts" onClick={(event) => event.stopPropagation()}>
             {campaignAccess?.pause && (
-              <CustomTooltip text={isRunning ? 'Pause campaign' : 'Start campaign'} side="top">
-                <button
-                  type="button"
-                  className="mini ic"
-                  disabled={outOfWindow}
-                  onClick={() => !outOfWindow && onPlayPause(data)}
-                >
+              <CustomTooltip text={isRunning ? 'Pause campaign' : startBlocked || 'Start campaign'} side="top">
+                <button type="button" className="mini ic" style={dim(isRunning ? null : startBlocked)} onClick={act(isRunning ? null : startBlocked, () => onPlayPause(data))}>
                   <Ic n={isRunning ? 'pause' : 'play'} size={12} />
                 </button>
               </CustomTooltip>
             )}
             {campaignAccess?.summary && (
-              <CustomTooltip text="Open live monitor" side="top">
+              <CustomTooltip text="Open live board" side="top">
                 <button type="button" className="mini ic" onClick={() => openMonitor(data)}>
                   <Ic n="eye" size={12} />
                 </button>
               </CustomTooltip>
             )}
             {campaignAccess?.pause && (
-              <CustomTooltip text="Reschedule campaign" side="top">
-                <button
-                  type="button"
-                  className="mini ic"
-                  disabled={!canReschedule}
-                  onClick={() => canReschedule && onReSchedule(data)}
-                >
+              <CustomTooltip text={rescheduleBlocked || 'Reschedule campaign'} side="top">
+                <button type="button" className="mini ic" style={dim(rescheduleBlocked)} onClick={act(rescheduleBlocked, () => onReSchedule(data))}>
                   <Ic n="cal" size={12} />
                 </button>
               </CustomTooltip>
             )}
             {campaignAccess?.edit && (
-              <CustomTooltip text="Edit campaign" side="top">
-                <button
-                  type="button"
-                  className="mini ic"
-                  disabled={isRunning || outOfWindow}
-                  onClick={() => {
-                    if (isRunning || outOfWindow) return;
-                    setDrawerState({ selectedCampaign: data, isModalOpen: true });
-                  }}
-                >
+              <CustomTooltip text={editBlocked || 'Edit campaign'} side="top">
+                <button type="button" className="mini ic" style={dim(editBlocked)} onClick={act(editBlocked, () => setDrawerState({ selectedCampaign: data, isModalOpen: true }))}>
                   <Ic n="sliders" size={12} />
                 </button>
               </CustomTooltip>
             )}
             {campaignAccess?.delete && (
-              <CustomTooltip text="Delete campaign" side="top">
-                <button
-                  type="button"
-                  className="mini ic"
-                  disabled={isRunning}
-                  onClick={() => !isRunning && setShowDeleteConfirmation(data)}
-                >
+              <CustomTooltip text={deleteBlocked || 'Delete campaign'} side="top">
+                <button type="button" className="mini ic" style={dim(deleteBlocked)} onClick={act(deleteBlocked, () => setShowDeleteConfirmation(data))}>
                   <Ic n="trash" size={12} />
                 </button>
               </CustomTooltip>

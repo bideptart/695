@@ -398,7 +398,7 @@ const CampaignRecord = () => {
             {campaignAccess?.pause && (
               <button
                 type="button"
-                className="btn ghost sm"
+                className={`btn ${isRunning ? 'ghost' : 'primary'} sm`}
                 disabled={isTogglingStatus}
                 onClick={() =>
                   mutateStatus({
@@ -408,7 +408,7 @@ const CampaignRecord = () => {
                 }
               >
                 <Ic n={isRunning ? 'pause' : 'play'} size={13} />
-                {isRunning ? 'Pause' : 'Start'}
+                {isTogglingStatus ? 'Working…' : isRunning ? 'Pause' : 'Start campaign'}
               </button>
             )}
             <button

@@ -10,7 +10,8 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { CAMPAIGN_SCEHAM } from './schema';
 import { CAMPAIGN_TYPE_LIST, DIALER_TYPE, PREVIW_INITIALS } from './consts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { allNumbersList, createCampaign, getCallScript, getCampaignDetail } from '@/services/api';
+import { allNumbersList, createCampaign, getCallScript, getCampaignDetail, playPauseCampaign } from '@/services/api';
+import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
 import { useGetGroupList, useGetSite } from '@/hooks/common';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -58,6 +59,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   const { user_info } = user || {};
   const isEditMode = Boolean(selectedCampaign?._id);
   const queryClient: any = useQueryClient();
+  const navigate = useNavigate();
   const { data: dataSiteList = [] } = useGetSite();
   const { data: groupList = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const [dialMethod, setDialMethod] = useState<string>();
@@ -172,6 +174,22 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
          so without it a new campaign only appeared after a full reload. */
       queryClient.invalidateQueries({ queryKey: ['campaignListForKpis'] });
       setDrawerState(false);
+      /* A new campaign lands on its own page, where the Start button is. */
+      if (!isEditMode) {
+        const newId = response?.data?.data?.result?.campaignObjId;
+        if (newId) navigate('/campaign/all-campaigns/compaign-record', { state: { campaignId: String(newId) } });
+      }
+    },
+  });
+
+  /* Running campaigns are locked; offer the pause right here instead of
+     sending the person back to the list to find the icon. */
+  const { mutate: mutatePause, isPending: isPausing } = useMutation({
+    mutationFn: playPauseCampaign,
+    onSuccess: () => {
+      handleAlert({ text: 'Campaign paused. You can edit it now.', type: 'success' });
+      queryClient.invalidateQueries({ queryKey: ['campaignDetail', selectedCampaign?._id] });
+      queryClient.invalidateQueries({ queryKey: ['campaignListForKpis'] });
     },
   });
   useEffect(() => {
@@ -408,6 +426,16 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
             })}
           </RadioGroup>
 
+          {campaignStatus === 'PROCESSING' ? (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <span>This campaign is running, so its settings are locked. Pause it to make changes; start it again when done.</span>
+              <Button type="button" variant="secondary" size="sm" className="shadow-none whitespace-nowrap" disabled={isPausing} onClick={() => mutatePause({ campaignId: campaignData?._id, campaignStatus: 'PAUSE' })}>
+                {isPausing ? 'Pausing…' : 'Pause and edit'}
+              </Button>
+            </div>
+          ) : campaignStatus && campaignStatus !== 'NEW' ? (
+            <p className="text-xs text-gray-500">The number and the lead list are fixed once a campaign has started; everything else can change.</p>
+          ) : null}
           <Tabs value={activeTab} onValueChange={handleTabChange} className="flex w-full">
             <div className="w-full overflow-x-auto border-b border-gray-200">
               <TabsList className="flex min-h-10 min-w-max rounded-none bg-transparent p-0 text-center text-sm font-semibold sm:min-w-full">

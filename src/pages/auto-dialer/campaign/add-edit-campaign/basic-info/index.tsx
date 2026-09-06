@@ -1,6 +1,6 @@
 import CustomSelect from '@/components/custom/custom-select';
 import UploadContacts from '@/pages/leads/upload-contacts.tsx';
-import { DIALER_TYPE } from '../consts';
+import { DIALER_TYPE, areLeadsLocked, isCampaignLocked } from '../consts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -125,7 +125,7 @@ const BasicInformation: FC<any> = ({
           <CustomSelect
             label={'Site'}
             placeholder="Select Option"
-            isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+            isDisabled={isCampaignLocked(campaignStatus)}
             options={dataSiteList?.map((site: { name: string; uuid: string }) => ({
               label: site?.name,
               value: site?.uuid,
@@ -151,7 +151,7 @@ const BasicInformation: FC<any> = ({
           <CustomSelect
             placeholder="Select Option"
             label={isInbound ? 'Number customers call' : rotateCallerId ? 'Outgoing numbers (local presence pool)' : 'Outgoing number'}
-            isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+            isDisabled={areLeadsLocked(campaignStatus)}
             options={callerIdOptions}
             handleChange={(e: any) => {
               const next = Array.isArray(e) ? e : e ? [e] : [];
@@ -165,7 +165,7 @@ const BasicInformation: FC<any> = ({
           />
           <div className="flex items-center gap-2 pt-1">
             <Switch
-              disabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+              disabled={areLeadsLocked(campaignStatus)}
               checked={rotateCallerId}
               onCheckedChange={(checked) => {
                 setValue('rotateCallerId', checked, { shouldDirty: true });
@@ -197,7 +197,7 @@ const BasicInformation: FC<any> = ({
           <CustomSelect
             placeholder="Select Option"
             label={'Leads'}
-            isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+            isDisabled={areLeadsLocked(campaignStatus)}
             options={leadGroupOptions}
             handleChange={(e: ISELECTVALUE | null) => {
               setValue('groupId', e, { shouldValidate: true });
@@ -216,7 +216,7 @@ const BasicInformation: FC<any> = ({
               variant="secondary"
               size="sm"
               className="shadow-none whitespace-nowrap"
-              disabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
+              disabled={areLeadsLocked(campaignStatus)}
               onClick={() => setUploadOpen(true)}
             >
               Upload a list
