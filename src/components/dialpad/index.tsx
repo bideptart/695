@@ -316,6 +316,31 @@ const Dialpad = ({
     });
   }, [allCallerIdOptions, defaultCallerIdOption]);
 
+  /* Joined to a campaign: present its number. A customer who was rung from the
+     campaign number, or who rang it, then sees the same number when someone on
+     the team calls them back from the dialpad. Only applied when that number
+     is one this person may present; leaving the campaign puts the usual
+     default back (unless they picked something else meanwhile). */
+  const campaignNumberRef = useRef<string>('');
+  useEffect(() => {
+    const digits = (value: any) => String(value || '').replace(/\D/g, '');
+    const campaignNumber = digits((activeCampaign?.callerId || [])[0]);
+    const joined = Boolean(String(joinedCampaignId || '').trim()) && campaignNumber;
+    if (joined) {
+      const match = allCallerIdOptions.find((option) => digits((option as any)?.number) === campaignNumber);
+      if (match && campaignNumberRef.current !== campaignNumber) {
+        campaignNumberRef.current = campaignNumber;
+        setSelectedCallerId(match);
+      }
+      return;
+    }
+    if (campaignNumberRef.current) {
+      const leaving = campaignNumberRef.current;
+      campaignNumberRef.current = '';
+      setSelectedCallerId((prev) => (digits((prev as any)?.number) === leaving ? defaultCallerIdOption : prev));
+    }
+  }, [activeCampaign, joinedCampaignId, allCallerIdOptions, defaultCallerIdOption]);
+
   useEffect(() => {
     if (mode === 'overlay' && !isDialpadOpen) return;
 

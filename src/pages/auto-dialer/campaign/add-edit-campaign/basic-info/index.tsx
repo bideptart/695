@@ -150,7 +150,7 @@ const BasicInformation: FC<any> = ({
               assigned and would otherwise see an empty list. */}
           <CustomSelect
             placeholder="Select Option"
-            label={rotateCallerId ? 'Outgoing numbers (local presence pool)' : 'Outgoing number'}
+            label={isInbound ? 'Number customers call' : rotateCallerId ? 'Outgoing numbers (local presence pool)' : 'Outgoing number'}
             isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
             options={callerIdOptions}
             handleChange={(e: any) => {
@@ -186,6 +186,10 @@ const BasicInformation: FC<any> = ({
             <p className="text-sm text-gray-700">
               An inbound campaign dials nobody. Calls to the number above go to the team you pick on the next
               step; leads are not needed.
+            </p>
+            <p className="text-xs text-gray-500">
+              When someone on the team calls a customer back from the dialpad while joined to this campaign, the
+              dialpad shows this number as the caller ID, so the customer sees the same number they rang.
             </p>
           </div>
         ) : (
