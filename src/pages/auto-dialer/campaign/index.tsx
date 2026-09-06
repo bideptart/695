@@ -178,7 +178,9 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   };
 
   const { mutate: mutateStatus } = useMutation({
-    mutationFn: playPauseCampaign,
+    /* campaignDetails rides along only so the success handler can open the
+       board; the API refuses unknown fields, so it must not be sent. */
+    mutationFn: ({ campaignDetails, ...payload }: any) => playPauseCampaign(payload),
     onSuccess: (data: any, variables: any) => {
       if (data?.status !== 200) return;
       invalidateCampaigns();

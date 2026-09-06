@@ -58,7 +58,7 @@ export const CAMPAIGN_STATUS: Record<
 > = {
   PROCESSING: { label: 'Running', cls: 'q' },
   PAUSE: { label: 'Paused', cls: 'acw' },
-  NEW: { label: 'Scheduled', cls: 'busy' },
+  NEW: { label: 'Not started', cls: 'busy' },
   COMPLETED: { label: 'Completed', cls: 'away' },
   COMPLETE: { label: 'Completed', cls: 'away' },
 };
