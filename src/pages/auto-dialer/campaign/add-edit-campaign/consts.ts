@@ -36,6 +36,9 @@ export const PREVIW_INITIALS = {
     target_abandon_rate: 3,
     compliance_abandon_seconds: 2,
     answering_detection_machine: {
+      /* `enabled` is what the form, the read-back and the dialer service use;
+         `enable` is kept only because older saves carry that spelling. */
+      enabled: false,
       enable: false,
       type: 'HANGUP',
       value: {

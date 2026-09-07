@@ -118,6 +118,8 @@ export type DialpadSession = {
   isRecording: boolean;
   recordingLocked?: boolean;
   hasAnswered: boolean;
+  /** The agent saved a disposition for this call (wrap-up rules read it). */
+  dispositionSaved?: boolean;
   username?: string;
   email?: string;
   extension?: string;
@@ -197,6 +199,8 @@ interface DialpadContextType {
   toggleRecordingCall: (sessionId: string) => void;
   sendDtmf: (sessionId: string, tone: string) => void;
   patchSessionAiInfo: (sessionId: string, aiInfo: DialpadSessionAiInfo | null) => void;
+  /** Small facts a tab learns about a call (e.g. that it has been labelled). */
+  patchSession: (sessionId: string, patch: Partial<DialpadSession>) => void;
   dialpadAiSocket: any | null;
   requestDialpadAiSocketAuth: (token: string) => void;
 }
@@ -260,6 +264,7 @@ export const DialpadContext = createContext<DialpadContextType>({
   toggleRecordingCall: EMPTY_FN,
   sendDtmf: EMPTY_FN,
   patchSessionAiInfo: EMPTY_FN,
+  patchSession: EMPTY_FN,
   dialpadAiSocket: null,
   requestDialpadAiSocketAuth: EMPTY_FN,
 });
@@ -3103,6 +3108,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         toggleRecordingCall,
         sendDtmf,
         patchSessionAiInfo,
+        patchSession,
         dialpadAiSocket,
         requestDialpadAiSocketAuth,
       }}

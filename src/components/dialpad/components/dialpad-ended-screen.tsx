@@ -197,7 +197,9 @@ const DialpadEndedScreen = ({
     elapsedSeconds: wrapupReferenceTimestampMs
       ? Math.max(0, Math.floor((Date.now() - Number(wrapupReferenceTimestampMs)) / 1000))
       : 0,
-    hasDisposition: false,
+    /* Set by the disposition tab when the agent saves a label, so the modes
+       that let a labelled call be left early are finally honoured. */
+    hasDisposition: Boolean(session?.dispositionSaved),
   });
 
   const shouldHideCloseButton =

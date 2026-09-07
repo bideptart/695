@@ -90,8 +90,14 @@ const getSessionDispositions = (activeSession: DialpadSession | null): QueueDisp
 };
 
 const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDispositionsProps) => {
-  const { clearSession, setCampaignContactCards, openDialpad, isDialpadOpen, setActiveCampaign } =
-    useDialpad();
+  const {
+    clearSession,
+    setCampaignContactCards,
+    openDialpad,
+    isDialpadOpen,
+    setActiveCampaign,
+    patchSession,
+  } = useDialpad();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const userDetailsPayload = useMemo(
@@ -209,6 +215,8 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
         };
 
         await queueDisposition(queuePayload);
+        /* Labelled: wrap-up modes that let a labelled call be left early now can. */
+        patchSession(activeSession.id, { dispositionSaved: true });
         await makeCallQueueAvailable({
           queue_uuid: queueId,
           status: 'Available',
@@ -269,6 +277,7 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
 
         await addDispositionInLeadContatc(campaignPayload);
         console.log('Campaign disposition saved', campaignPayload);
+        patchSession(activeSession.id, { dispositionSaved: true });
 
         const campaignDialMethod = String(campaignType || '')
           .trim()

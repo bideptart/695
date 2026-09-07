@@ -149,7 +149,6 @@ const GeneralSettings = lazy(() => import('@/pages/integration/data-reporting/ge
 const UserActivity = lazy(() => import('@/pages/activity/user-activity'));
 const ManageWebhook = lazy(() => import('@/pages/integration/data-reporting/manage-webhook'));
 const AutoDialer = lazy(() => import('@/pages/auto-dialer'));
-const PowerDialer = lazy(() => import('@/pages/auto-dialer/power-predictive'));
 const CallScripts = lazy(() => import('@/pages/auto-dialer/call-scripts'));
 const DispositionsList = lazy(() => import('@/pages/auto-dialer/dispositions'));
 const Leads = lazy(() => import('@/pages/leads'));
@@ -1519,6 +1518,13 @@ export const router = createBrowserRouter([
         element: <AutoDialer />,
         children: [
           {
+            /* Bare /campaign used to fall through to the optional :type? route
+               below and render the legacy dialer with a monitor of hard-coded
+               zeros. The campaign list is the page people mean. */
+            index: true,
+            element: <Navigate to="all-campaigns" replace />,
+          },
+          {
             path: 'all-campaigns',
             element: <Outlet />,
             children: [
@@ -1657,15 +1663,9 @@ export const router = createBrowserRouter([
                undefined. So /campaign/<anything> rendered the dialer while
                bypassing both the plan-feature check and the view permission. */
             path: ':type?',
-            element: (
-              <ProtectedRoute
-                element={<PowerDialer />}
-                guard={{
-                  feature: 'campaign.IS_SHOW',
-                  permission: 'campaign.action.view',
-                }}
-              />
-            ),
+            /* Any other /campaign/<word> lands on the list too, never on the
+               legacy dialer stack (kept on disk, no longer routed). */
+            element: <Navigate to="/campaign/all-campaigns" replace />,
           },
           {
             path: 'dnc',
