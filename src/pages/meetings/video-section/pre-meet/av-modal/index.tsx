@@ -15,6 +15,7 @@ import { useForm } from 'react-hook-form';
 import * as yup from 'yup';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { describeMediaError } from '../../utils';
+import LogoIcon from '@/assets/images/LogoIcon.svg';
 
 let removeListener: any = () => null;
 type AVStep = 'av_setup' | 'password_gate' | '';
@@ -300,34 +301,23 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
   };
 
   return (
-    <div className="w-full flex h-full">
-      <div className="fixed w-full h-16 z-1">
-        {meetState?.isPortalUser && (
-          <header className="bg-primary px-3 py-2 flex items-center h-full">
-            <nav className="flex items-center w-full" aria-label="Global">
-              <div className="gap-2 flex items-center">
-                <div className="w-10 h-10 rounded-xl bg-orange-500 flex items-center justify-center font-medium text-white">
-                  {displayFirstName?.[0]}
-                  {displayLastName?.[0]}
-                </div>
-                <p className="text-white font-semibold text-lg">{displayName}</p>
-              </div>
-            </nav>
-          </header>
-        )}
-      </div>
+    <div className="flex h-full w-full flex-col bg-gray-50">
+      <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-gray-200 bg-white px-5">
+        <img src={LogoIcon} alt="" className="h-6 w-6" />
+        <span className="text-sm font-medium text-gray-700">
+          {displayName ? `Joining as ${displayName}` : 'Join meeting'}
+        </span>
+      </header>
 
-      <div className="flex min-h-full w-full pt-16 h-full">
-        <div className="md:w-3/4 md:m-auto flex flex-col items-center gap-6 md:gap-12 w-full xs:py-4 md:pt-0 overflow-auto">
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-auto p-4">
+        <div className="flex w-full max-w-3xl flex-col items-center gap-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
           {entryStep === 'av_setup' ? (
             <>
               <div className="flex md:flex-row flex-col items-center w-full">
                 <div className="md:w-2/4 w-full">
-                  <div
-                    className={`w-full aspect-video px-3 flex items-center justify-center relative text-white ${AVVideoTrack?.stream?.active ? '' : 'bg-black-600 rounded-xl'}`}
-                  >
+                  <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl bg-[#161a21] text-white">
                     {errors?.['avVideo'] || mediaError || !AVVideoTrack?.stream?.active ? (
-                      <div className="flex justify-center items-center w-full h-full rounded-xl object-cover text-center px-10 bg-black text-sm text-white leading-6">
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-8 text-center text-sm leading-6 text-white">
                         {mediaError ? (
                           mediaError
                         ) : errors?.['avVideo'] ? (
@@ -339,7 +329,7 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
                     ) : (
                       <video
                         style={{ transform: 'rotateY(180deg)' }}
-                        className="pointer-events-none w-full h-full rounded-xl object-cover"
+                        className="pointer-events-none h-full w-full object-cover"
                         autoPlay
                         playsInline
                         id="avPreviewVideo"
@@ -459,7 +449,26 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
 
                 {!isRoomJoined && (
                   <>
+                    {!errors['avVideo'] && (
+                      <Button
+                        variant={'primary'}
+                        className="cursor-pointer min-w-40"
+                        type="button"
+                        disabled={
+                          isJoining || !isSocketConnected || !meetingActorUuid || !isSetupComplete
+                        }
+                        onClick={() => handleSubmitForm({ withVideo: true })}
+                      >
+                        <VideoIcon className="w-5 h-5" />
+                        {!isSocketConnected || !meetingActorUuid || !isSetupComplete
+                          ? 'Connecting…'
+                          : isJoining
+                            ? 'Joining…'
+                            : 'Join with video'}
+                      </Button>
+                    )}
                     <Button
+                      variant={'outline'}
                       className="cursor-pointer"
                       type="button"
                       disabled={
@@ -469,28 +478,11 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
                     >
                       <SpeakerLine className="w-5 h-5" />
                       {!isSocketConnected || !meetingActorUuid || !isSetupComplete
-                        ? 'Connecting...'
+                        ? 'Connecting…'
                         : isJoining
-                          ? 'Joining...'
-                          : 'Start with audio'}
+                          ? 'Joining…'
+                          : 'Join with mic only'}
                     </Button>
-                    {!errors['avVideo'] && (
-                      <Button
-                        variant={'outline'}
-                        type="button"
-                        disabled={
-                          isJoining || !isSocketConnected || !meetingActorUuid || !isSetupComplete
-                        }
-                        onClick={() => handleSubmitForm({ withVideo: true })}
-                      >
-                        <VideoIcon className="w-5 h-5" />
-                        {!isSocketConnected || !meetingActorUuid || !isSetupComplete
-                          ? 'Connecting...'
-                          : isJoining
-                            ? 'Joining...'
-                            : 'Start with Video'}
-                      </Button>
-                    )}
                   </>
                 )}
               </div>
