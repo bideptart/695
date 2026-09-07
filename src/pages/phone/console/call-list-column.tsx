@@ -126,10 +126,14 @@ const findContact = (contactsByNumber: Record<string, any>, rawNumber: string) =
 
   const digits = digitsOf(rawNumber);
   if (digits.length < 7) return null;
-  const tail = digits.slice(-10);
+  /* Same number only when the longer form carries nothing but a country code
+     (up to 3 digits) in front of the shorter one. A 16-digit test number that
+     happens to end in a saved contact's digits is not that contact. */
   const match = Object.keys(contactsByNumber).find((key) => {
     const keyDigits = digitsOf(key);
-    return keyDigits.length >= 7 && keyDigits.slice(-10) === tail;
+    if (keyDigits.length < 7) return false;
+    const [longer, shorter] = keyDigits.length >= digits.length ? [keyDigits, digits] : [digits, keyDigits];
+    return longer.endsWith(shorter) && longer.length - shorter.length <= 3;
   });
   return match ? contactsByNumber[match] : null;
 };
@@ -231,8 +235,11 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
   const [search, setSearch] = useState('');
   const [dropdownVal, setDropdownVal] = useState(() => ({
     ...dropdownCallInitialVal,
-    date_type: 'Today',
-    value: handleDate('Today'),
+    /* Opens on recent calls rather than a calendar day: a phone's call list
+       is "who did I talk to lately". Pages of 50, newest first, so the last
+       few hundred are a scroll away; the menu still narrows to a day. */
+    date_type: 'Last 30 Days',
+    value: handleDate('Last 30 Days'),
   }));
   const { data: contactsByNumber } = useFetchContact();
   const { resolveName } = useCallerName();
@@ -290,7 +297,12 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
           limit: 50,
           type: source === 'call' ? undefined : source,
           filter: directionFilter,
-          filter_date: { from: filterDate?.from, to: filterDate?.to },
+          filter_date: {
+            from: filterDate?.from,
+            to: filterDate?.to,
+            // the viewer's zone, so "Today" is the viewer's day, not UTC's
+            timezone: filterDate?.timezone,
+          },
           sort: { key: 'start_stamp', desc: true },
         }),
       initialPageParam: 1,

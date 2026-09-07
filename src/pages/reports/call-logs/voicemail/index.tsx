@@ -12,6 +12,7 @@ import { callList, callListById, forwardActionType } from '@/services/api';
 import { CALL_DIRECTIONS, FORWARD_ICONS } from '@/pages/dashboard/constant';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import NumberWithFlag from '@/components/custom/number-with-flag';
+import ContactNumber from '@/components/custom/contact-number';
 import AudioModal from '@/pages/phone/audio-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
@@ -218,7 +219,7 @@ const Voicemail = () => {
           <span>
             {data?.caller_id_number?.length > 5 ? (
               <span className="flex items-center gap-1">
-                <NumberWithFlag number={data?.caller_id_number} />
+                <ContactNumber number={data?.caller_id_number} />
               </span>
             ) : (
               <span className="flex flex-col">
@@ -253,7 +254,7 @@ const Voicemail = () => {
         const callDirection = data?.direction;
 
         if (callDirection === 'Outbound') {
-          return <NumberWithFlag number={data?.destination_number} />;
+          return <ContactNumber number={data?.destination_number} />;
         } else {
           if (!data?.forward_type) {
             return (
@@ -480,6 +481,7 @@ const Voicemail = () => {
               filter_date: {
                 from: dropdownVal?.value?.from,
                 to: dropdownVal?.value?.to,
+                timezone: dropdownVal?.value?.timezone,
               },
             },
             emptyTablePlaceholder: 'No Voicemail records found',

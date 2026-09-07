@@ -161,6 +161,21 @@ export const upsertContact = (data: any) => {
   });
 };
 
+/* One more number on a saved contact, and taking one off again. */
+export const addContactPhone = (data: { contact_id: string; phone: string; label?: string }) => {
+  return apiClient({
+    method: routes.CONTACT_PHONE_ADD.METHOD,
+    url: routes.CONTACT_PHONE_ADD.URL,
+    data,
+  });
+};
+export const removeContactPhone = (data: { contact_id: string; phone: string }) => {
+  return apiClient({
+    method: routes.CONTACT_PHONE_REMOVE.METHOD,
+    url: routes.CONTACT_PHONE_REMOVE.URL,
+    data,
+  });
+};
 export const bulkUpsertContact = (data: any) => {
   return apiClient({
     method: routes.BULK_UPSERT_CONTACT.METHOD,
@@ -1941,6 +1956,18 @@ export const connectEspoCrm = (data: { instance_url: string; api_key: string }) 
   return apiClient({
     method: routes.CRM_ESPOCRM_CONNECT.METHOD,
     url: routes.CRM_ESPOCRM_CONNECT.URL,
+    data,
+  });
+};
+export const connectOdoo = (data: {
+  instance_url: string;
+  database: string;
+  username: string;
+  api_key: string;
+}) => {
+  return apiClient({
+    method: routes.CRM_ODOO_CONNECT.METHOD,
+    url: routes.CRM_ODOO_CONNECT.URL,
     data,
   });
 };

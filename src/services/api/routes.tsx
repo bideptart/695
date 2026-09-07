@@ -221,6 +221,14 @@ export const routes = {
     // URL: '/api/contact/update',
     METHOD: 'POST',
   },
+  CONTACT_PHONE_ADD: {
+    URL: '/api/contact/phone/add',
+    METHOD: 'POST',
+  },
+  CONTACT_PHONE_REMOVE: {
+    URL: '/api/contact/phone/remove',
+    METHOD: 'POST',
+  },
   BULK_UPSERT_CONTACT: {
     URL: '/api/contact/bulk/upsert',
     METHOD: 'POST',
@@ -1055,6 +1063,10 @@ export const routes = {
   CRM_ESPOCRM_CONNECT: {
     METHOD: 'POST',
     URL: '/api/crm/espocrm/connect',
+  },
+  CRM_ODOO_CONNECT: {
+    METHOD: 'POST',
+    URL: '/api/crm/odoo/connect',
   },
   SAVE_CRM_SETTINGS: {
     METHOD: 'POST',

@@ -19,8 +19,12 @@ export type ContactSuggestion = {
   id: string;
   name: string;
   phone: string;
+  /** Every number the contact answers on: the primary one first, then the extras. */
+  phones: string[];
   email: string;
   company: string;
+  /** The record as the API returned it, for screens that edit the contact. */
+  raw: any;
 };
 
 const digitsOf = (value: unknown) => String(value ?? '').replace(/\D/g, '');
@@ -34,12 +38,18 @@ const tailOf = (value: unknown) => {
 export const toContactSuggestion = (row: any): ContactSuggestion => {
   const first = String(row?.name?.first || '').trim();
   const last = String(row?.name?.last || '').trim();
+  const primary = String(row?.contact?.phone || '').trim();
+  const extras = (Array.isArray(row?.contact?.phones) ? row.contact.phones : [])
+    .map((p: any) => String((typeof p === 'string' ? p : p?.number) || '').trim())
+    .filter(Boolean);
   return {
     id: String(row?._id || row?.id || ''),
     name: `${first} ${last}`.trim(),
-    phone: String(row?.contact?.phone || '').trim(),
+    phone: primary,
+    phones: [primary, ...extras].filter(Boolean),
     email: String(row?.contact?.email || '').trim(),
     company: String(row?.profile?.company || '').trim(),
+    raw: row,
   };
 };
 
@@ -81,10 +91,12 @@ export const useContactSuggestions = (query: string, limit = 6) => {
     if (isNumeric) {
       if (digits.length < 2) return [] as ContactSuggestion[];
       return contacts
-        .filter((c) => {
-          const phone = digitsOf(c.phone);
-          return phone.includes(digits) || (digits.length >= 4 && tailOf(c.phone).includes(digits));
-        })
+        .filter((c) =>
+          c.phones.some((number) => {
+            const phone = digitsOf(number);
+            return phone.includes(digits) || (digits.length >= 4 && tailOf(number).includes(digits));
+          }),
+        )
         .slice(0, limit);
     }
 
@@ -103,23 +115,53 @@ export const useContactSuggestions = (query: string, limit = 6) => {
 };
 
 /**
+ * The saved contact for a number, or null. Same last-10-digit match as the
+ * name lookup, but hands back the whole record so a screen can open or edit it.
+ */
+export const useContactForNumber = () => {
+  const { contacts } = useContactBook();
+
+  return useMemo(() => {
+    /* Candidates by last-10 tail, then confirmed with sameNumber(). */
+    const byTail = new Map<string, { contact: ContactSuggestion; number: string }[]>();
+    contacts.forEach((c) => {
+      c.phones.forEach((number) => {
+        const tail = tailOf(number);
+        if (tail.length < 7) return;
+        const list = byTail.get(tail) || [];
+        list.push({ contact: c, number });
+        byTail.set(tail, list);
+      });
+    });
+    return (number: unknown): ContactSuggestion | null => {
+      const tail = tailOf(number);
+      if (tail.length < 7) return null;
+      const hit = (byTail.get(tail) || []).find((entry) => sameNumber(entry.number, String(number ?? '')));
+      return hit?.contact || null;
+    };
+  }, [contacts]);
+};
+
+/**
+ * Same number? The last 10 digits must agree, and the longer of the two may
+ * only carry a country code in front (up to 3 more digits). A 16-digit test
+ * number that happens to end in a saved contact's digits is not that contact.
+ */
+const sameNumber = (a: string, b: string) => {
+  const da = digitsOf(a);
+  const db = digitsOf(b);
+  if (!da || !db) return false;
+  const [longer, shorter] = da.length >= db.length ? [da, db] : [db, da];
+  return longer.endsWith(shorter) && longer.length - shorter.length <= 3;
+};
+
+/**
  * The saved name for a number, matched on the last 10 digits so the stored and
  * the typed form need not agree about country code or punctuation. Returns ''
  * when nothing is saved, so the caller can fall back to showing the number.
  */
 export const useNameForNumber = () => {
-  const { contacts } = useContactBook();
-
-  return useMemo(() => {
-    const byTail = new Map<string, string>();
-    contacts.forEach((c) => {
-      const tail = tailOf(c.phone);
-      if (tail.length >= 7 && c.name && !byTail.has(tail)) byTail.set(tail, c.name);
-    });
-    return (number: unknown) => {
-      const tail = tailOf(number);
-      if (tail.length < 7) return '';
-      return byTail.get(tail) || '';
-    };
-  }, [contacts]);
+  const contactFor = useContactForNumber();
+  return useMemo(() => (number: unknown) => contactFor(number)?.name || '', [contactFor]);
 };
+

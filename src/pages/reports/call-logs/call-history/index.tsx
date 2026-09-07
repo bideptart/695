@@ -14,6 +14,7 @@ import { callList, callListById, forwardActionType, getSessionList } from '@/ser
 import { CALL_DIRECTIONS, FORWARD_ICONS } from '@/pages/dashboard/constant';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import NumberWithFlag from '@/components/custom/number-with-flag';
+import ContactNumber from '@/components/custom/contact-number';
 import AudioModal from '@/pages/phone/audio-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
@@ -57,9 +58,10 @@ const EMPTY_CALL_HISTORY_FILTERS: { key: string; value: string }[] = [];
 const getCallHistoryDropdownValue = (dateFilter?: CallHistoryDateFilter) => {
   if (!dateFilter) return dropdownCallInitialVal;
 
-  const value = {
+  const value: { from: string; to: string; timezone?: string } = {
     from: dateFilter.from || '',
     to: dateFilter.to || '',
+    timezone: handleDate('Today').timezone,
   };
   const matchedDateOption = dropdownCallInitialVal.dateOptions.find((option: any) => {
     const optionValue = handleDate(option.value);
@@ -364,6 +366,7 @@ const CallHistory = ({
       filter_date: {
         from: dropdownVal?.value?.from,
         to: dropdownVal?.value?.to,
+        timezone: dropdownVal?.value?.timezone,
       },
     }),
     [dropdownVal?.value?.from, dropdownVal?.value?.to, filters],
@@ -382,6 +385,7 @@ const CallHistory = ({
         filter_date: {
           from: dropdownVal?.value?.from,
           to: dropdownVal?.value?.to,
+          timezone: dropdownVal?.value?.timezone,
         },
       }),
     select: (res: any) => res?.data?.data?.result?.call_stats || null,
@@ -444,11 +448,11 @@ const CallHistory = ({
                     </span>
                   </span>
                 ) : (
-                  <NumberWithFlag number={data?.display_caller_number} />
+                  <ContactNumber number={data?.display_caller_number} />
                 )
               ) : (
                 <span className="flex items-center gap-1">
-                  <NumberWithFlag number={data?.display_caller_number} />
+                  <ContactNumber number={data?.display_caller_number} />
                 </span>
               )}
             </span>
@@ -534,7 +538,7 @@ const CallHistory = ({
                   {data?.forward_type === 'CAMPAIGN' && (
                     <span className="flex justify-center">{FORWARD_ICONS[data?.forward_type]}</span>
                   )}
-                  <NumberWithFlag number={data?.display_caller_number} />
+                  <ContactNumber number={data?.display_caller_number} />
                   {data?.forward_type?.toLowerCase() === 'conference' && (
                     <CustomTooltip text="Conference">
                       <span className="flex items-center text-[#175CD3] cursor-pointer ml-1">
@@ -677,8 +681,16 @@ const CallHistory = ({
              usually exists on the switch's disk regardless - the recap
              backend derives the file name from the call id and finds it
              either way. Gating on the column would greyed-out this icon on
-             exactly the calls people just made. */
-          const hasTranscription = Boolean(data?.answer_stamp) || Number(data?.billsec) > 0;
+             exactly the calls people just made.
+             *
+             * NOT answer_stamp: this endpoint (CallListRepository.getCallListNew)
+             * never selects that column at all - verified directly against the
+             * deployed repository, it is simply absent from every row - so a
+             * check like `Boolean(data?.answer_stamp)` is always false here and
+             * would silently disable this for every real call. billsec on this
+             * endpoint is SEC_TO_TIME-formatted ("00:00:54"), which is why this
+             * goes through timeStringToSeconds rather than a bare Number(). */
+          const hasTranscription = (timeStringToSeconds(data?.billsec) ?? 0) > 0;
           /* A recap needs a transcript, but NOT a transcript_file column.
              That column is filled in by a callback that currently 404s, so
              recent calls have a transcript sitting on the switch's disk and
@@ -687,7 +699,7 @@ const CallHistory = ({
              would hide the feature on exactly the calls people just made.
              Answered calls are offered instead; the panel says plainly when
              no transcript turns up. */
-          const canTryRecap = Boolean(data?.answer_stamp) || (timeStringToSeconds(data?.billsec) ?? 0) > 0;
+          const canTryRecap = (timeStringToSeconds(data?.billsec) ?? 0) > 0;
 
           const recordingSrcUrl = data?.recording_file
             ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`

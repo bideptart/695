@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { QuickContactDrawer } from '@/components/custom/contact-number';
+import { useContactForNumber } from '@/hooks/use-contact-suggestions';
 import moment from 'moment';
 import { AuthenticatedAudio } from '@/components/custom/authenticated-media';
-import { handleDownloadFile, MEDIA_URL } from '@/lib/utils';
+import { handleDownloadFile, isExtensionNumber, MEDIA_URL } from '@/lib/utils';
 import { useGetExtensions } from '@/hooks/common';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
@@ -65,6 +68,9 @@ const CallRecord = ({
   const { user } = useUser();
   const { features } = useCompanyFeatures();
   const { dial } = useConsoleDialer();
+  const contactFor = useContactForNumber();
+  const savedContact = row.number ? contactFor(row.number) : null;
+  const [contactOpen, setContactOpen] = useState(false);
   const { data: extensionList } = useGetExtensions({
     page: 1,
     limit: 1000,
@@ -155,12 +161,20 @@ const CallRecord = ({
           Dialer
         </button>
         <div className="caller-av record-av">
-          {initialsOf(row.name) || <Ic n="user" size={18} />}
+          {initialsOf(savedContact?.name || row.name) || <Ic n="user" size={18} />}
         </div>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="record-name">
-            {isNumberLike(row.name) ? <span className="num">{row.name}</span> : row.name}
-            {row.contactId ? <span className="tag acc">Contact</span> : null}
+            {/* The live contact book wins over the row's snapshot, so a
+                contact saved from this screen renames it at once. */}
+            {savedContact?.name ? (
+              savedContact.name
+            ) : isNumberLike(row.name) ? (
+              <span className="num">{row.name}</span>
+            ) : (
+              row.name
+            )}
+            {row.contactId || savedContact ? <span className="tag acc">Contact</span> : null}
           </div>
           <div className="record-sub num">
             <DialNumber number={row.number}>
@@ -172,6 +186,18 @@ const CallRecord = ({
             </span>
           </div>
         </div>
+        {/* Save the person from the phone itself, the way a mobile does. */}
+        {row.number && !isExtensionNumber(row.number) ? (
+          <button
+            type="button"
+            className="btn ghost"
+            title={savedContact ? 'Edit contact' : 'Add to contacts'}
+            onClick={() => setContactOpen(true)}
+          >
+            <Ic n="user" size={14} />
+            {savedContact ? 'Edit contact' : 'Add to contacts'}
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn primary"
@@ -182,6 +208,16 @@ const CallRecord = ({
           Call
         </button>
       </div>
+      {contactOpen
+        ? createPortal(
+            <QuickContactDrawer
+              number={row.number}
+              contactId={savedContact?.id || null}
+              onClose={() => setContactOpen(false)}
+            />,
+            document.body,
+          )
+        : null}
 
       {/* ---- legs ---- */}
       <div className="card record-legs">

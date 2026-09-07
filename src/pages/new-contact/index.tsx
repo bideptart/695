@@ -1,7 +1,7 @@
 import { Icon } from '@/assets/icons/icon';
 import '@/components/mcm/mcm-page.css';
 import { Button } from '@/components/ui/button';
-import { handleAlert, normalizeSearchText } from '@/lib/utils';
+import { getEnv, handleAlert, normalizeSearchText } from '@/lib/utils';
 import { deleteContact, deleteLeadGroup, getContactList, syncContacts } from '@/services/api';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import {
@@ -669,7 +669,11 @@ const NewContact: FC = () => {
 
 const NewContactWithProvider = () => {
   const { user } = useUser();
+  /* The same Google client the login page uses (from the build's env), so a
+     site registered for sign-in is registered for contact sync too. The old
+     hard-coded client only knew the QA address. */
   const DEFAULT_CLIENT_ID =
+    getEnv().VITE_GOOGLE_CLIENT_ID ||
     '285675733526-2rrr5cskrljog7f9s6ndm85198d5es29.apps.googleusercontent.com';
   const googleClientId = user?.google_client_id || DEFAULT_CLIENT_ID;
 

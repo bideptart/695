@@ -127,11 +127,13 @@ export type AreaView = {
  * decisions.
  */
 export const DIRECTORY_VIEWS: AreaView[] = [
+  /* Contacts lead: outside people are what most users come here to look up.
+     The key stays `external` so every saved link keeps working. */
+  { key: 'external', label: 'Contacts', icon: 'ContactIcon' },
   { key: 'people', label: 'People', icon: 'ContactIcon' },
   { key: 'groups', label: 'Groups', icon: 'DepartmentIcon' },
   { key: 'roles', label: 'Roles', icon: 'AdminIcon' },
   { key: 'locations', label: 'Locations', icon: 'IntegrationIcon' },
-  { key: 'external', label: 'External Contacts', icon: 'InboxIcon' },
   { key: 'favourites', label: 'Favourites', icon: 'Star' },
   { key: 'blocked', label: 'Blocked', icon: 'AdminIcon' },
 ];

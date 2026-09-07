@@ -14,7 +14,8 @@ import * as yup from 'yup';
 export const newContactValidationSchema = yup.object().shape({
   id: yup.string().nullable(),
   first_name: requiredString('First name'),
-  last_name: requiredString('Last name'),
+  /* One name is enough: "Plumber" is a real contact. */
+  last_name: yup.string().nullable().notRequired().max(50, 'Last name must not exceed 50 characters'),
   // email: requiredEmail(),
   email: yup
     .string()
