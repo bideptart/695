@@ -450,18 +450,25 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
          rather than spread from what was stored, so anything missing here is
          dropped from the record — the same way a separate holiday action used
          to be destroyed on every save. */
-      /* `waiting`, `after_call` and `escalation` are deliberately NOT sent.
-         The queue save is forwarded to the service that owns queues, and its
-         settings schema accepts only: operational_hours, recording,
-         display_number, ai_call_monitoring, transcription, wrapup_time, skills,
-         ring_strategy, leave_room_if_no_agent and media. It does not permit
-         unknown keys, so including these three makes the whole save fail
-         validation - an admin changing a queue's name would be told the save
-         did not work, with no clue why.
-
-         The controls stay on screen, marked as coming soon, because that is
-         honest: nothing acts on them yet either. Send them again in the same
-         change that teaches the backend to accept them, and not before. */
+      /* `waiting`, `after_call` and `escalation` are sent whole. The queue
+         service's schema accepts all three (checked against the live bundle on
+         7 Sep 2026) and tolerates keys it has not been taught, so the earlier
+         "send them and the whole save fails" reason is gone. The switch acts on
+         position announcements today; the rest are stored until their services
+         read them. Defaults fill anything the form never touched, so an older
+         queue saves the same shape as a new one. */
+      waiting: {
+        ...WAITING_DEFAULTS,
+        ...(watch('settings.waiting') || {}),
+        callback: { ...WAITING_DEFAULTS.callback, ...((watch('settings.waiting') || {}).callback || {}) },
+      },
+      after_call: {
+        ...AFTER_CALL_DEFAULTS,
+        ...(watch('settings.after_call') || {}),
+        last_agent: { ...AFTER_CALL_DEFAULTS.last_agent, ...((watch('settings.after_call') || {}).last_agent || {}) },
+        service_level: { ...AFTER_CALL_DEFAULTS.service_level, ...((watch('settings.after_call') || {}).service_level || {}) },
+      },
+      escalation: { ...ESCALATION_DEFAULTS, ...(watch('settings.escalation') || {}) },
       ring_strategy: {
         value: watch('settings.ring_strategy.value.value'),
         leave_room_if_no_agent: watch('settings.ring_strategy.leave_room_if_no_agent') ?? true,

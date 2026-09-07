@@ -307,18 +307,18 @@ const RingStrategy = () => {
           Established systems all do three things here that we did not: offer a
           callback so the caller can hang up and keep their place, tell them
           where they are in the line, and repeat a message on a timer.
-          These controls store the choice. Nothing acts on them yet — the call
-          path has no queue-depth counter, no rolling handle time and no callback
-          scheduler — so each block says so rather than letting an admin believe
-          it is switched on. */}
+          These controls are saved with the queue (since 7 Sep 2026 the site
+          sends them; the queue service accepts them). The switch acts on the
+          position announcement today; the wait-time estimate and the callback
+          offer are stored until the call path can act on them, and say so. */}
       <SettingCard
         title="While the caller waits"
         description="What somebody hears, and what they can do, between joining the line and being answered."
       >
         <SettingRow
           label="Tell them where they are in the line"
-          description="Callers who know they are third wait more willingly than callers who know nothing."
-          status="coming-soon"
+          description="Callers who know they are third wait more willingly than callers who know nothing. The switch reads this and says the position while they wait."
+          status="active"
           control={
             <Switch
               checked={!!watch('settings.waiting.announce_position')}
