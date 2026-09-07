@@ -135,7 +135,7 @@ const IndividualTrack = ({
 
   return (
     <div
-      className={`bg-gray-900 rounded-xl aspect-video relative flex items-center justify-center overflow-hidden w-full h-full min-h-0 min-w-0 cursor-pointer ${dominantSpeaker === participantId ? 'border-2 border-primary' : ''}`}
+      className={`bg-[#161a21] rounded-xl aspect-video relative flex items-center justify-center overflow-hidden w-full h-full min-h-0 min-w-0 cursor-pointer ${dominantSpeaker === participantId ? 'ring-2 ring-inset ring-primary' : ''}`}
       key={participantId}
       id={participantId}
       onClick={() => {
@@ -153,7 +153,7 @@ const IndividualTrack = ({
 
             {displayName && (
               <span
-                className="inline-flex max-w-[70%] items-center rounded-full bg-purple-400 px-4 py-1 font-medium text-secondary absolute top-3 left-3"
+                className="inline-flex max-w-[70%] items-center rounded-md bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm absolute top-3 left-3"
                 title={participantDisplayLabel}
               >
                 <small className="block w-full truncate">{participantDisplayLabel}</small>
@@ -164,7 +164,7 @@ const IndividualTrack = ({
       ) : (
         <>
           <video
-            className="cursor-pointer w-full h-full min-h-0 min-w-0 object-contain"
+            className={`cursor-pointer w-full h-full min-h-0 min-w-0 ${isScreenSharing ? 'object-contain' : 'object-cover'}`}
             autoPlay
             id={`remote_${participantId}`}
             style={{
