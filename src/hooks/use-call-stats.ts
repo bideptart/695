@@ -14,7 +14,9 @@ import { callList } from '@/services/api';
  * date-ranged number is derived from it here, once, and shared.
  */
 
-const CDR_LIMIT = 1000;
+// The API caps a page at 200 rows (the client clamps to it too). Headline totals come
+// from the server aggregate, so the row sample only feeds the per-queue breakdown.
+const CDR_LIMIT = 200;
 const REFRESH_MS = 15000;
 
 /** Accepts a number of seconds or an "HH:MM:SS" string. */

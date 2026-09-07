@@ -9,40 +9,9 @@ import { callQueueList, campaignList } from '@/services/api';
 import { useAnimatedNumber } from './use-animated-number';
 import { useCallStats } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
+import PerfStatCard from './stat-card';
 
 const TODAY_RANGE = handleDate('Today');
-
-const StatCard = ({
-  index,
-  label,
-  value,
-  sub,
-  Icon,
-}: {
-  index: number;
-  label: string;
-  value: string;
-  sub?: string;
-  Icon: any;
-}) => (
-  <div className="animate-dashboard-card-in stat" style={{ animationDelay: `${index * 70}ms` }}>
-    <div className="flex items-start justify-between gap-2">
-      <span className="k">{label}</span>
-      <span
-        className="flex h-6 w-6 items-center justify-center rounded-full"
-        style={{ background: 'var(--accent-wash)', color: 'var(--accent-ink)' }}
-      >
-        <Icon className="h-3.5 w-3.5" />
-      </span>
-    </div>
-    <div className="v num">{value}</div>
-    {sub && (
-      <div className="d" style={{ color: 'var(--ink-3)', fontWeight: 500 }}>
-        {sub}
-      </div>
-    )}
-  </div>
-);
 
 const DashboardsTab = () => {
   const { usersOnlineStatus } = useSocketEvents();
@@ -98,56 +67,41 @@ const DashboardsTab = () => {
 
   return (
     <div className="w-full px-[22px] py-4">
-      <style>{`
-        @keyframes dashboard-card-in {
-          from { opacity: 0; transform: translateY(8px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .animate-dashboard-card-in {
-          animation: dashboard-card-in 0.4s ease-out both;
-        }
-      `}</style>
       <p className="page-note" style={{ marginBottom: 12 }}>
         A quick-glance overview across queues, campaigns and agents.
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <StatCard
-          index={0}
+        <PerfStatCard
           label="Active Queues"
           value={String(Math.round(queuesAnimated))}
-          Icon={Headset}
+          icon={Headset}
         />
-        <StatCard
-          index={1}
+        <PerfStatCard
           label="Active Campaigns"
           value={String(Math.round(campaignsAnimated))}
           sub={`of ${campaigns.length} total`}
-          Icon={Megaphone}
+          icon={Megaphone}
         />
-        <StatCard
-          index={2}
+        <PerfStatCard
           label="Agents Online"
           value={String(Math.round(agentsAnimated))}
-          Icon={Users}
+          icon={Users}
         />
-        <StatCard
-          index={3}
+        <PerfStatCard
           label="Answered Today"
           value={String(Math.round(answeredAnimated))}
-          Icon={PhoneCall}
+          icon={PhoneCall}
         />
-        <StatCard
-          index={4}
+        <PerfStatCard
           label="Avg Handle Time"
           value={callStats.avgHandleSec === null ? '—' : formatSecsToClock(ahtAnimated)}
-          Icon={TimerIcon}
+          icon={TimerIcon}
         />
-        <StatCard
-          index={5}
+        <PerfStatCard
           label="AI Containment"
           value={typeof aiContainment === 'number' ? `${Math.round(aiContainment)}%` : '—'}
           sub="resolved without a human"
-          Icon={Bot}
+          icon={Bot}
         />
       </div>
     </div>

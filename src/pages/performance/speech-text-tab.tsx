@@ -136,7 +136,7 @@ const SpeechTextTab = () => {
       <p className="page-note">
         Sentiment for AI receptionist / chatbot handled calls, sourced from the same live data as
         the AI Wallboard. Human-agent call sentiment isn't aggregated yet — see individual calls'
-        "Call Intelligence" panel under Interactions for those.
+        "Call Intelligence" panel under Calls for those.
       </p>
       <div className="grid3">
         <div className="stat">

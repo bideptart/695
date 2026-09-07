@@ -3955,24 +3955,6 @@ export const ChatFooter = ({
   );
 };
 
-const mergeThreadMessages = (base: any[], extra: any[]) => {
-  const map = new Map<string, any>();
-  [...(Array.isArray(base) ? base : []), ...(Array.isArray(extra) ? extra : [])].forEach(
-    (message: any) => {
-      const id = message?.messageId || message?._id;
-      if (!id) return;
-      map.set(id, message);
-    },
-  );
-
-  return Array.from(map.values()).sort((a: any, b: any) => {
-    const ta = new Date(a?.createdAt || 0).getTime();
-    const tb = new Date(b?.createdAt || 0).getTime();
-    return ta - tb;
-  });
-};
-
-console.log(mergeThreadMessages);
 
 const mergeChatMessages = (base: any[], extra: any[]) => {
   const map = new Map<string, any>();

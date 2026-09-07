@@ -1,8 +1,7 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Info, LayoutGrid, Lock } from 'lucide-react';
 import { useContext, useEffect } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import Loader from '@/components/custom/loader';
 import { SocketEvents } from '@/context/socket-events-context';
 import { useUser } from '@/hooks/use-user';
@@ -17,47 +16,6 @@ import {
 } from './reports/catalog';
 import type { ReportTable } from './reports/builders';
 
-type LinkedReport = {
-  title: string;
-  Component: React.LazyExoticComponent<React.ComponentType<any>>;
-};
-
-const LINKED_REPORTS: { group: string; reports: LinkedReport[] }[] = [
-  {
-    group: 'Interactions',
-    reports: [
-      {
-        title: 'Call History',
-        Component: lazy(() => import('@/pages/reports/call-logs/call-history')),
-      },
-      {
-        title: 'Local Call List',
-        Component: lazy(() => import('@/pages/reports/call-logs/local-call-list')),
-      },
-      { title: 'Inbound', Component: lazy(() => import('@/pages/reports/call-logs/inbound')) },
-      { title: 'Outbound', Component: lazy(() => import('@/pages/reports/call-logs/outbound')) },
-      { title: 'Voicemail', Component: lazy(() => import('@/pages/reports/call-logs/voicemail')) },
-      { title: 'SMS Log', Component: lazy(() => import('@/pages/reports/sms-logs')) },
-    ],
-  },
-  {
-    group: 'Agents',
-    reports: [
-      { title: 'Activity', Component: lazy(() => import('@/pages/reports/call-logs/activity')) },
-    ],
-  },
-  {
-    group: 'Analytics',
-    reports: [
-      {
-        title: 'Call Volume',
-        Component: lazy(() => import('@/pages/reports/call-logs/call-volumn')),
-      },
-      { title: 'Call Analytics', Component: lazy(() => import('@/pages/reports/analytics')) },
-    ],
-  },
-];
-
 const toCsvValue = (value: unknown) => {
   const text = String(value ?? '');
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -66,7 +24,6 @@ const toCsvValue = (value: unknown) => {
 const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [selectedId, setSelectedId] = useState('queue-summary');
-  const [openReport, setOpenReport] = useState<LinkedReport | null>(null);
   // The dropdown is the primary picker; the full catalog opens on demand,
   // matching the console.
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
@@ -114,7 +71,11 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
       getSmsLogList({
         page: 1,
         limit: 1000,
-        filter_date: { from: selectedRange.from, to: selectedRange.to },
+        filter_date: {
+          from: selectedRange.from,
+          to: selectedRange.to,
+          timezone: (selectedRange as any).timezone,
+        },
       }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     enabled: needsSms,
@@ -197,7 +158,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
-        padding: '16px 22px 32px',
+        padding: '16px 22px',
       }}
     >
       {/* ---- headline totals for the range ---- */}
@@ -413,11 +374,18 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
             </p>
           )}
 
+          {!isLoading && selected?.build && !report && (
+            <p style={{ margin: '10px 0', fontSize: 12, color: 'var(--crit)' }}>
+              This report couldn't be built from the data in this range. Try a different date
+              range, or pick another report.
+            </p>
+          )}
+
           {isLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
               <Loader variant="blue" size="md" />
             </div>
-          ) : (
+          ) : !report ? null : (
             <div style={{ overflowX: 'auto' }}>
               <table
                 style={{
@@ -505,55 +473,6 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           )}
         </div>
       </div>
-
-      {/* ---- existing full report pages ---- */}
-      <div className="panel-card">
-        <div className="pc-head">
-          <h3>Open a full report page</h3>
-        </div>
-        <div className="pc-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {LINKED_REPORTS.map((group) => (
-            <div key={group.group}>
-              <div className="sect-title" style={{ marginBottom: 7 }}>
-                {group.group}
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {group.reports.map((linked) => (
-                  <button
-                    type="button"
-                    key={linked.title}
-                    className="btn ghost sm"
-                    onClick={() => setOpenReport(linked)}
-                  >
-                    {linked.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <Dialog open={Boolean(openReport)} onOpenChange={(open) => !open && setOpenReport(null)}>
-        <DialogContent className="flex h-[85vh] max-w-6xl flex-col overflow-hidden p-0">
-          <DialogHeader className="px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
-            <DialogTitle>{openReport?.title}</DialogTitle>
-          </DialogHeader>
-          <div className="flex-1 overflow-auto">
-            {openReport && (
-              <Suspense
-                fallback={
-                  <div className="flex h-full items-center justify-center">
-                    <Loader variant="blue" size="md" />
-                  </div>
-                }
-              >
-                <openReport.Component />
-              </Suspense>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };

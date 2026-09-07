@@ -1,11 +1,8 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import TableManager from '@/components/custom/table-manager';
-import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { callList, ivrList } from '@/services/api';
 import PerfStatCard from './stat-card';
-
-const TODAY_RANGE = handleDate('Today');
 
 const getSiteLabel = (site: unknown) => {
   if (typeof site !== 'string' || !site) return '—';
@@ -16,28 +13,27 @@ const getSiteLabel = (site: unknown) => {
   }
 };
 
-const FlowsTab = () => {
+const FlowsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
   const { data: flows = [] } = useQuery({
     queryKey: ['performanceFlowsSummary'],
     queryFn: () => ivrList({ page: 1, limit: 200 } as any),
     select: (res: any) => res?.data?.data?.result?.rows || [],
   });
 
-  const { data: todayCalls = [] } = useQuery({
-    queryKey: ['performanceFlowsTodayCalls', TODAY_RANGE.from, TODAY_RANGE.to],
+  const { data: rangeCalls = [] } = useQuery({
+    queryKey: ['performanceFlowsRangeCalls', selectedRange.from, selectedRange.to],
     queryFn: () =>
       callList({
         page: 1,
         limit: 200,
-        filter_date: TODAY_RANGE,
+        filter_date: selectedRange,
       }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
-    refetchInterval: 5000,
   });
 
   const entriesByExtension = useMemo(() => {
     const map: Record<string, number> = {};
-    todayCalls
+    rangeCalls
       .filter((call: any) => String(call?.forward_type || '').toUpperCase() === 'IVR')
       .forEach((call: any) => {
         const extension = String(call?.destination_number || call?.via_did || '');
@@ -45,7 +41,7 @@ const FlowsTab = () => {
         map[extension] = (map[extension] || 0) + 1;
       });
     return map;
-  }, [todayCalls]);
+  }, [rangeCalls]);
 
   const siteEntries = useMemo(() => {
     const map: Record<string, number> = {};
@@ -65,8 +61,8 @@ const FlowsTab = () => {
       cell: ({ row }: any) => getSiteLabel(row.original?.site),
     },
     {
-      header: 'Entries Today',
-      accessorKey: 'entriesToday',
+      header: 'Entries',
+      accessorKey: 'entries',
       cell: ({ row }: any) => {
         const extension = String(row.original?.extension || '');
         return entriesByExtension[extension] ?? 0;
@@ -77,9 +73,9 @@ const FlowsTab = () => {
   return (
     <div className="flex w-full flex-col gap-3 px-[22px] py-4">
       <p className="page-note">
-        IVR call flows configured for this account. "Entries Today" counts calls routed through each
-        flow's extension today — deeper per-path (which key was pressed, where callers dropped off)
-        analytics aren't wired up yet.
+        IVR call flows configured for this account. "Entries" counts calls routed through each
+        flow's extension over the selected date range — deeper per-path (which key was pressed,
+        where callers dropped off) analytics aren't wired up yet.
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <PerfStatCard label="Total flows" value={String(flows.length)} />

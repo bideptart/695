@@ -277,18 +277,20 @@ const QueuesActivityTab = ({
           }
         />
         <PerfStatCard
-          label="Longest waiting"
+          label="Longest-waiting queue"
           value={
-            longestWaitingQueue && longestWaitingQueue.longestWaitTimestamp !== null ? (
-              <Timer startTime={longestWaitingQueue.longestWaitTimestamp} />
-            ) : (
-              '00:00'
-            )
-          }
-          sub={
             longestWaitingQueue && longestWaitingQueue.longestWaitTimestamp !== null
               ? longestWaitingQueue.name
-              : undefined
+              : '—'
+          }
+          sub={
+            longestWaitingQueue && longestWaitingQueue.longestWaitTimestamp !== null ? (
+              <>
+                holding <Timer startTime={longestWaitingQueue.longestWaitTimestamp} />
+              </>
+            ) : (
+              'nobody waiting'
+            )
           }
         />
         <PerfStatCard

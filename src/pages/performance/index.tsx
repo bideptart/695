@@ -1,5 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParamManager } from '@/hooks/use-search-params';
+import { PERFORMANCE_VIEWS } from '@/components/custom/nav-areas';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { DateFilterTypes, handleDate } from '@/components/custom/date-dropdown/constant';
 import Timer from '@/components/timer';
@@ -14,6 +15,7 @@ import AgentsTab from './agents-tab';
 import InteractionsTab from './interactions-tab';
 import DashboardsTab from './dashboards-tab';
 import LiveInteractionsTab from './live-interactions-tab';
+import FlowsTab from './flows-tab';
 import CallbacksTab from './callbacks-tab';
 import SpeechTextTab from './speech-text-tab';
 import ReportsTab from './reports-tab';
@@ -28,30 +30,25 @@ import VideoDashboard from '@/pages/dashboard/video-dashboard';
 import CallQueueContent from '@/pages/dashboard/call-dashboard/Call-queue-content';
 
 /**
- * Wallboards used to hang off Home as a second tab strip, which put a "Home"
- * tab inside Home. They are performance surfaces, so they live here — each one
- * still gated on the plan feature that gated it before.
+ * The views this page can show — their keys, order and plan gates — live in one
+ * place, PERFORMANCE_VIEWS, which the area rail reads too. This page only needs
+ * the valid-key set and the default. It used to keep its own second copy of the
+ * list, and a rail item ("Flows") drifted out of sync and pointed at a view
+ * this page never rendered.
+ *
+ * The wallboards (Live/AI/Call Queue/Video) are in that list as well — they
+ * used to hang off Home as a second tab strip, which put a "Home" tab inside
+ * Home; they are performance surfaces, so they belong here, each still gated on
+ * the plan feature that gated it before.
  */
-const WALLBOARD_TABS = [
-  { key: 'live-wallboard', label: 'Live Wallboard', feature: null },
-  { key: 'ai-wallboard', label: 'AI Wallboard', feature: 'ai' },
-  { key: 'call-queue', label: 'Call Queue', feature: 'queue' },
-  { key: 'video-dashboard', label: 'Video Dashboard', feature: 'video' },
-] as const;
+const ALL_VIEW_KEYS = PERFORMANCE_VIEWS.map((view) => view.key);
+const DEFAULT_VIEW = PERFORMANCE_VIEWS[0].key;
 
-const TABS = [
-  { key: 'queues-activity', label: 'Queues Activity' },
-  { key: 'campaign-activity', label: 'Campaign Activity' },
-  { key: 'agents', label: 'Agents' },
-  { key: 'interactions', label: 'Interactions' },
-  { key: 'dashboards', label: 'Dashboards' },
-  { key: 'live-interactions', label: 'Live Interactions' },
-  { key: 'callbacks', label: 'Callbacks' },
-  { key: 'speech-text', label: 'Speech & Text' },
-  { key: 'reports', label: 'Reports' },
-];
-
-const SHOW_KPI_HEADER_TABS = new Set(['queues-activity', 'campaign-activity', 'dashboards']);
+// The live queue KPI band is queue-centric — Waiting, Longest wait, Service
+// level, Occupancy. It only belongs on Queues Activity: on Campaign Activity
+// those metrics read 0 / — for outbound work, and on Dashboards it repeats
+// figures the tab already shows.
+const SHOW_KPI_HEADER_TABS = new Set(['queues-activity']);
 
 // Maps onto the shared status tokens in mcm-page.css rather than raw colours,
 // so the band stays legible in dark mode.
@@ -74,13 +71,11 @@ const Performance = () => {
   // uses. That makes a Performance view shareable and survive a refresh, and it
   // is what lets the area rail highlight the view you are actually on.
   const { setParam, getParam } = useSearchParamManager();
-  const allTabKeys = useMemo(
-    () => [...TABS.map((tab) => tab.key), ...WALLBOARD_TABS.map((tab) => tab.key)],
-    [],
-  );
   const viewParam = getParam('view');
   const activeTab =
-    viewParam && allTabKeys.includes(viewParam as string) ? (viewParam as string) : TABS[0].key;
+    viewParam && ALL_VIEW_KEYS.includes(viewParam as string)
+      ? (viewParam as string)
+      : DEFAULT_VIEW;
   const setActiveTab = (key: string) => setParam({ view: key });
   const [selectedQueueUuid, setSelectedQueueUuid] = useState<string | null>(null);
   const [isWallboardOpen, setIsWallboardOpen] = useState(false);
@@ -329,7 +324,7 @@ const Performance = () => {
                 setSelectedQueueUuid(null);
               }}
             >
-              My dashboards
+              Boards
             </button>
           </div>
         </div>
@@ -396,6 +391,7 @@ const Performance = () => {
           />
         )}
         {activeTab === 'interactions' && <InteractionsTab selectedRange={selectedRange} />}
+        {activeTab === 'flows' && <FlowsTab selectedRange={selectedRange} />}
         {activeTab === 'dashboards' && <DashboardsTab />}
         {activeTab === 'live-interactions' && <LiveInteractionsTab />}
         {activeTab === 'callbacks' && <CallbacksTab />}
