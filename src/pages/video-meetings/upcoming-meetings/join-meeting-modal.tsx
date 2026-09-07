@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { validateMeet } from '@/services/api';
 import { useMutation } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
+import { getApiErrorMessage } from '../lib/list-feedback';
 import { CloseIcon } from '@/assets/icons';
 import { useState } from 'react';
 import Loader from '@/components/custom/loader';
@@ -12,7 +13,7 @@ interface IJoinMeeting {
   setModalState: (state: boolean) => void;
   formInstance?: any;
 }
-const JoinMeetingModal = ({ modalState, setModalState, formInstance }: IJoinMeeting) => {
+const JoinMeetingModal = ({ modalState, setModalState }: IJoinMeeting) => {
   const [localValue, setLocalValue] = useState('');
 
   const { mutate: mutateValidateMeet, isPending } = useMutation({
@@ -20,27 +21,27 @@ const JoinMeetingModal = ({ modalState, setModalState, formInstance }: IJoinMeet
     mutationKey: ['validateMeeting'],
     onSuccess: async (data: any) => {
       const { meetingId } = data?.data?.data?.result || {};
+      if (!meetingId) {
+        handleAlert({ text: "That meeting couldn't be found. Check the ID and try again.", type: 'error' });
+        return;
+      }
       window.open(`/video-meet?meetCode=${meetingId}`);
       setModalState(false);
     },
     onError: (error: any) => {
-      const errorMessage = error?.response?.data?.error?.message === 'Meeting does not exist.';
-      if (errorMessage) {
-        handleAlert({ text: error.response.data?.error?.message, type: 'error' });
-      } else {
-        window.open(`/video-meet?meetCode=${localValue}`);
-      }
+      // Only ever navigate to a meeting the server has confirmed. A 500, an
+      // auth error, or a dropped connection is not a reason to open a call
+      // with unvalidated input.
+      handleAlert({
+        text: getApiErrorMessage(error, "That meeting couldn't be found. Check the ID and try again."),
+        type: 'error',
+      });
     },
   });
 
   const handleJoinMeet = () => {
     if (!localValue.trim()) return;
-    mutateValidateMeet({ meetingId: localValue });
-
-    if (formInstance) {
-      formInstance.setValue('meeting_id', localValue);
-      setTimeout(() => formInstance.setValue('meeting_id', ''), 500);
-    }
+    mutateValidateMeet({ meetingId: localValue.trim() });
   };
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>

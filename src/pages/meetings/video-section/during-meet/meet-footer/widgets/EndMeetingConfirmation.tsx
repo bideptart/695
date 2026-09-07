@@ -11,14 +11,12 @@ import { useMutation } from '@tanstack/react-query';
 
 const EndMeetingConfirmation = ({
   handleClose = () => null,
-  meetState,
 }: {
   handleClose: any;
-  meetState: any;
+  meetState?: any;
 }) => {
   const { endMeetingForSelf, isHost, endMeetingForAll, roomCode } = useJitsi();
   const sessionId = useMeetingSessionId();
-  console.log(meetState, sessionId);
 
   const { user } = useUser();
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid;

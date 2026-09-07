@@ -30,8 +30,14 @@ const SharedWithMe = () => {
     recordingChatModal: false,
   });
 
-  const { data: recordingListData, isPending: isPendingRecordingList } = useQuery({
-    queryKey: ['recordingList'],
+  const {
+    data: recordingListData,
+    isPending: isPendingRecordingList,
+    isError: isErrorRecordingList,
+    isRefetching: isRefetchingRecordingList,
+    refetch: refetchRecordingList,
+  } = useQuery({
+    queryKey: ['recordingList', 'SHARED'],
     queryFn: () => recordingList({ recordingType: 'SHARED' }),
     select: (data) => data?.data?.data?.result,
   });
@@ -120,6 +126,9 @@ const SharedWithMe = () => {
           <RecordingListingTable
             records={recordingListData?.rows}
             isLoading={isPendingRecordingList}
+            isError={isErrorRecordingList}
+            isRetrying={isRefetchingRecordingList}
+            onRetry={() => refetchRecordingList()}
             canShare={canShareRecording}
             canOpenChat={canOpenChat}
             onShare={(record) => {

@@ -53,7 +53,6 @@ const MeetingMembersModal = ({
   // });
 
   let attendees = members || [];
-  console.log(attendees, 'add=============');
 
   if (title === 'Invited Members') {
     attendees = attendees?.filter((member: any) => member?.invited === true);

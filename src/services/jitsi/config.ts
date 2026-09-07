@@ -1,9 +1,18 @@
-export const DOMAIN = 'meet.mycountrymobile.com';
-export const MUC = 'conference.meet.mycountrymobile.com';
-export const FOCUS = 'focus.meet.mycountrymobile.com';
-export const SERVICEURL = 'wss://meet.mycountrymobile.com/xmpp-websocket';
-export const WEBSOCKETKEEPALIVEURL = 'https://meet.mycountrymobile.com/_unlock';
-export const DEFAULT_MEETING_URL = `https://meet.mycountrymobile.com`;
+/* The Jitsi host this build talks to. This portal uses its own meet2 instance
+   rather than the shared meet. host, so a change here cannot affect the other
+   stack's meetings. Set VITE_JITSI_DOMAIN to point a build somewhere else
+   without editing code - the recorder portal already takes its host that way.
+
+   Only the host is configurable: `conference.` and `focus.` are prosody's
+   internal XMPP domains, always derived from it, and are not DNS records. */
+const JITSI_HOST = String(import.meta.env.VITE_JITSI_DOMAIN || '').trim() || 'meet2.mycountrymobile.com';
+
+export const DOMAIN = JITSI_HOST;
+export const MUC = `conference.${JITSI_HOST}`;
+export const FOCUS = `focus.${JITSI_HOST}`;
+export const SERVICEURL = `wss://${JITSI_HOST}/xmpp-websocket`;
+export const WEBSOCKETKEEPALIVEURL = `https://${JITSI_HOST}/_unlock`;
+export const DEFAULT_MEETING_URL = `https://${JITSI_HOST}`;
 
 interface JitsiConfig {
   applicationName: string;

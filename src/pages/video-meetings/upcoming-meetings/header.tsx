@@ -7,6 +7,8 @@ import JoinMeetingModal from './join-meeting-modal';
 import ScheduleMeeting from '../schedule-meeting';
 import SideDrawer from '@/components/custom/side-drawer';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import { handleAlert } from '@/lib/utils';
+import { getApiErrorMessage } from '../lib/list-feedback';
 
 const MeetingHeader = ({ formInstance }: any) => {
   const [drawerState, setDrawerState] = useState<any>(false);
@@ -18,7 +20,17 @@ const MeetingHeader = ({ formInstance }: any) => {
     onSuccess: (data) => {
       const meetingData = data?.data?.data?.result;
       const meetingId = meetingData?.meetingId;
+      if (!meetingId) {
+        handleAlert({ text: "Couldn't start the meeting. Please try again.", type: 'error' });
+        return;
+      }
       window.open(`/video-meet?meetCode=${meetingId}`);
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't start the meeting. Please try again."),
+        type: 'error',
+      });
     },
   });
 
@@ -83,9 +95,9 @@ const MeetingHeader = ({ formInstance }: any) => {
               className="bg-white/90 flex items-center gap-2 min-h-10 px-4  sm:w-auto justify-center cursor-pointer rounded-lg text-gray-900 border shadow-sm "
               onClick={() => setDrawerState(true)}
             >
-              <a href="javascript:void(0)" className="flex  items-center justify-center  ">
+              <span className="flex items-center justify-center">
                 <Icon name="CalendarIcon" className="w-4 h-4" />
-              </a>
+              </span>
               <h6 className="text-gray-900 font-medium text-center text-sm sm:flex hidden">
                 Schedule{' '}
               </h6>

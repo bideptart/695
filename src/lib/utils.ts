@@ -73,7 +73,9 @@ export function getEnv() {
   const aiBaseUrl = getAiBaseUrl();
 
   return {
-    ...import.meta.env,
+    // Only the keys the app reads. Spreading the whole env object here used to
+    // put EVERY VITE_ variable from the env files into the public bundle,
+    // including a WhatsApp token nothing used (found 5 Sep 2026).
     VITE_PAYPAL_CLIENT_ID: import.meta.env.VITE_PAYPAL_CLIENT_ID,
     VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
     VITE_NOTIFICATION_SOCKET_URL: import.meta.env.VITE_NOTIFICATION_SOCKET_URL,
@@ -81,10 +83,10 @@ export function getEnv() {
     VITE_AGENTIC_API_URL: import.meta.env.VITE_AGENTIC_API_URL,
     VITE_TEXT_TO_SPEECH_CHAR_LENGTH: import.meta.env.VITE_TEXT_TO_SPEECH_CHAR_LENGTH,
     VITE_HUBSPOT_CLIENT_ID: import.meta.env.VITE_HUBSPOT_CLIENT_ID,
+    VITE_GOOGLE_CLIENT_ID: import.meta.env.VITE_GOOGLE_CLIENT_ID,
     VITE_HUBSPOT_SCOPE: import.meta.env.VITE_HUBSPOT_SCOPE,
     VITE_HUBSPOT_REDIRECT_URL: import.meta.env.VITE_HUBSPOT_REDIRECT_URL,
     VITE_TEMPLATE_BASE_URL: import.meta.env.VITE_TEMPLATE_BASE_URL,
-    VITE_WHATSAPP_CHAT_TOKEN: import.meta.env.VITE_WHATSAPP_CHAT_TOKEN,
     VITE_AI_URL: aiBaseUrl,
     VITE_APP_DOMAIN: import.meta.env.VITE_APP_DOMAIN,
     VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
@@ -1343,6 +1345,43 @@ export const getTodayInTimeZone = (timezone: any) => {
   }
 };
 
+/**
+ * Given a UTC instant (ISO string / Date / ms) and an IANA timezone, return the
+ * wall-clock parts *in that zone* as numbers. Uses Intl.formatToParts so it does
+ * not depend on Date being able to re-parse a locale string (which is not
+ * spec-guaranteed and varies by engine).
+ */
+export const getZonedDateParts = (
+  utcValue: string | number | Date,
+  timezone?: string,
+): { year: number; month: number; day: number; hours: number; minutes: number } | null => {
+  const date = new Date(utcValue);
+  if (Number.isNaN(date.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone || undefined,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    let hours = get('hour');
+    if (hours === 24) hours = 0; // some engines emit "24" for midnight
+    return {
+      year: get('year'),
+      month: get('month'),
+      day: get('day'),
+      hours,
+      minutes: get('minute'),
+    };
+  } catch {
+    return null;
+  }
+};
+
 export const getMinDateForTimeZone = (timezone: string) => {
   const todayInTZ = getTodayInTimeZone(timezone)?.split(',')?.[0]?.trim();
   return todayInTZ ? moment(todayInTZ).toDate() : new Date();
@@ -1689,14 +1728,15 @@ export const isMeetingActive = (startTime: string, endTime: string, status: stri
   return now.isBetween(start, end, null, '[]');
 };
 
-/** True when meeting has not started yet and current time is within 5 minutes before start. Uses startUtc (ISO) for reliable parsing. */
+/** True when the meeting has not started yet and is still at least 5 minutes
+ * away — i.e. there is time to cancel or reschedule it. Uses startUtc (ISO) for
+ * reliable parsing. */
 export const canEndMeetingBeforeStart = (startUtc: string) => {
   if (!startUtc) return false;
   const start = new Date(startUtc).getTime();
   const now = Date.now();
   const diffInMinutes = (start - now) / 1000 / 60;
-  console.log('diffInMinutes', diffInMinutes);
-  return diffInMinutes > 0 && diffInMinutes >= 5;
+  return diffInMinutes >= 5;
 };
 export const getInitials = (fullName: string) => {
   if (!fullName) return '';

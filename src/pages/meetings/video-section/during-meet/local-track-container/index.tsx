@@ -128,7 +128,7 @@ const LocalTrackContainer = ({
 
   return (
     <div
-      className={`bg-gray-900 rounded-xl relative flex items-center justify-center overflow-hidden h-full min-h-0 min-w-0 ${shouldUseTileLayout ? extraClasses : 'w-full h-full'} ${isPersentingMode || onTileClick ? 'cursor-pointer' : ''} ${dominantSpeaker === localParticipantId ? 'border-2 border-primary' : ''}  `}
+      className={`bg-[#161a21] rounded-xl relative flex items-center justify-center overflow-hidden h-full min-h-0 min-w-0 ${shouldUseTileLayout ? extraClasses : 'w-full h-full'} ${isPersentingMode || onTileClick ? 'cursor-pointer' : ''} ${dominantSpeaker === localParticipantId ? 'ring-2 ring-inset ring-primary' : ''}  `}
       onClick={() => {
         if (onTileClick) {
           onTileClick();
@@ -145,7 +145,7 @@ const LocalTrackContainer = ({
             <CustomAvatar name={userName} />
             {userName && (
               <span
-                className="inline-flex max-w-[70%] items-center rounded-full bg-purple-400 px-4 py-1 font-medium text-secondary absolute top-3 left-3"
+                className="inline-flex max-w-[70%] items-center rounded-md bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm absolute top-3 left-3"
                 title={localDisplayLabel}
               >
                 <small className="block w-full truncate">{localDisplayLabel}</small>
@@ -158,13 +158,13 @@ const LocalTrackContainer = ({
               style={{
                 transform: isScreenShareEnabled ? undefined : 'rotateY(180deg)',
               }}
-              className={`${isPersentingMode || onTileClick ? 'cursor-pointer' : 'cursor-default'} w-full h-full min-h-0 min-w-0 object-contain`}
+              className={`${isPersentingMode || onTileClick ? 'cursor-pointer' : 'cursor-default'} w-full h-full min-h-0 min-w-0 ${isScreenShareEnabled ? 'object-contain' : 'object-cover'}`}
               autoPlay
               id="custom_jitsi_LVideo_container"
             ></video>
             {userName && (
               <span
-                className="inline-flex max-w-[70%] items-center rounded-full bg-purple-400 px-4 py-1 font-medium text-secondary absolute top-3 left-3"
+                className="inline-flex max-w-[70%] items-center rounded-md bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm absolute top-3 left-3"
                 title={localDisplayLabel}
               >
                 <small className="block w-full truncate">{localDisplayLabel}</small>

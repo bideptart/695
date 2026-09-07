@@ -287,9 +287,9 @@ const DuringMeet = ({
     >
       <LobbyAlerts />
       <div className="w-full sm:h-screen xs:h-auto flex flex-col relative min-h-0">
-        <MeetingHeader apiMeetingData={meetingData} />
+        <MeetingHeader apiMeetingData={meetingData} meetState={meetState} />
         <div
-          className={`flex h-[calc(100%_-_8.2rem)] py-3 bg-black gap-4 min-h-0 ${isUserSubtitlesOn ? 'md:flex-row flex-col' : ''}`}
+          className={`flex h-[calc(100%_-_8.5rem)] py-3 bg-[#0b0d10] gap-4 min-h-0 ${isUserSubtitlesOn ? 'md:flex-row flex-col' : ''}`}
         >
           <div className={`${isUserSubtitlesOn ? 'flex-1 min-w-0 min-h-0' : 'w-full min-h-0'}`}>
             {viewType === 'whiteboard' ? (

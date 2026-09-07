@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import MeetingInfo from '../meeting-info-modal';
 import { CircleX, Clock4Icon, InfoIcon } from 'lucide-react';
 import NotFound from '@/assets/images/not-found-img.svg';
+import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useUser } from '@/hooks/use-user';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -81,6 +82,9 @@ const OngoingMeetings = () => {
     hasNextPage,
     isFetchingNextPage,
     isPending: isPendingOnglingMeeting,
+    isError: isErrorOngoingMeeting,
+    isRefetching: isRefetchingOngoingMeeting,
+    refetch: refetchOngoingMeeting,
   } = useInfiniteQuery({
     queryKey: ['ongoingMeetingList'],
     queryFn: ({ pageParam = 1 }) =>
@@ -105,28 +109,69 @@ const OngoingMeetings = () => {
       setMeetingToCancel(null);
       queryClient.invalidateQueries({ queryKey: ['ongoingMeetingList'] });
     },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't cancel the meeting. Please try again."),
+        type: 'error',
+      });
+    },
   });
+
+  // Both actions are socket emits with an ack. Wait for the ack before
+  // claiming success, fall back to a "sent, but unconfirmed" warning if the
+  // server never answers, and always refetch so the list can't stay stale.
+  const runMeetingAction = (
+    emit: (payload: any, cb: (response: any) => void) => void,
+    meetingId: string,
+    successText: string,
+    failureText: string,
+  ) => {
+    let settled = false;
+    const finish = (alert: { text: string; type: any }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      handleAlert(alert);
+      setMeetingToEndForAll(null);
+      refetchOngoingMeeting();
+    };
+    const timer = window.setTimeout(
+      () =>
+        finish({
+          text: "The request was sent but we couldn't confirm it. Refreshing the list.",
+          type: 'warning',
+        }),
+      6000,
+    );
+    emit({ chatId: meetingId, userID: user!.uuid }, (response: any) => {
+      const failed =
+        response?.error || response?.success === false || response?.status === 'error';
+      finish(
+        failed
+          ? { text: response?.error?.message || response?.message || failureText, type: 'error' }
+          : { text: successText, type: 'success' },
+      );
+    });
+  };
 
   const emitEndForAllEvent = (meetingId?: string) => {
     if (!meetingId || !user?.uuid) return;
-    handleTerminateCall({
-      chatId: meetingId,
-      userID: user.uuid,
-    });
-    handleAlert({ text: 'Meeting ended for all successfully', type: 'success' });
-    setMeetingToEndForAll(null);
-    // queryClient.invalidateQueries({ queryKey: ['ongoingMeetingList'] });
+    runMeetingAction(
+      handleTerminateCall,
+      meetingId,
+      'Meeting ended for all',
+      "Couldn't end the meeting. Please try again.",
+    );
   };
 
   const emitLeaveForSelfEvent = (meetingId?: string) => {
     if (!meetingId || !user?.uuid) return;
-    handleMeetLeave({
-      chatId: meetingId,
-      userID: user.uuid,
-    });
-    handleAlert({ text: 'Meeting left successfully', type: 'success' });
-    setMeetingToEndForAll(null);
-    // queryClient.invalidateQueries({ queryKey: ['ongoingMeetingList'] });
+    runMeetingAction(
+      handleMeetLeave,
+      meetingId,
+      'You left the meeting',
+      "Couldn't leave the meeting. Please try again.",
+    );
   };
 
   // Flatten all pages into a single array
@@ -178,13 +223,19 @@ const OngoingMeetings = () => {
               <div className="flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
+            ) : isErrorOngoingMeeting ? (
+              <ListErrorState
+                onRetry={() => refetchOngoingMeeting()}
+                isRetrying={isRefetchingOngoingMeeting}
+                description="We couldn't load the meetings that are running right now. Check your connection and try again."
+              />
             ) : ongoingMeetingList && ongoingMeetingList?.length ? (
               ongoingMeetingList?.map((meeting: any) => {
                 if (!meeting) return null;
                 const formattedDate = formatMeetingDate(meeting?.startTimeLocal) || '';
                 const isActive = isMeetingActive(
-                  meeting?.startTimeLocal,
-                  meeting?.endTimeLocal,
+                  meeting?.startUtc || meeting?.startTimeLocal,
+                  meeting?.endUtc || meeting?.endTimeLocal,
                   meeting?.status,
                 );
                 const meetingMembers = Array.isArray(meeting?.members)
@@ -399,7 +450,7 @@ const OngoingMeetings = () => {
               })
             ) : (
               <div className="w-full max-w-96 min-h-52  p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
-                <img src={NotFound} alt="BusyImage" className="min-w-28 w-28" />
+                <img src={NotFound} alt="" className="min-w-28 w-28" />
                 <p className="flex items-center justify-center text-gray-900 font-medium">
                   No active meetings right now
                 </p>

@@ -89,6 +89,8 @@ const MeetFooter = ({
     setCameraDeviceId,
     setMicDeviceId,
     setSpeakerDeviceId,
+    updateLocalVideoTrack,
+    updateLocalAudioTrack,
     roomCode,
     recordingLoader,
     currentActiveScreenShareId,
@@ -256,7 +258,7 @@ const MeetFooter = ({
   }, [widgetType, unreadMsgCount, currentChat?.chatId]);
 
   return (
-    <div className="flex items-center justify-center px-8 h-20 bg-gray-900">
+    <div className="flex items-center justify-center px-6 h-20 bg-[#0f1216] border-t border-zinc-800/80">
       <div
         className="relative flex flex-col items-start justify-start gap-1"
         onClick={(e) => {
@@ -264,14 +266,14 @@ const MeetFooter = ({
         }}
       >
         <div
-          className="text-white bg-gray-600 w-12 h-12 rounded-full hover:opacity-80 flex items-center justify-center cursor-pointer"
+          className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
           onClick={() =>
             setWidgetType((prev: string) => (prev === 'meeting_info' ? '' : 'meeting_info'))
           }
         >
           <InfoIcon className="w-6 h-6" />
         </div>
-        <span className="text-white text-xs text-center w-full">Info</span>
+        <span className="text-zinc-400 text-[11px] text-center w-full">Info</span>
         {widgetType === 'meeting_info' && (
           <div className="absolute top-14 z-[9999]">
             <MeetingInfo meetState={meetState} />
@@ -288,7 +290,11 @@ const MeetFooter = ({
           <div className="relative flex items-center">
             <CustomTooltip text={isLocalAudioMuted ? 'Unmute' : 'Mute'} side="top">
               <div
-                className="text-white bg-gray-600 w-14 h-12 rounded-l-full  hover:opacity-80 flex items-center justify-center cursor-pointer"
+                className={`w-14 h-12 rounded-l-full flex items-center justify-center cursor-pointer text-white ring-1 ring-inset ring-white/5 ${
+                  isLocalAudioMuted
+                    ? 'bg-red-600 hover:bg-red-500'
+                    : 'bg-zinc-800 hover:bg-zinc-700'
+                }`}
                 onClick={muteLocalAudioTrack}
               >
                 {!isLocalAudioMuted ? (
@@ -299,7 +305,7 @@ const MeetFooter = ({
               </div>
             </CustomTooltip>
             <DropdownMenu>
-              <DropdownMenuTrigger className=" cursor-pointer focus:outline-0  rounded-r-full   text-white bg-gray-700 w-11 h-12 flex items-center justify-center ">
+              <DropdownMenuTrigger className=" cursor-pointer focus:outline-0  rounded-r-full   text-white bg-zinc-900 w-11 h-12 flex items-center justify-center ">
                 <ChevronUp className="w-4.5" />
               </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -316,7 +322,10 @@ const MeetFooter = ({
                       <DropdownMenuItem
                         key={mic?.id}
                         className="flex items-center justify-between"
-                        onClick={() => setMicDeviceId(mic?.value)}
+                        onClick={() => {
+                          setMicDeviceId(mic?.value);
+                          updateLocalAudioTrack(mic?.value);
+                        }}
                       >
                         {mic?.label}
                         {isSelected && <Check className="w-4 h-4 text-green-600" />}
@@ -361,7 +370,7 @@ const MeetFooter = ({
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-          <span className="text-white text-xs text-center ">
+          <span className="text-zinc-400 text-[11px] text-center ">
             {isLocalAudioMuted ? 'Unmute' : 'Mute'}
           </span>
         </div>{' '}
@@ -369,7 +378,11 @@ const MeetFooter = ({
           <div className="relative flex items-center">
             <CustomTooltip text={isLocalVideoMuted ? 'Video On' : 'Video Off'} side="top">
               <div
-                className="text-white bg-gray-600 w-14 h-12 rounded-l-full  hover:opacity-80 flex items-center justify-center cursor-pointer"
+                className={`w-14 h-12 rounded-l-full flex items-center justify-center cursor-pointer text-white ring-1 ring-inset ring-white/5 ${
+                  isLocalVideoMuted
+                    ? 'bg-red-600 hover:bg-red-500'
+                    : 'bg-zinc-800 hover:bg-zinc-700'
+                }`}
                 onClick={muteLocalVideoTrack}
               >
                 {isLocalVideoMuted ? (
@@ -380,7 +393,7 @@ const MeetFooter = ({
               </div>
             </CustomTooltip>
             <DropdownMenu>
-              <DropdownMenuTrigger className=" cursor-pointer focus:outline-0  rounded-r-full   text-white bg-gray-700 w-11 h-12 flex items-center justify-center ">
+              <DropdownMenuTrigger className=" cursor-pointer focus:outline-0  rounded-r-full   text-white bg-zinc-900 w-11 h-12 flex items-center justify-center ">
                 <ChevronUp className="w-4.5" />
               </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -398,7 +411,10 @@ const MeetFooter = ({
                       <DropdownMenuItem
                         key={camera?.id}
                         className="flex items-center justify-between"
-                        onClick={() => setCameraDeviceId(camera?.value)}
+                        onClick={() => {
+                          setCameraDeviceId(camera?.value);
+                          updateLocalVideoTrack(camera?.value);
+                        }}
                       >
                         {camera?.label}
                         {isSelected && <Check className="w-4 h-4 text-green-600" />}
@@ -411,7 +427,7 @@ const MeetFooter = ({
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-          <span className="text-white text-xs text-center ">
+          <span className="text-zinc-400 text-[11px] text-center ">
             {isLocalVideoMuted ? 'Video On' : 'Video Off'}
           </span>
         </div>
@@ -422,7 +438,7 @@ const MeetFooter = ({
                 className={`w-12 h-12 rounded-full text-white ${
                   isScreenShareDisabled
                     ? 'bg-gray-700 opacity-50 cursor-not-allowed'
-                    : 'bg-gray-600 hover:opacity-80 cursor-pointer'
+                    : 'bg-zinc-800 ring-1 ring-inset ring-white/5 hover:bg-zinc-700 cursor-pointer'
                 } flex items-center justify-center`}
                 onClick={toggleScreenShare}
               >
@@ -433,21 +449,21 @@ const MeetFooter = ({
                 )}
               </div>
             </CustomTooltip>
-            <span className="text-white text-xs text-center ">
+            <span className="text-zinc-400 text-[11px] text-center ">
               {isScreenShareEnabled ? 'Stop Share' : 'Screen Share'}
             </span>
           </div>
         )}
         <div className="relative flex flex-col items-center justify-center gap-1">
           <div
-            className=" w-12 h-12 rounded-full text-white bg-gray-600 hover:opacity-80 flex items-center justify-center cursor-pointer"
+            className=" w-12 h-12 rounded-full text-white bg-zinc-800 ring-1 ring-inset ring-white/5 hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
             onClick={() =>
               setWidgetType((prev: string) => (prev === 'participant' ? '' : 'participant'))
             }
           >
             <Users className="w-6 h-6" />
           </div>
-          <span className="text-white text-xs text-center ">Participants</span>
+          <span className="text-zinc-400 text-[11px] text-center ">Participants</span>
           {roomAccessRequests && roomAccessRequests.length ? (
             <span className="min-w-6 h-6 text-xs rounded-full bg-red-700 text-white flex items-center justify-center cursor-pointer absolute -top-[8px] -right-[8px]">
               {roomAccessRequests?.length}
@@ -462,7 +478,7 @@ const MeetFooter = ({
             // }}
           >
             <div
-              className="text-white bg-gray-600 w-12 h-12 rounded-full hover:opacity-80 flex items-center justify-center cursor-pointer"
+              className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
               onClick={() => {
                 handleUnread({ chatId: currentChat?.chatId, type: 'read' }, true);
                 setWidgetType((prev: any) => (prev === 'chat' ? '' : 'chat'));
@@ -470,7 +486,7 @@ const MeetFooter = ({
             >
               <LucideMessageSquareMore className="w-6 h-6" />
             </div>
-            <span className="text-white text-xs text-center ">Chat</span>
+            <span className="text-zinc-400 text-[11px] text-center ">Chat</span>
             {unreadMsgCount > 0 && widgetType !== 'chat' && (
               <span className="bg-red-600 absolute text-white font-normal  rounded-full -top-[5px] left-[33px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
                 {unreadMsgCount > 9 ? '9+' : unreadMsgCount}
@@ -480,12 +496,12 @@ const MeetFooter = ({
         )}
         <div className="relative flex flex-col items-center justify-center gap-1">
           <div
-            className="text-white bg-gray-600 w-12 h-12 rounded-full hover:opacity-80 flex items-center justify-center cursor-pointer"
+            className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
             onClick={() => setWidgetType((prev: string) => (prev === 'reaction' ? '' : 'reaction'))}
           >
             <LucideSmilePlus className="w-6 h-6" />
           </div>
-          <span className="text-white text-xs text-center ">Reaction</span>
+          <span className="text-zinc-400 text-[11px] text-center ">Reaction</span>
           {widgetType === 'reaction' && <EmojiReaction apiMeetingData={apiMeetingData} />}
           {emojiReactions?.length > 0 &&
             emojiReactions?.map((reaction, index) => (
@@ -505,8 +521,8 @@ const MeetFooter = ({
             >
               <div
                 className={`w-12 h-12 rounded-full ${
-                  isActiveRecording ? 'bg-red-600' : 'bg-gray-600'
-                } hover:opacity-80 flex items-center justify-center cursor-pointer`}
+                  isActiveRecording ? 'bg-red-600' : 'bg-zinc-800 ring-1 ring-inset ring-white/5'
+                } hover:bg-zinc-700 flex items-center justify-center cursor-pointer`}
               >
                 {recordingLoader ? (
                   <Loader variant="white" />
@@ -515,17 +531,17 @@ const MeetFooter = ({
                 )}
               </div>
             </CustomTooltip>
-            <span className="text-white text-xs text-center ">Recording</span>
+            <span className="text-zinc-400 text-[11px] text-center ">Recording</span>
           </div>
         )}
         <div className="relative flex flex-col items-center justify-center gap-1">
           <div
             onClick={() => setWidgetType((prev: string) => (prev === 'more' ? '' : 'more'))}
-            className="text-white bg-gray-600 w-12 h-12 rounded-full hover:opacity-80 flex items-center justify-center cursor-pointer"
+            className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
           >
             <LucideGrid2X2Plus className="w-6 h-6" />
           </div>
-          <span className="text-white text-xs text-center ">More</span>
+          <span className="text-zinc-400 text-[11px] text-center ">More</span>
           {widgetType === 'more' && (
             <MoreOptions
               setViewType={setViewType}
@@ -563,7 +579,7 @@ const MeetFooter = ({
           <div className="relative flex flex-col items-center justify-center gap-1">
             <CustomTooltip text={'Leave Meeting'} side="top">
               <div
-                className="w-12 h-12 rounded-full bg-red-700 hover:bg-red-700/80 flex items-center justify-center cursor-pointer"
+                className="w-12 h-12 rounded-full bg-red-600 hover:bg-red-500 flex items-center justify-center cursor-pointer"
                 onClick={() =>
                   setWidgetType((prev: string) => (prev === 'leave_meeting' ? '' : 'leave_meeting'))
                 }
@@ -571,7 +587,7 @@ const MeetFooter = ({
                 <PhoneIcon className="w-6 h-6 text-white rotate-[135deg]" />
               </div>
             </CustomTooltip>
-            <span className="text-white text-xs text-center ">End</span>
+            <span className="text-zinc-400 text-[11px] text-center ">End</span>
           </div>
         </div>
         {['participant', 'chat'].includes(widgetType) && (
@@ -594,7 +610,7 @@ const MeetFooter = ({
       </div>
 
       {isActiveRecording && (
-        <div className="rounded-sm px-3 py-2 bg-red-100 text-xs text-red-600 font-semibold min-w-[94px]">
+        <div className="rounded-md px-3 py-2 bg-red-500/15 text-xs text-red-300 font-medium min-w-[94px]">
           <span className="flex items-center gap-2">
             <LucideCircleDot className="animate-pulse" />
             {secondsToHHMMSS(recordingElapsedSeconds)}

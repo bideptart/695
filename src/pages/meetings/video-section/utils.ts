@@ -52,6 +52,25 @@ export const getGridClasses = (count: number) => {
   return gridMap[totalCount] || 'grid-cols-2 grid-rows-2 w-full h-full';
 };
 
+/**
+ * Turn a getUserMedia / device error into something a person can act on.
+ * The pre-meet screen previously swallowed these and always blamed "another
+ * application", which is wrong for a denied permission.
+ */
+export const describeMediaError = (error: any): string => {
+  const name = `${error?.name || ''}`.toLowerCase();
+  if (name.includes('notallowed') || name.includes('permissiondenied') || name.includes('securityerror')) {
+    return 'Camera and microphone are blocked. Allow them for this site in your browser settings, then reload.';
+  }
+  if (name.includes('notfound') || name.includes('devicesnotfound') || name.includes('overconstrained')) {
+    return 'No camera or microphone was found. Connect one and reload.';
+  }
+  if (name.includes('notreadable') || name.includes('trackstart') || name.includes('aborterror')) {
+    return 'Your camera or microphone is in use by another app. Close it and reload.';
+  }
+  return "We couldn't access your camera or microphone. Check your browser permissions and reload.";
+};
+
 export const COUNTRY_CODES = {
   en: ['en', 'en-US'],
   af: ['af', 'af-ZA'],

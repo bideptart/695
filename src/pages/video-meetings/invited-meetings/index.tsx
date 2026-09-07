@@ -20,6 +20,7 @@ import SideDrawer from '@/components/custom/side-drawer';
 import { Button } from '@/components/ui/button';
 import { Clock4Icon, InfoIcon } from 'lucide-react';
 import NotFound from '@/assets/images/not-found-img.svg';
+import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -88,6 +89,8 @@ const InvitedMeetings = () => {
     hasNextPage,
     isFetchingNextPage,
     isPending: isPendingUpcomingMeeting,
+    isError: isErrorInvitedMeeting,
+    isRefetching: isRefetchingInvitedMeeting,
     refetch: refetchUpcomingMeetings,
   } = useInfiniteQuery({
     queryKey: ['upcomingInvitedList'],
@@ -140,6 +143,12 @@ const InvitedMeetings = () => {
       setModalState({ meetingInfo: false });
       refetchUpcomingMeetings();
     },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete the meeting. Please try again."),
+        type: 'error',
+      });
+    },
   });
 
   useEffect(() => {
@@ -170,14 +179,18 @@ const InvitedMeetings = () => {
               <div className="flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
+            ) : isErrorInvitedMeeting ? (
+              <ListErrorState
+                onRetry={() => refetchUpcomingMeetings()}
+                isRetrying={isRefetchingInvitedMeeting}
+                description="We couldn't load the meetings you've been invited to. Check your connection and try again."
+              />
             ) : upcomingMeetingList && upcomingMeetingList?.length ? (
               upcomingMeetingList?.map((meeting: any) => {
                 if (!meeting) return null;
-                console.log({ meeting }, 'MEETING');
-                // const isFutureTime = isDateFuture(meeting?.startTimeLocal)
                 const isActive = isMeetingActive(
-                  meeting?.startTimeLocal,
-                  meeting?.endTimeLocal,
+                  meeting?.startUtc || meeting?.startTimeLocal,
+                  meeting?.endUtc || meeting?.endTimeLocal,
                   meeting?.status,
                 );
                 const formattedDate = formatMeetingDate(meeting?.startTimeLocal) || '';
@@ -345,7 +358,7 @@ const InvitedMeetings = () => {
               })
             ) : (
               <div className="w-full max-w-96 min-h-52  p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
-                <img src={NotFound} alt="BusyImage" className="min-w-28 w-28" />
+                <img src={NotFound} alt="" className="min-w-28 w-28" />
                 <p className="flex items-center justify-center text-gray-900 font-medium">
                   No meeting invitations!
                 </p>

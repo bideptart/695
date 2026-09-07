@@ -18,7 +18,7 @@
  * empty states instead, and nothing else needs to change.
  * ==========================================================================*/
 
-export const DEMO_ENABLED = true;
+export const DEMO_ENABLED = false;
 
 /** Stable, boring hash so the same meeting always gets the same demo shape. */
 const hash = (value: string) => {

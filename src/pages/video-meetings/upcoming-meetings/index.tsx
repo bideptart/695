@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import MeetingHeader from './header';
+import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import MeetingInfo from '../meeting-info-modal';
 import ScheduleMeeting from '../schedule-meeting';
@@ -106,6 +107,8 @@ const UpcomingMeetings = () => {
     hasNextPage,
     isFetchingNextPage,
     isPending: isPendingUpcomingMeeting,
+    isError: isErrorUpcomingMeeting,
+    isRefetching: isRefetchingUpcomingMeeting,
     refetch: refetchUpcomingMeetings,
   } = useInfiniteQuery({
     queryKey: ['upcomingList'],
@@ -155,10 +158,26 @@ const UpcomingMeetings = () => {
   const { mutate: mutateMeetingDelete, isPending } = useMutation({
     mutationFn: meetingDelete,
     onSuccess: async () => {
-      await deleteEventAndTask({ referenceId: selectedMeeting?.meetingId || '' });
+      // Best-effort: also remove the linked calendar event. deleteEventAndTask
+      // expects the event-task id, not the meeting id.
+      const eventTaskId =
+        selectedMeeting?.eventTaskId || selectedMeeting?._id || selectedMeeting?.eventTask?._id;
+      if (eventTaskId) {
+        try {
+          await deleteEventAndTask({ eventTaskId });
+        } catch {
+          // ignore; the meeting itself is already deleted
+        }
+      }
       handleAlert({ text: 'Meeting deleted successfully', type: 'success' });
       setModalState({ meetingInfo: false });
       refetchUpcomingMeetings();
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete the meeting. Please try again."),
+        type: 'error',
+      });
     },
   });
 
@@ -168,6 +187,12 @@ const UpcomingMeetings = () => {
       handleAlert({ text: 'Meeting cancelled successfully', type: 'success' });
       setMeetingToEnd(null);
       queryClient.invalidateQueries({ queryKey: ['upcomingList'] });
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't cancel the meeting. Please try again."),
+        type: 'error',
+      });
     },
   });
 
@@ -179,6 +204,12 @@ const UpcomingMeetings = () => {
       refetchUpcomingMeetings();
       setValue('inviteOthers', []);
       setValue('members', []);
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't send the invite. Please try again."),
+        type: 'error',
+      });
     },
   });
 
@@ -259,6 +290,12 @@ const UpcomingMeetings = () => {
                 <div className="flex items-center justify-center p-5">
                   <Loader variant="blue" size="sm" />
                 </div>
+              ) : isErrorUpcomingMeeting ? (
+                <ListErrorState
+                  onRetry={() => refetchUpcomingMeetings()}
+                  isRetrying={isRefetchingUpcomingMeeting}
+                  description="We couldn't load your upcoming meetings. Check your connection and try again."
+                />
               ) : upcomingMeetingList && upcomingMeetingList?.length ? (
                 upcomingMeetingList?.map((meeting: any) => {
                   if (!meeting) return null;
@@ -519,7 +556,7 @@ const UpcomingMeetings = () => {
                 })
               ) : (
                 <div className="w-full mx-auto max-w-250 min-h-52 lg:min-h-80 bg-white p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
-                  <img src={NotFound} alt="BusyImage" className="min-w-28 w-28" />
+                  <img src={NotFound} alt="" className="min-w-28 w-28" />
                   <p className="flex items-center justify-center text-gray-900  font-medium">
                     No upcoming meetings!
                   </p>

@@ -172,6 +172,7 @@ export const durationOptions = [
 export const initialValue = {
   name: '',
   meeting_date: '',
+  description: '',
   reminder: false,
   reminder_mode: [],
   start_time: '',

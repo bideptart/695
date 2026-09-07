@@ -8,7 +8,9 @@ const MeetingInfo = ({ meetState }: { meetState: any }) => {
     <div className="bg-white rounded-xl absolute bottom-20 px-4 pt-4 pb-5 flex flex-col items-center w-[360px]">
       <div className="flex flex-col gap-1">
         <small className="text-gray-700">Meeting details</small>
-        <h5 className="text-primary-800 font-bold">UCAAS Meeting</h5>
+        <h5 className="text-primary-800 font-bold break-words">
+          {meetState?.meetName || 'Meeting'}
+        </h5>
         <div className="flex flex-col pt-2 gap-1.5">
           <div className="flex gap-3">
             <small className="text-gray-900 font-semibold w-1/4">Host</small>

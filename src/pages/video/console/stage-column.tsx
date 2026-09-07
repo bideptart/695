@@ -246,7 +246,7 @@ const HubView = ({ vc, selfName, onOpenPanel }: Props) => {
         <div className="kv">
           <span className="k">Room link</span>
           <span className="v num">
-            unified.mycountrymobile.com/j/{pmi?.roomId.replace(/ /g, '')}
+            {window.location.host}/video-meet?meetCode={pmi?.roomId.replace(/ /g, '')}
           </span>
         </div>
         <div className="kv">
@@ -263,7 +263,10 @@ const HubView = ({ vc, selfName, onOpenPanel }: Props) => {
             className="btn ghost sm"
             onClick={() =>
               copy(
-                `https://unified.mycountrymobile.com/j/${pmi?.roomId.replace(/ /g, '')}`,
+                // The join page is /video-meet on whichever portal this is;
+                // a hardcoded host sent 695/ucaas users to the wrong site,
+                // and /j/ was never a route.
+                `${window.location.origin}/video-meet?meetCode=${pmi?.roomId.replace(/ /g, '')}`,
                 'Room link',
               )
             }

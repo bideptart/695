@@ -5,9 +5,10 @@ import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { userMeetingFeedback } from '@/services/api';
 import { useMutation } from '@tanstack/react-query';
-import { Star } from 'lucide-react';
+import { Star, Check } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import LogoIcon from '@/assets/images/LogoIcon.svg';
 
 const PostMeetLayout = () => {
   const { isMeetingEnded, userName, userEmail } = useJitsi();
@@ -52,14 +53,23 @@ const PostMeetLayout = () => {
     mutate(payload);
   };
   return (
-    <div className=" w-full h-screen overflow-y-auto p-4">
-      <div className="w-full h-full flex justify-center items-center flex-col gap-2">
-        <h5 className="text-xl font-semibold">Your meeting has ended !</h5>
-        {isMeetingEnded?.reason && <div className="text-md font-medium">{getReasonMessage()}</div>}
-        <p className="text-center text-sm text-gray-700 italic">
-          Your valuable insights are important. Kindly share your rating
-          <br /> and provide any additional feedback.
-        </p>
+    <div className="flex h-full min-h-screen w-full flex-col bg-gray-50">
+      <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-gray-200 bg-white px-5">
+        <img src={LogoIcon} alt="" className="h-6 w-6" />
+        <span className="text-sm font-medium text-gray-700">Meeting ended</span>
+      </header>
+      <div className="flex flex-1 items-center justify-center overflow-y-auto p-4">
+        <div className="flex w-full max-w-md flex-col items-center gap-3 rounded-2xl border border-gray-200 bg-white p-7 text-center shadow-sm">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-500">
+            <Check className="h-6 w-6" />
+          </div>
+          <h5 className="text-lg font-semibold text-gray-900">Your meeting has ended</h5>
+          {isMeetingEnded?.reason && (
+            <div className="text-sm font-medium text-gray-700">{getReasonMessage()}</div>
+          )}
+          <p className="text-center text-sm text-gray-600">
+            How was the call? Your rating and feedback help us improve.
+          </p>
         {!isSubmit ? (
           <>
             <div className="flex gap-3 my-4">
@@ -110,12 +120,13 @@ const PostMeetLayout = () => {
           </>
         ) : (
           <>
-            <h5 className="text-md">Thanks for your feedback.</h5>
-            <Button variant={'outline'} onClick={() => navigate(postMeetingRedirectPath)}>
-              Go Back to Home
+            <h5 className="text-sm font-medium text-gray-900">Thanks for your feedback</h5>
+            <Button variant={'primary'} onClick={() => navigate(postMeetingRedirectPath)}>
+              Done
             </Button>
           </>
         )}
+        </div>
       </div>
     </div>
   );

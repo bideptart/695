@@ -30,14 +30,19 @@ const AllRecording = () => {
     recordingChatModal: false,
   });
 
-  const { data: recordingListData, isPending: isPendingRecordingList } = useQuery({
-    queryKey: ['recordingList'],
+  const {
+    data: recordingListData,
+    isPending: isPendingRecordingList,
+    isError: isErrorRecordingList,
+    isRefetching: isRefetchingRecordingList,
+    refetch: refetchRecordingList,
+  } = useQuery({
+    queryKey: ['recordingList', 'ALL'],
     queryFn: () => recordingList({ recordingType: 'ALL' }),
     select: (data) => data?.data?.data?.result,
   });
 
   const playbackUrl = selectedData?.fileUrl || '';
-  console.log(playbackUrl, 'playbackUrlplaybackUrl');
 
   const playbackTitle =
     selectedData?.meeting?.name ||
@@ -127,6 +132,9 @@ const AllRecording = () => {
           <RecordingListingTable
             records={recordingListData?.rows}
             isLoading={isPendingRecordingList}
+            isError={isErrorRecordingList}
+            isRetrying={isRefetchingRecordingList}
+            onRetry={() => refetchRecordingList()}
             canShare={canShareRecording}
             canOpenChat={canOpenChat}
             onShare={(record) => {
@@ -136,7 +144,6 @@ const AllRecording = () => {
             onPlay={(record) => {
               const mediaUrl = `${getEnv().VITE_API_BASE_URL}/api/media/${company_info?.uuid}/video_recording/${encodeURIComponent(record?.name || '')}`;
               setSelectedData({ ...record, fileUrl: mediaUrl });
-              console.log(record, 'recordrecord', mediaUrl);
               setModalState((prev) => ({ ...prev, playRecordingModal: true }));
             }}
             onFilteredCountChange={setVisibleItems}

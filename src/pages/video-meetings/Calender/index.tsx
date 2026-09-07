@@ -19,6 +19,7 @@ import {
   updateEventTaskStatus,
 } from '@/services/api/index.tsx';
 import AssignMembersStandaloneModal from '../send-invites/assign-members-standalone';
+import { getApiErrorMessage } from '../lib/list-feedback';
 import {
   calendars,
   colors,
@@ -160,7 +161,6 @@ const CalendarPage = () => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [event, setEvent] = useState<ExtendedEvent | null>(null);
-  console.log(event, detailsModal);
 
   const [mainView, setMainView] = useState<'calendar' | 'task-list'>('calendar');
   const [taskViewMode, setTaskViewMode] = useState<'list' | 'grid'>('list');
@@ -222,6 +222,12 @@ const CalendarPage = () => {
       queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTodayEvents'] });
       queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTaskList'] });
       handleAlert({ text: 'Status updated successfully', type: 'success' });
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't update the status. Please try again."),
+        type: 'error',
+      });
     },
   });
 
@@ -314,6 +320,12 @@ const CalendarPage = () => {
     mutationKey: ['saveAccessToken'],
     mutationFn: saveAccessToken,
     onSuccess: () => queryClient.invalidateQueries(['getCalendarAccessToken'], { exact: true }),
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't finish connecting your calendar. Please try again."),
+        type: 'error',
+      });
+    },
     onSettled: () => navigate(window.location.pathname, { replace: true }),
   });
 
@@ -352,10 +364,22 @@ const CalendarPage = () => {
       const newText = deleteMessages[category] || 'Item deleted successfully';
       handleAlert({ text: newText, type: 'success' });
     },
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete this item. Please try again."),
+        type: 'error',
+      });
+    },
   });
 
   const { mutateAsync: mutateMeetingDelete, isPending: isMeetingDeleting } = useMutation({
     mutationFn: meetingDelete,
+    onError: (error: any) => {
+      handleAlert({
+        text: getApiErrorMessage(error, "Couldn't delete the meeting. Please try again."),
+        type: 'error',
+      });
+    },
   });
 
   const toggle = () => {
@@ -549,8 +573,6 @@ const CalendarPage = () => {
     return value instanceof Date ? value : new Date(value);
   };
   const openCustomDetailsPopup = useCallback((schedule: any) => {
-    console.log(schedule, 'schedule????');
-
     setCopiedLink(false);
     setDetailsModal(schedule);
   }, []);
@@ -565,9 +587,15 @@ const CalendarPage = () => {
   const handleCopyLink = () => {
     if (!detailsModal?.raw?.referenceId && !detailsModal?.referenceId) return;
     const meetUrl = `${window.location.origin}/video-meet?meetCode=${detailsModal?.raw?.referenceId || detailsModal?.referenceId}`;
-    navigator.clipboard.writeText(meetUrl);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
+    navigator.clipboard.writeText(meetUrl).then(
+      () => {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2000);
+      },
+      () => {
+        handleAlert({ text: "Couldn't copy the link to the clipboard.", type: 'error' });
+      },
+    );
   };
   const detailsStartDate = getScheduleDate(detailsModal?.start);
   const detailsEndDate = getScheduleDate(detailsModal?.end);
@@ -584,14 +612,6 @@ const CalendarPage = () => {
     detailsRaw?.endTime || detailsRaw?.endUtc,
     loggedInUserTimezone,
   );
-  const validAttendees = Array.isArray(detailsModal?.attendees)
-    ? detailsModal?.attendees?.filter(
-        (email: string): email is string => typeof email === 'string' && email.trim() !== '',
-      )
-    : [];
-
-  console.log(validAttendees);
-
   const isExpired = detailsEndDate ? moment(detailsEndDate).isBefore(moment()) : false;
   const isOngoing =
     detailsStartDate && detailsEndDate
@@ -933,7 +953,6 @@ const CalendarPage = () => {
                     <DropdownMenuItem
                       disabled={iamOnCall}
                       onClick={() => {
-                        console.log(schedule, 'scheduleschedule dropdown');
                         if (schedule.details?.contactPhone) {
                           makeCall(schedule.details.contactPhone, {
                             extraHeaders: [`X-ContactName: ${schedule.details.contactName || ' '}`],
@@ -993,8 +1012,6 @@ const CalendarPage = () => {
                         <DropdownMenuItem
                           className=""
                           onClick={() => {
-                            console.log(schedule, 'scheduleschedule');
-
                             setDetailsModal(null);
                             setModal(true);
                             setEvent({ schedule: schedule });

@@ -740,7 +740,7 @@ const DetailsPane = ({ vc }: { vc: VideoConsole }) => {
     );
   }
 
-  const link = `unified.mycountrymobile.com/j/${meeting.roomId.replace(/ /g, '')}`;
+  const link = `${window.location.host}/video-meet?meetCode=${meeting.roomId.replace(/ /g, '')}`;
 
   return (
     <div className="ppane">

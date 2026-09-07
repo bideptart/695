@@ -22,14 +22,15 @@ const MeetingInfo: FC<MeetingInfoProps> = ({ modalState, setModalState, meetingI
   const timeZoneAbbreviation = getAbbreviationByTimeZone(meetingInfoData?.timezone);
   const isHost = meetingInfoData?.createdById === user_info?.uuid;
   const copyToClipboard = async (text: string) => {
+    if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       handleAlert({ text: 'Copied successfully!', type: 'success' });
     } catch (error) {
       console.error('Failed to copy:', error);
+      handleAlert({ text: "Couldn't copy to the clipboard.", type: 'error' });
     }
   };
-  console.log('password', password);
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>
       <DialogContent className="w-full max-w-[550px] p-5" showCloseButton={false}>
