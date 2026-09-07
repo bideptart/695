@@ -10,9 +10,10 @@ import {
   settingsInitialState,
 } from '@/pages/admin-settings/constants';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
-import { getUserDetails, updateUserSettings } from '@/services/api';
+import { updateUserSettings } from '@/services/api';
+import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FC, useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
@@ -77,11 +78,7 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
     return () => subscription.unsubscribe();
   }, [watch]);
 
-  const { data: userInfoData } = useQuery<any>({
-    queryKey: ['getUserDetailsQueryFn'],
-    queryFn: getUserDetails,
-    select: (data) => data?.data?.data?.result,
-  });
+  const { data: userInfoData } = useUserDetails();
 
   const { mutate: mutateGeneralSettings, isPending: PendingGeneralSettings } = useMutation({
     mutationFn: updateUserSettings,
@@ -90,9 +87,7 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
         text: 'General Settings updated successfully!',
         type: 'success',
       });
-      queryClient.invalidateQueries(['getUsersDetails', 'getUserDetailsQueryFn'], {
-        exact: true,
-      });
+      invalidateUserDetails(queryClient);
       invalidateGlobalUsersDirectory(queryClient);
     },
   });

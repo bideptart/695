@@ -8,7 +8,8 @@ import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-di
 import { basicInitialState } from '@/pages/admin-settings/constants';
 import ProfileForm, { JOB_TITLE_MAX } from './profile-form';
 import '@/components/mcm/mcm-page.css';
-import { getUserDetails, mediaUploadUrl, userProfileUpdate } from '@/services/api';
+import { mediaUploadUrl, userProfileUpdate } from '@/services/api';
+import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -64,11 +65,7 @@ const BasicInfoSettings = () => {
 
   const { handleSubmit, setValue, watch } = methods;
 
-  const { data: userInfoData, isPending: PendingUserData } = useQuery({
-    queryKey: ['getUserDetailsQueryFn'],
-    queryFn: getUserDetails,
-    select: (data) => data?.data?.data?.result,
-  });
+  const { data: userInfoData, isPending: PendingUserData } = useUserDetails();
 
   /* Pronouns and interface language live on the new five-field endpoint;
      /api/user/info does not return them. `null` here means the server has no
@@ -83,9 +80,7 @@ const BasicInfoSettings = () => {
 
   const afterSave = (message: string) => {
     handleAlert({ text: message, type: 'success' });
-    queryClient.invalidateQueries(['getUsersDetails', 'getUserDetailsQueryFn'], {
-      exact: true,
-    });
+    invalidateUserDetails(queryClient);
     queryClient.invalidateQueries({ queryKey: SELF_PROFILE_QUERY_KEY });
     invalidateGlobalUsersDirectory(queryClient);
     setLoader(false);
@@ -149,7 +144,9 @@ const BasicInfoSettings = () => {
             method: 'PUT',
             body: file,
           });
-          if (uploadFileResponse.status === 200) {
+          /* Presigned S3 PUT answers 204 (or 200) on success — `.ok` covers the
+             whole 2xx range; `=== 200` treated a good upload as a silent no-op. */
+          if (uploadFileResponse.ok) {
             setValue('profile', file_name);
             /* A new picture undoes an earlier removal in the same session —
                without this the save would still send the removal. */

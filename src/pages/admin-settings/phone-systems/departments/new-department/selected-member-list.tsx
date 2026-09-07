@@ -18,6 +18,12 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { FC, type ReactNode } from 'react';
+import { memberKey } from '@/lib/queue-members';
+
+/* Identity for drag/drop: the id when present, otherwise the extension. Keying
+   on user_uuid alone broke reordering silently whenever the id was blank or
+   duplicated. Mirrors dedupeMembers on the save path. */
+const rowId = (m: any): string => String(m?.user_uuid || '').trim() || memberKey(m);
 
 type Member = {
   label: string;
@@ -40,10 +46,10 @@ const DraggableMember = ({
   index: number;
   renderRight?: (member: Member, index: number) => ReactNode;
 }) => {
-  const { user_uuid, label, email, role = '', value, profile = '' } = member;
+  const { label, email, role = '', value, profile = '' } = member;
 
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({
-    id: user_uuid,
+    id: rowId(member),
   });
 
   const style = {
@@ -96,8 +102,8 @@ const SelectedMemberList: FC<{
     const { active, over } = event;
 
     if (active.id !== over?.id) {
-      const oldIndex = members.findIndex((m: any) => m.user_uuid === active.id);
-      const newIndex = members.findIndex((m: any) => m.user_uuid === over?.id);
+      const oldIndex = members.findIndex((m: any) => rowId(m) === active.id);
+      const newIndex = members.findIndex((m: any) => rowId(m) === over?.id);
 
       const newMembers = arrayMove(members, oldIndex, newIndex);
       setValue('members', newMembers);
@@ -107,12 +113,12 @@ const SelectedMemberList: FC<{
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <SortableContext
-        items={members?.map((m: any) => m.user_uuid)}
+        items={members?.map((m: any) => rowId(m))}
         strategy={verticalListSortingStrategy}
       >
         {members.map((member: Member, index: number) => (
           <DraggableMember
-            key={member.user_uuid}
+            key={rowId(member)}
             member={member}
             index={index}
             renderRight={renderRight}

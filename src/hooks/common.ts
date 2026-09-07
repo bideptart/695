@@ -45,7 +45,7 @@ interface GetExtensionsPayload {
 export const useGetGreetings = (params?: any) => {
   const { data: greetingData } = useQuery<RawGreetingResponse, Error, GreetingItem[]>({
     queryKey: ['greetings', params],
-    queryFn: () => getGreetings({ page: 1, limit: 1000, search: '', type: 'all', ...params }),
+    queryFn: () => getGreetings({ page: 1, limit: 200, search: '', type: 'all', ...params }),
     select: (res) => res?.data?.data?.result?.rows ?? [],
     /* The recording library is asked for by six different screens, several of
        which sit on the same page, and it is a thousand-row request. Without a
@@ -92,7 +92,7 @@ export const useGetAssignedDIDNumbers = (uuid?: string) => {
     queryFn: () =>
       getAssignDidList({
         page: 1,
-        limit: 1000,
+        limit: 200,
         filters: [],
         search: '',
         ...(uuid && { user_uuid: uuid || '' }),
@@ -154,7 +154,7 @@ export const useGetIVR = (params?: any) => {
 export const useGetQueueList = (params?: any) => {
   return useQuery({
     queryKey: ['getCallQueueListQuery', params],
-    queryFn: () => callQueueList({ page: 1, limit: 1000, ...params }),
+    queryFn: () => callQueueList({ page: 1, limit: 200, ...params }),
     select: (data) => data?.data?.data?.result?.rows || [],
   });
 };
@@ -202,7 +202,7 @@ export const useFetchContact = (payload?: any) => {
 export const useGetGroupList = (type?: any) => {
   return useQuery({
     queryKey: ['getGroupListQuery', type],
-    queryFn: () => getGroupList({ page: 1, limit: 1000, ...type }),
+    queryFn: () => getGroupList({ page: 1, limit: 200, ...type }),
     select: (data) => data?.data?.data?.result?.rows || [],
   });
 };

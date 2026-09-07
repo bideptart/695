@@ -10,6 +10,7 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { Search } from 'lucide-react';
 import useDebounce from '@/hooks/use-debounce';
 import { SearchLine } from '@/assets/icons';
+import { canManage } from '@/lib/queue-members';
 
 interface Member {
   first_name: string;
@@ -27,14 +28,17 @@ interface Member {
 
 // Checkbox cell component with internal form subscription and logic
 const MemberCheckboxCell = ({ memberData }: { memberData: Member }) => {
-  const { control, setValue, clearErrors } = useFormContext();
+  const { control, setValue, clearErrors, getValues } = useFormContext();
   const members = useWatch({ control, name: 'members', defaultValue: [] });
-  const manager = useWatch({ control, name: 'manager', defaultValue: { value: '' } });
   const isChecked =
     Array.isArray(members) && members.some((item: any) => item?.value === memberData?.extension);
 
   const handleCheckChange = useCallback(
     (checked: boolean) => {
+      /* Read the list at click time, not from a value closed over at the last
+         render — ticking a second person off a stale snapshot dropped the
+         first. */
+      const list: any[] = getValues('members') || [];
       if (checked) {
         const newValue = {
           label: memberData.last_name
@@ -48,25 +52,25 @@ const MemberCheckboxCell = ({ memberData }: { memberData: Member }) => {
         };
 
         // Check if member already exists to ensure uniqueness
-        const memberExists = members.some(
+        const memberExists = list.some(
           (member: any) =>
             member.value === newValue.value || member.user_uuid === newValue.user_uuid,
         );
 
         if (!memberExists) {
-          setValue('members', [...members, newValue], { shouldValidate: true });
+          setValue('members', [...list, newValue], { shouldValidate: true });
           clearErrors('members');
         }
       } else {
-        const filteredMembers = members.filter((el: any) => el.value !== memberData.extension);
+        const filteredMembers = list.filter((el: any) => el.value !== memberData.extension);
         setValue('members', filteredMembers, { shouldValidate: true });
-        if (memberData.extension === manager?.value) {
+        if (memberData.extension === getValues('manager')?.value) {
           setValue('manager', { value: '' });
           clearErrors('manager');
         }
       }
     },
-    [memberData, members, manager, setValue, clearErrors],
+    [memberData, setValue, clearErrors, getValues],
   );
 
   return (
@@ -80,21 +84,22 @@ MemberCheckboxCell.displayName = 'MemberCheckboxCell';
 
 // Manager radio cell component with internal form subscription and logic
 const ManagerRadioCell = ({ memberData }: { memberData: Member }) => {
-  const { control, setValue, clearErrors } = useFormContext();
+  const { control, setValue, clearErrors, getValues } = useFormContext();
   const members = useWatch({ control, name: 'members', defaultValue: [] });
   const manager = useWatch({ control, name: 'manager', defaultValue: { value: '' } });
-  // memberData?.custom_role_data?.name ||
-  const role = memberData?.role_data?.name || memberData?.role;
+  /* canManage reads custom_role_data first, then role_data, then role — a
+     person shown as MANAGER via a custom role could not be picked before. */
   const isEnabled =
     Array.isArray(members) &&
     members.some((item: any) => item?.value === memberData?.extension) &&
-    ['MANAGER', 'ADMIN', 'SUB-ADMIN'].includes(role);
+    canManage(memberData);
 
   const handleManagerChange = useCallback(
     (value: string) => {
-      if (memberData.role === 'AGENT') return;
+      if (!canManage(memberData)) return;
 
       if (value === 'true') {
+        const list: any[] = getValues('members') || [];
         const managerVal = {
           value: memberData.extension || memberData.value || '',
           label: memberData.last_name
@@ -105,15 +110,15 @@ const ManagerRadioCell = ({ memberData }: { memberData: Member }) => {
           role: memberData.custom_role_data?.name || memberData.role_data?.name || memberData.role,
           user_uuid: memberData.uuid,
         };
-        const memberExists = members.some((m: any) => m.value === managerVal.value);
-        const updatedMembers = memberExists ? [...members] : [...members, managerVal];
+        const memberExists = list.some((m: any) => m.value === managerVal.value);
+        const updatedMembers = memberExists ? [...list] : [...list, managerVal];
 
         setValue('manager', managerVal);
         setValue('members', updatedMembers, { shouldValidate: true });
         clearErrors('manager');
       }
     },
-    [memberData, members, setValue, clearErrors],
+    [memberData, setValue, clearErrors, getValues],
   );
 
   return (
@@ -186,8 +191,10 @@ const SelectAllHeader = ({ currentMembers }: { currentMembers: Member[] }) => {
 
   const handleSelectAllChange = useCallback(
     (checked: boolean) => {
+      /* Read the list at click time, not from a render-time snapshot. */
+      const list: any[] = getValues('members') || [];
       if (checked) {
-        const newMembers = [...members];
+        const newMembers = [...list];
         currentMembers.forEach((member) => {
           const extension = member.extension || member.value || '';
           if (!newMembers.some((m: any) => m.value === extension)) {
@@ -207,7 +214,7 @@ const SelectAllHeader = ({ currentMembers }: { currentMembers: Member[] }) => {
         clearErrors('members');
       } else {
         const currentExtensions = currentMembers.map((m) => m.extension);
-        const filteredMembers = members.filter((m: any) => !currentExtensions.includes(m.value));
+        const filteredMembers = list.filter((m: any) => !currentExtensions.includes(m.value));
         setValue('members', filteredMembers, { shouldValidate: true });
 
         const manager = getValues('manager');
@@ -217,7 +224,7 @@ const SelectAllHeader = ({ currentMembers }: { currentMembers: Member[] }) => {
         }
       }
     },
-    [currentMembers, members, setValue, clearErrors, getValues],
+    [currentMembers, setValue, clearErrors, getValues],
   );
 
   return (

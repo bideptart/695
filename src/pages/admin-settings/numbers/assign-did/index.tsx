@@ -45,8 +45,11 @@ const AssignDIDNumber: FC<IAsiignDIDProps> = ({ modalState, setModalState, selec
   const queryClient: any = useQueryClient();
 
   const { data: DIDUnassignList = [] } = useQuery({
-    queryKey: ['numbersInventoryTable'],
-    queryFn: () => allNumbersList({ type: 'inventory' }),
+    /* Shared key so invalidateNumberLists() refreshes this after an assign;
+       explicit limit so more than the server's default first page of spare
+       numbers is pickable. */
+    queryKey: ['inventoryNumbersList'],
+    queryFn: () => allNumbersList({ type: 'inventory', page: 1, limit: 200 }),
     select: (data) => data?.data?.data?.result?.rows || [],
   });
 

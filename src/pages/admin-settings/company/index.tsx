@@ -140,17 +140,28 @@ const CompanyInfo = () => {
         timezone: site?.timezone,
         is_default: '1',
       }),
-    onSuccess: async (_response: any, site: any) => {
-      const fresh: any = await fetchSiteList({ page: 1, limit: 200 });
-      const rows: any[] = fresh?.data?.data?.result?.rows || [];
-      const moved = rows.find((row: any) => row?.uuid === site?.uuid)?.is_default === '1';
-
+    onSuccess: async (response: any, site: any) => {
       queryClient.invalidateQueries({ queryKey: ['siteList'] });
+
+      /* Prefer the write's own response. Only re-read if it did not echo the
+         updated row, and if that read does not contain the row at all (it can
+         sit past the first page on a large org) treat the 2xx write as done
+         rather than telling the admin it was refused. */
+      const updated = response?.data?.data?.result;
+      let moved: boolean | undefined =
+        updated?.uuid === site?.uuid ? String(updated?.is_default) === '1' : undefined;
+
+      if (moved === undefined) {
+        const fresh: any = await fetchSiteList({ page: 1, limit: 200 });
+        const rows: any[] = fresh?.data?.data?.result?.rows || [];
+        const row = rows.find((r: any) => r?.uuid === site?.uuid);
+        moved = row ? String(row?.is_default) === '1' : true;
+      }
 
       handleAlert({
         text: moved
           ? `${site?.name || 'That location'} is now your main location.`
-          : 'The server did not accept the change, so your main location is unchanged. This needs a change on the API side.',
+          : 'The change was not accepted, so your main location is unchanged.',
         type: moved ? 'success' : 'error',
       });
     },

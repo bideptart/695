@@ -9,6 +9,7 @@ import CustomTooltip from '@/components/custom/custom-tooltip';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
+import { invalidateRoleLists } from '@/lib/role-list-cache';
 import { useUser } from '@/hooks/use-user';
 import AssignUsersModal from './assign-users-modal';
 
@@ -30,7 +31,7 @@ const UserRoles = () => {
         text: data?.data?.data?.message || 'Custom role deleted successfully!',
         type: 'success',
       });
-      queryClient.invalidateQueries(['rolesList']);
+      invalidateRoleLists(queryClient);
       setIsDeleteRole(false);
     },
   });

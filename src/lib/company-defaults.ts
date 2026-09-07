@@ -274,21 +274,31 @@ const saveViaSections = async (input: SaveCompanyDefaultsInput): Promise<Company
     try {
       result = await saveSection({ section, settings, version: versions[section] });
     } catch (error: any) {
+      /* Sections sent before this one already persisted; the rest never ran.
+         A real rollback needs the server — this at least tells the admin
+         exactly what landed so they can reopen and retry only what failed. */
+      const partial = { saved: saved.map((s) => s.section), failedAt: section };
+      (error as any).partialSave = partial;
+      const savedNote = partial.saved.length
+        ? ` Saved: ${partial.saved.join(', ')}. Not saved: ${section}. Reopen the page and retry the rest.`
+        : '';
+
       if (isVersionConflict(error)) {
         /* Told here as well as thrown, so a screen with no onError of its own
            still says it; a screen with one shows the same words again, and the
            toast helper replaces rather than stacks. */
-        handleAlert({ text: STALE_SAVE_MESSAGE, type: 'error' });
+        handleAlert({ text: `${STALE_SAVE_MESSAGE}${savedNote}`, type: 'error' });
         const conflict: any = new Error(STALE_SAVE_MESSAGE);
         conflict.name = 'CompanySettingsConflict';
         conflict.section = section;
         conflict.status = 409;
         conflict.current = error?.response?.data?.data?.result ?? error?.response?.data ?? null;
         conflict.response = { status: 409, data: { message: STALE_SAVE_MESSAGE } };
+        conflict.partialSave = partial;
         throw conflict;
       }
       if (Number(error?.response?.status) !== 401) {
-        handleAlert({ text: describeRequestError(error), type: 'error' });
+        handleAlert({ text: `${describeRequestError(error)}${savedNote}`, type: 'error' });
       }
       throw error;
     }

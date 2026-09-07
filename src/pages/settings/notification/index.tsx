@@ -1,10 +1,11 @@
-import { getUserDetails, updateUserSettings } from '@/services/api';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { updateUserSettings } from '@/services/api';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { NOTIFICATION_SETTINGS_INITIAL, NOTIFICATION_TYPES_LIST } from '../constant';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
+import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -14,11 +15,7 @@ import PhoneInput from 'react-phone-input-2';
 
 const SettingsNotification = () => {
   // const breadcrumbData = [{ label: 'Settings' }, { label: 'Notification' }];
-  const { data: userInfoData } = useQuery({
-    queryKey: ['getUserDetailsForNotification'],
-    queryFn: getUserDetails,
-    select: (data) => data?.data?.data?.result,
-  });
+  const { data: userInfoData } = useUserDetails();
 
   const queryClient: any = useQueryClient();
   const { setValue, watch, handleSubmit, reset } = useForm<any>({
@@ -29,7 +26,7 @@ const SettingsNotification = () => {
   const { mutate, isPending } = useMutation({
     mutationFn: updateUserSettings,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['userInfo'] });
+      invalidateUserDetails(queryClient);
       invalidateGlobalUsersDirectory(queryClient);
       handleAlert({
         text: 'Notification settings saved successfully!',

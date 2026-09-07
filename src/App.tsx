@@ -1,3 +1,4 @@
+import { getEnv } from '@/lib/utils';
 import { RouterProvider } from 'react-router-dom';
 import { router } from './router';
 import UserProvider from './context/user-context';
@@ -42,8 +43,10 @@ const queryClient = new QueryClient({
 
 const GoogleOAuthProviderWrapper = ({ children }: { children: React.ReactNode }) => {
   const { user } = useUser();
-  const DEFAULT_CLIENT_ID =
-    '285675733526-2o55qj8ogir1d5qfl9jugpccmg4o96mb.apps.googleusercontent.com';
+  // The fallback client comes from the build's env, not from the source, so a
+  // white-label portal without its own Google client no longer signs people in
+  // through the MyCountryMobile one by accident.
+  const DEFAULT_CLIENT_ID = String(getEnv().VITE_GOOGLE_CLIENT_ID || '').trim();
   const googleClientId = user?.google_client_id || DEFAULT_CLIENT_ID;
 
   return (

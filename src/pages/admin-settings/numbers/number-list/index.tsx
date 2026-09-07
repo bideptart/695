@@ -187,7 +187,13 @@ const NumberList = () => {
   const virtualNumberAccess = features?.plan_features?.virtual_numbers || {};
 
   const handleAddNumber = () => {
-    if (isTrial) return;
+    if (isTrial) {
+      handleAlert({
+        text: 'Buying numbers isn’t available on a trial. Upgrade your plan to add numbers.',
+        type: 'error',
+      });
+      return;
+    }
 
     if (isPlanExpired) {
       handleAlert({
@@ -373,7 +379,7 @@ const NumberList = () => {
       },
       {
         header: 'Assigned to',
-        accessorKey: 'uuid',
+        id: 'assigned_to',
         cell: ({ row }: any) => {
           const data = row?.original?.User || {};
           if (data?.first_name) {
@@ -395,7 +401,7 @@ const NumberList = () => {
       },
       {
         header: 'Forwarded to',
-        accessorKey: 'uuid',
+        id: 'forwarded_to',
         cell: ({ row }: any) => {
           const data = row?.original || {};
 
@@ -483,7 +489,7 @@ const NumberList = () => {
 
     base.push({
       header: 'Site',
-      accessorKey: 'type',
+      id: 'site',
       cell: ({ row: { original: _val } }: any) => _val?.Site?.name ?? '--',
     });
 
@@ -652,7 +658,9 @@ const NumberList = () => {
         title={view.title}
         description={view.description}
         actions={
-          !isTrial && view.showAddNumber && virtualNumberAccess?.action?.buy ? (
+          view.showAddNumber && virtualNumberAccess?.action?.buy ? (
+            /* Shown on trial too — the click explains why it is unavailable
+               rather than the button silently doing nothing / not appearing. */
             <button type="button" className="btn primary" onClick={handleAddNumber}>
               <Plus className="w-3 h-3" />
               Add number

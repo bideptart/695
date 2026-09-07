@@ -59,7 +59,9 @@ const IvrMenus: FC = () => {
   const { mutate: deleteIvrMutate, isPending: isDeletePending } = useMutation({
     mutationFn: deleteIvr,
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries(['fetchIvrList'], { exact: true });
+      /* v5 filters form. Not `exact` — TableManager's real key is
+         ['fetchIvrList', { page, limit, ... }], so a prefix match is required. */
+      queryClient.invalidateQueries({ queryKey: ['fetchIvrList'] });
       handleAlert({ text: data?.data?.data?.message, type: 'success' });
       setDeleteIVRMenu(null);
     },

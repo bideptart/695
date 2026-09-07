@@ -197,10 +197,11 @@ const Security = () => {
             </div>
           ) : (
             ownDevices &&
-            ownDevices?.map((item: any) => {
+            ownDevices?.map((item: any, index: number) => {
               return (
                 <div
-                  className="border cursor-pointer p-3 flex sm:flex-row flex-col  gap-2 rounded-lg sm:justify-between bg-white  
+                  key={item?.uuid ?? index}
+                  className="border cursor-pointer p-3 flex sm:flex-row flex-col  gap-2 rounded-lg sm:justify-between bg-white
                   "
                 >
                   <div className="flex sm:items-center xs:justify-start xs:items-start gap-3 w-full">

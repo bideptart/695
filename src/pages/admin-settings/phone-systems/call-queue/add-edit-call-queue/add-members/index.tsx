@@ -12,6 +12,7 @@ import { FC, useState, useMemo, memo, useCallback } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import useDebounce from '@/hooks/use-debounce';
 import { SearchLine } from '@/assets/icons';
+import GroupPicker from './group-picker';
 
 interface IMEMBER {
   first_name: string;
@@ -401,6 +402,62 @@ const ChosenStrip = () => {
   );
 };
 
+/**
+ * Where the people you are adding come from.
+ *
+ * One at a time from the list is how this screen has always worked, and it
+ * stays the default because it is what most queues need. Groups are the other
+ * way an admin already keeps a team written down, so a queue that rings Support
+ * no longer means finding the same six people again by hand.
+ *
+ * A pair of panes rather than two lists stacked on one page: both need a search
+ * of their own and both are long, and side by side they read as one confusing
+ * list of ticks that do different things. Who is on the queue stays above both,
+ * so whichever pane you are in you can see the result.
+ */
+type MemberSource = 'people' | 'groups';
+
+const SourceTabs = ({
+  value,
+  onChange,
+}: {
+  value: MemberSource;
+  onChange: (next: MemberSource) => void;
+}) => {
+  const tabs: { id: MemberSource; label: string }[] = [
+    { id: 'people', label: 'People' },
+    { id: 'groups', label: 'Groups' },
+  ];
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Add people to this queue from"
+      className="inline-flex w-fit items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1"
+    >
+      {tabs.map((tab) => {
+        const isActive = value === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onChange(tab.id)}
+            className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+              isActive
+                ? 'bg-white font-semibold text-primary shadow-sm'
+                : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 const AddMembers: FC = () => {
   const {
     watch,
@@ -408,6 +465,7 @@ const AddMembers: FC = () => {
   } = useFormContext();
 
   const selectedSite = watch('site_uuid')?.value;
+  const [source, setSource] = useState<MemberSource>('people');
   /* How many are actually on the queue, not how many rows are listed. Read from
      the form rather than the table so it counts people the search has hidden. */
   const selectedCount = (watch('members') || []).length;
@@ -472,24 +530,33 @@ const AddMembers: FC = () => {
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <SettingCard
         title="Who this queue rings"
-        description="Tick somebody to put them on this queue, untick to take them off - that is all there is to it, there is nothing separate to save or delete. Only people at the location chosen on Basic info are listed."
+        description={
+          source === 'people'
+            ? 'Tick somebody to put them on this queue, untick to take them off. The change is kept when you press Submit on the last step; closing this drawer discards it. Only people at the location chosen on Basic info are listed.'
+            : 'Add a whole team at once. The people in the group are put on this queue exactly as if you had ticked each of them, so you can still take any of them off again individually.'
+        }
         note="Whoever runs the queue is chosen for you as soon as somebody eligible joins. Click a different Manager circle to change it."
         aside={
-          <div className="relative w-full min-w-[15rem] max-w-sm">
-            <Input
-              type="text"
-              placeholder="Search by name, email or extension"
-              IconPosition="left-0 pl-2 inset-y-0"
-              value={searchKey}
-              Icon={<SearchLine className="text-gray-700" />}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (value.startsWith(' ')) return;
-                setSearchKey(e.target.value);
-              }}
-              className="w-full pl-10"
-            />
-          </div>
+          /* The groups pane searches groups, not people, and has a box of its
+             own - two search boxes meaning different things in one header is
+             how somebody ends up typing a name into the wrong one. */
+          source === 'people' ? (
+            <div className="relative w-full min-w-[15rem] max-w-sm">
+              <Input
+                type="text"
+                placeholder="Search by name, email or extension"
+                IconPosition="left-0 pl-2 inset-y-0"
+                value={searchKey}
+                Icon={<SearchLine className="text-gray-700" />}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  if (value.startsWith(' ')) return;
+                  setSearchKey(e.target.value);
+                }}
+                className="w-full pl-10"
+              />
+            </div>
+          ) : null
         }
       >
         {/* Errors sit inside the card rather than floating above the tab, so it is
@@ -506,25 +573,33 @@ const AddMembers: FC = () => {
         )}
 
         <div className="flex flex-col gap-3 py-3">
+          {/* Who is on the queue sits above both panes, so adding a group shows
+              its effect in the same place ticking a person does. */}
           <ChosenStrip />
 
-          <TableManager
-            {...{
-              emptyTablePlaceholder: 'Nobody at this location',
-              descriptionEmptyTable:
-                'Only people at the location chosen on Basic info are listed. Change the location, or add people first.',
-              columns,
-              fetcherKey: 'forwardActionType',
-              fetcherFn: forwardActionType,
-              onSuccess: handleSuccess,
-              extraParams: {
-                site_uuid: selectedSite,
-                type: 'EXTENSION',
-                search: debouncedSearchKey,
-              },
-              customClass: 'min-h-[18rem]',
-            }}
-          />
+          <SourceTabs value={source} onChange={setSource} />
+
+          {source === 'people' ? (
+            <TableManager
+              {...{
+                emptyTablePlaceholder: 'Nobody at this location',
+                descriptionEmptyTable:
+                  'Only people at the location chosen on Basic info are listed. Change the location, or add people first.',
+                columns,
+                fetcherKey: 'forwardActionType',
+                fetcherFn: forwardActionType,
+                onSuccess: handleSuccess,
+                extraParams: {
+                  site_uuid: selectedSite,
+                  type: 'EXTENSION',
+                  search: debouncedSearchKey,
+                },
+                customClass: 'min-h-[18rem]',
+              }}
+            />
+          ) : (
+            <GroupPicker queueSite={selectedSite} />
+          )}
         </div>
       </SettingCard>
     </div>

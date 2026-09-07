@@ -107,7 +107,9 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
           isFaxNumber
             ? getFaxDidCountryList({ limit: 200, page: 1 })
             : getDidCountryList({
-                limit: 100,
+                /* 200 is the API's max page size (the request layer clamps
+                   anything higher); 100 dropped countries past the first page. */
+                limit: 200,
                 page: 1,
                 filter: [
                   {
@@ -146,6 +148,10 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
           getDidPrefixes({
             country_iso: watchLocation?.value,
             region_id: watchStateProvince?.value,
+            /* Explicit max page size — the list was relying on an unknown
+               server default and area codes past it were unreachable. */
+            limit: 200,
+            page: 1,
           }),
         select: (data: any) => data?.data?.data?.result?.rows || [],
         enabled: !isFaxNumber && !!(watchLocation?.value && watchStateProvince?.value),

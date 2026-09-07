@@ -57,7 +57,7 @@ const Hours: FC<IHoursProps> = ({ type: hourType, isUser, result = [], features 
   const { data: queueList = [] } = useGetQueueList();
   const { data: aiAgentList = [] } = useQuery({
     queryKey: ['getAIReceptionistList'],
-    queryFn: () => getAIReceptionistList({ page: 1, limit: 1000, filters: [], search: '' }),
+    queryFn: () => getAIReceptionistList({ page: 1, limit: 200, filters: [], search: '' }),
     select: (data) => data?.data?.data?.result?.rows || [],
   });
 

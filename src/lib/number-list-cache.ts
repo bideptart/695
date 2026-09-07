@@ -31,6 +31,9 @@ export const NUMBER_LIST_QUERY_KEYS = [
   /* The By line view walks every page of the same endpoint and groups the
      result, so a label or a forwarding change makes it stale too. */
   'numbersByLine',
+  /* The Released view is its own endpoint, but releasing a number is exactly
+     what puts a row there, so a release has to mark it stale as well. */
+  'releasedNumbersList',
 ] as const;
 
 /* Anything a number change also makes stale. */

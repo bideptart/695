@@ -12,6 +12,7 @@ import SelectRole from './select-role';
 import { extractPlanFeatures, useCompanyFeatures } from '@/hooks/rbac';
 import Loader from '@/components/custom/loader';
 import { handleAlert, sanitizePlainTextInput } from '@/lib/utils';
+import { invalidateRoleLists } from '@/lib/role-list-cache';
 import '@/components/mcm/mcm-page.css';
 
 interface AddEditRoleProps {
@@ -51,7 +52,7 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
         text: data?.data?.data?.message || 'Custom role updated successfully!',
         type: 'success',
       });
-      queryClient.invalidateQueries(['rolesList'], { exact: true });
+      invalidateRoleLists(queryClient);
       setDrawerState(false);
     },
   });

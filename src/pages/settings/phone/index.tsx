@@ -1,7 +1,8 @@
 import CallRules from '@/pages/admin-settings/people/update-forwarding/call-rules';
-import { getUserDetails, updateUserSettings } from '@/services/api';
+import { updateUserSettings } from '@/services/api';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { phoneSettingsSchema } from './schema';
@@ -15,11 +16,7 @@ import '@/components/mcm/mcm-page.css';
 const IncomingCalls = () => {
   const [schemaContext, setSchemaContext] = useState(null);
   const queryClient: any = useQueryClient();
-  const { data: userDetails } = useQuery({
-    queryKey: ['userInfoForPhoneSettings'],
-    queryFn: getUserDetails,
-    select: (data) => data?.data?.data?.result || [],
-  });
+  const { data: userDetails } = useUserDetails();
   const methods = useForm<any>({
     mode: 'all',
     defaultValues: { CallRules },
@@ -41,9 +38,7 @@ const IncomingCalls = () => {
   const { mutate: mutateUpdateMember, isPending: isPendingUpdateMember } = useMutation({
     mutationFn: updateUserSettings,
     onSuccess: (data) => {
-      queryClient.invalidateQueries(['userInfoForPhoneSettings', 'getUsersDetails'], {
-        exact: true,
-      });
+      invalidateUserDetails(queryClient);
       invalidateGlobalUsersDirectory(queryClient);
       handleAlert({
         text: data?.data?.message || 'Settings updated successfully!',

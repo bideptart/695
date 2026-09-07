@@ -50,7 +50,10 @@ const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
   const extension = String(info?.extension || '').trim();
   const fullName = `${info?.first_name || ''} ${info?.last_name || ''}`.trim();
 
-  const { data: assignedNumbers = [] } = useGetAssignedDIDNumbers(info?.uuid || userInfo?.uuid);
+  /* No argument: this screen is always the signed-in user's own profile, so the
+     "own numbers" call is correct and shares one cache entry with
+     how-calls-reach-you instead of firing a second identical request. */
+  const { data: assignedNumbers = [] } = useGetAssignedDIDNumbers();
 
   const rules = asObject(userInfo?.call_forwarding);
   const greetings = asObject(userInfo?.greetings);

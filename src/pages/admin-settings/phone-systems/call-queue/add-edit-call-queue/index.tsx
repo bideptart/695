@@ -331,7 +331,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
           await attachPendingNumbers(pending, String(watch('extension') || ''));
         }
 
-        queryClient.invalidateQueries(['callQueueListQueryFn'], { exact: true });
+        queryClient.invalidateQueries({ queryKey: ['callQueueListQueryFn'] });
         setDrawerState(false);
       }
     },
@@ -356,10 +356,23 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
       all_agent_busy = {},
       delay = {},
     } = greetings;
-    const { name: countryName, ...otherValues } = operational_hours.regional.country || {};
-    const { name: countryCodeName, ...otherCountryCodeValues } =
-      operational_hours.regional.country_code || {};
-    console.info(countryName, countryCodeName);
+    /* Every greeting slot must round-trip uuid + is_default, or a stock/default
+       recording resolves to the wrong path and the player shows "Unable to load
+       this recording." after a reload. Mirrors IVR's getGreetingConfig. */
+    const queueGreetingConfig = (slot: any) => ({
+      enabled: slot?.enabled || false,
+      value: slot?.value?.value || '',
+      label: slot?.value?.label || '',
+      uuid: slot?.value?.uuid,
+      is_default: slot?.value?.is_default,
+    });
+
+    /* country / country_code without their display `name` — the API stores the
+       code fields only. */
+    const otherValues = { ...(operational_hours.regional.country || {}) };
+    delete otherValues.name;
+    const otherCountryCodeValues = { ...(operational_hours.regional.country_code || {}) };
+    delete otherCountryCodeValues.name;
     const settings = {
       operational_hours: {
         type: operational_hours?.type,
@@ -464,40 +477,14 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
         },
       },
       media: {
-        welcome: {
-          enabled: welcome?.enabled || false,
-          value: welcome?.value?.value || '',
-          label: welcome?.value?.label || '',
-        },
-        hold: {
-          enabled: hold?.enabled || false,
-          value: hold?.value?.value || '',
-          label: hold?.value?.label || '',
-        },
-        waiting: {
-          enabled: waiting?.enabled || false,
-          value: waiting?.value?.value || '',
-          label: waiting?.value?.label || '',
-        },
-        ring_tone: {
-          enabled: ring_tone?.enabled || false,
-          value: ring_tone?.value?.value || '',
-          label: ring_tone?.value?.label || '',
-        },
-        no_agent_available: {
-          enabled: no_agent_available?.enabled || false,
-          value: no_agent_available?.value?.value || '',
-          label: no_agent_available?.value?.label || '',
-        },
-        all_agent_busy: {
-          enabled: all_agent_busy?.enabled || false,
-          value: all_agent_busy?.value?.value || '',
-          label: all_agent_busy?.value?.label || '',
-        },
+        welcome: queueGreetingConfig(welcome),
+        hold: queueGreetingConfig(hold),
+        waiting: queueGreetingConfig(waiting),
+        ring_tone: queueGreetingConfig(ring_tone),
+        no_agent_available: queueGreetingConfig(no_agent_available),
+        all_agent_busy: queueGreetingConfig(all_agent_busy),
         delay: {
-          enabled: delay?.enabled || false,
-          value: delay?.value?.value || '',
-          label: delay?.value?.label || '',
+          ...queueGreetingConfig(delay),
           interval_seconds: Number(delay?.interval_seconds) || DELAY_GREETING_DEFAULT_INTERVAL,
         },
       },
@@ -526,19 +513,23 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
     // Remove duplicates from members array before sending payload for safety
     const members =
       watch('members')?.map((m: any) => {
-        const { label, value, ring_time, timeout, ...rest } = m;
-        console.info(label, value);
-        return {
-          ...rest,
-          timeout: seedDeviceRingTime(ring_time ?? timeout, companySettings).value,
-        };
+        const memberPayload = { ...m };
+        delete memberPayload.label;
+        delete memberPayload.value;
+        delete memberPayload.ring_time;
+        memberPayload.timeout = seedDeviceRingTime(
+          m.ring_time ?? m.timeout,
+          companySettings,
+        ).value;
+        return memberPayload;
       }) || [];
     /* Keyed on the id, falling back to the extension. Keying on the id alone
        collapsed the whole queue to one person whenever the people list came
        back under the other id spelling and every member's was blank. */
     const uniqueMembers = dedupeMembers(members);
-    const { label, value, ...manager } = watch('manager');
-    console.info(label, value);
+    const manager = { ...(watch('manager') || {}) };
+    delete manager.label;
+    delete manager.value;
     const payload = {
       name: watch('name'),
       extension: watch('extension')?.toString() || '',
@@ -602,55 +593,28 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
       });
     }
 
+    /* Read uuid + is_default back too — see queueGreetingConfig on the save
+       side. Without them a stored stock recording plays once and then fails
+       with "Unable to load this recording." after a reload. */
+    const hydrateGreetingSlot = (slot: any) => ({
+      enabled: slot?.enabled || false,
+      value: {
+        label: slot?.label || '',
+        value: slot?.value ?? '',
+        uuid: slot?.uuid,
+        is_default: slot?.is_default,
+      },
+    });
+
     setValue('greetings', {
-      welcome: {
-        enabled: media?.welcome?.enabled || false,
-        value: {
-          label: media?.welcome?.label || '',
-          value: media?.welcome?.value || '',
-        },
-      },
-      hold: {
-        enabled: media?.hold?.enabled || false,
-        value: {
-          label: media?.hold?.label || '',
-          value: media?.hold?.value,
-        },
-      },
-      waiting: {
-        enabled: media?.waiting?.enabled || false,
-        value: {
-          label: media?.waiting?.label || '',
-          value: media?.waiting?.value,
-        },
-      },
-      ring_tone: {
-        enabled: media?.ring_tone?.enabled || false,
-        value: {
-          label: media?.ring_tone?.label || '',
-          value: media?.ring_tone?.value,
-        },
-      },
-      no_agent_available: {
-        enabled: media?.no_agent_available?.enabled || false,
-        value: {
-          label: media?.no_agent_available?.label || '',
-          value: media?.no_agent_available?.value,
-        },
-      },
-      all_agent_busy: {
-        enabled: media?.all_agent_busy?.enabled || false,
-        value: {
-          label: media?.all_agent_busy?.label || '',
-          value: media?.all_agent_busy?.value,
-        },
-      },
+      welcome: hydrateGreetingSlot(media?.welcome),
+      hold: hydrateGreetingSlot(media?.hold),
+      waiting: hydrateGreetingSlot(media?.waiting),
+      ring_tone: hydrateGreetingSlot(media?.ring_tone),
+      no_agent_available: hydrateGreetingSlot(media?.no_agent_available),
+      all_agent_busy: hydrateGreetingSlot(media?.all_agent_busy),
       delay: {
-        enabled: media?.delay?.enabled || false,
-        value: {
-          label: media?.delay?.label || '',
-          value: media?.delay?.value,
-        },
+        ...hydrateGreetingSlot(media?.delay),
         interval_seconds: Number(media?.delay?.interval_seconds) || DELAY_GREETING_DEFAULT_INTERVAL,
       },
     });
@@ -668,7 +632,6 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
     const ringStrategyLabel = CALL_DISTRIBUTION_DATA.find(
       (item: any) => item?.value === ring_strategy?.value,
     )?.label;
-    console.log(ringStrategyLabel, 'ringStrategyLabelringStrategyLabel', queueInfo?.settings);
 
     const scriptLabel = scriptList?.find((item: any) => item._id === queueInfo?.script)?.name;
     setValue('script', { label: scriptLabel || '', value: queueInfo?.script || '' });

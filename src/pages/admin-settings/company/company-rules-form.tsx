@@ -80,6 +80,13 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
     hydrateTemplateForm(setValue, companyDefaults, settingsInitialState);
   }, [companyDefaults, setValue]);
 
+  /* The company record has no user-facing name (the field is hidden on this
+     screen), but the shared template schema still requires one. Pin it on every
+     load — including after hydrate — so a blank name can never block Save. */
+  useEffect(() => {
+    setValue('name', COMPANY_DEFAULT_TEMPLATE_NAME);
+  }, [setValue, companyDefaults, tab]);
+
   /* Before the company level exists there is nothing to load, so the regional
      block is seeded from the admin's own account. It is the only place a sensible
      country and timezone is already known, and leaving those blank would save a
@@ -87,7 +94,6 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
      in and would be discarded. */
   useEffect(() => {
     if (isLoading || hasCompanyDefaults) return;
-    setValue('name', COMPANY_DEFAULT_TEMPLATE_NAME);
     if (user?.settings?.operational_hours?.regional) {
       setValue('settings.operational_hours.regional', user.settings.operational_hours.regional);
     }
@@ -223,6 +229,7 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
               intro={<SectionHeading {...heading} />}
               footer={footer}
               containerClass={SECTION_COLUMN}
+              hideName
             />
           ) : (
             <GreetingNotification

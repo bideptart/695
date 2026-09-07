@@ -8,9 +8,10 @@ import {
 } from '@/pages/admin-settings/constants';
 import PersonalGreetings from './personal-greetings';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
-import { getUserDetails, updateUserSettings } from '@/services/api';
+import { updateUserSettings } from '@/services/api';
+import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 
@@ -55,11 +56,7 @@ const Greetings = () => {
   });
   const queryClient: any = useQueryClient();
 
-  const { data: userInfoData } = useQuery({
-    queryKey: ['getUserDetailsForGreetings'],
-    queryFn: getUserDetails,
-    select: (data) => data?.data?.data?.result,
-  });
+  const { data: userInfoData } = useUserDetails();
 
   const { handleSubmit, reset, watch } = methods;
   const { dirtyFields } = methods.formState;
@@ -70,9 +67,7 @@ const Greetings = () => {
         text: 'Greeting Setting updated successfully!',
         type: 'success',
       });
-      queryClient.invalidateQueries(['getUserDetailsForGreetings', 'getUsersDetails'], {
-        exact: true,
-      });
+      invalidateUserDetails(queryClient);
       invalidateGlobalUsersDirectory(queryClient);
     },
   });

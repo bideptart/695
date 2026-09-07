@@ -7,6 +7,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
+import { invalidateRoleLists } from '@/lib/role-list-cache';
 import { assignRoleBulkUsers, getRoleList } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FC, useEffect, useMemo, useState } from 'react';
@@ -89,8 +90,8 @@ const RoleChangeModal: FC<RoleChangeModalProps> = ({ open, setOpen, userData }) 
         text: data?.data?.data?.message || 'Role assigned successfully.',
         type: 'success',
       });
-      queryClient.invalidateQueries(['fetchUsersList']);
-      queryClient.invalidateQueries(['rolesList']);
+      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateRoleLists(queryClient);
       invalidateGlobalUsersDirectory(queryClient);
       setSearch('');
       setOpen(false);

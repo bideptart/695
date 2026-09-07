@@ -7,8 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 const Verification = ({ search }: { search: string }) => {
-  const [rowData, setRowData] = useState<any>(null);
-  console.log('🚀 ~ Verification ~ rowData:', rowData);
+  const [, setRowData] = useState<any>(null);
   //   const [drawerState, setDrawerState] = useState({
   //     editAddress: false,
   //   });

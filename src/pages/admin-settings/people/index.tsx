@@ -9,7 +9,7 @@ import {
   removeAssignNumber,
   resendInvite,
 } from '@/services/api';
-import { FC, useMemo, useState } from 'react';
+import { FC, memo, useCallback, useMemo, useState } from 'react';
 import AddUsers from './add-users';
 import { IUSERS } from '@/interfaces/extension-interface';
 import { ColumnDef } from '@tanstack/react-table';
@@ -45,39 +45,232 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ListX, Send } from 'lucide-react';
 
+/* The two cells that show live data (presence, on-call state) read the socket
+   feeds themselves and are memoised, so a socket tick re-renders only these
+   cells — not the whole 200-row table. Everything else in `columns` closes over
+   stable values, which keeps the columns array (and the memoised TableManager)
+   from rebuilding on every tick. */
+const AvailabilityCell = memo(({ person }: { person: any }) => {
+  const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
+  const { setMyPresence, isPending: isSettingPresence, myUuid } = useMyPresenceControl();
+  const activeQueueCalls = useMemo(
+    () => getMonitoringLiveCalls(liveCalls, eventLiveCallsData).filter(isActiveMonitoringCall),
+    [liveCalls, eventLiveCallsData],
+  );
+  const live = getAgentLiveState(person?.extension, usersOnlineStatus, activeQueueCalls);
+
+  if (person?.uuid !== myUuid) {
+    return <span className="text-gray-500 text-xs">{live.status}</span>;
+  }
+
+  const rules =
+    typeof person?.call_forwarding === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(person.call_forwarding);
+          } catch {
+            return null;
+          }
+        })()
+      : person?.call_forwarding;
+
+  return (
+    <select
+      className="mcm-presence-admin"
+      aria-label="Set my availability"
+      value={presenceValueOf(rules?.status)}
+      disabled={isSettingPresence}
+      onClick={(event) => event.stopPropagation()}
+      onChange={(event) => setMyPresence(event.target.value)}
+    >
+      {PRESENCE_OPTIONS.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+});
+AvailabilityCell.displayName = 'AvailabilityCell';
+
+type ActionsCellProps = {
+  person: any;
+  pendingInviteByUuid: Map<string, { expired: boolean }>;
+  onOpenDrawer: (key: string) => void;
+  onSelectUser: (user: any) => void;
+  onDelete: (open: boolean) => void;
+  onResendInvite: (payload: { user_uuid: string }) => void;
+  isResendingInvite: boolean;
+};
+
+const ActionsCell = memo(
+  ({
+    person: data,
+    pendingInviteByUuid,
+    onOpenDrawer,
+    onSelectUser,
+    onDelete,
+    onResendInvite,
+    isResendingInvite,
+  }: ActionsCellProps) => {
+    const { user } = useUser();
+    const navigate = useNavigate();
+    const { features } = useCompanyFeatures();
+    const { makeCall, sessions } = useDialpad();
+    const { ongoingLiveCalls, usersOnlineStatus, createNewChat, createPrivateChatId } =
+      useSocketEvents();
+
+    const userAccess = features?.plan_features?.account_setting?.access?.USER?.action;
+    const virtualNumbersAccess = features?.plan_features?.virtual_numbers?.action;
+    const role =
+      user?.user_info?.custom_role_data?.name ||
+      user?.user_info?.role_data?.name ||
+      user?.user_info?.role;
+    const iamOnCall = Object.values(sessions || {}).some((session: any) => {
+      const status = String(session?.status || '').toLowerCase();
+      return ['ringing', 'connecting', 'confirmed', 'calling'].includes(status);
+    });
+    const extension = user?.user_info?.extension;
+    const isMeOnCall = usersOnlineStatus?.find((u: any) => u?.userId == extension)?.onCall;
+
+    const isLoggedInUsers = user?.uuid === data?.uuid;
+    const isSelf = user?.uuid === data?.uuid;
+    const IS_ADMIN = user?.user_info?.role === 'ADMIN';
+    const isOnCall =
+      ongoingLiveCalls?.[`${data?.extension}`]?.['State'] === 'confirmed' ||
+      ongoingLiveCalls?.[`${data?.extension}_hw`]?.['State'] === 'confirmed' ||
+      ongoingLiveCalls?.[`${data?.extension}_web`]?.['State'] === 'confirmed'
+        ? true
+        : false;
+    const actions = [
+      role === 'ADMIN' && {
+        icon: 'ActivityIcon',
+        onClick: () => navigate(`/activity/${data?.uuid}`),
+        className: 'bg-ucass-primary-200 text-primary hover:bg-primary hover:text-white',
+        tooltipText: 'Activity',
+      },
+      userAccess?.is_call && {
+        icon: 'PhoneIcon',
+        onClick: () => makeCall(`${data?.extension}`),
+        className: 'bg-green-100 text-green-500 hover:bg-green-500 hover:text-white',
+        tooltipText: 'Call',
+        access: isSelf || isMeOnCall || iamOnCall,
+      },
+      virtualNumbersAccess?.assign_number && {
+        icon: 'PlusIcon',
+        onClick: () => {
+          onOpenDrawer('assignUser');
+          onSelectUser({ ...data, user_uuid: data?.user_uuid || data?.uuid });
+        },
+        className: 'bg-gray-100 text-gray-900/80   hover:bg-primary hover:text-white',
+        tooltipText: 'Assign Caller ID',
+        access: isOnCall,
+      },
+      userAccess?.is_chat && {
+        icon: 'MessageIcon',
+        onClick: () => {
+          createNewChat({ ...data });
+          navigate(
+            `/messenger?channel=chat&type=all&chatId=${createPrivateChatId([user?.uuid, data?.uuid])}&exact=true`,
+          );
+        },
+        className: 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white',
+        tooltipText: 'Chat',
+        access: isSelf,
+      },
+      IS_ADMIN &&
+        userAccess?.edit && {
+          icon: 'EditStrokIcon',
+          onClick: () => {
+            onOpenDrawer('updateForwarding');
+            onSelectUser(data);
+          },
+          className: 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white',
+          tooltipText: 'Edit',
+          access: isOnCall,
+        },
+      /* Only for people who have not chosen a password yet. */
+      userAccess?.add &&
+        pendingInviteByUuid.has(data?.uuid) && {
+          tooltipText: 'Resend invite',
+          customIcon: Send,
+          iconClass: 'w-4 h-4',
+          className: 'bg-amber-100 text-amber-700 hover:bg-amber-600 hover:text-white',
+          onClick: () => onResendInvite({ user_uuid: data?.uuid }),
+          access: isResendingInvite,
+        },
+      userAccess?.delete &&
+        (user?.user_info?.role === 'ADMIN' || data?.role !== 'ADMIN') && {
+          icon: 'TrashBin',
+          onClick: () => {
+            onDelete(true);
+            onSelectUser(data);
+          },
+          className: 'bg-red-100 text-red-500 hover:bg-red-500 hover:text-white',
+          tooltipText: 'Delete',
+          access: isLoggedInUsers || isOnCall,
+        },
+
+      virtualNumbersAccess?.assign_number && {
+        tooltipText: 'Remove Assignment',
+        customIcon: ListX,
+        iconClass: 'w-5 h-5',
+        className: 'bg-red-100 text-red-500 hover:bg-red-500 hover:text-white',
+        onClick: () => {
+          onOpenDrawer('removeAssignUser');
+          onSelectUser(data);
+        },
+        access: !data?.caller_id || isOnCall,
+      },
+    ].filter(Boolean) as any[];
+
+    if (!actions?.length) return <>---</>;
+
+    return (
+      <div className="flex items-center gap-2">
+        {actions?.map((action, index) => {
+          const CustomActionIcon = action.customIcon;
+          return (
+            <CustomTooltip key={index} text={action.tooltipText} side="top">
+              <div
+                className={`${action.access ? 'cursor-not-allowed bg-gray-100 text-gray-900/80' : `cursor-pointer ${action.className}`} flex items-center justify-center rounded-full w-8 h-8`}
+                onClick={() => {
+                  if (!action.access) {
+                    action.onClick();
+                  }
+                }}
+              >
+                {CustomActionIcon ? (
+                  <CustomActionIcon
+                    className={`${action.iconClass || 'w-4 h-4'} ${action.access ? 'text-gray-400' : ''}`}
+                  />
+                ) : (
+                  <Icon
+                    name={action.icon as IconName}
+                    className={`${action.iconClass || 'w-4 h-4'} ${action.access ? 'text-gray-400' : ''}`}
+                  />
+                )}
+              </div>
+            </CustomTooltip>
+          );
+        })}
+      </div>
+    );
+  },
+);
+ActionsCell.displayName = 'ActionsCell';
+
 const UsersExtension: FC = () => {
   const [open, setOpen] = useState(false);
-  const { makeCall, sessions } = useDialpad();
-
-  const iamOnCall = Object.values(sessions || {}).some((session: any) => {
-    const status = String(session?.status || '').toLowerCase();
-    return ['ringing', 'connecting', 'confirmed', 'calling'].includes(status);
-  });
   const [search, setSearch] = useState<string>('');
   const [showMultipleAssignModal, setShowMultipleAssignModal] = useState(false);
   const [multipleAssignUsers, setMultipleAssignUsers] = useState<any[]>([]);
   const debouncedSearch = useDebounce(search, 1000);
   const queryClient: any = useQueryClient();
   const { user, refetch: refetchUserApi } = useUser();
-  const {
-    ongoingLiveCalls,
-    usersOnlineStatus,
-    liveCalls,
-    eventLiveCallsData,
-    createNewChat,
-    createPrivateChatId,
-  } = useSocketEvents();
-  /* The same live-call feed the Directory's roster reads, so a person who is
-     on a queue call reads "On Call" here as well, not "Available". */
-  const activeQueueCalls = useMemo(
-    () => getMonitoringLiveCalls(liveCalls, eventLiveCallsData).filter(isActiveMonitoringCall),
-    [liveCalls, eventLiveCallsData],
-  );
   const { company_info } = user || {};
   const { features } = useCompanyFeatures();
-  const { setMyPresence, isPending: isSettingPresence, myUuid } = useMyPresenceControl();
   const userAccess = features?.plan_features?.account_setting?.access?.USER?.action;
-  const virtualNumbersAccess = features?.plan_features?.virtual_numbers?.action;
   const isPlanExpired = company_info?.plan_status === 'EXPIRED';
   const isTrial = company_info?.is_trial === 'Y';
   const requestedPlanInfo = user?.plan_info?.plan_requests || null;
@@ -94,11 +287,7 @@ const UsersExtension: FC = () => {
     user?.user_info?.role_data?.name ||
     user?.user_info?.role;
   const IS_ADMIN = role === 'ADMIN';
-  const navigate = useNavigate();
   const [selectedUser, setSelectedUser] = useState<IUSERS | null>(null);
-
-  const extension = user?.user_info?.extension;
-  const isMeOnCall = usersOnlineStatus?.find((user) => user?.userId == extension)?.onCall;
 
   /* People who were sent an invite link and have not chosen a password yet.
      Comes from its own endpoint (the list itself does not carry status), so
@@ -110,12 +299,20 @@ const UsersExtension: FC = () => {
     staleTime: 30 * 1000,
     retry: false,
   });
-  const pendingInviteByUuid = new Map<string, { expired: boolean }>(
-    (pendingInvitesData?.data?.data?.result?.pending || []).map((row: any) => [
-      String(row?.user_uuid || ''),
-      { expired: Boolean(row?.expired) },
-    ]),
+  const pendingInviteByUuid = useMemo(
+    () =>
+      new Map<string, { expired: boolean }>(
+        (pendingInvitesData?.data?.data?.result?.pending || []).map((row: any) => [
+          String(row?.user_uuid || ''),
+          { expired: Boolean(row?.expired) },
+        ]),
+      ),
+    [pendingInvitesData],
   );
+  const openDrawer = useCallback((key: string) => {
+    setDrawerState((prev: any) => ({ ...prev, [key]: true }));
+  }, []);
+
   const { mutate: mutateResendInvite, isPending: isResendingInvite } = useMutation({
     mutationKey: ['resendInvite'],
     mutationFn: resendInvite,
@@ -163,7 +360,8 @@ const UsersExtension: FC = () => {
     },
   });
 
-  const columns: ColumnDef<IUSERS>[] = [
+  const columns: ColumnDef<IUSERS>[] = useMemo(
+    () => [
     {
       header: 'Name',
       accessorKey: 'first_name',
@@ -280,183 +478,29 @@ const UsersExtension: FC = () => {
       accessorKey: 'availability',
       /* Same rule as Directory: the live state is shown for everyone, but only
          your own row carries a control. Availability is yours to set. */
-      cell: ({ row }) => {
-        const person = row?.original as any;
-        const live = getAgentLiveState(person?.extension, usersOnlineStatus, activeQueueCalls);
-
-        if (person?.uuid !== myUuid) {
-          return <span className="text-gray-500 text-xs">{live.status}</span>;
-        }
-
-        const rules =
-          typeof person?.call_forwarding === 'string'
-            ? (() => {
-                try {
-                  return JSON.parse(person.call_forwarding);
-                } catch {
-                  return null;
-                }
-              })()
-            : person?.call_forwarding;
-
-        return (
-          <select
-            className="mcm-presence-admin"
-            aria-label="Set my availability"
-            value={presenceValueOf(rules?.status)}
-            disabled={isSettingPresence}
-            onClick={(event) => event.stopPropagation()}
-            onChange={(event) => setMyPresence(event.target.value)}
-          >
-            {PRESENCE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        );
-      },
+      cell: ({ row }) => <AvailabilityCell person={row?.original} />,
     },
     {
       header: 'Actions',
       accessorKey: 'action',
-      cell: ({ row }) => {
-        const data = row?.original;
-        const isLoggedInUsers = user?.uuid === row?.original?.uuid;
-        const isSelf = user?.uuid === data?.uuid;
-        const IS_ADMIN = user?.user_info?.role === 'ADMIN';
-        const isOnCall =
-          ongoingLiveCalls?.[`${data?.extension}`]?.['State'] === 'confirmed' ||
-          ongoingLiveCalls?.[`${data?.extension}_hw`]?.['State'] === 'confirmed' ||
-          ongoingLiveCalls?.[`${data?.extension}_web`]?.['State'] === 'confirmed'
-            ? true
-            : false;
-        const actions = [
-          role === 'ADMIN' && {
-            icon: 'ActivityIcon',
-            onClick: () => navigate(`/activity/${data?.uuid}`),
-            className: 'bg-ucass-primary-200 text-primary hover:bg-primary hover:text-white',
-            tooltipText: 'Activity',
-            // access: isSelf,
-          },
-          userAccess?.is_call && {
-            icon: 'PhoneIcon',
-            onClick: () => makeCall(`${data?.extension}`),
-            className: 'bg-green-100 text-green-500 hover:bg-green-500 hover:text-white',
-            tooltipText: 'Call',
-            access: isSelf || isMeOnCall || iamOnCall,
-          },
-          virtualNumbersAccess?.assign_number && {
-            icon: 'PlusIcon',
-            onClick: () => {
-              openDrawer('assignUser');
-              setSelectedUser({ ...data, user_uuid: data?.user_uuid || data?.uuid });
-            },
-            className: 'bg-gray-100 text-gray-900/80   hover:bg-primary hover:text-white',
-            tooltipText: 'Assign Caller ID',
-            access: isOnCall,
-          },
-          userAccess?.is_chat && {
-            icon: 'MessageIcon',
-            onClick: () => {
-              createNewChat({ ...data });
-              navigate(
-                `/messenger?channel=chat&type=all&chatId=${createPrivateChatId([user?.uuid, data?.uuid])}&exact=true`,
-              );
-            },
-            className: 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white',
-            tooltipText: 'Chat',
-            access: isSelf,
-          },
-          IS_ADMIN &&
-            userAccess?.edit && {
-              icon: 'EditStrokIcon',
-              onClick: () => {
-                openDrawer('updateForwarding');
-                setSelectedUser(data);
-              },
-              className: 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white',
-              tooltipText: 'Edit',
-              access: isOnCall,
-            },
-          /* Only for people who have not chosen a password yet. */
-          userAccess?.add &&
-            pendingInviteByUuid.has(data?.uuid) && {
-              tooltipText: 'Resend invite',
-              customIcon: Send,
-              iconClass: 'w-4 h-4',
-              className: 'bg-amber-100 text-amber-700 hover:bg-amber-600 hover:text-white',
-              onClick: () => mutateResendInvite({ user_uuid: data?.uuid }),
-              access: isResendingInvite,
-            },
-          userAccess?.delete &&
-            (user?.user_info?.role === 'ADMIN' || data?.role !== 'ADMIN') && {
-              icon: 'TrashBin',
-              onClick: () => {
-                setOpen(true);
-                setSelectedUser(data);
-              },
-              className: 'bg-red-100 text-red-500 hover:bg-red-500 hover:text-white',
-              tooltipText: 'Delete',
-              access: isLoggedInUsers || isOnCall,
-            },
-
-          virtualNumbersAccess?.assign_number && {
-            tooltipText: 'Remove Assignment',
-            customIcon: ListX,
-            iconClass: 'w-5 h-5',
-            className: 'bg-red-100 text-red-500 hover:bg-red-500 hover:text-white',
-            onClick: () => {
-              openDrawer('removeAssignUser');
-              setSelectedUser(data);
-            },
-            access: !data?.caller_id || isOnCall,
-          },
-        ].filter(Boolean);
-
-        if (!actions?.length) return '---';
-
-        return (
-          <div className="flex items-center gap-2">
-            {actions?.map((action, index) => {
-              const CustomActionIcon = action.customIcon;
-              return (
-                <CustomTooltip text={action.tooltipText} side="top">
-                  <div
-                    key={index}
-                    className={`${action.access ? 'cursor-not-allowed bg-gray-100 text-gray-900/80' : `cursor-pointer ${action.className}`} flex items-center justify-center rounded-full w-8 h-8`}
-                    onClick={() => {
-                      if (!action.access) {
-                        action.onClick();
-                      }
-                    }}
-                  >
-                    {CustomActionIcon ? (
-                      <CustomActionIcon
-                        className={`${action.iconClass || 'w-4 h-4'} ${action.access ? 'text-gray-400' : ''}`}
-                      />
-                    ) : (
-                      <Icon
-                        name={action.icon as IconName}
-                        className={`${action.iconClass || 'w-4 h-4'} ${action.access ? 'text-gray-400' : ''}`}
-                      />
-                    )}
-                  </div>
-                </CustomTooltip>
-              );
-            })}
-          </div>
-        );
-      },
+      cell: ({ row }) => (
+        <ActionsCell
+          person={row?.original}
+          pendingInviteByUuid={pendingInviteByUuid}
+          onOpenDrawer={openDrawer}
+          onSelectUser={setSelectedUser}
+          onDelete={setOpen}
+          onResendInvite={mutateResendInvite}
+          isResendingInvite={isResendingInvite}
+        />
+      ),
       meta: {
         textAlign: 'center',
       },
     },
-  ];
-
-  const openDrawer = (key: keyof typeof drawerState) => {
-    setDrawerState((prev: any) => ({ ...prev, [key]: true }));
-  };
+    ],
+    [IS_ADMIN, pendingInviteByUuid, openDrawer, mutateResendInvite, isResendingInvite],
+  );
 
   const handleAddUsers = () => {
     if (isPlanExpired) {

@@ -53,4 +53,16 @@ export default tseslint.config(
       'unused-imports/no-unused-imports': 'error',
     },
   },
+  {
+    // Video meetings surface: keep debug logging out of shipped code.
+    // console.warn / console.error are still allowed for real error paths.
+    files: [
+      'src/pages/video-meetings/**/*.{ts,tsx}',
+      'src/pages/meetings/video-section/**/*.{ts,tsx}',
+      'src/context/jitsi-context.tsx',
+    ],
+    rules: {
+      'no-console': ['warn', { allow: ['warn', 'error'] }],
+    },
+  },
 );

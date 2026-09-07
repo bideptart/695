@@ -113,7 +113,11 @@ const Identities = ({ search }: { search: string }) => {
         });
         setDrawerState((prev) => ({ ...prev, editIdentity: false }));
       } catch (err) {
-        console.log(err);
+        console.error('Identity update failed', err);
+        handleAlert({
+          text: 'Could not update this identity. Please try again.',
+          type: 'error',
+        });
       }
     },
   });

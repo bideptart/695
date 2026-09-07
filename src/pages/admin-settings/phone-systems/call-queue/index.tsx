@@ -114,7 +114,7 @@ const CallQueues: FC = () => {
     mutationFn: deleteCallQueue,
     onSuccess: (data) => {
       if (data?.data?.success) {
-        queryClient.invalidateQueries(['callQueueListQueryFn'], { exact: true });
+        queryClient.invalidateQueries({ queryKey: ['callQueueListQueryFn'] });
         handleAlert({
           text: data?.data?.message || 'Call Queue Deleted Successfully!',
           type: 'success',

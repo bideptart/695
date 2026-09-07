@@ -46,6 +46,7 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { upsertCustomRole, userRolesList } from '@/services/api';
+import { invalidateRoleLists } from '@/lib/role-list-cache';
 import {
   NEW_PERSON_ROLE_KEY,
   PER_PERSON_GAPS,
@@ -168,9 +169,7 @@ const DefaultPermissionsPage = () => {
     mutationFn: upsertCustomRole,
     onSuccess: () => {
       handleAlert({ text: 'Role saved. It can now be picked when adding people.', type: 'success' });
-      queryClient.invalidateQueries({ queryKey: ['useRolesListQueryFn'] });
-      queryClient.invalidateQueries(['rolesList']);
-      queryClient.invalidateQueries(['useRolesList', false]);
+      invalidateRoleLists(queryClient);
     },
   });
 

@@ -37,7 +37,11 @@ const getWeeklyScheduleName = (obj: WeeklySchedule = {}): string =>
    passed as a sibling of this component lands outside that box and stays put
    while the settings move under it. Optional, and unused by the other screens
    that render this. */
-const SettingPermission: FC<any> = ({ data, intro, footer, containerClass }) => {
+/* `hideName` is set by the Company > Phone rules screen, which reuses this form
+   to edit the one company-wide record. That record has no user-facing name, so
+   the field is just a control that does nothing and can block Save if cleared.
+   The template editor leaves it unset and the field shows as before. */
+const SettingPermission: FC<any> = ({ data, intro, footer, containerClass, hideName }) => {
   const { features } = useCompanyFeatures();
   const [bussinessHourError, setBussinessHourEror] = useState<string | null>('');
   const [initialRegionalSettings, setInitialRegionalSettings] = useState<any>(null);
@@ -147,14 +151,16 @@ const SettingPermission: FC<any> = ({ data, intro, footer, containerClass }) => 
         }
       >
         {intro}
-        <div className="user-settings-template-settings-name-wrap mt-2 w-full max-w-sm">
-          <Input
-            label="Name"
-            {...register('name')}
-            error={errors?.name?.message}
-            placeholder="Enter template name"
-          />
-        </div>
+        {!hideName && (
+          <div className="user-settings-template-settings-name-wrap mt-2 w-full max-w-sm">
+            <Input
+              label="Name"
+              {...register('name')}
+              error={errors?.name?.message}
+              placeholder="Enter template name"
+            />
+          </div>
+        )}
 
         <SettingCard
           title="Where this company works"

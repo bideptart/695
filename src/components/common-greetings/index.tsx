@@ -107,8 +107,11 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
     <div className={`w-full ${customClass} overflow-y-auto`}>
       <div className="flex flex-col gap-4 p-4 rounded-xl bg-white border border-gray-200 ">
         <div className="w-full">
-          {visibleMediaOptions.map(({ name, label, icon, iconClass, disabled }) => (
-            <div key={name} className="flex flex-col gap-4 w-full py-2 first:pt-0 last:pb-0">
+          {visibleMediaOptions.map(({ name, label, icon, iconClass, disabled }, index) => (
+            <div
+              key={`${name}-${index}`}
+              className="flex flex-col gap-4 w-full py-2 first:pt-0 last:pb-0"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center flex-wrap gap-1">
                   <Icon name={icon} className={iconClass} />

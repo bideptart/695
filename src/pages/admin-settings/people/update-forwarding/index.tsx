@@ -283,15 +283,27 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
     mutationFn: updateMemberForwading,
     onSuccess: (data) => {
       handleAlert({ text: data?.data?.message || 'Person updated', type: 'success' });
-      queryClient.invalidateQueries(['fetchUsersList']);
+      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
       invalidateGlobalUsersDirectory(queryClient);
       setDrawerState(false);
-      setTabData(data?.data?.data?.result);
+      /* Optional prop: the People list opens this drawer without it. Calling it
+         unconditionally threw "setTabData is not a function" on every save. */
+      setTabData?.(data?.data?.data?.result);
     },
   });
 
   const onSubmit = () => {
     const { basic = basicInitialState, greetings = {}, settings, callRules = {} } = watch();
+    /* Hydration is wrapped in try/catch and only logs on failure, so `settings`
+       can still be undefined here. Bail with a message instead of throwing on
+       the destructure below. */
+    if (!settings || typeof settings !== 'object') {
+      handleAlert({
+        text: 'Could not load this person’s settings. Close and reopen this panel, then try again.',
+        type: 'error',
+      });
+      return;
+    }
     const {
       display_number: { masking = {}, incoming = {}, show_number_if_blocked = 'NO' } = {},
       role = {},
@@ -647,11 +659,9 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
           region: callHandlingData?.outgoing_calls?.region || '',
         });
 
-        ['failureAction'].forEach((key) => {
-          const action =
-            callHandlingData?.incoming_calls?.[
-              key === 'failureAction' ? 'failure_action' : 'closed_hour_action'
-            ];
+        {
+          const key = 'failureAction';
+          const action = callHandlingData?.incoming_calls?.failure_action;
           setValue(`callRules.${key}`, {
             enabled: action?.enabled || false,
             type: {
@@ -662,9 +672,11 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
               label: action?.value_label || 'Select',
               value: action?.value || user_info?.extension,
             },
-            personal: action?.personal || true,
+            /* `|| true` forced this to true even when the stored value was an
+               explicit false; `?? true` keeps the default for a missing value. */
+            personal: action?.personal ?? true,
           });
-        });
+        }
 
         setValue('templateName', data?.name || '');
 

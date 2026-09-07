@@ -217,18 +217,17 @@ export const upsertCallQueueSchema = [
         }),
       }),
       waiting: yup.object().shape({
-        value: yup
-          .object()
-          .nullable()
-          .test(
-            'waiting-value-required',
-            'Waiting greeting is required',
-            (val: any) =>
-              val !== null &&
-              val !== undefined &&
-              typeof val?.value === 'string' &&
-              val.value.trim().length > 0,
-          ),
+        /* Gated on `enabled` like every other slot. The unconditional test
+           made the Greetings step impossible to pass on any queue saved
+           before the waiting slot existed (enabled=false, no visible control
+           to set a value), so Save was permanently dead on those queues. */
+        value: yup.object().shape({
+          value: yup.string().when('$schemaContext', {
+            is: (schema: typeof CALL_QUEUE_INIITAL_VALUES) => schema?.greetings?.waiting?.enabled,
+            then: () => yup.string().required('Waiting greeting is required'),
+            otherwise: () => yup.string().notRequired(),
+          }),
+        }),
       }),
       ring_tone: yup.object().shape({
         value: yup.object().shape({

@@ -36,6 +36,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { requiredString } from '@/lib/schema';
 import { useGetSite } from '@/hooks/common';
+import { dedupeMembers } from '@/lib/queue-members';
 
 const baseValueSchema = yup.object({
   label: yup.string(),
@@ -336,9 +337,10 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
   const onSubmit = (data: any) => {
     const { site, timeout, failover, settings, media, ring_strategy, members, ...rest } =
       data || {};
-    const uniqueMembers = members?.length
-      ? Array.from(new Map(members.map((m: any) => [m.user_uuid, m])).values())
-      : [];
+    /* Keyed on the id, falling back to the extension. Keying on user_uuid alone
+       collapsed the whole group to one person whenever the people list came
+       back under the other id spelling and every member's was blank. */
+    const uniqueMembers = dedupeMembers(members);
     const payload = {
       site: JSON.stringify(site),
       forward_call_actions: {
@@ -425,9 +427,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
         ai_call_monitoring = false,
       } = forward_call_actions || {};
       const parsedMembers = typeof members === 'string' ? parseJSON(members) : members;
-      const uniqueMembers = Array.isArray(parsedMembers)
-        ? Array.from(new Map(parsedMembers.map((m: any) => [m.user_uuid, m])).values())
-        : [];
+      const uniqueMembers = dedupeMembers(parsedMembers);
       reset({
         name,
         extension,

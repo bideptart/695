@@ -13,6 +13,7 @@ import { FC, useEffect, useMemo, useRef, useState } from 'react';
 import useDebounce from '@/hooks/use-debounce';
 import { usePaginatedUsers } from '@/hooks/use-paginated-users';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
+import { invalidateRoleLists } from '@/lib/role-list-cache';
 
 interface AssignUsersModalProps {
   open: boolean;
@@ -72,8 +73,8 @@ const AssignUsersModal: FC<AssignUsersModalProps> = ({ open, roleData, setOpen }
         text: data?.data?.data?.message || 'People assigned to the role',
         type: 'success',
       });
-      queryClient.invalidateQueries(['rolesList']);
-      queryClient.invalidateQueries(['assignRoleUsersList']);
+      invalidateRoleLists(queryClient);
+      queryClient.invalidateQueries({ queryKey: ['assignRoleUsersList'] });
       invalidateGlobalUsersDirectory(queryClient);
       handleClose();
     },
