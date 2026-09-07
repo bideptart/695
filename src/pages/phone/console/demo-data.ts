@@ -17,7 +17,7 @@
  * empty states instead, and nothing else needs to change.
  * ==========================================================================*/
 
-export const DEMO_ENABLED = true;
+export const DEMO_ENABLED = false;
 
 /** Stable, boring hash so the same number always gets the same demo profile. */
 const hash = (value: string) => {

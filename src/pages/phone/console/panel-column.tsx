@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getEnv } from '@/lib/utils';
 import type { DialpadSession } from '@/context/dialpad-context';
 import type { ConsoleCallRow } from './call-list-column';
 import NumberWithFlag from '@/components/custom/number-with-flag';
@@ -396,12 +397,21 @@ const CopilotPane = ({
           ) : (
             <div className="empty" style={{ padding: '20px 0' }}>
               <Ic n="spark" size={34} fill />
-              <p>
-                <strong style={{ color: 'var(--ink)' }}>Copilot is armed.</strong>
-                <br />
-                It transcribes as soon as a call connects, and you can ask it about the call while
-                you are on it.
-              </p>
+              {String(getEnv().VITE_AI_SOCKET_URL || '').trim() ? (
+                <p>
+                  <strong style={{ color: 'var(--ink)' }}>Copilot is armed.</strong>
+                  <br />
+                  It transcribes as soon as a call connects, and you can ask it about the call
+                  while you are on it.
+                </p>
+              ) : (
+                <p>
+                  <strong style={{ color: 'var(--ink)' }}>Copilot is not connected on this portal yet.</strong>
+                  <br />
+                  Live transcription and questions about the call switch on once the AI service is
+                  linked to this site.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -534,8 +544,17 @@ const PanelColumn = (props: Props) => {
       (session as any)?.remoteNumber || (session as any)?.extension || '',
     ).trim();
     const pastTarget = String(props.selectedCall?.number || '').trim();
+    /* A stored transcript is a fact about the call, not a live AI service: a
+       voicemail left by a colleague (5 Sep 2026) has one, and hiding the
+       panel for "internal" would hide it. */
+    const hasStoredTranscript = Boolean(
+      (props.selectedLeg as any)?.transcriptUrl ||
+        (props.selectedLeg as any)?.transcript_file ||
+        (props.selectedCall as any)?.transcript_file,
+    );
+    if (hasStoredTranscript) return false;
     return isExtensionDialTarget(liveTarget) || isExtensionDialTarget(pastTarget);
-  }, [session, props.selectedCall]);
+  }, [session, props.selectedCall, props.selectedLeg]);
 
   return (
     <div className="col panel-col">

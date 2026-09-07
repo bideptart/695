@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import DialpadMaxiTabDispositions from '@/components/dialpad/components/dialpad-maxi-tab-dispositions';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
@@ -29,8 +29,8 @@ import {
 } from './copilot-adapter';
 
 /* Mirrors dialpad-transcript-manager.tsx's own helper of the same name - the
-   manual "Transcribe" button needs the same call id the automatic path uses
-   to start transcription, and it isn't exported from that file. */
+   Park control needs the same call id the transcript path uses to name the
+   call to the switch, and it isn't exported from that file. */
 const getSessionSipCallId = (session: DialpadSession | null | undefined): string => {
   if (!session) return '';
   return String(
@@ -119,6 +119,23 @@ const CallerBlock = ({
 
   const contact = session?.contactInfo;
   const queue = session?.queueMetaData?.response;
+  /* The number the other side sees. On a campaign call it is the campaign's
+     number (sent as X-CallerId), which used to be invisible here while the
+     idle screen kept showing the agent's own default. */
+  const { user } = useUser();
+  const shownAs =
+    session?.direction === 'incoming'
+      ? ''
+      : getHeaderFirstValue(session?.headers, 'x-callerid') ||
+        String(
+          (session?.extraHeaders || [])
+            .find((header) => String(header || '').trim().toLowerCase().startsWith('x-callerid:'))
+            ?.split(':')
+            .slice(1)
+            .join(':') || '',
+        ).trim() ||
+        String(session?.campaignMetaData?.response?.callerId?.[0] || '') ||
+        String(user?.user_info?.caller_id || '');
 
   return (
     <div className="card">
@@ -160,6 +177,14 @@ const CallerBlock = ({
           <div className="k">Direction</div>
           <div className="v">{session?.direction === 'incoming' ? 'Inbound' : 'Outbound'}</div>
         </div>
+        {shownAs ? (
+          <div className="popcell">
+            <div className="k">Shown as</div>
+            <div className="v">
+              <NumberWithFlag number={shownAs} />
+            </div>
+          </div>
+        ) : null}
         <div className="popcell">
           <div className="k">Recording</div>
           <div className="v" style={{ color: session?.isRecording ? 'var(--crit)' : undefined }}>
@@ -391,6 +416,12 @@ const StageColumn = ({
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
   const [panel, setPanel] = useState<null | 'add-user' | 'merge' | 'members' | 'script'>(null);
+  /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
+     mechanism underneath; only the transfer wants the Complete / Cancel bar. */
+  const [consultOrigin, setConsultOrigin] = useState<null | 'transfer' | 'add'>(null);
+  useEffect(() => {
+    if (!dialpad.activeSpeakFirstTarget) setConsultOrigin(null);
+  }, [dialpad.activeSpeakFirstTarget]);
   const {
     callerIdOptions,
     defaultCallerIdOption,
@@ -956,7 +987,10 @@ const StageColumn = ({
             <button
               type="button"
               className={`ctl ${panel === 'add-user' ? 'on' : ''}`}
-              onClick={() => setPanel(panel === 'add-user' ? null : 'add-user')}
+              onClick={() => {
+                if (panel !== 'add-user') setConsultOrigin('add');
+                setPanel(panel === 'add-user' ? null : 'add-user');
+              }}
             >
               <Ic n="plus" />
               Add
@@ -991,50 +1025,46 @@ const StageColumn = ({
               <Ic n="rec" />
               {session?.isRecording ? 'Recording' : 'Record'}
             </button>
+            {/* Park: the switch puts the other party on hold in the company's
+                lot, reads the slot number to you (71-79) and releases your leg.
+                Anyone picks it up by dialling *7 and that number. Built 5 Sep
+                2026 in place of the Transcribe control, which duplicated the Transcript tab on the right. */}
             <button
               type="button"
               className="ctl"
+              disabled={!session || state !== 'active' || !socketEventsManager}
+              title="Put the other party in a parking slot for a colleague to pick up"
               onClick={() => {
-                if (!session) return;
-                const startingNow = session.transcriptionHasStarted !== 'start';
-                /* dialpad.handleTranscription only updates local UI state - it
-                   never asks the switch to actually start transcribing. The
-                   automatic path (dialpad-transcript-manager.tsx) separately
-                   emits this same request; this button skipped that step
-                   entirely, so clicking it showed "streaming" with no turns
-                   ever arriving. Mirror the automatic path's request here. */
-                if (startingNow && socketEventsManager) {
-                  socketEventsManager.emit('transcript', {
-                    data: {
-                      type: 'transcript',
-                      agent_extension: user?.user_info?.extension || '',
-                      agent_name:
-                        `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim(),
-                      contact_number: session.remoteNumber || '',
-                      direction: session.direction === 'outgoing' ? 'outbound' : 'inbound',
-                      sipCallId: getSessionSipCallId(session),
-                      sentiment_monitoring: false,
-                      bot_enabled: false,
-                    },
-                  });
-                } else if (!startingNow && socketEventsManager) {
-                  socketEventsManager.emit('transcript-stop', {
-                    data: { type: 'transcript-stop', sipCallId: getSessionSipCallId(session) },
-                  });
-                }
-                dialpad.handleTranscription(session, startingNow ? 'start' : 'stop');
+                if (!session || !socketEventsManager) return;
+                socketEventsManager.emit('park-call', {
+                  data: {
+                    type: 'park-call',
+                    sipCallId: getSessionSipCallId(session),
+                    conferenceOwner: String(user?.user_info?.extension || '').trim(),
+                  },
+                });
+                toast.info(
+                  'Parking. Listen for the slot number, then a colleague dials *7 and that number to pick up.',
+                );
               }}
             >
-              <Ic n="book" />
-              {session?.transcriptionHasStarted === 'start' ? 'Stop ASR' : 'Transcribe'}
+              <Ic n="pause" />
+              Park
             </button>
+            {/* a computer is always "on speaker": lit means the other side can
+                be heard, which is the normal state; pressing it silences them */}
             <button
               type="button"
-              className={`ctl ${!session?.isSpeakerOn ? 'on' : ''}`}
+              className={`ctl ${session?.isSpeakerOn !== false ? 'on' : ''}`}
               onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
+              title={
+                session?.isSpeakerOn !== false
+                  ? 'Speaker on. Press to silence the other side.'
+                  : 'Speaker off. Press to hear the other side again.'
+              }
             >
               <Ic n="mega" />
-              Speaker
+              {session?.isSpeakerOn !== false ? 'Speaker' : 'Speaker off'}
             </button>
             {scriptId ? (
               <button
@@ -1066,6 +1096,51 @@ const StageColumn = ({
                   <i>{l}</i>
                 </button>
               ))}
+            </div>
+          ) : null}
+
+          {dialpad.activeSpeakFirstTarget && consultOrigin !== 'add' ? (
+            /* "Ask first" in progress: the caller is on hold while this consult
+               call runs. Until 5 Sep 2026 the only way to finish was to reopen
+               Transfer, retype the target and press "Transfer now". */
+            <div
+              className="card card-pad"
+              style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+            >
+              <span style={{ flex: 1, minWidth: 160, fontSize: 13 }}>
+                Asking <b className="num">{dialpad.activeSpeakFirstTarget}</b> first. The caller
+                is on hold.
+              </span>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() =>
+                  dialpad.activeSpeakFirstTarget &&
+                  dialpad.handleTransfer('transfer_now', dialpad.activeSpeakFirstTarget)
+                }
+              >
+                <Ic n="transfer" />
+                Complete transfer
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  const target = dialpad.activeSpeakFirstTarget || '';
+                  const live = Object.values(dialpad.sessions || {}).filter(
+                    (s) => !isTerminalSession(s),
+                  );
+                  const consult = live.find(
+                    (s) => s.remoteNumber === target || (s.extension || '') === target,
+                  );
+                  const held = live.find((s) => s !== consult && s.isOnHold);
+                  if (consult) dialpad.endCall(consult.id);
+                  if (held) dialpad.unholdCall(held.id);
+                }}
+              >
+                <Ic n="x" />
+                Cancel, back to caller
+              </button>
             </div>
           ) : null}
 
@@ -1139,6 +1214,7 @@ const StageColumn = ({
             conference={transfer.conference}
             onClose={() => setTransfer(null)}
             onTransfer={(target, type) => {
+              if (type === 'speak_first') setConsultOrigin('transfer');
               dialpad.handleTransfer(type, target);
               setTransfer(null);
             }}

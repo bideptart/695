@@ -68,6 +68,7 @@ const MODE_FILTERS: Array<[string, string]> = [
   [DIALER_TYPE.PREVIEW, 'Preview'],
   [DIALER_TYPE.NORMAL, 'Progressive'],
   [DIALER_TYPE.PREDICTIVE, 'Predictive'],
+  [DIALER_TYPE.INBOUND, 'Inbound'],
 ];
 
 /**
@@ -604,11 +605,11 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         {!embedded && (
           <div className="page-head">
             <div>
-              <div className="eyebrow">Campaign · Outbound</div>
+              <div className="eyebrow">Campaign · Outbound and inbound</div>
               <h1>Campaigns</h1>
               <p>
-                Every outbound calling campaign, with its contact outcomes and agent load on one
-                line. Open a campaign to watch it dial.
+                Every calling campaign on one line: outbound dialling with its contact outcomes and
+                agent load, and inbound lines where customers call the team. Open one to watch it live.
               </p>
             </div>
             <button className="btn ghost" type="button" onClick={() => navigate('/campaign/leads')}>

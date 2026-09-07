@@ -40,8 +40,14 @@ const DialpadSessionSummaryCard = ({
   const normalizedPresenceTarget = normalizeDialTargetUserPart(session?.extension || contactNumber);
   const shouldShowPresence =
     Boolean(normalizedPresenceTarget) && isExtensionDialTarget(normalizedPresenceTarget);
+  /* A saved contact's `profile` is an object (gender, title, company, the
+     picture under `contactPic`), not a file name. Stringifying it produced a
+     request for ".../profile/[object Object]" and a 404 on every call. */
+  const contactProfile = session?.contactInfo?.profile;
   const avatarImage = String(
-    session?.contactInfo?.profile || session?.contactInfo?.avatar || '',
+    (typeof contactProfile === 'string' ? contactProfile : contactProfile?.contactPic) ||
+      session?.contactInfo?.avatar ||
+      '',
   ).trim();
 
   useEffect(() => {

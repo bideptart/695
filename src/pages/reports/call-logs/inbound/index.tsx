@@ -597,6 +597,7 @@ const Inbound = () => {
               filter_date: {
                 from: dropdownVal?.value?.from,
                 to: dropdownVal?.value?.to,
+                timezone: dropdownVal?.value?.timezone,
               },
             },
             emptyTablePlaceholder: 'No Inbound call records found',

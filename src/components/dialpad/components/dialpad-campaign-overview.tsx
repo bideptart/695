@@ -102,10 +102,31 @@ const formatCampaignType = (value: string) => {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 };
 
-const pickRandomCallerId = (callerIds: string[] | undefined) => {
+/**
+ * Which of the campaign's numbers a preview call goes out as.
+ *
+ * One number is the default: the same number every time, so the customer
+ * recognises it and every callback lands on one rule. When the campaign is
+ * set to rotate (a local presence pool), the number whose area code matches
+ * the lead's is preferred, and only otherwise is one picked at random.
+ */
+const pickCallerId = (
+  callerIds: string[] | undefined,
+  rotate: boolean | undefined,
+  leadNumber: string | undefined,
+) => {
   if (!Array.isArray(callerIds) || callerIds.length === 0) return '';
   const validCallerIds = callerIds.map((callerId) => String(callerId || '').trim()).filter(Boolean);
   if (!validCallerIds.length) return '';
+  if (!rotate || validCallerIds.length === 1) return validCallerIds[0];
+  const areaCodeOf = (value: string) => {
+    const digits = String(value || '').replace(/\D/g, '');
+    const national = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+    return national.length === 10 ? national.slice(0, 3) : '';
+  };
+  const wanted = areaCodeOf(leadNumber || '');
+  const local = wanted ? validCallerIds.find((callerId) => areaCodeOf(callerId) === wanted) : undefined;
+  if (local) return local;
   const randomIndex = Math.floor(Math.random() * validCallerIds.length);
   return validCallerIds[randomIndex];
 };
@@ -504,7 +525,7 @@ const DialpadCampaignOverview = ({
     const campaignNumberUuid = firstCampaignCard?._id?.trim() || '';
     const randomCallerId =
       String(activeCampaign?.selectedCallerId || '').trim() ||
-      pickRandomCallerId(activeCampaign?.callerId);
+      pickCallerId(activeCampaign?.callerId, activeCampaign?.rotateCallerId, normalizedContactNumber);
 
     const extraHeaders = [
       `X-CampaignUuid: ${campaignUuid}`,

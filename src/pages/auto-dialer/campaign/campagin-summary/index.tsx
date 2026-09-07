@@ -7,7 +7,7 @@ import { findDidRow, numberRoutedToCampaign, restoreNumberRouting, routeNumberTo
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SocketEvents } from '@/context/socket-events-context';
 import { campaignAnalytics, getCampaignDetail, playPauseCampaign } from '@/services/api';
-import { capitalizeFirstLetter, convertDateFormateApis } from '@/lib/utils';
+import { capitalizeFirstLetter, convertDateFormateApis, handleAlert } from '@/lib/utils';
 import {
   CALL_STATUS_LABEL,
   DUTY_LABEL,
