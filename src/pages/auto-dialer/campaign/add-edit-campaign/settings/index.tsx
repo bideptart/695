@@ -570,8 +570,8 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div className="w-full flex items-start gap-2 flex-col">
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Answering Machine Detection</p>
-                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700" title="The switch has no detection module installed yet, so this choice is stored but not applied. Machines are recorded as such only when the switch reports one.">
-                  not active on this switch yet
+                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700" title="Detection runs on the switch. Where the switch has the detection module this choice is applied on every campaign call; where it does not, the choice is stored and calls reach agents unscreened.">
+                  applied where the switch supports it
                 </span>
                 <span
                   className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
