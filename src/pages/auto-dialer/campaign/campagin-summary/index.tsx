@@ -248,7 +248,12 @@ const CampaignRecord = () => {
   const paced = hasPacingControls(campaign?.dialMethod);
 
   const liveIsFresh = Boolean(live) && Date.now() - liveReceivedAt < 30000;
-  const health = live?.health?.state ? HEALTH_LABEL[live.health.state] : null;
+  /* An inbound line that is healthy is receiving calls, not "dialling normally". */
+  const health = live?.health?.state
+    ? String(campaign?.dialMethod).toUpperCase() === 'INBOUND' && live.health.state === 'running'
+      ? { label: 'Receiving calls', tone: 'good' as const }
+      : HEALTH_LABEL[live.health.state]
+    : null;
   const liveCalls: any[] = Array.isArray(live?.calls?.rows) ? live.calls.rows : [];
   const activeCalls = liveCalls.filter((c) => c?.status !== 'ended');
   const recentEnded = liveCalls.filter((c) => c?.status === 'ended');
