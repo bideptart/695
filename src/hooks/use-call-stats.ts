@@ -105,6 +105,19 @@ export const callHandleSeconds = (row: any) => {
 export const SERVICE_LEVEL_TARGET_SEC = 20;
 
 /**
+ * How long the caller waited in a queue, or null when nobody measured it.
+ *
+ * The fallback in `callWaitSeconds` — total time minus talk time — cannot be
+ * used here. On a queue call the hold music is inside BOTH, so the subtraction
+ * lands on zero, and a queue whose waits were never recorded would report an
+ * average speed of answer of 00:00 and a 100% service level. That reads as
+ * excellent when the truth is that nothing is known. A blank is the honest
+ * answer, and these calls are left out of the averages rather than counted as
+ * instant.
+ */
+export const queueWaitSeconds = (row: any): number | null => parseSeconds(row?.waitsec);
+
+/**
  * Which queue a call belongs to. Mirrors `isMonitoringCallForForwardValue`,
  * which accepts several id fields because the platform is not consistent
  * about which one it populates.
@@ -123,7 +136,8 @@ export type QueueAgentStats = {
   talkSec: number;
   avgHandleSec: number;
   avgWaitSec: number | null;
-  longestWaitSec: number;
+  /** Blank when none of this agent's calls had a wait recorded. */
+  longestWaitSec: number | null;
 };
 
 export type QueueCallStats = {
@@ -188,6 +202,7 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
       missed: number;
       waitTotal: number;
       handleTotal: number;
+      waitCount: number;
       longestWait: number;
       withinTarget: number;
       agents: Record<string, AgentBucket>;
@@ -227,6 +242,7 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
           missed: 0,
           waitTotal: 0,
           handleTotal: 0,
+          waitCount: 0,
           longestWait: 0,
           withinTarget: 0,
           agents: {},
@@ -234,10 +250,11 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
       }
       const bucket = working[queueKey];
       bucket.total += 1;
+      const queueWait = queueWaitSeconds(row);
       // Every caller waited, whether or not anyone ever picked up — and the
       // ones who gave up are usually the longest waits in the range, so
       // leaving them out would flatter the queue exactly where it is worst.
-      bucket.longestWait = Math.max(bucket.longestWait, wait);
+      if (queueWait !== null) bucket.longestWait = Math.max(bucket.longestWait, queueWait);
 
       const missed = isMissedCall(row);
       if (missed) {
@@ -245,14 +262,19 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
         return;
       }
 
-      // Wait and handle time are averaged only over the calls somebody
-      // answered: folding abandoned calls in drags speed of answer toward
-      // zero, so the more calls fail the healthier it reads — backwards.
+      // Handle time is averaged only over the calls somebody answered: folding
+      // abandoned calls in drags the figure toward zero, so the more calls
+      // fail the healthier it reads — backwards. Wait and service level go
+      // further and skip calls whose wait was never recorded, rather than
+      // treating an unknown as an instant answer.
       const handle = callHandleSeconds(row);
       bucket.answered += 1;
       bucket.handleTotal += handle;
-      bucket.waitTotal += wait;
-      if (wait <= SERVICE_LEVEL_TARGET_SEC) bucket.withinTarget += 1;
+      if (queueWait !== null) {
+        bucket.waitTotal += queueWait;
+        bucket.waitCount += 1;
+        if (queueWait <= SERVICE_LEVEL_TARGET_SEC) bucket.withinTarget += 1;
+      }
 
       // Which of our people took it. Only a real extension counts — a caller's
       // own number sitting in this column would be reported as an agent.
@@ -270,9 +292,11 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
       const agent = bucket.agents[agentKey];
       agent.handled += 1;
       agent.talkTotal += handle;
-      agent.waitTotal += wait;
-      agent.waitCount += 1;
-      agent.longestWait = Math.max(agent.longestWait, wait);
+      if (queueWait !== null) {
+        agent.waitTotal += queueWait;
+        agent.waitCount += 1;
+        agent.longestWait = Math.max(agent.longestWait, queueWait);
+      }
     });
 
     const byQueueUuid: Record<string, QueueCallStats> = {};
@@ -281,10 +305,10 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
         total: bucket.total,
         answered: bucket.answered,
         missed: bucket.missed,
-        avgWaitSec: bucket.answered ? bucket.waitTotal / bucket.answered : null,
+        avgWaitSec: bucket.waitCount ? bucket.waitTotal / bucket.waitCount : null,
         avgHandleSec: bucket.answered ? bucket.handleTotal / bucket.answered : null,
-        longestWaitSec: bucket.total ? bucket.longestWait : null,
-        serviceLevelPct: bucket.answered ? (bucket.withinTarget / bucket.answered) * 100 : null,
+        longestWaitSec: bucket.waitCount ? bucket.longestWait : null,
+        serviceLevelPct: bucket.waitCount ? (bucket.withinTarget / bucket.waitCount) * 100 : null,
         talkSec: bucket.handleTotal,
         agents: Object.entries(bucket.agents)
           .map(([extension, agent]) => ({
@@ -293,7 +317,7 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
             talkSec: agent.talkTotal,
             avgHandleSec: agent.talkTotal / agent.handled,
             avgWaitSec: agent.waitCount ? agent.waitTotal / agent.waitCount : null,
-            longestWaitSec: agent.longestWait,
+            longestWaitSec: agent.waitCount ? agent.longestWait : null,
           }))
           .sort((a, b) => b.handled - a.handled || b.talkSec - a.talkSec),
       };
