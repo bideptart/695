@@ -42,7 +42,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
      hardcoded here: the dialer enforces these numbers, and a screen holding its
      own copy could tell somebody they are compliant when they are not. Blank is
      a real answer too - it returns the conservative default. */
-  const { data: callingRules } = useQuery({
+  const { data: callingRules, isError: callingRulesFailed } = useQuery({
     queryKey: ['campaign-calling-rules', selectedCountry],
     queryFn: async () => {
       const response: any = await getCallingRules(selectedCountry);
@@ -312,7 +312,18 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     error={(errors?.dialerSetting as any)?.max_calls_per_agent?.message}
                   />
                   <Input
-                    label="Abandon rate cap (%, legal limit 3)"
+                    /* The cap and the period it is measured over differ by
+                       country, so the label reads them rather than stating the
+                       US rule as if it were universal. */
+                    label={
+                      callingRules
+                        ? `Abandon rate cap (%, limit ${callingRules.abandonCapPercent} ${
+                            callingRules.abandonWindowHours === 24
+                              ? 'each day'
+                              : `over ${Math.round(callingRules.abandonWindowHours / 24)} days`
+                          })`
+                        : 'Abandon rate cap (%)'
+                    }
                     type="number"
                     step="0.1"
                     min={0.1}
@@ -341,8 +352,8 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div className="flex flex-col gap-0.5">
               <p className="text-sm font-semibold text-gray-900">Compliance</p>
               <p className="text-xs text-gray-500">
-                The rules this campaign is held to. They are enforced for every call, whoever
-                places it.
+                The rules this campaign is held to. They apply whether the system dials or an
+                agent does.
               </p>
             </div>
 
@@ -397,12 +408,16 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                       <p className="mt-0.5 text-[11px] leading-snug text-amber-700">
                         {toIso2(watch('country'))
                           ? `We have not had ${getCountryName(toIso2(watch('country')))} hours checked yet, so the safest common window is used until we do.`
-                          : 'No country chosen, so the safest common window is used. Choose one to use that country\u2019s own hours.'}
+                          : 'No country chosen, so the safest common window is used. Choosing one lets us apply that country\u2019s own rules where we have them.'}
                       </p>
                     ) : null}
                   </>
                 ) : (
-                  <p className="text-xs text-gray-500">{'Checking the rules for this country\u2026'}</p>
+                  <p className="text-xs text-gray-500">
+                    {callingRulesFailed
+                      ? 'We could not load the rules to show you. They are still applied when calls are made.'
+                      : 'Checking the rules for this country\u2026'}
+                  </p>
                 )}
               </div>
             </div>

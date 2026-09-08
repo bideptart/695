@@ -89,7 +89,9 @@ export const CAMPAIGN_SCEHAM: any = {
         .number()
         .transform((value, originalValue) => (originalValue === '' || originalValue === null ? 3 : value))
         .min(0.1, 'Minimum is 0.1%')
-        .max(3, 'The cap cannot be above 3%, the legal limit over 30 days')
+        /* 3% is the cap in every country we have checked; the PERIOD it is
+           measured over is what differs, so this message no longer states one. */
+        .max(3, 'The cap cannot be above 3%')
         .optional(),
       compliance_abandon_seconds: yup
         .number()
