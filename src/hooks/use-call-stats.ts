@@ -14,9 +14,14 @@ import { callList } from '@/services/api';
  * date-ranged number is derived from it here, once, and shared.
  */
 
-// The API caps a page at 200 rows (the client clamps to it too). Headline totals come
-// from the server aggregate, so the row sample only feeds the per-queue breakdown.
-const CDR_LIMIT = 200;
+/* How many call-log rows the derived figures are built from.
+   There is no server-side cap on this endpoint — 200 was a client-side choice,
+   and it made the per-queue breakdown a sample of the last 200 calls while the
+   screen told the reader it covered 1,000. Headline totals come from the server
+   aggregate either way; this is what the per-queue and per-agent breakdowns
+   have to work with, so it is exported and quoted on screen rather than
+   described from memory. */
+export const CDR_LIMIT = 1000;
 const REFRESH_MS = 15000;
 
 /** Accepts a number of seconds or an "HH:MM:SS" string. */
@@ -60,9 +65,44 @@ export const callWaitSeconds = (row: any) => {
 };
 
 const isInbound = (row: any) => String(row?.direction || '').toLowerCase() === 'inbound';
-/** Matches Call History's own "Missed" rule. */
-export const isMissedCall = (row: any) =>
-  isInbound(row) && callTalkSeconds(row) === 0 && !row?.is_voicemail;
+
+/** Did this call come through a call queue? */
+export const isQueueCall = (row: any) =>
+  String(row?.forward_type || '').toUpperCase() === 'QUEUE';
+
+/**
+ * Was the call missed?
+ *
+ * Call History's own rule is "inbound and no talk time". A queue breaks it: the
+ * queue answers the caller immediately so it can play hold music, so somebody
+ * who gave up after 47 seconds on hold has 47 seconds of talk time and read as
+ * handled — which is why every queue abandon rate showed 0%. The switch now
+ * records whether an agent ever actually came on the line, and on a queue call
+ * that is the only thing that settles it.
+ */
+export const isMissedCall = (row: any) => {
+  if (isQueueCall(row) && row?.is_missed !== null && row?.is_missed !== undefined) {
+    return Number(row.is_missed) === 1;
+  }
+  return isInbound(row) && callTalkSeconds(row) === 0 && !row?.is_voicemail;
+};
+
+/**
+ * Time an agent actually spent talking to the caller.
+ *
+ * Same reason: on a queue call the hold music is inside billsec, so counting
+ * billsec as handle time reports a two-minute wait and a ten-second
+ * conversation as a two-minute-ten handle. The wait is recorded separately, so
+ * take it back out.
+ */
+export const callHandleSeconds = (row: any) => {
+  const talk = callTalkSeconds(row);
+  if (!isQueueCall(row)) return talk;
+  return Math.max(0, talk - callWaitSeconds(row));
+};
+
+/** Genesys' own default, and the one the service-level figures here mean. */
+export const SERVICE_LEVEL_TARGET_SEC = 20;
 
 /**
  * Which queue a call belongs to. Mirrors `isMonitoringCallForForwardValue`,
@@ -76,12 +116,30 @@ const queueKeyOf = (row: any): string => {
   return candidate === undefined ? '' : String(candidate).trim();
 };
 
+export type QueueAgentStats = {
+  /** The agent's extension — the only agent identity a CDR row carries. */
+  extension: string;
+  handled: number;
+  talkSec: number;
+  avgHandleSec: number;
+  avgWaitSec: number | null;
+  longestWaitSec: number;
+};
+
 export type QueueCallStats = {
   total: number;
   answered: number;
   missed: number;
   avgWaitSec: number | null;
   avgHandleSec: number | null;
+  /** Longest any caller waited in this queue over the range. */
+  longestWaitSec: number | null;
+  /** Share of answered calls picked up inside SERVICE_LEVEL_TARGET_SEC. */
+  serviceLevelPct: number | null;
+  /** Total time agents spent talking to this queue's callers. */
+  talkSec: number;
+  /** One row per agent who answered for this queue, busiest first. */
+  agents: QueueAgentStats[];
 };
 
 export const useCallStats = (selectedRange: { from: string; to: string }) => {
@@ -117,10 +175,24 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
 
     // Per-queue breakdown has no server-side aggregate, so it's grouped from
     // the CDR rows and flagged as sampled when the range exceeds one page.
-    const working: Record<
-      string,
-      { total: number; answered: number; missed: number; waitTotal: number; handleTotal: number }
-    > = {};
+    type AgentBucket = {
+      handled: number;
+      talkTotal: number;
+      waitTotal: number;
+      waitCount: number;
+      longestWait: number;
+    };
+    type QueueBucket = {
+      total: number;
+      answered: number;
+      missed: number;
+      waitTotal: number;
+      handleTotal: number;
+      longestWait: number;
+      withinTarget: number;
+      agents: Record<string, AgentBucket>;
+    };
+    const working: Record<string, QueueBucket> = {};
 
     let waitTotal = 0;
     let waitCount = 0;
@@ -144,23 +216,63 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
         waitCount += 1;
       }
 
-      if (String(row?.forward_type || '').toUpperCase() !== 'QUEUE') return;
+      if (!isQueueCall(row)) return;
       const queueKey = queueKeyOf(row);
       if (!queueKey) return;
 
       if (!working[queueKey]) {
-        working[queueKey] = { total: 0, answered: 0, missed: 0, waitTotal: 0, handleTotal: 0 };
+        working[queueKey] = {
+          total: 0,
+          answered: 0,
+          missed: 0,
+          waitTotal: 0,
+          handleTotal: 0,
+          longestWait: 0,
+          withinTarget: 0,
+          agents: {},
+        };
       }
       const bucket = working[queueKey];
       bucket.total += 1;
-      if (isMissedCall(row)) bucket.missed += 1;
-      // Same rule as the headline figure above: wait is only averaged over the
-      // calls that were actually answered.
-      if (talk > 0) {
-        bucket.answered += 1;
-        bucket.handleTotal += talk;
-        bucket.waitTotal += wait;
+      // Every caller waited, whether or not anyone ever picked up — and the
+      // ones who gave up are usually the longest waits in the range, so
+      // leaving them out would flatter the queue exactly where it is worst.
+      bucket.longestWait = Math.max(bucket.longestWait, wait);
+
+      const missed = isMissedCall(row);
+      if (missed) {
+        bucket.missed += 1;
+        return;
       }
+
+      // Wait and handle time are averaged only over the calls somebody
+      // answered: folding abandoned calls in drags speed of answer toward
+      // zero, so the more calls fail the healthier it reads — backwards.
+      const handle = callHandleSeconds(row);
+      bucket.answered += 1;
+      bucket.handleTotal += handle;
+      bucket.waitTotal += wait;
+      if (wait <= SERVICE_LEVEL_TARGET_SEC) bucket.withinTarget += 1;
+
+      // Which of our people took it. Only a real extension counts — a caller's
+      // own number sitting in this column would be reported as an agent.
+      const agentKey = String(row?.extension ?? '').trim();
+      if (!agentKey) return;
+      if (!bucket.agents[agentKey]) {
+        bucket.agents[agentKey] = {
+          handled: 0,
+          talkTotal: 0,
+          waitTotal: 0,
+          waitCount: 0,
+          longestWait: 0,
+        };
+      }
+      const agent = bucket.agents[agentKey];
+      agent.handled += 1;
+      agent.talkTotal += handle;
+      agent.waitTotal += wait;
+      agent.waitCount += 1;
+      agent.longestWait = Math.max(agent.longestWait, wait);
     });
 
     const byQueueUuid: Record<string, QueueCallStats> = {};
@@ -171,6 +283,19 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
         missed: bucket.missed,
         avgWaitSec: bucket.answered ? bucket.waitTotal / bucket.answered : null,
         avgHandleSec: bucket.answered ? bucket.handleTotal / bucket.answered : null,
+        longestWaitSec: bucket.total ? bucket.longestWait : null,
+        serviceLevelPct: bucket.answered ? (bucket.withinTarget / bucket.answered) * 100 : null,
+        talkSec: bucket.handleTotal,
+        agents: Object.entries(bucket.agents)
+          .map(([extension, agent]) => ({
+            extension,
+            handled: agent.handled,
+            talkSec: agent.talkTotal,
+            avgHandleSec: agent.talkTotal / agent.handled,
+            avgWaitSec: agent.waitCount ? agent.waitTotal / agent.waitCount : null,
+            longestWaitSec: agent.longestWait,
+          }))
+          .sort((a, b) => b.handled - a.handled || b.talkSec - a.talkSec),
       };
     });
 

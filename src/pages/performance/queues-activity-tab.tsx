@@ -3,6 +3,7 @@ import Timer from '@/components/timer';
 import { isMonitoringCallForMember } from '@/pages/monitoring/live-call-helpers';
 import PerfStatCard from './stat-card';
 import type { QueueCallStats } from '@/hooks/use-call-stats';
+import { CDR_LIMIT, SERVICE_LEVEL_TARGET_SEC } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
 import buildQueueRows from './queue-rows';
 import type { QueueRow, QueueStats, LiveQueueStats } from './queue-rows';
@@ -13,6 +14,13 @@ const STATUS_STYLES: Record<string, string> = {
   'On Call': 'state busy',
   Available: 'state q',
   Offline: 'state away',
+};
+
+/** Totals run to hours, where a mm:ss clock stops being readable. */
+const formatTotal = (seconds: number) => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  const hours = Math.floor(seconds / 3600);
+  return hours ? `${hours}h ${Math.floor((seconds % 3600) / 60)}m` : formatSecsToClock(seconds);
 };
 
 const getMemberStatus = (member: any, usersOnlineStatus: any[], activeQueueCalls: any[]) => {
@@ -158,6 +166,14 @@ const QueuesActivityTab = ({
           : row.original.handledToday,
     },
     {
+      header: 'Abandoned',
+      accessorKey: 'abandoned',
+      cell: ({ row }: any) =>
+        row.original.abandoned === null || row.original.abandoned === undefined
+          ? '—'
+          : row.original.abandoned,
+    },
+    {
       header: 'SL today',
       accessorKey: 'sla',
       cell: ({ row }: any) =>
@@ -181,13 +197,53 @@ const QueuesActivityTab = ({
   ];
 
   if (selectedRow) {
-    const memberRows = (selectedRow.members || []).map((member: any) => ({
-      name: member?.name || 'Unknown',
-      status: getMemberStatus(member, usersOnlineStatus, activeQueueCalls),
-    }));
+    /* Live status answers "who can take a call right now"; the call log answers
+       "who actually did, and how well". Neither is the whole picture on its
+       own, so the agent list carries both — one row per person, per queue. */
+    const perfByExtension = new Map(
+      (selectedRow.agents || []).map((agent) => [String(agent.extension).trim(), agent]),
+    );
+
+    const memberRows: any[] = (selectedRow.members || []).map((member: any) => {
+      const extension = String(member?.extension ?? '').trim();
+      const perf = extension ? perfByExtension.get(extension) : undefined;
+      if (perf) perfByExtension.delete(extension);
+      return {
+        name: member?.name || 'Unknown',
+        extension: extension || '—',
+        status: getMemberStatus(member, usersOnlineStatus, activeQueueCalls),
+        handled: perf?.handled ?? 0,
+        talkSec: perf?.talkSec ?? 0,
+        avgHandleSec: perf?.avgHandleSec ?? null,
+        avgWaitSec: perf?.avgWaitSec ?? null,
+        longestWaitSec: perf?.longestWaitSec ?? null,
+      };
+    });
+
+    /* Somebody can answer for a queue and be taken off it later. Dropping their
+       calls would leave the per-agent rows adding up to less than the queue's
+       own Handled, and the difference unexplained — so they stay, labelled. */
+    perfByExtension.forEach((perf, extension) => {
+      memberRows.push({
+        name: extension,
+        extension,
+        status: 'Left the queue',
+        handled: perf.handled,
+        talkSec: perf.talkSec,
+        avgHandleSec: perf.avgHandleSec,
+        avgWaitSec: perf.avgWaitSec,
+        longestWaitSec: perf.longestWaitSec,
+      });
+    });
+
+    memberRows.sort((a, b) => b.handled - a.handled || a.name.localeCompare(b.name));
+
+    const clock = (seconds: number | null | undefined) =>
+      seconds === null || seconds === undefined ? '—' : formatSecsToClock(seconds);
 
     const memberColumns = [
       { header: 'Agent', accessorKey: 'name' },
+      { header: 'Ext', accessorKey: 'extension' },
       {
         header: 'Status',
         accessorKey: 'status',
@@ -199,39 +255,95 @@ const QueuesActivityTab = ({
           </span>
         ),
       },
+      { header: 'Handled', accessorKey: 'handled' },
+      {
+        header: 'Talk time',
+        accessorKey: 'talkSec',
+        cell: ({ row }: any) => (row.original.handled ? formatTotal(row.original.talkSec) : '—'),
+      },
+      {
+        header: 'Avg handle',
+        accessorKey: 'avgHandleSec',
+        cell: ({ row }: any) => clock(row.original.avgHandleSec),
+      },
+      {
+        header: 'Avg wait',
+        accessorKey: 'avgWaitSec',
+        cell: ({ row }: any) => clock(row.original.avgWaitSec),
+      },
+      {
+        header: 'Longest wait',
+        accessorKey: 'longestWaitSec',
+        cell: ({ row }: any) => clock(row.original.longestWaitSec),
+      },
     ];
 
     const detailKpis = [
-      { label: 'Waiting', value: String(selectedRow.waiting) },
       {
-        label: 'Longest wait',
-        value: selectedRow.longestWaitTimestamp ? (
-          <Timer startTime={selectedRow.longestWaitTimestamp} />
-        ) : (
-          '00:00'
-        ),
+        label: 'Offered',
+        value: selectedRow.offered === null ? '—' : String(selectedRow.offered),
+        sub: 'calls that reached the queue',
       },
-      { label: 'Interacting', value: String(selectedRow.interacting) },
-      { label: 'Members', value: String(selectedRow.membersCount) },
       {
         label: 'Handled',
         value:
           selectedRow.handledToday === null || selectedRow.handledToday === undefined
             ? '—'
             : String(selectedRow.handledToday),
+        sub: 'an agent came on the line',
+      },
+      {
+        label: 'Abandoned',
+        value:
+          selectedRow.abandoned === null || selectedRow.abandoned === undefined
+            ? '—'
+            : String(selectedRow.abandoned),
+        sub: 'caller gave up waiting',
+      },
+      {
+        label: 'Abandon rate',
+        value: selectedRow.abandonRate,
+        tone:
+          selectedRow.offered && (selectedRow.abandoned ?? 0) / selectedRow.offered > 0.1
+            ? 'danger'
+            : 'default',
       },
       {
         label: 'Service level',
         value: selectedRow.sla === null ? '—' : `${Math.round(selectedRow.sla)}%`,
+        sub: `answered within ${SERVICE_LEVEL_TARGET_SEC}s`,
+        tone: selectedRow.sla !== null && selectedRow.sla < 60 ? 'danger' : 'default',
       },
       {
         label: 'ASA',
-        value:
-          selectedRow.asa === null || selectedRow.asa === undefined
-            ? '—'
-            : formatSecsToClock(selectedRow.asa),
+        value: clock(selectedRow.asa),
+        sub: 'average wait before an answer',
       },
-      { label: 'Abandon', value: selectedRow.abandonRate },
+      { label: 'AHT', value: clock(selectedRow.aht), sub: 'average time on the call' },
+      {
+        label: 'Talk time',
+        value: selectedRow.talkSec === null ? '—' : formatTotal(selectedRow.talkSec),
+        sub: 'total, all agents',
+      },
+      { label: 'Waiting', value: String(selectedRow.waiting), sub: 'in the queue now' },
+      {
+        label: 'Longest wait now',
+        value: selectedRow.longestWaitTimestamp ? (
+          <Timer startTime={selectedRow.longestWaitTimestamp} />
+        ) : (
+          '00:00'
+        ),
+      },
+      {
+        label: 'Longest wait',
+        value: clock(selectedRow.longestWaitInRange),
+        sub: 'worst of the range',
+      },
+      {
+        label: 'Members',
+        value: String(selectedRow.membersCount),
+        sub: `${selectedRow.interacting} on a call now`,
+      },
     ];
 
     return (
@@ -255,21 +367,32 @@ const QueuesActivityTab = ({
         </h2>
 
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          {detailKpis.map((kpi) => (
-            <PerfStatCard key={kpi.label} label={kpi.label} value={kpi.value} />
+          {detailKpis.map((kpi: any) => (
+            <PerfStatCard
+              key={kpi.label}
+              label={kpi.label}
+              value={kpi.value}
+              sub={kpi.sub}
+              tone={kpi.tone}
+            />
           ))}
         </div>
 
         <div>
           <h3 className="sect-title" style={{ marginBottom: 8 }}>
-            Members — live status
+            Agents — status now, performance over the range
           </h3>
           <TableManager
             columns={memberColumns}
             staticData={memberRows}
             showPagination={false}
             emptyTablePlaceholder="No members in this queue"
+            descriptionEmptyTable="Add people to this queue and their calls will be reported here."
           />
+          <p className="page-note">
+            Status is live. Handled, talk time and the wait figures cover the selected date
+            range, and count only calls this queue put through to the agent.
+          </p>
         </div>
       </div>
     );
@@ -326,8 +449,9 @@ const QueuesActivityTab = ({
       </div>
       {isCdrSampled && (
         <p className="page-note">
-          Offered, Handled, ASA, AHT and Abandon are counted from the most recent 1,000 calls in
-          this range — older calls in the range aren't included in these columns.
+          Offered, Handled, Abandoned, SL, ASA and AHT are counted from the most recent{' '}
+          {CDR_LIMIT.toLocaleString()} calls in this range — older calls in the range aren't
+          included in these columns.
         </p>
       )}
       <TableManager
