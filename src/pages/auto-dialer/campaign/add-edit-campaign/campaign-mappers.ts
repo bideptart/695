@@ -1,3 +1,4 @@
+import { toIso2 } from '@/lib/company-default-country';
 import moment from 'moment';
 import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/constants/forwarding-consts';
 import { CAMPAIGN_SETTINGS_CONST } from '@/constants/common-const';
@@ -284,6 +285,7 @@ export const buildCampaignUpsertPayload = ({
     agentDisposition: buildAgentDispositionPayload(formValues?.agentDisposition || []),
     members: uniqueMembers,
     allowSkipping: formValues?.allowSkipping ?? true,
+    country: toIso2(formValues?.country) || null,
     /* Defaults to false in all three places (initial value, write, read).
        The schema makes `script` required whenever agentScripting is true, so
        defaulting to true would fail validation on every new campaign, and
@@ -425,6 +427,7 @@ export const mapCampaignToFormDefaults = ({
     },
     agentDisposition: selectedCampaign?.agentDisposition || [],
     allowSkipping: toBoolean(selectedCampaign?.allowSkipping, true),
+    country: toIso2(selectedCampaign?.country),
     agentScripting: toBoolean(selectedCampaign?.agentScripting, false),
     members,
     startDate: selectedCampaign?.startDate

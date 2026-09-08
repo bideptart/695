@@ -12,6 +12,7 @@ import { useFormContext } from 'react-hook-form';
 import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, TIME_LIST , isCampaignLocked } from '../consts';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { Label } from '@/components/ui/label';
+import { COUNTRY_OPTIONS, getCountryName, toIso2 } from '@/lib/company-default-country';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
@@ -293,6 +294,34 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 </>
               ) : null}
             </div>
+          </div>
+        ) : null}
+
+        {dialMethod !== DIALER_TYPE.INBOUND ? (
+          <div className="w-full flex items-start flex-col gap-1">
+            {/* The country being called INTO. It decides two things: which
+                abandoned-call rule this campaign is held to, and which country
+                a lead written in local format belongs to when we read its
+                number. It is not the same as the regional setting on the
+                hours tab, which says where your own team sits. */}
+            <CustomSelect
+              label={'Country you are calling'}
+              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
+              placeholder="Select country"
+              options={COUNTRY_OPTIONS}
+              handleChange={(e: ISELECTVALUE | null) => {
+                setValue('country', e?.value || '', { shouldDirty: true });
+              }}
+              value={
+                COUNTRY_OPTIONS.find((option) => option.value === toIso2(watch('country'))) || null
+              }
+              menuPlacement="auto"
+            />
+            <p className="text-xs text-gray-500">
+              {toIso2(watch('country'))
+                ? `Calling hours and the abandoned-call limit follow ${getCountryName(toIso2(watch('country')))} law, in each lead's own local time.`
+                : 'Leave this blank and we apply the safest common rule: 9am to 8pm on weekdays, in the lead\u2019s own local time.'}
+            </p>
           </div>
         ) : null}
 

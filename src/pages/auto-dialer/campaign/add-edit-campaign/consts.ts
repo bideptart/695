@@ -14,6 +14,10 @@ export const PREVIW_INITIALS = {
      local presence, never something a campaign gets by accident. */
   rotateCallerId: false,
   require_consent: false,
+  /* ISO 3166-1 alpha-2. Picks the campaign's abandon rule and, just as
+     importantly, tells the number parser which country a lead in local format
+     belongs to. Defaults to the company's own country at create time. */
+  country: '',
   groupId: [],
   dialerSetting: {
     preview_time: 30,

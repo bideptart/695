@@ -1,6 +1,7 @@
 import { FC, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { DIALER_TYPE } from '../consts';
+import { getCountryName, toIso2 } from '@/lib/company-default-country';
 
 /**
  * Everything the person chose, in plain words, before the campaign is saved.
@@ -16,7 +17,11 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
 
   const modeWords: Record<string, string> = {
     [DIALER_TYPE.PREVIEW]: 'Preview: agents see each lead and press Call themselves.',
-    [DIALER_TYPE.PROGRESSIVE]: 'Progressive: the system dials one lead per free agent and hands over the answered call.',
+    /* Progressive is keyed NORMAL in DIALER_TYPE - the key is historical, the
+       value it carries is 'PROGRESSIVE'. Keying this off DIALER_TYPE.PROGRESSIVE
+       looked right but was undefined, so this line never matched a mode and the
+       progressive description never appeared. */
+    [DIALER_TYPE.NORMAL]: 'Progressive: the system dials one lead per free agent and hands over the answered call.',
     [DIALER_TYPE.PREDICTIVE]: 'Predictive: the system dials ahead of the team, within the 3% abandon cap.',
     [DIALER_TYPE.INBOUND]: 'Inbound: nobody is dialled; customers call the number and the team answers.',
   };
@@ -58,6 +63,9 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
             : [
                 `Calls ${leadGroups.length ? leadGroups.join(', ') : 'no lead group chosen'}.`,
                 v?.require_consent ? 'Only leads with consent on file are dialled.' : 'Consent is not required.',
+                toIso2(v?.country)
+                  ? `Calling ${getCountryName(toIso2(v?.country))}: its calling hours and abandoned-call limit apply, in each lead\u2019s local time.`
+                  : 'No country chosen, so the safest common rule applies: 9am to 8pm on weekdays, in each lead\u2019s local time.',
               ]),
         ],
       },
