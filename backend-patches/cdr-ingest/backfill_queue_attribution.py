@@ -63,11 +63,16 @@ def main():
                 seen["no_row"] += 1
                 continue
 
-            # Never overwrite an agent the merge worked out from the agent's own
-            # leg with a blank; the queue only knows the agent when it bridged one.
+            # extension means "which of our people took this call". Where the
+            # queue never reached anybody there is nobody to name - but the old
+            # rule had filled the column with the CALLER's own number, which
+            # would credit an outside caller as one of the agents. Keep a
+            # stored value only when it is somebody's extension: a merged row
+            # gets the real agent from their own leg, and that must not be lost.
             fields = dict((f, row[f]) for f in FIELDS)
-            if fields["extension"] is None and found["extension"]:
-                fields["extension"] = found["extension"]
+            if fields["extension"] is None:
+                kept = str(found["extension"] or "")
+                fields["extension"] = kept if (kept.isdigit() and len(kept) <= 7) else None
 
             if all(str(found.get(k)) == str(v) for k, v in fields.items()
                    if k in found):
