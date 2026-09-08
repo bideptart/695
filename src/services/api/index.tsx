@@ -2027,6 +2027,16 @@ export const deleteCallScript = (data: any) => {
 };
 
 // Dispositions
+/* The calling hours and abandoned-call limit for one country, read from the
+   same module the dialer enforces. The screen must never keep its own copy of
+   these numbers, or it could tell somebody they are safe when they are not. */
+export const getCallingRules = (country: string) => {
+  return apiClient({
+    method: routes.CAMPAIGN_CALLING_RULES.METHOD,
+    url: `${routes.CAMPAIGN_CALLING_RULES.URL}?country=${encodeURIComponent(country || '')}`,
+  });
+};
+
 export const getDispositions = (data: any) => {
   return apiClient({
     method: routes.DISPOSITION_LIST.METHOD,

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
-import { getDispositions, getGreetings } from '@/services/api';
+import { getCallingRules, getDispositions, getGreetings } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { FC } from 'react';
 import { useFormContext } from 'react-hook-form';
@@ -36,6 +36,20 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
     setValue,
     watch,
   } = useFormContext();
+
+  const selectedCountry = toIso2(watch('country'));
+  /* The hours and abandon limit for the chosen country, fetched rather than
+     hardcoded here: the dialer enforces these numbers, and a screen holding its
+     own copy could tell somebody they are compliant when they are not. Blank is
+     a real answer too - it returns the conservative default. */
+  const { data: callingRules } = useQuery({
+    queryKey: ['campaign-calling-rules', selectedCountry],
+    queryFn: async () => {
+      const response: any = await getCallingRules(selectedCountry);
+      return response?.data?.data?.result || null;
+    },
+    staleTime: 60 * 60 * 1000,
+  });
 
   const { data: dispositionsList = [] } = useQuery({
     queryKey: ['getDispositionsList'],
@@ -323,48 +337,91 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         ) : null}
 
         {dialMethod !== DIALER_TYPE.INBOUND ? (
-          <div className="w-full flex items-start flex-col gap-1">
-            {/* The country being called INTO. It decides two things: which
-                abandoned-call rule this campaign is held to, and which country
-                a lead written in local format belongs to when we read its
-                number. It is not the same as the regional setting on the
-                hours tab, which says where your own team sits. */}
-            <CustomSelect
-              label={'Country you are calling'}
-              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-              placeholder="Select country"
-              options={COUNTRY_OPTIONS}
-              handleChange={(e: ISELECTVALUE | null) => {
-                setValue('country', e?.value || '', { shouldDirty: true });
-              }}
-              value={
-                COUNTRY_OPTIONS.find((option) => option.value === toIso2(watch('country'))) || null
-              }
-              menuPlacement="auto"
-            />
-            <p className="text-xs text-gray-500">
-              {toIso2(watch('country'))
-                ? `Calling hours and the abandoned-call limit follow ${getCountryName(toIso2(watch('country')))} law, in each lead's own local time.`
-                : 'Leave this blank and we apply the safest common rule: 9am to 8pm on weekdays, in the lead\u2019s own local time.'}
-            </p>
-          </div>
-        ) : null}
+          <div className="w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
+            <div className="flex flex-col gap-0.5">
+              <p className="text-sm font-semibold text-gray-900">Compliance</p>
+              <p className="text-xs text-gray-500">
+                The rules this campaign is held to. They are enforced for every call, whoever
+                places it.
+              </p>
+            </div>
 
-        {dialMethod !== DIALER_TYPE.INBOUND ? (
-        <div className="w-full flex items-start flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <p className="text-gray-900 font-medium text-sm">Only call leads with consent on file</p>
-            <Switch
-              disabled={isCampaignLocked(campaignStatus, dialMethod)}
-              onCheckedChange={(checked) => setValue('require_consent', checked, { shouldDirty: true })}
-              checked={Boolean(watch('require_consent'))}
-            />
+            <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2">
+              {/* The country being called INTO. It decides two things: which
+                  abandoned-call rule this campaign is held to, and which country
+                  a lead written in local format belongs to when we read its
+                  number. It is not the same as the regional setting on the
+                  hours tab, which says where your own team sits. */}
+              <CustomSelect
+                label={'Country you are calling'}
+                isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
+                placeholder="Select country"
+                options={COUNTRY_OPTIONS}
+                handleChange={(e: ISELECTVALUE | null) => {
+                  setValue('country', e?.value || '', { shouldDirty: true });
+                }}
+                value={
+                  COUNTRY_OPTIONS.find((option) => option.value === toIso2(watch('country'))) || null
+                }
+                menuPlacement="auto"
+              />
+
+              {/* What that choice actually means, in the same numbers the dialer
+                  enforces. Read from the server so this panel can never promise
+                  hours the dialer will not keep. */}
+              <div className="flex flex-col justify-center gap-1.5 rounded-md bg-gray-50 px-3 py-2.5">
+                {callingRules ? (
+                  <>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-gray-500">Calling hours</span>
+                      <span className="text-xs font-medium text-gray-900">
+                        {callingRules.hoursLabel}, {callingRules.daysLabel.toLowerCase()}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-gray-500">Measured in</span>
+                      <span className="text-xs font-medium text-gray-900">
+                        {"the lead\u2019s own local time"}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs text-gray-500">Abandoned calls</span>
+                      <span className="text-xs font-medium text-gray-900">
+                        {callingRules.abandonCapPercent}% max,{' '}
+                        {callingRules.abandonWindowHours === 24
+                          ? 'each day'
+                          : `over ${Math.round(callingRules.abandonWindowHours / 24)} days`}
+                      </span>
+                    </div>
+                    {!callingRules.hoursConfirmed ? (
+                      <p className="mt-0.5 text-[11px] leading-snug text-amber-700">
+                        {toIso2(watch('country'))
+                          ? `We have not had ${getCountryName(toIso2(watch('country')))} hours checked yet, so the safest common window is used until we do.`
+                          : 'No country chosen, so the safest common window is used. Choose one to use that country\u2019s own hours.'}
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="text-xs text-gray-500">{'Checking the rules for this country\u2026'}</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex w-full flex-col gap-1 border-t border-gray-100 pt-3">
+              <div className="flex items-center gap-2">
+                <p className="text-gray-900 font-medium text-sm">Only call leads with consent on file</p>
+                <Switch
+                  disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                  onCheckedChange={(checked) => setValue('require_consent', checked, { shouldDirty: true })}
+                  checked={Boolean(watch('require_consent'))}
+                />
+              </div>
+              <p className="text-xs text-gray-500">
+                A lead whose contact has no recorded consent is parked as "No consent" instead of being dialled. Consent
+                comes from the contact upload (consent, consentDate, consentSource columns) or the contact's record.
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-gray-500">
-            A lead whose contact has no recorded consent is parked as "No consent" instead of being dialled. Consent
-            comes from the contact upload (consent, consentDate, consentSource columns) or the contact's record.
-          </p>
-        </div>
         ) : null}
 
         {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (

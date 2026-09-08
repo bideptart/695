@@ -146,6 +146,6 @@ export const areLeadsLocked = (status?: string) => Boolean(status) && String(sta
    default because it is the only answer that is safe everywhere: the person,
    not the timer, decides to place the call. */
 export const PREVIEW_TIMEOUT_ACTIONS = [
-  { value: 'RETURN_TO_POOL', label: 'Give the lead back and pause the agent' },
+  { value: 'RETURN_TO_POOL', label: 'Give the lead back and offer the next one' },
   { value: 'DIAL', label: 'Dial the number automatically' },
 ];

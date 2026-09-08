@@ -606,6 +606,10 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/change-state',
   },
+  CAMPAIGN_CALLING_RULES: {
+    METHOD: 'GET',
+    URL: '/api/campaign/calling-rules',
+  },
   CAMPAIGN_JOIN_UPSERT: {
     METHOD: 'POST',
     URL: '/api/campaign/join/upsert',
