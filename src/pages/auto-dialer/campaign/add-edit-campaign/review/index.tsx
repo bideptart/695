@@ -83,6 +83,15 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         lines: [
           ...(isInbound ? [] : [`Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}.`]),
           `Wrap-up ${ds?.wrapup_time ?? 30} s, ${wrapupWords[typeof ds?.wrapup_mode === 'string' ? ds.wrapup_mode : ds?.wrapup_mode?.value] || 'required, moves on when time runs out'}.`,
+          ...(dialMethod === DIALER_TYPE.PREVIEW
+            ? [
+                `Agents get ${ds?.preview_time ?? 30} s to look at a lead. ${
+                  String(ds?.preview_timeout_action || 'RETURN_TO_POOL').toUpperCase() === 'DIAL'
+                    ? 'If they have not dialled by then, the number is dialled for them.'
+                    : 'If they have not dialled by then, the lead goes back to be offered again.'
+                }`,
+              ]
+            : []),
           ...(isInbound ? [] : [amd?.enabled ? `Answering machines: ${amd?.type === 'VOICEMAIL' ? `leave the message "${amd?.value?.label || ''}"` : 'hang up'}.` : 'Answering machines: not detected (calls go to the team as answered).']),
           dispositions.length ? `Outcomes agents can pick: ${dispositions.join(', ')}.` : 'No outcomes chosen yet.',
         ],

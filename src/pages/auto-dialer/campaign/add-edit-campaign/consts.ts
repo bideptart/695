@@ -21,6 +21,7 @@ export const PREVIW_INITIALS = {
   groupId: [],
   dialerSetting: {
     preview_time: 30,
+    preview_timeout_action: 'RETURN_TO_POOL',
     ringing_agent_time: 30,
     wrapup_time: 30,
     /* Same five wrap-up rules a queue has. The default is what a plain timer
@@ -140,3 +141,11 @@ export const isCampaignLocked = (status?: string, dialMethod?: string) =>
   String(dialMethod || '').toUpperCase() !== 'INBOUND' &&
   ['PROCESSING', 'COMPLETED'].includes(String(status || '').toUpperCase());
 export const areLeadsLocked = (status?: string) => Boolean(status) && String(status).toUpperCase() !== 'NEW';
+
+/* What to do when the preview countdown runs out. Returning the lead is the
+   default because it is the only answer that is safe everywhere: the person,
+   not the timer, decides to place the call. */
+export const PREVIEW_TIMEOUT_ACTIONS = [
+  { value: 'RETURN_TO_POOL', label: 'Give the lead back and pause the agent' },
+  { value: 'DIAL', label: 'Dial the number automatically' },
+];

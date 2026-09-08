@@ -462,8 +462,19 @@ const AgentRunningCampignOuter = () => {
   useEffect(() => {
     if (timer === 0 && contacts.length) {
       if (contacts?.length) {
-        handleCampaignEvents({ skippingContact: false, doNothing: true }, contacts?.[0]);
-        // handleSkipContact();
+        /* The countdown used to reach zero and do nothing, so the lead stayed
+           on the agent's screen for ever and the campaign never got it back.
+           Now it does what the campaign asked for: return the lead by default,
+           or place the call when that campaign opted into it. */
+        const timeoutAction = String(
+          selectedCampaignRef.current?.dialerSetting?.preview_timeout_action ||
+            'RETURN_TO_POOL',
+        ).toUpperCase();
+        if (timeoutAction === 'DIAL') {
+          handleMakeCall(contacts?.[0]);
+        } else {
+          handleSkipContact();
+        }
       } else {
         // Disconnect socket first to prevent any socket events from firing
         disconnectSocket();

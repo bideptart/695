@@ -9,7 +9,7 @@ import { getDispositions, getGreetings } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { FC } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, TIME_LIST , isCampaignLocked } from '../consts';
+import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, PREVIEW_TIMEOUT_ACTIONS, TIME_LIST , isCampaignLocked } from '../consts';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, getCountryName, toIso2 } from '@/lib/company-default-country';
@@ -67,6 +67,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
       <div className="flex h-[calc(100vh_-_22.5rem)] flex-col gap-6 overflow-auto pr-1 ">
         <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-5">
           {dialMethod === DIALER_TYPE.PREVIEW ? (
+            <>
             <CustomSelect
               isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
               label={'Preview Time'}
@@ -87,6 +88,30 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               error={(errors as any)?.dialerSetting?.preview_time?.message}
               menuPlacement="auto"
             />
+            {/* Without this the countdown just stops and the lead stays on the
+                agent's screen with nothing to do. Returning the lead is the
+                default: it is the only answer that is safe in every market,
+                because a person still decides to place each call. */}
+            <CustomSelect
+              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
+              label={'When the preview time runs out'}
+              placeholder="Select Option"
+              options={PREVIEW_TIMEOUT_ACTIONS}
+              handleChange={(e: ISELECTVALUE | null) => {
+                setValue(`dialerSetting.preview_timeout_action`, e?.value || 'RETURN_TO_POOL', {
+                  shouldDirty: true,
+                });
+              }}
+              value={
+                PREVIEW_TIMEOUT_ACTIONS.find(
+                  (action) =>
+                    action.value ===
+                    (watch('dialerSetting.preview_timeout_action') || 'RETURN_TO_POOL'),
+                ) || PREVIEW_TIMEOUT_ACTIONS[0]
+              }
+              menuPlacement="auto"
+            />
+            </>
           ) : dialMethod === DIALER_TYPE.PREDICTIVE ? (
             <CustomSelect
               label={'Ringing Agent Time'}

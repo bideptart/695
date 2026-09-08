@@ -188,6 +188,7 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
 
   return {
     preview_time: dialerSetting?.preview_time,
+    preview_timeout_action: dialerSetting?.preview_timeout_action || 'RETURN_TO_POOL',
     ringing_agent_time: dialerSetting?.ringing_agent_time,
     wrapup_time: dialerSetting?.wrapup_time,
     wrapup_mode:
@@ -368,6 +369,8 @@ export const mapCampaignToFormDefaults = ({
     description: selectedCampaign?.description || '',
     dialerSetting: {
       preview_time: selectedCampaign?.dialerSetting?.preview_time,
+      preview_timeout_action:
+        selectedCampaign?.dialerSetting?.preview_timeout_action || 'RETURN_TO_POOL',
       ringing_agent_time: selectedCampaign?.dialerSetting?.ringing_agent_time,
       wrapup_time: selectedCampaign?.dialerSetting?.wrapup_time,
       wrapup_mode: selectedCampaign?.dialerSetting?.wrapup_mode || 'MANDATORY_TIMEOUT',

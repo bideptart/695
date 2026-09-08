@@ -87,7 +87,24 @@ const DialpadCampaignContactCard = ({
   const shouldShowPresence =
     Boolean(normalizedPresenceTarget) && isExtensionDialTarget(normalizedPresenceTarget);
 
+  /* What the campaign asked for when the preview countdown runs out. Older
+     campaigns saved before this setting existed have nothing stored, and they
+     get the safe answer. */
+  const previewTimeoutAction = String(
+    (activeCampaign as any)?.dialerSetting?.preview_timeout_action || 'RETURN_TO_POOL',
+  ).toUpperCase();
+
+  /* The countdown running out must never leave the agent holding a lead with
+     nothing to do. By default the lead goes back to be offered again, which
+     keeps a person in charge of every call that gets placed. Dialling on the
+     agent's behalf is opt-in per campaign, and only when the call could
+     actually be placed - otherwise we fall back to returning the lead rather
+     than silently doing nothing. */
   const handleTimerEnds = () => {
+    if (previewTimeoutAction === 'DIAL' && canCall) {
+      onCall();
+      return;
+    }
     onSkip('NOT_DIALED');
   };
 
