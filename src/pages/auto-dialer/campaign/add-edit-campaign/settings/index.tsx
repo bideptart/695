@@ -126,28 +126,13 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               menuPlacement="auto"
             />
             </>
-          ) : dialMethod === DIALER_TYPE.PREDICTIVE ? (
-            <CustomSelect
-              label={'Ringing Agent Time'}
-              placeholder="Select Option"
-              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-              options={TIME_LIST.map((item) => ({
-                label: item,
-                value: item,
-              }))}
-              handleChange={(e: ISELECTVALUE | null) => {
-                setValue(`dialerSetting.ringing_agent_time`, e?.value || '', {
-                  shouldValidate: true,
-                });
-              }}
-              value={{
-                value: watch('dialerSetting.ringing_agent_time'),
-                label: watch('dialerSetting.ringing_agent_time'),
-              }}
-              error={(errors as any)?.dialerSetting?.ringing_agent_time?.message}
-              menuPlacement="auto"
-            />
           ) : null}
+          {/* "Ringing Agent Time" and "Max ring time" used to sit here. Nothing
+              read either of them: how long a leg rings is decided in the switch,
+              not from these values, so an operator could change 30 to 45, watch
+              nothing happen, and reasonably stop trusting the rest of this page.
+              The stored fields are left alone so they can be wired to the switch
+              later, but a control that does nothing is worse than no control. */}
 
           <CustomSelect
             label={'Wrap-up time'}
@@ -191,28 +176,6 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             menuPlacement="auto"
           />
 
-          {dialMethod === DIALER_TYPE.PREDICTIVE ? (
-            <CustomSelect
-              label={'Max ring time'}
-              placeholder="Select Option"
-              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-              options={TIME_LIST.map((item) => ({
-                label: item,
-                value: item,
-              }))}
-              handleChange={(e: ISELECTVALUE | null) => {
-                setValue(`dialerSetting.max_ring_time`, e?.value || '', {
-                  shouldValidate: true,
-                });
-              }}
-              value={{
-                value: watch('dialerSetting.max_ring_time'),
-                label: watch('dialerSetting.max_ring_time'),
-              }}
-              error={(errors?.dialerSetting as any)?.max_ring_time?.message}
-              menuPlacement="auto"
-            />
-          ) : null}
           {dialMethod !== DIALER_TYPE.INBOUND ? (<>
           <div className="relative flex flex-col gap-1.5 w-full">
             <Label className="text-sm font-medium leading-none">Default retry period</Label>

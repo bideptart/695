@@ -58,9 +58,10 @@ export const CAMPAIGN_SCEHAM: any = {
   [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING]: yup.object().shape({
     dialerSetting: yup.object().shape({
       preview_time: yup.number().required('Preview time is required'),
-      ringing_agent_time: yup.number().required('Ringing agent time is required'),
+      /* Not required, and no longer on the form: nothing reads it. */
+      ringing_agent_time: yup.number().optional(),
       wrapup_time: yup.number().required('Wrapup time is required'),
-      max_ring_time: yup.number().required('Ring time is required'),
+      max_ring_time: yup.number().optional(),
       // max_attempt: yup.number().required('Max attempts is required'),
       max_attempt_per_record: yup.number().required('Max attempts per record  is required'),
       default_retry_period: yup
