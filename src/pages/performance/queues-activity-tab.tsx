@@ -19,7 +19,20 @@ const getMemberStatus = (member: any, usersOnlineStatus: any[], activeQueueCalls
   const key = member?.user_uuid || member?.extension || member?.uuid;
   if (!key) return 'Offline';
   if (activeQueueCalls.some((call) => isMonitoringCallForMember(call, key))) return 'On Call';
-  const presence = usersOnlineStatus?.find((u: any) => String(u?.userId) === String(key));
+
+  /* Presence is keyed by EXTENSION, not by user uuid. This used to look up
+     `user_uuid || extension || uuid` - and because every member carries a
+     user_uuid, it compared a uuid against an extension, never matched, and
+     reported every agent in every queue as Offline no matter who was signed
+     in. Matching on the extension first is what makes the column true; the
+     other identifiers stay as fallbacks for members that have no extension. */
+  const candidates = [member?.extension, member?.user_uuid, member?.uuid]
+    .map((value) => String(value ?? '').trim())
+    .filter(Boolean);
+
+  const presence = usersOnlineStatus?.find((u: any) =>
+    candidates.includes(String(u?.userId ?? '').trim()),
+  );
   return presence?.online ? 'Available' : 'Offline';
 };
 
