@@ -34,6 +34,8 @@ export const PREVIW_INITIALS = {
       label: 'Minutes',
       value: 'min',
     },
+    /* A different wait after each attempt; empty rows use the default above. */
+    retry_ladder: [],
     agent_contact_limit: null,
     /* Pacing, read by the dialer service. 0 lines = no ceiling. */
     max_lines: 0,
@@ -59,6 +61,11 @@ export const PREVIW_INITIALS = {
   agentDisposition: [],
   members: [],
   allowSkipping: true,
+  /* Reasons an agent may give when skipping; ids from agentDisposition.
+     Empty means no reason is asked for. */
+  declineDispositions: [],
+  /* Preview only: a lead with an owner goes only to that agent. */
+  agentOwnedRecords: false,
   agentScripting: false,
   script: {
     label: '',

@@ -200,6 +200,12 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
     default_retry_period: dialerSetting?.default_retry_period,
     default_retry_period_type:
       typeof retryPeriodType === 'string' ? retryPeriodType : retryPeriodType?.value,
+    retry_ladder: (Array.isArray(dialerSetting?.retry_ladder) ? dialerSetting.retry_ladder : [])
+      .map((step: any) => ({
+        period: Number(step?.period),
+        unit: typeof step?.unit === 'string' ? step.unit : step?.unit?.value || 'min',
+      }))
+      .filter((step: any) => Number.isFinite(step.period) && step.period > 0),
     agent_contact_limit: dialerSetting?.agent_contact_limit ?? null,
     /* Pacing for the server-side dialer. Progressive only reads the line
        ceiling; predictive reads all four. Preview ignores them. */
@@ -286,6 +292,10 @@ export const buildCampaignUpsertPayload = ({
     agentDisposition: buildAgentDispositionPayload(formValues?.agentDisposition || []),
     members: uniqueMembers,
     allowSkipping: formValues?.allowSkipping ?? true,
+    declineDispositions: Array.isArray(formValues?.declineDispositions)
+      ? formValues.declineDispositions.map((d: any) => String(d?._id ?? d)).filter(Boolean)
+      : [],
+    agentOwnedRecords: Boolean(formValues?.agentOwnedRecords),
     country: toIso2(formValues?.country) || null,
     /* Defaults to false in all three places (initial value, write, read).
        The schema makes `script` required whenever agentScripting is true, so
@@ -371,6 +381,9 @@ export const mapCampaignToFormDefaults = ({
       preview_time: selectedCampaign?.dialerSetting?.preview_time,
       preview_timeout_action:
         selectedCampaign?.dialerSetting?.preview_timeout_action || 'RETURN_TO_POOL',
+      retry_ladder: Array.isArray(selectedCampaign?.dialerSetting?.retry_ladder)
+        ? selectedCampaign.dialerSetting.retry_ladder
+        : [],
       ringing_agent_time: selectedCampaign?.dialerSetting?.ringing_agent_time,
       wrapup_time: selectedCampaign?.dialerSetting?.wrapup_time,
       wrapup_mode: selectedCampaign?.dialerSetting?.wrapup_mode || 'MANDATORY_TIMEOUT',
@@ -430,6 +443,10 @@ export const mapCampaignToFormDefaults = ({
     },
     agentDisposition: selectedCampaign?.agentDisposition || [],
     allowSkipping: toBoolean(selectedCampaign?.allowSkipping, true),
+    declineDispositions: Array.isArray(selectedCampaign?.declineDispositions)
+      ? selectedCampaign.declineDispositions.map(String)
+      : [],
+    agentOwnedRecords: toBoolean(selectedCampaign?.agentOwnedRecords, false),
     country: toIso2(selectedCampaign?.country),
     agentScripting: toBoolean(selectedCampaign?.agentScripting, false),
     members,

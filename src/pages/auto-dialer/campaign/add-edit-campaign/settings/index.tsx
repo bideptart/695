@@ -72,6 +72,26 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
     }
   };
 
+  /* Which chosen dispositions an agent may also give as the reason for a skip. */
+  const isDeclineDisposition = (item: any) =>
+    (watch('declineDispositions') || []).map(String).includes(String(item?._id));
+  const toggleDeclineDisposition = (checked: boolean, item: any) => {
+    const current: string[] = (watch('declineDispositions') || []).map(String);
+    const id = String(item?._id);
+    setValue(
+      'declineDispositions',
+      checked ? Array.from(new Set([...current, id])) : current.filter((d) => d !== id),
+      { shouldDirty: true },
+    );
+  };
+  const retryLadder: { period: number | ''; unit: string }[] = watch('dialerSetting.retry_ladder') || [];
+  const setLadderStep = (index: number, next: Partial<{ period: number | ''; unit: string }>) => {
+    const rows = [...retryLadder];
+    const current = rows[index] || { period: '' as number | '', unit: 'min' };
+    rows[index] = { ...current, ...next };
+    setValue('dialerSetting.retry_ladder', rows, { shouldDirty: true });
+  };
+
   const isDispositionChecked = (item: any) => {
     return (watch('agentDisposition') || []).some((d: any) => d._id === item?._id);
   };
@@ -240,6 +260,45 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             menuPlacement="auto"
           />
           </>) : null}
+        </div>
+
+        {dialMethod !== DIALER_TYPE.INBOUND && Number(watch('dialerSetting.max_attempt_per_record') || 1) > 1 ? (
+          <div className="w-full flex flex-col gap-2">
+            <div>
+              <h3 className="text-gray-900 font-semibold text-sm">Wait between attempts</h3>
+              <p className="text-xs text-gray-500">
+                Leave a row blank to use the default retry period above. Row 1 is the wait after the first attempt.
+              </p>
+            </div>
+            <div className="grid w-full grid-cols-1 gap-2 md:grid-cols-2 2xl:grid-cols-4">
+              {Array.from({ length: Math.min(20, Number(watch('dialerSetting.max_attempt_per_record') || 1) - 1) }).map((_, index) => (
+                <div key={index} className="flex items-end gap-2">
+                  <Input
+                    label={`After attempt ${index + 1}`}
+                    type="number"
+                    min={1}
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    value={retryLadder[index]?.period ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setLadderStep(index, { period: raw === '' ? '' : Math.max(1, Number(raw)) });
+                    }}
+                  />
+                  <CustomSelect
+                    label={'Unit'}
+                    isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    placeholder="Unit"
+                    options={DEFAULT_RETRY_PERIOD_TYPE}
+                    handleChange={(e: ISELECTVALUE | null) => setLadderStep(index, { unit: typeof e?.value === 'string' ? e.value : 'min' })}
+                    value={DEFAULT_RETRY_PERIOD_TYPE.find((o) => o.value === (retryLadder[index]?.unit || 'min')) || DEFAULT_RETRY_PERIOD_TYPE[0]}
+                    menuPlacement="auto"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <div>
         </div>
 
         {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
@@ -563,6 +622,20 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                               {item?.disposition?.name}
                             </label>
                           </div>
+                          {/* Only a chosen disposition can also be a skip reason, and
+                              only on a preview campaign, where an agent decides. */}
+                          {dialMethod === DIALER_TYPE.PREVIEW && isDispositionChecked(item) ? (
+                            <label className="flex items-center gap-1.5 text-[11px] text-gray-500 whitespace-nowrap">
+                              <input
+                                type="checkbox"
+                                className="h-3.5 w-3.5"
+                                checked={isDeclineDisposition(item)}
+                                onChange={(e) => toggleDeclineDisposition(e.target.checked, item)}
+                                disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                              />
+                              Skip reason
+                            </label>
+                          ) : null}
                         </div>
                         {/* <Button
                         className="shadow-none min-w-[70px]"

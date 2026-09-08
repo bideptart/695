@@ -95,12 +95,22 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
             ? `${members.length} ${members.length === 1 ? 'person' : 'people'}: ${members.map((m: any) => m?.label || m?.name || m?.extension).filter(Boolean).join(', ')}`
             : 'Nobody added yet.',
           v?.agentScripting ? `Script: ${v?.script?.label || 'chosen'}.` : 'No script.',
+          ...(dialMethod === DIALER_TYPE.PREVIEW
+            ? [
+                v?.agentOwnedRecords
+                  ? 'A lead with an owner is shown only to that agent.'
+                  : 'Leads go to whoever is free.',
+                Array.isArray(v?.declineDispositions) && v.declineDispositions.length
+                  ? `Skipping asks for a reason (${v.declineDispositions.length} to choose from).`
+                  : 'Skipping does not ask for a reason.',
+              ]
+            : []),
         ],
       },
       {
         title: 'Calling rules',
         lines: [
-          ...(isInbound ? [] : [`Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}.`]),
+          ...(isInbound ? [] : [`Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}${Array.isArray(ds?.retry_ladder) && ds.retry_ladder.length ? `, with a different wait set for ${ds.retry_ladder.length} attempt(s)` : ''}.`]),
           `Wrap-up ${ds?.wrapup_time ?? 30} s, ${wrapupWords[typeof ds?.wrapup_mode === 'string' ? ds.wrapup_mode : ds?.wrapup_mode?.value] || 'required, moves on when time runs out'}.`,
           ...(dialMethod === DIALER_TYPE.PREVIEW
             ? [

@@ -281,6 +281,30 @@ const DialpadCampaignOverview = ({
     'predictive-default';
   const accordionBehaviorKey = `${isPredictiveDialMethod ? 'predictive' : 'standard'}:${predictiveAutoCollapseKey}`;
   const canCall = Boolean(normalizedContactNumber && isRegistered);
+  /* The reasons this campaign asks for on a skip: the chosen dispositions the
+     campaign marked as skip reasons, by id, with their names from the same list. */
+  const skipReasons = useMemo(() => {
+    const ids = new Set(
+      (Array.isArray(activeCampaign?.declineDispositions) ? activeCampaign.declineDispositions : []).map(String),
+    );
+    if (!ids.size) return [];
+    return (Array.isArray(activeCampaign?.agentDisposition) ? activeCampaign.agentDisposition : [])
+      .filter((d: any) => ids.has(String(d?._id)))
+      .map((d: any) => ({ _id: String(d._id), name: String(d?.disposition?.name || '').trim() }))
+      .filter((d: any) => d.name);
+  }, [activeCampaign?.declineDispositions, activeCampaign?.agentDisposition]);
+  /* Another call - an incoming one, a transfer - has the agent's attention.
+     The preview clock stands still until it is over, so the agent comes back
+     to the same record with the same time left. */
+  const interruptedByAnotherCall = useMemo(() => {
+    const mine = normalizedContactNumber.replace(/\D/g, '');
+    return Object.values(sessions || {}).some((sessionItem: any) => {
+      const st = String(sessionItem?.status || '').toLowerCase();
+      if (!st || ['ended', 'failed'].includes(st)) return false;
+      const remote = String(sessionItem?.remoteNumber || '').replace(/\D/g, '');
+      return !mine || !remote || !remote.endsWith(mine.slice(-7));
+    });
+  }, [sessions, normalizedContactNumber]);
   const canSkip = Boolean(
     allowSkipping &&
     socketEventsManager &&
@@ -664,7 +688,10 @@ const DialpadCampaignOverview = ({
   ]);
 
   const handleSkip = useCallback(
-    (status: CampaignSkipStatus = 'SKIPPED', options?: { isManual?: boolean }) => {
+    (
+      status: CampaignSkipStatus = 'SKIPPED',
+      options?: { isManual?: boolean; dispositionId?: string; dispositionName?: string },
+    ) => {
       if (isSkipLoading) return;
       if (!socketEventsManager || !resolvedCampaignId || !currentUserUuid || !currentCompanyUuid)
         return;
@@ -693,6 +720,9 @@ const DialpadCampaignOverview = ({
                 },
                 status,
                 duration: durationSnapshot,
+                ...(options?.dispositionId
+                  ? { dispositionId: options.dispositionId, dispositionName: options.dispositionName }
+                  : {}),
               },
             },
           },
@@ -1253,7 +1283,7 @@ const DialpadCampaignOverview = ({
               onSkip={handleSkip}
               canCall={canCall}
               canSkip={canSkip}
-              showCallButton={!isProgressiveDialMethod}
+              showCallButton={!isProgressiveDialMethod || Boolean((firstCampaignCard as any)?.previewOnly)}
               isSkipLoading={isSkipLoading}
               allowSkipping={!isProgressiveDialMethod && allowSkipping}
               previewTimeSeconds={isProgressiveDialMethod ? 0 : previewTimeSeconds}
@@ -1262,6 +1292,8 @@ const DialpadCampaignOverview = ({
               }
               timerKey={previewTimerKey}
               onTimerValueChange={handlePreviewTimerValueChange}
+              skipReasons={skipReasons}
+              pauseTimer={interruptedByAnotherCall}
             />
           </AccordionContent>
 

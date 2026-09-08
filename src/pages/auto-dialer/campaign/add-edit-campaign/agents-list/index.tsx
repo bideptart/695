@@ -272,6 +272,22 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
               />
             </div>
           )}
+          {dialMethod === DIALER_TYPE.PREVIEW && (
+            <div className="flex items-center gap-3 pb-1">
+              <h3
+                className="text-gray-900 font-semibold text-sm whitespace-nowrap"
+                title="A lead whose contact names an owning agent is shown only to that agent. Leads with no owner go to anyone."
+              >
+                Keep leads with their owner
+              </h3>
+              <Switch
+                onCheckedChange={(checked) => {
+                  setValue('agentOwnedRecords', checked);
+                }}
+                checked={Boolean(watch('agentOwnedRecords'))}
+              />
+            </div>
+          )}
 
           <div className="flex items-end gap-3 flex-wrap">
             <div className="flex items-center gap-3 pb-1">

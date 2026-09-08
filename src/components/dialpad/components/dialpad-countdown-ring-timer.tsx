@@ -8,6 +8,11 @@ type DialpadCountdownRingTimerProps = {
   size?: 'default' | 'compact';
   referenceTimestampMs?: number;
   onTick?: (remainingSeconds: number) => void;
+  /* While true the clock stands still and the end never fires. Used when an
+     incoming call interrupts the preview: the agent comes back to the same
+     record with the same time left, rather than losing it to a countdown that
+     ran while they were talking to somebody else. */
+  paused?: boolean;
 };
 
 const normalizeSeconds = (value: number) => {
@@ -29,15 +34,19 @@ const DialpadCountdownRingTimer = ({
   size = 'default',
   referenceTimestampMs,
   onTick,
+  paused = false,
 }: DialpadCountdownRingTimerProps) => {
+  const pausedMsRef = useRef(0);
+  const pauseStartedAtRef = useRef<number | null>(null);
   const totalSeconds = useMemo(() => normalizeSeconds(currentTimeSeconds), [currentTimeSeconds]);
   const hasReferenceTimestamp =
     Number.isFinite(referenceTimestampMs) && Number(referenceTimestampMs) > 0;
   const getRemainingSecondsFromReference = useCallback(() => {
     if (!hasReferenceTimestamp) return totalSeconds;
+    const pausedNow = pauseStartedAtRef.current ? Date.now() - pauseStartedAtRef.current : 0;
     const elapsedSeconds = Math.max(
       0,
-      Math.floor((Date.now() - Number(referenceTimestampMs)) / 1000),
+      Math.floor((Date.now() - Number(referenceTimestampMs) - pausedMsRef.current - pausedNow) / 1000),
     );
     return Math.max(0, totalSeconds - elapsedSeconds);
   }, [hasReferenceTimestamp, referenceTimestampMs, totalSeconds]);
@@ -52,7 +61,18 @@ const DialpadCountdownRingTimer = ({
   }, [getRemainingSecondsFromReference]);
 
   useEffect(() => {
-    if (remainingSeconds <= 0) return;
+    if (paused) {
+      if (pauseStartedAtRef.current === null) pauseStartedAtRef.current = Date.now();
+      return;
+    }
+    if (pauseStartedAtRef.current !== null) {
+      pausedMsRef.current += Date.now() - pauseStartedAtRef.current;
+      pauseStartedAtRef.current = null;
+    }
+  }, [paused]);
+
+  useEffect(() => {
+    if (remainingSeconds <= 0 || paused) return;
 
     const countdownInterval = window.setInterval(() => {
       if (hasReferenceTimestamp) {
@@ -66,10 +86,10 @@ const DialpadCountdownRingTimer = ({
     return () => {
       window.clearInterval(countdownInterval);
     };
-  }, [getRemainingSecondsFromReference, hasReferenceTimestamp, remainingSeconds]);
+  }, [getRemainingSecondsFromReference, hasReferenceTimestamp, remainingSeconds, paused]);
 
   useEffect(() => {
-    if (remainingSeconds !== 0 || hasTriggeredEndRef.current) return;
+    if (remainingSeconds !== 0 || hasTriggeredEndRef.current || paused) return;
 
     hasTriggeredEndRef.current = true;
     onTimeEnds();
