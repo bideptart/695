@@ -114,6 +114,13 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
           ...(dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL
             ? [`Rings the customer for ${ds?.max_ring_time ?? 30} s and an agent for ${ds?.ringing_agent_time ?? 30} s; an answered customer waits no more than ${ds?.compliance_abandon_seconds ?? 2} s for a free agent.`]
             : []),
+          ...(dialMethod === DIALER_TYPE.PREDICTIVE
+            ? [
+                ds?.dial_ahead === false
+                  ? `Dials only for agents free right now, up to ${ds?.max_calls_per_agent ?? 3} calls each.`
+                  : `Dials ahead of agents becoming free once ${ds?.min_agents_for_predictive ?? 5} or more are active; below that, one call per free agent.`,
+              ]
+            : []),
           ...(ds?.retry_by_outcome && Object.keys(ds.retry_by_outcome).length
             ? [`Different waits set for ${Object.keys(ds.retry_by_outcome).map((k) => k.toLowerCase().replace('_', ' ')).join(', ')}.`]
             : []),

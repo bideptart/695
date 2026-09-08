@@ -211,6 +211,8 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
         unit: typeof step?.unit === 'string' ? step.unit : step?.unit?.value || 'min',
       }))
       .filter((step: any) => Number.isFinite(step.period) && step.period > 0),
+    min_agents_for_predictive: Math.min(50, Math.max(1, Number(dialerSetting?.min_agents_for_predictive) || 5)),
+    dial_ahead: dialerSetting?.dial_ahead === undefined ? true : Boolean(dialerSetting?.dial_ahead),
     retry_by_outcome: (() => {
       const cleaned: Record<string, { period: number; unit: string }> = {};
       for (const [outcome, rule] of Object.entries<any>(dialerSetting?.retry_by_outcome || {})) {
@@ -416,6 +418,8 @@ export const mapCampaignToFormDefaults = ({
       max_calls_per_agent: selectedCampaign?.dialerSetting?.max_calls_per_agent ?? 3,
       target_abandon_rate: selectedCampaign?.dialerSetting?.target_abandon_rate ?? 3,
       compliance_abandon_seconds: selectedCampaign?.dialerSetting?.compliance_abandon_seconds ?? 2,
+      min_agents_for_predictive: selectedCampaign?.dialerSetting?.min_agents_for_predictive ?? 5,
+      dial_ahead: selectedCampaign?.dialerSetting?.dial_ahead === undefined ? true : Boolean(selectedCampaign?.dialerSetting?.dial_ahead),
       answering_detection_machine: {
         enabled: toBoolean(answeringMachine?.enabled ?? answeringMachine?.enable, false),
         type: answeringMachine?.type,

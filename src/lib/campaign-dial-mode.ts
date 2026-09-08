@@ -44,6 +44,7 @@ export const HEALTH_LABEL: Record<string, { label: string; tone: 'good' | 'warn'
   waiting_for_contacts: { label: 'Waiting for contacts', tone: 'crit' },
   outside_hours: { label: 'Outside calling hours', tone: 'warn' },
   line_limit: { label: 'At the line limit', tone: 'warn' },
+  predictive_floor: { label: 'Too few agents to dial ahead', tone: 'warn' },
   agent_driven: { label: 'Agents dial from their records', tone: 'neu' },
   paused: { label: 'Paused', tone: 'neu' },
   stopping: { label: 'Stopping', tone: 'warn' },

@@ -313,6 +313,19 @@ const CampaignRecord = () => {
           sub: paced ? `cap ${targetAbandon}% · ${fmt(run?.abandoned)} abandoned` : String(campaign?.dialMethod).toUpperCase() === 'INBOUND' ? `${fmt(run?.abandoned)} hung up before an agent answered` : 'preview calls cannot abandon',
           tone: paced ? (abandonOver ? ('warnv' as const) : ('good' as const)) : undefined,
         },
+        ...(String(campaign?.dialMethod).toUpperCase() === 'PREDICTIVE'
+          ? [
+              {
+                key: 'ahead',
+                label: 'Dialling ahead',
+                value: run?.belowPredictiveFloor ? 'paused' : `${Number(run?.callsPerAgent || 1).toFixed(1)}×`,
+                sub: run?.belowPredictiveFloor
+                  ? 'too few agents active; one call per free agent'
+                  : `${fmt(run?.soonFreeAgents)} about to be free · answers in ~${fmt(run?.avgAnswerSec)}s · ~${fmt(run?.avgHandleSec)}s per call`,
+                tone: run?.belowPredictiveFloor ? ('warnv' as const) : undefined,
+              },
+            ]
+          : []),
         {
           key: 'agents',
           label: 'Agents',

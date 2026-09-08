@@ -44,6 +44,10 @@ export const PREVIW_INITIALS = {
     max_calls_per_agent: 3,
     target_abandon_rate: 3,
     compliance_abandon_seconds: 2,
+    /* Predictive only: below this many active agents the campaign paces one
+       call per free agent; dial_ahead lets it dial for agents about to be free. */
+    min_agents_for_predictive: 5,
+    dial_ahead: true,
     answering_detection_machine: {
       /* `enabled` is what the form, the read-back and the dialer service use;
          `enable` is kept only because older saves carry that spelling. */

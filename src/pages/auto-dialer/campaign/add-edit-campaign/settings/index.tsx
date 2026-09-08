@@ -437,6 +437,31 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     {...register('dialerSetting.compliance_abandon_seconds')}
                     error={(errors?.dialerSetting as any)?.compliance_abandon_seconds?.message}
                   />
+                  {/* Predictive needs a crowd to forecast from. Below the floor the
+                      campaign paces one call per free agent, which is honest rather
+                      than a guess with the customer's time. The reference guidance
+                      is fifteen consistently active agents. */}
+                  <Input
+                    label="Agents needed before dialling ahead"
+                    type="number"
+                    min={1}
+                    max={50}
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    {...register('dialerSetting.min_agents_for_predictive')}
+                  />
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-gray-900 font-medium text-sm">Dial ahead of agents becoming free</p>
+                      <Switch
+                        disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                        onCheckedChange={(checked) => setValue('dialerSetting.dial_ahead', checked, { shouldDirty: true })}
+                        checked={watch('dialerSetting.dial_ahead') !== false}
+                      />
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      Off means calls are placed only for agents free right now, at the ratio above.
+                    </p>
+                  </div>
                 </>
               ) : null}
             </div>
