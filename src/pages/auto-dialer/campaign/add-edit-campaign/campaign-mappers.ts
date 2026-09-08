@@ -96,7 +96,7 @@ const buildSettingsPayload = (formValues: any, inventoryNumberList: any[] = [], 
     ai_call_monitoring = {},
     transcription = {},
   } = formValues?.settings || {};
-  const { hold = {}, welcome = {} } = formValues?.greetings || {};
+  const { hold = {}, welcome = {}, no_agent_available = {} } = formValues?.greetings || {};
   const inbound = formValues?.inbound || {};
   const automaticRecordingEnabled = toBoolean(recording?.automatic?.enabled, false);
   /* The number's rule today, kept so it can be put back after the campaign.
@@ -170,6 +170,11 @@ const buildSettingsPayload = (formValues: any, inventoryNumberList: any[] = [], 
         value: hold?.value?.value || '',
         label: hold?.value?.label || '',
       },
+      no_agent_available: {
+        enabled: toBoolean(no_agent_available?.enabled, false),
+        value: no_agent_available?.value?.value || '',
+        label: no_agent_available?.value?.label || '',
+      },
     },
     inbound: {
       route_number: toBoolean(inbound?.route_number, false),
@@ -206,6 +211,15 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
         unit: typeof step?.unit === 'string' ? step.unit : step?.unit?.value || 'min',
       }))
       .filter((step: any) => Number.isFinite(step.period) && step.period > 0),
+    retry_by_outcome: (() => {
+      const cleaned: Record<string, { period: number; unit: string }> = {};
+      for (const [outcome, rule] of Object.entries<any>(dialerSetting?.retry_by_outcome || {})) {
+        const period = Number(rule?.period);
+        if (!Number.isFinite(period) || period <= 0) continue;
+        cleaned[outcome] = { period, unit: typeof rule?.unit === 'string' ? rule.unit : rule?.unit?.value || 'min' };
+      }
+      return cleaned;
+    })(),
     agent_contact_limit: dialerSetting?.agent_contact_limit ?? null,
     /* Pacing for the server-side dialer. Progressive only reads the line
        ceiling; predictive reads all four. Preview ignores them. */
@@ -384,6 +398,10 @@ export const mapCampaignToFormDefaults = ({
       retry_ladder: Array.isArray(selectedCampaign?.dialerSetting?.retry_ladder)
         ? selectedCampaign.dialerSetting.retry_ladder
         : [],
+      retry_by_outcome:
+        selectedCampaign?.dialerSetting?.retry_by_outcome && typeof selectedCampaign.dialerSetting.retry_by_outcome === 'object'
+          ? selectedCampaign.dialerSetting.retry_by_outcome
+          : {},
       ringing_agent_time: selectedCampaign?.dialerSetting?.ringing_agent_time,
       wrapup_time: selectedCampaign?.dialerSetting?.wrapup_time,
       wrapup_mode: selectedCampaign?.dialerSetting?.wrapup_mode || 'MANDATORY_TIMEOUT',
@@ -421,6 +439,13 @@ export const mapCampaignToFormDefaults = ({
         value: {
           label: media?.hold?.label || '',
           value: media?.hold?.value || '',
+        },
+      },
+      no_agent_available: {
+        enabled: toBoolean(media?.no_agent_available?.enabled, false),
+        value: {
+          label: media?.no_agent_available?.label || '',
+          value: media?.no_agent_available?.value || '',
         },
       },
     },

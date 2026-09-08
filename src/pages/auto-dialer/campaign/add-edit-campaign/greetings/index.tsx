@@ -6,6 +6,7 @@ const GreetingNotification = () => {
 
   const optionsData: Record<string, GreetingItem[]> = {
     hold: greetingList,
+    no_agent_available: greetingList,
   };
 
   const mediaOptionsGreetingNotifications: {
@@ -17,6 +18,11 @@ const GreetingNotification = () => {
       name: 'hold',
       placeholder: 'On Hold Music',
       label: 'On hold music',
+    },
+    {
+      name: 'no_agent_available',
+      placeholder: 'Abandoned-call message',
+      label: 'If nobody is free to take an answered call (say who called and give a number)',
     },
   ];
 

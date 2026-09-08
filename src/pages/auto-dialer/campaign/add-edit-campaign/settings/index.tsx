@@ -9,7 +9,7 @@ import { getCallingRules, getDispositions, getGreetings } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { FC } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, PREVIEW_TIMEOUT_ACTIONS, TIME_LIST , isCampaignLocked } from '../consts';
+import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, PREVIEW_TIMEOUT_ACTIONS, RETRY_OUTCOMES, TIME_LIST , isCampaignLocked } from '../consts';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, getCountryName, toIso2 } from '@/lib/company-default-country';
@@ -147,12 +147,42 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             />
             </>
           ) : null}
-          {/* "Ringing Agent Time" and "Max ring time" used to sit here. Nothing
-              read either of them: how long a leg rings is decided in the switch,
-              not from these values, so an operator could change 30 to 45, watch
-              nothing happen, and reasonably stop trusting the rest of this page.
-              The stored fields are left alone so they can be wired to the switch
-              later, but a control that does nothing is worse than no control. */}
+          {/* Both of these now reach the switch: the customer ring time becomes the
+              originate timeout, the agent ring time becomes the per-agent leg
+              timeout on the campaign's queue. They were removed while they did
+              nothing; they are back because they do something. */}
+          {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
+            <>
+              <CustomSelect
+                label={'Customer ring time (seconds)'}
+                placeholder="Select Option"
+                isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
+                options={[15, 20, 25, 30, 35, 40, 45].map((item) => ({ label: item, value: item }))}
+                handleChange={(e: ISELECTVALUE | null) => {
+                  setValue(`dialerSetting.max_ring_time`, e?.value || 30, { shouldDirty: true });
+                }}
+                value={{
+                  value: watch('dialerSetting.max_ring_time') || 30,
+                  label: watch('dialerSetting.max_ring_time') || 30,
+                }}
+                menuPlacement="auto"
+              />
+              <CustomSelect
+                label={'Agent ring time (seconds)'}
+                placeholder="Select Option"
+                isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
+                options={[10, 15, 20, 25, 30, 40, 45, 60].map((item) => ({ label: item, value: item }))}
+                handleChange={(e: ISELECTVALUE | null) => {
+                  setValue(`dialerSetting.ringing_agent_time`, e?.value || 30, { shouldDirty: true });
+                }}
+                value={{
+                  value: watch('dialerSetting.ringing_agent_time') || 30,
+                  label: watch('dialerSetting.ringing_agent_time') || 30,
+                }}
+                menuPlacement="auto"
+              />
+            </>
+          ) : null}
 
           <CustomSelect
             label={'Wrap-up time'}
@@ -261,6 +291,50 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           />
           </>) : null}
         </div>
+
+        {dialMethod !== DIALER_TYPE.INBOUND ? (
+          <div className="w-full flex flex-col gap-2">
+            <div>
+              <h3 className="text-gray-900 font-semibold text-sm">Wait by outcome</h3>
+              <p className="text-xs text-gray-500">
+                A busy line is worth trying again soon; a machine is not. Blank uses the attempt ladder or the default.
+              </p>
+            </div>
+            <div className="grid w-full grid-cols-1 gap-2 md:grid-cols-2 2xl:grid-cols-4">
+              {RETRY_OUTCOMES.map((outcome) => {
+                const current = (watch('dialerSetting.retry_by_outcome') || {})[outcome.value] || {};
+                const setOutcome = (next: any) => {
+                  const all = { ...(watch('dialerSetting.retry_by_outcome') || {}) };
+                  const merged = { period: '', unit: 'min', ...current, ...next };
+                  if (merged.period === '' || Number(merged.period) <= 0) delete all[outcome.value];
+                  else all[outcome.value] = merged;
+                  setValue('dialerSetting.retry_by_outcome', all, { shouldDirty: true });
+                };
+                return (
+                  <div key={outcome.value} className="flex items-end gap-2">
+                    <Input
+                      label={outcome.label}
+                      type="number"
+                      min={1}
+                      disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                      value={current.period ?? ''}
+                      onChange={(e) => setOutcome({ period: e.target.value === '' ? '' : Math.max(1, Number(e.target.value)) })}
+                    />
+                    <CustomSelect
+                      label={'Unit'}
+                      isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
+                      placeholder="Unit"
+                      options={DEFAULT_RETRY_PERIOD_TYPE}
+                      handleChange={(e: ISELECTVALUE | null) => setOutcome({ unit: typeof e?.value === 'string' ? e.value : 'min' })}
+                      value={DEFAULT_RETRY_PERIOD_TYPE.find((o) => o.value === (current.unit || 'min')) || DEFAULT_RETRY_PERIOD_TYPE[0]}
+                      menuPlacement="auto"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
 
         {dialMethod !== DIALER_TYPE.INBOUND && Number(watch('dialerSetting.max_attempt_per_record') || 1) > 1 ? (
           <div className="w-full flex flex-col gap-2">
@@ -496,6 +570,9 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div className="w-full flex items-start gap-2 flex-col">
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Answering Machine Detection</p>
+                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700" title="The switch has no detection module installed yet, so this choice is stored but not applied. Machines are recorded as such only when the switch reports one.">
+                  not active on this switch yet
+                </span>
                 <span
                   className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
                   title="The switch listens for about three seconds after the call is answered. A short greeting followed by silence is a person; a greeting that keeps going is a machine. When unsure it treats the call as a person."

@@ -1029,6 +1029,60 @@ const DialpadCampaignOverview = ({
     setOngoingCampaignActivity,
   ]);
 
+  /* On a campaign the server dials, the lead the switch actually connects is
+     not always the one on the agent's card: the card came from the reservation
+     feed, the call came from the queue. When a live session for this campaign
+     names a different lead, the card is rebuilt from what the call itself
+     carries, so the agent is looking at the person they are talking to. */
+  useEffect(() => {
+    if (!isProgressiveDialMethod && !isPredictiveDialMethod) return;
+    const live = Object.values(sessions || {}).find((sessionItem: any) => {
+      const st = String(sessionItem?.status || '').toLowerCase();
+      if (!st || ['ended', 'failed'].includes(st)) return false;
+      const sessionCampaignId = String(
+        sessionItem?.campaignMetaData?.id ||
+          sessionItem?.liveCallData?.campaign_uuid ||
+          getHeaderFirstValue(sessionItem?.headers, 'x-campaignuuid') ||
+          '',
+      ).trim();
+      return sessionCampaignId === resolvedCampaignId;
+    }) as any;
+    if (!live) return;
+    const connectedLeadId = String(
+      live?.liveCallData?.campaign_number_uuid ||
+        getHeaderFirstValue(live?.headers, 'x-campaignnumberuuid') ||
+        '',
+    ).trim();
+    if (!connectedLeadId || connectedLeadId === String(firstCampaignCard?._id || '').trim()) return;
+    const decode = (value: unknown) => {
+      try { return decodeURIComponent(String(value || '')); } catch { return String(value || ''); }
+    };
+    setCampaignContactCards([
+      {
+        _id: connectedLeadId,
+        campaignId: resolvedCampaignId,
+        contactId: String(getHeaderFirstValue(live?.headers, 'x-contactuuid') || live?.liveCallData?.contact_uuid || '').trim(),
+        contactName: decode(getHeaderFirstValue(live?.headers, 'x-contactname') || live?.liveCallData?.contact_name || live?.remoteName) || 'Unknown Contact',
+        contactNumber: String(getHeaderFirstValue(live?.headers, 'x-contactnumber') || live?.remoteNumber || '').trim(),
+        campaignDetail: {
+          campaignName: activeCampaignName || firstCampaignCard?.campaignDetail?.campaignName,
+          campaignType: activeCampaignDialMethod || firstCampaignCard?.campaignDetail?.campaignType,
+        },
+      } as any,
+    ]);
+  }, [
+    sessions,
+    resolvedCampaignId,
+    isProgressiveDialMethod,
+    isPredictiveDialMethod,
+    firstCampaignCard?._id,
+    firstCampaignCard?.campaignDetail?.campaignName,
+    firstCampaignCard?.campaignDetail?.campaignType,
+    activeCampaignName,
+    activeCampaignDialMethod,
+    setCampaignContactCards,
+  ]);
+
   useEffect(() => {
     if (!socketEventsManager || !resolvedCampaignId) return;
 

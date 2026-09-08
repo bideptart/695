@@ -111,6 +111,12 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         title: 'Calling rules',
         lines: [
           ...(isInbound ? [] : [`Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}${Array.isArray(ds?.retry_ladder) && ds.retry_ladder.length ? `, with a different wait set for ${ds.retry_ladder.length} attempt(s)` : ''}.`]),
+          ...(dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL
+            ? [`Rings the customer for ${ds?.max_ring_time ?? 30} s and an agent for ${ds?.ringing_agent_time ?? 30} s; an answered customer waits no more than ${ds?.compliance_abandon_seconds ?? 2} s for a free agent.`]
+            : []),
+          ...(ds?.retry_by_outcome && Object.keys(ds.retry_by_outcome).length
+            ? [`Different waits set for ${Object.keys(ds.retry_by_outcome).map((k) => k.toLowerCase().replace('_', ' ')).join(', ')}.`]
+            : []),
           `Wrap-up ${ds?.wrapup_time ?? 30} s, ${wrapupWords[typeof ds?.wrapup_mode === 'string' ? ds.wrapup_mode : ds?.wrapup_mode?.value] || 'required, moves on when time runs out'}.`,
           ...(dialMethod === DIALER_TYPE.PREVIEW
             ? [

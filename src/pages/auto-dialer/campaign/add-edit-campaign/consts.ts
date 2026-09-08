@@ -36,6 +36,8 @@ export const PREVIW_INITIALS = {
     },
     /* A different wait after each attempt; empty rows use the default above. */
     retry_ladder: [],
+    /* A wait per outcome; a blank entry uses the ladder or the default. */
+    retry_by_outcome: {},
     agent_contact_limit: null,
     /* Pacing, read by the dialer service. 0 lines = no ceiling. */
     max_lines: 0,
@@ -74,6 +76,9 @@ export const PREVIW_INITIALS = {
   greetings: {
     welcome: { enabled: false, value: { label: '', value: '' } },
     hold: { enabled: false, value: { label: '', value: '' } },
+    /* Played to a customer who answered and got no agent: the abandoned-call
+       message the rules require (who called, and a number to reach). */
+    no_agent_available: { enabled: false, value: { label: '', value: '' } },
   },
   /* Inbound handling while the campaign runs: route the outgoing number's
      calls to the campaign team, and where callers go outside the hours. */
@@ -152,6 +157,13 @@ export const areLeadsLocked = (status?: string) => Boolean(status) && String(sta
 /* What to do when the preview countdown runs out. Returning the lead is the
    default because it is the only answer that is safe everywhere: the person,
    not the timer, decides to place the call. */
+export const RETRY_OUTCOMES = [
+  { value: 'BUSY', label: 'Busy' },
+  { value: 'NO_ANSWER', label: 'No answer' },
+  { value: 'MACHINE', label: 'Answering machine' },
+  { value: 'ABANDONED', label: 'Abandoned (answered, no agent free)' },
+];
+
 export const PREVIEW_TIMEOUT_ACTIONS = [
   { value: 'RETURN_TO_POOL', label: 'Give the lead back and offer the next one' },
   { value: 'DIAL', label: 'Dial the number automatically' },
