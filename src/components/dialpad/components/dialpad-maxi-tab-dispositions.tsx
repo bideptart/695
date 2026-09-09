@@ -129,6 +129,16 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
     setSelectedDispositionId('');
   }, [activeSession?.id]);
 
+  /* A mandatory wrap-up demands a label. If this queue/campaign resolves to
+     zero dispositions there is nothing for the agent to pick, so the ended
+     screen must not wait for one - otherwise the call can never be closed. */
+  useEffect(() => {
+    if (!activeSession?.id) return;
+    if (dispositionList.length > 0) return;
+    if (activeSession.dispositionUnavailable) return;
+    patchSession(activeSession.id, { dispositionUnavailable: true });
+  }, [activeSession?.id, activeSession?.dispositionUnavailable, dispositionList.length, patchSession]);
+
   useEffect(() => {
     activeSessionRef.current = activeSession;
   }, [activeSession]);

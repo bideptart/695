@@ -12,6 +12,7 @@ import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
+import { getDialpadSessionState } from '@/components/dialpad/session-status';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import type { ConsoleCallRow } from './call-list-column';
@@ -106,11 +107,22 @@ const CallerBlock = ({
 }) => {
   const { callerName } = useCallerName();
   const name = callerName(session);
+  /* The label comes from the shared reader, not from the console's own idea of
+     the state. `state` collapses every outgoing call to 'dialing' the moment it
+     is created (use-console-call: `direction === 'outgoing'` is enough), so
+     labelling that "Ringing" told the agent the far end was alerting before we
+     had heard anything back from it — often before the call had left the switch.
+
+     getDialpadSessionState only says "Ringing" once a real 180 has arrived
+     (session.hasAlerting), and says "Calling" until then. Keeping the console on
+     the same reader as the dialpad means the two surfaces cannot drift apart
+     again, which is how this diverged in the first place. */
+  const shared = getDialpadSessionState(session);
   const pill =
     state === 'incoming'
-      ? { cls: 'ringing', label: 'Incoming' }
+      ? { cls: 'ringing', label: shared.label }
       : state === 'dialing'
-        ? { cls: 'ringing', label: 'Ringing' }
+        ? { cls: 'ringing', label: shared.label }
         : state === 'wrapup'
           ? { cls: 'wrap', label: 'Wrap-up' }
           : session?.isOnHold
@@ -123,6 +135,9 @@ const CallerBlock = ({
      number (sent as X-CallerId), which used to be invisible here while the
      idle screen kept showing the agent's own default. */
   const { user } = useUser();
+  /* Same source as the idle chip, so a person calling from a company number
+     (no number of their own) sees that number here rather than a blank. */
+  const { defaultCallerIdOption } = useDialpadCallerIdOptions();
   const shownAs =
     session?.direction === 'incoming'
       ? ''
@@ -135,7 +150,8 @@ const CallerBlock = ({
             .join(':') || '',
         ).trim() ||
         String(session?.campaignMetaData?.response?.callerId?.[0] || '') ||
-        String(user?.user_info?.caller_id || '');
+        String(user?.user_info?.caller_id || '') ||
+        String(defaultCallerIdOption?.number || '');
 
   return (
     <div className="card">
@@ -326,6 +342,10 @@ const TransferPanel = ({
 
   const target = query.trim();
   const isRawNumber = /^[+0-9*#]{2,}$/.test(target);
+  /* A plain 3-5 digit extension can be sent straight to that person's mailbox
+     with the *99 feature code, instead of ringing them first. Only offered for
+     an internal extension and never in conference mode. */
+  const isExtension = /^\d{3,5}$/.test(target);
 
   return (
     <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -393,6 +413,17 @@ const TransferPanel = ({
           Ask first
         </button>
       </div>
+      {!conference && isExtension ? (
+        <button
+          type="button"
+          className="btn ghost"
+          style={{ width: '100%' }}
+          onClick={() => onTransfer('*99' + target, 'transfer_now')}
+        >
+          <Ic n="transfer" />
+          To voicemail
+        </button>
+      ) : null}
     </div>
   );
 };
@@ -426,6 +457,7 @@ const StageColumn = ({
     callerIdOptions,
     defaultCallerIdOption,
     isCallerIdFallback,
+    hasAssignedNumber,
     isCallerIdUpdating,
     updateCallerIdSelection,
   } = useDialpadCallerIdOptions();
@@ -634,7 +666,11 @@ const StageColumn = ({
               {isCallerIdFallback ? (
                 <span
                   className="chip"
-                  title="No caller ID is saved for you, so the first assigned number is being used. Pick one to save it."
+                  title={
+                    hasAssignedNumber
+                      ? 'No caller ID is saved for you, so the first assigned number is being used. Pick one to save it.'
+                      : 'You have no number of your own, so a company number is being used for this call. An admin can assign you one under Admin › Numbers.'
+                  }
                   style={{ height: 26, fontSize: 11, color: 'var(--warn, #c2670a)' }}
                 >
                   default

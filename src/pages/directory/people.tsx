@@ -107,7 +107,12 @@ const People = () => {
   });
 
   const { user } = useUser();
-  const { setMyPresence, isPending: isSettingPresence, myUuid } = useMyPresenceControl();
+  const {
+    setMyPresence,
+    isPending: isSettingPresence,
+    myUuid,
+    isOnCall,
+  } = useMyPresenceControl();
   const { features } = useCompanyFeatures();
 
   /* Browser-side only — see the note at the top of the file. The server's gate
@@ -495,11 +500,16 @@ const People = () => {
                         className="mcm-presence-set"
                         aria-label="Set my availability"
                         value={presenceValueOf(row.availability)}
-                        disabled={isSettingPresence}
+        disabled={isSettingPresence || isOnCall}
+        title={isOnCall ? 'You cannot change this during a call' : undefined}
                         onChange={(event) => setMyPresence(event.target.value)}
                       >
+                        {/* Each option carries what it actually does. Busy is the one people
+                            read wrong - it holds back colleagues only, and a customer still
+                            rings through - so the control says so rather than leaving the word
+                            to imply something the switch does not do. */}
                         {PRESENCE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
+                          <option key={option.value} value={option.value} title={option.description}>
                             {option.label}
                           </option>
                         ))}

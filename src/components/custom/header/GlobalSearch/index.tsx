@@ -191,7 +191,13 @@ const GlobalSearch = () => {
   return (
     <div
       ref={containerRef}
-      className="global-search-root xs:w-[200px] sm:w-full lg:w-full lg:max-w-[320px] lg:min-w-[260px]"
+      /* The floor was 260px, which the header could not always afford: with the
+         brand bar fixed, a campaign pill in the middle and the wallet and
+         profile on the right, the row grew wider than the window at 100% zoom
+         and the right-hand side was cut off. A smaller floor lets the search
+         give up the space instead - it is still comfortably usable, and it is
+         the one thing on the bar that can be narrow without being lost. */
+      className="global-search-root min-w-0 xs:w-[200px] sm:w-full lg:w-full lg:max-w-[320px] lg:min-w-[150px]"
     >
       <div className="global-search-input-wrapper ">
         <SearchIcon />

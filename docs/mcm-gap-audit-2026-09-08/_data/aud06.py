@@ -1,0 +1,68 @@
+# -*- coding: utf-8 -*-
+SHEET = "06 Devices & endpoints"
+M = "6. Devices & endpoints"
+DP = "docs/desk-phone-audit-8sep2026/ours.py + rows.py (8 Sep); memory desk-phone-provisioning-state"
+
+ROWS = [
+[M, "Desk phone provisioning", "WORKING",
+ "Company > Desk phones: add one (MAC, brand, model, owner, label, serial, location), add many (CSV up to 1,000 rows), credentials dialog, rotate secret, Registered column.",
+ "sipDeviceRoute (11 endpoints); provisioningRoute GET /* on api2 /prov/ with per-device Basic auth; ~100 models across 5 vendors served by a catalogue endpoint.",
+ "Per-vendor file names served; config sets account, prov URL, NTP, admin password; registration expiry 300 s. fs-directory-manager fans out ext_p1/ext_p2 logins.",
+ "Yes — proven with Yealink, Poly, Poly OBi, Cisco SPA, Grandstream UAs; T46U fetched and re-fetched its file 8 Sep.",
+ "Zero-touch via vendor RPS/ZTP; activation-code claim; firmware floor and push; generic SIP device type (ref 6.1/6.2).",
+ "'Self setup' switch is screen-only (own-phones endpoint open to any signed-in person). Handset admin password card badged coming-soon but IS pushed (verified on T46U) — badge wrong the other way.",
+ "Gap + label", "Vendor accounts (RPS) — blocked on accounts, not code.",
+ "Desk-phone audit B 'Provisioning server: proven'; 7 registrations live today (fs_cli).", "Live (prior 8 Sep) + today", 2, DP],
+
+[M, "BYOD vs vendor-supplied handsets", "PRESENT",
+ "Every phone is treated as brought by the customer; no byod flag; no purchase flow.", "—", "—", "n/a",
+ "Purchase-from-us path and a per-device flag (ref 6.2).", "—", "Gap", "Model field + procurement.", "Desk-phone audit A.", "Prior audit 8 Sep", 3, DP],
+
+[M, "Line keys, BLF & sidecars", "MISSING",
+ "Nothing pushed; a phone shows one line and whatever its own web page holds.", "No line-key model in sip_devices.", "n/a", "n/a",
+ "Speed dial, BLF, group lines, park keys, EA keys, expansion modules (ref 6.3).", "—", "Gap", "Provisioning templates (per-vendor key syntax).", "Desk-phone audit D.", "Prior audit 8 Sep", 2, DP],
+
+[M, "Guest login / hot-desking", "MISSING", "A phone belongs to one person until an admin changes it.", "—", "n/a", "n/a",
+ "PIN login on the handset with 24 h auto-logout (ref 6.4).", "—", "Gap", "Provisioning + directory.", "Desk-phone audit E.", "Prior audit 8 Sep", 3, DP],
+
+[M, "Room / common-area phones", "PRESENT",
+ "Room phones tab: no owner, own extension (checked for collisions), same add/edit screen.",
+ "sip_devices user_uuid NULL + sip_username.",
+ "STALE-FINDING CORRECTION: the router NOW has a room_phone_by_extension branch wired into the internal-call path (dialplan_service.py:2524 + 2768-2794), live since the 13:04 restart today. The 8 Sep desk-phone audit predates it. A live room device to prove it end-to-end was not found this pass, so PRESENT not WORKING.",
+ "No.", "Room licence, own hours/greeting/voicemail, main-line operator role (ref 6.5).",
+ "Was true on 8 Sep; the branch has since been added. Needs a room device + a test call to close.", "Was gap, now built", "Router branch exists; verification owed.",
+ "Router grep TODAY: room_phone_by_extension present and wired; file mtime 13:04:23 = service start 13:04:23, so the running process has it. ON HOLD per owner 8 Sep.", "Grep (today)", 2, DP],
+
+[M, "Desktop app / softphone", "WORKING",
+ "Browser console is the primary endpoint (WebRTC over WSS :8080); native desktop app: NOT DETERMINED.",
+ "sip_credentials handed out by default-api; TURN on sip2 (coturn on mcm-new).",
+ "FreeSWITCH registrations (users appear as <ext>_web); 7 registered today. TURN UDP-only, no TCP/TLS fallback (calls-drop-at-15-seconds).",
+ "Yes.", "Native Mac/Windows apps, 30-day session policy, remote device logout (ref 6.6).",
+ "Strict corporate networks: call connects and stays silent (no TURN TCP fallback) — 3 Sep PARTIAL still applies. Jitsi install overwrote coturn once (7 Sep) — TURN config is fragile.",
+ "Gap", "coturn config (tcp/tls listeners) — config only.",
+ "fs_cli show registrations = 7 total today; outbound call in router log 14:09 today.", "Live (today)", 3, "memory portal-to-sip-server-map; calls-drop-at-15-seconds; jitsi-install-breaks-coturn"],
+
+[M, "Mobile apps", "BROKEN",
+ "iOS/Android apps exist; not in use (100% of logins in the week before 3 Sep were web).",
+ "Login requires a Turnstile captcha token since 3 Sep; the mobile apps do not send one → login fails.",
+ "Mobile app leg is never dialled by the router.", "No.",
+ "Native apps with data/carrier calling modes, E911 hand-off (ref 6.7).", "Captcha switch-on knowingly broke mobile login (captcha-enforcement memory).", "Defect + gap",
+ "Mobile app release (send captchaToken) + router device leg.", "captcha-enforcement-on memory 3 Sep; routing-parity F.", "Prior audit", 2, "memory captcha-enforcement-on; docs/routing-parity-audit-8sep2026/ours.py"],
+
+[M, "Browser / WebRTC calling & CTI", "WORKING",
+ "Web console; HubSpot dialer (/hubspot-dialer) and CRM widget (/crm-widget) routes; Chrome extension: NOT DETERMINED.",
+ "crm-integration-api; contact-api webhooks.", "Same WebRTC path as the console.", "Yes (console).",
+ "Domain-allowlisted browser extension for arbitrary CRMs (ref 6.8).", "—", "—", "—", "Console calls proven repeatedly 5–8 Sep.", "Live (prior)", 3, "memory routing-rules-proven-5-sep"],
+
+[M, "ATA / analogue adapters", "PARTIAL",
+ "Cisco SPA112/122 in the catalogue; take the same config as a phone.", "sip_devices.", "Untested; no fax handling for them.", "Unknown.",
+ "Tested ATA recipes, fax over ATA (ref 6.9).", "—", "Gap", "Test + fax path.", "Desk-phone audit G.", "Prior audit 8 Sep", 3, DP],
+
+[M, "Device administration & credentials", "PARTIAL",
+ "Per-device secret shown once, rotate, remove/reassign, last-seen, provisioning fetch log; company handset admin password pushed.",
+ "sipDeviceRoute rotate-secret, remove, update.",
+ "TCP transport company-wide; TLS implemented in templates but never switched on → no SRTP. No reboot/resync button (switch resync did not act); no registration alerts.",
+ "Partly.", "Reboot from portal, firmware control, alerts, per-site update windows (ref 6.10).",
+ "Calls to handsets are unencrypted (TCP signalling, RTP in the clear).", "Gap (security)", "Templates + coturn/FS TLS profile — config.",
+ "Desk-phone audit C/I/J (8 Sep).", "Prior audit 8 Sep", 2, DP],
+]

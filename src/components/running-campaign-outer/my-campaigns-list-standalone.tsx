@@ -711,13 +711,27 @@ const MyCampaignListStandalone = () => {
                               </div>
 
                               {isJoined ? (
-                                <button
-                                  onClick={() => handleLeaveCampaign(campaign)}
-                                  disabled={hasActionPending}
-                                  className="shrink-0 px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
-                                >
-                                  {isActionPending ? 'Leaving...' : 'Leave'}
-                                </button>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  {/* Leaving is not the only thing you might
+                                      want to do to a campaign you are in. An
+                                      agent who closed the dialer had no way
+                                      back to it from here - the only button on
+                                      a joined campaign was the one that quits
+                                      it. */}
+                                  <button
+                                    onClick={() => openDialpad('maxi')}
+                                    className="shrink-0 cursor-pointer rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+                                  >
+                                    Open dialer
+                                  </button>
+                                  <button
+                                    onClick={() => handleLeaveCampaign(campaign)}
+                                    disabled={hasActionPending}
+                                    className="shrink-0 px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
+                                  >
+                                    {isActionPending ? 'Leaving...' : 'Leave'}
+                                  </button>
+                                </div>
                               ) : hasJoinedAnotherCampaign ? null : (
                                 <button
                                   onClick={() => handleJoinCampaign(campaign)}

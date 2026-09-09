@@ -52,7 +52,12 @@ import { ListX, Send } from 'lucide-react';
    from rebuilding on every tick. */
 const AvailabilityCell = memo(({ person }: { person: any }) => {
   const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
-  const { setMyPresence, isPending: isSettingPresence, myUuid } = useMyPresenceControl();
+  const {
+    setMyPresence,
+    isPending: isSettingPresence,
+    myUuid,
+    isOnCall,
+  } = useMyPresenceControl();
   const activeQueueCalls = useMemo(
     () => getMonitoringLiveCalls(liveCalls, eventLiveCallsData).filter(isActiveMonitoringCall),
     [liveCalls, eventLiveCallsData],
@@ -79,12 +84,17 @@ const AvailabilityCell = memo(({ person }: { person: any }) => {
       className="mcm-presence-admin"
       aria-label="Set my availability"
       value={presenceValueOf(rules?.status)}
-      disabled={isSettingPresence}
+      disabled={isSettingPresence || isOnCall}
+      title={isOnCall ? 'You cannot change this during a call' : undefined}
       onClick={(event) => event.stopPropagation()}
       onChange={(event) => setMyPresence(event.target.value)}
     >
+      {/* Each option carries what it actually does. Busy is the one people
+          read wrong - it holds back colleagues only, and a customer still
+          rings through - so the control says so rather than leaving the word
+          to imply something the switch does not do. */}
       {PRESENCE_OPTIONS.map((option) => (
-        <option key={option.value} value={option.value}>
+        <option key={option.value} value={option.value} title={option.description}>
           {option.label}
         </option>
       ))}

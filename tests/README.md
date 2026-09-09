@@ -185,3 +185,18 @@ toast are stood in for by tests/company-settings-stubs/.
       --alias:@/services/api=./tests/company-settings-stubs/api.cjs \
       --alias:@/lib/utils=./tests/company-settings-stubs/utils.cjs --alias:@=./src
     node --test tests/company-settings-test.cjs
+
+## Scheduled reports
+
+`report-schedule-test.cjs` proves the arithmetic behind scheduled reports, which
+is the part nobody can check by reading it: that the send hour is the company's
+own wall clock and survives a daylight-saving change (a 09:00 report used to
+arrive at 08:00 the Monday after the clocks went back), that a monthly schedule
+can always be met — hence the 28th being the last choosable day — that a service
+that was down skips the missed run rather than sending three at once, and that
+the CSV quotes commas, quotes and newlines properly. The source is in
+default-api, deliberately kept free of imports so it can be built alone.
+
+    npx esbuild /root/UCAAS/mcm-repos/default-api/src/helpers/reportSchedule.ts \
+      --format=cjs --outfile=tests/report-schedule.build.cjs
+    node tests/report-schedule-test.cjs

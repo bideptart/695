@@ -1,0 +1,1444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:light dark}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Call Queue Parity Specification</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --ground: #f5f7f9;
+    --surface: #ffffff;
+    --surface-2: #eef1f5;
+    --line: #dbe1e9;
+    --line-2: #eaeef3;
+    --ink: #141c27;
+    --ink-2: #33445a;
+    --ink-3: #5c6b7f;
+    --ink-4: #8695a8;
+    --accent: #1f5ad4;
+    --accent-wash: #e8effc;
+
+    --done: #0d7a52;      --done-wash: #e3f3ec;
+    --partial: #9a6406;   --partial-wash: #fbf0da;
+    --p0: #bf3025;        --p0-wash: #fbe7e5;
+    --p1: #c05f0d;        --p1-wash: #fbeddf;
+    --p2: #1f5fa8;        --p2-wash: #e6eef8;
+    --p3: #5f6d7e;        --p3-wash: #eceff3;
+    --differs: #6b46b0;   --differs-wash: #eee9f8;
+
+    --sans: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
+    --display: 'Archivo', var(--sans);
+    --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0f151d;
+      --surface: #161e28;
+      --surface-2: #1d2733;
+      --line: #2b3644;
+      --line-2: #222c38;
+      --ink: #e7edf4;
+      --ink-2: #c2cddb;
+      --ink-3: #96a5b8;
+      --ink-4: #6f8095;
+      --accent: #7aa5f5;
+      --accent-wash: #1b2740;
+
+      --done: #4cc596;      --done-wash: #12281f;
+      --partial: #dda23c;   --partial-wash: #2c2413;
+      --p0: #f0776a;        --p0-wash: #2e1917;
+      --p1: #eb9a56;        --p1-wash: #2c1f13;
+      --p2: #6fa4e0;        --p2-wash: #16202f;
+      --p3: #9aa8b8;        --p3-wash: #1c242e;
+      --differs: #ab8ce4;   --differs-wash: #201a30;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0f151d;
+    --surface: #161e28;
+    --surface-2: #1d2733;
+    --line: #2b3644;
+    --line-2: #222c38;
+    --ink: #e7edf4;
+    --ink-2: #c2cddb;
+    --ink-3: #96a5b8;
+    --ink-4: #6f8095;
+    --accent: #7aa5f5;
+    --accent-wash: #1b2740;
+
+    --done: #4cc596;      --done-wash: #12281f;
+    --partial: #dda23c;   --partial-wash: #2c2413;
+    --p0: #f0776a;        --p0-wash: #2e1917;
+    --p1: #eb9a56;        --p1-wash: #2c1f13;
+    --p2: #6fa4e0;        --p2-wash: #16202f;
+    --p3: #9aa8b8;        --p3-wash: #1c242e;
+    --differs: #ab8ce4;   --differs-wash: #201a30;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px 96px; }
+
+  /* ── masthead ─────────────────────────────────────────────── */
+  header.mast { padding: 56px 0 28px; border-bottom: 2px solid var(--ink); }
+  .eyebrow {
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--ink-4); margin: 0 0 14px;
+  }
+  h1 {
+    font-family: var(--display); font-weight: 700; font-size: clamp(30px, 4.4vw, 46px);
+    line-height: 1.08; letter-spacing: -.022em; margin: 0 0 14px; text-wrap: balance;
+  }
+  .standfirst {
+    font-size: 18.5px; color: var(--ink-2); max-width: 68ch; margin: 0;
+  }
+  .meta {
+    margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px 22px;
+    font-family: var(--mono); font-size: 11.5px; color: var(--ink-4);
+  }
+
+  /* ── verdict strip ────────────────────────────────────────── */
+  .verdict {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+    gap: 1px; background: var(--line); border: 1px solid var(--line);
+    margin: 30px 0 8px; border-radius: 3px; overflow: hidden;
+  }
+  .vcell { background: var(--surface); padding: 13px 14px; }
+  .vnum {
+    font-family: var(--display); font-weight: 700; font-size: 27px;
+    line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+  }
+  .vlab {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink-4); margin-top: 7px;
+  }
+  .vnote { font-size: 13px; color: var(--ink-4); margin: 10px 0 0; }
+
+  /* ── layout with contents rail ────────────────────────────── */
+  .cols { display: block; }
+  @media (min-width: 1040px) {
+    .cols { display: grid; grid-template-columns: 218px minmax(0, 1fr); gap: 52px; align-items: start; }
+    nav.toc { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
+  }
+  nav.toc { padding-top: 40px; }
+  nav.toc p.tochead {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--ink-4); margin: 0 0 12px;
+  }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  nav.toc a {
+    display: flex; gap: 9px; font-size: 13.5px; color: var(--ink-3);
+    text-decoration: none; padding: 3px 0; line-height: 1.35;
+  }
+  nav.toc a:hover { color: var(--accent); }
+  nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  nav.toc .n { font-family: var(--mono); font-size: 11px; color: var(--ink-4); min-width: 17px; }
+
+  main { padding-top: 40px; min-width: 0; }
+  section { margin-bottom: 52px; scroll-margin-top: 20px; }
+  h2 {
+    font-family: var(--display); font-weight: 700; font-size: 25px; letter-spacing: -.017em;
+    margin: 0 0 6px; text-wrap: balance;
+    display: flex; align-items: baseline; gap: 12px;
+  }
+  h2 .num {
+    font-family: var(--mono); font-size: 12.5px; font-weight: 500; color: var(--ink-4);
+    letter-spacing: 0;
+  }
+  h3 {
+    font-family: var(--display); font-weight: 600; font-size: 17px; letter-spacing: -.008em;
+    margin: 30px 0 8px; color: var(--ink);
+  }
+  h2 + .lede { color: var(--ink-3); max-width: 70ch; margin: 0 0 18px; font-size: 16.5px; }
+  p { max-width: 72ch; margin: 0 0 13px; }
+  ul, ol.body { max-width: 72ch; margin: 0 0 13px; padding-left: 21px; }
+  li { margin-bottom: 6px; }
+  code {
+    font-family: var(--mono); font-size: .855em; background: var(--surface-2);
+    padding: 1.5px 5px; border-radius: 3px; color: var(--ink-2);
+    overflow-wrap: break-word;
+  }
+  a { color: var(--accent); }
+
+  /* ── tables ───────────────────────────────────────────────── */
+  .tw { overflow-x: auto; margin: 16px 0 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 640px; }
+  thead th {
+    text-align: left; font-family: var(--mono); font-size: 10px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink-4); font-weight: 500;
+    padding: 10px 13px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+    white-space: nowrap; vertical-align: bottom;
+  }
+  tbody td { padding: 10px 13px; border-bottom: 1px solid var(--line-2); vertical-align: top; color: var(--ink-2); }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.f { font-family: var(--mono); font-size: 12px; color: var(--ink); white-space: nowrap; }
+  td.narrow { white-space: nowrap; }
+  table.master { min-width: 1080px; font-size: 13px; }
+  table.master td { padding: 9px 11px; }
+
+  /* ── status chips ─────────────────────────────────────────── */
+  .s {
+    display: inline-block; font-family: var(--mono); font-size: 10px; font-weight: 500;
+    letter-spacing: .06em; text-transform: uppercase; padding: 2.5px 7px;
+    border-radius: 3px; white-space: nowrap; line-height: 1.5;
+  }
+  .s-done { background: var(--done-wash); color: var(--done); }
+  .s-partial { background: var(--partial-wash); color: var(--partial); }
+  .s-p0 { background: var(--p0-wash); color: var(--p0); }
+  .s-p1 { background: var(--p1-wash); color: var(--p1); }
+  .s-p2 { background: var(--p2-wash); color: var(--p2); }
+  .s-p3 { background: var(--p3-wash); color: var(--p3); }
+  .s-diff { background: var(--differs-wash); color: var(--differs); }
+
+  /* ── callouts ─────────────────────────────────────────────── */
+  .note {
+    border-left: 3px solid var(--accent); background: var(--accent-wash);
+    padding: 13px 17px; margin: 18px 0; max-width: 74ch; border-radius: 0 3px 3px 0;
+  }
+  .note.warn { border-left-color: var(--partial); background: var(--partial-wash); }
+  .note.crit { border-left-color: var(--p0); background: var(--p0-wash); }
+  .note p { margin: 0; max-width: none; font-size: 15px; }
+  .note p + p { margin-top: 8px; }
+  .note .nh {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase;
+    display: block; margin-bottom: 6px; color: var(--ink-3);
+  }
+
+  .verified {
+    font-family: var(--mono); font-size: 11.5px; color: var(--ink-4);
+    display: block; margin-top: 3px;
+  }
+  hr.rule { border: 0; border-top: 1px solid var(--line); margin: 44px 0; }
+  footer {
+    border-top: 2px solid var(--ink); padding-top: 20px; margin-top: 20px;
+    font-size: 13.5px; color: var(--ink-4); max-width: 72ch;
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+</head>
+<body>
+<div class="wrap">
+
+<header class="mast">
+  <p class="eyebrow">Phone System · Call queue &amp; outbound campaigns · 8 September 2026</p>
+  <h1>Call Queue Parity Specification</h1>
+  <p class="standfirst">What the call queue and the outbound campaign dialer actually do today, measured against a production contact-centre platform, and the ordered work to close the distance. Every claim below was traced through the code to whatever reads it — not inferred from a screen.</p>
+  <div class="meta">
+    <span>Scope: voice queues + outbound campaigns</span>
+    <span>Verified against: live switch, agent service, API schema, database</span>
+    <span>Method: UI → API → store → consumer</span>
+  </div>
+</header>
+
+<div class="verdict">
+  <div class="vcell"><div class="vnum" style="color:var(--done)">17</div><div class="vlab">Done</div></div>
+  <div class="vcell"><div class="vnum" style="color:var(--partial)">8</div><div class="vlab">Partial</div></div>
+  <div class="vcell"><div class="vnum" style="color:var(--p0)">4</div><div class="vlab">P0</div></div>
+  <div class="vcell"><div class="vnum" style="color:var(--p1)">5</div><div class="vlab">P1</div></div>
+  <div class="vcell"><div class="vnum" style="color:var(--p2)">5</div><div class="vlab">P2</div></div>
+  <div class="vcell"><div class="vnum" style="color:var(--p3)">4</div><div class="vlab">P3</div></div>
+  <div class="vcell"><div class="vnum" style="color:var(--differs)">3</div><div class="vlab">Differs</div></div>
+</div>
+<p class="vnote">Counts are of distinct queue capabilities assessed in section 5, not of tickets.</p>
+
+<div class="cols">
+
+<nav class="toc">
+  <p class="tochead">Contents</p>
+  <ol>
+    <li><a href="#s1"><span class="n">01</span> Executive summary</a></li>
+    <li><a href="#s2"><span class="n">02</span> What we have today</a></li>
+    <li><a href="#s3"><span class="n">03</span> The reference model</a></li>
+    <li><a href="#s4"><span class="n">04</span> Field inventory</a></li>
+    <li><a href="#s5"><span class="n">05</span> Side-by-side comparison</a></li>
+    <li><a href="#s6"><span class="n">06</span> Done</a></li>
+    <li><a href="#s7"><span class="n">07</span> Partially done</a></li>
+    <li><a href="#s8"><span class="n">08</span> P0 — critical</a></li>
+    <li><a href="#s9"><span class="n">09</span> P1 — high</a></li>
+    <li><a href="#s10"><span class="n">10</span> P2 — medium</a></li>
+    <li><a href="#s11"><span class="n">11</span> P3 — low</a></li>
+    <li><a href="#s12"><span class="n">12</span> Missing fields in detail</a></li>
+    <li><a href="#s13"><span class="n">13</span> UI changes</a></li>
+    <li><a href="#s14"><span class="n">14</span> Backend / API changes</a></li>
+    <li><a href="#s15"><span class="n">15</span> Database changes</a></li>
+    <li><a href="#s16"><span class="n">16</span> Routing logic changes</a></li>
+    <li><a href="#s17"><span class="n">17</span> Membership requirements</a></li>
+    <li><a href="#s18"><span class="n">18</span> Priority &amp; evaluation</a></li>
+    <li><a href="#s19"><span class="n">19</span> Edge cases</a></li>
+    <li><a href="#s20"><span class="n">20</span> Dependencies &amp; risks</a></li>
+    <li><a href="#s21"><span class="n">21</span> Implementation order</a></li>
+    <li><a href="#s22"><span class="n">22</span> Final gap analysis</a></li>
+    <li><a href="#s23"><span class="n">23</span> Definition of done</a></li>
+    <li><a href="#s24"><span class="n">24</span> Queue: not working</a></li>
+    <li><a href="#s25"><span class="n">25</span> Campaigns: working</a></li>
+    <li><a href="#s26"><span class="n">26</span> Campaigns: not working</a></li>
+    <li><a href="#master"><span class="n">★</span> Master priority table</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="s1">
+  <h2><span class="num">01</span> Executive summary</h2>
+  <p class="lede">The queue is in far better shape than its own screens suggest. The gap is no longer breadth of settings — it is that three of the most valuable settings are stored and read by nothing, and one working feature is labelled as not working.</p>
+
+  <p><strong>Where we genuinely lead.</strong> Seven distribution strategies against a reference product that offers none as a list — it routes on skill matching and widening rings instead. Our agent-availability model is also unusually thorough: a person is held back for being logged out, on a call, in wrap-up, on break, having missed too many calls, or having a stale ringing state, and the switch's own live-channel view overrides all of it.</p>
+
+  <p><strong>Where we are behind, in one sentence each.</strong> There is no queue <em>priority</em>, so two queues sharing agents compete on nothing but arrival time. There is no skills layer, so the routing target is always "these people" and never "anyone who can handle this". There is no callback, so a long wait can only be endured or abandoned. And service level is measured against a hardcoded 20 seconds while the queue's own target sits in the database unread.</p>
+
+  <div class="note crit">
+    <span class="nh">Cheapest correction in this document</span>
+    <p>Member <strong>Rating</strong> is fully implemented — the agent service holds lower-rated people out of the first ring and waives the bar if nobody qualifies — but the Members tab still marks the column <em>coming soon</em> and its code comment says it is "read by nothing". That comment was true when written and is now wrong. A working feature is being advertised as broken. This is a two-line fix and should not wait for a sprint.</p>
+  </div>
+
+  <p><strong>The strategic recommendation.</strong> Do not start with skills. Start with <em>priority</em> and <em>service level honouring its own target</em>. Priority is small, self-contained, and is the single field that makes multiple queues on one team behave sensibly. Skills are a whole subsystem — a data model, an editor, a matching language — and buying it before priority means an expensive feature nobody can steer.</p>
+</section>
+
+<section id="s2">
+  <h2><span class="num">02</span> What we have today</h2>
+  <p class="lede">Traced from the admin form through the API schema into the store, and then out to the two things that actually route calls.</p>
+
+  <h3>The moving parts</h3>
+  <ul>
+    <li><strong>Admin form</strong> — five tabs: Basic information, Settings &amp; permissions, Queue settings, Add member, Ring strategy, Media.</li>
+    <li><strong>Queue API</strong> — validated by a Joi schema that now tolerates unknown keys, so a frontend release can no longer take queue saving down while it waits for a backend deploy.</li>
+    <li><strong>Store</strong> — one <code>queues</code> document per queue, with a <code>settings</code> blob and an embedded <code>members</code> array. Live agent duty state lives separately, one row per person per queue.</li>
+    <li><strong>Agent lookup service</strong> — decides <em>who</em> rings and in what order. This is where the real routing intelligence lives.</li>
+    <li><strong>Switch script</strong> — decides what the caller <em>hears and experiences</em>: hold audio, position announcements, the dial loop, the exit.</li>
+    <li><strong>Dialplan service</strong> — decides whether the call reaches the queue at all: hours, holidays, recording policy, channel limits.</li>
+  </ul>
+
+  <div class="note">
+    <span class="nh">The structural difference worth naming</span>
+    <p>A reference queue is <em>one object that owns its behaviour</em>. Ours is a form over a settings blob, and the parts that decide behaviour are spread across four services. Hours live on the queue <em>and</em> the company; recording lives on the queue <em>and</em> the company; greetings live on the queue <em>and</em> the company.</p>
+    <p>That is why a change here can be silently undone by a change elsewhere — and it is the single most important thing to hold steady as features are added, because every new setting multiplies the problem.</p>
+  </div>
+
+  <h3>Queue document fields</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Field</th><th>Purpose</th><th>Acted on by</th></tr></thead>
+    <tbody>
+      <tr><td class="f">name, extension</td><td>Identity; the extension makes the queue dialable internally</td><td>Dialplan, agent service</td></tr>
+      <tr><td class="f">company_uuid, site_uuid, domain</td><td>Tenancy and location scoping</td><td>All services</td></tr>
+      <tr><td class="f">campaign_uuid</td><td>Links a queue to an outbound campaign</td><td>Dialer engine</td></tr>
+      <tr><td class="f">manager</td><td>Required owner of the queue</td><td>Admin only — no routing effect</td></tr>
+      <tr><td class="f">members[]</td><td>Extension, name, email, role, user id, <em>skills</em>, <em>timeout</em>, <em>tier</em>, <em>rating</em></td><td>Agent service (all but skills)</td></tr>
+      <tr><td class="f">script, script_data</td><td>Agent-facing call script</td><td>Agent console</td></tr>
+      <tr><td class="f">agentDisposition[]</td><td>Wrap-up outcome list</td><td>Agent end-call screen</td></tr>
+      <tr><td class="f">settings</td><td>Everything below</td><td>Varies — see section 4</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s3">
+  <h2><span class="num">03</span> The reference model</h2>
+  <p class="lede">Taken from the reference platform's published API object rather than its marketing pages, because a spec is exhaustive and cannot hand-wave. The point is the reasoning, not the field names.</p>
+
+  <h3>Four ideas that carry the design</h3>
+  <ol class="body">
+    <li><strong>The routing target is a description, not a list.</strong> Skills carry a proficiency rating; a matching expression selects "anyone who fits, best first". A queue is never hard-wired to eight named people, which is what makes it survive a leaver.</li>
+    <li><strong>Widening beats failing.</strong> Concentric rings start with the best match and, after a timer, <em>add</em> more people — and can drop a skill requirement to do it. It degrades gracefully instead of ringing out.</li>
+    <li><strong>Waiting is scored, not queued.</strong> Every waiting interaction carries a score from queue priority plus how long it has waited. A high-priority queue's caller genuinely overtakes an older, lower-priority one on shared agents.</li>
+    <li><strong>Capacity is per person, per channel.</strong> A utilization cap stops one agent holding a call, two chats and an email at once. Without it, "available" means nothing on a multi-channel desk.</li>
+  </ol>
+
+  <h3>The queue object's settings, grouped</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Group</th><th>What it controls</th></tr></thead>
+    <tbody>
+      <tr><td class="f">Media settings</td><td>Per channel: alerting timeout, service level target, auto-answer</td></tr>
+      <tr><td class="f">Skill evaluation</td><td>How strictly skills are enforced — not at all, best available, or all-or-nothing</td></tr>
+      <tr><td class="f">Rings</td><td>Widening steps, each with its own timer, member groups, and skills it may relax</td></tr>
+      <tr><td class="f">Routing rules</td><td>Threshold-and-wait rules that move a caller on</td></tr>
+      <tr><td class="f">Conditional group routing</td><td>Overflow to another group when a condition such as wait time is met</td></tr>
+      <tr><td class="f">Scoring method</td><td>Whether waiting time counts alongside priority, or priority alone decides</td></tr>
+      <tr><td class="f">Last-agent routing</td><td>Send a repeat caller back to whoever they spoke to — off, queue members only, anyone</td></tr>
+      <tr><td class="f">Wrap-up policy</td><td>Optional, mandatory, mandatory with a timeout, or agent-requested</td></tr>
+      <tr><td class="f">Direct routing</td><td>Ring one named person first, fall back to a backup queue after N seconds</td></tr>
+      <tr><td class="f">In-queue flow</td><td>What plays while waiting, per channel</td></tr>
+      <tr><td class="f">Prompts</td><td>Whisper to the agent on connect; hold audio to the caller</td></tr>
+      <tr><td class="f">Supervisor switches</td><td>Transcription, audio monitoring, manual assignment</td></tr>
+      <tr><td class="f">Outbound identity</td><td>Calling party name and number when an agent dials out as the queue</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s4">
+  <h2><span class="num">04</span> Field inventory</h2>
+  <p class="lede">Every setting the queue form writes, and — the column that matters — whether anything reads it. A setting that saves and is read by nothing is not a feature.</p>
+
+  <div class="tw">
+  <table>
+    <thead><tr><th>Setting</th><th>Stored</th><th>Read by</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td class="f">ring_strategy.value</td><td>Yes</td><td>Agent service — 7 strategies</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">…max_wait_time.queue_timeout</td><td>Yes</td><td>Switch script, agent service</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">…max_wait_time.callers</td><td>Yes</td><td>Switch — hard cap on concurrent waiters</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">…after_max_wait_time</td><td>Yes</td><td>Switch — voicemail / extension / menu exit</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">…leave_room_if_no_agent</td><td>Yes</td><td class="narrow">Nothing</td><td><span class="s s-partial">Stored only</span></td></tr>
+      <tr><td class="f">wrapup_time</td><td>Yes</td><td>Switch, agent duty state</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">after_call.wrapup_prompt</td><td>Yes</td><td>Agent end-call screen</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">after_call.last_agent</td><td>Yes</td><td>Agent service — 3 modes + window</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">after_call.service_level</td><td>Yes</td><td class="narrow">Nothing — a hardcoded 20 s is used instead</td><td><span class="s s-partial">Partial</span></td></tr>
+      <tr><td class="f">escalation.enabled</td><td>Yes</td><td>Agent service — tier widening</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">escalation.widen_after_seconds</td><td>Yes</td><td>Agent service</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">escalation.minimum_rating</td><td>Yes</td><td>Agent service — first-ring bar</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">waiting.announce_position</td><td>Yes</td><td>Switch script</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">waiting.announce_wait_time</td><td>Yes</td><td class="narrow">Nothing — no estimate is computed</td><td><span class="s s-partial">Stored only</span></td></tr>
+      <tr><td class="f">waiting.callback.*</td><td>Yes (6 fields)</td><td class="narrow">Nothing</td><td><span class="s s-partial">Stored only</span></td></tr>
+      <tr><td class="f">operational_hours + holidays</td><td>Yes</td><td>Dialplan</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">recording.automatic / on_demand</td><td>Yes</td><td>Dialplan</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">transcription</td><td>Yes</td><td class="narrow">Nothing at queue level</td><td><span class="s s-partial">Stored only</span></td></tr>
+      <tr><td class="f">ai_call_monitoring</td><td>Yes</td><td class="narrow">Nothing at queue level</td><td><span class="s s-partial">Stored only</span></td></tr>
+      <tr><td class="f">display_number / masking</td><td>Yes</td><td class="narrow">Nothing at queue level</td><td><span class="s s-partial">Stored only</span></td></tr>
+      <tr><td class="f">greetings.* (7 slots)</td><td>Yes</td><td>Switch script</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">members[].timeout</td><td>Yes</td><td>Agent service — per-person ring time</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">members[].tier</td><td>Yes</td><td>Agent service — widening level</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td class="f">members[].rating</td><td>Yes</td><td>Agent service — <em>but UI says "coming soon"</em></td><td><span class="s s-partial">Mislabelled</span></td></tr>
+      <tr><td class="f">members[].skills</td><td>Yes</td><td class="narrow">Echoed by the API, never routed on</td><td><span class="s s-partial">Stored only</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s5">
+  <h2><span class="num">05</span> Side-by-side comparison</h2>
+  <p class="lede">Grouped by the question an admin is actually trying to answer.</p>
+
+  <h3>Who gets rung</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Capability</th><th>Reference</th><th>Here</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Distribution method</td><td>Not a list — skills plus rings</td><td>7 named strategies</td><td><span class="s s-diff">We lead</span></td></tr>
+      <tr><td>Members</td><td>Users and groups</td><td>Users and groups, with a required manager</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Skills with proficiency</td><td>Skills, ratings, groups, expressions</td><td>Field exists, never routed on</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Widen the ring over time</td><td>Rings, each with a timer; may drop a skill</td><td>Tiers with a timer; no skill to drop</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Prefer your strongest first</td><td>Skill proficiency</td><td>Member rating + first-ring bar</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Repeat caller to last agent</td><td>3 modes</td><td>3 modes + lookback window</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Ring one person, then a backup queue</td><td>Direct routing</td><td>Absent</td><td><span class="s s-p2">P2</span></td></tr>
+      <tr><td>Concurrent work cap per agent</td><td>Per media type</td><td>Absent</td><td><span class="s s-p2">P2</span></td></tr>
+      <tr><td>Auto-answer</td><td>Per media</td><td>Absent</td><td><span class="s s-p2">P2</span></td></tr>
+      <tr><td>Agent availability gating</td><td>On/off duty plus utilization</td><td>6 duty states + live channel check</td><td><span class="s s-diff">We lead</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>How long they wait, and what they hear</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Capability</th><th>Reference</th><th>Here</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Queue timeout</td><td>Per channel</td><td>One value, honoured</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Where a timed-out caller goes</td><td>Flow decides</td><td>Voicemail / extension / menu</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Cap on waiting callers</td><td>Via flow logic</td><td>Hard cap with its own failover</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Hold audio, welcome, repeating message</td><td>In-queue flow</td><td>7 audio slots</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Position announcement</td><td>Flow</td><td>Built, on a timer</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Estimated wait announcement</td><td>Flow, from live statistics</td><td>Toggle exists, nothing computes it</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Callback instead of waiting</td><td>Full subsystem</td><td>Six fields stored, nothing acts</td><td><span class="s s-p0">P0</span></td></tr>
+      <tr><td>Whisper to agent on connect</td><td>Yes</td><td>Absent</td><td><span class="s s-p3">P3</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Competing for the same people</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Capability</th><th>Reference</th><th>Here</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Queue priority</td><td>Numeric, on the queue</td><td>Absent — no field, no logic</td><td><span class="s s-p0">P0</span></td></tr>
+      <tr><td>Scoring method</td><td>Priority alone, or priority + waiting time</td><td>Absent</td><td><span class="s s-p0">P0</span></td></tr>
+      <tr><td>Overflow to another queue</td><td>Conditional group routing</td><td>Absent</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Service level target</td><td>Per channel, drives reporting</td><td>Stored; a fixed 20 s is measured instead</td><td><span class="s s-p0">P0</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Watching it run</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Capability</th><th>Reference</th><th>Here</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Live queue state</td><td>Real-time dashboards</td><td>Live board: health, waiting, agents, calls</td><td><span class="s s-done">Done</span></td></tr>
+      <tr><td>Why the queue is stalled</td><td>Inferred by the supervisor</td><td>Named health state pushed every few seconds</td><td><span class="s s-diff">We lead</span></td></tr>
+      <tr><td>Who was skipped and why</td><td>Agent state views</td><td>Counted, never named</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Recording and transcription</td><td>Queue switches</td><td>Recording yes; transcription flag inert</td><td><span class="s s-p2">P2</span></td></tr>
+      <tr><td>Wrap-up outcome list</td><td>Wrap-up codes</td><td>Per-queue disposition list</td><td><span class="s s-done">Done</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s6">
+  <h2><span class="num">06</span> Done</h2>
+  <p class="lede">Verified end to end: the setting is written by the form, accepted by the API, stored, and read by something that changes call behaviour.</p>
+
+  <div class="tw">
+  <table>
+    <thead><tr><th>#</th><th>Capability</th><th>Where it is enforced</th></tr></thead>
+    <tbody>
+      <tr><td class="f">1</td><td>Seven distribution strategies</td><td>Agent service orders candidates per strategy</td></tr>
+      <tr><td class="f">2</td><td>Queue timeout</td><td>Switch dial loop</td></tr>
+      <tr><td class="f">3</td><td>Maximum waiting callers, with failover</td><td>Switch, counted in shared state</td></tr>
+      <tr><td class="f">4</td><td>Timed-out caller destination</td><td>Switch — voicemail, extension or menu</td></tr>
+      <tr><td class="f">5</td><td>Per-agent ring time</td><td>Agent service, per member</td></tr>
+      <tr><td class="f">6</td><td>Wrap-up time</td><td>Switch and duty state</td></tr>
+      <tr><td class="f">7</td><td>Wrap-up prompt mode</td><td>Agent end-call screen</td></tr>
+      <tr><td class="f">8</td><td>Wrap-up disposition list</td><td>Agent end-call screen</td></tr>
+      <tr><td class="f">9</td><td>Opening hours, holidays, closed-hours destination</td><td>Dialplan, before the queue is reached</td></tr>
+      <tr><td class="f">10</td><td>Call recording — automatic and on demand</td><td>Dialplan</td></tr>
+      <tr><td class="f">11</td><td>Seven audio slots</td><td>Switch script</td></tr>
+      <tr><td class="f">12</td><td>Position announcement</td><td>Switch script, on its own timer</td></tr>
+      <tr><td class="f">13</td><td>Last-agent routing, three modes</td><td>Agent service</td></tr>
+      <tr><td class="f">14</td><td>Tier widening after a delay</td><td>Agent service</td></tr>
+      <tr><td class="f">15</td><td>Minimum rating for the first ring</td><td>Agent service, waived if nobody qualifies</td></tr>
+      <tr><td class="f">16</td><td>Agent duty gating — six states</td><td>Agent service, plus the switch's live channel view</td></tr>
+      <tr><td class="f">17</td><td>Membership by person or by group</td><td>Admin form; groups expand to people on save</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note">
+    <span class="nh">Worth protecting</span>
+    <p>Items 15 and 16 are genuinely ahead of the reference product, and both were hard-won. The duty model in particular now survives a crashed browser tab, a ring that was never answered, and an agent who missed several calls in a row. Any refactor of agent selection must keep those cases, not rediscover them.</p>
+  </div>
+</section>
+
+<section id="s7">
+  <h2><span class="num">07</span> Partially done</h2>
+  <p class="lede">Eight capabilities where the field exists and the screen implies it works. Each is a promise the product does not keep.</p>
+
+  <div class="tw">
+  <table>
+    <thead><tr><th>Item</th><th>What is true</th><th>What is missing</th><th>Fix size</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="f">Member rating</td>
+        <td>Fully implemented in routing</td>
+        <td>UI marks it "coming soon" and the comment says it is inert</td>
+        <td><span class="s s-p0">Trivial</span></td>
+      </tr>
+      <tr>
+        <td class="f">Service level</td>
+        <td>Percentage is computed and shown on the live dashboard</td>
+        <td>Measured against a fixed 20 s; the queue's own seconds and percent targets are never read</td>
+        <td><span class="s s-p0">Small</span></td>
+      </tr>
+      <tr>
+        <td class="f">Least talk time</td>
+        <td>Strategy is selectable and ordered correctly</td>
+        <td>Nothing records talk time, so every agent scores zero and it behaves as Top Down. The UI says so plainly.</td>
+        <td><span class="s s-p1">Medium</span></td>
+      </tr>
+      <tr>
+        <td class="f">Member skills</td>
+        <td>Stored, validated, returned by the agent lookup</td>
+        <td>No matching, no proficiency, no effect on order</td>
+        <td><span class="s s-p1">Large</span></td>
+      </tr>
+      <tr>
+        <td class="f">Estimated wait</td>
+        <td>Toggle saves</td>
+        <td>No estimate is computed or announced</td>
+        <td><span class="s s-p1">Medium</span></td>
+      </tr>
+      <tr>
+        <td class="f">Queue transcription</td>
+        <td>Toggle saves</td>
+        <td>Nothing at queue level reads it; transcription is driven elsewhere</td>
+        <td><span class="s s-p2">Small</span></td>
+      </tr>
+      <tr>
+        <td class="f">Caller-ID display &amp; masking</td>
+        <td>Toggle saves</td>
+        <td>No queue-level consumer; the number's own rule wins</td>
+        <td><span class="s s-p2">Medium</span></td>
+      </tr>
+      <tr>
+        <td class="f">Leave if no agent</td>
+        <td>Toggle saves and reloads</td>
+        <td>No consumer anywhere. The screen already admits this.</td>
+        <td><span class="s s-p2">Small</span></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note warn">
+    <span class="nh">Policy this document recommends</span>
+    <p>Every one of these should either be made real or be labelled honestly on screen — and the labelling should happen in the same week it is discovered, not queued behind the implementation. Three of the eight already carry an honest note. The other five do not, and the rating column actively misleads in the opposite direction.</p>
+  </div>
+</section>
+
+<section id="s8">
+  <h2><span class="num">08</span> P0 — critical</h2>
+  <p class="lede">Four items. Each is either a broken promise on screen today, or the thing that stops multiple queues working together at all.</p>
+
+  <h3>P0.1 — Queue priority and scoring</h3>
+  <p><strong>Missing:</strong> a queue has no priority. When two queues share agents, a caller who has waited 4 minutes in Sales beats one who has waited 3 minutes in Emergency, because arrival order is the only input.</p>
+  <p><strong>Reference behaviour:</strong> every waiting interaction carries a score built from the queue's priority and its wait time. A scoring method decides whether waiting time counts at all, or priority alone rules.</p>
+  <p><strong>Why it is P0:</strong> it is the smallest change with the largest behavioural payoff, and every later feature — overflow, conditional routing, callbacks re-entering the queue — needs a defined precedence to slot into. Building those first means rebuilding them.</p>
+  <ul>
+    <li><strong>UI:</strong> a priority number on Queue settings, plus a scoring-method choice with plain descriptions of the trade-off.</li>
+    <li><strong>API:</strong> two fields on the settings schema.</li>
+    <li><strong>Store:</strong> no migration — the settings blob absorbs it; unset means today's behaviour.</li>
+    <li><strong>Logic:</strong> the agent service must select across <em>all</em> queues an agent belongs to, ordered by score, rather than answering one queue's question in isolation. This is the real work.</li>
+    <li><strong>Risk:</strong> the lookup is currently per queue. Cross-queue selection changes its contract and must not regress the single-queue case.</li>
+  </ul>
+
+  <h3>P0.2 — Service level honours its own target</h3>
+  <p><strong>Missing:</strong> the configured seconds and percentage are stored and ignored; a fixed 20-second threshold is measured instead.</p>
+  <p><strong>Why it is P0:</strong> the number on the dashboard is presented as the queue's service level. For any queue not targeting 20 seconds it is simply wrong, and it is wrong in a way nobody can see.</p>
+  <ul>
+    <li><strong>UI:</strong> none — the fields already exist. Show the target beside the achieved figure so the comparison is explicit.</li>
+    <li><strong>Logic:</strong> read the threshold per queue instead of the constant; carry the target through so attainment can be shown against it.</li>
+    <li><strong>Risk:</strong> historical figures were computed at 20 s. Either re-compute or label the change point — silently shifting the definition of a reported metric is worse than leaving it wrong.</li>
+  </ul>
+
+  <h3>P0.3 — Callback, or remove the screen</h3>
+  <p><strong>Missing:</strong> six callback fields save and nothing acts on any of them. An admin can configure when to offer a callback, how many attempts, retry spacing and expiry — and no caller is ever offered one.</p>
+  <p><strong>Why it is P0:</strong> not because callbacks are the most valuable feature, but because this is the largest untruth on the screen. Either build it or mark it, and marking it costs an hour.</p>
+  <ul>
+    <li><strong>Minimum honest step:</strong> label the block clearly, this week.</li>
+    <li><strong>Full build:</strong> a stored callback request, a scheduler that re-enters the queue, agent-side presentation, retry and expiry handling. This is a subsystem, not a setting.</li>
+  </ul>
+
+  <h3>P0.4 — Correct the rating label</h3>
+  <p><strong>Missing:</strong> nothing. The feature works. The screen says it does not.</p>
+  <p>Remove the "coming soon" flag from the Members tab, correct the stale code comment, and describe what the rating actually does: it holds lower-rated people out of the first ring when a minimum is set, and the bar is waived if nobody free qualifies.</p>
+</section>
+
+<section id="s9">
+  <h2><span class="num">09</span> P1 — high priority</h2>
+
+  <h3>P1.1 — Skills and proficiency</h3>
+  <p>The single largest structural gap. Today the routing target is always a named list; with skills it becomes a description, which is what lets a queue survive a leaver, a new hire, or a Monday when the one specialist is off.</p>
+  <p>The groundwork exists: members carry a <code>skills</code> array that the API validates and returns. What is missing is a skill catalogue, proficiency ratings, a matching step in candidate selection, and an evaluation mode. Build it in that order and each step is independently useful.</p>
+
+  <h3>P1.2 — Estimated wait time</h3>
+  <p>The toggle exists and announces nothing. An estimate needs a rolling measure of recent answer times per queue, which nothing currently keeps. Pairs naturally with P1.4 — both are blocked on the same missing measurement.</p>
+
+  <h3>P1.3 — Overflow to another queue</h3>
+  <p>Today a caller who waits too long goes to voicemail, an extension or a menu. They cannot be moved to a <em>second queue</em>, which is the normal answer to "the specialists are busy, let the generalists take it". Depends on P0.1: overflow without priority produces two queues fighting.</p>
+
+  <h3>P1.4 — Talk time measurement</h3>
+  <p>One strategy is advertised and inert because talk time is never recorded per agent. Recording it fixes that strategy, unblocks estimated wait, and gives supervisors a figure they currently cannot see. One measurement, three payoffs.</p>
+
+  <h3>P1.5 — Name who was skipped and why</h3>
+  <p>The lookup reports how many candidates it considered and how many it offered, but never which person was held back or for which reason. Diagnosing "why does this agent never get calls" currently requires reading the database by hand — which is exactly what it took to find the stale-ringing-state bug. Adding the reason to the existing decision payload is small and pays for itself the first time it is used.</p>
+</section>
+
+<section id="s10">
+  <h2><span class="num">10</span> P2 — medium priority</h2>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Item</th><th>What it adds</th><th>Main cost</th></tr></thead>
+    <tbody>
+      <tr><td class="f">Agent concurrency cap</td><td>Stops one person holding several interactions at once</td><td>Only meaningful once a second channel routes through queues</td></tr>
+      <tr><td class="f">Auto-answer</td><td>Connects without the agent pressing anything</td><td>Switch and browser-phone work; needs a whisper first to be usable</td></tr>
+      <tr><td class="f">Direct routing</td><td>Ring one named person, then fall back to a backup queue</td><td>Overlaps last-agent routing; specify the precedence before building</td></tr>
+      <tr><td class="f">Queue caller identity</td><td>Outbound name and number when dialling as the queue</td><td>Interacts with the site caller-ID rule already enforced</td></tr>
+      <tr><td class="f">Make the inert toggles real</td><td>Transcription, masking, leave-if-no-agent</td><td>Small each; decide per toggle whether to build or remove</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s11">
+  <h2><span class="num">11</span> P3 — low priority</h2>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Item</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td class="f">Whisper prompt</td><td>Announce the queue name to the agent as the call connects. Cheap, and the natural companion to auto-answer.</td></tr>
+      <tr><td class="f">Skill removal on widening</td><td>Meaningless until skills exist. Do not build before P1.1.</td></tr>
+      <tr><td class="f">Per-channel media settings</td><td>Queues carry voice only today. Adding the shape early costs more than it saves.</td></tr>
+      <tr><td class="f">Agent-owned callbacks</td><td>An agent holds a callback personally. Depends entirely on P0.3.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s12">
+  <h2><span class="num">12</span> Missing fields in detail</h2>
+  <p class="lede">Field-level specification for the items that need new storage. Everything else reuses fields that already exist.</p>
+
+  <div class="tw">
+  <table>
+    <thead><tr><th>Field</th><th>Type &amp; range</th><th>Default</th><th>Meaning when unset</th></tr></thead>
+    <tbody>
+      <tr><td class="f">settings.priority</td><td>Integer 0–100</td><td>0</td><td>All queues equal — today's behaviour</td></tr>
+      <tr><td class="f">settings.scoring_method</td><td>Enum: waiting_time_and_priority · priority_only</td><td>waiting_time_and_priority</td><td>Waiting time counts, as now</td></tr>
+      <tr><td class="f">settings.overflow.enabled</td><td>Boolean</td><td>false</td><td>No overflow</td></tr>
+      <tr><td class="f">settings.overflow.after_seconds</td><td>Integer 5–3600</td><td>120</td><td>—</td></tr>
+      <tr><td class="f">settings.overflow.target_queue</td><td>Queue id</td><td>null</td><td>Overflow inert without it</td></tr>
+      <tr><td class="f">settings.after_call.service_level.seconds</td><td>Exists — start reading it</td><td>20</td><td>Falls back to 20 s</td></tr>
+      <tr><td class="f">members[].skills[]</td><td>Exists — add proficiency</td><td>[]</td><td>No skill constraint</td></tr>
+      <tr><td class="f">skill catalogue</td><td>New collection: id, name, company</td><td>—</td><td>Tenant has no skills</td></tr>
+      <tr><td class="f">agent talk-time counter</td><td>Integer seconds, on the queue-agent row</td><td>0</td><td>Least-talk-time stays inert</td></tr>
+      <tr><td class="f">queue answer-time samples</td><td>Rolling window per queue</td><td>—</td><td>No estimated wait</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note">
+    <span class="nh">Design rule for every field above</span>
+    <p>Unset must mean exactly today's behaviour. A queue saved before the field existed, and a queue whose admin never opened the new section, must route identically to how it routes now. This is what makes each item shippable on its own instead of as a coordinated release.</p>
+  </div>
+</section>
+
+<section id="s13">
+  <h2><span class="num">13</span> UI changes required</h2>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Screen</th><th>Change</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td>Members tab</td><td>Remove the "coming soon" flag from Rating; describe what it does</td><td><span class="s s-p0">P0</span></td></tr>
+      <tr><td>Queue settings</td><td>Add priority and scoring method, with plain descriptions</td><td><span class="s s-p0">P0</span></td></tr>
+      <tr><td>Ring strategy</td><td>Label the callback block honestly until it is built</td><td><span class="s s-p0">P0</span></td></tr>
+      <tr><td>Live board / dashboard</td><td>Show the service-level target beside the achieved figure</td><td><span class="s s-p0">P0</span></td></tr>
+      <tr><td>Members tab</td><td>Skill picker with proficiency, once the catalogue exists</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Ring strategy</td><td>Skill evaluation mode</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Queue settings</td><td>Overflow target and delay</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Live board</td><td>Name held-back agents and the reason</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>New admin screen</td><td>Skill catalogue</td><td><span class="s s-p1">P1</span></td></tr>
+      <tr><td>Ring strategy</td><td>Either remove or make real: transcription, masking, leave-if-no-agent</td><td><span class="s s-p2">P2</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s14">
+  <h2><span class="num">14</span> Backend and API changes</h2>
+  <ul>
+    <li><strong>Queue schema</strong> — declare <code>priority</code>, <code>scoring_method</code>, <code>overflow</code>. The schema already tolerates unknown keys, so this is validation quality rather than a blocker.</li>
+    <li><strong>Agent lookup</strong> — the contract changes from "who should this queue ring" to "which waiting caller should this agent take". This is the largest single change in the document and everything in P0.1 hangs off it.</li>
+    <li><strong>Service-level computation</strong> — take the threshold from the queue instead of a module constant, and return the target alongside the achievement.</li>
+    <li><strong>Talk-time accumulation</strong> — the handled-call report already carries talk seconds; it is recorded for reporting but never accumulated onto the queue-agent row.</li>
+    <li><strong>Answer-time window</strong> — keep a short rolling series per queue to support an estimate.</li>
+    <li><strong>Skill endpoints</strong> — catalogue CRUD, plus assignment on the member record.</li>
+    <li><strong>Decision reason</strong> — extend the existing lookup response to name held-back candidates. Additive; no consumer breaks.</li>
+  </ul>
+</section>
+
+<section id="s15">
+  <h2><span class="num">15</span> Database and configuration changes</h2>
+  <ul>
+    <li><strong>No migration for queue settings.</strong> Priority, scoring and overflow live in the existing settings blob. Absent means default.</li>
+    <li><strong>Queue-agent row</strong> gains a talk-time counter. Additive, defaults to zero.</li>
+    <li><strong>New collection</strong> for the skill catalogue, scoped by company.</li>
+    <li><strong>Member sub-document</strong> gains proficiency alongside the existing skills array.</li>
+    <li><strong>Rolling answer-time series</strong> per queue — a capped collection or an in-memory window on the lookup service. Prefer in-memory first; it is cheaper and an estimate that resets on restart is acceptable.</li>
+  </ul>
+  <div class="note warn">
+    <span class="nh">Standing hazard</span>
+    <p>Saving a queue currently deletes and recreates every member's live duty row, which resets their status. Any work that adds member fields must not make this worse — and ideally fixes it, because it also means testing a routing change across a save produces misleading results.</p>
+  </div>
+</section>
+
+<section id="s16">
+  <h2><span class="num">16</span> Routing logic changes</h2>
+  <ol class="body">
+    <li><strong>Invert the selection question.</strong> Today each queue asks "who is free for me". With priority, the service must ask "of everyone waiting across the queues this agent serves, who should they take". Until this inversion happens, priority cannot mean anything.</li>
+    <li><strong>Score, then order.</strong> A waiting caller's score comes from queue priority and, under the default method, waiting time. Ordering candidates within a queue — the existing seven strategies — happens after that and does not change.</li>
+    <li><strong>Skill filter before strategy.</strong> Candidate selection gains a filter step: eligible by skill, then ordered by strategy, then widened by tier. The existing rating bar sits alongside the skill filter and follows the same waive-if-nobody-qualifies rule.</li>
+    <li><strong>Overflow as a second exit.</strong> The queue already has one exit at timeout. Overflow is an earlier, conditional exit into another queue, and must carry the caller's original wait time so they do not go to the back of the new line.</li>
+  </ol>
+  <div class="note">
+    <span class="nh">Sequencing note</span>
+    <p>Items 1 and 2 are one change and must ship together. Item 3 is independent. Item 4 requires 1 and 2 to be finished, or two queues will each believe they own the caller.</p>
+  </div>
+</section>
+
+<section id="s17">
+  <h2><span class="num">17</span> Membership requirements</h2>
+  <p>Membership is in good shape and needs less work than any other area.</p>
+  <ul>
+    <li><strong>Done:</strong> individuals and groups; a group expands to its people on save. Tier and per-person ring time are honoured. A required manager gives every queue an owner.</li>
+    <li><strong>Deliberate difference:</strong> adding a group takes a copy of its people rather than linking to it. A live link would change who the switch rings without anybody opening the screen. Keep this, and keep saying so on screen.</li>
+    <li><strong>Gap:</strong> a member cannot be added with a skill or proficiency, because neither exists yet.</li>
+    <li><strong>Gap:</strong> a queue cannot be restricted to a subset of a group.</li>
+    <li><strong>Hazard:</strong> the duty-row reset on save, noted in section 15.</li>
+  </ul>
+</section>
+
+<section id="s18">
+  <h2><span class="num">18</span> Priority and evaluation requirements</h2>
+  <p>These are the two decisions that need an owner's answer before code is written.</p>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Decision</th><th>Options</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Priority scale</td>
+        <td>0–10 coarse, or 0–100 fine</td>
+        <td>0–100. Coarse scales run out; the extra range costs nothing and stops a rescale later.</td>
+      </tr>
+      <tr>
+        <td>Default scoring</td>
+        <td>Priority only, or priority plus waiting time</td>
+        <td>Priority plus waiting time. Priority alone can starve a low-priority queue indefinitely, which surprises people badly.</td>
+      </tr>
+      <tr>
+        <td>Skill evaluation</td>
+        <td>Ignore · best available · all required</td>
+        <td>Ship "best available" first. "All required" can leave a caller unroutable, which needs overflow to be safe.</td>
+      </tr>
+      <tr>
+        <td>Rating vs skills</td>
+        <td>Keep both, or fold rating into proficiency</td>
+        <td>Keep both initially. Rating is per queue; proficiency is per skill. Folding them loses the per-queue judgement.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s19">
+  <h2><span class="num">19</span> Edge cases and error handling</h2>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Case</th><th>Required behaviour</th></tr></thead>
+    <tbody>
+      <tr><td>Nobody meets the skill requirement</td><td>Widen or overflow. Never leave a caller with no destination.</td></tr>
+      <tr><td>Nobody meets the rating bar</td><td>Waive the bar — already implemented; keep this behaviour under skills.</td></tr>
+      <tr><td>Two queues, one free agent, equal score</td><td>Deterministic tie-break, and the same answer on repeat. Random ties make faults unreproducible.</td></tr>
+      <tr><td>Overflow target is the source queue</td><td>Refuse at save time; a loop must be structurally impossible, not caught at runtime.</td></tr>
+      <tr><td>Overflow chain</td><td>Cap the hops and record them, so a caller cannot be passed round indefinitely.</td></tr>
+      <tr><td>Priority set, scoring not migrated</td><td>Unset priority behaves exactly as today.</td></tr>
+      <tr><td>Callback requested, queue closed</td><td>Hold until opening hours; never dial outside them.</td></tr>
+      <tr><td>Talk-time counter missing</td><td>Treat as zero and say so, rather than silently ordering by nothing — as the strategy description already does.</td></tr>
+      <tr><td>An agent's ring is interrupted</td><td>Their ringing state must expire on its own. Already fixed; regression-test it.</td></tr>
+      <tr><td>Queue saved mid-call</td><td>Calls in flight keep the settings they started with.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s20">
+  <h2><span class="num">20</span> Dependencies and technical risks</h2>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Risk</th><th>Impact</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>Behaviour is spread across four services</td><td>A queue setting can be overridden elsewhere</td><td>Decide precedence per setting and write it into the code, not a wiki</td></tr>
+      <tr><td>Inverting the lookup contract</td><td>Every queue call path depends on it</td><td>Keep the single-queue answer identical; add cross-queue selection behind the same endpoint</td></tr>
+      <tr><td>Live patches on compiled services</td><td>A rebuild silently reverts fixes</td><td>Keep every patch scripted and re-runnable; never hand-edit without one</td></tr>
+      <tr><td>Duty rows reset on queue save</td><td>Testing routing across a save gives false results</td><td>Fix before the priority work, or every result is suspect</td></tr>
+      <tr><td>Skills is a subsystem, not a field</td><td>Easy to underestimate by an order of magnitude</td><td>Ship catalogue, then assignment, then matching — each useful alone</td></tr>
+      <tr><td>Changing a reported metric's definition</td><td>Service level moves with no visible cause</td><td>Show the target beside the figure; mark the change point</td></tr>
+      <tr><td>Shared working tree, several sessions</td><td>Deploys carry other people's in-flight work</td><td>Verify your own strings in the built output before shipping</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s21">
+  <h2><span class="num">21</span> Recommended implementation order</h2>
+  <p class="lede">Ordered so that each stage is independently shippable and no stage forces a later rewrite.</p>
+
+  <h3>Stage 1 — Tell the truth (days)</h3>
+  <p>Correct the rating label. Label the callback block. Show the service-level target beside the figure. Nothing here changes routing; all of it changes whether the product can be trusted. Do it first because it is nearly free and it stops the screens generating support questions.</p>
+
+  <h3>Stage 2 — Service level reads its own target (days)</h3>
+  <p>Small, self-contained, and turns a wrong number into a right one. No dependency on anything else.</p>
+
+  <h3>Stage 3 — Priority and scoring (weeks)</h3>
+  <p>The keystone. Fix the duty-row reset first so results are trustworthy, then invert the lookup, then add the fields. Everything after this stage assumes it.</p>
+
+  <h3>Stage 4 — Measurement (weeks)</h3>
+  <p>Talk time and answer-time windows. Fixes one advertised-but-inert strategy and unblocks estimated wait. Also add the held-back reason to the lookup response here — it is small and makes stage 5 far easier to debug.</p>
+
+  <h3>Stage 5 — Skills (a quarter)</h3>
+  <p>Catalogue, then assignment with proficiency, then matching with "best available", then evaluation modes. Do not start before stage 3: skills without priority produce a precise routing decision nobody can steer.</p>
+
+  <h3>Stage 6 — Overflow, then callback</h3>
+  <p>Overflow needs priority. Callback needs overflow's re-entry mechanics and the queue's own hours. Both are genuinely optional until the first customer asks.</p>
+</section>
+
+<section id="s22">
+  <h2><span class="num">22</span> Final gap analysis</h2>
+  <p>Counted as distinct capabilities, not tickets: <strong>17 done</strong>, <strong>8 partial</strong>, <strong>18 pending</strong>, <strong>3 deliberate differences</strong>.</p>
+
+  <p><strong>The honest headline is that the settings breadth is close.</strong> Most of what a production queue offers is present in the form and much of it is genuinely wired. The distance to a production-quality queue is not fifty missing fields — it is four structural absences: no priority, no skills, no callback, and no measurement of talk or answer time.</p>
+
+  <p><strong>The second headline is less comfortable.</strong> Eight capabilities are configurable and inert, and only three of those admit it on screen. That ratio, not the feature count, is what makes the queue feel unfinished to somebody using it: they configure something carefully and nothing changes, with no way to tell whether they made a mistake.</p>
+
+  <p><strong>What we should not copy.</strong> Per-channel media settings, agent-owned callbacks, and skill-removal on widening all assume a multi-channel contact centre. Queues here carry voice. Adopting that shape early adds cost with no benefit and should wait for a second channel to actually exist.</p>
+</section>
+
+<section id="s23">
+  <h2><span class="num">23</span> Definition of done</h2>
+  <p class="lede">Acceptance criteria a reviewer can check, not intentions.</p>
+
+  <h3>Every item</h3>
+  <ul>
+    <li>Unset behaves exactly as the queue behaved before the field existed, proven by a test.</li>
+    <li>The setting is read by something that changes call behaviour, and the reviewer can name the file.</li>
+    <li>If it cannot be honoured yet, the screen says so in the same release.</li>
+    <li>A queue saved under the old shape still loads, saves and routes.</li>
+  </ul>
+
+  <h3>Priority and scoring</h3>
+  <ul>
+    <li>Two queues with different priorities and one shared free agent: the higher-priority caller is offered first, repeatably.</li>
+    <li>With waiting time in the score, a long-waiting low-priority caller eventually overtakes a fresh high-priority one — and the crossover point is documented.</li>
+    <li>A single-queue tenant sees no change whatsoever.</li>
+  </ul>
+
+  <h3>Service level</h3>
+  <ul>
+    <li>A queue set to 30 seconds is measured at 30 seconds.</li>
+    <li>The dashboard shows target and achieved together.</li>
+    <li>The definition change is visible to anyone reading a historical figure.</li>
+  </ul>
+
+  <h3>Skills</h3>
+  <ul>
+    <li>A caller needing a skill nobody free has still reaches somebody — by widening or overflow, never silence.</li>
+    <li>"Best available" prefers the highest proficiency and falls back rather than failing.</li>
+    <li>Removing a skill from a person takes effect on the next call, not the next save.</li>
+  </ul>
+
+  <h3>Callback</h3>
+  <ul>
+    <li>An offered callback that is accepted results in an outbound call within the retry policy.</li>
+    <li>No callback is dialled outside the queue's opening hours.</li>
+    <li>An expired callback is closed and visible as expired, not silently dropped.</li>
+  </ul>
+</section>
+
+<section id="s24">
+  <h2><span class="num">24</span> Call queue: the not-working list</h2>
+  <p class="lede">The same findings as sections 4 and 7, restated as one blunt register: what an admin configures, and what actually happens instead. Ordered worst first.</p>
+
+  <div class="tw">
+  <table>
+    <thead><tr><th>What the screen offers</th><th>What actually happens</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="f">Callback while waiting<br><span class="verified">6 fields: offer after N callers / N minutes, max attempts, retry spacing, expiry</span></td>
+        <td>Nothing acts on any of the six. No caller is ever offered a callback. The settings save and reload perfectly, which is what makes it convincing.</td>
+        <td><span class="s s-p0">Dead</span></td>
+      </tr>
+      <tr>
+        <td class="f">Queue priority</td>
+        <td>Does not exist — no field, no logic. Two queues sharing agents compete on arrival time alone, so an emergency queue loses to whoever called first.</td>
+        <td><span class="s s-p0">Absent</span></td>
+      </tr>
+      <tr>
+        <td class="f">Service level target<br><span class="verified">percent + seconds, per queue</span></td>
+        <td>Stored and ignored. The dashboard figure is measured against a hardcoded 20 seconds. Any queue not targeting 20 s is shown a wrong number with no way to tell.</td>
+        <td><span class="s s-p0">Wrong</span></td>
+      </tr>
+      <tr>
+        <td class="f">Member Rating</td>
+        <td><strong>It works.</strong> The screen says "coming soon" and the code comment says it is read by nothing — both wrong. The agent service really does hold lower-rated people out of the first ring.</td>
+        <td><span class="s s-p0">Mislabelled</span></td>
+      </tr>
+      <tr>
+        <td class="f">Announce estimated wait</td>
+        <td>The toggle saves. No estimate is ever computed, because nothing measures how long recent callers waited. Callers hear their position, never a time.</td>
+        <td><span class="s s-p1">Dead</span></td>
+      </tr>
+      <tr>
+        <td class="f">Least talk time strategy</td>
+        <td>Selectable and ordered correctly, but nothing records talk time — so every agent scores zero and it silently behaves as Top Down. The screen does admit this.</td>
+        <td><span class="s s-p1">Inert</span></td>
+      </tr>
+      <tr>
+        <td class="f">Member skills</td>
+        <td>Saved, validated, returned by the agent lookup — and never used to choose anybody. Routing is always "these named people".</td>
+        <td><span class="s s-p1">Dead</span></td>
+      </tr>
+      <tr>
+        <td class="f">Overflow to another queue</td>
+        <td>Does not exist. A caller who waits too long can reach voicemail, an extension or a menu — never a second queue.</td>
+        <td><span class="s s-p1">Absent</span></td>
+      </tr>
+      <tr>
+        <td class="f">Leave if no agent</td>
+        <td>No consumer anywhere. The screen already says so.</td>
+        <td><span class="s s-p2">Dead</span></td>
+      </tr>
+      <tr>
+        <td class="f">Queue transcription</td>
+        <td>Nothing at queue level reads it. Transcription is switched on elsewhere, so turning this off does not turn it off.</td>
+        <td><span class="s s-p2">Dead</span></td>
+      </tr>
+      <tr>
+        <td class="f">AI call monitoring</td>
+        <td>Saved on the queue; no queue-side consumer.</td>
+        <td><span class="s s-p2">Dead</span></td>
+      </tr>
+      <tr>
+        <td class="f">Caller-ID display &amp; masking</td>
+        <td>No queue-level consumer — the number's own rule decides what the agent sees.</td>
+        <td><span class="s s-p2">Dead</span></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note warn">
+    <span class="nh">The pattern, stated once</span>
+    <p>Eight queue settings save and change nothing, and only three of them admit it on screen. That is what makes the queue feel unfinished in use: somebody configures a thing carefully, nothing happens, and there is no way to tell whether they made a mistake. Fixing the labels is hours of work; it should not wait behind the features.</p>
+  </div>
+</section>
+
+<section id="s25">
+  <h2><span class="num">25</span> Outbound campaigns: what works</h2>
+  <p class="lede">Verified in the current campaign source, the deployed switch scripts and the live dialer service — not from the campaign screens. Three findings here reverse claims made in an earlier audit; those are marked <em>corrected</em>.</p>
+
+  <h3>The dialer itself</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Capability</th><th>What was verified</th></tr></thead>
+    <tbody>
+      <tr><td class="f">Four campaign modes</td><td>Preview, Progressive, Predictive and Inbound all exist as real branches in the pacing rule, not just menu entries.</td></tr>
+      <tr><td class="f">Server-side dialing</td><td>The engine places calls itself. Proven end to end on 6 September: dialed, answered, routed to the queue, rang the agent, 38 s of talk, disposition saved, lead completed.</td></tr>
+      <tr><td class="f">Pacing feedback loop</td><td>Predictive opens more lines than idle agents and pulls the multiplier back when the abandon rate rises. It is a real control loop, not a fixed ratio.</td></tr>
+      <tr><td class="f">Abandon-rate ceiling</td><td>Hard-clamped to 3% at two independent points — on save and inside the pacing loop — so it cannot be raised past the legal limit from a settings screen.</td></tr>
+      <tr><td class="f">Counters survive a restart</td><td>Abandon counters are reseeded from call history on pickup and every 15 minutes over a true 30-day window. Stopping and starting a campaign no longer resets the count to zero.</td></tr>
+      <tr><td class="f">Per-lead calling window</td><td>Resolved from the lead's own area code through a full North-American timezone table and enforced 8am–9pm local — independent of the campaign's configured hours. Held leads carry a stated reason.</td></tr>
+      <tr><td class="f">Consent gate</td><td>Leads carry status, date and source. With the per-campaign flag on, a non-consented lead is parked and does not burn an attempt.</td></tr>
+      <tr><td class="f">Do-not-call check</td><td>Checked per candidate immediately before the number is reserved, not at upload — so a number added to the list mid-campaign is respected.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>The lead lifecycle</h3>
+  <p>Leads move through scheduled → in progress → completed, with attempt limits, retry spacing, and two states worth naming: a lead whose attempts are exhausted is marked as such rather than quietly dropped, and a lead left in progress by a crash is returned to the list after ten minutes instead of being lost.</p>
+
+  <div class="note">
+    <span class="nh">Campaign callback works — unlike the queue's</span>
+    <p>An agent who picks a callback disposition moves the lead to a scheduled-callback state, and the dialer counts it as due when its time arrives. This is a genuinely working callback path.</p>
+    <p>It is worth holding next to section 24: the <em>queue's</em> callback is six fields that do nothing. The campaign side already proves the mechanism, which makes the queue's version cheaper to build than it looks.</p>
+  </div>
+
+  <h3>The agent's call</h3>
+  <ul>
+    <li><strong>Hold, mute, transfer and recording all work on a campaign call</strong> — <em>corrected</em>. A campaign call renders the same connected screen as any other call, with no campaign-specific restriction. An earlier audit recorded these as missing.</li>
+    <li><strong>Answering-machine detection is wired end to end</strong> — <em>corrected</em>. The campaign setting reaches the dial as a channel variable, the dialplan gates on it, and the detection script is deployed on the switch. It was genuinely unwired when last audited; it is not now.</li>
+    <li><strong>Wrap-up modes and dispositions</strong> work, including the mandatory mode, and the dead end where an agent could be trapped by a wrap-up with no dispositions to choose has been closed in source.</li>
+    <li><strong>Call scripts</strong> render beside the call, and contact information, notes, history and transcript sit in their own tabs.</li>
+  </ul>
+
+  <h3>Admin and monitoring</h3>
+  <ul>
+    <li>A six-step campaign wizard with cross-step validation, plus separate screens for leads, call scripts, dispositions, statistics, compliance and the do-not-call list.</li>
+    <li>A live board driven by a real socket feed that reports <em>why</em> a campaign is idle — no due leads, no idle agents, outside the window — rather than showing a silent zero.</li>
+    <li><strong>The fake legacy monitor is no longer reachable</strong> — <em>corrected</em>. Bare <code>/campaign</code> and any unknown sub-path now redirect to the real campaign list, and the legacy dialer is unmounted.</li>
+    <li>Answered campaign calls are handed to the <em>same</em> bridging engine as inbound queue calls — one routing brain, not two, so ring strategy and tiers behave identically.</li>
+  </ul>
+</section>
+
+<section id="s26">
+  <h2><span class="num">26</span> Outbound campaigns: what does not work</h2>
+  <p class="lede">Ordered by what would hurt a customer first. The first two are the ones to act on.</p>
+
+  <h3>26.1 — Joining a campaign is never told to the server</h3>
+  <p>This is the defect behind "I pressed Start and it called everybody before anyone joined".</p>
+  <p>Joining is <strong>screen-only state</strong>. The server decides how many lines to open from how many agents are <em>idle</em>, and it builds that list from the campaign's queue members — status available, not on a call, past wrap-up, browser session online. <strong>Nothing checks whether the agent joined the campaign.</strong> So merely assigning somebody to a campaign and having them log in makes them count, and Progressive starts dialling real people with nobody at the dialer.</p>
+  <p>The client already has a function to report a join, pointing at an endpoint that <strong>does not exist</strong> — zero occurrences anywhere in the campaign service — and its only call site is commented out.</p>
+  <p><strong>The fix is three parts and must ship whole:</strong> store per-agent campaign presence on the server; make the engine require it before counting somebody idle; have the dialer call join and leave, including when the tab closes. Doing only the server half stops all progressive dialling. Doing only the client half changes nothing.</p>
+
+  <div class="note crit">
+    <span class="nh">26.2 — Four campaign endpoints have no authentication</span>
+    <p>Four routes under a <code>test/</code> prefix serve live call lists, active campaigns, AI agent data and the call-flow funnel. <strong>Every neighbouring route on the same file carries the auth guard; these four carry none.</strong></p>
+    <p>They return live customer call data to anyone who can reach the service. This is not a campaign feature gap — it is a security hole that happens to live in the campaign service, and it should be triaged as one.</p>
+  </div>
+
+  <h3>26.3 — Two campaign settings are read by nothing</h3>
+  <p>Applying the same test as section 4 to the campaign wizard: <code>max_ring_time</code> and <code>ringing_agent_time</code> have <strong>no consumer anywhere</strong> — not in the campaign service, not in the website, not in the dialing service, not in the switch scripts. Both are editable, and neither changes how long anything rings.</p>
+  <p>For contrast, the rest of the dialer settings do hold up: line limits, calls per agent, attempt limits, abandon rate and abandon seconds are all genuinely consumed, and preview time and wrap-up mode are enforced on the agent's screen.</p>
+
+  <h3>26.4 — Structural limits, not bugs</h3>
+  <div class="tw">
+  <table>
+    <thead><tr><th>Limit</th><th>Consequence</th><th>Severity</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="f">No pinned agent leg</td>
+        <td>Every answered call dials the agent fresh and tears the leg down afterwards, instead of holding one quiet line open. This is the clearest design difference from products that compete on connect rate, and the highest-leverage change if answer latency ever becomes a complaint.</td>
+        <td><span class="s s-p2">Architecture</span></td>
+      </tr>
+      <tr>
+        <td class="f">One dialing process, unredundant</td>
+        <td>A single service owns the switch connection for the whole platform. If it stops, inbound <em>and</em> outbound calling stop everywhere — not just campaigns.</td>
+        <td><span class="s s-p1">Availability</span></td>
+      </tr>
+      <tr>
+        <td class="f">Dial requests are unacknowledged</td>
+        <td>The engine publishes a dial and never learns whether it was accepted. The only safety net is a silence timer that gives up after 75 or 150 seconds — a late catch, not a delivery guarantee.</td>
+        <td><span class="s s-p2">Reliability</span></td>
+      </tr>
+      <tr>
+        <td class="f">Dialer state is in one process's memory</td>
+        <td>Running the campaign service in cluster mode — as two sibling services already do — would have every instance tick the same campaigns and <strong>double-dial</strong>. Not a live fault; a trap sitting in the path of a routine scaling change.</td>
+        <td><span class="s s-p1">Trap</span></td>
+      </tr>
+      <tr>
+        <td class="f">Do-not-call is internal only</td>
+        <td>The list is per company and holds ten numbers platform-wide. The one external feed wired up is a complaints feed, <strong>not</strong> the national registry, which is a separate paid subscription.</td>
+        <td><span class="s s-p1">Compliance</span></td>
+      </tr>
+      <tr>
+        <td class="f">Dead code still shipped</td>
+        <td>The legacy campaign builder and its fake monitor remain in the codebase and are still prefetched, though no route reaches them. Harmless today, misleading to the next reader.</td>
+        <td><span class="s s-p3">Hygiene</span></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>26.5 — Two things outside the code</h3>
+  <p><strong>Campaign deploys are frozen.</strong> Production is running a build newer than the reconciled source, so shipping from that source would revert several days of live changes. Until that is reconciled, <em>nothing in this section can be fixed by a deploy</em> — including the unauthenticated routes. This is the single biggest constraint on campaign work right now, and it is a coordination problem, not a technical one.</p>
+  <p><strong>Campaigns dialing India will keep failing.</strong> The carrier answers without offering a voice codec, so the call is rejected at negotiation. This is carrier-side and correct behaviour on our part; it is fixed by a second carrier, which is a commercial decision. Campaign completion rates for India will stay at zero until then.</p>
+
+  <div class="note warn">
+    <span class="nh">One reporting caveat before anybody reads this week's numbers</span>
+    <p>Call direction was being recorded wrongly for agent-dialled calls, which made an agent's own outgoing attempt render as a <em>missed call</em>. That has been fixed and the history backfilled — but it means <strong>any campaign metric counting missed against outbound has just changed, and was wrong before</strong>. Re-check those counts rather than comparing across the fix.</p>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="master">
+  <h2><span class="num">★</span> Master priority table</h2>
+  <p class="lede">The whole document in one grid. Ordered by priority, then by cost.</p>
+
+  <div class="tw">
+  <table class="master">
+    <thead>
+      <tr>
+        <th>Priority</th><th>Feature</th><th>Status</th><th>Reference equivalent</th>
+        <th>What is missing</th><th>Required changes</th><th>Why this priority</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="s s-p0">P0</span></td>
+        <td>Rating label</td>
+        <td><span class="s s-done">Works</span></td>
+        <td>Skill proficiency</td>
+        <td>Screen says "coming soon"; it is live</td>
+        <td>UI</td>
+        <td>A working feature advertised as broken. Two lines.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p0">P0</span></td>
+        <td>Service level target</td>
+        <td><span class="s s-partial">Partial</span></td>
+        <td>Per-channel service level</td>
+        <td>Fixed 20 s used; configured target ignored</td>
+        <td>Logic, UI</td>
+        <td>A reported metric is wrong for most queues, invisibly.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p0">P0</span></td>
+        <td>Queue priority + scoring</td>
+        <td><span class="s s-p0">Pending</span></td>
+        <td>Priority, scoring method</td>
+        <td>No field, no cross-queue selection</td>
+        <td>UI, API, logic</td>
+        <td>Keystone. Overflow and callback both need it.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p0">P0</span></td>
+        <td>Callback</td>
+        <td><span class="s s-partial">Stored only</span></td>
+        <td>Callback subsystem</td>
+        <td>Six fields save; nothing acts</td>
+        <td>UI now; full subsystem later</td>
+        <td>Largest untruth on the screen. Labelling costs an hour.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>Talk-time measurement</td>
+        <td><span class="s s-partial">Partial</span></td>
+        <td>Agent statistics</td>
+        <td>Never accumulated per agent</td>
+        <td>API, DB</td>
+        <td>Fixes an inert strategy and unblocks estimated wait.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>Held-back reason</td>
+        <td><span class="s s-p1">Pending</span></td>
+        <td>Agent state views</td>
+        <td>Counted, never named</td>
+        <td>API, UI</td>
+        <td>Small. Turns a database dig into a glance.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>Estimated wait</td>
+        <td><span class="s s-partial">Stored only</span></td>
+        <td>In-queue estimate</td>
+        <td>No answer-time measurement</td>
+        <td>API, logic</td>
+        <td>Toggle already promises it.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>Skills and proficiency</td>
+        <td><span class="s s-partial">Stored only</span></td>
+        <td>Skills, groups, expressions</td>
+        <td>No catalogue, matching or evaluation</td>
+        <td>UI, API, DB, logic</td>
+        <td>Largest structural gap — but needs priority first.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>Overflow to a queue</td>
+        <td><span class="s s-p1">Pending</span></td>
+        <td>Conditional group routing</td>
+        <td>Exit cannot target a queue</td>
+        <td>UI, API, logic</td>
+        <td>The normal answer to a busy specialist queue.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Agent concurrency cap</td>
+        <td><span class="s s-p2">Pending</span></td>
+        <td>Utilization</td>
+        <td>No cap of any kind</td>
+        <td>API, logic</td>
+        <td>Matters once a second channel routes through queues.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Auto-answer</td>
+        <td><span class="s s-p2">Pending</span></td>
+        <td>Per-media auto-answer</td>
+        <td>Absent</td>
+        <td>Switch, browser phone</td>
+        <td>Needs a whisper first to be usable.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Direct routing</td>
+        <td><span class="s s-p2">Pending</span></td>
+        <td>Direct routing + backup queue</td>
+        <td>Absent</td>
+        <td>UI, API, logic</td>
+        <td>Overlaps last-agent routing; settle precedence first.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Inert toggles</td>
+        <td><span class="s s-partial">Stored only</span></td>
+        <td>Queue switches</td>
+        <td>Transcription, masking, leave-if-no-agent</td>
+        <td>Varies</td>
+        <td>Build or remove — do not leave them configurable.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Queue caller identity</td>
+        <td><span class="s s-p2">Pending</span></td>
+        <td>Calling party name/number</td>
+        <td>Absent at queue level</td>
+        <td>API, dialplan</td>
+        <td>Interacts with the site caller-ID rule.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p3">P3</span></td>
+        <td>Whisper prompt</td>
+        <td><span class="s s-p3">Pending</span></td>
+        <td>Whisper</td>
+        <td>Absent</td>
+        <td>Switch</td>
+        <td>Cheap; pairs with auto-answer.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p3">P3</span></td>
+        <td>Skill drop on widening</td>
+        <td><span class="s s-p3">Pending</span></td>
+        <td>Ring skill removal</td>
+        <td>No skills to drop</td>
+        <td>Logic</td>
+        <td>Meaningless before skills exist.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p3">P3</span></td>
+        <td>Agent-owned callback</td>
+        <td><span class="s s-p3">Pending</span></td>
+        <td>Agent-owned routing</td>
+        <td>Absent</td>
+        <td>UI, API, logic</td>
+        <td>Depends entirely on callback.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-diff">Differs</span></td>
+        <td>Per-channel media settings</td>
+        <td><span class="s s-diff">By choice</span></td>
+        <td>Media settings per channel</td>
+        <td>Voice only here</td>
+        <td>—</td>
+        <td>Adopting the shape early costs more than it saves.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-diff">Differs</span></td>
+        <td>Group membership</td>
+        <td><span class="s s-done">Done</span></td>
+        <td>Users and groups</td>
+        <td>Copy, not a live link</td>
+        <td>—</td>
+        <td>A live link would change who rings with nobody looking.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-diff">Differs</span></td>
+        <td>Distribution strategies</td>
+        <td><span class="s s-done">Done</span></td>
+        <td>Skills plus rings</td>
+        <td>Nothing — we offer more</td>
+        <td>—</td>
+        <td>Keep. Do not replace with skills; combine them.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Campaign items</h3>
+  <p>Same columns, campaign side. The freeze in 26.5 sits above every row: none of these can ship until the campaign source and the running build are reconciled.</p>
+
+  <div class="tw">
+  <table class="master">
+    <thead>
+      <tr>
+        <th>Priority</th><th>Feature</th><th>Status</th><th>Reference equivalent</th>
+        <th>What is missing</th><th>Required changes</th><th>Why this priority</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="s s-p0">P0</span></td>
+        <td>Unauthenticated endpoints</td>
+        <td><span class="s s-p0">Open hole</span></td>
+        <td>All routes authenticated</td>
+        <td>Four routes serve live call data with no guard</td>
+        <td>API</td>
+        <td>Security, not a feature. Every sibling route already guards.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p0">P0</span></td>
+        <td>Campaign join</td>
+        <td><span class="s s-p0">Absent</span></td>
+        <td>Agent joins a campaign</td>
+        <td>Endpoint does not exist; client call commented out</td>
+        <td>UI, API, DB, dialer</td>
+        <td>Progressive dials real people with nobody at the dialer.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>Cluster-safe dialer state</td>
+        <td><span class="s s-p1">Trap</span></td>
+        <td>Coordinated dialing</td>
+        <td>State is one process's memory</td>
+        <td>Dialer</td>
+        <td>A routine scaling change would double-dial customers.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>National DNC registry</td>
+        <td><span class="s s-partial">Internal only</span></td>
+        <td>Registry subscription</td>
+        <td>10 numbers; the wired feed is complaints, not the registry</td>
+        <td>API, vendor</td>
+        <td>Compliance exposure grows with the first real campaign week.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p1">P1</span></td>
+        <td>Dialing service redundancy</td>
+        <td><span class="s s-p1">Single point</span></td>
+        <td>Redundant media control</td>
+        <td>One process owns the switch connection platform-wide</td>
+        <td>Infrastructure</td>
+        <td>Its failure stops inbound calling too, not just campaigns.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Pinned agent leg</td>
+        <td><span class="s s-p2">Pending</span></td>
+        <td>Held agent line</td>
+        <td>Agent re-dialled for every call</td>
+        <td>Switch, dialer</td>
+        <td>The main connect-rate design difference. Not urgent yet.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Ring-time settings</td>
+        <td><span class="s s-partial">Stored only</span></td>
+        <td>Alerting timeout</td>
+        <td>Two settings with no consumer anywhere</td>
+        <td>Dialer or UI</td>
+        <td>Build or remove — do not leave them editable.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p2">P2</span></td>
+        <td>Dial acknowledgement</td>
+        <td><span class="s s-p2">Pending</span></td>
+        <td>Acknowledged dispatch</td>
+        <td>Publish-and-hope, caught late by a timer</td>
+        <td>Dialer, messaging</td>
+        <td>Turns a 75 s silent failure into an immediate one.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p3">P3</span></td>
+        <td>Disposition Logs</td>
+        <td><span class="s s-done">Works</span></td>
+        <td>Wrap-up reporting</td>
+        <td>Working report, commented out of the sidebar</td>
+        <td>UI</td>
+        <td>One line to give a finished report its way in.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-p3">P3</span></td>
+        <td>Legacy dialer code</td>
+        <td><span class="s s-p3">Dead</span></td>
+        <td>—</td>
+        <td>Unreachable but still shipped and prefetched</td>
+        <td>UI</td>
+        <td>No user impact; misleads the next reader.</td>
+      </tr>
+      <tr>
+        <td><span class="s s-diff">Differs</span></td>
+        <td>Campaign callback</td>
+        <td><span class="s s-done">Works</span></td>
+        <td>Callback subsystem</td>
+        <td>Nothing — and it proves the mechanism the queue lacks</td>
+        <td>—</td>
+        <td>Reuse this for the queue's callback rather than starting fresh.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<footer>
+  <p>Every status in this document was established by tracing a setting from the admin form, through the API schema, into the store, and out to the service that reads it. Where nothing reads a setting, it is marked stored-only rather than assumed to work. Items marked <em>Differs</em> are deliberate choices, not gaps, and should not be "closed". Three campaign findings in section 25 reverse claims made in an earlier audit; they are marked <em>corrected</em> where they appear, because each was true when it was written.</p>
+</footer>
+
+</main>
+</div>
+</div>
+
+</body>
+</html>

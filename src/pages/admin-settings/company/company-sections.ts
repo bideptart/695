@@ -46,6 +46,9 @@ export const COMPANY_SECTIONS: CompanySection[] = [
   { path: 'messaging', label: 'Messaging' },
   { path: 'policies', label: 'Policies' },
   { path: 'security', label: 'Security' },
+  /* Company-wide handset rules (admin password, self setup). The list of
+     handsets is a separate screen, Company › Desk phones. */
+  { path: 'desk-phone-settings', label: 'Desk phones' },
 ];
 
 /* Where /admin-settings/company/rules-era links and the bare /company path

@@ -35,6 +35,10 @@ export type ConsoleCallRow = {
   /** matched against the users directory (an extension), not the contact book */
   isDirectoryMatch?: boolean;
   hasRecording: boolean;
+  /** whether the LATEST call has a transcript, same rule the record panel uses */
+  hasTranscript: boolean;
+  /** whether the LATEST call ended in a message being left */
+  hasVoicemail: boolean;
   /** the shape `LogContent` consumes — matches call-list.tsx's buildLogData */
   logData: {
     main: any;
@@ -84,6 +88,29 @@ const newestLog = (raw: any, logs: any[]): any => {
 const isRecorded = (log: any) =>
   Boolean(log?.record_file || log?.recording || log?.recording_file || log?.record_path);
 
+/**
+ * Whether this call has a transcript to read.
+ *
+ * Deliberately the SAME field the record panel builds its transcript URL from
+ * (call-record.tsx: `transcript_file`). A badge that promised a transcript the
+ * panel could not open would be worse than no badge - the point of it is to
+ * save opening a call to find out.
+ */
+const isTranscribed = (log: any) => Boolean(String(log?.transcript_file ?? '').trim());
+
+/**
+ * Whether this call ended in somebody leaving a message.
+ *
+ * `is_voicemail` comes back as 1/0 from the API (it is the same column the
+ * reports read), so it is compared loosely rather than with ===. A call that
+ * went to voicemail looked identical to one nobody answered, which is a
+ * meaningful difference: one has something to listen to.
+ */
+const isVoicemail = (log: any) => {
+  const flag = log?.is_voicemail;
+  return flag === true || flag === 1 || flag === '1';
+};
+
 const secondsToClock = (raw: any) => {
   const seconds = talkSeconds(raw);
   return seconds > 0 ? formatDuration(seconds) : '—';
@@ -132,7 +159,8 @@ const findContact = (contactsByNumber: Record<string, any>, rawNumber: string) =
   const match = Object.keys(contactsByNumber).find((key) => {
     const keyDigits = digitsOf(key);
     if (keyDigits.length < 7) return false;
-    const [longer, shorter] = keyDigits.length >= digits.length ? [keyDigits, digits] : [digits, keyDigits];
+    const [longer, shorter] =
+      keyDigits.length >= digits.length ? [keyDigits, digits] : [digits, keyDigits];
     return longer.endsWith(shorter) && longer.length - shorter.length <= 3;
   });
   return match ? contactsByNumber[match] : null;
@@ -212,6 +240,10 @@ export const toCallRow = (
        the 92 have a recording" put a Recorded badge on a row whose own call had
        none, which sent people to a player that had nothing to play. */
     hasRecording: isRecorded(latest),
+    /* Same rule as the recording badge, and for the same reason: the latest
+       call, not "any of them". */
+    hasTranscript: isTranscribed(latest),
+    hasVoicemail: isVoicemail(latest),
     logData: {
       main: raw,
       count: raw?.count ?? accLogs.length,
@@ -482,7 +514,12 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
                   </div>
                   <div className="cr-body">
                     <div className="cr-top">
-                      <span className="cr-name">
+                      {/* `is-num` turns the ellipsis off. A shortened name is
+                          still recognisable; a shortened number is not — it is
+                          a different number. See .cr-name.is-num in the CSS. */}
+                      <span
+                        className={`cr-name ${row.contactId || row.isDirectoryMatch ? '' : 'is-num'}`}
+                      >
                         {/* an unsaved number is its own title — don't print it twice.
                             Plain text, not a dial action: scanning the list used to
                             place a call the moment a number was brushed. The phone
@@ -524,9 +561,28 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
                     ) : null}
                     <div className="cr-tags">
                       {row.direction === 'miss' ? <span className="tag neg">Missed</span> : null}
-                      {row.hasRecording ? (
+                      {/* One badge, not two. A voicemail IS a recording - the
+                          message is the recording - so a row carrying both said
+                          the same thing twice and buried the part that matters.
+                          Voicemail wins when it applies, because "they left a
+                          message" is what you act on; "Recorded" is what a call
+                          somebody actually answered has. */}
+                      {row.hasVoicemail ? (
+                        <span className="tag warn">
+                          <Ic n="vm" size={9} /> Voicemail
+                        </span>
+                      ) : row.hasRecording ? (
                         <span className="tag acc">
                           <Ic n="rec" size={9} /> Recorded
+                        </span>
+                      ) : null}
+                      {/* `ai`, not `neu`: a transcript is produced by the
+                          speech service, and the console already has a palette
+                          for that. Grey read as "disabled" beside the
+                          Recorded badge and the two were hard to tell apart. */}
+                      {row.hasTranscript ? (
+                        <span className="tag ai">
+                          <Ic n="transcript" size={9} /> Transcript
                         </span>
                       ) : null}
                       {isLive ? <span className="tag pos">Live now</span> : null}

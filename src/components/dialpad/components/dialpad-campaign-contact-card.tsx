@@ -81,9 +81,7 @@ const DialpadCampaignContactCard = ({
   pauseTimer = false,
 }: DialpadCampaignContactCardProps) => {
   const [askingSkipReason, setAskingSkipReason] = useState(false);
-  console.log('🚀 ~ DialpadCampaignContactCard ~ firstCampaignCard:', firstCampaignCard);
   const { sessions, activeSessionId, activeCampaign } = useDialpad();
-  console.log('🚀 ~ DialpadCampaignContactCard ~ activeCampaign:', activeCampaign);
   const currentSession = activeSessionId ? sessions?.[activeSessionId] : null;
   console.log('DialpadCampaignContactCard currentSession:', currentSession);
   const dialMethodValue =
@@ -94,7 +92,6 @@ const DialpadCampaignContactCard = ({
   const isPredictiveDialMethod = isServerDialed(normalizedDialMethod);
 
   const sessionStatus = `${currentSession?.status || ''}`.trim();
-  console.log('🚀 ~ DialpadCampaignContactCard ~ sessionStatus:', sessionStatus);
   const hasSessionStatus = Boolean(sessionStatus);
   const formattedSessionStatus = sessionStatus.replace(/_/g, ' ').toUpperCase();
 

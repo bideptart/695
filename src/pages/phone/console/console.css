@@ -3221,6 +3221,148 @@
   height: 34px;
 }
 
+/* A voicemail is a message someone still has to act on: assign it, note the
+   follow-up, mark it resolved. Same left indent as .leg-audio so it reads as
+   "about that voicemail", not a separate card, but boxed and warn-tinted so
+   an unresolved message doesn't blend into the row above it. */
+.mcm-console .leg-vm {
+  margin: 0 16px 12px 63px;
+  padding: 11px 13px;
+  border: 1px solid var(--warn-wash);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.mcm-console .leg-vm-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--warn);
+}
+.mcm-console .leg-vm-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-2);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.mcm-console .leg-vm-done {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--ok-wash);
+  color: var(--ok);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+/* Neutral: nobody has touched this voicemail yet - not a problem, just the
+   ordinary first-time state, so it gets a quiet grey pill rather than the
+   warn colour .leg-vm-warn uses for an actual failed fetch. */
+.mcm-console .leg-vm-hint {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+/* There really was nothing to fetch - the read failed rather than coming back
+   empty - so the fields are locked (see the `unavailable` disabled checks)
+   and this says why instead of leaving them looking editable but dead. */
+.mcm-console .leg-vm-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  background: var(--warn-wash);
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.mcm-console .leg-vm-warn .ic {
+  flex: none;
+  margin-top: 1px;
+}
+.mcm-console .leg-vm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+.mcm-console .leg-vm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 180px;
+  min-width: 160px;
+}
+.mcm-console .leg-vm-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.mcm-console .leg-vm-select,
+.mcm-console .leg-vm-textarea {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-family: inherit;
+  transition: border-color 0.12s;
+}
+.mcm-console .leg-vm-select:focus,
+.mcm-console .leg-vm-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.mcm-console .leg-vm-select:disabled,
+.mcm-console .leg-vm-textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.mcm-console .leg-vm-textarea {
+  resize: vertical;
+  min-height: 52px;
+}
+.mcm-console .leg-vm-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+  flex: none;
+}
+.mcm-console .leg-vm-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--ok);
+}
+.mcm-console .leg-vm-note {
+  margin-bottom: 10px;
+}
+.mcm-console .leg-vm-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* the stage must never dictate the grid's width */
 .mcm-console .col.stage {
   min-width: 0;
@@ -3257,6 +3399,23 @@
   gap: 2px;
   min-width: 0;
   white-space: nowrap;
+  /* The count gives way, not the number - see below. */
+  flex-wrap: wrap;
+}
+
+/* The number never shrinks.
+   The header is one nowrap row whose buttons are `flex: none`, so every pixel
+   the buttons need was taken from this column - and the number, being a flex
+   item, gave it up and was cut off mid-digits: "+1 442 212 87" for
+   +1 442 212 8756. A half-printed phone number is worse than useless, and it
+   only showed up on the rows with the longer "Add to contacts" button, which
+   is why it looked intermittent.
+   The number now holds its width and the "· N calls" beside it wraps
+   underneath when there is no room. The name above it still truncates with an
+   ellipsis, which is the right thing to lose: a shortened name is still
+   recognisable, a shortened number is not. */
+.mcm-console .record-sub > * {
+  flex: none;
 }
 
 /* leg rows stay on one line and truncate rather than stacking */
@@ -3289,6 +3448,16 @@
   font-weight: 700;
   font-size: 13px;
   letter-spacing: -0.01em;
+}
+/* A row titled by a number, because nobody has saved it as a contact.
+   `.cr-name` ellipsises, which is right for a name and wrong for a number: a
+   name cut short is still the same person, a number cut short is a different
+   number and cannot be dialled or recognised. The longer international numbers
+   were losing their last digits to it. Names keep the ellipsis. */
+.mcm-console .cr-name.is-num {
+  overflow: visible;
+  text-overflow: clip;
+  flex: none;
 }
 .mcm-console .cr-num {
   font-size: 11.5px;

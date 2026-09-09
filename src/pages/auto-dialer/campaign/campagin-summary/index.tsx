@@ -2,7 +2,12 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { allNumbersList } from '@/services/api';
-import { findDidRow, numberRoutedToCampaign, restoreNumberRouting, routeNumberToCampaign } from '../inbound-routing';
+import {
+  findDidRow,
+  numberRoutedToCampaign,
+  restoreNumberRouting,
+  routeNumberToCampaign,
+} from '../inbound-routing';
 
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SocketEvents } from '@/context/socket-events-context';
@@ -93,8 +98,10 @@ const DIAL_LOG_TONE: Record<string, string> = {
   ANSWERED: 'warn',
   OFFERING: 'warn',
 };
-const secondsSince = (ts?: number | null) => (ts ? Math.max(0, Math.floor((Date.now() - ts) / 1000)) : 0);
-const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const secondsSince = (ts?: number | null) =>
+  ts ? Math.max(0, Math.floor((Date.now() - ts) / 1000)) : 0;
+const mmss = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const timeOf = (ts: number) =>
   new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const ratePct = (value: unknown) => `${(Number(value || 0) * 100).toFixed(1)}%`;
@@ -136,9 +143,12 @@ const CampaignRecord = () => {
   /* The number list can lag a moment behind a change just made here, so the
      page remembers what it just did until the list catches up. */
   const [routedOverride, setRoutedOverride] = useState<boolean | null>(null);
-  const inboundNumber = campaign?.settings?.inbound?.did_number || (campaign?.callerId || [])[0] || '';
+  const inboundNumber =
+    campaign?.settings?.inbound?.did_number || (campaign?.callerId || [])[0] || '';
   const inboundDidRow = findDidRow(inventoryRows, inboundNumber);
-  const routedFromList = Boolean(inboundDidRow && numberRoutedToCampaign(inboundDidRow, campaign || {}));
+  const routedFromList = Boolean(
+    inboundDidRow && numberRoutedToCampaign(inboundDidRow, campaign || {}),
+  );
   const routedHere = routedOverride ?? routedFromList;
   useEffect(() => {
     if (routedOverride !== null && routedFromList === routedOverride) setRoutedOverride(null);
@@ -148,23 +158,36 @@ const CampaignRecord = () => {
     setIsRouting(true);
     try {
       if (routedHere) {
-        await restoreNumberRouting(inboundDidRow, campaign?.settings?.inbound?.previous_business_hours || null);
+        await restoreNumberRouting(
+          inboundDidRow,
+          campaign?.settings?.inbound?.previous_business_hours || null,
+        );
         setRoutedOverride(false);
-        handleAlert({ text: `+${String(inboundDidRow.did_number).replace(/^\+/, '')} follows its own rule again.`, type: 'success' });
+        handleAlert({
+          text: `+${String(inboundDidRow.did_number).replace(/^\+/, '')} follows its own rule again.`,
+          type: 'success',
+        });
       } else {
         await routeNumberToCampaign(inboundDidRow, campaign || {});
         setRoutedOverride(true);
-        handleAlert({ text: `Calls to +${String(inboundDidRow.did_number).replace(/^\+/, '')} now go to this team.`, type: 'success' });
+        handleAlert({
+          text: `Calls to +${String(inboundDidRow.did_number).replace(/^\+/, '')} now go to this team.`,
+          type: 'success',
+        });
       }
       await refetchInventory();
     } catch (error: any) {
-      handleAlert({ text: error?.response?.data?.error?.message || error?.message || 'Could not change the number routing', type: 'error' });
+      handleAlert({
+        text:
+          error?.response?.data?.error?.message ||
+          error?.message ||
+          'Could not change the number routing',
+        type: 'error',
+      });
     } finally {
       setIsRouting(false);
     }
   };
-
-
 
   const { mutate: refreshAnalytics, isPending: isRefreshing } = useMutation({
     mutationFn: campaignAnalytics,
@@ -212,7 +235,14 @@ const CampaignRecord = () => {
       socketEventsManager.off('campaign-analytics-updated', onAnalytics);
       socketEventsManager.off('campaign-state-update', onState);
     };
-  }, [socketEventsManager, resolvedCampaignId, campaign?.domain, campaign?.company_uuid, queryClient, refreshAnalytics]);
+  }, [
+    socketEventsManager,
+    resolvedCampaignId,
+    campaign?.domain,
+    campaign?.company_uuid,
+    queryClient,
+    refreshAnalytics,
+  ]);
 
   useEffect(() => {
     if (resolvedCampaignId) refreshAnalytics({ campaignId: resolvedCampaignId });
@@ -271,7 +301,12 @@ const CampaignRecord = () => {
         contactName: c.contactName,
         phone: c.phone,
         outcome: c.status === 'talking' ? 'CONNECTED' : String(c.status || '').toUpperCase(),
-        detail: c.status === 'talking' ? `with ${c.agentName || c.agentExtension || 'an agent'}` : c.attempt ? `attempt ${c.attempt}${c.maxAttempts ? '/' + c.maxAttempts : ''}` : '',
+        detail:
+          c.status === 'talking'
+            ? `with ${c.agentName || c.agentExtension || 'an agent'}`
+            : c.attempt
+              ? `attempt ${c.attempt}${c.maxAttempts ? '/' + c.maxAttempts : ''}`
+              : '',
       }));
     return [...inFlight, ...ended].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
   }, [events, liveCalls]);
@@ -302,7 +337,12 @@ const CampaignRecord = () => {
           sub: `${ratePct(run?.connectRate)} connect rate`,
           tone: 'good' as const,
         },
-        { key: 'noanswer', label: 'No answer', value: fmt(run?.noAnswer), sub: `${fmt(run?.busy)} busy · ${fmt(run?.failed)} failed` },
+        {
+          key: 'noanswer',
+          label: 'No answer',
+          value: fmt(run?.noAnswer),
+          sub: `${fmt(run?.busy)} busy · ${fmt(run?.failed)} failed`,
+        },
         { key: 'machine', label: 'Machine', value: fmt(run?.machine), sub: 'answering machines' },
         {
           key: 'skips',
@@ -315,7 +355,11 @@ const CampaignRecord = () => {
           key: 'abandon',
           label: 'Abandon rate',
           value: paced ? `${abandonPct.toFixed(1)}%` : '—',
-          sub: paced ? `cap ${targetAbandon}% · ${fmt(run?.abandoned)} abandoned` : String(campaign?.dialMethod).toUpperCase() === 'INBOUND' ? `${fmt(run?.abandoned)} hung up before an agent answered` : 'preview calls cannot abandon',
+          sub: paced
+            ? `cap ${targetAbandon}% · ${fmt(run?.abandoned)} abandoned`
+            : String(campaign?.dialMethod).toUpperCase() === 'INBOUND'
+              ? `${fmt(run?.abandoned)} hung up before an agent answered`
+              : 'preview calls cannot abandon',
           tone: paced ? (abandonOver ? ('warnv' as const) : ('good' as const)) : undefined,
         },
         ...(String(campaign?.dialMethod).toUpperCase() === 'PREDICTIVE'
@@ -359,7 +403,12 @@ const CampaignRecord = () => {
           sub: `${fmt(answered)} connects`,
           tone: 'good' as const,
         },
-        { key: 'noanswer', label: 'No answer', value: `${pct(noAnswer, dialed)}%`, sub: fmt(noAnswer) },
+        {
+          key: 'noanswer',
+          label: 'No answer',
+          value: `${pct(noAnswer, dialed)}%`,
+          sub: fmt(noAnswer),
+        },
         {
           key: 'dnc',
           label: 'DNC / blocked',
@@ -382,7 +431,14 @@ const CampaignRecord = () => {
     ['config', 'Configuration', 'sliders', null],
   ];
 
-  const healthTone = health?.tone === 'good' ? 'pos' : health?.tone === 'crit' ? 'neg' : health?.tone === 'warn' ? 'warn' : 'neu';
+  const healthTone =
+    health?.tone === 'good'
+      ? 'pos'
+      : health?.tone === 'crit'
+        ? 'neg'
+        : health?.tone === 'warn'
+          ? 'warn'
+          : 'neu';
 
   return (
     <div className="mcm-page cmp">
@@ -390,7 +446,14 @@ const CampaignRecord = () => {
       <div className="page">
         <div className="page-head">
           <div>
-            <Crumb onBack={() => navigate(-1)} label="Campaigns" trail={resolvedCampaignId} />
+            {/* The campaign's name, not its database id. A 24-character hex
+                string tells a reader nothing and is the first thing they see
+                on the page. */}
+            <Crumb
+              onBack={() => navigate(-1)}
+              label="Campaigns"
+              trail={capitalizeFirstLetter(campaign?.name) || resolvedCampaignId}
+            />
             <h1>{capitalizeFirstLetter(campaign?.name) || 'Campaign'}</h1>
             <p>
               {mode ? <span className="tag neu">{mode}</span> : null}{' '}
@@ -399,7 +462,13 @@ const CampaignRecord = () => {
                 : 'No campaign window set'}
               {campaign?.description ? ` · ${campaign.description}` : ''}
             </p>
-            {inboundNumber ? (
+            {/* Inbound routing only. `inboundNumber` falls back to the
+                campaign's caller ID, so on a Preview or Progressive campaign
+                this printed "<caller id> is not in the inventory, so it cannot
+                be re-routed here" - a warning about receiving calls, on a
+                campaign that only makes them. It read as a fault on a healthy
+                campaign. */}
+            {inboundNumber && String(campaign?.dialMethod).toUpperCase() === 'INBOUND' ? (
               <p style={{ marginTop: 6 }}>
                 {String(campaign?.dialMethod).toUpperCase() === 'INBOUND' ? (
                   <span className={`tag ${routedHere ? 'pos' : 'warn'}`} style={{ marginRight: 8 }}>
@@ -412,8 +481,17 @@ const CampaignRecord = () => {
                     ? `Calls to ${inboundNumber} follow the number's own rule.`
                     : `${inboundNumber} is not in the inventory, so it cannot be re-routed here.`}{' '}
                 {inboundDidRow && campaign?.queue_uuid ? (
-                  <button type="button" className="btn ghost sm" disabled={isRouting} onClick={toggleInboundRouting}>
-                    {isRouting ? 'Working…' : routedHere ? 'Put the number back' : 'Send its calls to this team'}
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={isRouting}
+                    onClick={toggleInboundRouting}
+                  >
+                    {isRouting
+                      ? 'Working…'
+                      : routedHere
+                        ? 'Put the number back'
+                        : 'Send its calls to this team'}
                   </button>
                 ) : null}
               </p>
@@ -459,7 +537,9 @@ const CampaignRecord = () => {
         </div>
 
         {liveIsFresh && live?.health?.reason ? (
-          <div className={`attn${health?.tone === 'crit' ? ' crit' : health?.tone === 'warn' ? ' warn' : ''}`}>
+          <div
+            className={`attn${health?.tone === 'crit' ? ' crit' : health?.tone === 'warn' ? ' warn' : ''}`}
+          >
             <span className="attn-ic">
               <Ic n={health?.tone === 'good' ? 'bolt' : 'alert'} size={14} />
             </span>
@@ -506,7 +586,9 @@ const CampaignRecord = () => {
               <div className="panel-card">
                 <div className="empty">
                   <Ic n="bolt" />
-                  <b>{isRunning ? 'Waiting for the dialer to report' : 'The campaign is not running'}</b>
+                  <b>
+                    {isRunning ? 'Waiting for the dialer to report' : 'The campaign is not running'}
+                  </b>
                   <p>
                     {isRunning
                       ? 'The live board is pushed by the dialer service every few seconds. If this stays empty for more than half a minute the service is not running the engine yet.'
@@ -516,176 +598,272 @@ const CampaignRecord = () => {
               </div>
             ) : (
               <>
-              <div className="panel-card" style={{ marginBottom: 14 }}>
-                <div className="pc-head">
-                  <h3>Live dial log</h3>
-                  <span className="src live pc-right">
-                    <Ic n="spark" size={10} />
-                    live · {secondsSince(liveReceivedAt)}s ago
-                  </span>
-                </div>
-                {dialLog.length ? (
-                  <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th style={{ width: 80 }}>Time</th>
-                          <th>Contact</th>
-                          <th style={{ width: 160 }}>Number</th>
-                          <th style={{ width: 130 }}>Outcome</th>
-                          <th>Detail</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {dialLog.map((row, index) => (
-                          <tr key={`${row.ts}-${index}`}>
-                            <td className="num">{timeOf(row.ts)}</td>
-                            <td><strong>{row.contactName || 'Unknown'}</strong></td>
-                            <td className="num">{row.phone || '—'}</td>
-                            <td>
-                              <span className={`tag ${DIAL_LOG_TONE[row.outcome] || 'neu'}`}>
-                                {DIAL_LOG_LABEL[row.outcome] || row.outcome || row.kind}
-                              </span>
-                            </td>
-                            <td style={{ color: 'var(--ink-3)' }}>{row.detail || row.text}</td>
+                <div className="panel-card" style={{ marginBottom: 14 }}>
+                  <div className="pc-head">
+                    <h3>Live dial log</h3>
+                    <span className="src live pc-right">
+                      <Ic n="spark" size={10} />
+                      live · {secondsSince(liveReceivedAt)}s ago
+                    </span>
+                  </div>
+                  {dialLog.length ? (
+                    <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th style={{ width: 80 }}>Time</th>
+                            <th>Contact</th>
+                            <th style={{ width: 160 }}>Number</th>
+                            <th style={{ width: 130 }}>Outcome</th>
+                            <th>Detail</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="empty">
-                    <Ic n="phone" />
-                    <b>Nothing dialled yet this run</b>
-                    <p>Every call appears here as it is placed: who, which number, how it ended.</p>
-                  </div>
-                )}
-              </div>
-              <div className="grid2">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div className="panel-card">
-                    <div className="pc-head">
-                      <h3>Calls in flight</h3>
-                      <span className="src live pc-right">
-                        <Ic n="spark" size={10} />
-                        live · {secondsSince(liveReceivedAt)}s ago
-                      </span>
-                    </div>
-                    {activeCalls.length ? (
-                      <div className="tbl-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Contact</th>
-                              <th style={{ width: 200 }}>State</th>
-                              <th style={{ width: 150 }}>Agent</th>
-                              <th style={{ width: 70 }}>For</th>
+                        </thead>
+                        <tbody>
+                          {dialLog.map((row, index) => (
+                            <tr key={`${row.ts}-${index}`}>
+                              <td className="num">{timeOf(row.ts)}</td>
+                              <td>
+                                <strong>{row.contactName || 'Unknown'}</strong>
+                              </td>
+                              <td className="num">{row.phone || '—'}</td>
+                              <td>
+                                <span className={`tag ${DIAL_LOG_TONE[row.outcome] || 'neu'}`}>
+                                  {DIAL_LOG_LABEL[row.outcome] || row.outcome || row.kind}
+                                </span>
+                              </td>
+                              <td style={{ color: 'var(--ink-3)' }}>{row.detail || row.text}</td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {activeCalls.map((call) => (
-                              <tr key={call.key}>
-                                <td>
-                                  <strong>{call.contactName || 'Unknown'}</strong>
-                                  <div className="num" style={{ color: 'var(--ink-3)', fontSize: 11.5 }}>
-                                    {call.phone}
-                                    {call.origin === 'agent' ? ' · agent dialled' : ''}
-                                  </div>
-                                </td>
-                                <td>
-                                  <span className={`tag ${call.status === 'talking' ? 'pos' : call.status === 'answered' ? 'warn' : 'neu'}`}>
-                                    {call.status === 'talking' || call.status === 'ringing' ? <span className="dot green" /> : null}
-                                    {CALL_STATUS_LABEL[call.status] || call.status}
-                                  </span>
-                                </td>
-                                <td>{call.agentName || call.agentExtension || <span style={{ color: 'var(--ink-4)' }}>—</span>}</td>
-                                <td className="num">
-                                  {mmss(secondsSince(call.status === 'talking' ? call.bridgedAt : call.dialedAt))}
-                                </td>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="empty">
+                      <Ic n="phone" />
+                      <b>Nothing dialled yet this run</b>
+                      <p>
+                        Every call appears here as it is placed: who, which number, how it ended.
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <div className="grid2">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div className="panel-card">
+                      <div className="pc-head">
+                        <h3>Calls in flight</h3>
+                        <span className="src live pc-right">
+                          <Ic n="spark" size={10} />
+                          live · {secondsSince(liveReceivedAt)}s ago
+                        </span>
+                      </div>
+                      {activeCalls.length ? (
+                        <div className="tbl-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Contact</th>
+                                <th style={{ width: 200 }}>State</th>
+                                <th style={{ width: 150 }}>Agent</th>
+                                <th style={{ width: 70 }}>For</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <div className="empty">
-                        <Ic n="phone" />
-                        <b>No calls up right now</b>
-                        <p>{live?.health?.reason || 'The next call appears here the moment it is placed.'}</p>
-                      </div>
-                    )}
-                    {recentEnded.length ? (
-                      <div className="pc-foot">
-                        Just finished:{' '}
-                        {recentEnded.slice(-4).map((call) => (
-                          <span className="tag neu" key={call.key}>
-                            {call.contactName || call.phone} · {OUTCOME_LABEL[call.outcome] || call.outcome}
-                            {call.talkSec ? ` ${mmss(call.talkSec)}` : ''}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className="panel-card">
-                    <div className="pc-head">
-                      <h3>This run</h3>
-                      <span className="src pc-right">since {timeOf(live?.startedAt || Date.now())}</span>
-                    </div>
-                    <div className="pc-body tight">
-                      <div className="kv"><span className="k">Dialled</span><span className="v num">{fmt(run?.dialed)}</span></div>
-                      <div className="kv"><span className="k">Answered</span><span className="v num">{fmt(run?.answeredLive)}</span></div>
-                      <div className="kv"><span className="k">Reached an agent</span><span className="v num">{fmt(run?.bridged)}</span></div>
-                      <div className="kv"><span className="k">Abandoned before an agent</span><span className={`v num${num(run?.abandoned) ? ' warnv' : ''}`}>{fmt(run?.abandoned)}</span></div>
-                      <div className="kv"><span className="k">Waited over {num(dialer?.compliance_abandon_seconds ?? 2)}s for an agent</span><span className="v num">{fmt(run?.complianceAbandoned)}</span></div>
-                      <div className="kv"><span className="k">No answer</span><span className="v num">{fmt(run?.noAnswer)}</span></div>
-                      <div className="kv"><span className="k">Busy</span><span className="v num">{fmt(run?.busy)}</span></div>
-                      <div className="kv"><span className="k">Failed</span><span className="v num">{fmt(run?.failed)}</span></div>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div className="panel-card">
-                    <div className="pc-head">
-                      <h3>Contact list</h3>
-                      <span className="tag neu num">{num(leads?.progressPct)}% done</span>
-                    </div>
-                    <div className="pc-body">
-                      <div className="bar" style={{ marginBottom: 10 }}>
-                        <i style={{ width: `${num(leads?.progressPct)}%` }} />
-                      </div>
-                      <BreakdownRow label="Due now" value={num(leads?.due)} total={num(leads?.total)} colour="var(--live)" />
-                      <BreakdownRow label="Being dialled" value={num(leads?.inProgress)} total={num(leads?.total)} colour="var(--warn)" />
-                      <BreakdownRow label="Retry later" value={num(leads?.future)} total={num(leads?.total)} colour="var(--surface-3)" />
-                      <BreakdownRow label="Callbacks due" value={num(leads?.callbacks)} total={num(leads?.total)} colour="var(--accent)" />
-                      <BreakdownRow label="Completed" value={num(leads?.completed)} total={num(leads?.total)} colour="var(--ink-4)" />
-                      <BreakdownRow label="Attempts used up" value={num(leads?.exhausted)} total={num(leads?.total)} colour="var(--crit)" />
-                      <BreakdownRow label="Do not call" value={num(leads?.dnc)} total={num(leads?.total)} colour="var(--crit)" />
-                    </div>
-                  </div>
-
-                  <div className="panel-card">
-                    <div className="pc-head">
-                      <h3>What just happened</h3>
-                    </div>
-                    <div className="pc-body tight" style={{ maxHeight: 320, overflowY: 'auto' }}>
-                      {events.length ? (
-                        events.map((event, index) => (
-                          <div className="kv" key={`${event.ts}-${index}`}>
-                            <span className="k num" style={{ minWidth: 70 }}>{timeOf(event.ts)}</span>
-                            <span className="v" style={{ fontWeight: event.kind === 'abandon' ? 800 : 600, color: event.kind === 'abandon' ? 'var(--crit)' : undefined }}>
-                              {event.text}
-                            </span>
-                          </div>
-                        ))
+                            </thead>
+                            <tbody>
+                              {activeCalls.map((call) => (
+                                <tr key={call.key}>
+                                  <td>
+                                    <strong>{call.contactName || 'Unknown'}</strong>
+                                    <div
+                                      className="num"
+                                      style={{ color: 'var(--ink-3)', fontSize: 11.5 }}
+                                    >
+                                      {call.phone}
+                                      {call.origin === 'agent' ? ' · agent dialled' : ''}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span
+                                      className={`tag ${call.status === 'talking' ? 'pos' : call.status === 'answered' ? 'warn' : 'neu'}`}
+                                    >
+                                      {call.status === 'talking' || call.status === 'ringing' ? (
+                                        <span className="dot green" />
+                                      ) : null}
+                                      {CALL_STATUS_LABEL[call.status] || call.status}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    {call.agentName || call.agentExtension || (
+                                      <span style={{ color: 'var(--ink-4)' }}>—</span>
+                                    )}
+                                  </td>
+                                  <td className="num">
+                                    {mmss(
+                                      secondsSince(
+                                        call.status === 'talking' ? call.bridgedAt : call.dialedAt,
+                                      ),
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       ) : (
-                        <div className="src">Nothing yet.</div>
+                        <div className="empty">
+                          <Ic n="phone" />
+                          <b>No calls up right now</b>
+                          <p>
+                            {live?.health?.reason ||
+                              'The next call appears here the moment it is placed.'}
+                          </p>
+                        </div>
                       )}
+                      {recentEnded.length ? (
+                        <div className="pc-foot">
+                          Just finished:{' '}
+                          {recentEnded.slice(-4).map((call) => (
+                            <span className="tag neu" key={call.key}>
+                              {call.contactName || call.phone} ·{' '}
+                              {OUTCOME_LABEL[call.outcome] || call.outcome}
+                              {call.talkSec ? ` ${mmss(call.talkSec)}` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="panel-card">
+                      <div className="pc-head">
+                        <h3>This run</h3>
+                        <span className="src pc-right">
+                          since {timeOf(live?.startedAt || Date.now())}
+                        </span>
+                      </div>
+                      <div className="pc-body tight">
+                        <div className="kv">
+                          <span className="k">Dialled</span>
+                          <span className="v num">{fmt(run?.dialed)}</span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">Answered</span>
+                          <span className="v num">{fmt(run?.answeredLive)}</span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">Reached an agent</span>
+                          <span className="v num">{fmt(run?.bridged)}</span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">Abandoned before an agent</span>
+                          <span className={`v num${num(run?.abandoned) ? ' warnv' : ''}`}>
+                            {fmt(run?.abandoned)}
+                          </span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">
+                            Waited over {num(dialer?.compliance_abandon_seconds ?? 2)}s for an agent
+                          </span>
+                          <span className="v num">{fmt(run?.complianceAbandoned)}</span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">No answer</span>
+                          <span className="v num">{fmt(run?.noAnswer)}</span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">Busy</span>
+                          <span className="v num">{fmt(run?.busy)}</span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">Failed</span>
+                          <span className="v num">{fmt(run?.failed)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div className="panel-card">
+                      <div className="pc-head">
+                        <h3>Contact list</h3>
+                        <span className="tag neu num">{num(leads?.progressPct)}% done</span>
+                      </div>
+                      <div className="pc-body">
+                        <div className="bar" style={{ marginBottom: 10 }}>
+                          <i style={{ width: `${num(leads?.progressPct)}%` }} />
+                        </div>
+                        <BreakdownRow
+                          label="Due now"
+                          value={num(leads?.due)}
+                          total={num(leads?.total)}
+                          colour="var(--live)"
+                        />
+                        <BreakdownRow
+                          label="Being dialled"
+                          value={num(leads?.inProgress)}
+                          total={num(leads?.total)}
+                          colour="var(--warn)"
+                        />
+                        <BreakdownRow
+                          label="Retry later"
+                          value={num(leads?.future)}
+                          total={num(leads?.total)}
+                          colour="var(--surface-3)"
+                        />
+                        <BreakdownRow
+                          label="Callbacks due"
+                          value={num(leads?.callbacks)}
+                          total={num(leads?.total)}
+                          colour="var(--accent)"
+                        />
+                        <BreakdownRow
+                          label="Completed"
+                          value={num(leads?.completed)}
+                          total={num(leads?.total)}
+                          colour="var(--ink-4)"
+                        />
+                        <BreakdownRow
+                          label="Attempts used up"
+                          value={num(leads?.exhausted)}
+                          total={num(leads?.total)}
+                          colour="var(--crit)"
+                        />
+                        <BreakdownRow
+                          label="Do not call"
+                          value={num(leads?.dnc)}
+                          total={num(leads?.total)}
+                          colour="var(--crit)"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="panel-card">
+                      <div className="pc-head">
+                        <h3>What just happened</h3>
+                      </div>
+                      <div className="pc-body tight" style={{ maxHeight: 320, overflowY: 'auto' }}>
+                        {events.length ? (
+                          events.map((event, index) => (
+                            <div className="kv" key={`${event.ts}-${index}`}>
+                              <span className="k num" style={{ minWidth: 70 }}>
+                                {timeOf(event.ts)}
+                              </span>
+                              <span
+                                className="v"
+                                style={{
+                                  fontWeight: event.kind === 'abandon' ? 800 : 600,
+                                  color: event.kind === 'abandon' ? 'var(--crit)' : undefined,
+                                }}
+                              >
+                                {event.text}
+                              </span>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="src">Nothing yet.</div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
               </>
             )}
           </>
@@ -720,10 +898,30 @@ const CampaignRecord = () => {
                       </div>
                     </div>
                     <div style={{ width: '100%' }}>
-                      <BreakdownRow label="Answered" value={answered} total={assigned} colour="var(--live)" />
-                      <BreakdownRow label="No answer" value={noAnswer} total={assigned} colour="var(--warn)" />
-                      <BreakdownRow label="DNC / blocked" value={dnc} total={assigned} colour="var(--crit)" />
-                      <BreakdownRow label="Pending" value={pending} total={assigned} colour="var(--surface-3)" />
+                      <BreakdownRow
+                        label="Answered"
+                        value={answered}
+                        total={assigned}
+                        colour="var(--live)"
+                      />
+                      <BreakdownRow
+                        label="No answer"
+                        value={noAnswer}
+                        total={assigned}
+                        colour="var(--warn)"
+                      />
+                      <BreakdownRow
+                        label="DNC / blocked"
+                        value={dnc}
+                        total={assigned}
+                        colour="var(--crit)"
+                      />
+                      <BreakdownRow
+                        label="Pending"
+                        value={pending}
+                        total={assigned}
+                        colour="var(--surface-3)"
+                      />
                     </div>
                   </>
                 ) : (
@@ -762,7 +960,9 @@ const CampaignRecord = () => {
                   </div>
                   <div className="kv">
                     <span className="k">Wrap-up time</span>
-                    <span className="v num">{dialer?.wrapup_time ? `${dialer.wrapup_time}s` : '—'}</span>
+                    <span className="v num">
+                      {dialer?.wrapup_time ? `${dialer.wrapup_time}s` : '—'}
+                    </span>
                   </div>
                   {paced ? (
                     <>
@@ -851,15 +1051,21 @@ const CampaignRecord = () => {
                         </td>
                         <td className="num">{agent?.extension || '—'}</td>
                         <td>
-                          <span className={`tag ${agent?.duty === 'idle' ? 'pos' : agent?.duty === 'on_call' ? 'acc' : agent?.duty === 'offline' ? 'neu' : 'warn'}`}>
+                          <span
+                            className={`tag ${agent?.duty === 'idle' ? 'pos' : agent?.duty === 'on_call' ? 'acc' : agent?.duty === 'offline' ? 'neu' : 'warn'}`}
+                          >
                             {agent?.duty === 'idle' ? <span className="dot green" /> : null}
                             {DUTY_LABEL[agent?.duty] || agent?.status || '—'}
                           </span>
                         </td>
                         <td style={{ color: 'var(--ink-3)' }}>
-                          {agent?.callContact || agent?.callPhone ? `${agent.callContact || ''} ${agent.callPhone ? `(${agent.callPhone})` : ''}`.trim() : '—'}
+                          {agent?.callContact || agent?.callPhone
+                            ? `${agent.callContact || ''} ${agent.callPhone ? `(${agent.callPhone})` : ''}`.trim()
+                            : '—'}
                         </td>
-                        <td className="num">{agent?.since ? mmss(secondsSince(agent.since)) : '—'}</td>
+                        <td className="num">
+                          {agent?.since ? mmss(secondsSince(agent.since)) : '—'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -936,21 +1142,33 @@ const CampaignRecord = () => {
                 <div className="kv">
                   <span className="k">Agent scripting</span>
                   <span className="v">
-                    {campaign?.agentScripting ? <span className="tag pos">on</span> : <span className="tag neu">off</span>}
+                    {campaign?.agentScripting ? (
+                      <span className="tag pos">on</span>
+                    ) : (
+                      <span className="tag neu">off</span>
+                    )}
                   </span>
                 </div>
                 <div className="kv">
                   <span className="k">Agents may skip records</span>
                   <span className="v">
-                    {campaign?.allowSkipping ? <span className="tag pos">yes</span> : <span className="tag neu">no</span>}
+                    {campaign?.allowSkipping ? (
+                      <span className="tag pos">yes</span>
+                    ) : (
+                      <span className="tag neu">no</span>
+                    )}
                   </span>
                 </div>
                 {liveIsFresh && live?.window ? (
                   <div className="kv">
                     <span className="k">Calling hours now</span>
                     <span className="v">
-                      <span className={`tag ${live.window.open ? 'pos' : 'warn'}`}>{live.window.open ? 'open' : 'closed'}</span>{' '}
-                      <span className="src">{live.window.reason} ({live.window.timezone})</span>
+                      <span className={`tag ${live.window.open ? 'pos' : 'warn'}`}>
+                        {live.window.open ? 'open' : 'closed'}
+                      </span>{' '}
+                      <span className="src">
+                        {live.window.reason} ({live.window.timezone})
+                      </span>
                     </span>
                   </div>
                 ) : null}
@@ -962,7 +1180,9 @@ const CampaignRecord = () => {
                       {String(did).startsWith('+') ? did : `+${did}`}
                     </span>
                   ))}
-                  {callerIds.length > 6 ? <span className="src">+{callerIds.length - 6} more</span> : null}
+                  {callerIds.length > 6 ? (
+                    <span className="src">+{callerIds.length - 6} more</span>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -976,7 +1196,9 @@ const CampaignRecord = () => {
                 <div className="pc-body tight">
                   {dispositions.map((item: any, index: number) => (
                     <div className="kv" key={item?._id || index}>
-                      <span className="k">{item?.disposition?.name || item?.name || 'Unnamed'}</span>
+                      <span className="k">
+                        {item?.disposition?.name || item?.name || 'Unnamed'}
+                      </span>
                       <span className="v" style={{ color: 'var(--ink-3)', fontWeight: 600 }}>
                         {item?.disposition?.description || ''}
                       </span>
@@ -990,7 +1212,9 @@ const CampaignRecord = () => {
                   <p>Agents need at least one outcome code before the campaign can run.</p>
                 </div>
               )}
-              <div className="pc-foot">Per-disposition counts need a disposition report keyed by campaign.</div>
+              <div className="pc-foot">
+                Per-disposition counts need a disposition report keyed by campaign.
+              </div>
             </div>
           </div>
         )}

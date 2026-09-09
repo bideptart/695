@@ -125,7 +125,9 @@ const pickCallerId = (
     return national.length === 10 ? national.slice(0, 3) : '';
   };
   const wanted = areaCodeOf(leadNumber || '');
-  const local = wanted ? validCallerIds.find((callerId) => areaCodeOf(callerId) === wanted) : undefined;
+  const local = wanted
+    ? validCallerIds.find((callerId) => areaCodeOf(callerId) === wanted)
+    : undefined;
   if (local) return local;
   const randomIndex = Math.floor(Math.random() * validCallerIds.length);
   return validCallerIds[randomIndex];
@@ -200,8 +202,25 @@ const DialpadCampaignOverview = ({
     };
   }, [socketEventsManager, setOngoingCampaignActivity]);
 
+  /* The dialer already works out WHY it is not calling anybody - no contact due
+     yet, nobody free, outside the hours, finished - and publishes it on
+     "campaign-live-stats". Nothing was listening, so an agent waiting on a
+     campaign saw a countdown that restarted for ever and no reason for it.
+     Taken here so the wait can say what it is waiting for. */
+  const [liveStats, setLiveStats] = useState<any>(null);
+  useEffect(() => {
+    if (!socketEventsManager) return;
+    const onStats = (payload: any) => {
+      if (!payload || typeof payload !== 'object') return;
+      setLiveStats(payload);
+    };
+    socketEventsManager.on('campaign-live-stats', onStats);
+    return () => {
+      socketEventsManager.off('campaign-live-stats', onStats);
+    };
+  }, [socketEventsManager]);
+
   const cards = Array.isArray(campaignContactCards) ? campaignContactCards : [];
-  console.log('🚀 ~ DialpadCampaignOverview ~ campaignContactCards:', campaignContactCards);
   const totalContacts = cards.length;
   const firstCampaignCard: CampaignContactCard = cards[0] || {};
   const activeCampaignId = String(activeCampaign?._id || '').trim();
@@ -330,6 +349,46 @@ const DialpadCampaignOverview = ({
     ? Math.max(0, configuredNextContactDelayMs)
     : WAIT_AFTER_CALL_MS;
   const nextContactDelaySeconds = Math.max(1, Math.ceil(nextContactDelayMs / 1000));
+
+  /**
+   * Why the campaign is not handing this agent anybody.
+   *
+   * Returns '' when the answer is simply "a contact is on its way", which is
+   * the normal case between calls and needs no explanation. Everything else is
+   * a state the agent can otherwise sit in indefinitely with a countdown
+   * spinning and no idea it will never produce a call - contacts scheduled for
+   * later being the one that looks most like a fault.
+   */
+  const waitReason = useMemo(() => {
+    const stats = liveStats;
+    if (!stats || String(stats?.campaignId || '') !== String(resolvedCampaignId || '')) return '';
+    const leads = stats?.leads || {};
+    const due = Number(leads?.due) || 0;
+    const future = Number(leads?.future) || 0;
+    const inProgress = Number(leads?.inProgress) || 0;
+    const callbacks = Number(leads?.callbacks) || 0;
+    const health = String(stats?.health || '');
+
+    if (health === 'completed' || due + future + inProgress + callbacks === 0) {
+      return 'Every contact on this campaign has been called.';
+    }
+    if (due === 0 && future > 0) {
+      return future === 1
+        ? '1 contact is scheduled for later, so there is nothing to call yet.'
+        : `${future} contacts are scheduled for later, so there is nothing to call yet.`;
+    }
+    if (health === 'outside_hours' || stats?.window?.open === false) {
+      return 'Outside this campaign’s calling hours.';
+    }
+    if (health === 'waiting_for_agents') return 'Waiting for an agent to become free.';
+    if (health === 'line_limit') return 'Holding at the campaign’s line limit.';
+    if (health === 'paused' || health === 'not_started') return 'This campaign is not running.';
+    return '';
+  }, [liveStats, resolvedCampaignId]);
+
+  /* A countdown that will never produce a call is worse than no countdown: it
+     promises one. It keeps spinning only while a contact could still arrive. */
+  const isWaitTerminal = Boolean(waitReason) && !/free|line limit/i.test(waitReason);
 
   useEffect(() => {
     if (!Array.isArray(campaignContactCards) || campaignContactCards.length === 0) return;
@@ -549,7 +608,11 @@ const DialpadCampaignOverview = ({
     const campaignNumberUuid = firstCampaignCard?._id?.trim() || '';
     const randomCallerId =
       String(activeCampaign?.selectedCallerId || '').trim() ||
-      pickCallerId(activeCampaign?.callerId, activeCampaign?.rotateCallerId, normalizedContactNumber);
+      pickCallerId(
+        activeCampaign?.callerId,
+        activeCampaign?.rotateCallerId,
+        normalizedContactNumber,
+      );
 
     const extraHeaders = [
       `X-CampaignUuid: ${campaignUuid}`,
@@ -726,9 +789,9 @@ const DialpadCampaignOverview = ({
               },
             },
           },
-          (res: any) => {
-            console.log('🚀 ~ DialpadCampaignOverview Skipped event callback ~ res:', res);
-          },
+          /* The switch acknowledges the skip; there is nothing to do with the
+             acknowledgement, and the callback is required by the emitter. */
+          () => {},
         );
 
         if (isPredictiveDialMethod) {
@@ -1287,7 +1350,6 @@ const DialpadCampaignOverview = ({
     </Dialog>
   );
 
-  console.log('🚀 ~ DialpadCampaignOverview ~ totalContacts:', totalContacts);
   if (totalContacts === 0) {
     return (
       <div className="relative mb-2 mt-1 overflow-hidden rounded-2xl border border-ucass-active-bg bg-[radial-gradient(circle_at_20%_20%,rgba(177,211,255,0.35),transparent_48%),radial-gradient(circle_at_85%_80%,rgba(143,196,255,0.22),transparent_48%),linear-gradient(135deg,#f7fbff,#eef5ff)] px-3 py-3">
@@ -1302,11 +1364,14 @@ const DialpadCampaignOverview = ({
             </div>
 
             <p className="text-[12px] font-semibold leading-snug text-[#183960] sm:text-sm">
-              Waiting for another contact.
+              {isWaitTerminal ? 'Nothing to call right now.' : 'Waiting for another contact.'}
             </p>
+            {waitReason ? (
+              <p className="text-[11px] leading-snug text-[#43648f] sm:text-xs">{waitReason}</p>
+            ) : null}
           </div>
 
-          {shouldShowProcessingLoopTimer ? (
+          {shouldShowProcessingLoopTimer && !isWaitTerminal ? (
             <div className="self-center sm:self-auto">
               <DialpadCountdownRingTimer
                 key={`empty-queue-timer-${resolvedCampaignId || 'default'}-${emptyQueueTimerRunId}`}

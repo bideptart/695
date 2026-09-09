@@ -12,6 +12,8 @@
  * history, so both are undone before a number reaches the screen.
  */
 
+import { parsePhoneNumber } from 'libphonenumber-js/max';
+
 /**
  * `add_prefix` values from `mycountrymobile_db.providers`. They are listed here
  * because no endpoint exposes them to the browser — add to this list if a
@@ -25,16 +27,37 @@ const MAX_E164_DIGITS = 15;
 /** Below this, whatever is left is too short to be the number that was dialled. */
 const MIN_KEPT_DIGITS = 8;
 
+/** True when this is a real, dialable number exactly as it stands. */
+const isRealNumber = (digits: string): boolean => {
+  try {
+    return Boolean(parsePhoneNumber(`+${digits}`)?.isValid());
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Remove a carrier routing prefix, but only when the value cannot be a real
- * number as it stands. Requiring more than 15 digits before touching anything
- * is what makes this safe: a genuine international number never reaches that
- * length, so a real number that merely happens to begin with 77701 is left
- * alone.
+ * number as it stands.
+ *
+ * "Cannot be real" used to mean "longer than 15 digits", which is the E.164
+ * ceiling. That missed the case that actually reaches the screen: the switch
+ * logs a call to our own +1 605 971 3935 as `777016059713935`, which is
+ * exactly 15 digits, so the guard let it through and the call list showed
+ * "+7 77016059713935" - a Kazakh number that does not exist.
+ *
+ * Validity is the honest test, and it is stricter than length in both
+ * directions. Every rewritten value seen in the log parses as invalid
+ * (+777016059713935, +7770116059713935, +7770191786786927 - all KZ, all
+ * invalid), while every genuine number parses as valid. So a real number that
+ * merely happens to begin with 77701 is still left alone, and a rewritten one
+ * is undone whatever its length.
  */
 export const stripCarrierRoutingPrefix = (value: string): string => {
   const digits = String(value || '');
-  if (!/^\d+$/.test(digits) || digits.length <= MAX_E164_DIGITS) return digits;
+  if (!/^\d+$/.test(digits)) return digits;
+  /* Already a number somebody could dial: nothing was added to it. */
+  if (digits.length <= MAX_E164_DIGITS && isRealNumber(digits)) return digits;
 
   for (const prefix of CARRIER_ROUTING_PREFIXES) {
     if (!digits.startsWith(prefix)) continue;

@@ -299,6 +299,15 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               <p className="text-xs text-gray-500">
                 A busy line is worth trying again soon; a machine is not. Blank uses the attempt ladder or the default.
               </p>
+              {/* These waits only ever apply to a second attempt, so with one attempt
+                  per record they are collected and never used. Say so rather than
+                  letting an admin fill in four boxes that cannot do anything. */}
+              {Number(watch('dialerSetting.max_attempt_per_record') || 1) <= 1 ? (
+                <p className="text-xs text-amber-600">
+                  Max attempts per record is 1, so nothing set here will be used — a lead is
+                  never called back. Raise it above 1 for these waits to take effect.
+                </p>
+              ) : null}
             </div>
             <div className="grid w-full grid-cols-1 gap-2 md:grid-cols-2 2xl:grid-cols-4">
               {RETRY_OUTCOMES.map((outcome) => {
@@ -577,9 +586,10 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   checked={Boolean(watch('dialerSetting.auto_answering.enabled'))}
                 />
               </div>
-              {/* {watch('dialerSetting.auto_answering.enabled') && (
+              {watch('dialerSetting.auto_answering.enabled') ? (
                 <div className="flex items-center gap-2">
                   <Input
+                    label="Answer after (seconds)"
                     disabled={isCampaignLocked(campaignStatus, dialMethod)}
                     placeholder="Timeout in seconds"
                     type="number"
@@ -589,7 +599,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     max={30}
                   />
                 </div>
-              )} */}
+              ) : null}
             </div>
             ) : null}
             <div className="w-full flex items-start gap-2 flex-col">

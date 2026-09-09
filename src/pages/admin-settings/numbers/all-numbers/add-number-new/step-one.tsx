@@ -19,7 +19,7 @@ import {
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { getCompanyDefaultCountryOption } from '@/lib/company-default-country';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { featuresLookUp, featuresObj } from '../constants';
 import { useUser } from '@/hooks/use-user';
 import CustomTooltip from '@/components/custom/custom-tooltip';
@@ -320,6 +320,25 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
     [didAvailableData],
   );
   const prevAvailableDidSignatureRef = useRef('');
+
+  /* Vanity / pattern search over the numbers the carrier returned for this
+     location. The carrier hands back a page of candidates; this lets someone
+     hunting for a memorable number (a repeated digit, a date, the last four of
+     a brand line) filter that page instead of eyeballing it. Digits only on
+     both sides, so "555 1234", "5551234" and "(555) 1234" all match the same
+     number. It narrows what is already fetched — it does not ask the carrier
+     for a specific pattern, which their search does not offer. */
+  const [numberSearch, setNumberSearch] = useState('');
+  const filteredAvailable = useMemo(() => {
+    const list = didAvailableData || [];
+    const digits = numberSearch.replace(/\D/g, '');
+    if (!digits) return list;
+    return list.filter((item: any) =>
+      String((isFaxNumber ? item?.phone_number : item?.number) ?? '')
+        .replace(/\D/g, '')
+        .includes(digits),
+    );
+  }, [didAvailableData, numberSearch, isFaxNumber]);
 
   useEffect(() => {
     if (prevAvailableDidSignatureRef.current !== availableDidSignature) {
@@ -714,10 +733,19 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
                 <>
                   {!isFetching ? (
                     didAvailableData?.length > 0 && (
-                      <div className="pb-1 flex flex-col gap-0.5 px-3">
+                      <div className="pb-1 flex flex-col gap-1 px-3">
                         <h6 className="flex gap-2 text-sm font-semibold">
                           {isFaxNumber ? 'Available Fax Number' : 'Available DID Number'}
                         </h6>
+                        {didAvailableData?.length > 1 && (
+                          <Input
+                            value={numberSearch}
+                            placeholder="Search digits (e.g. 1234)"
+                            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                              setNumberSearch(e.target.value)
+                            }
+                          />
+                        )}
                         {errors?.virtualNumbers?.message && (
                           <p className="text-red-500 font-medium text-xs">
                             {errors.virtualNumbers.message}
@@ -732,9 +760,9 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
                   )}
                   <>
                     {!isFetching ? (
-                      didAvailableData?.length ? (
+                      filteredAvailable?.length ? (
                         <div className="flex flex-col gap-2 p-3">
-                          {didAvailableData?.slice(0, 10)?.map((item: any) => {
+                          {filteredAvailable?.slice(0, 10)?.map((item: any) => {
                             const didNumber = isFaxNumber ? item?.phone_number : item?.number;
                             const didValue = isFaxNumber ? item?.phone_number : item?.id;
                             const isChecked = watchVirtualNumbers?.some(
@@ -776,7 +804,11 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
                       ) : (
                         <div>
                           <div className="text-red-500 text-sm font-medium">
-                            {isFaxNumber ? 'No fax number found' : 'No DID Found'}
+                            {numberSearch.replace(/\D/g, '') && didAvailableData?.length
+                              ? 'No available number contains those digits.'
+                              : isFaxNumber
+                                ? 'No fax number found'
+                                : 'No DID Found'}
                           </div>
                         </div>
                       )

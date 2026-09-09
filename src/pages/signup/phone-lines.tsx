@@ -355,7 +355,23 @@ const PhoneLines = () => {
     },
   });
 
-  const { mutate: mutateReserveDid, isPending } = useMutation({
+  /* Reserving is deliberately NOT done on the buy path.
+
+     DIDWW removes a reserved DID from `available_dids`, and the order path
+     (createOrderInternal -> findDID) looks the DID up in `available_dids` to
+     resolve its SKU. So reserving a number three seconds before ordering it
+     made every purchase fail - as a 404 that the backend then reported as
+     "DID provider timeout", which it never was.
+
+     Proven 7 Sep 2026 against the live provider: a DID holding a live
+     reservation returns 404, and the very same DID returns 200 once the hold
+     lapses. There is no payment step between Add Number and Confirm, so a hold
+     buys nothing here anyway.
+
+     The mutation is kept rather than deleted: once the backend resolves the SKU
+     from the reservation instead of from `available_dids`, reserving becomes
+     safe again and this is a one-line restore. */
+  const { isPending } = useMutation({
     mutationKey: ['reserveDid'],
     mutationFn: (data: any) => reserveDid(data, onboardingRequestConfig),
     onSuccess: () => {
@@ -380,10 +396,8 @@ const PhoneLines = () => {
         did_id: watchGroupId?.value,
       });
     } else {
-      mutateReserveDid({
-        available_did_id: [watchDIDNumber?.value],
-        country_iso: selectedCountryIso,
-      });
+      // Straight to the confirm step - no reservation, for the reason above.
+      setIsDIDBuy(true);
     }
   };
 

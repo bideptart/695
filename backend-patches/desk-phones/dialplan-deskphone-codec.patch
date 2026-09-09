@@ -1,0 +1,38 @@
+--- /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-deskphone-codec-20260908-103451	2026-09-07 15:30:21.996250626 +0000
++++ /opt/fs-xml-api-1.2.5/dialplan_service.py	2026-09-08 10:34:52.015539254 +0000
+@@ -2138,7 +2138,7 @@
+             {"application": "lua", "data": FS_SCRIPTS + "save-voicemail.lua"},
+         ]
+     if kind == "EXTENSION":
+-        return [{"application": "bridge", "data": f"[suppress_cng=true]user/{value}_web@{domain},[suppress_cng=true]user/{value}@{domain}"}]
++        return [{"application": "bridge", "data": f"[suppress_cng=true]user/{value}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{value}@{domain}"}]
+     if kind == "HANGUP":
+         return [{"application": "hangup", "data": "NORMAL_CLEARING"}]
+     return []
+@@ -2253,7 +2253,7 @@
+     """
+     if not extensions:
+         return ""
+-    per_member = [f"[suppress_cng=true]user/{ext}_web@{domain},[suppress_cng=true]user/{ext}@{domain}" for ext in extensions]
++    per_member = [f"[suppress_cng=true]user/{ext}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{ext}@{domain}" for ext in extensions]
+     separator = "," if strategy in ("", "ring_all", "simultaneous") else "|"
+     return separator.join(per_member)
+ 
+@@ -2615,7 +2615,7 @@
+                 # beep. `continue_on_fail` above is the other half: it is what
+                 # lets a bridge that never connected reach that fallback at all.
+                 {"application": "set", "data": "hangup_after_bridge=true"},
+-                {"application": "bridge", "data": f"[suppress_cng=true]user/{dest_clean}_web@{domain},[suppress_cng=true]user/{dest_clean}@{domain}"},
++                {"application": "bridge", "data": f"[suppress_cng=true]user/{dest_clean}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{dest_clean}@{domain}"},
+                 # Direct calls used to end here: a colleague who was offline,
+                 # busy or away gave the caller an instant failure (5 Sep 2026
+                 # test: USER_NOT_REGISTERED in under a second). They now land
+@@ -3249,7 +3249,7 @@
+             {"application": "set", "data": "continue_on_fail=true"},
+             {"application": "set", "data": "hangup_after_bridge=true"},
+         ] + (recording_actions(company_uuid) if should_record(recording_mode, "inbound") else []) + (ondemand_actions(company_uuid, "peer") if company_on_demand_enabled(db_name) else []) + [
+-            {"application": "bridge", "data": f"[suppress_cng=true]user/{target_ext}_web@{domain},[suppress_cng=true]user/{target_ext}@{domain}"},
++            {"application": "bridge", "data": f"[suppress_cng=true]user/{target_ext}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{target_ext}@{domain}"},
+         ] + after_ring
+         return build_internal_xml("public", f"inbound-{dest}", channel_guard + actions)
+ 

@@ -134,6 +134,10 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: withIntegration(() => import('@/pages/integration/crm')),
   },
   {
+    prefix: '/admin-settings/desk-phones',
+    importers: withAdmin(() => import('@/pages/admin-settings/people/desk-phones')),
+  },
+  {
     prefix: '/admin-settings/people',
     importers: withAdmin(() => import('@/pages/directory/people')),
   },

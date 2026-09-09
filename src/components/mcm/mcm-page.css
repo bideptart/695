@@ -1573,11 +1573,23 @@
 }
 
 /* ---- dense KPI strip ---- */
+/* The hairlines between tiles are drawn by each tile, not by the grid.
+   They used to come from the grid's own background showing through a 1px gap,
+   which works only while every row is full. With eight tiles in a row that
+   fits seven, the eighth wrapped and the six cells beside it had no tile in
+   them - so the grid's line colour showed through as a large grey slab next to
+   the last tile. A ring on each tile paints the same 1px hairline (the rings of
+   two neighbours meet inside the gap) and an empty cell is simply empty. */
 .mcm-page .kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+  /* 136px, not 158px. Six tiles at the old floor needed ~950px before they
+     would fit on one line, which is more than the content area has once a
+     page carries both the icon rail and a section nav - so the strip ran past
+     the right edge and the last tile was cut in half. The tiles still grow to
+     fill whatever room there is. */
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
   gap: 1px;
-  background: var(--line);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   overflow: hidden;
@@ -1586,6 +1598,7 @@
 .mcm-page .kpi {
   background: var(--surface);
   padding: 13px 15px;
+  box-shadow: 0 0 0 1px var(--line);
 }
 .mcm-page .kpi .k {
   font-size: 9.5px;
@@ -3681,7 +3694,6 @@
   color: var(--warn);
   font-weight: 650;
 }
-
 
 /* Your own availability, on your own row in People. Nobody else's row carries
    one — availability is yours to set and nobody else's. */

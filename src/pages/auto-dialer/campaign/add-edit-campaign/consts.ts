@@ -28,7 +28,11 @@ export const PREVIW_INITIALS = {
        always did, so an existing campaign changes nothing. */
     wrapup_mode: 'MANDATORY_TIMEOUT',
     max_ring_time: 30,
-    max_attempt_per_record: 1,
+    /* One attempt means a lead is never called back, which also means the retry
+       ladder and the per-outcome waits below can never fire — they were being
+       filled in on screen and silently ignored. Three is the ordinary starting
+       point for outbound calling; an existing campaign keeps whatever it saved. */
+    max_attempt_per_record: 3,
     default_retry_period: 3,
     default_retry_period_type: {
       label: 'Minutes',
@@ -38,7 +42,6 @@ export const PREVIW_INITIALS = {
     retry_ladder: [],
     /* A wait per outcome; a blank entry uses the ladder or the default. */
     retry_by_outcome: {},
-    agent_contact_limit: null,
     /* Pacing, read by the dialer service. 0 lines = no ceiling. */
     max_lines: 0,
     max_calls_per_agent: 3,

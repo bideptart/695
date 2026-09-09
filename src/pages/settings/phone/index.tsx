@@ -12,8 +12,15 @@ import { Button } from '@/components/ui/button';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { mergeCallForwarding } from '@/lib/call-forwarding-record';
 import '@/components/mcm/mcm-page.css';
+import MyDeskPhones from './my-desk-phones';
+import { useUser } from '@/hooks/use-user';
+import { useQuery } from '@tanstack/react-query';
+import { listMyDeskPhones, MY_DESK_PHONES_QUERY_KEY } from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
+import { deskRowPayload, isDeskRowKey, mergeDeskPhoneRows, outsideNumberDigits, storedRowKey } from '@/lib/desk-phone-device-rows';
 
 const IncomingCalls = () => {
+  const { user: me } = useUser();
+  const isAdmin = me?.user_info?.role === 'ADMIN';
   const [schemaContext, setSchemaContext] = useState(null);
   const queryClient: any = useQueryClient();
   const { data: userDetails } = useUserDetails();
@@ -146,8 +153,9 @@ const IncomingCalls = () => {
   };
 
   function transformPayloadNew(res: any) {
-    return res.map((item: any) => ({
+    return res.map((item: any) => isDeskRowKey(item?.key) ? deskRowPayload(item.key, item, userDetails?.user_info?.extension || '') : ({
       type: item?.type || 'web',
+      ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
       status: item.status ?? false,
       label: item.value.label || '',
       value:
@@ -161,7 +169,14 @@ const IncomingCalls = () => {
     }));
   }
 
+  /* The person's real desk phones, one row each. Waited for before the form is
+     seeded so a late answer cannot wipe an edit in progress. */
+  const myPhones = useQuery({ queryKey: MY_DESK_PHONES_QUERY_KEY, queryFn: listMyDeskPhones, retry: false });
+  const phonesSettled = myPhones.isFetched || myPhones.isError;
+  const phoneRows = myPhones.data?.kind === 'ok' ? myPhones.data.phones : [];
+
   useEffect(() => {
+    if (!phonesSettled) return;
     if (userDetails?.call_forwarding) {
       const callHandlingData =
         typeof userDetails?.call_forwarding === 'string'
@@ -176,13 +191,15 @@ const IncomingCalls = () => {
       if (deviceOptionsArray.length > 0) {
         deviceOptionsArray.forEach((item: any) => {
           const type = item?.type || 'web';
-          const typeKey =
-            userDetails?.user_info?.extension !== item?.value ? item?.name || 'web' : type;
+          const typeKey = storedRowKey(item, userDetails?.user_info?.extension || '');
 
           deviceOptionsObject[typeKey] = {
             status: item?.status,
             isDefault: item?.isDefault,
             type,
+            device: item?.device,
+            number: item?.number || '',
+            suggested: type === 'pstn' ? userDetails?.user_info?.phone || '' : undefined,
             value: {
               label: item?.label,
               value: item?.timeout,
@@ -211,6 +228,7 @@ const IncomingCalls = () => {
             status: true,
             value: RINGING_OPTIONS?.[0],
             type: 'pstn',
+            suggested: userDetails?.user_info?.phone || '',
             option: {
               label: `${userDetails?.user_info?.first_name}${userDetails?.user_info?.last_name ? ` ${userDetails?.user_info?.last_name}` : ''}`,
               value: userDetails?.user_info?.extension || '',
@@ -242,6 +260,7 @@ const IncomingCalls = () => {
           status: true,
           value: RINGING_OPTIONS?.[0],
           type: 'pstn',
+          suggested: userDetails?.user_info?.phone || '',
           option: {
             label: `${userDetails?.user_info?.first_name}${userDetails?.user_info?.last_name ? ` ${userDetails?.user_info?.last_name}` : ''}`,
             value: userDetails?.user_info?.extension || '',
@@ -262,9 +281,16 @@ const IncomingCalls = () => {
         personal: forward_calls?.personal ?? true,
       });
 
+      const deviceOptionsWithPhones = mergeDeskPhoneRows(
+        deviceOptionsObject,
+        phoneRows,
+        userDetails?.user_info?.extension || '',
+        RINGING_OPTIONS?.[0],
+      );
+
       setValue('callRules.incomingCall', {
         enabled: true,
-        deviceOptions: deviceOptionsObject,
+        deviceOptions: deviceOptionsWithPhones,
         deviceOptionValue: {
           label: RING_TYPE_LABELS[incoming_calls?.type as keyof typeof RING_TYPE_LABELS],
           value: incoming_calls?.type || 'sequential',
@@ -363,7 +389,7 @@ const IncomingCalls = () => {
       });
       setValue('callRules.forwardCall.type', { label: 'Send to Voicemail', value: 'VOICEMAIL' });
     }
-  }, [userDetails]);
+  }, [userDetails, phonesSettled]);
 
   useEffect(() => {
     const subscription = watch((value) => {
@@ -401,9 +427,13 @@ const IncomingCalls = () => {
                 - Forward All Calls (`call_forwarding.forward_calls`).
                 - Do not disturb (`call_forwarding.dnd`). This page has no
                   switch for it - an admin sets it in the person's call rules
-                  under People, and the summary below reports it. The presence
-                  "DND" in the avatar menu writes `status`, not `dnd`, and the
-                  switch does not read it.
+                  under People, and the summary below reports it.
+                - Presence, set from the avatar menu, which writes `status` on
+                  this same record. Live since 7 Sep 2026: Do not disturb sends
+                  every caller to voicemail, Busy sends colleagues to voicemail
+                  and still lets outside callers ring. Until then the switch
+                  read `dnd` and ignored `status`, and this notice said so -
+                  it was correct when written and is not any more.
                 - Ring time: the person's own device timeout, and the shorter
                   of theirs and the company's wins.
                 - What happens after ringing (`incoming_calls.failure_action`),
@@ -423,12 +453,15 @@ const IncomingCalls = () => {
               Forward All Calls, Do Not Disturb, your ring time and Default Caller ID are live for
               calls straight to you. What happens after ringing is live when it sends callers to
               voicemail, to an extension or hangs up; an outside number, a queue or a menu is saved
-              but not followed after the ring. Which devices ring, and in what order, is saved, not
-              applied yet. Do Not Disturb here means the one in your call rules: the DND status in
-              your avatar menu does not stop calls. Calls through a queue or a menu follow that
-              queue&rsquo;s or menu&rsquo;s own rules.
+              but not followed after the ring. Which devices ring, in what order and for how long
+              is live for your desktop app, desk phones and an outside number once you save one;
+              ringing a mobile app is not offered yet. The status in your avatar menu is live too: Do not disturb sends every
+              caller to your voicemail, and Busy does the same for colleagues while outside callers
+              still ring you. Calls through a queue or a menu follow that queue&rsquo;s or
+              menu&rsquo;s own rules.
             </p>
           </div>
+          <MyDeskPhones isAdmin={isAdmin} />
           <CallRules customClass="md:min-h-[calc(100vh_-_13rem)]" />
           <div className="mcm-stickyfoot">
             <Button variant={'primary'} type="submit" disabled={isPendingUpdateMember}>

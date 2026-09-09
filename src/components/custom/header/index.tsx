@@ -54,6 +54,7 @@ const Header = () => {
     setActiveCampaign,
     setCampaignContactCards,
     campaignClearingSecondsLeft,
+    openDialpad,
     sessions,
   } = useDialpad();
   const {
@@ -388,27 +389,65 @@ const Header = () => {
               </a>
               <AreaNav />
             </div>
-            <div className="flex w-full items-center gap-2 text-gray-900/80 md:order-2 md:w-auto md:flex-1 relative">
-              {hasActiveCampaign && (
-                <div className="inline-flex max-w-full items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5">
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-600"></span>
-                  </span>
-                  <span className="max-w-[180px] truncate text-xs font-semibold text-emerald-700">
-                    {activeCampaignName}
-                  </span>
-                  <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-                    Running
-                  </span>
-                </div>
-              )}
-              {isCampaignClearing && (
-                <div className="inline-flex max-w-full items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 absolute min-w-0 top-0 left-0 z-10">
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500"></span>
-                  <span className="max-w-[440px] text-xs font-medium leading-4 text-amber-700">
-                    Clearing up the campaign, calls can come up until next 30 seconds.
-                  </span>
+            {/* `min-w-0` is what actually lets this middle block give up room.
+                A flex item defaults to min-width:auto, so with the brand bar
+                fixed and the profile block at its natural size, this refused to
+                shrink below the campaign pill plus the search - and the header
+                grew wider than the window, cutting off the wallet and the
+                profile at 100% zoom. */}
+            <div className="relative flex w-full min-w-0 items-center gap-2 text-gray-900/80 md:order-2 md:w-auto md:flex-1">
+              {/* One campaign slot, in the flow.
+                  These were two separate elements and the amber one was
+                  positioned absolutely at top-left of this row, so while a
+                  campaign was clearing it sat ON TOP of the search box - the
+                  search simply disappeared. They also cannot both be true and
+                  both be useful, so they share one slot: clearing wins, because
+                  it is the transient state somebody needs to read.
+                  It shrinks and truncates rather than pushing the search out. */}
+              {/* `shrink-0`: squeezing this was worse than the overflow it was
+                  meant to relieve - the pill collapsed to a dot and the word
+                  "Runni". It now holds its size, and the campaign NAME is what
+                  gives way: below xl the pill shows just the live dot and
+                  "Running", which is the part that matters, and the full name
+                  returns when there is room for it. */}
+              {(hasActiveCampaign || isCampaignClearing) && (
+                <div className="flex shrink-0 items-center">
+                  {isCampaignClearing ? (
+                    <div className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5">
+                      <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                      <span
+                        className="whitespace-nowrap text-xs font-medium text-amber-700"
+                        title="Clearing up the campaign — calls can still arrive for the next 30 seconds."
+                      >
+                        Clearing up
+                        <span className="hidden xl:inline"> — calls may still arrive for 30s</span>
+                      </span>
+                    </div>
+                  ) : (
+                    /* Closing the campaign dialer used to be a one-way door:
+                       nothing on any screen brought it back, so an agent who
+                       shut it had to leave and rejoin the campaign. This pill is
+                       already the thing that says a campaign is running, and it
+                       is on every page - so it is also the way back into it. */
+                    <button
+                      type="button"
+                      onClick={() => openDialpad('maxi')}
+                      title={`${activeCampaignName} — open the campaign dialer`}
+                      aria-label={`Open the campaign dialer for ${activeCampaignName}`}
+                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 transition-colors hover:border-emerald-300 hover:bg-emerald-100"
+                    >
+                      <span className="relative flex h-2.5 w-2.5 shrink-0">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-600"></span>
+                      </span>
+                      <span className="hidden max-w-[160px] truncate text-xs font-semibold text-emerald-700 xl:inline">
+                        {activeCampaignName}
+                      </span>
+                      <span className="shrink-0 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                        Open
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
               <div className="flex flex-1 items-center justify-start ">
@@ -431,7 +470,10 @@ const Header = () => {
             </div>
             <div
               id="mobile-header-actions"
-              className={`${isMobileMenuOpen ? 'flex' : 'hidden'} w-full flex-wrap gap-3 items-center border-t border-gray-200 pt-3 md:order-3 md:flex md:w-auto md:flex-nowrap md:border-t-0 md:pt-0`}
+              /* `md:shrink-0`: the wallet, the alerts and who you are signed in
+                 as are the last things that should be squeezed off the bar.
+                 They now hold their size and the search gives way instead. */
+              className={`${isMobileMenuOpen ? 'flex' : 'hidden'} w-full flex-wrap gap-3 items-center border-t border-gray-200 pt-3 md:order-3 md:flex md:w-auto md:shrink-0 md:flex-nowrap md:border-t-0 md:pt-0`}
             >
               {/* On desktop these five destinations collapse behind the
                   "more" toggle and fan out along an arc. On narrow screens the

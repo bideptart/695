@@ -86,6 +86,13 @@ const greetingSidebarArr = (features: any): GreetingSidebarItem[] => {
       icon: 'ReportsLineIcon',
     },
     {
+      title: 'Scheduled',
+      path: '/reports/scheduled',
+      value: 'scheduled',
+      type: 'normal',
+      icon: 'CalendarIcon',
+    },
+    {
       title: 'SMS-Log',
       path: '/reports/sms-log',
       value: 'sms-log',

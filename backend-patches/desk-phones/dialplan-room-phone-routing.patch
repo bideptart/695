@@ -1,0 +1,98 @@
+--- /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-roomphone-20260908-130423	2026-09-08 12:12:47.339287815 +0000
++++ /opt/fs-xml-api-1.2.5/dialplan_service.py	2026-09-08 13:04:23.127016754 +0000
+@@ -2517,6 +2517,48 @@
+     return rules
+ 
+ 
++_room_phone_cache = {}
++_room_phone_cache_time = {}
++
++
++def room_phone_by_extension(company_uuid, extension):
++    """A room phone reachable by dialling its extension: a desk phone with no
++    owner whose SIP login is that extension. Returns its name, or None.
++
++    The login may be the bare extension (a handset provisioned before logins
++    carried a suffix) or the extension plus "_p" and a number, so both are
++    matched. Read-only and never raises: a lookup failure means "not found",
++    and the caller falls through to the wrong-number treatment it gives today.
++    """
++    if not company_uuid or not extension:
++        return None
++    key = (company_uuid, extension)
++    now = time.time()
++    if key in _room_phone_cache and (now - _room_phone_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
++        return _room_phone_cache[key]
++    name = None
++    try:
++        conn = get_db()
++        with conn.cursor() as cur:
++            cur.execute("""
++                SELECT label, model, sip_username
++                FROM sip_devices
++                WHERE company_uuid = %s AND user_uuid IS NULL
++                  AND (sip_username = %s OR sip_username LIKE %s)
++                ORDER BY created_at ASC
++                LIMIT 1
++            """, (company_uuid, extension, extension + "\\_p%"))
++            row = cur.fetchone()
++        if row:
++            name = str(row.get("label") or row.get("model") or extension)
++    except Exception as e:
++        log("warn", "room phone lookup failed: %s" % e, extension=extension, company=company_uuid)
++        return None
++    _room_phone_cache[key] = name
++    _room_phone_cache_time[key] = now
++    return name
++
++
+ def internal_target_by_extension(db_name, extension):
+     """A menu or a group reachable by dialling its extension from inside the
+     company. Returns (context, uuid, name) - the context being the one a menu
+@@ -2723,6 +2765,34 @@
+             xml = build_transfer_dialplan(handed, ctx_name, target_uuid, domain)
+             return xml.replace('<context name="%s">' % ctx_name, '<context name="%s">' % context, 1)
+ 
++    # A room phone: a handset in a meeting room or a reception with an
++    # extension of its own and nobody to own it. Tried after people, menus,
++    # groups and queues, so nothing that already answers this extension
++    # changes. It has no voicemail and no rules of its own, so an unanswered
++    # call ends rather than landing anywhere.
++    if is_extension:
++        room_name = room_phone_by_extension(company_uuid, dest_clean)
++        if room_name:
++            ring_seconds = company_ring_seconds(domain_to_dbname(domain), company_uuid)
++            log("info", "internal call to a room phone", src=caller_ext, dst=dest_clean,
++                room=room_name, domain=domain)
++            actions = [
++                {"application": "set", "data": f"sip_h_X-Domain={domain}"},
++                {"application": "set", "data": f"company_uuid={company_uuid}"},
++                {"application": "set", "data": f"user_uuid={user_uuid}"},
++                {"application": "set", "data": "call_dialed=Y"},
++                {"application": "set", "data": "local_call_flag=Y"},
++                {"application": "set", "data": f"effective_caller_id_name={caller_name}"},
++                {"application": "set", "data": f"effective_caller_id_number={caller_ext}"},
++                {"application": "set", "data": f"call_timeout={ring_seconds}"},
++                {"application": "set", "data": "ringback=%(2000,4000,440,480)"},
++                {"application": "set", "data": "instant_ringback=true"},
++                {"application": "set", "data": "hangup_after_bridge=true"},
++                {"application": "bridge",
++                 "data": f"[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{dest_clean}@{domain}"},
++            ]
++            return build_internal_xml(context, f"room-{dest_clean}", actions)
++
+     # A short internal number that matches nobody is a wrong number, not a call
+     # somebody meant to pay for. Without this it falls through to the carrier,
+     # which dials whatever those digits mean on the public network and bills it.
+@@ -3346,7 +3416,10 @@
+             {"application": "set", "data": "continue_on_fail=true"},
+             {"application": "set", "data": "hangup_after_bridge=true"},
+         ] + (recording_actions(company_uuid) if should_record(recording_mode, "inbound") else []) + (ondemand_actions(company_uuid, "peer") if company_on_demand_enabled(db_name) else []) + [
+-            {"application": "bridge", "data": (person_bridge if person_bridge and person_bridge_ext == target_ext else None) or f"[suppress_cng=true]user/{target_ext}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{target_ext}@{domain}"},
++            {"application": "bridge", "data": (person_bridge if person_bridge and person_bridge_ext == target_ext else None)
++                or (f"[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{target_ext}@{domain}"
++                    if room_phone_by_extension(company_uuid, target_ext)
++                    else f"[suppress_cng=true]user/{target_ext}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{target_ext}@{domain}")},
+         ] + after_ring
+         return build_internal_xml("public", f"inbound-{dest}", channel_guard + actions)
+ 

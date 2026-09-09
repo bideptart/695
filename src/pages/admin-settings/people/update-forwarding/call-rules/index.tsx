@@ -1,4 +1,4 @@
-import { ChevronIcon, LandlineOutlined, MobileOutlined, Monitor } from '@/assets/icons';
+import { ChevronIcon, LandlineOutlined, MobileOutlined, Monitor, PhoneLine } from '@/assets/icons';
 import CustomSelect from '@/components/custom/custom-select';
 import ForwardingActions from '@/components/custom/forwarding-actions';
 import { Switch } from '@/components/ui/switch';
@@ -9,6 +9,7 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { FC, useEffect, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import DeviceOptionsList from './device-options';
+import { deskPhoneStateLabel, outsideNumberDigits, ringsToday, rowRings } from '@/lib/desk-phone-device-rows';
 import AddCoworkerModal from './add-coworker';
 import { useLocation } from 'react-router-dom';
 import ErrorTooltip from '@/components/custom/error-tooltip';
@@ -125,9 +126,11 @@ const CallRules: FC<CallRulesProps> = ({
       };
     });
 
-    // Step 2: Preserve device options like web/mobile/pstn if they existed earlier
-    ['web', 'mobile', 'pstn'].forEach((key) => {
-      if (deviceOptions[key] && !updatedOptionsMap[key]) {
+    // Step 2: Preserve the person's own device rows (web, mobile, pstn and
+    // every desk phone) if they existed earlier; only colleague rows are rebuilt.
+    Object.keys(deviceOptions).forEach((key) => {
+      const own = (deviceOptions[key] as any)?.option?.value === user_extension;
+      if (own && !updatedOptionsMap[key]) {
         updatedOptionsMap[key] = deviceOptions[key];
       }
     });
@@ -195,8 +198,11 @@ const CallRules: FC<CallRulesProps> = ({
   const forwardingAll = Boolean(summaryRules?.forwardCall?.enabled);
   const dndOn = Boolean(summaryRules?.doNotDisturb);
   const activeDevices = Object.values(summaryRules?.incomingCall?.deviceOptions || {}).filter(
-    (device: any) => device?.status,
+    (device: any) => rowRings(device),
   ).length;
+  const outsideNumberOn = Object.values(summaryRules?.incomingCall?.deviceOptions || {}).some(
+    (device: any) => String(device?.type) === 'pstn' && rowRings(device),
+  );
 
   /* This summary used to describe what happens to a caller: devices ringing,
      callers going straight to voicemail, rules being skipped. None of it
@@ -212,14 +218,18 @@ const CallRules: FC<CallRulesProps> = ({
     : forwardingAll
       ? `Every call is set to go to ${describeTarget(summaryRules?.forwardCall)}.`
       : activeDevices
-        ? `${activeDevices} ${activeDevices === 1 ? 'way to be reached is' : 'ways to be reached are'} switched on, with ${describeTarget(summaryRules?.failureAction)} as the fallback.`
+        ? `${activeDevices} ${activeDevices === 1 ? 'device is' : 'devices are'} switched on, with ${describeTarget(summaryRules?.failureAction)} as the fallback.`
         : `No device is switched on, and your fallback is ${describeTarget(summaryRules?.failureAction)}.`;
 
-  const summary = `${savedIntent} This is saved, but the call path does not read it yet — your devices ring as normal whatever is set here.`;
+  /* Since 8 September 2026 the switch reads the device list on calls straight
+     to this person: each switch, the drag order, "in order" versus "all at
+     once" and each ring time. Mobile and outside-number rows are still saved
+     only; the switch dials the desktop app and the desk phones. */
+  const summary = `${savedIntent} These switches, their order and ring times are live for calls straight to you.${
+    outsideNumberOn ? ' Your outside number rings too, and connects after you press 1.' : ''
+  }`;
 
-  /* Always 'warn': what is on screen is not in force, whichever rule is chosen,
-     and an 'ok' tone would suggest one of these states is working. */
-  const summaryTone = 'warn';
+  const summaryTone = dndOn || forwardingAll || !activeDevices ? 'warn' : 'ok';
 
   return (
     <div className={`flex flex-col gap-4 overflow-y-auto pr-1 pt-2 ${customClass}`}>
@@ -245,11 +255,13 @@ const CallRules: FC<CallRulesProps> = ({
             "checked first" without this reads as a working precedence order.
             Delete this in the same change that makes the rules real. */}
         <p className="mcm-setrow-note is-info mb-3">
-          Live for calls straight to this person since 3 September 2026: forward all calls, do not
-          disturb, ring time, and what happens after ringing when it is voicemail, an extension or
-          hang up. An outside number, a queue or a menu after the ring, and which devices ring in
-          what order, are saved but not followed yet. Calls through a queue or a menu follow that
-          queue's or menu's own rules.
+          Live for calls straight to this person: forward all calls, do not disturb, which desktop
+          and desk phones ring, in what order and for how long (since 8 September 2026), and what
+          happens after ringing when it is voicemail, an extension or hang up. An outside number, a
+          queue or a menu after the ring is saved but not followed yet, and ringing a mobile app
+          is not offered yet. An outside number rings with the other devices once a number is
+          saved on its row. Calls through a queue or a menu follow that queue's or menu's own
+          rules.
         </p>
         <div className="mcm-rule">
           <span className="block">
@@ -353,7 +365,7 @@ const CallRules: FC<CallRulesProps> = ({
                     take their route from the number rather than from the person.
                     So nothing is bypassed, because nothing is applied.
                     Restore the three labels when the rules are honoured. */}
-                <span className="mcm-rule-rank off">Saved, not applied yet</span>
+                <span className="mcm-rule-rank">Live for direct calls</span>
                 {(errors.callRules as any)?.failureAction?.value?.value?.message && (
                   <ErrorTooltip
                     text={(errors.callRules as any)?.failureAction?.value?.value?.message}
@@ -424,7 +436,9 @@ const CallRules: FC<CallRulesProps> = ({
                       </div>
                       <div className="border-b-0 border-gray-200">
                         {incomingCall?.deviceOptions &&
-                          Object.keys(incomingCall?.deviceOptions)?.map((objKey) => {
+                          Object.keys(incomingCall?.deviceOptions)
+                            ?.filter((objKey) => ringsToday(incomingCall?.deviceOptions?.[objKey]))
+                            .map((objKey) => {
                             return (
                               <div
                                 key={objKey}
@@ -471,18 +485,76 @@ const CallRules: FC<CallRulesProps> = ({
                                         ) : incomingCall?.deviceOptions?.[objKey].type ===
                                           'pstn' ? (
                                           <LandlineOutlined className="w-5 h-5" />
+                                        ) : incomingCall?.deviceOptions?.[objKey].type ===
+                                          'desk' ? (
+                                          <PhoneLine className="w-5 h-5" />
                                         ) : (
                                           <Monitor className="w-5 h-5" />
                                         )}
                                       </span>
-                                      <span>
-                                        {
-                                          DEVICE_TYPE_NAME_CONST[
-                                            incomingCall?.deviceOptions?.[objKey]
-                                              .type as keyof typeof DEVICE_TYPE_NAME_CONST
-                                          ]
-                                        }
-                                      </span>
+                                      {incomingCall?.deviceOptions?.[objKey].type === 'desk' ? (
+                                        <span className="flex flex-col">
+                                          <span className="flex items-center gap-2">
+                                            {incomingCall?.deviceOptions?.[objKey]?.option?.label ||
+                                              DEVICE_TYPE_NAME_CONST.desk}
+                                            <span
+                                              className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                                                deskPhoneStateLabel(incomingCall?.deviceOptions?.[objKey]?.state).live
+                                                  ? 'bg-green-50 text-green-700'
+                                                  : 'bg-amber-50 text-amber-800'
+                                              }`}
+                                            >
+                                              {deskPhoneStateLabel(incomingCall?.deviceOptions?.[objKey]?.state).text}
+                                            </span>
+                                          </span>
+                                          <span className="text-xs text-gray-500">
+                                            {incomingCall?.deviceOptions?.[objKey]?.detail ||
+                                              DEVICE_TYPE_NAME_CONST.desk}
+                                          </span>
+                                        </span>
+                                      ) : incomingCall?.deviceOptions?.[objKey].type === 'pstn' ? (
+                                        <span className="flex flex-col gap-1">
+                                          <span>{DEVICE_TYPE_NAME_CONST.pstn}</span>
+                                          <input
+                                            type="tel"
+                                            className="w-56 rounded border border-gray-300 px-2 py-1 text-sm"
+                                            placeholder={
+                                              incomingCall?.deviceOptions?.[objKey]?.suggested
+                                                ? `e.g. ${incomingCall?.deviceOptions?.[objKey]?.suggested}`
+                                                : 'Mobile or other number'
+                                            }
+                                            value={
+                                              watch(
+                                                `callRules.incomingCall.deviceOptions.${objKey}.number`,
+                                              ) || ''
+                                            }
+                                            onChange={(e) =>
+                                              setValue(
+                                                `callRules.incomingCall.deviceOptions.${objKey}.number`,
+                                                e.target.value,
+                                              )
+                                            }
+                                          />
+                                          <span className="text-xs text-gray-500">
+                                            {outsideNumberDigits(
+                                              watch(
+                                                `callRules.incomingCall.deviceOptions.${objKey}.number`,
+                                              ),
+                                            )
+                                              ? 'Rings with the other devices; press 1 on that phone to take the call.'
+                                              : 'Add a number to ring it. Until then this row does nothing.'}
+                                          </span>
+                                        </span>
+                                      ) : (
+                                        <span>
+                                          {
+                                            DEVICE_TYPE_NAME_CONST[
+                                              incomingCall?.deviceOptions?.[objKey]
+                                                .type as keyof typeof DEVICE_TYPE_NAME_CONST
+                                            ]
+                                          }
+                                        </span>
+                                      )}
                                     </div>
                                   ) : (
                                     <span className="flex flex-col text-sm">

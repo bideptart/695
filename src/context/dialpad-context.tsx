@@ -108,6 +108,38 @@ export type DialpadSessionAiInfo = {
   AiChat: any[];
 };
 
+/**
+ * The cause carried on a SIP `Reason` header, as a status code.
+ *
+ * A call can fail in two shapes and the browser sees a different thing in each.
+ * If the far end answers our INVITE with a failure, JsSIP fires `failed` and the
+ * response carries `status_code`. If the switch instead clears an established or
+ * early dialog with a BYE or CANCEL, JsSIP fires `ended` and there is no status
+ * code anywhere - the reason rides on a header instead:
+ *
+ *   Reason: Q.850;cause=88;text="INCOMPATIBLE_DESTINATION"
+ *   Reason: SIP;cause=486;text="Busy Here"
+ *
+ * Both are read. Q.850 causes and SIP codes do not share a numbering scheme, so
+ * which protocol said it is kept alongside the number rather than merged.
+ */
+const readReasonHeader = (message: any): { code?: number; text?: string; protocol?: string } => {
+  try {
+    const raw = message?.getHeader?.('Reason');
+    if (!raw) return {};
+    const protocol = String(raw).split(';')[0]?.trim();
+    const code = Number(String(raw).match(/cause=(\d+)/)?.[1]);
+    const text = String(raw).match(/text="([^"]*)"/)?.[1];
+    return {
+      ...(Number.isFinite(code) ? { code } : {}),
+      ...(text ? { text } : {}),
+      ...(protocol ? { protocol } : {}),
+    };
+  } catch {
+    return {};
+  }
+};
+
 export type DialpadSession = {
   id: string;
   direction: SessionDirection;
@@ -120,6 +152,9 @@ export type DialpadSession = {
   hasAnswered: boolean;
   /** The agent saved a disposition for this call (wrap-up rules read it). */
   dispositionSaved?: boolean;
+  /** The disposition tab resolved to zero choices for this call - there is
+      nothing to label, so a mandatory wrap-up cannot demand one. */
+  dispositionUnavailable?: boolean;
   username?: string;
   email?: string;
   extension?: string;
@@ -129,6 +164,27 @@ export type DialpadSession = {
   connectedAt?: number;
   endedAt?: number;
   cause?: string;
+  /* The SIP response that actually ended the call, kept because JsSIP's `cause`
+     is far coarser than the wire. Production sees twenty distinct codes here -
+     410, 480, 484, 486, 487, 500, 503, 603 and more - and every one of them
+     collapsed into a single "Call Failed" before these were recorded. */
+  sipStatusCode?: number;
+  sipReasonPhrase?: string;
+  /* Set when the failure arrived on a Reason header rather than a response. */
+  q850Cause?: number;
+  q850Protocol?: string;
+  /* The two progress signals are recorded separately because they mean
+     different things and can both happen on one call.
+       180 Ringing          - the far end is genuinely alerting somebody
+       183 Session Progress - early media: a carrier tone or announcement, and
+                              no promise that any phone is ringing
+     Measured on the live switch, the common orders are `183 180 200` (45 calls),
+     `180 200` (41) and `183 200` (71). Because 183 frequently precedes a real
+     180, a single sticky "early media" flag would report "Connecting" for the
+     67 calls that go on to alert - downgrading a true ringing state. So 180 is
+     tracked on its own and always wins. */
+  hasAlerting?: boolean;
+  hadEarlyMedia?: boolean;
   eventOriginator?: SessionEventOriginator;
   headers: DialpadSessionHeaders;
   extraHeaders: string[];
@@ -1705,8 +1761,15 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       };
 
       session.on('connecting', () => patchSession(sessionId, { status: 'connecting' }));
-      session.on('progress', () => {
-        patchSession(sessionId, { status: 'ringing' });
+      session.on('progress', (event: any) => {
+        /* Both are recorded; neither is ever cleared, because a call that has
+           alerted has alerted even if more early media follows. */
+        const code = event?.response?.status_code;
+        patchSession(sessionId, {
+          status: 'ringing',
+          ...(code === 180 ? { hasAlerting: true } : {}),
+          ...(code === 183 ? { hadEarlyMedia: true } : {}),
+        });
         if (sessionDirection === 'incoming') {
           playIncomingRingtone(sessionId);
         }
@@ -1765,6 +1828,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           isRecording: false,
           endedAt: Date.now(),
           cause: event?.cause || 'ended',
+          sipStatusCode: event?.message?.status_code,
+          sipReasonPhrase:
+            event?.message?.reason_phrase || readReasonHeader(event?.message).text,
+          q850Cause: readReasonHeader(event?.message).code,
+          q850Protocol: readReasonHeader(event?.message).protocol,
           eventOriginator: event?.originator || 'system',
         });
         removeSessionAudioResources(sessionId);
@@ -1814,6 +1882,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           isRecording: false,
           endedAt: Date.now(),
           cause: event?.cause || 'failed',
+          sipStatusCode: event?.message?.status_code,
+          sipReasonPhrase:
+            event?.message?.reason_phrase || readReasonHeader(event?.message).text,
+          q850Cause: readReasonHeader(event?.message).code,
+          q850Protocol: readReasonHeader(event?.message).protocol,
           eventOriginator: event?.originator || 'system',
         });
         removeSessionAudioResources(sessionId);
@@ -2381,12 +2454,41 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       ensureSessionAudioElement(sessionId);
       bindPeerConnectionAudio(sessionId, session?.connection);
 
-      session.answer();
+      /* Answering built its peer connection with NO configuration, so the
+         browser gathered only host candidates - its own LAN address, e.g.
+         192.168.x.x. The switch then had nothing it could reach:
+
+           Save audio Candidate ... type: host addr: 192.168.12.210:61905
+           Look for Relay Candidates as last resort
+           ... no suitable candidates found.
+           Hangup ... [INCOMPATIBLE_DESTINATION]
+
+         which is cause 88. The caller's leg survives that, falls through
+         `continue_on_fail` to the after-ring rule and hears voicemail, while
+         the person who just pressed Answer sees the call end. It rang, they
+         answered, and both ends got the wrong thing - and every
+         extension-to-extension call between two browsers did this.
+
+         Outgoing calls never showed it because makeCall has always passed
+         `pcConfig`. The answer needs the same STUN/TURN configuration, and
+         the same audio-only constraints: JsSIP defaults `answer` to
+         {audio: true, video: true}, which would ask for the camera. */
+      const answerOptions: any = {
+        mediaConstraints: { audio: true, video: false },
+        rtcAnswerConstraints: { offerToReceiveAudio: 1, offerToReceiveVideo: 0 },
+      };
+      if (sipCredentials) {
+        const pcConfig = buildPcConfig(sipCredentials);
+        if (pcConfig) answerOptions.pcConfig = pcConfig;
+      }
+
+      session.answer(answerOptions);
     },
     [
       bindPeerConnectionAudio,
       ensureSessionAudioElement,
       patchSession,
+      sipCredentials,
       stopIncomingRingtone,
       switchActiveSession,
     ],

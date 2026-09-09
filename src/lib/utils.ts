@@ -15,6 +15,12 @@ import {
   VoicemailLineIcon,
 } from '@/assets/icons';
 import parsePhoneNumber from 'libphonenumber-js';
+/* The default build ships "min" metadata, which formats correctly but is loose
+   about what exists: it calls +60 5 971 3935 a valid Malaysian number, and it
+   is not one. Only the "max" metadata can answer "is this a real number", and
+   it is already in the bundle (components/flag, inbox/recipient-field), so
+   asking it costs nothing. Used for that one question, below. */
+import { parsePhoneNumber as parsePhoneNumberStrict } from 'libphonenumber-js/max';
 import { CreditCardIcon } from 'lucide-react';
 import { COMMN_CONST, COMMON_CONST } from '@/constants/common-const';
 import { getDomain } from 'tldts';
@@ -1227,12 +1233,28 @@ export const formatPhoneNumber = (number: string) => {
     }
   };
 
+  /* The "+" retry is a guess about a country nobody told us, so it is only
+     believed when it produces a number that actually exists.
+     `6059713935` - what is left of a call log entry once the carrier's routing
+     prefix is removed - otherwise came back as "+60 5 971 3935", a Malaysian
+     number that is not valid and was never dialled. Showing the digits plainly
+     says "we do not know the country"; inventing one states something false.
+     Numbers that already carry a "+" are not guesses and are left alone. */
+  const attemptAssumed = (value: string) => {
+    try {
+      const parsed = parsePhoneNumberStrict(`+${value}`);
+      return parsed?.isValid() ? parsed.formatInternational() : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   /* Retrying a bare number with a "+" is what lets a stored DID keep its flag,
      but it must NOT be tried on an extension: "7242" parses as +7 242, a
      Russian number. Anything short enough to be an extension is returned as
      typed. */
   const canAssumePlus = !cleaned.startsWith('+') && !isExtensionNumber(cleaned);
-  const formatted = attempt(cleaned) || (canAssumePlus ? attempt(`+${cleaned}`) : undefined);
+  const formatted = attempt(cleaned) || (canAssumePlus ? attemptAssumed(cleaned) : undefined);
   return formatted ?? cleaned.replace('+', '');
 };
 

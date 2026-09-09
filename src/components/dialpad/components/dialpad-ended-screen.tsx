@@ -197,9 +197,11 @@ const DialpadEndedScreen = ({
     elapsedSeconds: wrapupReferenceTimestampMs
       ? Math.max(0, Math.floor((Date.now() - Number(wrapupReferenceTimestampMs)) / 1000))
       : 0,
-    /* Set by the disposition tab when the agent saves a label, so the modes
-       that let a labelled call be left early are finally honoured. */
-    hasDisposition: Boolean(session?.dispositionSaved),
+    /* Set by the disposition tab: either the agent saved a label, or there
+       was never one to save. A mandatory wrap-up cannot hold the agent
+       hostage to a choice that does not exist - see dispositionUnavailable
+       on DialpadSession. Both count as "labelled" for mayLeave. */
+    hasDisposition: Boolean(session?.dispositionSaved) || Boolean(session?.dispositionUnavailable),
   });
 
   const shouldHideCloseButton =

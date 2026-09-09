@@ -252,6 +252,7 @@ const Outbound = lazy(() => import('@/pages/reports/call-logs/outbound'));
 const ActivityCallLogs = lazy(() => import('@/pages/reports/call-logs/activity'));
 const AgentReports = lazy(() => import('@/pages/reports/call-logs/agentReports'));
 const CallAnalytics = lazy(() => import('@/pages/reports/analytics'));
+const ScheduledReports = lazy(() => import('@/pages/reports/scheduled'));
 const ContactActivity = lazy(() => import('@/pages/new-contact/contact-activity'));
 const AgentChatMessenger = lazy(() => import('@/pages/agent-chat'));
 const OmniChannelConnect = lazy(() => import('@/pages/omni-channel-connect'));
@@ -1975,6 +1976,10 @@ export const router = createBrowserRouter([
           {
             path: 'analytics',
             element: <CallAnalytics />,
+          },
+          {
+            path: 'scheduled',
+            element: <ScheduledReports />,
           },
         ],
       },

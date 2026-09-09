@@ -58,7 +58,6 @@ export const CAMPAIGN_SCEHAM: any = {
   [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING]: yup.object().shape({
     dialerSetting: yup.object().shape({
       preview_time: yup.number().required('Preview time is required'),
-      /* Not required, and no longer on the form: nothing reads it. */
       ringing_agent_time: yup.number().optional(),
       wrapup_time: yup.number().required('Wrapup time is required'),
       max_ring_time: yup.number().optional(),
@@ -68,12 +67,13 @@ export const CAMPAIGN_SCEHAM: any = {
         .number()
         .transform((value, originalValue) => (originalValue === '' ? undefined : value))
         .required('Default retry period is required')
-        .min(3, 'Minimum value is 3')
+        /* The dialer accepts one unit and up. This floor used to be three, which
+           refused a one- or two-minute retry the backend was happy to take. */
+        .min(1, 'Minimum value is 1')
         .max(30, 'Maximum value is 30'),
       default_retry_period_type: yup.object().shape({
         value: yup.string().required('Default retry period type is required'),
       }),
-      agent_contact_limit: yup.number().optional().nullable(),
       max_lines: yup
         .number()
         .transform((value, originalValue) => (originalValue === '' || originalValue === null ? 0 : value))
@@ -109,7 +109,14 @@ export const CAMPAIGN_SCEHAM: any = {
       }),
       auto_answering: yup.object().shape({
         enabled: yup.boolean().optional(),
-        // timeout: yup.number().min(2).max(60).optional().nullable(),
+        timeout: yup
+          .number()
+          .transform((value, originalValue) =>
+            originalValue === '' || originalValue === null ? 2 : value,
+          )
+          .min(2, 'Minimum is 2 seconds')
+          .max(30, 'Maximum is 30 seconds')
+          .optional(),
       }),
     }),
     agentDisposition: yup

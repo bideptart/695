@@ -12,6 +12,7 @@ import { getUserNameByExtension } from '@/lib/extension-utility';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { Ic } from './icons';
 import { DialNumber, useConsoleDialer } from './dial-number';
+import VoicemailWorkflow from './voicemail-workflow';
 import { formatDuration, initialsOf, isNumberLike, talkSeconds } from './copilot-adapter';
 import type { ConsoleCallRow } from './call-list-column';
 
@@ -51,6 +52,8 @@ export type RecordLeg = {
   viaDid: string;
   recordingUrl: string;
   transcriptUrl: string;
+  /** this leg ended in a message being left, not a conversation */
+  isVoicemail: boolean;
 };
 
 const CallRecord = ({
@@ -148,6 +151,10 @@ const CallRecord = ({
           transcriptFile && companyUuid
             ? `${MEDIA_URL}/${companyUuid}/recording/${transcriptFile}`
             : '',
+        /* 1/0 from the API, the same column the reports read, so compared
+           loosely rather than with ===. */
+        isVoicemail:
+          log?.is_voicemail === true || log?.is_voicemail === 1 || log?.is_voicemail === '1',
       };
     });
   }, [row, extensionList, companyUuid]);
@@ -270,7 +277,16 @@ const CallRecord = ({
                       </span>
                     ) : null}
                     <span className="num">{leg.duration}</span>
-                    {leg.recordingUrl ? <span className="tag acc">Recorded</span> : null}
+                    {/* One badge, matching the list on the left: a voicemail
+                        IS a recording, so saying both was saying the same
+                        thing twice. This panel showed neither before - a leg
+                        that went to voicemail was indistinguishable from one
+                        that was simply answered and recorded. */}
+                    {leg.isVoicemail ? (
+                      <span className="tag warn">Voicemail</span>
+                    ) : leg.recordingUrl ? (
+                      <span className="tag acc">Recorded</span>
+                    ) : null}
                     {leg.transcriptUrl ? <span className="tag ai">Transcript</span> : null}
                   </div>
                 </div>
@@ -358,6 +374,18 @@ const CallRecord = ({
                   <AuthenticatedAudio src={leg.recordingUrl} controls autoPlay preload="metadata" />
                 </div>
               ) : null}
+
+              {/* A voicemail is a message someone still has to act on: assign it,
+                  note the follow-up, mark it resolved. Shown only on the leg that
+                  actually left a message, keyed by that call's own uuid. */}
+              {leg.isVoicemail
+                ? (() => {
+                    const vmCallUuid = String(
+                      leg.raw?.uuid || leg.raw?.sipcall_id || leg.raw?.xml_cdr_uuid || '',
+                    ).trim();
+                    return vmCallUuid ? <VoicemailWorkflow callUuid={vmCallUuid} /> : null;
+                  })()
+                : null}
             </div>
           );
         })}

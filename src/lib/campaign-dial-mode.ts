@@ -22,7 +22,10 @@
    service, so progressive agents now wait for the server's call. */
 export const SERVER_DIALS_PROGRESSIVE = true;
 
-export const normalizeDialMode = (value: unknown): string => String(value ?? '').trim().toUpperCase();
+export const normalizeDialMode = (value: unknown): string =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
 
 /** True when the server, not the agent's browser, places this campaign's calls. */
 export const isServerDialed = (dialMethod: unknown): boolean => {
@@ -38,14 +41,21 @@ export const hasPacingControls = (dialMethod: unknown): boolean => {
   return mode === 'PREDICTIVE' || mode === 'PROGRESSIVE';
 };
 
-export const HEALTH_LABEL: Record<string, { label: string; tone: 'good' | 'warn' | 'crit' | 'neu' }> = {
+export const HEALTH_LABEL: Record<
+  string,
+  { label: string; tone: 'good' | 'warn' | 'crit' | 'neu' }
+> = {
   running: { label: 'Dialling normally', tone: 'good' },
   waiting_for_agents: { label: 'Waiting for agents', tone: 'crit' },
   waiting_for_contacts: { label: 'Waiting for contacts', tone: 'crit' },
   outside_hours: { label: 'Outside calling hours', tone: 'warn' },
   line_limit: { label: 'At the line limit', tone: 'warn' },
   predictive_floor: { label: 'Too few agents to dial ahead', tone: 'warn' },
-  agent_driven: { label: 'Agents dial from their records', tone: 'neu' },
+  /* "Agents dial from their records" is accurate but it was the widest thing
+     in the campaign table's status column by a distance, and it set the width
+     of a column that every other row filled with one short word. The sentence
+     lives in the chip's tooltip instead. */
+  agent_driven: { label: 'Agents dial', tone: 'neu' },
   paused: { label: 'Paused', tone: 'neu' },
   stopping: { label: 'Stopping', tone: 'warn' },
   completed: { label: 'Completed', tone: 'neu' },

@@ -125,7 +125,6 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     watch,
     setValue,
     getValues,
-    formState: { errors },
   } = formInstance;
 
   const notifyValidationErrors = (fallback?: string) => {

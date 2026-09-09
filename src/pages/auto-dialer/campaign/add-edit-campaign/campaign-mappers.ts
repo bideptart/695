@@ -205,12 +205,31 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
     default_retry_period: dialerSetting?.default_retry_period,
     default_retry_period_type:
       typeof retryPeriodType === 'string' ? retryPeriodType : retryPeriodType?.value,
-    retry_ladder: (Array.isArray(dialerSetting?.retry_ladder) ? dialerSetting.retry_ladder : [])
-      .map((step: any) => ({
-        period: Number(step?.period),
-        unit: typeof step?.unit === 'string' ? step.unit : step?.unit?.value || 'min',
-      }))
-      .filter((step: any) => Number.isFinite(step.period) && step.period > 0),
+    /* Row N is the wait after attempt N, and the dialer reads the ladder by
+       position. A blank row used to be dropped on the way out, which moved
+       every row below it up one place: a wait meant for the second attempt was
+       applied after the first, and nothing on screen said so. A blank row now
+       carries the campaign's own default period — which is exactly what a
+       missing row falls back to anyway — so the positions stay put. Trailing
+       blanks are still dropped, because they mean nothing is set past there. */
+    retry_ladder: (() => {
+      const rows = Array.isArray(dialerSetting?.retry_ladder)
+        ? [...dialerSetting.retry_ladder]
+        : [];
+      const isSet = (step: any) => Number.isFinite(Number(step?.period)) && Number(step?.period) > 0;
+      while (rows.length && !isSet(rows[rows.length - 1])) rows.pop();
+      const fallbackPeriod = Number(dialerSetting?.default_retry_period) || 3;
+      const fallbackUnit =
+        (typeof retryPeriodType === 'string' ? retryPeriodType : retryPeriodType?.value) || 'min';
+      return rows.map((step: any) =>
+        isSet(step)
+          ? {
+              period: Number(step.period),
+              unit: typeof step?.unit === 'string' ? step.unit : step?.unit?.value || 'min',
+            }
+          : { period: fallbackPeriod, unit: fallbackUnit },
+      );
+    })(),
     min_agents_for_predictive: Math.min(50, Math.max(1, Number(dialerSetting?.min_agents_for_predictive) || 5)),
     dial_ahead: dialerSetting?.dial_ahead === undefined ? true : Boolean(dialerSetting?.dial_ahead),
     retry_by_outcome: (() => {
@@ -222,7 +241,6 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
       }
       return cleaned;
     })(),
-    agent_contact_limit: dialerSetting?.agent_contact_limit ?? null,
     /* Pacing for the server-side dialer. Progressive only reads the line
        ceiling; predictive reads all four. Preview ignores them. */
     max_lines: Number(dialerSetting?.max_lines ?? 0) || 0,
@@ -245,7 +263,8 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
     },
     auto_answering: {
       enable: toBoolean(autoAnswering?.enabled ?? autoAnswering?.enable, false),
-      timeout: autoAnswering?.timeout ?? 2,
+      /* The input hands back a string; the backend wants a whole number. */
+      timeout: Number(autoAnswering?.timeout) || 2,
     },
   };
 };

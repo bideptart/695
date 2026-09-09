@@ -68,6 +68,9 @@ type DialpadMiniFrameProps = {
   onSpeakerToggle: () => void;
   onEndCall: () => void;
   onOpenMaxiTab: (tab: DialpadMaxiTab) => void;
+  /* Only the full-page campaign dialer sets this. Everything else keeps the
+     floating dialer exactly as it is. */
+  fullPage?: boolean;
   topAccessory?: ReactNode;
   className?: string;
   contentClassName?: string;
@@ -110,6 +113,7 @@ const DialpadMiniFrame = ({
   onSpeakerToggle,
   onEndCall,
   onOpenMaxiTab,
+  fullPage = false,
   topAccessory,
   className,
   contentClassName,
@@ -198,6 +202,7 @@ const DialpadMiniFrame = ({
               <DialpadKeypad
                 keys={KEYPAD_KEYS}
                 onPressKey={onPressKey}
+                wide={fullPage}
                 disabled={isManualDialDisabled}
               />
               <DialpadCallButton canCall={idleCanCall} onCall={onCall} />

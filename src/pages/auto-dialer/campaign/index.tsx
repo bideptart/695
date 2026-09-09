@@ -9,7 +9,14 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { capitalizeFirstLetter, convertDateFormateApis, handleAlert } from '@/lib/utils';
-import { allNumbersList, campaignAnalytics, campaignList, deleteCampaign, getCampaignDetail, playPauseCampaign } from '@/services/api';
+import {
+  allNumbersList,
+  campaignAnalytics,
+  campaignList,
+  deleteCampaign,
+  getCampaignDetail,
+  playPauseCampaign,
+} from '@/services/api';
 import { findDidRow, numberRoutedToCampaign, restoreNumberRouting } from './inbound-routing';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import useDebounce from '@/hooks/use-debounce';
@@ -179,21 +186,29 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   };
 
   const { mutate: mutateStatus } = useMutation({
-    /* campaignDetails rides along only so the success handler can open the
-       board; the API refuses unknown fields, so it must not be sent. */
-    mutationFn: ({ campaignDetails, ...payload }: any) => playPauseCampaign(payload),
+    mutationFn: (payload: any) => playPauseCampaign(payload),
     onSuccess: (data: any, variables: any) => {
       if (data?.status !== 200) return;
       invalidateCampaigns();
       if (variables?.campaignStatus === 'RESCHEDULED') {
         handleAlert({ text: 'Campaign has been rescheduled successfully', type: 'success' });
+        return;
       }
-      /* Starting a campaign opens its live board, where the dialling, the
-         connects and the misses show up as they happen. */
-      if (variables?.campaignStatus === 'PROCESSING' && variables?.campaignId) {
-        navigate('/campaign/all-campaigns/compaign-record', {
-          state: { campaignId: variables.campaignId, campaignDetails: variables?.campaignDetails || null },
+      /* Start and pause leave you on the list.
+         Starting used to navigate to the live board, which is a different job:
+         this button decides whether the campaign is running - whether its
+         agents can pick it up and it begins dialling - and being thrown onto
+         another page every time made pausing and restarting a few campaigns in
+         a row unusable. The eye button is how you open the board.
+         Said out loud instead, because a row changing its own status chip is
+         easy to miss. */
+      if (variables?.campaignStatus === 'PROCESSING') {
+        handleAlert({
+          text: 'Campaign started. Agents assigned to it can now join and start dialling.',
+          type: 'success',
         });
+      } else if (variables?.campaignStatus === 'PAUSE') {
+        handleAlert({ text: 'Campaign paused. No new calls will be placed.', type: 'success' });
       }
     },
   });
@@ -206,14 +221,21 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         const detail = (await getCampaignDetail({ campaignId: id }))?.data?.data?.result;
         const number = detail?.settings?.inbound?.did_number || (detail?.callerId || [])[0];
         if (number && detail?.queue_uuid) {
-          const rows = (await allNumbersList({ page: 1, limit: 1000 }))?.data?.data?.result?.rows || [];
+          const rows =
+            (await allNumbersList({ page: 1, limit: 1000 }))?.data?.data?.result?.rows || [];
           const didRow = findDidRow(rows, number);
           if (didRow && numberRoutedToCampaign(didRow, detail)) {
-            await restoreNumberRouting(didRow, detail?.settings?.inbound?.previous_business_hours || null);
+            await restoreNumberRouting(
+              didRow,
+              detail?.settings?.inbound?.previous_business_hours || null,
+            );
           }
         }
       } catch (error: any) {
-        handleAlert({ text: `The number's routing could not be put back: ${error?.message || 'unknown error'}`, type: 'warning' });
+        handleAlert({
+          text: `The number's routing could not be put back: ${error?.message || 'unknown error'}`,
+          type: 'warning',
+        });
       }
       return deleteCampaign(id);
     },
@@ -266,7 +288,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const onPlayPause = (data: any) =>
     mutateStatus({
       campaignId: data?._id,
-      campaignDetails: data,
       campaignStatus: data?.campaignStatus === 'PROCESSING' ? 'PAUSE' : 'PROCESSING',
     });
 
@@ -289,17 +310,43 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       cell: ({ row }: any) => {
         const board = liveBoardFor(row?.original?._id);
         const health = board?.health?.state ? HEALTH_LABEL[board.health.state] : null;
-        if (!board || !health) return <StatusPill status={row?.original?.campaignStatus} dialMethod={row?.original?.dialMethod} />;
-        const tone = health.tone === 'good' ? 'pos' : health.tone === 'crit' ? 'neg' : health.tone === 'warn' ? 'warn' : 'neu';
+        if (!board || !health)
+          return (
+            <StatusPill
+              status={row?.original?.campaignStatus}
+              dialMethod={row?.original?.dialMethod}
+            />
+          );
+        const tone =
+          health.tone === 'good'
+            ? 'pos'
+            : health.tone === 'crit'
+              ? 'neg'
+              : health.tone === 'warn'
+                ? 'warn'
+                : 'neu';
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-            <span className={`tag ${tone}`} title={board?.health?.reason || ''}>
+          <div
+            style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}
+          >
+            <span
+              className={`tag ${tone}`}
+              /* The server's own sentence when it has one; otherwise the long
+                 form of the label, which the chip itself no longer has room
+                 for. Never an empty tooltip. */
+              title={
+                board?.health?.reason ||
+                (board?.health?.state === 'agent_driven'
+                  ? 'Agents dial from their own records; the system does not dial for them.'
+                  : health.label)
+              }
+            >
               {health.tone === 'good' ? <span className="dot green" /> : null}
               {health.label}
             </span>
             <span className="src num">
-              {num(board?.calls?.linesInUse)} call{num(board?.calls?.linesInUse) === 1 ? '' : 's'} up ·{' '}
-              {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
+              {num(board?.calls?.linesInUse)} call{num(board?.calls?.linesInUse) === 1 ? '' : 's'}{' '}
+              up · {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
             </span>
           </div>
         );
@@ -375,14 +422,18 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         const campaignId = data?._id;
         const isRefreshing = !!refreshingCampaignIds[campaignId];
         return (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 170 }}>
-            <div style={{ flex: 1, minWidth: 110 }}>
+          <div className="outcomecell">
+            <div style={{ flex: 1, minWidth: 100 }}>
               <OutcomeBar analytics={data?.campaignAnalytics} />
             </div>
-            <CustomTooltip text="Refresh analytics" side="top">
+            {/* Sits with the bar it refreshes, at the same weight as the row's
+                other icon buttons. It was a lone full-strength circle floating
+                between two columns, which read as a control belonging to
+                neither. */}
+            <CustomTooltip text="Refresh these figures" side="top">
               <button
                 type="button"
-                className="mini ic"
+                className="mini ic refreshbtn"
                 disabled={isRefreshing || !campaignId}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -474,7 +525,10 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       },
     },
     {
-      header: '',
+      /* An unlabelled column of icons gives a reader nothing to go on, and the
+         header row looked like it simply ran out. Right-aligned to sit over the
+         buttons below it. */
+      header: () => <span style={{ display: 'block', textAlign: 'right' }}>Actions</span>,
       accessorKey: 'action',
       enableSorting: false,
       cell: ({ row }: any) => {
@@ -496,24 +550,43 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         /* Every icon does something: the action when it can, a sentence
            saying why not when it cannot. A greyed button with a tooltip that
            never shows read as "broken". */
-        const act = (blocked: string | null, run: () => void) => () => (blocked ? say(blocked) : run());
+        const act = (blocked: string | null, run: () => void) => () =>
+          blocked ? say(blocked) : run();
         const startBlocked = isCompleted
           ? 'This campaign is completed. Edit it to change the dates, or reschedule it.'
           : outOfWindow
             ? `The campaign window is ${windowText}. Edit the dates to start it now.`
             : null;
-        const rescheduleBlocked = canReschedule ? null : isCompleted ? 'A completed campaign cannot be rescheduled; make a new one.' : 'Only a campaign past its end date can be rescheduled.';
+        const rescheduleBlocked = canReschedule
+          ? null
+          : isCompleted
+            ? 'A completed campaign cannot be rescheduled; make a new one.'
+            : 'Only a campaign past its end date can be rescheduled.';
         /* An inbound line is always "running"; it can be edited or deleted as it is. */
         const isInboundLine = String(data?.dialMethod).toUpperCase() === 'INBOUND';
-        const editBlocked = isRunning && !isInboundLine ? 'Pause the campaign first, then edit it.' : null;
-        const deleteBlocked = isRunning && !isInboundLine ? 'Pause the campaign first, then delete it.' : null;
+        const editBlocked =
+          isRunning && !isInboundLine ? 'Pause the campaign first, then edit it.' : null;
+        const deleteBlocked =
+          isRunning && !isInboundLine ? 'Pause the campaign first, then delete it.' : null;
         const dim = (blocked: string | null) => (blocked ? { opacity: 0.45 } : undefined);
 
         return (
           <div className="rowacts" onClick={(event) => event.stopPropagation()}>
+            {/* No Join here on purpose. This list is where a campaign is set
+                up and operated - started, paused, rescheduled, edited. Taking
+                a campaign as an agent belongs to the Campaign Workspace, which
+                is where the join actually happens. */}
             {campaignAccess?.pause && String(data?.dialMethod).toUpperCase() !== 'INBOUND' && (
-              <CustomTooltip text={isRunning ? 'Pause campaign' : startBlocked || 'Start campaign'} side="top">
-                <button type="button" className="mini ic" style={dim(isRunning ? null : startBlocked)} onClick={act(isRunning ? null : startBlocked, () => onPlayPause(data))}>
+              <CustomTooltip
+                text={isRunning ? 'Pause campaign' : startBlocked || 'Start campaign'}
+                side="top"
+              >
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(isRunning ? null : startBlocked)}
+                  onClick={act(isRunning ? null : startBlocked, () => onPlayPause(data))}
+                >
                   <Ic n={isRunning ? 'pause' : 'play'} size={12} />
                 </button>
               </CustomTooltip>
@@ -527,21 +600,38 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             )}
             {campaignAccess?.pause && (
               <CustomTooltip text={rescheduleBlocked || 'Reschedule campaign'} side="top">
-                <button type="button" className="mini ic" style={dim(rescheduleBlocked)} onClick={act(rescheduleBlocked, () => onReSchedule(data))}>
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(rescheduleBlocked)}
+                  onClick={act(rescheduleBlocked, () => onReSchedule(data))}
+                >
                   <Ic n="cal" size={12} />
                 </button>
               </CustomTooltip>
             )}
             {campaignAccess?.edit && (
               <CustomTooltip text={editBlocked || 'Edit campaign'} side="top">
-                <button type="button" className="mini ic" style={dim(editBlocked)} onClick={act(editBlocked, () => setDrawerState({ selectedCampaign: data, isModalOpen: true }))}>
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(editBlocked)}
+                  onClick={act(editBlocked, () =>
+                    setDrawerState({ selectedCampaign: data, isModalOpen: true }),
+                  )}
+                >
                   <Ic n="sliders" size={12} />
                 </button>
               </CustomTooltip>
             )}
             {campaignAccess?.delete && (
               <CustomTooltip text={deleteBlocked || 'Delete campaign'} side="top">
-                <button type="button" className="mini ic" style={dim(deleteBlocked)} onClick={act(deleteBlocked, () => setShowDeleteConfirmation(data))}>
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(deleteBlocked)}
+                  onClick={act(deleteBlocked, () => setShowDeleteConfirmation(data))}
+                >
                   <Ic n="trash" size={12} />
                 </button>
               </CustomTooltip>
@@ -609,7 +699,8 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
               <h1>Campaigns</h1>
               <p>
                 Every calling campaign on one line: outbound dialling with its contact outcomes and
-                agent load, and inbound lines where customers call the team. Open one to watch it live.
+                agent load, and inbound lines where customers call the team. Open one to watch it
+                live.
               </p>
             </div>
             <button className="btn ghost" type="button" onClick={() => navigate('/campaign/leads')}>
