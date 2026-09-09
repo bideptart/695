@@ -9,14 +9,16 @@
  * WHO DECIDES WHAT
  *
  * The role STRING is still the real gate on this platform (never rename a
- * role: ADMIN, MANAGER, SUB-ADMIN, AGENT; SUPER-ADMIN turns up in some
- * checks). It reads as three columns:
+ * role: ADMIN, MANAGER, SUB-ADMIN, SUPERVISOR, AGENT; SUPER-ADMIN turns up in
+ * some checks). It reads as three columns:
  *
  *   ADMIN / SUPER-ADMIN   the account owner: everything.
- *   MANAGER / SUB-ADMIN   there is no SUPERVISOR role string today, so these
- *                         two play the supervisor's part: other people's duty
- *                         and the agent reports, never the timers, reasons,
- *                         limits or the lock.
+ *   MANAGER / SUB-ADMIN   the location and group admins: other people's duty
+ *     / SUPERVISOR        and the agent reports, never the timers, reasons,
+ *                         limits or the lock. SUPERVISOR sits in this column
+ *                         with one extra gate: other people's duty only while
+ *                         the company switch (below) is on. Their reach is
+ *                         the groups they belong to (lib/admin-scope.ts).
  *   AGENT                 their own duty and their own day.
  *   anything else         a custom role name, a uuid, nothing: the AGENT
  *                         column, unless the role's tree says otherwise.
@@ -28,10 +30,12 @@
  *
  * THE LOCK
  *
- * Company › Duty policy holds one switch: "Agents may change their own duty".
- * Off, an AGENT's duty.own is refused (the header chip goes read-only with
- * the sentence below) and their supervisor sets it. Supervisors and the
- * owner are never locked. */
+ * Company › Duty policy holds two switches. "Agents may change their own
+ * duty": off, an AGENT's duty.own is refused (the header chip goes read-only
+ * with the sentence below) and somebody else sets it. Admins and the owner
+ * are never locked. "Supervisors may change an agent's duty": off by
+ * default, and while it is off a SUPERVISOR's duty.others is refused even if
+ * a role tree ticks it; location and group admins are not gated by it. */
 
 import { extractPlanFeatures } from '@/hooks/rbac';
 
@@ -77,15 +81,24 @@ export const WORKDAY_DEFAULTS: Record<WorkdayKey, Record<WorkdayColumn, boolean>
   'duty.lock': { AGENT: false, SUPERVISOR: false, ADMIN: true },
 };
 
-export const workdayColumnForRole = (role: unknown): WorkdayColumn => {
-  const key = String(role ?? '')
+const roleKey = (role: unknown): string =>
+  String(role ?? '')
     .trim()
     .toUpperCase()
-    .replace(/_/g, '-');
+    .replace(/[\s_]+/g, '-');
+
+export const workdayColumnForRole = (role: unknown): WorkdayColumn => {
+  const key = roleKey(role);
   if (key === 'ADMIN' || key === 'SUPER-ADMIN') return 'ADMIN';
-  if (key === 'MANAGER' || key === 'SUB-ADMIN') return 'SUPERVISOR';
+  if (key === 'MANAGER' || key === 'SUB-ADMIN' || key === 'SUPERVISOR') return 'SUPERVISOR';
   return 'AGENT';
 };
+
+/* The one role string the company switch gates. A custom role whose parent
+   is SUPERVISOR arrives here as its own name; the server resolves the parent
+   and applies the same gate, so the worst case is a control that is shown
+   and then refused, never one that is hidden and would have worked. */
+export const isSupervisorRole = (role: unknown): boolean => roleKey(role) === 'SUPERVISOR';
 
 export const isWorkdayKey = (key: unknown): key is WorkdayKey =>
   (WORKDAY_KEYS as ReadonlyArray<string>).includes(String(key ?? ''));
@@ -142,12 +155,13 @@ export const readTreeBox = (tree: unknown, path: string): boolean | undefined =>
 
 export type WorkdayDecision =
   | { ok: true; reason: 'owner' | 'default' | 'tree' }
-  | { ok: false; reason: 'default' | 'tree' | 'locked'; message: string };
+  | { ok: false; reason: 'default' | 'tree' | 'locked' | 'policy'; message: string };
 
 export const WORKDAY_REFUSALS = {
   default: 'Your role does not allow this.',
   tree: 'Your role does not allow this.',
   locked: 'Your supervisor sets your status.',
+  policy: 'The company has not turned this on for supervisors. The switch is under Company › Duty policy.',
 } as const;
 
 export interface ResolveWorkdayInput {
@@ -155,15 +169,22 @@ export interface ResolveWorkdayInput {
   key: WorkdayKey;
   tree?: boolean | undefined;
   lockOwnStatus?: boolean;
+  /* duty_policy.supervisor_may_change_duty. Undefined reads as off: the
+     switch is off by default, and a control must not appear on a guess. */
+  supervisorMayChangeDuty?: boolean;
 }
 
 /* In order: the owner passes everything; the lock refuses an agent's own
+   duty; the company switch refuses a supervisor's hand on other people's
    duty; an explicit tree box decides; else the role's column. */
 export const resolveWorkdayPermission = (input: ResolveWorkdayInput): WorkdayDecision => {
   const column = workdayColumnForRole(input.role);
   if (column === 'ADMIN') return { ok: true, reason: 'owner' };
   if (input.key === 'duty.own' && column === 'AGENT' && input.lockOwnStatus) {
     return { ok: false, reason: 'locked', message: WORKDAY_REFUSALS.locked };
+  }
+  if (input.key === 'duty.others' && isSupervisorRole(input.role) && !input.supervisorMayChangeDuty) {
+    return { ok: false, reason: 'policy', message: WORKDAY_REFUSALS.policy };
   }
   if (typeof input.tree === 'boolean') {
     return input.tree
@@ -198,6 +219,9 @@ export const workdayTreeOf = (user: WorkdayUserLike | null | undefined): Record<
 export interface CanOptions {
   /* duty_policy.lock_own_status, when the caller has read it. */
   lockOwnStatus?: boolean;
+  /* duty_policy.supervisor_may_change_duty, when the caller has read it.
+     hooks/use-agent-duty.ts passes both from the one policy it loads. */
+  supervisorMayChangeDuty?: boolean;
 }
 
 export const decideFor = (
@@ -210,6 +234,7 @@ export const decideFor = (
     key,
     tree: readTreeBox(workdayTreeOf(user), workdayTreePath(key)),
     lockOwnStatus: options.lockOwnStatus,
+    supervisorMayChangeDuty: options.supervisorMayChangeDuty,
   });
 
 /* "May this person do `key`?" - the one question every screen asks. */
@@ -225,17 +250,30 @@ export const DUTY_POLICY_SECTION = 'duty_policy';
 
 export interface DutyPolicy {
   schema_version: 1;
-  /* True = agents may NOT change their own duty; their supervisor sets it. */
+  /* True = agents may NOT change their own duty; somebody else sets it. */
   lock_own_status: boolean;
+  /* True = a SUPERVISOR may set On duty, Off duty or a break for the people
+     in their groups. Off by default; admins are never gated by it. */
+  supervisor_may_change_duty: boolean;
 }
 
-export const DEFAULT_DUTY_POLICY: DutyPolicy = { schema_version: 1, lock_own_status: false };
+export const DEFAULT_DUTY_POLICY: DutyPolicy = {
+  schema_version: 1,
+  lock_own_status: false,
+  supervisor_may_change_duty: false,
+};
 
+const asFlag = (value: unknown): boolean =>
+  value === true || value === 1 || value === '1' || value === 'true';
+
+/* A policy saved before the second switch existed has no
+   supervisor_may_change_duty; it reads as off, which is the default. */
 export const normaliseDutyPolicy = (raw: unknown): DutyPolicy => {
-  const value = raw && typeof raw === 'object' ? (raw as any).lock_own_status : undefined;
+  const source = raw && typeof raw === 'object' ? (raw as any) : {};
   return {
     schema_version: 1,
-    lock_own_status: value === true || value === 1 || value === '1' || value === 'true',
+    lock_own_status: asFlag(source.lock_own_status),
+    supervisor_may_change_duty: asFlag(source.supervisor_may_change_duty),
   };
 };
 

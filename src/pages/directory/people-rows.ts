@@ -5,6 +5,7 @@ import {
   effectiveScope,
   effectiveScopeOfRow,
   managedGroupUuids,
+  memberGroupUuids,
   normaliseScope,
   scopeSuffix,
   type EffectiveScope,
@@ -286,6 +287,7 @@ export const usePeopleRows = (query?: PeopleQuery) => {
           effective_scope: normaliseScope(row?.effective_scope),
           scope_source: row?.scope_source ?? null,
           managed_group_uuids: Array.isArray(row?.managed_group_uuids) ? row.managed_group_uuids : null,
+          member_group_uuids: Array.isArray(row?.member_group_uuids) ? row.member_group_uuids : null,
         });
       });
       return map;
@@ -342,16 +344,21 @@ export const usePeopleRows = (query?: PeopleQuery) => {
      resolved a custom role to its base role and, when it is new enough,
      applied the rule itself. Failing that (older server, or the list request
      failed), the sign-in record carries enough to derive it: the role, the
-     stored scope, the person's own location, and the groups they manage. A
-     caller this cannot place gets no lock at all — the permission tree and
-     the server still decide, as before. */
+     stored scope, the person's own location, the groups they manage and (for
+     a supervisor) the groups they belong to. A caller this cannot place gets
+     no lock at all — the permission tree and the server still decide, as
+     before. */
   const { user } = useUser();
   const myInfo: any = (user as any)?.user_info || {};
   const myUuid = String(myInfo?.uuid || '');
   const myScope: EffectiveScope | null = useMemo(() => {
     if (!myUuid) return null;
-    const managed = managedGroupUuids({ uuid: myUuid, extension: myInfo?.extension }, departments);
-    const derive = { site_uuid: myInfo?.site_uuid, managed_group_uuids: managed };
+    const me = { uuid: myUuid, extension: myInfo?.extension };
+    const derive = {
+      site_uuid: myInfo?.site_uuid,
+      managed_group_uuids: managedGroupUuids(me, departments),
+      member_group_uuids: memberGroupUuids(me, departments),
+    };
     const row = scopeByUuid?.get(myUuid);
     if (row) return effectiveScopeOfRow(row, derive);
     const rawRole = String(myInfo?.role || '')
@@ -359,7 +366,11 @@ export const usePeopleRows = (query?: PeopleQuery) => {
       .toUpperCase()
       .replace(/[\s_]+/g, '-');
     const role: SystemRole =
-      rawRole === 'ADMIN' || rawRole === 'MANAGER' || rawRole === 'SUB-ADMIN' || rawRole === 'AGENT'
+      rawRole === 'ADMIN' ||
+      rawRole === 'MANAGER' ||
+      rawRole === 'SUB-ADMIN' ||
+      rawRole === 'SUPERVISOR' ||
+      rawRole === 'AGENT'
         ? rawRole
         : null;
     let settings: any = myInfo?.settings;
@@ -408,6 +419,7 @@ export const usePeopleRows = (query?: PeopleQuery) => {
           ? effectiveScopeOfRow(scopeRow, {
               site_uuid: person?.site_uuid,
               managed_group_uuids: managedGroupUuids({ uuid: personUuid, extension }, departments),
+              member_group_uuids: memberGroupUuids({ uuid: personUuid, extension }, departments),
             })
           : null;
 

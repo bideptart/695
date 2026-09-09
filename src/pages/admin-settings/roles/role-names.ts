@@ -12,19 +12,21 @@
  *
  *   ADMIN      -> Account owner   runs the whole account
  *   MANAGER    -> Location admin  runs one location day to day
- *   SUPERVISOR -> Supervisor      watches calls and reads reports
- *   AGENT      -> Agent           the person who answers queue calls
  *   SUB-ADMIN  -> Group admin     looks after one group of people
+ *   SUPERVISOR -> Supervisor      watches and helps the people in their groups
+ *   AGENT      -> Agent           the person who answers queue calls
  *
  * The People list, the Roles list, the role-change dialog and the assign-people
  * dialog all import from here. There used to be three vocabularies for the same
  * four rows (raw MANAGER, "Account admin", "Department Admin"), so an admin could
  * not match the role on one screen with the same role on the next.
  *
- * SUPERVISOR is listed for completeness: the appendix B.4 table found only
- * ADMIN, SUB-ADMIN, MANAGER and AGENT in the platform's own role table, so a
- * SUPERVISOR row may not exist on every plan. A key that is never returned is
- * simply never looked up.
+ * SUPERVISOR is the fifth system role (added Sep 2026, parent AGENT on the
+ * server). Not an administrator: their reach is the groups they belong to
+ * (lib/admin-scope.ts), they configure nothing, and they change another
+ * person's duty only while Company › Duty policy allows it. A plan whose role
+ * table has no SUPERVISOR row never returns the key, and a key that is never
+ * returned is simply never looked up.
  */
 
 export interface RoleDisplay {
@@ -45,7 +47,7 @@ export const ROLE_DISPLAY: Record<string, RoleDisplay> = {
   },
   SUPERVISOR: {
     name: 'Supervisor',
-    description: 'Watches live calls and reads reports. Changes no settings.',
+    description: 'Watches and helps the people in their groups. Configures nothing.',
   },
   AGENT: {
     name: 'Agent',

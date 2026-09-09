@@ -12,6 +12,11 @@
  * administrator with nothing saved does not read "Whole company": it reads
  * "Their groups (as manager): Sales" or "Runs no group yet — reaches nobody".
  *
+ * A supervisor is listed too, read-only: their reach is the groups they belong
+ * to ("Their groups: Sales, Support" / "In no group yet — reaches nobody") and
+ * nothing is stored for them, so there is no Change button — change the
+ * group's members instead.
+ *
  * The scope is saved on the person's own record through POST /api/person/scope/:uuid
  * and the server enforces the EFFECTIVE scope on every request that acts on a
  * person (remove, edit, change role, restore, suspend, reactivate): a request
@@ -46,8 +51,10 @@ import {
   isScopeSaveable,
   levelsFor,
   managedGroupUuids,
+  memberGroupUuids,
   normaliseScope,
   reachOf,
+  SUPERVISOR_REACH_REASON,
   type AdminScope,
   type Directory,
   type EffectiveScope,
@@ -65,16 +72,6 @@ const nameOf = (person: any): string =>
   person?.email ||
   person?.extension ||
   'Unknown';
-
-const parseMembers = (raw: unknown): string[] => {
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((member: any) => String(member?.user_uuid || member?.uuid || '')).filter(Boolean);
-  } catch {
-    return [];
-  }
-};
 
 const toggleIn = (list: string[], uuid: string) =>
   list.includes(uuid) ? list.filter((item) => item !== uuid) : [...list, uuid];
@@ -101,6 +98,7 @@ const AdminScopePage = () => {
         effective_scope: normaliseScope(row?.effective_scope),
         scope_source: row?.scope_source ?? null,
         managed_group_uuids: Array.isArray(row?.managed_group_uuids) ? row.managed_group_uuids : null,
+        member_group_uuids: Array.isArray(row?.member_group_uuids) ? row.member_group_uuids : null,
       }));
     },
   });
@@ -141,27 +139,24 @@ const AdminScopePage = () => {
   }, [scopeRows]);
 
   /** People with their location, their group memberships and the groups they
-      manage attached. */
-  const roster: Person[] = useMemo(() => {
-    const byUser = new Map<string, string[]>();
-    (departments as any[]).forEach((department) => {
-      const uuid = String(department?.uuid || '');
-      parseMembers(department?.members).forEach((member) => {
-        byUser.set(member, [...(byUser.get(member) || []), uuid]);
-      });
-    });
-    return (people as any[]).map((person) => {
-      const uuid = String(person?.uuid || '');
-      return {
-        uuid,
-        name: nameOf(person),
-        extension: person?.extension || null,
-        locationUuid: person?.site_uuid || null,
-        groupUuids: byUser.get(uuid) || [],
-        managedGroupUuids: managedGroupUuids({ uuid, extension: person?.extension }, departments as any[]),
-      };
-    });
-  }, [people, departments]);
+      manage attached. Both group lists are read the same way (user_uuid, or
+      the extension on older rows), so a supervisor's reach and a group
+      admin's reach cannot disagree about who is in a group. */
+  const roster: Person[] = useMemo(
+    () =>
+      (people as any[]).map((person) => {
+        const key = { uuid: String(person?.uuid || ''), extension: person?.extension };
+        return {
+          uuid: key.uuid,
+          name: nameOf(person),
+          extension: person?.extension || null,
+          locationUuid: person?.site_uuid || null,
+          groupUuids: memberGroupUuids(key, departments as any[]),
+          managedGroupUuids: managedGroupUuids(key, departments as any[]),
+        };
+      }),
+    [people, departments],
+  );
 
   const personByUuid = useMemo(() => {
     const map = new Map<string, Person>();
@@ -172,8 +167,9 @@ const AdminScopePage = () => {
   const personName = (uuid: string) => personByUuid.get(uuid)?.name || 'Somebody who has since left';
 
   /** The reach a person actually has: the server's answer when it sends one,
-      otherwise derived from their role, stored scope, location and the groups
-      they manage. Null for anybody who is not an administrator. */
+      otherwise derived from their role, stored scope, location, the groups
+      they manage and the groups they belong to. Null for anybody who is
+      neither an administrator nor a supervisor. */
   const effectiveOf = (uuid: string): EffectiveScope | null => {
     const row = roleByUuid.get(uuid);
     if (!row) return null;
@@ -181,6 +177,7 @@ const AdminScopePage = () => {
     return effectiveScopeOfRow(row, {
       site_uuid: person?.locationUuid,
       managed_group_uuids: person?.managedGroupUuids,
+      member_group_uuids: person?.groupUuids,
     });
   };
 
@@ -194,21 +191,28 @@ const AdminScopePage = () => {
   const me = actorOf(myUuid);
 
   /* The administrators: everybody the server resolves to an admin role other
-     than the owner. Sorted so the ones with a scope written down come first. */
+     than the owner, plus the supervisors (read-only rows). Sorted so the ones
+     with a scope written down come first and the supervisors last. */
   const admins = useMemo(
     () =>
       scopeRows
-        .filter((row) => row.system_role === 'MANAGER' || row.system_role === 'SUB-ADMIN')
+        .filter(
+          (row) =>
+            row.system_role === 'MANAGER' ||
+            row.system_role === 'SUB-ADMIN' ||
+            row.system_role === 'SUPERVISOR',
+        )
         .map((row) => ({
           ...row,
+          supervisor: row.system_role === 'SUPERVISOR',
           name: personName(row.uuid),
           effective: effectiveOf(row.uuid),
           decision: canSetScope(me, actorOf(row.uuid)),
         }))
         .sort((a, b) => {
-          const aHas = a.effective?.source === 'stored' ? 0 : 1;
-          const bHas = b.effective?.source === 'stored' ? 0 : 1;
-          return aHas - bHas || a.name.localeCompare(b.name);
+          const rank = (row: { supervisor: boolean; effective: EffectiveScope | null }) =>
+            row.supervisor ? 2 : row.effective?.source === 'stored' ? 0 : 1;
+          return rank(a) - rank(b) || a.name.localeCompare(b.name);
         }),
     [scopeRows, roster, myUuid],
   );
@@ -272,8 +276,8 @@ const AdminScopePage = () => {
               icon={<ShieldCheck className="h-4 w-4" />}
               description={
                 admins.length
-                  ? 'Every administrator except the account owner. Without a saved scope, a location admin reaches their own location and a group admin the groups they run.'
-                  : 'Nobody holds an admin role yet, apart from the account owner. Give somebody one under Roles first.'
+                  ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
+                  : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
               }
               status="active"
               note={
@@ -299,7 +303,9 @@ const AdminScopePage = () => {
                   description={
                     <>
                       {roleDisplayName(admin.system_role || '')} · {describeScope(admin.effective, directory)}
-                      {admin.decision.allowed ? null : <> — {admin.decision.reason}</>}
+                      {/* A supervisor's row is read-only by design, not refused:
+                          the reason lives on the button, not after the reach. */}
+                      {admin.decision.allowed || admin.supervisor ? null : <> — {admin.decision.reason}</>}
                     </>
                   }
                   control={
@@ -307,6 +313,7 @@ const AdminScopePage = () => {
                       type="button"
                       variant={chosen === admin.uuid ? 'primary' : 'outline'}
                       disabled={!admin.decision.allowed}
+                      title={admin.supervisor ? SUPERVISOR_REACH_REASON : undefined}
                       onClick={() => startEditing(admin.uuid)}
                     >
                       {chosen === admin.uuid ? 'Editing' : 'Change'}

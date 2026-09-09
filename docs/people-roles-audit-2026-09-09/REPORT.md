@@ -108,18 +108,18 @@ ahead of Dialpad on custom roles and manual suspend, and ahead of Five9 on resto
 
 ---
 
-## Decisions only you can make (7 rows)
+## Decisions, made by industry standard (owner's instruction, 9 Sep evening)
 
-1. Group admin: membership powers only, or keep identity powers?
-2. Add a Supervisor role with per-group switches?
-3. Scope model: keep one scope per person, or (Person, Role, Scope[]) later?
-4. Licence: one seat type (Dialpad shape) or role-carried entitlement (Genesys shape)?
-5. Proxy login for support: build with banner and audit, or never?
-6. Manager / reports-to field: needed for any report or approval?
-7. Admin rename of a person: keep, or restrict to e-mail / number / location / role as the
-   references do?
-
----
+| Question | Standard across the three references | Decision |
+|---|---|---|
+| Group admin: membership or identity powers? | Membership and duty only; identity belongs to the location admin or owner | Membership only. Built (6d1d2f5). |
+| Add a Supervisor role? | All three: live-ops on the groups they belong to, no configuration, people-writes as a switch that ships off | Yes. SUPERVISOR system role, reach = groups they belong to, company switch "Supervisors may change an agent's duty" default off. In build. |
+| Scope model | Reach derived from the role; whole-company reach explicit | Built (b7811db). |
+| Group admins who run no group | A department admin with no department is not an admin; staff default is Agent | Reversible migration to Agent, undo table kept. In build. |
+| Licence model | Two of three keep the licence separate from the role | Keep per-person licences; clamp a role's tree to the plan on save. |
+| Proxy login | One of three | Not built. |
+| Manager / reports-to field | One of three | Deferred. |
+| Admin may rename a person | Two of three allow it | Kept. |
 
 ## Sources and how they were reached
 

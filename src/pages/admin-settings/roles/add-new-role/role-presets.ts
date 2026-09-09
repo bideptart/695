@@ -36,7 +36,32 @@
  * `buildPresetPermission` walks the company's OWN live plan tree and switches on
  * what it finds there. A key that no longer exists cannot be sent, because the
  * only keys used are the ones the company just told us about.
+ *
+ * THE AGENT PRESET IS BUILT FROM THE TIER RULES, NOT A FEATURE LIST
+ * "Everything under these modules" is the right shape for an administrator's
+ * role, and the wrong shape for an agent's. An agent needs the dialler, chat,
+ * the shared inbox, their own reports and their own shift - and must NOT get
+ * the queue editor or other people's recordings that live under the same
+ * top-level keys. lib/role-permission-defaults.ts already decides that, box by
+ * box, with a stated reason per rule, so the agent preset asks it rather than
+ * repeating it here.
+ *
+ * EVERY PRESET NAMES A PARENT BUILT-IN ROLE
+ * The server stores a company role with a parent (custom_roles.role_uuid, NOT
+ * NULL) and that parent is what the holder becomes on the server: an AGENT
+ * parent means "your own calls and numbers only" in the DID list, the duty
+ * controls and the role guard. A preset that sent no parent could not be saved
+ * at all. The parent is resolved to the company's own built-in row at save
+ * time, by name, because the uuids differ per plan.
  */
+
+import { buildDefaultPermission, type RoleTier } from '@/lib/role-permission-defaults';
+
+/** The stored keys of the five built-in roles. The server gates on these. */
+export type PresetParent = 'ADMIN' | 'MANAGER' | 'SUB-ADMIN' | 'SUPERVISOR' | 'AGENT';
+
+/** What "Nothing - start empty" becomes on the server: the narrowest role. */
+export const BLANK_PARENT: PresetParent = 'AGENT';
 
 /* Top-level feature keys, taken from the guards in src/router/index.tsx rather
    than written from memory. */
@@ -63,8 +88,14 @@ export interface RolePreset {
   name: string;
   description: string;
   /* Which top-level features this role covers. `null` means everything the
-     company has — used only by Administrator. */
+     company has — used only by Administrator. Ignored when `tier` is set. */
   features: string[] | null;
+  /* Build the tree from the per-box rules in lib/role-permission-defaults.ts
+     for this kind of person instead of from `features`. */
+  tier?: RoleTier;
+  /* Which built-in role the holder becomes on the server. Never ADMIN: only
+     the account owner may grant the owner role, and these promise not to. */
+  parent: PresetParent;
 }
 
 export const ROLE_PRESETS: RolePreset[] = [
@@ -72,14 +103,16 @@ export const ROLE_PRESETS: RolePreset[] = [
     id: 'full-access',
     name: 'Full access',
     description:
-      'Every feature the company has. A copy you own; the built-in Account owner role stays as it is.',
+      'Every feature the company has. A copy you own. The built-in Account owner role stays as it is.',
     features: null,
+    parent: 'MANAGER',
   },
   {
     id: 'people-admin',
     name: 'People admin',
     description: 'Adds and removes people, and looks after numbers. No billing.',
     features: [FEATURE_KEYS.people, FEATURE_KEYS.numbers, FEATURE_KEYS.settings],
+    parent: 'SUB-ADMIN',
   },
   {
     /* "Account admin" and "Call reviewer" used to sit here as two presets with
@@ -88,14 +121,82 @@ export const ROLE_PRESETS: RolePreset[] = [
     name: 'Reports and monitoring',
     description: 'Watches live calls, listens to recordings and reads reports. Changes no settings.',
     features: [FEATURE_KEYS.reports, FEATURE_KEYS.monitoring],
+    parent: 'MANAGER',
   },
   {
     id: 'call-flow-builder',
     name: 'Call flow builder',
     description: 'Builds menus, AI agents and knowledge. Does not manage people.',
     features: [FEATURE_KEYS.ai, FEATURE_KEYS.phoneSystem],
+    parent: 'MANAGER',
+  },
+  {
+    /* The role most companies create first and the one this list lacked: the
+       person hired to take and make calls. Not named "Agent" because the
+       server reserves the four built-in names, and a second "Agent" beside the
+       built-in one would be two rows nobody could tell apart. "Contact centre
+       agent" is what the job is called, and lib/role-permission-defaults.ts
+       recognises the phrase, so Default permissions and the invite form read
+       this role as an agent too. */
+    id: 'agent',
+    name: 'Contact centre agent',
+    description:
+      'Takes and makes calls, works campaigns, and answers chat and the shared inbox. Sees only their own calls. Changes no settings.',
+    features: [],
+    tier: 'agent',
+    parent: 'AGENT',
+  },
+  {
+    /* Not named "Supervisor" for the same reason the agent preset is not
+       named "Agent": the built-in row already has that name. "Group
+       supervisor" says what the reach is - the groups they belong to - and
+       lib/role-permission-defaults.ts recognises the phrase as the supervisor
+       tier. The SUPERVISOR parent is what gives the holder that reach on the
+       server and puts their duty control behind Company › Duty policy. On a
+       plan whose role table has no SUPERVISOR row the save is refused with
+       the usual "no built-in role to base a new one on" message. */
+    id: 'supervisor',
+    name: 'Group supervisor',
+    description:
+      'Watches and helps the people in their groups. Sees their duty and reports, changes their duty when the company allows it. Configures nothing.',
+    features: [],
+    tier: 'supervisor',
+    parent: 'SUPERVISOR',
   },
 ];
+
+/** A role as the platform's list hands it back. Built-ins carry
+    `company_uuid: 'PREDEFINED'` and their id in `role_uuid`. */
+export interface PlatformRoleRow {
+  role_uuid?: string;
+  name?: string;
+  company_uuid?: string;
+  type?: string;
+}
+
+/** "sub_admin", " Sub-Admin " -> "SUB-ADMIN"; anything else unchanged. */
+const normaliseRoleKey = (value: unknown): string =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/_/g, '-');
+
+/**
+ * The company's own row for a built-in role, by stored name. The uuid differs
+ * from plan to plan, so it is looked up in the list the server just returned
+ * rather than written down anywhere. Empty when the list has no such row.
+ */
+export const systemRoleUuid = (
+  rolesList: PlatformRoleRow[] | null | undefined,
+  parent: PresetParent,
+): string => {
+  const row = (rolesList || []).find(
+    (role) =>
+      (role?.company_uuid === 'PREDEFINED' || String(role?.type || '').toLowerCase() === 'system') &&
+      normaliseRoleKey(role?.name) === parent,
+  );
+  return String(row?.role_uuid || '');
+};
 
 /* Turn a preset into a permission object, using only keys the company actually
    has. Anything not listed stays off, so a preset can never grant more than it
@@ -105,6 +206,9 @@ export const buildPresetPermission = (
   companyPlanFeatures: Record<string, any>,
 ): Record<string, any> => {
   if (!companyPlanFeatures || typeof companyPlanFeatures !== 'object') return {};
+
+  /* A tiered preset defers to the rules, box by box. */
+  if (preset.tier) return buildDefaultPermission(companyPlanFeatures, preset.tier).permission;
 
   const enableEverything = (node: any): any => {
     if (typeof node === 'boolean') return true;

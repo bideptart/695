@@ -119,7 +119,8 @@ export const useAgentDuty = () => {
 
   /* The same two questions the server asks (lib/workday-permissions.ts):
      may I change my own duty - refused for an agent while the company lock
-     is on - and may I change somebody else's. */
+     is on - and may I change somebody else's - refused for a supervisor
+     until the company's second switch is on. */
   const own = decideFor(user, 'duty.own', { lockOwnStatus: policy.lock_own_status });
 
   return {
@@ -132,7 +133,9 @@ export const useAgentDuty = () => {
     canChangeOwn: own.ok,
     /* Why not, in a sentence, for the read-only chip. */
     ownRefusal: own.ok ? '' : own.message,
-    canManageOthers: can(user, 'duty.others'),
+    canManageOthers: can(user, 'duty.others', {
+      supervisorMayChangeDuty: policy.supervisor_may_change_duty,
+    }),
   };
 };
 

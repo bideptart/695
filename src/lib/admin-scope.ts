@@ -18,6 +18,13 @@
  *   Group admin (SUB-ADMIN,    always groups: the stored group list or, with
  *     and custom roles under it) nothing valid stored, the groups they MANAGE
  *                              (the group's manager). None: reaches nobody.
+ *   Supervisor (SUPERVISOR)    not an administrator. Always groups, and never
+ *                              stored: the groups they are a MEMBER of. In no
+ *                              group: reaches nobody. Reach here means "may
+ *                              see and help": a supervisor edits nobody's
+ *                              record and changes duty only when the company
+ *                              switch (duty_policy.supervisor_may_change_duty)
+ *                              is on.
  *
  * The stored part lives on the person's own record:
  *
@@ -41,7 +48,7 @@ export interface AdminScope {
   group_uuids: string[];
 }
 
-export type SystemRole = 'ADMIN' | 'MANAGER' | 'SUB-ADMIN' | 'AGENT' | null;
+export type SystemRole = 'ADMIN' | 'MANAGER' | 'SUB-ADMIN' | 'SUPERVISOR' | 'AGENT' | null;
 
 /** Where the effective scope came from, as the server names it. */
 export type ScopeSource = 'stored' | 'role-default';
@@ -51,10 +58,11 @@ export type ScopeSource = 'stored' | 'role-default';
  *   owner           the account owner: whole company, always
  *   own-location    a location admin with nothing stored: their own location
  *   managed-groups  a group admin with nothing stored: the groups they run
+ *   member-groups   a supervisor: the groups they belong to (never stored)
  *   none            nothing to derive from: reaches nobody
  *   stored          written down on the record by the owner / an account admin
  */
-export type ScopeOrigin = 'stored' | 'owner' | 'own-location' | 'managed-groups' | 'none';
+export type ScopeOrigin = 'stored' | 'owner' | 'own-location' | 'managed-groups' | 'member-groups' | 'none';
 
 export interface EffectiveScope {
   role: SystemRole;
@@ -71,6 +79,8 @@ export interface ScopeRow {
   effective_scope?: AdminScope | null;
   scope_source?: ScopeSource | null;
   managed_group_uuids?: string[] | null;
+  /** Groups the person belongs to; a supervisor's reach. Newer servers only. */
+  member_group_uuids?: string[] | null;
 }
 
 export interface LevelInfo {
@@ -106,7 +116,9 @@ const levelInfo = (level: ScopeLevel): LevelInfo => LEVELS.find((item) => item.l
 /**
  * The levels a role may be given, in the order they are offered. A group admin
  * is always about groups; a location admin is about a location, or the whole
- * company when the owner says so. The owner is not scopable at all.
+ * company when the owner says so. The owner is not scopable at all, and neither
+ * is a supervisor: their reach is the groups they belong to, so there is no
+ * dialog — change the group's members instead.
  */
 export const levelsFor = (role: SystemRole): LevelInfo[] => {
   if (role === 'MANAGER') return [levelInfo('location'), levelInfo('company')];
@@ -116,6 +128,10 @@ export const levelsFor = (role: SystemRole): LevelInfo[] => {
 
 export const isAdminRole = (role: SystemRole): boolean =>
   role === 'ADMIN' || role === 'MANAGER' || role === 'SUB-ADMIN';
+
+/** Roles that have a reach at all: the administrators, plus the supervisor,
+    who administers nobody but sees and helps the people in their groups. */
+export const hasReach = (role: SystemRole): boolean => isAdminRole(role) || role === 'SUPERVISOR';
 
 const cleanList = (list: unknown): string[] => {
   if (!Array.isArray(list)) return [];
@@ -165,12 +181,15 @@ export interface EffectiveInput {
   site_uuid?: string | null;
   /** Groups whose manager this person is. */
   managed_group_uuids?: string[] | null;
+  /** Groups this person is a member of. Only a supervisor's reach reads it. */
+  member_group_uuids?: string[] | null;
 }
 
 /**
  * The rule from the top of this file, as code. Null means scope does not apply
- * (not an administrator). Never returns "nobody" as null: a reach of nobody is
- * a real answer (an empty list at the role's level) and the screen must say so.
+ * (not an administrator, not a supervisor). Never returns "nobody" as null: a
+ * reach of nobody is a real answer (an empty list at the role's level) and the
+ * screen must say so.
  *
  * WHY the stored scope is not simply trusted: the old dialog offered every level
  * to every admin, and an empty list or a level that makes no sense for the role
@@ -185,6 +204,7 @@ export const effectiveScope = ({
   stored,
   site_uuid,
   managed_group_uuids,
+  member_group_uuids,
 }: EffectiveInput): EffectiveScope | null => {
   if (role === 'ADMIN') {
     return { role, scope: scopeOf('company'), source: 'role-default', origin: 'owner' };
@@ -214,11 +234,22 @@ export const effectiveScope = ({
       : { role, scope: scopeOf('group'), source: 'role-default', origin: 'none' };
   }
 
+  /* A supervisor's reach is never stored: whatever a stored scope says, they
+     reach the groups they belong to. Membership is the one thing a group
+     admin changes that also moves a supervisor's reach, and that is the point. */
+  if (role === 'SUPERVISOR') {
+    const member = cleanList(member_group_uuids);
+    return member.length > 0
+      ? { role, scope: scopeOf('group', member), source: 'role-default', origin: 'member-groups' }
+      : { role, scope: scopeOf('group'), source: 'role-default', origin: 'none' };
+  }
+
   return null;
 };
 
 /** The origin a server-resolved scope must have had, given role and source. */
 const originOf = (role: SystemRole, scope: AdminScope, source: ScopeSource): ScopeOrigin => {
+  if (role === 'SUPERVISOR') return scope.group_uuids.length > 0 ? 'member-groups' : 'none';
   if (source === 'stored') return 'stored';
   if (role === 'ADMIN') return 'owner';
   if (scope.level === 'company') return 'stored';
@@ -229,6 +260,7 @@ const originOf = (role: SystemRole, scope: AdminScope, source: ScopeSource): Sco
 export interface DeriveInput {
   site_uuid?: string | null;
   managed_group_uuids?: string[] | null;
+  member_group_uuids?: string[] | null;
 }
 
 /**
@@ -236,11 +268,11 @@ export interface DeriveInput {
  * rule and says so (`effective_scope` + `scope_source`); that answer wins,
  * because it is the one enforced. An older server sends only the stored scope,
  * and the browser derives the rest from what it knows: the person's own
- * location and the groups they manage.
+ * location, the groups they manage and the groups they belong to.
  */
 export const effectiveScopeOfRow = (row: ScopeRow, derive: DeriveInput = {}): EffectiveScope | null => {
   const role = row.system_role;
-  if (!isAdminRole(role)) return null;
+  if (!hasReach(role)) return null;
   const server = row.effective_scope ? normaliseScope(row.effective_scope) : null;
   const source =
     row.scope_source === 'stored' || row.scope_source === 'role-default' ? row.scope_source : null;
@@ -254,14 +286,19 @@ export const effectiveScopeOfRow = (row: ScopeRow, derive: DeriveInput = {}): Ef
     managed_group_uuids: Array.isArray(row.managed_group_uuids)
       ? row.managed_group_uuids
       : derive.managed_group_uuids,
+    member_group_uuids: Array.isArray(row.member_group_uuids)
+      ? row.member_group_uuids
+      : derive.member_group_uuids,
   });
 };
 
 /** A group as the department list returns it: `manager` is a JSON blob or object
-    carrying `user_uuid` (newer rows) and `value` = the manager's extension. */
+    carrying `user_uuid` (newer rows) and `value` = the manager's extension;
+    `members` is a JSON blob or array of the same shape, one entry per member. */
 export interface GroupRecord {
   uuid: string;
   manager?: unknown;
+  members?: unknown;
 }
 
 const parseManager = (raw: unknown): Record<string, unknown> | null => {
@@ -271,6 +308,51 @@ const parseManager = (raw: unknown): Record<string, unknown> | null => {
   } catch {
     return null;
   }
+};
+
+const parseMemberList = (raw: unknown): Record<string, unknown>[] => {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+/* One member or manager entry names its person by uuid (`user_uuid`, or `uuid`
+   on some rows) and by extension (`value`, or `extension`). The uuid wins when
+   the row has one; the extension is the fallback for rows saved before it. */
+const entryIsPerson = (
+  entry: Record<string, unknown>,
+  person: { uuid: string; extension: string },
+): boolean => {
+  const entryUuid = String(entry.user_uuid || entry.uuid || '').trim();
+  if (entryUuid) return Boolean(person.uuid) && entryUuid === person.uuid;
+  const entryExtension = String(entry.value || entry.extension || '').trim();
+  return Boolean(person.extension) && entryExtension === person.extension;
+};
+
+/**
+ * The groups a person belongs to, from the department list — a supervisor's
+ * reach. Read the same way as the manager: by user_uuid first, extension as
+ * the fallback.
+ */
+export const memberGroupUuids = (
+  person: { uuid: string; extension?: string | null },
+  groups: GroupRecord[],
+): string[] => {
+  const uuid = String(person.uuid || '').trim();
+  const extension = String(person.extension || '').trim();
+  if (!uuid && !extension) return [];
+  return cleanList(
+    (Array.isArray(groups) ? groups : [])
+      .filter((group) =>
+        parseMemberList(group?.members).some((member) => entryIsPerson(member, { uuid, extension })),
+      )
+      .map((group) => String(group?.uuid || '')),
+  );
 };
 
 /**
@@ -337,6 +419,8 @@ export const describeScope = (effective: EffectiveScope | null | undefined, dire
   const names = namesOf(scope, directory);
   if (origin === 'own-location') return `Their location: ${names.join(', ')}`;
   if (origin === 'managed-groups') return `Their groups (as manager): ${names.join(', ')}`;
+  if (origin === 'member-groups') return `Their groups: ${names.join(', ')}`;
+  if (effective.role === 'SUPERVISOR') return 'In no group yet — reaches nobody';
   if (origin === 'none' || names.length === 0) {
     return scope.level === 'location' ? 'No location yet — reaches nobody' : 'Runs no group yet — reaches nobody';
   }
@@ -450,6 +534,9 @@ export const canSetScope = (me: ScopeActor, them: ScopeActor): Decision => {
   if (them.role === 'ADMIN') {
     return { allowed: false, reason: 'The account owner always covers the whole company.' };
   }
+  if (them.role === 'SUPERVISOR') {
+    return { allowed: false, reason: SUPERVISOR_REACH_REASON };
+  }
   if (them.role === 'MANAGER' && me.role !== 'ADMIN') {
     return { allowed: false, reason: "Only the account owner can change an account admin's scope." };
   }
@@ -510,6 +597,12 @@ export const OUTSIDE_SCOPE_REASON =
   'Outside your scope. A location admin reaches their location; a group admin reaches the groups they run.';
 export const GROUP_ADMIN_IDENTITY_REASON =
   'A group admin changes duty, skills and group membership. Changing who a person is, their role, or removing them needs a location admin or the account owner.';
+/* A supervisor's reach is for seeing and helping, not administering: every
+   Edit and identity action is refused, inside their groups or out. */
+export const SUPERVISOR_REASON =
+  "A supervisor watches and helps the people in their groups. Changing a person's settings needs a group or location admin.";
+/* Why the Admin scope screen offers no Change button on a supervisor. */
+export const SUPERVISOR_REACH_REASON = "A supervisor's reach is the groups they belong to.";
 
 export interface RowLocks {
   /** Why Edit is refused, or null when it is allowed. */
@@ -531,9 +624,13 @@ const NO_LOCKS: RowLocks = { edit: null, identity: null };
  *   a group admin, inside        Edit is theirs (duty, skills, membership);
  *                                who the person is, their role and removing
  *                                them are not
+ *   a supervisor                 nothing on anyone: they see and help, and
+ *                                change duty only where the company allows
  */
 export const locksFor = (me: EffectiveScope | null | undefined, target: Target): RowLocks => {
-  if (!me || me.scope.level === 'company') return NO_LOCKS;
+  if (!me) return NO_LOCKS;
+  if (me.role === 'SUPERVISOR') return { edit: SUPERVISOR_REASON, identity: SUPERVISOR_REASON };
+  if (me.scope.level === 'company') return NO_LOCKS;
   if (!inReach(me.scope, target)) return { edit: OUTSIDE_SCOPE_REASON, identity: OUTSIDE_SCOPE_REASON };
   if (me.role === 'SUB-ADMIN') return { edit: null, identity: GROUP_ADMIN_IDENTITY_REASON };
   return NO_LOCKS;

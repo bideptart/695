@@ -65,11 +65,14 @@
  *   Department Admin   one or more departments: their call handling, their
  *                      hours, their members, and watching them work. Cannot
  *                      create or delete a person.
- *   Supervisor         watches a department and nothing else. Changes no
- *                      setting. Promoted from inside the department, not sent
- *                      down from head office. That is the point of the tier:
- *                      you can trust somebody to watch a queue without
- *                      trusting them to change it.
+ *   Supervisor         watches and helps the people in their own groups and
+ *                      nothing else. Changes no setting. Promoted from inside
+ *                      the group, not sent down from head office. That is the
+ *                      point of the tier: you can trust somebody to watch a
+ *                      queue without trusting them to change it. Since Sep
+ *                      2026 this is a system role of its own (SUPERVISOR):
+ *                      reach = the groups they belong to (lib/admin-scope.ts),
+ *                      duty changes only when Company › Duty policy allows.
  *   Agent              does the work, sees their own calls. The tools of the
  *                      job and nothing about anybody else.
  *   User               an ordinary person with a phone. Their own line, their
@@ -206,10 +209,10 @@ export const TIERS: TierInfo[] = [
     label: 'Supervisor',
     scope: 'department',
     description:
-      'Watches a department while it works — sees who is on a call, listens in, whispers, takes a call over, and reads the department’s reports.',
+      'Watches and helps the people in their groups: sees their duty and reports, can change their duty when the company allows it. Configures nothing.',
     boundary:
       'Changes no settings at all. No call handling, no hours, no adding people. Watching, not configuring.',
-    aliases: ['supervisor', 'floor supervisor', 'team supervisor'],
+    aliases: ['supervisor', 'group supervisor', 'floor supervisor', 'team supervisor'],
   },
   {
     tier: 'agent',
