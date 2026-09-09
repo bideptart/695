@@ -25,7 +25,7 @@ const DUTY_TONE_CLASS: Record<string, string> = {
 };
 
 const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
-  const { byUser, setDuty, isSaving, canManageOthers, myUuid } = useAgentDuty();
+  const { byUser, setDuty, isSaving, canManageOthers, canChangeOwn, myUuid } = useAgentDuty();
   const { reasons } = useBreakReasons();
   const [open, setOpen] = useState(false);
   const duty = byUser[userUuid];
@@ -34,7 +34,9 @@ const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
   const over = overBy(duty, reason?.limit_minutes ?? null, now);
   const tone = over ? 'warn' : dutyTone(duty);
   const pending = describePending(duty);
-  const canAct = canManageOthers || userUuid === myUuid;
+  /* My own row asks duty.own (refused for an agent under the company lock);
+     anybody else's asks duty.others. The same two answers the server gives. */
+  const canAct = userUuid === myUuid ? canChangeOwn : canManageOthers;
   const act = (action: 'start' | 'break' | 'end' | 'ready', r?: { id: string; name: string }) => {
     setDuty({ action, ...(userUuid !== myUuid ? { user_uuid: userUuid } : {}), ...(r ? { reason_id: r.id, reason: r.name } : {}) });
     setOpen(false);

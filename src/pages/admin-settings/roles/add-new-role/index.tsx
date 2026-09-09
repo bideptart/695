@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { upsertCustomRole, userRolesList } from '@/services/api';
 import SelectRole from './select-role';
 import { extractPlanFeatures, useCompanyFeatures } from '@/hooks/rbac';
+import { withWorkdayGroup } from '@/lib/workday-permissions';
 import Loader from '@/components/custom/loader';
 import { handleAlert, sanitizePlainTextInput } from '@/lib/utils';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
@@ -114,7 +115,9 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
                     rolesListData: allRoleList,
                     setSelectedRole,
                     selectedRole,
-                    companyJson: companyPlanFeatures,
+                    /* The agent workday group is not a plan feature - everybody
+                       has a workday - so it is merged in here for the boxes. */
+                    companyJson: withWorkdayGroup(companyPlanFeatures),
                     initialData,
                     roleData,
                     viewPermission,

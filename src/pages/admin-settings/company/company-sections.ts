@@ -47,6 +47,8 @@ export const COMPANY_SECTIONS: CompanySection[] = [
   { path: 'policies', label: 'Policies' },
   /* What an agent picks when stepping away from the queues; soft allowances. */
   { path: 'break-reasons', label: 'Break reasons' },
+  /* Whether agents may change their own duty, or their supervisor sets it. */
+  { path: 'duty-policy', label: 'Duty policy' },
   { path: 'security', label: 'Security' },
   /* Company-wide handset rules (admin password, self setup). The list of
      handsets is a separate screen, Company › Desk phones. */

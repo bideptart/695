@@ -200,3 +200,18 @@ default-api, deliberately kept free of imports so it can be built alone.
     npx esbuild /root/UCAAS/mcm-repos/default-api/src/helpers/reportSchedule.ts \
       --format=cjs --outfile=tests/report-schedule.build.cjs
     node tests/report-schedule-test.cjs
+
+## Agent workday permissions
+
+`workday-permissions-test.cjs` proves the role table behind the agent workday
+(who may change their own duty, somebody else's, the break reasons, the
+campaign timers, the agent reports), that a custom role's tick box wins over
+the role's column except for the account owner, that the company lock refuses
+only an agent's own duty and says so in the chip's sentence, and that the
+Roles screen's "Agent workday" group carries one box per key. The same table
+is carried by campaign-api and the gateway; this is the browser's copy.
+
+    npx esbuild src/lib/workday-permissions.ts --bundle --platform=node \
+      --format=cjs --outfile=tests/workday-permissions.build.cjs \
+      --alias:@/context/user-context=./tests/workday-stubs/user-context.cjs --alias:@=./src
+    node --test tests/workday-permissions-test.cjs

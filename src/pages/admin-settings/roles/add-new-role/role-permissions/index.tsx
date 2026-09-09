@@ -8,6 +8,20 @@ import {
 } from '@/components/ui/accordion';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import {
+  WORKDAY_TREE_LABELS,
+  WORKDAY_TREE_MODULE,
+  WORKDAY_TREE_MODULE_LABEL,
+} from '@/lib/workday-permissions';
+
+/* Most boxes are labelled by their key ("call recording listen"). The agent
+   workday group is labelled by its sentence ("May end another person's
+   shift"), because "duty others" says nothing to the person ticking it. */
+const boxLabel = (path: string[], key: string): string =>
+  WORKDAY_TREE_LABELS[path.join('.')] ?? key.replace(/_/g, ' ');
+
+const groupLabel = (featureKey: string): string =>
+  featureKey === WORKDAY_TREE_MODULE ? WORKDAY_TREE_MODULE_LABEL : featureKey.replace(/_/g, ' ');
 
 type PermissionNode = boolean | PermissionObject;
 
@@ -121,7 +135,7 @@ const PermissionTree = ({
               <Label
                 className={`capitalize leading-5 break-words ${disabled ? 'text-muted-foreground' : ''}`}
               >
-                {key.replace(/_/g, ' ')}
+                {boxLabel(currentPath, key)}
               </Label>
             </div>
           );
@@ -235,7 +249,7 @@ export const PermissionsAccordion = ({
                 variant="default"
                 className="bg-gray-50 px-3 py-4 text-left text-sm font-semibold uppercase text-gray-900 hover:no-underline sm:px-4"
               >
-                {featureKey.replace(/_/g, ' ')}
+                {groupLabel(featureKey)}
               </AccordionTrigger>
 
               <AccordionContent className="space-y-6 pt-0">
