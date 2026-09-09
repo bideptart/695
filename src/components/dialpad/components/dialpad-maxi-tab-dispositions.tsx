@@ -199,6 +199,10 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
     setAnswerProblems(scriptCheck.problems);
     if (scriptCheck.problems.length) return;
     const scriptAnswers = hasAnyAnswer(scriptCheck.answers) ? scriptCheck.answers : null;
+    /* Which script was open, so the answers report can find this call. Sent
+       only when it is a real id; the server ignores anything else. */
+    const openScriptId = String(activeSession.scriptId || '').trim();
+    const scriptRef = /^[0-9a-fA-F]{24}$/.test(openScriptId) ? { scriptId: openScriptId } : {};
 
     const currentWrapupSnapshot = Math.max(0, Math.floor(wrapupTimeSnapshotSeconds));
     const dispositionName = selectedDisposition.disposition?.name || '';
@@ -241,6 +245,7 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
           wrap_time_sec: currentWrapupSnapshot,
           queueUuid: queueId,
           ...(scriptAnswers ? { script_answers: scriptAnswers } : {}),
+          ...scriptRef,
         };
 
         await queueDisposition(queuePayload);
@@ -304,6 +309,7 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
           campaignNumberId,
           /* Saved with the call and merged onto the lead (campaign-api). */
           ...(scriptAnswers ? { script_answers: scriptAnswers } : {}),
+          ...scriptRef,
         };
 
         await addDispositionInLeadContatc(campaignPayload);

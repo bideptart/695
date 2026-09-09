@@ -169,9 +169,11 @@ const DialpadMaxiScriptSidebar = ({
 
   useEffect(() => {
     if (!sessionId || !session) return;
-    if (session.scriptInputs === scriptInputs) return;
-    patchSession(sessionId, { scriptInputs });
-  }, [sessionId, session, scriptInputs, patchSession]);
+    if (session.scriptInputs === scriptInputs && (session.scriptId || '') === normalizedScriptId) return;
+    /* The questions for the save's validation, and the script's id so the
+       saved disposition says which script the answers belong to. */
+    patchSession(sessionId, { scriptInputs, scriptId: normalizedScriptId });
+  }, [sessionId, session, scriptInputs, normalizedScriptId, patchSession]);
 
   const onAnswer = useCallback(
     (key: string, value: ScriptAnswerValue) => {

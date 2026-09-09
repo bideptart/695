@@ -2089,6 +2089,21 @@ export const upsertCallScript = (data: any) => {
   });
 };
 
+export const getScriptAnswersReport = (data: {
+  scriptId: string;
+  from?: string;
+  to?: string;
+  campaignId?: string;
+  queueUuid?: string;
+  text_limit?: number;
+}) => {
+  return apiClient({
+    method: routes.SCRIPT_ANSWERS_REPORT.METHOD,
+    url: routes.SCRIPT_ANSWERS_REPORT.URL,
+    data,
+  });
+};
+
 export const deleteCallScript = (data: any) => {
   return apiClient({
     method: routes.CALL_SCRIPT_DELETE.METHOD,

@@ -8,7 +8,8 @@ import { deleteCallScript, getCallScript, upsertCallScript } from '@/services/ap
 import { isPublished, pagesOf } from '@/lib/script-pages';
 import SideDrawer from '@/components/custom/side-drawer';
 import ScriptForm from './add-edit-script';
-import { EyeIcon } from 'lucide-react';
+import { BarChart3, EyeIcon } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { STATUS_LABEL, dailMethodsArr } from './constants';
 
 import OverviewScript from './overview-script';
@@ -19,6 +20,7 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 const CallScripts = () => {
   const { features } = useCompanyFeatures();
   const scriptAccess = features?.plan_features?.campaign?.action || {};
+  const navigate = useNavigate();
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState<any>(null);
   const queryClient: any = useQueryClient();
   const [drawerState, setDrawerState] = useState<{ isModalOpen: boolean; selectedCampaign: any }>({
@@ -158,6 +160,23 @@ const CallScripts = () => {
                 } disabled:opacity-50`}
               >
                 {published ? 'Unpublish' : 'Publish'}
+              </button>
+            )}
+            {!data?.isTemplate && (
+              /* The answers agents recorded against this script's questions,
+                 in Performance › Reports, over the date range chosen there. */
+              <button
+                type="button"
+                title="See the answers agents recorded against this script's questions"
+                aria-label="Answers"
+                className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white"
+                onClick={() =>
+                  navigate(
+                    `/performance?view=reports&report=script-answers&script=${encodeURIComponent(String(data?._id || ''))}`,
+                  )
+                }
+              >
+                <BarChart3 className="w-4 h-4" />
               </button>
             )}
             {scriptAccess?.edit && (

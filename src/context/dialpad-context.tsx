@@ -185,6 +185,9 @@ export type DialpadSession = {
   /** The questions the script asks, so the save can validate the answers
       without re-reading the script. */
   scriptInputs?: any[];
+  /** The call script open on this call, so the saved disposition names it
+      and the script answers report can find every call of a script. */
+  scriptId?: string;
   username?: string;
   email?: string;
   extension?: string;

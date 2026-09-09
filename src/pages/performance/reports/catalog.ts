@@ -27,7 +27,7 @@ export type ReportDef = {
   build?: (context: ReportContext) => ReportTable;
   /** A report with its own screen and its own server query, instead of a
       table built from the fetched call-log rows. */
-  custom?: 'queue-series';
+  custom?: 'queue-series' | 'script-answers';
   /** Why it can't be built, shown instead of fake numbers. */
   unavailableReason?: string;
 };
@@ -140,6 +140,13 @@ export const REPORT_CATALOG: ReportGroup[] = [
         title: 'Repeat Callers',
         description: 'Numbers that called more than once in the range',
         build: repeatCallers,
+      },
+      {
+        id: 'script-answers',
+        title: 'Script Answers',
+        description:
+          'What agents recorded against each question in a call script: counts per choice, number ranges and the latest written answers',
+        custom: 'script-answers',
       },
       {
         id: 'wrapup-by-queue',

@@ -1158,6 +1158,11 @@ export const routes = {
     METHOD: 'DELETE',
     URL: '/api/campaign/call-script/delete',
   },
+  /* What agents recorded against one script's questions over a date range. */
+  SCRIPT_ANSWERS_REPORT: {
+    METHOD: 'POST',
+    URL: '/api/campaign/call-script/answers-report',
+  },
 
   DISPOSITION_LIST: {
     METHOD: 'POST',

@@ -25,6 +25,8 @@ import {
 } from './reports/catalog';
 import type { ReportTable } from './reports/builders';
 import QueueSeriesReport from './reports/queue-series-report';
+import ScriptAnswersReportScreen from './reports/script-answers-report';
+import { useSearchParamManager } from '@/hooks/use-search-params';
 
 const toCsvValue = (value: unknown) => {
   const text = String(value ?? '');
@@ -33,7 +35,14 @@ const toCsvValue = (value: unknown) => {
 
 const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const [selectedId, setSelectedId] = useState('queue-summary');
+  /* A link can open a report directly (?report=script-answers&script=<id>),
+     the way the script list's "Answers" action does. */
+  const { getParam } = useSearchParamManager();
+  const linkedReport = findReport(String(getParam('report') || ''));
+  const linkedScriptId = String(getParam('script') || '').trim();
+  const [selectedId, setSelectedId] = useState(
+    linkedReport && isReportAvailable(linkedReport) ? linkedReport.id : 'queue-summary',
+  );
   // The dropdown is the primary picker; the full catalog opens on demand,
   // matching the console.
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
@@ -390,6 +399,8 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
       {/* ---- selected report ---- */}
       {selected?.custom === 'queue-series' ? (
         <QueueSeriesReport selectedRange={selectedRange} />
+      ) : selected?.custom === 'script-answers' ? (
+        <ScriptAnswersReportScreen selectedRange={selectedRange} initialScriptId={linkedScriptId} />
       ) : (
       <div className="panel-card">
         <div className="pc-head">
