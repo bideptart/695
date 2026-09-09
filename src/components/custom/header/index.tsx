@@ -20,6 +20,7 @@ import ChangePassword from '@/pages/change-password';
 import CustomTooltip from '../custom-tooltip';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import AvatarContent from './AvatarContent';
+import DutyControl from './duty-control';
 import NotificationContent from './NotificationContent';
 // import { useCampaign } from '@/hooks/use-campaign';
 import GlobalSearch from './GlobalSearch';
@@ -416,7 +417,7 @@ const Header = () => {
                     <div className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5">
                       <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-amber-500" />
                       <span
-                        className="whitespace-nowrap text-xs font-medium text-amber-700"
+                        className="max-w-[220px] truncate whitespace-nowrap text-xs font-medium text-amber-700"
                         title="Clearing up the campaign — calls can still arrive for the next 30 seconds."
                       >
                         Clearing up
@@ -440,7 +441,12 @@ const Header = () => {
                         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
                         <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-600"></span>
                       </span>
-                      <span className="hidden max-w-[160px] truncate text-xs font-semibold text-emerald-700 xl:inline">
+                      {/* `xl:inline` made both max-width and truncate inert:
+                          neither applies to a non-replaced inline box, so a long
+                          campaign name rendered at full width and ate the search
+                          field and the wallet beside it. `inline-block` is what
+                          makes the cap and the ellipsis real. */}
+                      <span className="hidden max-w-[150px] truncate text-xs font-semibold text-emerald-700 xl:inline-block xl:align-middle">
                         {activeCampaignName}
                       </span>
                       <span className="shrink-0 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
@@ -679,20 +685,28 @@ const Header = () => {
             >
               {/* Wallet / Add Funds */}
               {features?.plan_features?.billing?.action?.view ? (
-                <div className="flex items-center">
+                <div className="flex shrink-0 items-center">
                   <CustomTooltip text={'Add Funds'} side="bottom">
                     <div
-                      className="flex items-center gap-2 px-3 h-9 bg-gray-100 hover:bg-ucass-primary-200  rounded-lg cursor-pointer"
+                      /* `shrink-0` and `whitespace-nowrap`: the balance is a
+                         number, and half a number is worse than none. It was
+                         being squeezed until it wrapped mid-figure whenever a
+                         long campaign name sat in the middle of the bar. */
+                      className="flex shrink-0 items-center gap-2 whitespace-nowrap px-3 h-9 bg-gray-100 hover:bg-ucass-primary-200  rounded-lg cursor-pointer"
                       {...getHeaderRouteHandlers(addFundsRoute)}
                     >
-                      <Wallet className="w-5 h-5 text-primary group-hover:scale-110 transition-transform duration-300" />
-                      <span className="text-[14px] text-primary font-medium">
+                      <Wallet className="w-5 h-5 shrink-0 text-primary group-hover:scale-110 transition-transform duration-300" />
+                      <span className="whitespace-nowrap text-[14px] text-primary font-medium">
                         {resolvedFundsDisplay}
                       </span>
                     </div>
                   </CustomTooltip>
                 </div>
               ) : null}
+
+              {/* Duty: on duty / on break / off duty for the queues and
+                  campaigns. Presence stays on the avatar menu. */}
+              <DutyControl />
 
               {/* User Profile */}
               <div className="flex items-center  bg-gray-100 rounded-xl ">

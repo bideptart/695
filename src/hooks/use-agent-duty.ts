@@ -1,0 +1,101 @@
+import { listAgentDuty, setAgentDuty } from '@/services/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useSocketEvents } from '@/hooks/use-socket-events';
+import { useUser } from '@/hooks/use-user';
+import { getSection } from '@/lib/company-settings-api';
+import { AgentDuty } from '@/lib/agent-duty';
+import { BREAK_REASONS_SECTION, BreakReasonsSettings, normaliseBreakReasons } from '@/lib/break-reasons';
+import { handleAlert } from '@/lib/utils';
+
+export const AGENT_DUTY_QUERY_KEY = ['agentDutyList'];
+export const BREAK_REASONS_QUERY_KEY = ['companySettingsSection', BREAK_REASONS_SECTION];
+
+/* Everyone's duty on the company's queues, keyed by person, kept live by the
+   server's "agent-duty-update" broadcast (one row per change) on top of one
+   list request. The same hook feeds the header chip (own row) and the
+   supervisor's agents list, so the two can never disagree. */
+export const useAgentDuty = () => {
+  const queryClient: any = useQueryClient();
+  const { socketEventsManager } = useSocketEvents();
+  const { user } = useUser();
+  const myUuid = String(user?.uuid || user?.user_info?.uuid || '');
+
+  const query = useQuery({
+    queryKey: AGENT_DUTY_QUERY_KEY,
+    queryFn: () => listAgentDuty({}),
+    staleTime: 30 * 1000,
+    refetchInterval: 60 * 1000,
+    refetchOnWindowFocus: true,
+  });
+
+  const [live, setLive] = useState<Record<string, AgentDuty>>({});
+  useEffect(() => {
+    if (!socketEventsManager) return;
+    const onUpdate = (payload: any) => {
+      if (!payload || typeof payload !== 'object' || !payload.user_uuid) return;
+      setLive((prev) => ({ ...prev, [String(payload.user_uuid)]: payload as AgentDuty }));
+    };
+    socketEventsManager.on('agent-duty-update', onUpdate);
+    return () => {
+      socketEventsManager.off('agent-duty-update', onUpdate);
+    };
+  }, [socketEventsManager]);
+
+  /* A fresh list wins over older live rows; a live row newer than the list wins over it. */
+  const byUser: Record<string, AgentDuty> = useMemo(() => {
+    const rows: AgentDuty[] = query.data?.data?.data?.rows || [];
+    const map: Record<string, AgentDuty> = {};
+    rows.forEach((row) => {
+      map[String(row.user_uuid)] = row;
+    });
+    Object.entries(live).forEach(([uuid, row]) => {
+      const listed = map[uuid];
+      if (!listed || (Number(row.since) || 0) >= (Number(listed.since) || 0) || row.pending !== listed.pending) map[uuid] = row;
+    });
+    return map;
+  }, [query.data, live]);
+
+  const mine: AgentDuty | null = myUuid ? byUser[myUuid] || null : null;
+
+  const mutation = useMutation({
+    mutationFn: setAgentDuty,
+    onSuccess: (res: any, vars) => {
+      const row: AgentDuty | undefined = res?.data?.data;
+      if (row?.user_uuid) setLive((prev) => ({ ...prev, [String(row.user_uuid)]: row }));
+      queryClient.invalidateQueries({ queryKey: AGENT_DUTY_QUERY_KEY });
+      if (row && row.pending) {
+        handleAlert({ type: 'info', text: 'Noted. It takes effect when the current call ends.' });
+      } else if (vars.action === 'ready') {
+        handleAlert({ type: 'success', text: 'Ready again: calls will be offered.' });
+      }
+    },
+  });
+
+  return {
+    ...query,
+    byUser,
+    mine,
+    myUuid,
+    setDuty: mutation.mutate,
+    isSaving: mutation.isPending,
+    canManageOthers: ['ADMIN', 'MANAGER', 'SUB-ADMIN', 'SUPER-ADMIN'].includes(
+      String(user?.user_info?.role || '').toUpperCase(),
+    ),
+  };
+};
+
+/* The company's break reasons, with the built-in two always present. */
+export const useBreakReasons = () => {
+  const query = useQuery({
+    queryKey: BREAK_REASONS_QUERY_KEY,
+    queryFn: () => getSection(BREAK_REASONS_SECTION),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const settings: BreakReasonsSettings = useMemo(
+    () => normaliseBreakReasons(query.data?.settings),
+    [query.data],
+  );
+  return { ...query, reasons: settings.reasons, version: query.data?.version };
+};

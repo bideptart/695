@@ -5,6 +5,86 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 
 import PerfStatCard from './stat-card';
 import { formatSecsToClock } from './format';
+import { useEffect, useState } from 'react';
+import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
+import { clock, describeDuty, describePending, dutyTone, overBy, secondsInState } from '@/lib/agent-duty';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+
+/* The duty cell and the supervisor's actions on it. Duty (on duty / on break
+   with a reason / off duty) is a different axis from the live status beside
+   it (on a call, ringing, free): a person can be on duty and on a call, or
+   on break and still finishing a call. The clock is the time in the current
+   duty; past a reason's allowance it turns amber with "over by N" - shown,
+   counted, never enforced. Managers change it from here; the change is
+   parked while the person is on a queue call and applied when it ends. */
+const DUTY_TONE_CLASS: Record<string, string> = {
+  good: 'bg-green-100 text-green-800',
+  warn: 'bg-amber-100 text-amber-800',
+  busy: 'bg-red-100 text-red-800',
+  idle: 'bg-gray-100 text-gray-700',
+};
+
+const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
+  const { byUser, setDuty, isSaving, canManageOthers, myUuid } = useAgentDuty();
+  const { reasons } = useBreakReasons();
+  const [open, setOpen] = useState(false);
+  const duty = byUser[userUuid];
+  if (!duty) return <span className="text-xs" style={{ color: 'var(--ink-4)' }}>Not on a queue</span>;
+  const reason = reasons.find((r) => r.id === duty.reason_id || r.name === duty.reason);
+  const over = overBy(duty, reason?.limit_minutes ?? null, now);
+  const tone = over ? 'warn' : dutyTone(duty);
+  const pending = describePending(duty);
+  const canAct = canManageOthers || userUuid === myUuid;
+  const act = (action: 'start' | 'break' | 'end' | 'ready', r?: { id: string; name: string }) => {
+    setDuty({ action, ...(userUuid !== myUuid ? { user_uuid: userUuid } : {}), ...(r ? { reason_id: r.id, reason: r.name } : {}) });
+    setOpen(false);
+  };
+  const chip = (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${DUTY_TONE_CLASS[tone]}`}>
+      {describeDuty(duty)}
+      {duty.since ? <span className="tabular-nums font-normal opacity-80">{clock(secondsInState(duty, now))}</span> : null}
+    </span>
+  );
+  return (
+    <div className="flex flex-col gap-0.5">
+      {canAct ? (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger className="text-left" title="Change this person's duty">{chip}</PopoverTrigger>
+          <PopoverContent className="w-60 p-2 flex flex-col gap-0.5 shadow-xl ring-1 ring-black/5">
+            {duty.missed_too_many ? (
+              <button type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving} onClick={() => act('ready')}>
+                Ready again
+              </button>
+            ) : null}
+            {duty.duty !== 'on_duty' ? (
+              <button type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving} onClick={() => act('start')}>
+                {duty.duty === 'on_break' ? 'Back from break' : 'Set on duty'}
+              </button>
+            ) : null}
+            {duty.duty !== 'off_duty' ? (
+              <>
+                <span className="text-[10px] uppercase tracking-widest text-gray-500 px-2 pt-1">Break</span>
+                {reasons.map((r) => (
+                  <button key={r.id} type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving || (duty.duty === 'on_break' && duty.reason_id === r.id)} onClick={() => act('break', r)}>
+                    {r.name}
+                  </button>
+                ))}
+                <button type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100 text-gray-700" disabled={isSaving} onClick={() => act('end')}>
+                  End shift
+                </button>
+              </>
+            ) : null}
+          </PopoverContent>
+        </Popover>
+      ) : (
+        chip
+      )}
+      {over ? <span className="text-[11px] text-amber-700">over the {reason?.limit_minutes} min allowance by {over} min</span> : null}
+      {pending ? <span className="text-[11px] text-amber-700">{pending}</span> : null}
+      {duty.missed_too_many ? <span className="text-[11px] text-red-700">missed {duty.no_answer_count} calls in a row — not being offered</span> : null}
+    </div>
+  );
+};
 
 const STATUS_STYLES: Record<string, string> = {
   'On Call': 'state busy',
@@ -36,6 +116,11 @@ const AgentsTab = ({
   isLoading: boolean;
 }) => {
   const rows = buildAgentRows({ agentRows, queues, usersOnlineStatus, activeQueueCalls });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const onlineCount = rows.filter((row) => row.isOnline).length;
   const onCallCount = rows.filter(
@@ -107,6 +192,13 @@ const AgentsTab = ({
         ) : (
           <span style={{ color: 'var(--ink-4)' }}>00:00:00</span>
         ),
+    },
+    {
+      header: 'Duty',
+      accessorKey: 'duty',
+      cell: ({ row }: any) => (
+        <DutyCell userUuid={String(row.original.uuid || row.original.user_uuid || '')} now={now} />
+      ),
     },
     { header: 'Queue / Campaign', accessorKey: 'queueOrCampaign' },
     { header: 'Caller ID', accessorKey: 'callerId' },

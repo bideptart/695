@@ -45,6 +45,8 @@ export const COMPANY_SECTIONS: CompanySection[] = [
    * untouched, so /admin-settings/company/calling still opens if typed. */
   { path: 'messaging', label: 'Messaging' },
   { path: 'policies', label: 'Policies' },
+  /* What an agent picks when stepping away from the queues; soft allowances. */
+  { path: 'break-reasons', label: 'Break reasons' },
   { path: 'security', label: 'Security' },
   /* Company-wide handset rules (admin password, self setup). The list of
      handsets is a separate screen, Company › Desk phones. */

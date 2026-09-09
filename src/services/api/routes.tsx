@@ -638,6 +638,13 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/analytics',
   },
+  /* The dialer engine's own board, over HTTP. The same object the engine
+     pushes on "campaign-live-stats", so a screen can have it immediately
+     instead of waiting for the next push - or when the socket never arrives. */
+  CAMPAIGN_LIVE_SNAPSHOT: {
+    METHOD: 'POST',
+    URL: '/api/campaign/live/snapshot',
+  },
   GROUP_LIST: {
     METHOD: 'POST',
     URL: '/api/contact/group/list',
@@ -1273,6 +1280,14 @@ export const routes = {
   MAKE_CALLQUEUE_AVAILABLE: {
     METHOD: 'POST',
     URL: '/api/call-queue/agent/status',
+  },
+  AGENT_DUTY: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/agent/duty',
+  },
+  AGENT_DUTY_LIST: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/agent/duty/list',
   },
   USER_BASED_CAMPAIGNS_LIST: {
     METHOD: 'POST',

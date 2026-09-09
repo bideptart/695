@@ -2100,6 +2100,23 @@ export const getCallingRules = (country: string) => {
   });
 };
 
+/**
+ * The live dialer board for one campaign.
+ *
+ * A 404 is an ANSWER here, not a failure: either the campaign is not running,
+ * or this deployment's campaign-api predates the route. Both mean "there is no
+ * board", which the page already handles by showing the stored record — so the
+ * global error toast is suppressed rather than shouting on every page load.
+ */
+export const getCampaignLiveSnapshot = (data: { campaignId: string }) => {
+  return apiClient({
+    method: routes.CAMPAIGN_LIVE_SNAPSHOT.METHOD,
+    url: routes.CAMPAIGN_LIVE_SNAPSHOT.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const getDispositions = (data: any) => {
   return apiClient({
     method: routes.DISPOSITION_LIST.METHOD,
@@ -2184,6 +2201,29 @@ export const getUsersSkills = (data: any) => {
 };
 
 /* Skill categories: the headings skills sit under (Language, Sales...). */
+/* The duty axis: start / break / end shift, or ready again, for oneself or
+   (managers) for somebody else; and everyone's duty on the company's queues. */
+export const setAgentDuty = (data: {
+  action: 'start' | 'break' | 'end' | 'ready';
+  user_uuid?: string;
+  reason_id?: string;
+  reason?: string;
+}) => {
+  return apiClient({
+    method: routes.AGENT_DUTY.METHOD,
+    url: routes.AGENT_DUTY.URL,
+    data,
+  });
+};
+
+export const listAgentDuty = (data: { user_uuids?: string[] }) => {
+  return apiClient({
+    method: routes.AGENT_DUTY_LIST.METHOD,
+    url: routes.AGENT_DUTY_LIST.URL,
+    data,
+  });
+};
+
 export const getSkillCategories = (data: any) => {
   return apiClient({
     method: routes.SKILL_CATEGORY_LIST.METHOD,
