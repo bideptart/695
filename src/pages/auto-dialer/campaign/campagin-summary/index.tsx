@@ -445,7 +445,10 @@ const CampaignRecord = () => {
           key: 'attempted',
           label: 'Attempted',
           value: fmt(run?.dialed),
-          sub: `${fmt(live?.calls?.linesInUse)} in flight now · 30 days`,
+          /* "In flight" counts every call the board has up, an agent's own
+             preview dial included; linesInUse counts only the engine's lines
+             and read 0 while an agent was talking. */
+          sub: `${fmt(activeCalls.length)} in flight now · 30 days`,
         },
         {
           key: 'connected',
