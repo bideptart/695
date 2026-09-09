@@ -452,6 +452,40 @@ const DialpadCampaignOverview = ({
     refetchOnWindowFocus: false,
   });
 
+  /**
+   * The reason the engine gave for holding the leads this agent cannot see, and
+   * when it releases them.
+   *
+   * `campaignContactCards` is the raw lead list from the API - future leads
+   * included; `applyNewCampaignContacts` filters them out for dialling but they
+   * are still here, carrying the engine's own `dialerHeldReason` and the
+   * `startExecutionDate` it pushed them to. Nothing was reading either, so an
+   * agent saw "scheduled for later" and no way to find out why or for how long.
+   * Reads only what is present: no reason stored means no claim made.
+   */
+  const heldLeadExplanation = useMemo(() => {
+    const cards = Array.isArray(campaignContactCards) ? campaignContactCards : [];
+    const now = Date.now();
+    const future = cards
+      .map((card: any) => ({
+        reason: String(card?.dialerHeldReason || '').trim(),
+        at: card?.startExecutionDate ? new Date(card.startExecutionDate).getTime() : NaN,
+      }))
+      .filter((row) => Number.isFinite(row.at) && row.at > now);
+    if (!future.length) return null;
+    const soonest = future.reduce((best, row) => (row.at < best.at ? row : best), future[0]);
+    const withReason = future.find((row) => row.reason) || soonest;
+    const when = Number.isFinite(soonest.at)
+      ? new Date(soonest.at).toLocaleString(undefined, {
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+    if (!withReason.reason && !when) return null;
+    return { reason: withReason.reason, when };
+  }, [campaignContactCards]);
+
   const statsReason = useMemo(() => {
     const stats = liveStats;
     if (!stats || String(stats?.campaignId || '') !== String(resolvedCampaignId || '')) return '';
@@ -466,6 +500,19 @@ const DialpadCampaignOverview = ({
       return 'Every contact on this campaign has been called.';
     }
     if (due === 0 && future > 0) {
+      /* "Scheduled for later" reads as somebody's choice, and it usually is not
+         one. The commonest reason by far is the per-lead calling window holding
+         a number because it is outside ITS OWN local hours - the engine writes
+         that sentence onto the lead as `dialerHeldReason` and the time it will
+         be released as `startExecutionDate`, and the browser already receives
+         both on the future leads it filters out.
+         So say what is actually happening and when it ends, rather than leaving
+         an agent to watch a countdown that cannot produce a call. */
+      const held = heldLeadExplanation;
+      const count = future === 1 ? '1 contact is' : `${future} contacts are`;
+      if (held?.reason) {
+        return `${count} being held: ${held.reason}${held.when ? ` They become callable ${held.when}.` : ''}`;
+      }
       return future === 1
         ? '1 contact is scheduled for later, so there is nothing to call yet.'
         : `${future} contacts are scheduled for later, so there is nothing to call yet.`;
@@ -477,7 +524,7 @@ const DialpadCampaignOverview = ({
     if (health === 'line_limit') return 'Holding at the campaign’s line limit.';
     if (health === 'paused' || health === 'not_started') return 'This campaign is not running.';
     return '';
-  }, [liveStats, resolvedCampaignId]);
+  }, [liveStats, resolvedCampaignId, heldLeadExplanation]);
 
   /* Three sources, most authoritative first: what the dialer engine pushes,
      what the server said when it handed back nothing, and what can be worked

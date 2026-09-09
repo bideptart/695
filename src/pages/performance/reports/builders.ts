@@ -5,6 +5,7 @@ import {
   callWaitSeconds,
   isMissedCall,
 } from '@/hooks/use-call-stats';
+import { SERVICE_LEVEL_DEFAULTS, type ServiceLevelTarget } from '@/lib/queue-service-target';
 import { formatSecsToClock } from '../format';
 import { clockText, pctText } from '@/lib/agent-day';
 
@@ -27,6 +28,9 @@ export type ReportTable = {
 
 export type ReportContext = {
   rows: any[];
+  /** Each queue's own target and short-abandon floor, keyed by queue uuid.
+      A queue absent here is measured against the platform defaults. */
+  targetsByQueue?: Record<string, ServiceLevelTarget>;
   isSampled: boolean;
   agentStatsRows: any[];
   /** Agent-day summary rows (one per agent per day) from the duty history. */
@@ -37,7 +41,9 @@ export type ReportContext = {
   contactLists: any[];
 };
 
-const SERVICE_LEVEL_TARGET_SEC = 20;
+/* The platform's defaults, for calls that belong to no queue or to a queue that
+   set nothing of its own. A queue's own numbers arrive through the context. */
+const SERVICE_LEVEL_TARGET_SEC = SERVICE_LEVEL_DEFAULTS.seconds;
 
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—');
 const avg = (values: number[]) =>
@@ -55,17 +61,20 @@ const isAnswered = (row: any) => callTalkSeconds(row) > 0;
  * nor pad out its totals. Without this rule a run of instant failures reads as
  * customers abandoning, which points the investigation the wrong way.
  */
-const SHORT_ABANDON_SEC = 5;
+const SHORT_ABANDON_SEC = SERVICE_LEVEL_DEFAULTS.shortAbandonSeconds;
 
-const isShortAbandon = (row: any) =>
-  !isAnswered(row) && Math.max(callWaitSeconds(row), callTotalSeconds(row)) < SHORT_ABANDON_SEC;
+const isShortAbandon = (row: any, floorSec: number = SHORT_ABANDON_SEC) =>
+  !isAnswered(row) && Math.max(callWaitSeconds(row), callTotalSeconds(row)) < floorSec;
 
-/** Offered / handled / abandoned / SL / ASA / AHT for an arbitrary set of calls. */
-const summarise = (calls: any[]) => {
-  const counted = calls.filter((row) => !isShortAbandon(row));
+/** Offered / handled / abandoned / SL / ASA / AHT for an arbitrary set of calls,
+    measured against a queue's own target and floor when one is given. */
+const summarise = (calls: any[], target?: ServiceLevelTarget) => {
+  const targetSec = target?.seconds ?? SERVICE_LEVEL_TARGET_SEC;
+  const floorSec = target?.shortAbandonSeconds ?? SHORT_ABANDON_SEC;
+  const counted = calls.filter((row) => !isShortAbandon(row, floorSec));
   const handled = counted.filter(isAnswered);
   const abandoned = counted.filter(isMissedCall);
-  const withinTarget = handled.filter((row) => callWaitSeconds(row) <= SERVICE_LEVEL_TARGET_SEC);
+  const withinTarget = handled.filter((row) => callWaitSeconds(row) <= targetSec);
   return {
     offered: calls.length,
     shortAbandons: calls.length - counted.length,
@@ -101,8 +110,8 @@ const SUMMARY_HEAD = [
   'Total talk',
 ];
 
-const summaryCells = (calls: any[]) => {
-  const s = summarise(calls);
+const summaryCells = (calls: any[], target?: ServiceLevelTarget) => {
+  const s = summarise(calls, target);
   return [
     s.offered,
     s.handled,
@@ -116,19 +125,28 @@ const summaryCells = (calls: any[]) => {
 };
 
 const slNote =
-  `SL % counts calls answered within ${SERVICE_LEVEL_TARGET_SEC}s. Hang-ups inside ` +
-  `${SHORT_ABANDON_SEC}s are counted as misdials, not abandonment, and are left out of ` +
+  `SL % counts calls answered within each queue's own target (${SERVICE_LEVEL_TARGET_SEC}s ` +
+  `where a queue has not set one). Hang-ups faster than the queue's floor (${SHORT_ABANDON_SEC}s ` +
+  `unless it chose otherwise) are counted as misdials, not abandonment, and are left out of ` +
   `both SL % and Abandoned % — Offered still shows every call. Internal calls between ` +
   `extensions are not included in any of these reports.`;
 
+/* Which queue a group of calls belongs to, so its own target can be looked up.
+   Reports group by the queue's name; the uuid rides on each row. */
+const targetForCalls = (ctx: ReportContext, calls: any[]): ServiceLevelTarget | undefined => {
+  const uuid = String(calls[0]?.forward_value || calls[0]?.forward_uuid || '').trim();
+  return uuid ? ctx.targetsByQueue?.[uuid] : undefined;
+};
+
 /* ------------------------------------------------------------------ queues */
 
-export const queueSummary = ({ rows }: ReportContext): ReportTable => {
+export const queueSummary = (ctx: ReportContext): ReportTable => {
+  const { rows } = ctx;
   const queueCalls = rows.filter(isQueueCall);
   const grouped = groupBy(queueCalls, queueNameOf);
   const tableRows = Array.from(grouped.entries())
     .sort((a, b) => b[1].length - a[1].length)
-    .map(([name, calls]) => [name, ...summaryCells(calls)]);
+    .map(([name, calls]) => [name, ...summaryCells(calls, targetForCalls(ctx, calls))]);
   return {
     head: ['Queue', ...SUMMARY_HEAD],
     rows: tableRows,
