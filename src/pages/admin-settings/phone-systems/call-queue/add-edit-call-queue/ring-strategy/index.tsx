@@ -20,7 +20,6 @@ import {
   LAST_AGENT_MODES,
   ROUTING_EVALUATIONS,
   ROUTING_PRIORITIES,
-  WAITING_LIMITS,
 } from '../../constant';
 import StarRating from '@/components/custom/star-rating';
 import { Link } from 'react-router-dom';
@@ -437,8 +436,8 @@ const RingStrategy = () => {
 
         <SettingRow
           label="Set a target for answering"
-          description="Reporting compares against this instead of showing a bare average, so a supervisor sees a number against a goal."
-          status="coming-soon"
+          description="The queue report measures against this instead of showing a bare average, so a supervisor sees a number against a goal. Off, and the report uses the platform's twenty seconds."
+          status={watch('settings.after_call.service_level.enabled') ? 'active' : 'off'}
           control={
             <Switch
               checked={!!watch('settings.after_call.service_level.enabled')}
@@ -476,13 +475,16 @@ const RingStrategy = () => {
       </SettingCard>
 
       {/* What happens while somebody waits.
-          Established systems all do three things here that we did not: offer a
-          callback so the caller can hang up and keep their place, tell them
-          where they are in the line, and repeat a message on a timer.
-          These controls are saved with the queue (since 7 Sep 2026 the site
-          sends them; the queue service accepts them). The switch acts on the
-          position announcement today; the wait-time estimate and the callback
-          offer are stored until the call path can act on them, and say so. */}
+          The position announcement and the wait estimate are both real: the
+          switch says the position, and the queue service works the estimate
+          out from the people on duty and how long this queue's calls take.
+          The third thing established systems do here - offer a callback and
+          ring the caller when their turn comes - is NOT offered, because it
+          needs two things this platform does not have yet: a recorded prompt
+          to make the offer in, and something that can place the return call.
+          A switch that reaches neither is worse than no switch, so the control
+          is not shown rather than shown with a promise on it. The stored
+          settings are left alone for when it is built. */}
       <SettingCard
         title="While the caller waits"
         description="What somebody hears, and what they can do, between joining the line and being answered."
@@ -503,8 +505,8 @@ const RingStrategy = () => {
 
         <SettingRow
           label="Tell them roughly how long"
-          description="An estimate from how long recent calls have taken. Better a rough number than silence."
-          status="coming-soon"
+          description="The queue works it out from the people on duty and how long its own calls take, and says it every minute or so. Nothing is said while it cannot be worked out honestly."
+          status={watch('settings.waiting.announce_wait_time') ? 'active' : 'off'}
           control={
             <Switch
               checked={!!watch('settings.waiting.announce_wait_time')}
@@ -515,109 +517,6 @@ const RingStrategy = () => {
           }
         />
 
-        <SettingRow
-          label="Offer to call them back"
-          description="They hang up and keep their place. The queue rings them when their turn comes, so a long wait does not have to be spent holding."
-          status="coming-soon"
-          control={
-            <Switch
-              checked={!!watch('settings.waiting.callback.enabled')}
-              onCheckedChange={(checked: boolean) =>
-                setValue('settings.waiting.callback.enabled', checked)
-              }
-            />
-          }
-        />
-
-        <SettingNest when={!!watch('settings.waiting.callback.enabled')}>
-          <SettingRow
-            label="Offer it once this many are waiting"
-            description="Below this, callers are likely to be answered quickly enough that offering would be a nuisance."
-            control={
-              <Input
-                type="number"
-                min={WAITING_LIMITS.offer_after_callers.min}
-                max={WAITING_LIMITS.offer_after_callers.max}
-                value={watch('settings.waiting.callback.offer_after_callers') ?? ''}
-                onChange={(event) =>
-                  setValue(
-                    'settings.waiting.callback.offer_after_callers',
-                    Number(event.target.value),
-                  )
-                }
-              />
-            }
-          />
-          <SettingRow
-            label="Or once the wait passes (minutes)"
-            description="Whichever happens first."
-            control={
-              <Input
-                type="number"
-                min={WAITING_LIMITS.offer_after_minutes.min}
-                max={WAITING_LIMITS.offer_after_minutes.max}
-                value={watch('settings.waiting.callback.offer_after_minutes') ?? ''}
-                onChange={(event) =>
-                  setValue(
-                    'settings.waiting.callback.offer_after_minutes',
-                    Number(event.target.value),
-                  )
-                }
-              />
-            }
-          />
-          <SettingRow
-            label="Try this many times"
-            description="If nobody picks up when the queue rings them back."
-            control={
-              <Input
-                type="number"
-                min={WAITING_LIMITS.max_attempts.min}
-                max={WAITING_LIMITS.max_attempts.max}
-                value={watch('settings.waiting.callback.max_attempts') ?? ''}
-                onChange={(event) =>
-                  setValue('settings.waiting.callback.max_attempts', Number(event.target.value))
-                }
-              />
-            }
-          />
-          <SettingRow
-            label="Wait between tries (minutes)"
-            description="Long enough that a second ring is not an annoyance."
-            control={
-              <Input
-                type="number"
-                min={WAITING_LIMITS.retry_after_minutes.min}
-                max={WAITING_LIMITS.retry_after_minutes.max}
-                value={watch('settings.waiting.callback.retry_after_minutes') ?? ''}
-                onChange={(event) =>
-                  setValue(
-                    'settings.waiting.callback.retry_after_minutes',
-                    Number(event.target.value),
-                  )
-                }
-              />
-            }
-          />
-          <SettingRow
-            label="Give up after (hours)"
-            description="Past this the callback is dropped rather than ringing somebody about a problem from yesterday."
-            control={
-              <Input
-                type="number"
-                min={WAITING_LIMITS.expires_after_hours.min}
-                max={WAITING_LIMITS.expires_after_hours.max}
-                value={watch('settings.waiting.callback.expires_after_hours') ?? ''}
-                onChange={(event) =>
-                  setValue(
-                    'settings.waiting.callback.expires_after_hours',
-                    Number(event.target.value),
-                  )
-                }
-              />
-            }
-          />
-        </SettingNest>
       </SettingCard>
 
       <div className="w-full">

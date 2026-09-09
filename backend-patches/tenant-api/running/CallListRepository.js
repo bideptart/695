@@ -1618,6 +1618,21 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             const endUtc = moment_timezone_1.default.tz(request.filter_date.to, timezone).endOf("day").utc().format("YYYY-MM-DD HH:mm:ss");
             where.start_stamp = { [sequelize_1.Op.between]: [startUtc, endUtc] };
         }
+        /* Each queue's own answering target, as the gateway sent it: a CASE on
+           the queue id, so one grouped query measures every queue against its own
+           number. Anything not sent, or out of range, keeps the platform's long
+           standing 20 seconds. */
+        const serviceLevels = (request).service_levels || {};
+        const slPairs = Object.entries(serviceLevels)
+            .map(([uuid, seconds]) => [String(uuid).replace(/[^A-Za-z0-9_-]/g, ""), Number(seconds) || 0])
+            /* A target of zero means the queue never set one, and that must fall back
+               to the platform's 20 seconds - not to one second, which would read as a
+               collapsed service level. */
+            .filter(([uuid, seconds]) => uuid && seconds > 0)
+            .map(([uuid, seconds]) => [uuid, Math.max(1, Math.min(600, seconds))]);
+        const slCase = slPairs.length
+            ? "CASE forward_value " + slPairs.map(([uuid, seconds]) => `WHEN '${uuid}' THEN ${seconds}`).join(" ") + " ELSE 20 END"
+            : "20";
         // Step 1: Get rows grouped by queue + destination (agent)
         const rows = await CallsHistory.findAll({
             attributes: [
@@ -1633,7 +1648,10 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
                 [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN call_flow IS NOT NULL AND call_flow != '' AND JSON_VALID(call_flow) THEN sipcall_id END)"), "routed_calls"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN call_flow IS NOT NULL AND call_flow != '' AND JSON_VALID(call_flow) AND bridge_uuid IS NOT NULL AND bridge_uuid != '' AND CAST(JSON_EXTRACT(call_flow, '$.round') AS UNSIGNED) = 1 THEN sipcall_id END)"), "answered_first_round"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN call_flow IS NOT NULL AND call_flow != '' AND JSON_VALID(call_flow) AND JSON_EXTRACT(call_flow, '$.dropped') = true THEN sipcall_id END)"), "skill_dropped"],
-                [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN call_flow IS NOT NULL AND call_flow != '' AND JSON_VALID(call_flow) AND CAST(JSON_EXTRACT(call_flow, '$.held') AS UNSIGNED) > 0 THEN sipcall_id END)"), "held_for_priority"]
+                [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN call_flow IS NOT NULL AND call_flow != '' AND JSON_VALID(call_flow) AND CAST(JSON_EXTRACT(call_flow, '$.held') AS UNSIGNED) > 0 THEN sipcall_id END)"), "held_for_priority"],
+                /* Measured against the queue's own target rather than a fixed 20 seconds. */
+                [(0, sequelize_1.literal)(`MAX(${slCase})`), "service_level_seconds"],
+                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN COALESCE(billsec, 0) > 0 AND waitsec IS NOT NULL AND waitsec != '' AND CAST(waitsec AS UNSIGNED) <= (${slCase}) THEN sipcall_id END)`), "answered_within_target"]
             ],
             where,
             group: ["forward_value", "destination_number"],
@@ -1655,6 +1673,8 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
                     answered_first_round: 0,
                     skill_dropped: 0,
                     held_for_priority: 0,
+                    answered_within_target: 0,
+                    service_level_seconds: 20,
                     destinations: [],
                     count: 0
                 };
@@ -1671,7 +1691,9 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
                 routed_calls: Number(r.routed_calls || 0),
                 answered_first_round: Number(r.answered_first_round || 0),
                 skill_dropped: Number(r.skill_dropped || 0),
-                held_for_priority: Number(r.held_for_priority || 0)
+                held_for_priority: Number(r.held_for_priority || 0),
+                answered_within_target: Number(r.answered_within_target || 0),
+                service_level_seconds: Number(r.service_level_seconds || 20)
             };
             queueMap[r.queue_uuid].destinations.push(agentData);
             // Aggregate for queue level
@@ -1685,6 +1707,8 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             queueMap[r.queue_uuid].answered_first_round += agentData.answered_first_round;
             queueMap[r.queue_uuid].skill_dropped += agentData.skill_dropped;
             queueMap[r.queue_uuid].held_for_priority += agentData.held_for_priority;
+            queueMap[r.queue_uuid].answered_within_target += agentData.answered_within_target;
+            queueMap[r.queue_uuid].service_level_seconds = agentData.service_level_seconds;
             queueMap[r.queue_uuid].count += 1;
         });
         // Step 3: Compute final avg waiting/engage time for queue level
@@ -1700,6 +1724,13 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             answered_first_round: q.answered_first_round,
             skill_dropped: q.skill_dropped,
             held_for_priority: q.held_for_priority,
+            answered_within_target: q.answered_within_target,
+            service_level_seconds: q.service_level_seconds,
+            /* Out of the calls that were answered: a queue that answered nothing has no
+               service level, which is not the same as a service level of zero. */
+            service_level_percent: q.answered_calls
+                ? Math.round((q.answered_within_target / q.answered_calls) * 1000) / 10
+                : null,
             destinations: q.destinations
         }));
         return { limit: (_f = request.limit) !== null && _f !== void 0 ? _f : 50, rows: result };

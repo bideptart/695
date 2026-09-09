@@ -307,6 +307,9 @@ local function get_available_agents(queue, strategy)
 
   -- What the picker decided, on the channel for the call record. The last
   -- answer before an agent picks up (or the queue gives up) is what stays.
+  -- The picker's own estimate for this caller, kept for the announcement.
+  local told_wait = tonumber(data.estimated_wait_seconds)
+  wait_estimate_seconds = told_wait
   route_polls = route_polls + 1
   local r = data.routing
   if type(r) == "table" then
@@ -572,6 +575,15 @@ if announce_interval < 30 then announce_interval = 30 end
 -- welcome has only just finished, and a number spoken over it is lost.
 local announce_first_after = 10
 local announce_last_played = 0
+-- "The estimated hold time is N minutes." On only when the dialplan says
+-- this queue wants it. The number itself comes from the agent picker, which
+-- is the only thing that knows the line, the people on duty and how long
+-- this queue's calls take.
+local announce_wait = (session:getVariable("cc_announce_wait") or "") == "1"
+local wait_estimate_seconds = nil
+local wait_announce_last_played = 0
+local wait_sounds = "/etc/freeswitch/sounds/en/us/callie/"
+local wait_max_minutes = 30
 local position_realm = "queue_line_" .. queue_key
 local position_joined = os.time()
 local position_sounds = "/etc/freeswitch/sounds/mcm/queue/"
@@ -831,12 +843,58 @@ local function play_position()
   freeswitch.consoleLog("notice", "Told caller [" .. caller_uuid .. "] they are number " .. position .. " in queue [" .. queue_key .. "]\n")
 end
 
+-- "The estimated hold time is N minutes", on its own timer. Silence whenever
+-- the number would be a guess: unknown, zero, or beyond half an hour.
+local function play_wait_estimate()
+  if not announce_wait or not session:ready() then
+    return
+  end
+
+  local seconds = tonumber(wait_estimate_seconds)
+  if not seconds or seconds <= 0 then
+    return
+  end
+
+  local minutes = math.floor((seconds + 59) / 60)
+  if minutes < 1 then minutes = 1 end
+  if minutes > wait_max_minutes then
+    return
+  end
+
+  local now = os.time()
+  if wait_announce_last_played == 0 then
+    wait_announce_last_played = now - announce_interval + announce_first_after
+    return
+  end
+  if (now - wait_announce_last_played) < announce_interval then
+    return
+  end
+  -- One thing at a time: never on top of the repeating message or the position.
+  if repeat_last_played == now or announce_last_played == now then
+    return
+  end
+
+  local minute_file = (minutes == 1) and "time/8000/minute.wav" or "time/8000/minutes.wav"
+  local media = string.format("file_string://%sivr/8000/ivr-estimated_hold_time.wav!%sdigits/%d.wav!%s%s",
+    wait_sounds, position_sounds, minutes, wait_sounds, minute_file)
+
+  local api = freeswitch.API()
+  -- Same reason as the position announcement: the hold audio is displaced into
+  -- the channel and would otherwise play over this.
+  api:executeString(string.format("uuid_displace %s stop", caller_uuid))
+  api:executeString(string.format("uuid_broadcast %s playback::%s aleg", caller_uuid, media))
+  wait_announce_last_played = now
+  wait_media_last_started = now
+  freeswitch.consoleLog("notice", "Told caller [" .. caller_uuid .. "] the wait is about " .. minutes .. " minute(s) in queue [" .. queue_key .. "]\n")
+end
+
 local function refresh_wait_media()
   -- Before the early returns below: the repeating message is its own recording
   -- on its own timer, and must still play when the hold audio is a blocking
   -- stream or absent entirely.
   play_repeat_media()
   play_position()
+  play_wait_estimate()
 
   if not wait_media_active or waiting_media == "" or not session:ready() or is_blocking_wait_media(waiting_media) then
     return

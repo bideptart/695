@@ -22,6 +22,24 @@ const formatDuration = (seconds: number): string => {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
 
+/* The percentage the queue asked to hit, from its own settings. The figure
+   next to it comes from the report and is measured against the queue's own
+   seconds; this is only the goal to compare it with. */
+const serviceLevelTarget = (item: any): number | null => {
+  const raw = item?.settings;
+  let settings = raw;
+  if (typeof raw === 'string') {
+    try {
+      settings = JSON.parse(raw || '{}');
+    } catch {
+      return null;
+    }
+  }
+  const level = settings?.after_call?.service_level;
+  const percent = Number(level?.percent);
+  return level?.enabled && Number.isFinite(percent) && percent > 0 ? percent : null;
+};
+
 const QueueCallLogs = () => {
   // const [dropdownVal, setDropdownVal] = useState(dropdownCallInitialVal);
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -147,7 +165,25 @@ const QueueCallLogs = () => {
                               {formatDuration(item?.queue_stats?.avg_engage_time)}
                             </span>
                           </span>
-                          {Number(item?.queue_stats?.routed_calls) > 0 && (
+                          {item?.queue_stats?.service_level_percent !== null &&
+                            item?.queue_stats?.service_level_percent !== undefined && (
+                              <span
+                                title={`Answered within ${item?.queue_stats?.service_level_seconds ?? 20}s, out of the calls this queue answered`}
+                              >
+                                Service level :{' '}
+                                <span className="font-semibold text-gray-800">
+                                  {item.queue_stats.service_level_percent}%
+                                </span>
+                                <span className="text-gray-500">
+                                  {' '}
+                                  in {item?.queue_stats?.service_level_seconds ?? 20}s
+                                  {serviceLevelTarget(item)
+                                    ? ` · target ${serviceLevelTarget(item)}%`
+                                    : ''}
+                                </span>
+                              </span>
+                            )}
+                                                    {Number(item?.queue_stats?.routed_calls) > 0 && (
                             <>
                               <span title="Answered by the first group the queue rang, before it widened">
                                 Answered in round 1 :{' '}

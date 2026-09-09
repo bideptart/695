@@ -205,10 +205,26 @@ def fetch_greeting(company_uuid, file_name, log=None):
     if not client or not bucket:
         return None
 
-    key = "%s/greeting/%s" % (company_uuid, file_name)
+    # A company's own recording lives under its uuid; the ones the platform
+    # ships for everybody live under , which is where the
+    # media API's getDefaultPresignedUrl reads them from too. Both are tried,
+    # company first, because a company that recorded its own greeting means
+    # that one - and without the second key every stock greeting fetched
+    # nothing and the caller heard only the beep.
+    keys = [
+        "%s/greeting/%s" % (company_uuid, file_name),
+        "default/recording/%s" % file_name,
+    ]
     try:
-        obj = client.get_object(Bucket=bucket, Key=key)
-        body = obj["Body"].read()
+        body = None
+        for key in keys:
+            try:
+                obj = client.get_object(Bucket=bucket, Key=key)
+                body = obj["Body"].read()
+                if body:
+                    break
+            except Exception:
+                continue
         if not body:
             return None
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -287,6 +303,7 @@ def queue_record(queue_id, log=None):
             {"_id": ObjectId(key)},
             {"settings.media": 1, "settings.ring_strategy": 1, "settings.wrapup_time": 1,
              "settings.operational_hours": 1,
+             "settings.waiting": 1,
              "company_uuid": 1},
         )
     except Exception as e:
@@ -344,6 +361,22 @@ def queue_audio_actions(queue_id, company_uuid, log=None):
 STRATEGY_VARIABLE = "cc_ring_strategy"
 WRAPUP_VARIABLE = "cc_wrapup_time"
 MAX_CALLERS_VARIABLE = "cc_max_callers"
+
+# "You are caller number N" while somebody waits. The script counts the line
+# with mod_hash and speaks the number from files under /etc/freeswitch/sounds;
+# all the dialplan says is whether this queue wants it and how often.
+ANNOUNCE_POSITION_VARIABLE = "cc_announce_position"
+ANNOUNCE_INTERVAL_VARIABLE = "cc_announce_interval"
+# "The estimated hold time is N minutes." The number comes from the agent
+# picker, which knows the line and the people on duty; all the dialplan says
+# is whether this queue wants it.
+ANNOUNCE_WAIT_VARIABLE = "cc_announce_wait"
+# Between the first and second announcement, and each one after. Under thirty
+# seconds it is nagging; over a few minutes the caller has forgotten they were
+# told.
+ANNOUNCE_INTERVAL_DEFAULT = 60
+ANNOUNCE_INTERVAL_MIN = 30
+ANNOUNCE_INTERVAL_MAX = 600
 
 # The spellings the switch and the service both understand. Anything outside
 # this is dropped rather than passed on: an unknown value would be forwarded to
@@ -406,7 +439,81 @@ def queue_behaviour_actions(queue):
     callers = queue_max_callers(queue)
     if callers:
         actions.append({"application": "set", "data": "%s=%d" % (MAX_CALLERS_VARIABLE, callers)})
+    interval = queue_announce_interval(queue)
+    if interval:
+        actions.append({"application": "set", "data": "%s=1" % ANNOUNCE_POSITION_VARIABLE})
+        actions.append({"application": "set", "data": "%s=%d" % (ANNOUNCE_INTERVAL_VARIABLE, interval)})
+    # The wait announcement stands on its own: a queue can want it without
+    # wanting the position, and then it still needs the shared interval.
+    if queue_announce_wait(queue):
+        actions.append({"application": "set", "data": "%s=1" % ANNOUNCE_WAIT_VARIABLE})
+        if not interval:
+            actions.append({"application": "set", "data": "%s=%d" % (
+                ANNOUNCE_INTERVAL_VARIABLE, announce_interval_seconds(queue))})
     return actions
+
+
+def queue_announce_wait(queue):
+    """True when this queue's admin switched on "tell them roughly how long"."""
+    if not isinstance(queue, dict):
+        return False
+    settings = queue.get("settings")
+    waiting = settings.get("waiting") if isinstance(settings, dict) else None
+    if not isinstance(waiting, dict):
+        return False
+    return waiting.get("announce_wait_time") is True
+
+
+def queue_announce_position(queue):
+    """True when this queue's admin switched on "tell them where they are"."""
+    if not isinstance(queue, dict):
+        return False
+    settings = queue.get("settings")
+    waiting = settings.get("waiting") if isinstance(settings, dict) else None
+    if not isinstance(waiting, dict):
+        return False
+    return waiting.get("announce_position") is True
+
+
+def announce_interval_seconds(queue):
+    """The interval the queue's repeating message uses, clamped, regardless of
+    which announcements are switched on."""
+    settings = queue.get("settings") if isinstance(queue, dict) else None
+    media = settings.get("media") if isinstance(settings, dict) else None
+    block = media.get("delay") if isinstance(media, dict) else None
+    raw = block.get("interval_seconds") if isinstance(block, dict) else None
+    try:
+        seconds = int(raw)
+    except (TypeError, ValueError):
+        return ANNOUNCE_INTERVAL_DEFAULT
+    if seconds <= 0:
+        return ANNOUNCE_INTERVAL_DEFAULT
+    return max(ANNOUNCE_INTERVAL_MIN, min(ANNOUNCE_INTERVAL_MAX, seconds))
+
+
+def queue_announce_interval(queue):
+    """Seconds between position announcements, or 0 when the queue does not want them.
+
+    The screen has no interval control of its own; the repeating-message
+    interval is reused when one is set, because a caller who is told their
+    place and played a reminder on two different clocks hears a muddle. Bounds
+    are clamped rather than refused, as everywhere else in this file.
+    """
+    if not queue_announce_position(queue):
+        return 0
+    settings = queue.get("settings") if isinstance(queue, dict) else None
+    media = settings.get("media") if isinstance(settings, dict) else None
+    block = media.get("delay") if isinstance(media, dict) else None
+    raw = block.get("interval_seconds") if isinstance(block, dict) else None
+    try:
+        seconds = int(raw)
+    except (TypeError, ValueError):
+        return ANNOUNCE_INTERVAL_DEFAULT
+    if seconds < ANNOUNCE_INTERVAL_MIN:
+        return ANNOUNCE_INTERVAL_MIN
+    if seconds > ANNOUNCE_INTERVAL_MAX:
+        return ANNOUNCE_INTERVAL_MAX
+    return seconds
 
 
 def queue_max_callers(queue):
