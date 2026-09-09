@@ -2207,7 +2207,7 @@ def person_after_ring_actions(route, own_ext, domain, company_uuid):
             {"application": "lua", "data": FS_SCRIPTS + "save-voicemail.lua"},
         ]
     if kind == "EXTENSION":
-        return [{"application": "bridge", "data": f"[suppress_cng=true]user/{value}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{value}@{domain}"}]
+        return [{"application": "bridge", "data": f"[suppress_cng=true]user/{value}_web@{domain},{desk_legs(company_uuid, value, domain)}"}]
     if kind == "HANGUP":
         return [{"application": "hangup", "data": "NORMAL_CLEARING"}]
     return []
@@ -2310,7 +2310,7 @@ def department_record(db_name, group_uuid):
 # FreeSWITCH otherwise offers comfort-noise payload 13 to the browser, Chrome
 # then sends only CN packets while the agent is silent or muted, and the media
 # timer (which ignores CN) cuts the call. 11 of 33 dropped calls on 4-5 Sep 2026.
-def department_bridge_target(extensions, domain, strategy):
+def department_bridge_target(extensions, domain, strategy, company_uuid=None):
     """The bridge string that rings a group's members.
 
     Each member is reached on both their browser phone and their desk phone at
@@ -2322,7 +2322,7 @@ def department_bridge_target(extensions, domain, strategy):
     """
     if not extensions:
         return ""
-    per_member = [f"[suppress_cng=true]user/{ext}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{ext}@{domain}" for ext in extensions]
+    per_member = [f"[suppress_cng=true]user/{ext}_web@{domain},{desk_legs(company_uuid, ext, domain)}" for ext in extensions]
     separator = "," if strategy in ("", "ring_all", "simultaneous") else "|"
     return separator.join(per_member)
 
@@ -2559,6 +2559,69 @@ def room_phone_by_extension(company_uuid, extension):
     return name
 
 
+_desk_logins_cache = {}
+_desk_logins_cache_time = {}
+
+# Options on every desk-phone leg: no comfort noise (see department_bridge_target)
+# and an explicit codec list, because a browser caller already on opus would
+# otherwise be passed through as opus-only and the handset answers 488.
+DESK_LEG_OPTS = "suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus"
+
+
+def desk_logins(company_uuid, extension):
+    """The SIP logins of an extension's handsets, oldest first: "1000_p1",
+    "1000_p2" - or the bare "1000" for a handset provisioned before logins
+    carried a suffix. Empty when the extension has no handset.
+
+    Why the router dials these one by one instead of the bare login (proved
+    9 Sep 2026): the directory answers the bare login with a dial-string that
+    fans out to every handset, comma separated, and FreeSWITCH honours that
+    list only when the user/ leg is the ONLY leg of the bridge. Inside a
+    bridge that already has two legs - browser plus desk phone, which is every
+    person bridge - the leg is dialled "no-block" and the fan-out is cut to its
+    first element, the bare login, which no handset registers any more. The
+    desk phone then never rang on a colleague's call, in either direction.
+
+    Read-only and never raises: a lookup failure returns [] and the caller
+    dials the bare login as it always did.
+    """
+    if not company_uuid or not extension:
+        return []
+    key = (company_uuid, extension)
+    now = time.time()
+    if key in _desk_logins_cache and (now - _desk_logins_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return list(_desk_logins_cache[key])
+    logins = []
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT sip_username
+                FROM sip_devices
+                WHERE company_uuid = %s AND deleted_at IS NULL
+                  AND (sip_username = %s OR sip_username LIKE %s)
+                ORDER BY created_at ASC, id ASC
+            """, (company_uuid, extension, extension + "\\_p%"))
+            for row in cur.fetchall():
+                login = str(row.get("sip_username") or "").strip()
+                if login and login not in logins:
+                    logins.append(login)
+    except Exception as e:
+        log("warn", "desk phone logins lookup failed: %s" % e, extension=extension, company=company_uuid)
+        return []
+    _desk_logins_cache[key] = list(logins)
+    _desk_logins_cache_time[key] = now
+    return logins
+
+
+def desk_legs(company_uuid, extension, domain):
+    """The desk-phone part of a bridge: one leg per handset login, or the
+    bare user/<ext> leg when no handset is known (byte-for-byte what the
+    switch always dialled)."""
+    logins = desk_logins(company_uuid, extension) or [extension]
+    return ",".join("[%s]user/%s@%s" % (DESK_LEG_OPTS, login, domain) for login in logins)
+
+
 def internal_target_by_extension(db_name, extension):
     """A menu or a group reachable by dialling its extension from inside the
     company. Returns (context, uuid, name) - the context being the one a menu
@@ -2710,7 +2773,8 @@ def build_user_dialplan(params, user, domain, transfer=False):
             try:
                 if internal_plan and internal_plan.get("endpoints"):
                     person_bridge = render_bridge(internal_plan["endpoints"], dest_clean, domain,
-                                                  external=person_external_leg(company_uuid)) or None
+                                                  external=person_external_leg(company_uuid),
+                                                  logins=desk_logins(company_uuid, dest_clean)) or None
                     ring_seconds = int(internal_plan.get("ring_seconds") or ring_seconds)
                     if internal_plan["endpoints"].get("source") == "rows":
                         log("info", "person devices", src=caller_ext, dst=dest_clean,
@@ -2742,7 +2806,7 @@ def build_user_dialplan(params, user, domain, transfer=False):
                 # beep. `continue_on_fail` above is the other half: it is what
                 # lets a bridge that never connected reach that fallback at all.
                 {"application": "set", "data": "hangup_after_bridge=true"},
-                {"application": "bridge", "data": person_bridge or f"[suppress_cng=true]user/{dest_clean}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{dest_clean}@{domain}"},
+                {"application": "bridge", "data": person_bridge or f"[suppress_cng=true]user/{dest_clean}_web@{domain},{desk_legs(company_uuid, dest_clean, domain)}"},
                 # Direct calls used to end here: a colleague who was offline,
                 # busy or away gave the caller an instant failure (5 Sep 2026
                 # test: USER_NOT_REGISTERED in under a second). They now land
@@ -2788,8 +2852,7 @@ def build_user_dialplan(params, user, domain, transfer=False):
                 {"application": "set", "data": "ringback=%(2000,4000,440,480)"},
                 {"application": "set", "data": "instant_ringback=true"},
                 {"application": "set", "data": "hangup_after_bridge=true"},
-                {"application": "bridge",
-                 "data": f"[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{dest_clean}@{domain}"},
+                {"application": "bridge", "data": desk_legs(company_uuid, dest_clean, domain)},
             ]
             return build_internal_xml(context, f"room-{dest_clean}", actions)
 
@@ -3377,7 +3440,8 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
                 # colleague instead, the colleague rings the ordinary way.
                 if plan.get("endpoints"):
                     person_bridge = render_bridge(plan["endpoints"], own_ext, domain,
-                                                  external=person_external_leg(company_uuid)) or None
+                                                  external=person_external_leg(company_uuid),
+                                                  logins=desk_logins(company_uuid, own_ext)) or None
                     person_bridge_ext = own_ext
                     if plan["endpoints"].get("source") == "rows":
                         log("info", "person devices", did=dest, extension=own_ext,
@@ -3438,9 +3502,9 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             {"application": "set", "data": "hangup_after_bridge=true"},
         ] + (recording_actions(company_uuid) if should_record(recording_mode, "inbound") else []) + (ondemand_actions(company_uuid, "peer") if company_on_demand_enabled(db_name) else []) + [
             {"application": "bridge", "data": (person_bridge if person_bridge and person_bridge_ext == target_ext else None)
-                or (f"[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{target_ext}@{domain}"
+                or (desk_legs(company_uuid, target_ext, domain)
                     if room_phone_by_extension(company_uuid, target_ext)
-                    else f"[suppress_cng=true]user/{target_ext}_web@{domain},[suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus]user/{target_ext}@{domain}")},
+                    else f"[suppress_cng=true]user/{target_ext}_web@{domain},{desk_legs(company_uuid, target_ext, domain)}")},
         ] + after_ring
         return build_internal_xml("public", f"inbound-{dest}", channel_guard + actions)
 
@@ -3483,7 +3547,7 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             return build_internal_xml("public", f"group-{dest}", channel_guard + actions)
 
         ring_for = group.get("timeout") or ring_seconds or company_ring_seconds(db_name, company_uuid)
-        target = department_bridge_target(members, domain, group.get("strategy") or "ring_all")
+        target = department_bridge_target(members, domain, group.get("strategy") or "ring_all", company_uuid)
         recording_mode = company_recording_policy(db_name)
 
         log("info", "routing to group", did=dest, group=group_name,

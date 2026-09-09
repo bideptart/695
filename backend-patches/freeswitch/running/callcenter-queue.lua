@@ -409,6 +409,37 @@ local function record_agent_no_answer(agent_name, domain, queue_id)
   freeswitch.consoleLog("notice", "No-answer recorded for [" .. agent_name .. "]\n")
 end
 
+-- The handset logins registered for an extension, from the switch's own
+-- registration table: "1000_p1", "1000_p2". A bare "user/1000@realm" leg in
+-- an agent's contact must be replaced by one leg per handset, because the
+-- directory's fan-out for the bare login is only honoured when that leg is
+-- alone in the bridge; next to the browser leg it is dialled "no-block" and
+-- cut to its first element, the bare login that no handset registers any
+-- more (proved 9 Sep 2026: desk phones never rang on colleague calls).
+-- Empty when nothing is registered; the caller then keeps the bare leg.
+local function registered_handsets(ext, realm)
+  local out = {}
+  if not ext or ext == "" or not realm or realm == "" then
+    return out
+  end
+  local ok, regs = pcall(function()
+    return freeswitch.API():executeString("show registrations")
+  end)
+  if not ok or type(regs) ~= "string" then
+    return out
+  end
+  local seen = {}
+  for line in regs:gmatch("[^\r\n]+") do
+    local user, user_realm = line:match("^([^,]+),([^,]+),")
+    if user and user_realm == realm and user:match("^" .. ext .. "_p%d+$") and not seen[user] then
+      seen[user] = true
+      out[#out + 1] = user
+    end
+  end
+  table.sort(out)
+  return out
+end
+
 local function build_agent_dialstring(agent_contact, leg_timeout, agent_display_name, agent_extension)
   if not agent_contact or agent_contact == "" then
     return ""
@@ -480,8 +511,24 @@ local function build_agent_dialstring(agent_contact, leg_timeout, agent_display_
   -- and the desk phone leg carries the same cc_agent / X-ForwardType the
   -- call records and the agent screen read.
   local legs = {}
+  local wanted = {}
   for leg in string.gmatch(contact, "[^,]+") do
     leg = leg:gsub("^%s+", ""):gsub("%s+$", "")
+    local bare_ext, bare_realm = leg:match("^user/(%d+)@([^@/]+)$")
+    if bare_ext then
+      local handsets = registered_handsets(bare_ext, bare_realm)
+      if #handsets > 0 then
+        for _, login in ipairs(handsets) do
+          wanted[#wanted + 1] = "user/" .. login .. "@" .. bare_realm
+        end
+      else
+        wanted[#wanted + 1] = leg
+      end
+    elseif leg ~= "" then
+      wanted[#wanted + 1] = leg
+    end
+  end
+  for _, leg in ipairs(wanted) do
     if leg ~= "" then
       -- A desk phone speaks G.711 (and sometimes opus). A browser caller already
       -- on opus would otherwise be passed through as opus-only and the phone
