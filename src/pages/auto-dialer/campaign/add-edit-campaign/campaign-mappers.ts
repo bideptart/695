@@ -1,4 +1,5 @@
 import { toIso2 } from '@/lib/company-default-country';
+import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
 import moment from 'moment';
 import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/constants/forwarding-consts';
 import { CAMPAIGN_SETTINGS_CONST } from '@/constants/common-const';
@@ -339,7 +340,11 @@ export const buildCampaignUpsertPayload = ({
       ? formValues.declineDispositions.map((d: any) => String(d?._id ?? d)).filter(Boolean)
       : [],
     agentOwnedRecords: Boolean(formValues?.agentOwnedRecords),
-    country: toIso2(formValues?.country) || null,
+    /* The compliance country the Calling rules and Review steps showed: an
+       explicit choice, else the hours country standing in for it. Saving the
+       stand-in means the dialer's calling window and the number parser get a
+       real country instead of null and "the safest common rule". */
+    country: effectiveCampaignCountry(formValues?.country, hoursCountryOf(formValues)).iso2 || null,
     /* Defaults to false in all three places (initial value, write, read).
        The schema makes `script` required whenever agentScripting is true, so
        defaulting to true would fail validation on every new campaign, and

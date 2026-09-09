@@ -7,6 +7,7 @@ import { useUser } from '@/hooks/use-user';
 import parsePhoneNumberFromString from 'libphonenumber-js';
 import { Input } from '@/components/ui/input';
 import { calculateSelectedDays, getTodayInTimezone } from '@/lib/utils';
+import { chooseCampaignTimezone, isZoneKept, readBrowserZone } from '@/lib/campaign-timezone';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import ErrorTooltip from '@/components/custom/error-tooltip';
@@ -98,19 +99,29 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
     }
   }, [watchRegionalSettings?.country_code?.value]);
 
+  /* Which zone the campaign gets once a country is chosen. It used to be the
+     first in the country's list - alphabetical, so America/Adak for the
+     United States - and it ran on every edit, replacing whatever was saved.
+     The rule now lives in src/lib/campaign-timezone.ts: a saved zone that
+     belongs to the country is kept; else the browser's zone if it is in the
+     list; else the country's most common zone; never first-in-list. */
   useEffect(() => {
-    if (timezonesList?.length > 0) {
-      const firstTimezone = timezonesList[0];
-      setValue(
-        'settings.operational_hours.regional.timezone',
-        {
-          label: firstTimezone?.zoneName,
-          value: firstTimezone?.zoneName,
-        },
-        { shouldValidate: true },
-      );
-    }
-  }, [timezonesList]);
+    if (!timezonesList?.length) return;
+    const names: string[] = timezonesList.map((zone: any) => String(zone?.zoneName || ''));
+    if (isZoneKept(selectedTimezone, names)) return;
+    const chosen = chooseCampaignTimezone({
+      saved: selectedTimezone,
+      browserZone: readBrowserZone(),
+      countryIso: watchRegionalSettings?.country_code?.value,
+      zones: names,
+    });
+    if (!chosen) return;
+    setValue(
+      'settings.operational_hours.regional.timezone',
+      { label: chosen, value: chosen },
+      { shouldValidate: true },
+    );
+  }, [timezonesList, selectedTimezone, watchRegionalSettings?.country_code?.value, setValue]);
 
   // const today = new Date().toISOString().split('T')[0];
   const _start_date = watch('startDate');

@@ -5,9 +5,15 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { getCampaignDetail, makeCallQueueAvailable, validateCampaignLeadAssignment } from '@/services/api';
+import {
+  getCampaignDetail,
+  getDispositions,
+  makeCallQueueAvailable,
+  validateCampaignLeadAssignment,
+} from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { campaignWindow, explainEmptyOffer } from '@/lib/campaign-window';
+import { resolveCampaignDispositions, resolveSkipReasons } from '@/lib/campaign-skip-reasons';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -83,6 +89,9 @@ const getCampaignRows = (response: any) => {
   const payload = getCampaignPayload(response);
   return Array.isArray(payload?.rows) ? payload.rows : [];
 };
+
+/* Lead statuses with nothing left to do. */
+const TERMINAL_LEAD_STATUSES = new Set(['COMPLETED', 'ATTEMPT_LIMIT_EXHAUSTED', 'DNC', 'EXHAUSTED']);
 
 const isCampaignStopStatus = (status?: string) =>
   ['COMPLETED', 'COMPLETE', 'PAUSE'].includes(String(status || '').toUpperCase());
@@ -374,26 +383,59 @@ const DialpadCampaignOverview = ({
     'predictive-default';
   const accordionBehaviorKey = `${isPredictiveDialMethod ? 'predictive' : 'standard'}:${predictiveAutoCollapseKey}`;
   const canCall = Boolean(normalizedContactNumber && isRegistered);
-  /* The reasons this campaign asks for on a skip: the chosen dispositions the
-     campaign marked as skip reasons, by id, with their names from the same list. */
-  const skipReasons = useMemo(() => {
-    const ids = new Set(
-      (Array.isArray(activeCampaign?.declineDispositions) ? activeCampaign.declineDispositions : []).map(String),
-    );
-    if (!ids.size) return [];
-    return (Array.isArray(activeCampaign?.agentDisposition) ? activeCampaign.agentDisposition : [])
-      .filter((d: any) => ids.has(String(d?._id)))
-      .map((d: any) => ({ _id: String(d._id), name: String(d?.disposition?.name || '').trim() }))
-      .filter((d: any) => d.name);
-  }, [activeCampaign?.declineDispositions, activeCampaign?.agentDisposition]);
+  /* The row the agent joined from comes off /api/campaign/member-based, whose
+     $project names a fixed set of fields - and declineDispositions is not one
+     of them. So the skip reasons an admin ticked never reached the dialer: the
+     panel said "no skip reasons set up" over a campaign whose saved document
+     held two. When the joined row has no such field the full document is
+     fetched once and kept; a row that carries the field (a future projection,
+     a detail-page join) is read as it is. */
+  const joinedRowLacksSkipConfig =
+    Boolean(resolvedCampaignId) && !Array.isArray(activeCampaign?.declineDispositions);
+  const { data: campaignSkipConfig } = useQuery({
+    queryKey: ['campaignSkipConfig', resolvedCampaignId],
+    queryFn: () => getCampaignDetail({ campaignId: String(resolvedCampaignId) }),
+    select: (data: any) => data?.data?.data?.result,
+    enabled: joinedRowLacksSkipConfig,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+  /* The company's disposition list, the same source the campaign wizard names
+     its rows from. Same query key as the wizard, so the two share one fetch.
+     It names any id the campaign's own rows cannot (an older save, a stripped
+     projection) rather than dropping the button. */
+  const { data: companyDispositions = [] } = useQuery({
+    queryKey: ['getDispositionsList'],
+    queryFn: () => getDispositions({ page: 1, limit: 200 }),
+    select: (data: any) => data?.data?.data?.result?.rows || [],
+    enabled: Boolean(resolvedCampaignId),
+    staleTime: 60 * 60_000,
+  });
+  const skipReasonIds = Array.isArray(activeCampaign?.declineDispositions)
+    ? activeCampaign.declineDispositions
+    : campaignSkipConfig?.declineDispositions;
+  const campaignDispositionRows =
+    Array.isArray(activeCampaign?.agentDisposition) && activeCampaign.agentDisposition.length
+      ? activeCampaign.agentDisposition
+      : campaignSkipConfig?.agentDisposition;
+  /* The reasons this campaign asks for on a skip: the dispositions the admin
+     ticked as skip reasons, by id, named (src/lib/campaign-skip-reasons.ts). */
+  const skipReasons = useMemo(
+    () =>
+      resolveSkipReasons({
+        declineDispositions: skipReasonIds,
+        campaignDispositions: campaignDispositionRows,
+        companyDispositions,
+      }),
+    [skipReasonIds, campaignDispositionRows, companyDispositions],
+  );
   /* Every disposition the campaign switched on for its agents. The skip panel
      offers these below the note so a skipped lead can still be dispositioned,
      not only the narrower set an admin also ticked as a skip reason. */
-  const agentDispositions = useMemo(() => {
-    return (Array.isArray(activeCampaign?.agentDisposition) ? activeCampaign.agentDisposition : [])
-      .map((d: any) => ({ _id: String(d?._id || ''), name: String(d?.disposition?.name || '').trim() }))
-      .filter((d: any) => d._id && d.name);
-  }, [activeCampaign?.agentDisposition]);
+  const agentDispositions = useMemo(
+    () => resolveCampaignDispositions({ campaignDispositions: campaignDispositionRows, companyDispositions }),
+    [campaignDispositionRows, companyDispositions],
+  );
   /* Another call - an incoming one, a transfer - has the agent's attention.
      The preview clock stands still until it is over, so the agent comes back
      to the same record with the same time left. */
@@ -467,7 +509,11 @@ const DialpadCampaignOverview = ({
   const heldLeadExplanation = useMemo(() => {
     const cards = Array.isArray(campaignContactCards) ? campaignContactCards : [];
     const now = Date.now();
+    /* A lead that is already done (COMPLETED, EXHAUSTED, DNC) can still carry
+       the retry date it was given before its last call; it is not "scheduled
+       for later" and must not keep the card waiting on it. */
     const future = cards
+      .filter((card: any) => !TERMINAL_LEAD_STATUSES.has(String(card?.requestStatus || '').toUpperCase()))
       .map((card: any) => ({
         reason: String(card?.dialerHeldReason || '').trim(),
         at: card?.startExecutionDate ? new Date(card.startExecutionDate).getTime() : NaN,
@@ -488,6 +534,18 @@ const DialpadCampaignOverview = ({
   }, [campaignContactCards]);
 
   const statsReason = useMemo(() => {
+    /* The engine's last stats push can predate the call that finished the
+       campaign (the outcome webhook completes it, the board is dropped, and no
+       later push arrives), so the campaign's own status is read first. */
+    if (
+      ['COMPLETED', 'COMPLETE'].includes(
+        String(activeCampaign?.manualStatus || activeCampaign?.campaignStatus || '')
+          .trim()
+          .toUpperCase(),
+      )
+    ) {
+      return 'Every contact on this campaign has been called.';
+    }
     const stats = liveStats;
     if (!stats || String(stats?.campaignId || '') !== String(resolvedCampaignId || '')) return '';
     const leads = stats?.leads || {};
@@ -525,7 +583,7 @@ const DialpadCampaignOverview = ({
     if (health === 'line_limit') return 'Holding at the campaign’s line limit.';
     if (health === 'paused' || health === 'not_started') return 'This campaign is not running.';
     return '';
-  }, [liveStats, resolvedCampaignId, heldLeadExplanation]);
+  }, [liveStats, resolvedCampaignId, heldLeadExplanation, activeCampaign]);
 
   /* Three sources, most authoritative first: what the dialer engine pushes,
      what the server said when it handed back nothing, and what can be worked
@@ -1297,7 +1355,10 @@ const DialpadCampaignOverview = ({
     const activityStatus = String(ongoingCampaignActivity?.campaignStatus || '')
       .trim()
       .toUpperCase();
-    if (activityStatus !== 'PAUSE') return;
+    /* A campaign completing (the engine, or the outcome webhook after the last
+       connected call) is announced the same way a pause is, and the card must
+       stop offering and say it is finished rather than count down for ever. */
+    if (activityStatus !== 'PAUSE' && !['COMPLETED', 'COMPLETE'].includes(activityStatus)) return;
 
     setCampaignContactCards([]);
     setActiveCampaign((prev: any) => ({

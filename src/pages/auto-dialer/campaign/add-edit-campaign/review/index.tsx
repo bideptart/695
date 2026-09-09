@@ -2,7 +2,8 @@ import { FC, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { DIALER_TYPE } from '../consts';
-import { getCountryName, toIso2 } from '@/lib/company-default-country';
+import { getCountryName } from '@/lib/company-default-country';
+import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
 import { getCallingRules } from '@/services/api';
 
 /**
@@ -21,14 +22,25 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
      rather than written into this sentence. The last time these numbers were
      spelled out here by hand they went stale the moment the default moved, and
      a review screen quoting the wrong hours is worse than one quoting none. */
+  /* Same rule as the Calling rules step: the compliance country, or the hours
+     country standing in for it. The review used to read only the first and
+     said "No country chosen" under a campaign whose Hours step plainly said
+     United States. */
+  const countryChoice = effectiveCampaignCountry(v?.country, hoursCountryOf(v));
   const { data: callingRules } = useQuery({
-    queryKey: ['campaign-calling-rules', toIso2(v?.country)],
+    queryKey: ['campaign-calling-rules', countryChoice.iso2],
     queryFn: async () => {
-      const response: any = await getCallingRules(toIso2(v?.country));
+      const response: any = await getCallingRules(countryChoice.iso2);
       return response?.data?.data?.result || null;
     },
     staleTime: 60 * 60 * 1000,
   });
+  const countrySentence =
+    countryChoice.source === 'chosen'
+      ? `Calling ${getCountryName(countryChoice.iso2)}.`
+      : countryChoice.source === 'hours'
+        ? `Calling ${getCountryName(countryChoice.iso2)} (using the hours country; pick another under Calling rules if needed).`
+        : 'No country chosen, so the safest common rule applies.';
 
   const modeWords: Record<string, string> = {
     [DIALER_TYPE.PREVIEW]: 'Preview: agents see each lead and press Call themselves.',
@@ -77,14 +89,12 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
             ? ['No leads: this campaign only receives calls.']
             : [
                 `Calls ${leadGroups.length ? leadGroups.join(', ') : 'no lead group chosen'}.`,
-                v?.require_consent ? 'Only leads with consent on file are dialled.' : 'Consent is not required.',
+                v?.require_consent
+                  ? 'Only leads with consent on file are offered. Check the lead group was uploaded with a consent column, or agents will see nothing to call.'
+                  : 'Consent is not required.',
                 callingRules
-                  ? `${
-                      toIso2(v?.country)
-                        ? `Calling ${getCountryName(toIso2(v?.country))}.`
-                        : 'No country chosen, so the safest common rule applies.'
-                    } Leads are called ${callingRules.hoursLabel}, ${callingRules.daysLabel.toLowerCase()}, in each lead\u2019s own local time, and no more than ${callingRules.abandonCapPercent}% of answered calls may be abandoned.`
-                  : 'Calling hours and the abandoned-call limit are applied in each lead\u2019s own local time.',
+                  ? `${countrySentence} Leads are called ${callingRules.hoursLabel}, ${callingRules.daysLabel.toLowerCase()}, in each lead\u2019s own local time, and no more than ${callingRules.abandonCapPercent}% of answered calls may be abandoned.`
+                  : `${countrySentence} Calling hours and the abandoned-call limit are applied in each lead\u2019s own local time.`,
               ]),
         ],
       },
@@ -166,7 +176,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         ],
       },
     ],
-    [v, dialMethod, groupList],
+    [v, dialMethod, groupList, callingRules, countrySentence],
   );
 
   return (

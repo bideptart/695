@@ -14,7 +14,8 @@ import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, PREVIEW_TIMEOUT_A
 import { TIMER_LABELS, TIMER_RANGES } from '@/lib/campaign-timers';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { Label } from '@/components/ui/label';
-import { COUNTRY_OPTIONS, getCountryName, toIso2 } from '@/lib/company-default-country';
+import { COUNTRY_OPTIONS, getCountryName } from '@/lib/company-default-country';
+import { effectiveCampaignCountry } from '@/lib/campaign-country';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
@@ -39,7 +40,14 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
     watch,
   } = useFormContext();
 
-  const selectedCountry = toIso2(watch('country'));
+  /* The country being called. Left blank, it is the country the team sits in
+     (Hours & recording), because that is what nearly every campaign calls; an
+     explicit choice here always wins. src/lib/campaign-country.ts. */
+  const countryChoice = effectiveCampaignCountry(
+    watch('country'),
+    watch('settings.operational_hours.regional.country_code'),
+  );
+  const selectedCountry = countryChoice.iso2;
   /* The hours and abandon limit for the chosen country, fetched rather than
      hardcoded here: the dialer enforces these numbers, and a screen holding its
      own copy could tell somebody they are compliant when they are not. Blank is
@@ -489,9 +497,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 handleChange={(e: ISELECTVALUE | null) => {
                   setValue('country', e?.value || '', { shouldDirty: true });
                 }}
-                value={
-                  COUNTRY_OPTIONS.find((option) => option.value === toIso2(watch('country'))) || null
-                }
+                value={COUNTRY_OPTIONS.find((option) => option.value === selectedCountry) || null}
                 menuPlacement="auto"
               />
 
@@ -522,10 +528,16 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                           : `over ${Math.round(callingRules.abandonWindowHours / 24)} days`}
                       </span>
                     </div>
+                    {countryChoice.source === 'hours' ? (
+                      <p className="mt-0.5 text-[11px] leading-snug text-gray-500">
+                        Using the hours country, {getCountryName(selectedCountry)}. Pick another above
+                        if this campaign calls somewhere else.
+                      </p>
+                    ) : null}
                     {!callingRules.hoursConfirmed ? (
                       <p className="mt-0.5 text-[11px] leading-snug text-amber-700">
-                        {toIso2(watch('country'))
-                          ? `We have not had ${getCountryName(toIso2(watch('country')))} hours checked yet, so the safest common window is used until we do.`
+                        {selectedCountry
+                          ? `We have not had ${getCountryName(selectedCountry)} hours checked yet, so the safest common window is used until we do.`
                           : 'No country chosen, so the safest common window is used. Choosing one lets us apply that country\u2019s own rules where we have them.'}
                       </p>
                     ) : null}
