@@ -3,6 +3,8 @@ import * as yup from 'yup';
 
 export const formDefaultValues = {
   name: '',
+  description: '',
+  isTemplate: false,
   dialMethod: '',
   content: [
     {
@@ -14,6 +16,8 @@ export const formDefaultValues = {
 
 export const validationSchema = yup.object().shape({
   name: requiredString('Name'),
+  description: yup.string().trim().max(200, 'Keep the description under 200 characters'),
+  isTemplate: yup.boolean(),
   dialMethod: selectFieldRequired('Type'),
   content: yup.array().test('not-empty', 'Content is required', (value) => {
     if (!value || value?.length === 0) return false;

@@ -146,11 +146,14 @@ const QueueCallLogs = () => {
                               {item?.queue_stats?.answered_calls || '-'}
                             </span>
                           </span>
-                          <span>
+                          <span title="Hang-ups quicker than the queue's own floor are misdials and are set aside, not counted here">
                             Abandoned Calls :{' '}
                             <span className="font-semibold text-gray-800">
                               {item?.queue_stats?.missed_calls || '-'}
                             </span>
+                            {Number(item?.queue_stats?.short_abandons) > 0 && (
+                              <span className="text-gray-500"> (+{item.queue_stats.short_abandons} quick hang-ups set aside)</span>
+                            )}
                           </span>
                           <span>
                             Avg Waiting Time :{' '}
@@ -175,7 +178,8 @@ const QueueCallLogs = () => {
                                 </span>
                                 <span className="text-gray-500">
                                   {' '}
-                                  in {item?.queue_stats?.service_level_seconds ?? 20}s
+                                  of {item?.queue_stats?.counted_calls ?? 0} in{' '}
+                                  {item?.queue_stats?.service_level_seconds ?? 20}s
                                   {serviceLevelTarget(item)
                                     ? ` · target ${serviceLevelTarget(item)}%`
                                     : ''}

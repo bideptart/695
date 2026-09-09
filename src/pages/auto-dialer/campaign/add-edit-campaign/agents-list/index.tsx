@@ -248,12 +248,12 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
      written a script for yet, with no word about why. */
   const scriptOptions = useMemo(() => {
     const rows = Array.isArray(scriptList) ? scriptList : [];
-    const same = rows.filter((item: any) => item?.dialMethod === dialMethod);
-    const others = rows.filter((item: any) => item?.dialMethod !== dialMethod);
-    return [...same, ...others].map((script: any) => ({
-      label: script?.dialMethod && script?.dialMethod !== dialMethod ? `${script?.name} (${String(script.dialMethod).toLowerCase()})` : script?.name,
-      value: script?._id,
-    }));
+    /* Only scripts written for this dial mode, the way the queue editor only
+       offers queue scripts. Offering the rest "in brackets" let a preview
+       campaign be saved with a queue script. */
+    return rows
+      .filter((item: any) => !item?.dialMethod || item?.dialMethod === dialMethod)
+      .map((script: any) => ({ label: script?.name, value: script?._id }));
   }, [scriptList, dialMethod]);
   return (
     <div className="flex h-[calc(100vh_-_22.5rem)] flex-col overflow-auto">

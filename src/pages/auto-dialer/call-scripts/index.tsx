@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import StartFrom from './start-from';
 import { convertDateFormateApis, getObjectLength, handleAlert } from '@/lib/utils';
 import { useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
@@ -27,6 +28,11 @@ const CallScripts = () => {
     isModalOpen: false,
     selectedCampaign: null,
   });
+  /* Scripts and templates share one store; the screen shows one or the other. */
+  const [view, setView] = useState<'scripts' | 'templates'>('scripts');
+  const [startFromOpen, setStartFromOpen] = useState(false);
+  /* A new script begins from something: the form opens with this filled in. */
+  const [starter, setStarter] = useState<any>(null);
 
   const { mutate: mutateDeleteScript, isPending: isPendingDeleteScript } = useMutation({
     mutationFn: deleteCallScript,
@@ -37,7 +43,8 @@ const CallScripts = () => {
           type: 'success',
         });
         setShowDeleteConfirmation(null);
-        queryClient.invalidateQueries(['getCallScript']);
+        queryClient.invalidateQueries({ queryKey: ['getCallScript'] });
+        queryClient.invalidateQueries({ queryKey: [`getCallScript-${view}`] });
       }
     },
   });
@@ -68,13 +75,18 @@ const CallScripts = () => {
       accessorKey: 'description',
       cell: ({ row }: any) => {
         return (
-          <div
-            className="flex items-center gap-1 text-primary cursor-pointer"
-            onClick={() => {
-              setModalState({ selectedCampaign: row?.original, isModalOpen: true });
-            }}
-          >
-            <EyeIcon className="h-4 w-4" /> Overview
+          <div className="flex flex-col gap-0.5">
+            {row?.original?.description ? (
+              <span className="text-gray-600 text-xs">{row.original.description}</span>
+            ) : null}
+            <div
+              className="flex items-center gap-1 text-primary cursor-pointer"
+              onClick={() => {
+                setModalState({ selectedCampaign: row?.original, isModalOpen: true });
+              }}
+            >
+              <EyeIcon className="h-4 w-4" /> Overview
+            </div>
           </div>
         );
       },
@@ -114,15 +126,31 @@ const CallScripts = () => {
     <>
       <section className="w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden  h-full">
         <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">Call Script</p>
+          <div className="flex items-center gap-4">
+            <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
+              {view === 'templates' ? 'Script Templates' : 'Call Script'}
+            </p>
+            <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
+              {(['scripts', 'templates'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setView(v)}
+                  className={`px-3 py-1 ${view === v ? 'bg-primary text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                >
+                  {v === 'scripts' ? 'Scripts' : 'Templates'}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex gap-2 filters">
             {scriptAccess?.add && (
               <Button
                 variant={'outline'}
-                onClick={() => setDrawerState((prev) => ({ ...prev, isModalOpen: true }))}
                 className="min-h-9"
+                onClick={() => setStartFromOpen(true)}
               >
-                Add Call Script
+                {view === 'templates' ? 'New template' : 'Add Call Script'}
               </Button>
             )}
           </div>
@@ -131,10 +159,17 @@ const CallScripts = () => {
           <TableManager
             {...{
               columns,
-              fetcherKey: 'getCallScript',
+              fetcherKey: `getCallScript-${view}`,
+              extraParams: { filters: [{ key: 'isTemplate', value: view === 'templates' }] },
+              emptyTablePlaceholder:
+                view === 'templates'
+                  ? 'No templates yet'
+                  : 'No call scripts yet',
+              descriptionEmptyTable:
+                view === 'templates'
+                  ? 'Tick “Save as a template” on any script, or start one from the built-in set.'
+                  : 'Start from a built-in template and change the wording to yours.',
               fetcherFn: getCallScript,
-              emptyTablePlaceholder: 'No call scripts found',
-              descriptionEmptyTable: 'Create a call script to guide agents during campaigns',
             }}
           />
         </div>
@@ -160,7 +195,8 @@ const CallScripts = () => {
             <div className="mx-auto h-full w-full max-w-full ">
               <ScriptForm
                 isEdit={getObjectLength(drawerState.selectedCampaign)}
-                data={drawerState.selectedCampaign}
+                data={drawerState.selectedCampaign || starter}
+                startAsTemplate={view === 'templates'}
                 handleClose={() =>
                   setDrawerState({
                     isModalOpen: false,
@@ -173,6 +209,15 @@ const CallScripts = () => {
         />
       )}
 
+      <StartFrom
+        open={startFromOpen}
+        onClose={() => setStartFromOpen(false)}
+        onPick={(start) => {
+          setStarter(start);
+          setStartFromOpen(false);
+          setDrawerState({ isModalOpen: true, selectedCampaign: null });
+        }}
+      />
       {modalState?.isModalOpen && (
         <OverviewScript modalState={modalState} setModalState={setModalState} />
       )}

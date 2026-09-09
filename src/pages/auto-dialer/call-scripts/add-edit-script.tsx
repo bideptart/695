@@ -1,4 +1,5 @@
 import { yupResolver } from '@hookform/resolvers/yup';
+import { Checkbox } from '@/components/ui/checkbox';
 import { SCRIPT_VARIABLES, unfillableTokens } from '@/lib/script-variables';
 import { Controller, useForm } from 'react-hook-form';
 import { dailMethodsArr, formDefaultValues, validationSchema } from './constants';
@@ -18,10 +19,13 @@ const ScriptForm = ({
   isEdit,
   data,
   handleClose,
+  startAsTemplate = false,
 }: {
   isEdit: boolean;
   data: any;
   handleClose: any;
+  /* Opened from the Templates view: the new script is a template by default. */
+  startAsTemplate?: boolean;
 }) => {
   const queryClient = useQueryClient();
   const [editorKey, setEditorKey] = useState(0);
@@ -70,22 +74,41 @@ const ScriptForm = ({
   );
 
   const onSubmit = (values: any) => {
-    const { content, name, dialMethod } = values || {};
+    const { content, name, dialMethod, description, isTemplate } = values || {};
     const payload = {
       uuid: isEdit ? data?.uuid || data?._id : undefined,
       script: content,
       name,
       dialMethod: dialMethod?.value,
+      description: String(description || '').trim(),
+      isTemplate: Boolean(isTemplate),
     };
     mutate(payload);
   };
 
   useEffect(() => {
+    /* A starter (from "Start from") arrives the same shape as a stored script,
+       minus its id, so the same load path fills the form. */
+    if (!isEdit && data) {
+      const dialMethodObj = dailMethodsArr?.find((i) => i.value === data?.dialMethod);
+      reset({
+        name: data?.name || '',
+        description: data?.description || '',
+        isTemplate: startAsTemplate,
+        dialMethod: dialMethodObj || '',
+        content: data?.script || formDefaultValues.content,
+      });
+      setValue('content', data?.script || formDefaultValues.content);
+      return;
+    }
+    if (!isEdit && startAsTemplate) setValue('isTemplate', true);
     if (isEdit && data) {
-      const { name = '', dialMethod = '', script = [] } = data || {};
+      const { name = '', dialMethod = '', script = [], description = '', isTemplate = false } = data || {};
       const dialMethodObj = dailMethodsArr?.find((i) => i.value === dialMethod);
       const defaultValues = {
         name,
+        description,
+        isTemplate: Boolean(isTemplate),
         dialMethod: dialMethodObj || '',
         content: script || [
           {
@@ -122,6 +145,19 @@ const ScriptForm = ({
                   label="Name"
                   error={errors?.name?.message}
                   maxLength={50}
+                />
+              )}
+            />
+            <Controller
+              control={control}
+              name={'description'}
+              render={({ field }) => (
+                <Input
+                  {...field}
+                  placeholder="What this script is for, in a line"
+                  label="Description (optional)"
+                  error={(errors as any)?.description?.message}
+                  maxLength={200}
                 />
               )}
             />
@@ -182,6 +218,18 @@ const ScriptForm = ({
                     </p>
                   )}
                 </div>
+              )}
+            />
+            {/* A template is a starting point offered when a new script is
+                created. It is never offered to a campaign or a queue. */}
+            <Controller
+              control={control}
+              name={'isTemplate'}
+              render={({ field }) => (
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                  <Checkbox checked={!!field.value} onCheckedChange={(v) => field.onChange(!!v)} />
+                  Save as a template, a starting point for new scripts
+                </label>
               )}
             />
             <div className="flex justify-end gap-2 border-t border-gray-100 pt-2">
