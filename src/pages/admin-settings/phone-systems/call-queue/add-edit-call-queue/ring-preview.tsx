@@ -26,7 +26,7 @@ import {
   type AcdQueueRules,
   type RingOrder,
 } from '@/lib/acd-routing';
-import { holdsQueueSkills, queueSkillScore, useMembersSkills } from '@/hooks/use-queue-skills';
+import { queueSkillFit, queueSkillStage, useMembersSkills } from '@/hooks/use-queue-skills';
 
 /* The stored strategy names, mapped onto the ones the decision function knows.
    Anything unrecognised falls back to ringing everybody, which is the least
@@ -86,38 +86,60 @@ const RingPreview = () => {
 
   const { rules, agents } = useMemo(() => {
     const widenAfter = asSeconds(escalation?.widen_after_seconds, 30);
-    /* Two steps only when widening is switched on. With it off the queue rings
-       one group for the whole wait, and showing a second step would be a lie. */
-    const minimumRating = Number(escalation?.minimum_rating);
-    const firstStep =
-      Number.isFinite(minimumRating) && minimumRating > 0
-        ? { waitSeconds: widenAfter, minimumRating }
-        : { waitSeconds: widenAfter };
-    const steps = escalation?.enabled ? [firstStep, { waitSeconds: 0 }] : [{ waitSeconds: 0 }];
-
+    const widening = !!escalation?.enabled;
     const roster = Array.isArray(members) ? members : [];
-    const anyHolder = roster.some((m: any) =>
-      holdsQueueSkills(memberSkills[String(m?.user_uuid || '')], routing),
-    );
-    const list: AcdAgent[] = roster
-      /* No holder at all means the queue service ignores the requirement, so
-         the preview does too - the same guard, the same picture. */
-      .filter(
-        (m: any) => !anyHolder || holdsQueueSkills(memberSkills[String(m?.user_uuid || '')], routing),
-      )
-      .map((m: any, i: number) => ({
-        id: String(m?.value ?? m?.uuid ?? i),
-        name: String(m?.label ?? m?.name ?? m?.first_name ?? 'Someone')
-          .split('/')[0]
-          .trim(),
-        state: 'available',
-        /* With skills required, the fit decides the order (stars, scaled to the
-           preview's 0-100). Otherwise everybody counts as fully able. */
-        rating: routing.required_skills.length
-          ? Math.min(100, queueSkillScore(memberSkills[String(m?.user_uuid || '')], routing) * 20)
-          : 100,
-        idleSince: 0,
-      }));
+    const required = routing.required_skills.length > 0;
+
+    /* Each person's standing against the skill requirement, encoded on the
+       preview's 0-100 scale so the steps below can widen through it:
+       60-100 meets the queue's minimum (fit decides the order), 20-59 holds
+       the skills at one star or more, 0 does not hold them. */
+    const stageOf = (m: any) => queueSkillStage(memberSkills[String(m?.user_uuid || '')], routing);
+    const ratingFor = (m: any) => {
+      if (!required) return 100;
+      const fit = queueSkillFit(memberSkills[String(m?.user_uuid || '')], routing);
+      const stage = stageOf(m);
+      if (stage === 2) return 60 + Math.round(fit * 40);
+      if (stage === 1) return 20 + Math.round(fit * 20);
+      return 0;
+    };
+
+    /* The rounds. With skills, widening drops the bar one notch per round -
+       the queue's minimum, then one star, then none - exactly as the queue
+       picker does. A bar nobody on the roster meets is skipped, as the picker
+       ignores it too, so the preview never shows a round that rings nobody
+       for a reason that cannot be fixed by waiting. */
+    const anyAt = (stage: number) => roster.some((m: any) => stageOf(m) >= stage);
+    let steps: { waitSeconds: number; minimumRating?: number }[];
+    if (required) {
+      const bars: number[] = [];
+      if (anyAt(2)) bars.push(60);
+      if (routing.min_stars > 1 && anyAt(1)) bars.push(20);
+      if (!widening) {
+        steps = [{ waitSeconds: 0, ...(bars.length ? { minimumRating: bars[0] } : {}) }];
+      } else {
+        steps = [...bars.map((b) => ({ waitSeconds: widenAfter, minimumRating: b })), { waitSeconds: 0 }];
+      }
+    } else {
+      /* Two steps only when widening is switched on. With it off the queue
+         rings one group for the whole wait, and a second step would be a lie. */
+      const minimumRating = Number(escalation?.minimum_rating);
+      const firstStep =
+        Number.isFinite(minimumRating) && minimumRating > 0
+          ? { waitSeconds: widenAfter, minimumRating }
+          : { waitSeconds: widenAfter };
+      steps = widening ? [firstStep, { waitSeconds: 0 }] : [{ waitSeconds: 0 }];
+    }
+
+    const list: AcdAgent[] = roster.map((m: any, i: number) => ({
+      id: String(m?.value ?? m?.uuid ?? i),
+      name: String(m?.label ?? m?.name ?? m?.first_name ?? 'Someone')
+        .split('/')[0]
+        .trim(),
+      state: 'available',
+      rating: required ? ratingFor(m) : typeof m?.rating === 'number' ? m.rating : 100,
+      idleSince: 0,
+    }));
 
     return {
       rules: {

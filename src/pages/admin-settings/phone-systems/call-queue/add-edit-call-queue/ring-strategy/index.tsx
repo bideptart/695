@@ -23,7 +23,7 @@ import {
 } from '../../constant';
 import StarRating from '@/components/custom/star-rating';
 import { Link } from 'react-router-dom';
-import { holdsQueueSkills, useMembersSkills, useSkillsCatalogue } from '@/hooks/use-queue-skills';
+import { holdsQueueSkills, useMembersSkills, useSkillsCatalogue, widenLadder } from '@/hooks/use-queue-skills';
 import { SettingCard, SettingGrid, SettingNest, SettingRow } from '@/components/mcm/setting-card';
 import RingPreview from '../ring-preview';
 import { Input } from '@/components/ui/input';
@@ -269,17 +269,21 @@ const RingStrategy = () => {
         </SettingNest>
       </SettingCard>
 
-      {/* Widening the ring rather than failing. Tier 1 rings first and the next
-          tier is added after the delay; the queue service has honoured both
-          since 2 Sep 2026. Dropping the skill requirement as it widens is the
-          next step, not this one. */}
+      {/* Widening the ring rather than failing. Each round adds the next tier
+          and, when the queue asks for skills, drops the skill bar one notch
+          (the queue's minimum, then one star, then none). The queue picker
+          does exactly this, in lockstep, every widen_after_seconds. */}
       <SettingCard
         title="Widening the ring"
         description="What happens when the first group of people does not pick up."
       >
         <SettingRow
           label="Widen the ring if nobody answers"
-          description="Start with tier 1, then bring in the next tier. People are added, never swapped out, so the first group keeps ringing."
+          description={
+            requiredSkills.length
+              ? 'Each round adds the next tier and lowers the skill bar one notch: first to one star, then the requirement is dropped. People are added, never swapped out. Off, the skill requirement holds for the whole wait.'
+              : 'Start with tier 1, then bring in the next tier. People are added, never swapped out, so the first group keeps ringing.'
+          }
           status={watch('settings.escalation.enabled') ? 'active' : 'off'}
           control={
             <Switch
@@ -307,6 +311,29 @@ const RingStrategy = () => {
               />
             }
           />
+
+          {requiredSkills.length > 0 && (
+            <ol className="text-xs text-gray-600 px-1 flex flex-col gap-0.5">
+              {widenLadder({
+                tiers: (watchMembers || []).map((m: any) => Number(m?.tier) || 1),
+                routing: {
+                  required_skills: requiredSkills,
+                  min_stars: Number(routing?.min_stars) || 1,
+                  evaluation: routing?.evaluation === 'ANY' ? 'ANY' : 'ALL',
+                },
+                widenAfterSeconds: Number(watch('settings.escalation.widen_after_seconds')) || 30,
+              }).map((r) => (
+                <li key={r.round} className="tabular-nums">
+                  <span className="font-medium text-gray-800">Round {r.round}</span>
+                  {r.fromSeconds ? ` from ${r.fromSeconds}s` : ' at once'}:{' '}
+                  {r.tiersUpTo > 1 ? `tiers 1–${r.tiersUpTo}` : 'tier 1'},{' '}
+                  {r.bar > 0
+                    ? `skills at ${r.bar === 1 ? '1 star' : `${r.bar}+ stars`}`
+                    : 'no skill requirement'}
+                </li>
+              ))}
+            </ol>
+          )}
         </SettingNest>
       </SettingCard>
 
