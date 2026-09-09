@@ -30,6 +30,10 @@ export type SeriesCounts = {
   abandoned: number;
   short_abandons: number;
   voicemail: number;
+  /** Callers the queue sent on - voicemail, menu, extension, timeout - rather
+   *  than served or lost. In offered, out of abandoned and out of SL %.
+   *  Absent from a server built before the count existed. */
+  flow_outs?: number;
 };
 
 export type SeriesMeasures = {

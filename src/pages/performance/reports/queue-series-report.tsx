@@ -48,6 +48,7 @@ const HEAD = [
   'Answered',
   'Abandoned',
   'Short',
+  'Flow-out',
   'Abandon %',
   'SL %',
   'ASA',
@@ -60,6 +61,7 @@ const cellsOf = (label: string, row: SeriesBucket | QueueSeries['totals']) => [
   row.answered,
   row.abandoned,
   row.short_abandons,
+  row.flow_outs ?? 0,
   pct(row.abandon_percent),
   pct(row.service_level_percent),
   clock(row.asa_seconds),
@@ -98,6 +100,7 @@ const QueueSeriesReport = ({ selectedRange }: { selectedRange: { from: string; t
           offered: row.offered,
           answered: row.answered,
           abandoned: row.abandoned,
+          flowOuts: row.flow_outs ?? 0,
         })),
     [series, granularity],
   );
@@ -132,6 +135,8 @@ const QueueSeriesReport = ({ selectedRange }: { selectedRange: { from: string; t
     `SL % is calls answered within ${target.differ ? "each queue's own target" : `${target.seconds} s`} ` +
     `out of the calls that could be judged: answered calls with a recorded wait plus abandons beyond the ` +
     `short-abandon floor. Hang-ups inside the floor are shown as Short and left out of SL % and Abandon %. ` +
+    `Flow-out is a caller the queue sent on to voicemail, a menu or an extension, or whose wait it ended ` +
+    `itself: not abandoned, so it is out of SL % but stays in Offered and in the Abandon % base. ` +
     `Waiting is live and is 0 for a past interval.`;
 
   return (
@@ -285,7 +290,8 @@ const QueueSeriesReport = ({ selectedRange }: { selectedRange: { from: string; t
                         if (name === 'serviceLevel') {
                           const row = item?.payload || {};
                           return [
-                            `${pct(value)} · ${row.offered} offered, ${row.answered} answered, ${row.abandoned} abandoned`,
+                            `${pct(value)} · ${row.offered} offered, ${row.answered} answered, ${row.abandoned} abandoned` +
+                              (row.flowOuts ? `, ${row.flowOuts} flow-out` : ''),
                             'Service level',
                           ];
                         }
