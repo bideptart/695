@@ -22,6 +22,8 @@ import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { getHeaderFirstValue } from '../session-display';
 
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { resolveCampaignTimer } from '@/lib/campaign-timers';
+import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
 type DialpadCampaignOverviewProps = {
@@ -37,8 +39,12 @@ type DialpadCampaignOverviewProps = {
 
 const CAMPAIGN_OVERVIEW_ACCORDION_VALUE = 'campaign-overview';
 const DEFAULT_PREVIEW_TIMER_KEY = 'campaign-preview-timer';
-const WAIT_AFTER_CALL_MS = 30000;
-const CONTACT_RETRY_MS = 30000;
+/* The wait after a call and the poll interval for an empty campaign are no
+   longer constants here: they come from the campaign (dialerSetting.
+   wait_after_call, falling back to the company default) and from the company
+   (contact_retry) - see src/lib/campaign-timers.ts and Company › Campaign
+   timers. The two below are UI settle delays - the moment the next card is
+   allowed to appear after a skip - not timers an admin tunes, and stay put. */
 const PROGRESSIVE_SKIP_NEXT_CONTACT_DELAY_MS = 10000;
 const PREVIEW_SKIP_NEXT_CONTACT_DELAY_MS = 1500;
 
@@ -298,6 +304,22 @@ const DialpadCampaignOverview = ({
     isPreviewDialMethod && Number.isFinite(configuredPreviewTimeSeconds)
       ? Math.max(0, configuredPreviewTimeSeconds)
       : 0;
+  /* The campaign's wait after a call and the company's poll interval, in ms.
+     Read through the same resolver the form uses: the campaign's own number,
+     else the company default, else the built-in one - so an older campaign
+     with nothing stored behaves like a new one. Refs as well as values,
+     because the fetch callbacks below are memoised on other things. */
+  const { timers: companyTimers } = useCampaignTimers();
+  const campaignDialerSetting =
+    activeCampaign?.dialerSetting ?? firstCampaignCard?.campaign_detail?.dialerSetting;
+  const waitAfterCallMs =
+    resolveCampaignTimer('wait_after_call', campaignDialerSetting, companyTimers) * 1000;
+  const contactRetryMs =
+    resolveCampaignTimer('contact_retry', null, companyTimers) * 1000;
+  const waitAfterCallMsRef = useRef(waitAfterCallMs);
+  const contactRetryMsRef = useRef(contactRetryMs);
+  waitAfterCallMsRef.current = waitAfterCallMs;
+  contactRetryMsRef.current = contactRetryMs;
   const previewTimerKey =
     firstCampaignCard?._id?.trim() ||
     firstCampaignCard?.contactId?.trim() ||
@@ -369,7 +391,7 @@ const DialpadCampaignOverview = ({
   const configuredNextContactDelayMs = Number(activeCampaign?.nextContactDelayMs);
   const nextContactDelayMs = Number.isFinite(configuredNextContactDelayMs)
     ? Math.max(0, configuredNextContactDelayMs)
-    : WAIT_AFTER_CALL_MS;
+    : waitAfterCallMs;
   const nextContactDelaySeconds = Math.max(1, Math.ceil(nextContactDelayMs / 1000));
 
   /**
@@ -464,8 +486,8 @@ const DialpadCampaignOverview = ({
       return earliest === null ? retryTime : Math.min(earliest, retryTime);
     }, null);
     const waitMs = nextRetryAt
-      ? Math.max(1000, Math.min(nextRetryAt - Date.now(), CONTACT_RETRY_MS))
-      : CONTACT_RETRY_MS;
+      ? Math.max(1000, Math.min(nextRetryAt - Date.now(), contactRetryMsRef.current))
+      : contactRetryMsRef.current;
 
     setCampaignContactCards([]);
     setActiveCampaign((prev: any) => ({
@@ -999,8 +1021,8 @@ const DialpadCampaignOverview = ({
             return earliest === null ? retryTime : Math.min(earliest, retryTime);
           }, null);
           const scheduledRetryMs = nextRetryAt
-            ? Math.max(1000, Math.min(nextRetryAt - Date.now(), CONTACT_RETRY_MS))
-            : CONTACT_RETRY_MS;
+            ? Math.max(1000, Math.min(nextRetryAt - Date.now(), contactRetryMsRef.current))
+            : contactRetryMsRef.current;
 
           setActiveCampaign((prev: any) =>
             prev
@@ -1009,7 +1031,7 @@ const DialpadCampaignOverview = ({
                   manualStatus: campaignStatus,
                   deferredNextAction: undefined,
                   nextContactDelayMs:
-                    callableContacts.length > 0 ? WAIT_AFTER_CALL_MS : scheduledRetryMs,
+                    callableContacts.length > 0 ? waitAfterCallMsRef.current : scheduledRetryMs,
                 }
               : prev,
           );

@@ -1,4 +1,4 @@
-import { FC, useEffect, useMemo, useState } from 'react';
+import { FC, useEffect, useMemo, useRef, useState } from 'react';
 import { CAMPAIGN_UPSERT_TAB_CONSTANT } from '../const';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,8 @@ import { findDidRow, routeNumberToCampaign } from '../inbound-routing';
 import Spin from '@/components/spin';
 import moment from 'moment';
 import { buildCampaignUpsertPayload, mapCampaignToFormDefaults } from './campaign-mappers';
+import { useCampaignTimers } from '@/hooks/use-campaign-timers';
+import { CAMPAIGN_LEVEL_TIMER_KEYS, campaignTimerSeed } from '@/lib/campaign-timers';
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -362,6 +364,38 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     setValue,
     isEditMode,
   ]);
+
+  /* The company's timer defaults (Company › Campaign timers). A NEW campaign
+     starts from them once they have loaded - the built-in numbers in
+     PREVIW_INITIALS only hold the form until then. An EXISTING campaign keeps
+     its own numbers, and only a timer it never had stored (wait_after_call on
+     a campaign saved before it existed) is filled in from the company, so the
+     form does not open with a blank the schema would refuse. A server without
+     the section resolves to the built-in defaults, so this never blocks. */
+  const { timers: companyTimers, isFetched: companyTimersFetched } = useCampaignTimers();
+  const timersSeededRef = useRef<string>('');
+  useEffect(() => {
+    if (!companyTimersFetched) return;
+    const seed = campaignTimerSeed(companyTimers);
+    if (!isEditMode) {
+      const seedKey = JSON.stringify(seed);
+      if (timersSeededRef.current === seedKey) return;
+      timersSeededRef.current = seedKey;
+      for (const key of CAMPAIGN_LEVEL_TIMER_KEYS) {
+        setValue(`dialerSetting.${key}`, seed[key], { shouldValidate: false });
+      }
+      setValue('dialerSetting.wrapup_mode', seed.wrapup_mode, { shouldValidate: false });
+      return;
+    }
+    if (!isFormInitialized) return;
+    const current = getValues('dialerSetting') || {};
+    for (const key of CAMPAIGN_LEVEL_TIMER_KEYS) {
+      const value = current?.[key];
+      if (value === undefined || value === null || value === '') {
+        setValue(`dialerSetting.${key}`, seed[key], { shouldValidate: false });
+      }
+    }
+  }, [companyTimersFetched, companyTimers, isEditMode, isFormInitialized, setValue, getValues]);
 
   useEffect(() => {
     const subscription = watch((value) => {

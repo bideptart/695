@@ -9,7 +9,8 @@ import { getCallingRules, getDispositions, getGreetings } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { FC } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, PREVIEW_TIMEOUT_ACTIONS, RETRY_OUTCOMES, TIME_LIST , isCampaignLocked } from '../consts';
+import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, PREVIEW_TIMEOUT_ACTIONS, RETRY_OUTCOMES, isCampaignLocked } from '../consts';
+import { TIMER_LABELS, TIMER_RANGES } from '@/lib/campaign-timers';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, getCountryName, toIso2 } from '@/lib/company-default-country';
@@ -102,25 +103,22 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-5">
           {dialMethod === DIALER_TYPE.PREVIEW ? (
             <>
-            <CustomSelect
-              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-              label={'Preview Time'}
-              placeholder="Select Option"
-              options={TIME_LIST.map((item) => ({
-                label: item,
-                value: item,
-              }))}
-              handleChange={(e: ISELECTVALUE | null) => {
-                setValue(`dialerSetting.preview_time`, e?.value || '', {
-                  shouldValidate: true,
-                });
-              }}
-              value={{
-                value: watch('dialerSetting.preview_time'),
-                label: watch('dialerSetting.preview_time'),
-              }}
+            {/* A number with a range, not a dropdown of seven values: the
+                company sets the default (Company › Campaign timers) and a
+                campaign may go anywhere in the range. The server refuses the
+                same range, so the form cannot save what the dialer would not
+                honour. */}
+            <Input
+              type="number"
+              label={TIMER_LABELS.preview_time.label}
+              title={TIMER_LABELS.preview_time.help}
+              placeholder={`${TIMER_RANGES.preview_time.min}–${TIMER_RANGES.preview_time.max}`}
+              min={TIMER_RANGES.preview_time.min}
+              max={TIMER_RANGES.preview_time.max}
+              step={1}
+              disabled={isCampaignLocked(campaignStatus, dialMethod)}
+              {...register('dialerSetting.preview_time')}
               error={(errors as any)?.dialerSetting?.preview_time?.message}
-              menuPlacement="auto"
             />
             {/* Without this the countdown just stops and the lead stays on the
                 agent's screen with nothing to do. Returning the lead is the
@@ -184,25 +182,17 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             </>
           ) : null}
 
-          <CustomSelect
-            label={'Wrap-up time'}
-            isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-            placeholder="Select Option"
-            options={TIME_LIST.map((item) => ({
-              label: item,
-              value: item,
-            }))}
-            handleChange={(e: ISELECTVALUE | null) => {
-              setValue(`dialerSetting.wrapup_time`, e?.value || '', {
-                shouldValidate: true,
-              });
-            }}
-            value={{
-              value: watch('dialerSetting.wrapup_time'),
-              label: watch('dialerSetting.wrapup_time'),
-            }}
+          <Input
+            type="number"
+            label={TIMER_LABELS.wrapup_time.label}
+            title={TIMER_LABELS.wrapup_time.help}
+            placeholder={`${TIMER_RANGES.wrapup_time.min}–${TIMER_RANGES.wrapup_time.max}`}
+            min={TIMER_RANGES.wrapup_time.min}
+            max={TIMER_RANGES.wrapup_time.max}
+            step={1}
+            disabled={isCampaignLocked(campaignStatus, dialMethod)}
+            {...register('dialerSetting.wrapup_time')}
             error={(errors?.dialerSetting as any)?.wrapup_time?.message}
-            menuPlacement="auto"
           />
 
           {/* The same five wrap-up rules a queue offers, so a supervisor can
@@ -225,6 +215,25 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             }
             menuPlacement="auto"
           />
+
+          {/* The pause between wrap-up ending and the next lead being offered.
+              Used to be a 30 s constant in the dialer that nobody could see or
+              change. The poll interval for an empty campaign is deliberately
+              NOT here: it is company-wide (Company › Campaign timers). */}
+          {dialMethod !== DIALER_TYPE.INBOUND ? (
+            <Input
+              type="number"
+              label={TIMER_LABELS.wait_after_call.label}
+              title={TIMER_LABELS.wait_after_call.help}
+              placeholder={`${TIMER_RANGES.wait_after_call.min}–${TIMER_RANGES.wait_after_call.max}`}
+              min={TIMER_RANGES.wait_after_call.min}
+              max={TIMER_RANGES.wait_after_call.max}
+              step={1}
+              disabled={isCampaignLocked(campaignStatus, dialMethod)}
+              {...register('dialerSetting.wait_after_call')}
+              error={(errors?.dialerSetting as any)?.wait_after_call?.message}
+            />
+          ) : null}
 
           {dialMethod !== DIALER_TYPE.INBOUND ? (<>
           <div className="relative flex flex-col gap-1.5 w-full">

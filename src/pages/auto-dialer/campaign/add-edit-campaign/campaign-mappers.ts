@@ -200,6 +200,14 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
       typeof dialerSetting?.wrapup_mode === 'string'
         ? dialerSetting.wrapup_mode
         : dialerSetting?.wrapup_mode?.value || 'MANDATORY_TIMEOUT',
+    /* Seconds between wrap-up ending and the next lead. Sent only when the
+       form holds a number: the server stores nothing otherwise, and the
+       dialer then reads the company default (src/lib/campaign-timers.ts). */
+    ...(Number.isFinite(Number(dialerSetting?.wait_after_call)) &&
+    dialerSetting?.wait_after_call !== '' &&
+    dialerSetting?.wait_after_call !== null
+      ? { wait_after_call: Number(dialerSetting.wait_after_call) }
+      : {}),
     max_ring_time: dialerSetting?.max_ring_time,
     max_attempt_per_record: dialerSetting?.max_attempt_per_record,
     default_retry_period: dialerSetting?.default_retry_period,
@@ -426,6 +434,9 @@ export const mapCampaignToFormDefaults = ({
       ringing_agent_time: selectedCampaign?.dialerSetting?.ringing_agent_time,
       wrapup_time: selectedCampaign?.dialerSetting?.wrapup_time,
       wrapup_mode: selectedCampaign?.dialerSetting?.wrapup_mode || 'MANDATORY_TIMEOUT',
+      /* Left undefined for a campaign saved before this existed; the form
+         fills it from the company default once that has loaded. */
+      wait_after_call: selectedCampaign?.dialerSetting?.wait_after_call,
       max_ring_time: selectedCampaign?.dialerSetting?.max_ring_time,
       default_retry_period: selectedCampaign?.dialerSetting?.default_retry_period,
       default_retry_period_type: {
