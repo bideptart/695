@@ -1289,6 +1289,24 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/call-queue/agent/duty/list',
   },
+  /* Agent-day reports (campaign-api behind the gateway): where each person's
+     day went, half-hour intervals, every break, preview figures per campaign. */
+  AGENT_DAY_SUMMARY: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/agent-day/summary',
+  },
+  AGENT_DAY_INTERVALS: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/agent-day/intervals',
+  },
+  AGENT_DAY_BREAKS: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/agent-day/breaks',
+  },
+  AGENT_DAY_PREVIEW: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/agent-day/preview',
+  },
   USER_BASED_CAMPAIGNS_LIST: {
     METHOD: 'POST',
     URL: '/api/campaign/user-campaigns',

@@ -6,7 +6,13 @@ import Loader from '@/components/custom/loader';
 import { SocketEvents } from '@/context/socket-events-context';
 import { useUser } from '@/hooks/use-user';
 import { useCallStats } from '@/hooks/use-call-stats';
-import { callReportAgentList, campaignList, getGroupList, getSmsLogList } from '@/services/api';
+import {
+  callReportAgentList,
+  campaignList,
+  getAgentDaySummary,
+  getGroupList,
+  getSmsLogList,
+} from '@/services/api';
 import PerfStatCard from './stat-card';
 import {
   REPORT_CATALOG,
@@ -38,6 +44,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   // Agent and campaign figures only load for the reports that actually need
   // them, so switching between queue reports doesn't fire extra requests.
   const needsAgents = selectedId === 'agent-summary';
+  const needsAgentDay = selectedId === 'agent-status-summary';
   const needsCampaigns = selectedId === 'campaign-performance';
   const needsAi = selectedId === 'sentiment-topics';
   const needsSms = selectedId === 'media-type';
@@ -56,6 +63,18 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
       }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     enabled: needsAgents,
+  });
+
+  const { data: agentDayRows = [], isPending: isAgentDayPending } = useQuery({
+    queryKey: ['performanceReportAgentDay', selectedRange, browserTimezone],
+    queryFn: () =>
+      getAgentDaySummary({
+        date_from: selectedRange.from,
+        date_to: selectedRange.to,
+        timezone: browserTimezone,
+      }),
+    select: (res: any) => res?.data?.data?.rows || [],
+    enabled: needsAgentDay,
   });
 
   const { data: campaigns = [], isPending: isCampaignPending } = useQuery({
@@ -111,6 +130,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         rows: callStats.rows,
         isSampled: callStats.isQueueBreakdownSampled,
         agentStatsRows,
+        agentDayRows,
         campaigns,
         aiResult: campaignAiLiveCallData?.data?.result,
         smsRows,
@@ -123,6 +143,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
     selected,
     callStats.rows,
     agentStatsRows,
+    agentDayRows,
     campaigns,
     campaignAiLiveCallData,
     smsRows,
@@ -132,6 +153,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   const isLoading =
     callStats.isPending ||
     (needsAgents && isAgentPending) ||
+    (needsAgentDay && isAgentDayPending) ||
     (needsCampaigns && isCampaignPending) ||
     (needsSms && isSmsPending) ||
     (needsLists && isListsPending);

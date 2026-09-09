@@ -2,6 +2,7 @@ import type { ReportContext, ReportTable } from './builders';
 import {
   abandonInsights,
   agentQueueDetail,
+  agentStatusSummary,
   agentSummary,
   callOutcomeSummary,
   campaignPerformance,
@@ -97,9 +98,9 @@ export const REPORT_CATALOG: ReportGroup[] = [
       {
         id: 'agent-status-summary',
         title: 'Agent Status Summary',
-        description: 'Time in each presence status with occupancy',
-        unavailableReason:
-          'Presence history exists per agent but only as a per-agent timeline, with no aggregate endpoint. Open the Activity report below and pick an agent to see theirs.',
+        description:
+          'Where each agent\'s day went: signed in, on duty, on calls, wrap-up, breaks by reason, occupancy',
+        build: agentStatusSummary,
       },
     ],
   },
