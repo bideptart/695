@@ -6,6 +6,7 @@ import CallHistoryLogs from '@/components/call-history-logs';
 import { getDepartmentAndCallLogs } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { safeJSONParse } from '../constants';
+import { PRIORITY_WORD, parseCallRoutingRecord } from '@/lib/call-routing-record';
 
 const QueueDetailsView = ({ rowData }: { rowData: any }) => {
   const { callID, forward_type = '' } = rowData || {};
@@ -40,6 +41,7 @@ const QueueDetailsView = ({ rowData }: { rowData: any }) => {
   const managerInfo: any = safeJSONParse(manager, {});
   const siteInfo: any = safeJSONParse(site, {});
   const transformedCalls = departmentData?.calls || [];
+  const routing = parseCallRoutingRecord(rowData?.call_flow);
   console.log(transformedCalls, 'transformedCallstransformedCalls', departmentData);
 
   return (
@@ -50,6 +52,50 @@ const QueueDetailsView = ({ rowData }: { rowData: any }) => {
         </div>
       ) : (
         <div className="flex flex-col gap-3 pt-3 h-[calc(100vh_-_10.3rem)] overflow-auto">
+          {routing && (
+            <div className="bg-white p-3 border border-gray-200 rounded-xl">
+              <div className="font-semibold text-gray-900 truncate text-md mb-2">
+                How this call was routed
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 border border-gray-200 bg-gray-100 rounded-xl p-3 text-sm">
+                <div>
+                  <p className="font-medium text-gray-900">Round</p>
+                  <p className="text-gray-500">
+                    {routing.round && routing.rounds ? `${routing.round} of ${routing.rounds}` : '--'}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-medium text-gray-900">Skills asked for</p>
+                  <p className="text-gray-500">
+                    {routing.skills.length
+                      ? `${routing.skills.join(', ')}${routing.bar && routing.bar > 1 ? ` at ${routing.bar}+ stars` : ''}`
+                      : 'None'}
+                    {routing.dropped ? ' (dropped by widening)' : ''}
+                    {routing.waived ? ' (nobody held it, ignored)' : ''}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-medium text-gray-900">Caller chose</p>
+                  <p className="text-gray-500">{routing.caller.length ? routing.caller.join(', ') : '--'}</p>
+                </div>
+                <div>
+                  <p className="font-medium text-gray-900">Priority</p>
+                  <p className="text-gray-500">
+                    {routing.priority ? PRIORITY_WORD[routing.priority] || String(routing.priority) : '--'}
+                    {routing.held > 0
+                      ? ` · held for another caller ${routing.held} time${routing.held === 1 ? '' : 's'}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              {routing.reason && (
+                <p className="text-xs text-gray-500 mt-2">
+                  Last decision: {routing.reason}
+                  {routing.polls ? ` (${routing.polls} look${routing.polls === 1 ? '' : 's'} for someone free)` : ''}
+                </p>
+              )}
+            </div>
+          )}
           {hasQueueInfo ? (
             <>
               <div className="bg-white p-3 border border-gray-200 rounded-xl">

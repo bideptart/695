@@ -30,6 +30,10 @@ local queue_exten = session:getVariable("cc_queue_exten") or "unknown"
 -- What the caller chose on the menu ("press 2 for Spanish"): a skill id the
 -- picker must require for this call. Set by the dialplan; empty otherwise.
 local selected_skill = session:getVariable("cc_selected_skill") or ""
+-- How the call was routed, for the call record: counted across polls here,
+-- the rest stamped from each answer (see stamp_route below).
+local route_polls = 0
+local route_held = 0
 local queue_domain = session:getVariable("sip_h_X-Domain") or ""
 local queue_did_number = session:getVariable("sip_h_X-DID") or session:getVariable("did_number") or ""
 local queue_key = queue_uuid
@@ -299,6 +303,27 @@ local function get_available_agents(queue, strategy)
   local told_timeout = tonumber(data.queue_timeout)
   if told_timeout and told_timeout > 0 then
     queue_timeout = told_timeout
+  end
+
+  -- What the picker decided, on the channel for the call record. The last
+  -- answer before an agent picks up (or the queue gives up) is what stays.
+  route_polls = route_polls + 1
+  local r = data.routing
+  if type(r) == "table" then
+    route_held = route_held + (tonumber(r.held) or 0)
+    session:setVariable("cc_route_round", tostring(r.round or ""))
+    session:setVariable("cc_route_rounds", tostring(r.rounds or ""))
+    session:setVariable("cc_route_skills", type(r.skills) == "table" and table.concat(r.skills, "|") or "")
+    session:setVariable("cc_route_caller_skill", type(r.caller) == "table" and table.concat(r.caller, "|") or "")
+    session:setVariable("cc_route_bar", tostring(r.bar or ""))
+    session:setVariable("cc_route_dropped", r.dropped and "true" or "false")
+    session:setVariable("cc_route_waived", r.waived and "true" or "false")
+    session:setVariable("cc_route_priority", tostring(r.priority or ""))
+  end
+  session:setVariable("cc_route_polls", tostring(route_polls))
+  session:setVariable("cc_route_held", tostring(route_held))
+  if data.reason then
+    session:setVariable("cc_route_reason", string.sub(tostring(data.reason), 1, 200))
   end
 
   return data.agents or {}

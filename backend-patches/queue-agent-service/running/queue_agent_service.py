@@ -1065,6 +1065,24 @@ def skill_stages(min_stars):
     return stages
 
 
+def skill_names_list(ids, rows):
+    """Names for these skill ids where any row knows them, else the ids."""
+    names = {}
+    for row in rows:
+        detail = _as_json(row.get("user_detail")) or {}
+        known = detail.get("skill_names")
+        if isinstance(known, str):
+            try:
+                known = json.loads(known)
+            except Exception:
+                known = None
+        if isinstance(known, dict):
+            for key, value in known.items():
+                if value and str(key) not in names:
+                    names[str(key)] = str(value)
+    return [names.get(str(skill), str(skill)) for skill in ids or []]
+
+
 def skill_label(required, rows):
     """The skills by name where any row knows the name, else by id, so the log
     line reads 'Accounting' rather than a 24-character id when it can."""
@@ -1082,6 +1100,101 @@ def skill_label(required, rows):
                 if value and str(key) not in names:
                     names[str(key)] = str(value)
     return ", ".join(names.get(skill, skill) for skill in required)
+
+
+PRIORITY_DEFAULT = 5
+PRIORITY_ALIVE_SECONDS = float(os.environ.get("PRIORITY_ALIVE_SECONDS", "8"))
+PRIORITY_RETRY_SECONDS = 3
+
+
+def queue_priority(queue):
+    """1 (lowest) to 10 (highest); 5 when the queue never said."""
+    settings = queue.get("settings") if isinstance(queue, dict) else None
+    if isinstance(settings, str):
+        try:
+            settings = json.loads(settings)
+        except Exception:
+            settings = None
+    block = settings.get("routing") if isinstance(settings, dict) else None
+    if not isinstance(block, dict):
+        return PRIORITY_DEFAULT
+    return max(1, min(10, _as_int(block.get("priority"), PRIORITY_DEFAULT)))
+
+
+def plan_for(queue, rows, tiers, strategy, waited, tried, now, caller_skills=()):
+    """Who this caller's queue would ring right now. One place, so the handler
+    and the priority check cannot drift apart on what a queue's rules mean."""
+    widen, step_seconds = queue_escalation(queue)
+    required_skills, min_stars, evaluation = queue_routing(queue)
+    return decide_ring(
+        rows, tiers, strategy, waited,
+        already_tried=tried,
+        now=now,
+        step_seconds=step_seconds,
+        wrap_default=queue_wrap_seconds(queue),
+        widen=widen,
+        ratings=member_ratings(queue),
+        min_rating=queue_min_rating(queue),
+        required_skills=required_skills,
+        min_stars=min_stars,
+        evaluation=evaluation,
+        caller_skills=caller_skills,
+    )
+
+
+def claimed_by(entry, now):
+    """The people another waiting caller is about to ring, by name."""
+    queue_key = entry.get("queue")
+    if not queue_key:
+        return set()
+    rows, tiers, queue = cached_queue_agents(queue_key, load_queue_roster, now)
+    strategy = entry.get("strategy") or queue_ring_strategy(queue)
+    waited = max(0.0, now - entry.get("first_seen", now))
+    tried = tried_names(entry, entry.get("call_timeout", 0), now)
+    plan = plan_for(queue, rows, tiers, strategy, waited, tried, now, entry.get("skills") or ())
+    agents = plan.get("agents") or []
+    if not agents:
+        return set()
+    if plan.get("rings_together"):
+        return {str(r.get("name") or "") for r in agents}
+    return {str(agents[0].get("name") or "")}
+
+
+def apply_priority(chosen, call_uuid, priority, first_seen, now):
+    """Take out of `chosen` anybody a caller who outranks this one is about to
+    ring. Returns (kept, held) where held is [(name, why)]."""
+    if not chosen:
+        return chosen, []
+    with _calls_lock:
+        others = [(k, dict(v)) for k, v in _calls.items()
+                  if k != call_uuid and v.get("queue")
+                  and now - v.get("last_seen", 0) <= PRIORITY_ALIVE_SECONDS]
+    if not others:
+        return chosen, []
+    held = []
+    kept = list(chosen)
+    for other_uuid, other in others:
+        other_priority = _as_int(other.get("priority"), PRIORITY_DEFAULT)
+        if other_priority > priority:
+            why = "a higher-priority caller in %s" % (other.get("queue_name") or "another queue")
+        elif other_priority == priority and other.get("first_seen", now) < first_seen - 1:
+            why = "a caller who has waited longer in %s" % (other.get("queue_name") or "another queue")
+        else:
+            continue
+        mine = {str(r.get("name") or "") for r in kept}
+        if not mine:
+            break
+        try:
+            claimed = claimed_by(other, now) & mine
+        except Exception as e:
+            log("warn", "priority check skipped", other=other_uuid, error=str(e))
+            continue
+        if not claimed:
+            continue
+        for name in list(claimed):
+            held.append((name, why))
+        kept = [r for r in kept if str(r.get("name") or "") not in claimed]
+    return kept, held
 
 
 def queue_escalation(queue):
@@ -1161,6 +1274,7 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
     # holds it, which is a staffing mistake and not a reason to ring nobody.
     skill_note = ""
     counted_rows = rows
+    waived = False
     if asks and bar <= 0:
         # This ring has widened past the skill requirement.
         skill_note = " (skill requirement dropped for this round)"
@@ -1174,6 +1288,7 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
             picked = skill_label(chosen, rows)
             label = ("%s, and %s which the caller asked for" % (label, picked)) if label else ("%s, which the caller asked for" % picked)
         if not holders:
+            waived = True
             skill_note = " (nobody on this queue holds %s%s, so the skill requirement was ignored)" % (label, bar_text)
         else:
             counted_rows = holders
@@ -1236,6 +1351,16 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
         "changes_in_seconds": changes_in,
         "reason": explain(counted_rows, ordered, strategy, step_index, ring_count,
                           skipped_as_tried, now, wrap_default) + skill_note + rating_note,
+        # For the call record: what was asked, at what bar, in which round.
+        "routing": {
+            "round": step_index + 1,
+            "rounds": ring_count,
+            "skills": skill_names_list(required, rows),
+            "caller": skill_names_list(chosen, rows),
+            "bar": int(bar) if asks else 0,
+            "dropped": bool(asks and bar <= 0),
+            "waived": bool(waived),
+        },
     }
 
 
@@ -1521,26 +1646,31 @@ class QueueAgentHandler(BaseHTTPRequestHandler):
         if not (strategy or "").strip():
             strategy = queue_ring_strategy(queue)
 
-        widen, step_seconds = queue_escalation(queue)
-        required_skills, min_stars, evaluation = queue_routing(queue)
         # What the caller chose on the menu (cc_selected_skill), if anything.
         caller_skills = [s.strip() for s in (query.get("skill") or [""])[0].split(",") if s.strip()]
+        priority = queue_priority(queue)
+        # What the priority check needs to know about this caller while they
+        # keep polling: which queue, at what priority, and how they would ring.
+        if call_uuid and call_uuid != "unknown":
+            with _calls_lock:
+                entry.update({
+                    "queue": queue_key, "queue_name": str((queue or {}).get("name") or queue_key),
+                    "priority": priority, "strategy": strategy, "call_timeout": call_timeout,
+                    "skills": list(caller_skills), "last_seen": now,
+                })
         tried = tried_names(entry, call_timeout, started)
-        decision = decide_ring(
-            rows, tiers, strategy, waited,
-            already_tried=tried,
-            now=now,
-            step_seconds=step_seconds,
-            wrap_default=queue_wrap_seconds(queue),
-            widen=widen,
-            ratings=member_ratings(queue),
-            min_rating=queue_min_rating(queue),
-            required_skills=required_skills,
-            min_stars=min_stars,
-            evaluation=evaluation,
-            caller_skills=caller_skills,
-        )
+        decision = plan_for(queue, rows, tiers, strategy, waited, tried, now, caller_skills)
         chosen = decision["agents"]
+
+        # Somebody a higher-priority (or longer-waiting) caller is about to
+        # ring is kept for them; this caller is told to ask again shortly.
+        chosen, held = apply_priority(chosen, call_uuid, priority, entry.get("first_seen", now), now)
+        if held:
+            decision["agents"] = chosen
+            note = "; ".join("%s held for %s" % (name.split("@")[0], why) for name, why in held[:3])
+            decision["reason"] = (decision["reason"] + " (" + note + ")") if chosen else ("Waiting: " + note + ".")
+            nxt = decision.get("changes_in_seconds")
+            decision["changes_in_seconds"] = PRIORITY_RETRY_SECONDS if not nxt else min(nxt, PRIORITY_RETRY_SECONDS)
 
         # A repeat caller goes back to whoever they spoke to last - if the queue
         # asks for it, and only if that person is free and has not already been
@@ -1614,10 +1744,12 @@ class QueueAgentHandler(BaseHTTPRequestHandler):
             "count": len(chosen),
             "changes_in_seconds": decision["changes_in_seconds"],
             "reason": decision["reason"],
+            "routing": dict(decision.get("routing") or {}, held=len(held), priority=priority),
         }
         log("info", "queue lookup",
             queue=queue_key, strategy=payload["strategy"], call_uuid=call_uuid,
             caller_skill=",".join(caller_skills) if caller_skills else "",
+            priority=priority, held=len(held),
             waited=int(waited), in_queue=len(rows), offered=len(chosen),
             ms=int((time.time() - started) * 1000), reason=payload["reason"])
         self._send(payload)

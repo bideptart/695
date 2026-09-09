@@ -147,6 +147,28 @@ const QueueCallLogs = () => {
                               {formatDuration(item?.queue_stats?.avg_engage_time)}
                             </span>
                           </span>
+                          {Number(item?.queue_stats?.routed_calls) > 0 && (
+                            <>
+                              <span title="Answered by the first group the queue rang, before it widened">
+                                Answered in round 1 :{' '}
+                                <span className="font-semibold text-gray-800">
+                                  {item?.queue_stats?.answered_first_round ?? 0}
+                                </span>
+                              </span>
+                              <span title="Calls where the queue widened past its skill requirement">
+                                Skill dropped :{' '}
+                                <span className="font-semibold text-gray-800">
+                                  {item?.queue_stats?.skill_dropped ?? 0}
+                                </span>
+                              </span>
+                              <span title="Calls where a free person was kept for a higher-priority or longer-waiting caller at least once">
+                                Held for priority :{' '}
+                                <span className="font-semibold text-gray-800">
+                                  {item?.queue_stats?.held_for_priority ?? 0}
+                                </span>
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </AccordionTrigger>

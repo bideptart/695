@@ -1,4 +1,5 @@
 import { timeStringToSeconds } from '@/pages/performance/format';
+import { describeCallRouting, parseCallRoutingRecord } from '@/lib/call-routing-record';
 import TableManager from '@/components/custom/table-manager';
 import { useRef, useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
@@ -289,10 +290,22 @@ const LocalCallList = () => {
       accessorKey: 'waitsec',
       cell: ({ row }: any) => {
         const data = row?.original;
-        return data?.waitsec ? (
-          formatSecondsToMMSS(Number(data?.waitsec || 0))
-        ) : (
-          <span>{data?.billsec?.slice(3)}</span>
+        const routed = describeCallRouting(parseCallRoutingRecord(data?.call_flow));
+        return (
+          <div className="flex flex-col">
+            <span>
+              {data?.waitsec ? (
+                formatSecondsToMMSS(Number(data?.waitsec || 0))
+              ) : (
+                <span>{data?.billsec?.slice(3)}</span>
+              )}
+            </span>
+            {routed && (
+              <small className="text-gray-500 italic" title={routed}>
+                {routed}
+              </small>
+            )}
+          </div>
         );
       },
     },
