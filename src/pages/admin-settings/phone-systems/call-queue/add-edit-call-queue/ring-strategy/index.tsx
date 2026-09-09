@@ -1,4 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
+import ServiceLevelCard from './service-level-card';
 import { useMemo, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
@@ -14,6 +15,7 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 import { Icon } from '@/assets/icons/icon';
 import {
   AFTER_CALL_LIMITS,
+  CALLBACK_KEYS,
   ESCALATION_LIMITS,
   MEMBER_TIERS,
   CALL_DISTRIBUTION_DATA,
@@ -21,6 +23,7 @@ import {
   LAST_AGENT_MODES,
   ROUTING_ORDERS,
   ROUTING_PRIORITIES,
+  WAITING_LIMITS,
 } from '../../constant';
 import { Link } from 'react-router-dom';
 import {
@@ -80,7 +83,7 @@ const legacyAsRows = (routing: QueueRouting, skills: SkillOption[]): Requirement
   });
   return Array.from(groups.values());
 };
-import { SettingCard, SettingGrid, SettingNest, SettingRow } from '@/components/mcm/setting-card';
+import { SettingCard, SettingNest, SettingRow } from '@/components/mcm/setting-card';
 import RingPreview from '../ring-preview';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -261,6 +264,10 @@ const RingStrategy = () => {
             skills={skillOptions}
             categories={categories}
             loading={skillsLoading}
+            /* Both live on this screen but outside the rows, and both decide
+               whether part of a row does anything. See RequirementRowsProps. */
+            order={routing.order}
+            escalationEnabled={!!watch('settings.escalation.enabled')}
           />
         </SettingRow>
 
@@ -417,15 +424,13 @@ const RingStrategy = () => {
           both reference platforms have it, we had nothing. It always falls back
           to normal routing when that person is not free: holding a caller for
           one person is a choice, never a side effect.
-          Service level gives reporting a target, so a supervisor sees a number
-          against a goal instead of a bare average.
           Last agent is honoured by the queue picker (it looks the repeat caller
           up and tries that person first, alone, then routes normally). The
-          service-level target is stored only: reporting still measures against
-          a fixed 20 seconds. */}
+          answering target used to sit here too; it is its own card below,
+          because it changes how the queue is judged, not who rings. */}
       <SettingCard
-        title="Who to prefer, and the target"
-        description="Two choices a supervisor makes about the queue rather than about a single call."
+        title="Who to prefer"
+        description="A choice a supervisor makes about the queue rather than about a single call."
       >
         <SettingRow
           label="Send them back to the person they spoke to last"
@@ -472,58 +477,18 @@ const RingStrategy = () => {
             }
           />
         </SettingNest>
-
-        <SettingRow
-          label="Set a target for answering"
-          description="The queue report measures against this instead of showing a bare average, so a supervisor sees a number against a goal. Off, and the report uses the platform's twenty seconds."
-          status={watch('settings.after_call.service_level.enabled') ? 'active' : 'off'}
-          control={
-            <Switch
-              checked={!!watch('settings.after_call.service_level.enabled')}
-              onCheckedChange={(checked: boolean) =>
-                setValue('settings.after_call.service_level.enabled', checked)
-              }
-            />
-          }
-        />
-
-        <SettingNest when={!!watch('settings.after_call.service_level.enabled')}>
-          <SettingGrid>
-            <Input
-              label="Answer this share of calls (%)"
-              type="number"
-              min={AFTER_CALL_LIMITS.percent.min}
-              max={AFTER_CALL_LIMITS.percent.max}
-              value={watch('settings.after_call.service_level.percent') ?? ''}
-              onChange={(event) =>
-                setValue('settings.after_call.service_level.percent', Number(event.target.value))
-              }
-            />
-            <Input
-              label="Within this many seconds"
-              type="number"
-              min={AFTER_CALL_LIMITS.seconds.min}
-              max={AFTER_CALL_LIMITS.seconds.max}
-              value={watch('settings.after_call.service_level.seconds') ?? ''}
-              onChange={(event) =>
-                setValue('settings.after_call.service_level.seconds', Number(event.target.value))
-              }
-            />
-          </SettingGrid>
-        </SettingNest>
       </SettingCard>
+
+      <ServiceLevelCard />
 
       {/* What happens while somebody waits.
           The position announcement and the wait estimate are both real: the
           switch says the position, and the queue service works the estimate
           out from the people on duty and how long this queue's calls take.
-          The third thing established systems do here - offer a callback and
-          ring the caller when their turn comes - is NOT offered, because it
-          needs two things this platform does not have yet: a recorded prompt
-          to make the offer in, and something that can place the return call.
-          A switch that reaches neither is worse than no switch, so the control
-          is not shown rather than shown with a promise on it. The stored
-          settings are left alone for when it is built. */}
+          The callback is real too: the switch makes the offer on the same
+          clock, takes the number, and the queue service keeps the caller's
+          place and rings them back (customer first, then an agent) through
+          the same path an outbound campaign call takes. */}
       <SettingCard
         title="While the caller waits"
         description="What somebody hears, and what they can do, between joining the line and being answered."
@@ -556,6 +521,125 @@ const RingStrategy = () => {
           }
         />
 
+        <SettingRow
+          label="Offer to call them back"
+          description="Instead of holding, a caller can press a key, confirm their number and hang up. They keep their place in the line; when their turn comes the queue rings them, and once they accept, an agent."
+          status={watch('settings.waiting.callback.enabled') ? 'active' : 'off'}
+          control={
+            <Switch
+              checked={!!watch('settings.waiting.callback.enabled')}
+              onCheckedChange={(checked: boolean) =>
+                setValue('settings.waiting.callback.enabled', checked)
+              }
+            />
+          }
+        />
+
+        <SettingNest when={!!watch('settings.waiting.callback.enabled')}>
+          <SettingRow
+            label="Offer it when more than this many are ahead"
+            description="0 means the number of callers is not used."
+            control={
+              <Input
+                type="number"
+                min={WAITING_LIMITS.offer_after_callers.min}
+                max={WAITING_LIMITS.offer_after_callers.max}
+                value={watch('settings.waiting.callback.offer_after_callers') ?? ''}
+                onChange={(event) =>
+                  setValue('settings.waiting.callback.offer_after_callers', Number(event.target.value))
+                }
+              />
+            }
+          />
+          <SettingRow
+            label="Or once the wait passes this many minutes"
+            description="Measured so far, or as estimated. 0 means the wait is not used. With both at 0 the offer is never made."
+            control={
+              <Input
+                type="number"
+                min={WAITING_LIMITS.offer_after_minutes.min}
+                max={WAITING_LIMITS.offer_after_minutes.max}
+                value={watch('settings.waiting.callback.offer_after_minutes') ?? ''}
+                onChange={(event) =>
+                  setValue('settings.waiting.callback.offer_after_minutes', Number(event.target.value))
+                }
+              />
+            }
+          />
+          <SettingRow
+            label="Key to press"
+            description="What the caller presses to ask for the callback. Keep it clear of any key a menu on this queue already uses."
+            control={
+              <CustomSelect
+                options={CALLBACK_KEYS}
+                handleChange={(value: any) =>
+                  setValue('settings.waiting.callback.key', value?.value || '1')
+                }
+                value={
+                  CALLBACK_KEYS.find((key) => key.value === watch('settings.waiting.callback.key')) ||
+                  CALLBACK_KEYS[0]
+                }
+                menuPlacement="auto"
+              />
+            }
+          />
+          <SettingRow
+            label="Confirm the number first"
+            description="Read back the number they called from and ask before taking it. Off means it is taken as it is. A withheld number is always asked for."
+            control={
+              <Switch
+                checked={watch('settings.waiting.callback.confirm_number') !== false}
+                onCheckedChange={(checked: boolean) =>
+                  setValue('settings.waiting.callback.confirm_number', checked)
+                }
+              />
+            }
+          />
+          <SettingRow
+            label="Return call attempts"
+            description="How many times to ring them back before giving up. A missed attempt keeps their place."
+            control={
+              <Input
+                type="number"
+                min={WAITING_LIMITS.max_attempts.min}
+                max={WAITING_LIMITS.max_attempts.max}
+                value={watch('settings.waiting.callback.max_attempts') ?? ''}
+                onChange={(event) =>
+                  setValue('settings.waiting.callback.max_attempts', Number(event.target.value))
+                }
+              />
+            }
+          />
+          <SettingRow
+            label="Minutes between attempts"
+            control={
+              <Input
+                type="number"
+                min={WAITING_LIMITS.retry_after_minutes.min}
+                max={WAITING_LIMITS.retry_after_minutes.max}
+                value={watch('settings.waiting.callback.retry_after_minutes') ?? ''}
+                onChange={(event) =>
+                  setValue('settings.waiting.callback.retry_after_minutes', Number(event.target.value))
+                }
+              />
+            }
+          />
+          <SettingRow
+            label="Give up after this many hours"
+            description="A request nobody could reach by then is closed."
+            control={
+              <Input
+                type="number"
+                min={WAITING_LIMITS.expires_after_hours.min}
+                max={WAITING_LIMITS.expires_after_hours.max}
+                value={watch('settings.waiting.callback.expires_after_hours') ?? ''}
+                onChange={(event) =>
+                  setValue('settings.waiting.callback.expires_after_hours', Number(event.target.value))
+                }
+              />
+            }
+          />
+        </SettingNest>
       </SettingCard>
 
       <div className="w-full">

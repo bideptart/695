@@ -2418,6 +2418,22 @@ export const getCallQueueInvolvements = (payload?: any) => {
     data: payload,
   });
 };
+/* In-queue callbacks: everyone holding a place to be called back (optionally
+   one queue), and a supervisor withdrawing one by id. */
+export const callQueueCallbacksList = (payload?: { queue_uuid?: string }) => {
+  return apiClient({
+    method: routes.CALL_QUEUE_CALLBACKS_LIST.METHOD,
+    url: routes.CALL_QUEUE_CALLBACKS_LIST.URL,
+    data: payload || {},
+  });
+};
+export const callQueueCallbackCancel = (payload: { id: string }) => {
+  return apiClient({
+    method: routes.CALL_QUEUE_CALLBACKS_CANCEL.METHOD,
+    url: routes.CALL_QUEUE_CALLBACKS_CANCEL.URL,
+    data: payload,
+  });
+};
 export const makeCallQueueAvailable = (data: object) => {
   return apiClient({
     method: routes.MAKE_CALLQUEUE_AVAILABLE.METHOD,

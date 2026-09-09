@@ -16,7 +16,26 @@ export interface CallRoutingRow {
   caller: boolean;
 }
 
+/* An in-queue callback, on either of its two legs. On the ORIGINAL call
+   (`requested`): the caller pressed the key and hung up, keeping their place.
+   On the RETURN call (`returned`): the platform rang them back; `accepted`
+   says whether they pressed 1, and the two waits are the seconds before they
+   hung up and the seconds after they answered until an agent came on. */
+export interface CallRoutingCallback {
+  id: string;
+  requested: boolean;
+  returned: boolean;
+  accepted: boolean;
+  number: string;
+  position: number | null;
+  waited: number | null;
+  waitBefore: number | null;
+  waitAfter: number | null;
+  outcome: string;
+}
+
 export interface CallRoutingRecord {
+  callback: CallRoutingCallback | null;
   round: number | null;
   rounds: number | null;
   skills: string[];
@@ -36,7 +55,7 @@ export interface CallRoutingRecord {
      is not an abandon - the caller did not give up - so the reports count it
      on its own. Absent (false) on every call before the writer stamped it. */
   flowOut: boolean;
-  exit: 'voicemail' | 'extension' | 'menu' | 'timeout' | '';
+  exit: 'voicemail' | 'extension' | 'menu' | 'timeout' | 'callback' | '';
 }
 
 export const FLOW_OUT_WORD: Record<string, string> = {
@@ -44,7 +63,21 @@ export const FLOW_OUT_WORD: Record<string, string> = {
   extension: 'to an extension',
   menu: 'to a menu',
   timeout: 'queue timed out',
+  callback: 'asked to be called back',
 };
+
+/* One or two words for a call-list cell: what the callback did on this row. */
+export const describeCallback = (callback: CallRoutingCallback | null): string => {
+  if (!callback) return '';
+  if (callback.requested) return 'Callback requested';
+  if (!callback.returned) return '';
+  if (!callback.accepted) return callback.outcome === 'declined' ? 'Callback declined' : 'Callback not accepted';
+  const before = callback.waitBefore ? ` (waited ${callback.waitBefore}s before hanging up)` : '';
+  return `Callback${before}`;
+};
+
+/* True when the row is either leg of an in-queue callback. */
+export const isCallbackCall = (row: any): boolean => Boolean(parseCallRoutingRecord(row?.call_flow)?.callback);
 
 /* True when the row's routing record says the caller flowed out. Reads the
    raw column so a report needs no parsed record. */
@@ -60,11 +93,27 @@ export const parseCallRoutingRecord = (raw: unknown): CallRoutingRecord | null =
       return null;
     }
   }
-  if (!value || typeof value !== 'object' || !('polls' in value || 'flow_out' in value)) return null;
+  if (!value || typeof value !== 'object' || !('polls' in value || 'flow_out' in value || 'callback' in value)) return null;
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
-  const exit = ['voicemail', 'extension', 'menu', 'timeout'].includes(value.exit) ? value.exit : '';
+  const exit = ['voicemail', 'extension', 'menu', 'timeout', 'callback'].includes(value.exit) ? value.exit : '';
+  const cb = value.callback && typeof value.callback === 'object' ? value.callback : null;
+  const callback: CallRoutingCallback | null = cb
+    ? {
+        id: String(cb.id || ''),
+        requested: cb.requested === true,
+        returned: cb.return === true,
+        accepted: cb.accepted === true,
+        number: String(cb.number || ''),
+        position: num(cb.position),
+        waited: num(cb.waited),
+        waitBefore: num(cb.wait_before),
+        waitAfter: num(cb.wait_after),
+        outcome: String(cb.outcome || ''),
+      }
+    : null;
   return {
+    callback,
     flowOut: value.flow_out === true,
     exit,
     round: num(value.round),
@@ -96,6 +145,8 @@ export const parseCallRoutingRecord = (raw: unknown): CallRoutingRecord | null =
 export const describeCallRouting = (record: CallRoutingRecord | null): string => {
   if (!record) return '';
   const parts: string[] = [];
+  const callback = describeCallback(record.callback);
+  if (callback) parts.push(callback);
   if (record.round && record.rounds) parts.push(`Round ${record.round} of ${record.rounds}`);
   if (record.skills.length) {
     const bar = record.bar && record.bar > 1 ? ` at ${record.bar}+ stars` : '';

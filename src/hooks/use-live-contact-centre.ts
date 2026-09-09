@@ -10,7 +10,7 @@ import {
   serviceLevelOf,
 } from '@/lib/queue-series';
 import { serviceLevelTargetOf, type ServiceLevelTarget } from '@/lib/queue-service-target';
-import { callLogQueueList, callQueueList, callReportAgentList, getUserList } from '@/services/api';
+import { callLogQueueList, callQueueCallbacksList, callQueueList, callReportAgentList, getUserList } from '@/services/api';
 import {
   getMonitoringCallTimestamp,
   getMonitoringLiveCalls,
@@ -111,6 +111,24 @@ export const useLiveContactCentre = (selectedRange: any) => {
     });
     return map;
   }, [targetsByQueueUuid]);
+
+  /* Callers who asked to be called back and are keeping their place. They
+     are not on a channel, so the live-call feed cannot see them; the queue
+     service's ledger is the only source. Ten seconds is the same cadence the
+     other summaries here use. */
+  const { data: callbacks = { count: 0, by_queue: {}, rows: [] } } = useQuery({
+    queryKey: ['performanceQueueCallbacks'],
+    queryFn: () => callQueueCallbacksList({}),
+    select: (res: any) => {
+      const result = res?.data?.data?.result || {};
+      return {
+        count: Number(result?.count) || 0,
+        by_queue: (result?.by_queue || {}) as Record<string, number>,
+        rows: (result?.rows || []) as any[],
+      };
+    },
+    refetchInterval: 10000,
+  });
 
   const { data: roster = [], isPending: isRosterLoading } = useQuery({
     queryKey: ['performanceUserRoster'],
@@ -330,6 +348,9 @@ export const useLiveContactCentre = (selectedRange: any) => {
     liveQueueStatsByName,
     // slices
     waitingCalls,
+    callbacksWaiting: callbacks.rows as any[],
+    callbacksWaitingCount: callbacks.count,
+    callbacksByQueueUuid: callbacks.by_queue,
     interactingCalls,
     longestWaitingCall,
     longestWaitTimestamp,

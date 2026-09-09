@@ -3,7 +3,7 @@ import Timer from '@/components/timer';
 import { isMonitoringCallForMember } from '@/pages/monitoring/live-call-helpers';
 import PerfStatCard from './stat-card';
 import type { QueueCallStats } from '@/hooks/use-call-stats';
-import { CDR_LIMIT, SERVICE_LEVEL_TARGET_SEC } from '@/hooks/use-call-stats';
+import { CDR_LIMIT } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
 import buildQueueRows from './queue-rows';
 import type { QueueRow, QueueStats, LiveQueueStats } from './queue-rows';
@@ -56,6 +56,8 @@ const QueuesActivityTab = ({
   isLoading,
   selectedQueueUuid,
   setSelectedQueueUuid,
+  callbacksWaitingCount,
+  callbacksByQueueUuid,
 }: {
   queues: QueueRow[];
   activeQueueCalls: any[];
@@ -68,6 +70,10 @@ const QueuesActivityTab = ({
   isLoading: boolean;
   selectedQueueUuid: string | null;
   setSelectedQueueUuid: (uuid: string | null) => void;
+  /* Callers keeping a place to be called back: not on a channel, so not in
+     activeQueueCalls; counted from the queue service's ledger instead. */
+  callbacksWaitingCount?: number;
+  callbacksByQueueUuid?: Record<string, number>;
 }) => {
   const rows = buildQueueRows({
     queues,
@@ -176,8 +182,21 @@ const QueuesActivityTab = ({
     {
       header: 'SL today',
       accessorKey: 'sla',
+      /* Measured against this queue's own seconds, which may differ from the
+         next row's — so the seconds travel with the figure. */
       cell: ({ row }: any) =>
-        row.original.sla === null ? '—' : `${Math.round(row.original.sla)}%`,
+        row.original.sla === null ? (
+          '—'
+        ) : (
+          <span
+            title={`Answered within ${row.original.slaTargetSec}s${
+              row.original.slaTargetPct !== null ? ` · target ${row.original.slaTargetPct}%` : ''
+            }`}
+          >
+            {Math.round(row.original.sla)}%
+            <small className="ml-1 text-gray-500">/{row.original.slaTargetSec}s</small>
+          </span>
+        ),
     },
     {
       header: 'ASA',
@@ -311,8 +330,16 @@ const QueuesActivityTab = ({
       {
         label: 'Service level',
         value: selectedRow.sla === null ? '—' : `${Math.round(selectedRow.sla)}%`,
-        sub: `answered within ${SERVICE_LEVEL_TARGET_SEC}s`,
-        tone: selectedRow.sla !== null && selectedRow.sla < 60 ? 'danger' : 'default',
+        sub:
+          selectedRow.slaTargetPct === null
+            ? `answered within ${selectedRow.slaTargetSec}s · no target set`
+            : `answered within ${selectedRow.slaTargetSec}s · target ${selectedRow.slaTargetPct}%`,
+        /* Red means "below what this queue asked for". A queue that set no goal
+           is judged against the platform's 60% floor, as before. */
+        tone:
+          selectedRow.sla !== null && selectedRow.sla < (selectedRow.slaTargetPct ?? 60)
+            ? 'danger'
+            : 'default',
       },
       {
         label: 'ASA',
@@ -326,6 +353,11 @@ const QueuesActivityTab = ({
         sub: 'total, all agents',
       },
       { label: 'Waiting', value: String(selectedRow.waiting), sub: 'in the queue now' },
+      {
+        label: 'Callbacks',
+        value: String(callbacksByQueueUuid?.[selectedRow.uuid] ?? 0),
+        sub: 'keeping their place to be called back',
+      },
       {
         label: 'Longest wait now',
         value: selectedRow.longestWaitTimestamp ? (
@@ -411,6 +443,11 @@ const QueuesActivityTab = ({
                 : `${busiestQueue.handledToday} handled today`
               : undefined
           }
+        />
+        <PerfStatCard
+          label="Callbacks waiting"
+          value={String(callbacksWaitingCount ?? 0)}
+          sub={(callbacksWaitingCount ?? 0) > 0 ? 'keeping their place to be called back' : 'nobody asked to be called back'}
         />
         <PerfStatCard
           label="Longest-waiting queue"

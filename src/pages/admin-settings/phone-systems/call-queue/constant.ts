@@ -32,33 +32,44 @@ export const QUEUE_TIMEOUT_LIMITS = { min: 10, max: 18000 };
 
 /* What happens while a caller waits.
  *
- * Three settings that established systems have and we did not: an offer of a
- * callback when the queue is busy, announcements of position and expected wait,
- * and a message that repeats on an interval rather than only playing once.
+ * Three settings that established systems have: an offer of a callback when
+ * the queue is busy, announcements of position and expected wait, and a
+ * message that repeats on an interval rather than only playing once.
  *
- * IMPORTANT — these record the admin's intent. They are stored and read back,
- * but nothing acts on them yet: the call path needs a queue-depth counter, a
- * rolling handle time, and a callback scheduler, none of which exist. Every
- * control is labelled in the interface as not yet in effect, following the same
- * rule the company security page set — a setting that looks live but is not is
- * worse than no setting, because an admin reads it and believes they are
- * covered. Remove those labels in the same change that makes them real.
+ * All three are acted on by the phone system: the switch says the position,
+ * the queue service works out the wait, and the callback is offered by the
+ * switch, kept in line by the queue service and rung back through the same
+ * path an outbound campaign call takes. The callback keys (`key`,
+ * `confirm_number`) were added when the offer became real; a queue saved
+ * before then reads them from these defaults.
  */
 export const WAITING_DEFAULTS = {
   announce_position: false,
   announce_wait_time: false,
   callback: {
     enabled: false,
-    /* Offer a callback once this many people are already waiting, or once the
-       expected wait passes this many minutes. Either can be turned off by
-       setting it to zero; both off means the offer never goes out. */
+    /* Offer a callback once more than this many people are ahead, or once the
+       wait (measured or estimated) passes this many minutes. Either can be
+       turned off by setting it to zero; both off means the offer never goes
+       out. */
     offer_after_callers: 5,
     offer_after_minutes: 5,
+    /* The key the caller presses, and whether the number they called from is
+       read back and confirmed before it is taken (a withheld number is always
+       asked for). */
+    key: '1',
+    confirm_number: true,
     max_attempts: 3,
     retry_after_minutes: 15,
     expires_after_hours: 24,
   },
 };
+
+/* Every key a caller can press for the callback offer. */
+export const CALLBACK_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '*', '#'].map((key) => ({
+  label: key,
+  value: key,
+}));
 
 export const WAITING_LIMITS = {
   offer_after_callers: { min: 0, max: MAX_WAITING_CALLERS_LIMITS.max },

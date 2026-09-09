@@ -1287,6 +1287,15 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/call-queue/queue-involvement',
   },
+  /* In-queue callbacks: callers keeping a place to be rung back, and withdrawing one. */
+  CALL_QUEUE_CALLBACKS_LIST: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/callbacks/list',
+  },
+  CALL_QUEUE_CALLBACKS_CANCEL: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/callbacks/cancel',
+  },
   MAKE_CALLQUEUE_AVAILABLE: {
     METHOD: 'POST',
     URL: '/api/call-queue/agent/status',

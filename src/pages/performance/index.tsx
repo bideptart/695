@@ -101,6 +101,8 @@ const Performance = () => {
     liveSlaByName,
     liveQueueStatsByName,
     waitingCalls,
+    callbacksWaitingCount,
+    callbacksByQueueUuid,
     longestWaitTimestamp,
     longestWaitSecs,
     totals,
@@ -383,6 +385,8 @@ const Performance = () => {
             isLoading={isQueuesLoading}
             selectedQueueUuid={selectedQueueUuid}
             setSelectedQueueUuid={setSelectedQueueUuid}
+            callbacksWaitingCount={callbacksWaitingCount}
+            callbacksByQueueUuid={callbacksByQueueUuid}
           />
         )}
         {activeTab === 'campaign-activity' && <CampaignActivityTab />}

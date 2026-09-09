@@ -57,6 +57,20 @@ const QueueDetailsView = ({ rowData }: { rowData: any }) => {
                 How this call was routed
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 border border-gray-200 bg-gray-100 rounded-xl p-3 text-sm">
+                {routing.callback && (
+                  <div>
+                    <p className="font-medium text-gray-900">Callback</p>
+                    <p className="text-gray-500">
+                      {routing.callback.requested
+                        ? `Asked to be called back${routing.callback.position ? ` at position ${routing.callback.position}` : ''}${routing.callback.waited !== null ? ` after ${routing.callback.waited}s` : ''}`
+                        : routing.callback.accepted
+                          ? `Return call${routing.callback.waitBefore ? `, ${routing.callback.waitBefore}s waited before` : ''}${routing.callback.waitAfter !== null ? `, ${routing.callback.waitAfter}s after` : ''}`
+                          : routing.callback.outcome === 'declined'
+                            ? 'Return call declined by the caller'
+                            : 'Return call not accepted'}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <p className="font-medium text-gray-900">Round</p>
                   <p className="text-gray-500">
