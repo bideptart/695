@@ -3,6 +3,8 @@ import { cn } from '@/lib/utils';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { useUser } from '@/hooks/use-user';
+import DialpadCampaignSkipPanel from './dialpad-campaign-skip-panel';
 import { ContactRound, FileText, History, ListChecks, NotebookPen, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialpadMaxiScriptSidebar from './dialpad-maxi-script-sidebar';
@@ -120,10 +122,12 @@ const DialpadMaxiSidePanel = ({
   className,
 }: DialpadMaxiSidePanelProps) => {
   const { features } = useCompanyFeatures();
+  /* The agent reading the script, and the company they are reading it for. */
+  const { user } = useUser();
   /* Read so the tab order can put the lead first on a campaign, and so the
      Contact Info tab has something to show in preview - where the agent is
      looking at a lead but no call has started yet. */
-  const { activeCampaign, campaignContactCards } = useDialpad();
+  const { activeCampaign, campaignContactCards, campaignSkipRequest } = useDialpad();
   const [activeTab, setActiveTab] = useState<DialpadMaxiTab>('call-history');
   const dispositionAutoFocusKeyRef = useRef<string | null>(null);
 
@@ -189,6 +193,26 @@ const DialpadMaxiSidePanel = ({
     ? campaignScriptId || queueScriptId || fallbackScriptId
     : queueScriptId || campaignScriptId || fallbackScriptId;
   const hasScript = Boolean(scriptId);
+
+  /* What this call can fill a script's placeholders with. The lead's name and
+     number on a campaign call, the caller's number on a queue call, and the
+     agent and company either way. */
+  const scriptCallValues = useMemo(() => {
+    const card: any = Array.isArray(campaignContactCards) ? campaignContactCards[0] : null;
+    const campaign: any = activeSession?.campaignMetaData?.response || activeSession?.campaignMetaData;
+    const queue: any = activeSession?.queueMetaData?.response || activeSession?.queueMetaData;
+    return {
+      customerName: card?.contactName || (activeSession as any)?.remoteName || '',
+      customerNumber: card?.contactNumber || activeSession?.remoteNumber || '',
+      customerEmail: card?.contactEmail || '',
+      agentName: [user?.user_info?.first_name, user?.user_info?.last_name].filter(Boolean).join(' '),
+      agentExtension: user?.user_info?.extension || '',
+      agentEmail: user?.user_info?.email || '',
+      companyName: user?.company_info?.company_name || user?.company_info?.name || '',
+      campaignName: campaign?.name || card?.campaignDetail?.campaignName || activeCampaign?.name || '',
+      queueName: queue?.name || '',
+    };
+  }, [activeSession, campaignContactCards, activeCampaign, user]);
   const advanceCallManagementAccess =
     features?.plan_features?.advance_call_management?.access || {};
   const canAccessTranscription = Boolean(advanceCallManagementAccess.TRANSCRIPTION);
@@ -354,6 +378,25 @@ const DialpadMaxiSidePanel = ({
     [accessibleTabs, activeTab],
   );
 
+  /* A skip in progress takes the whole panel. It is a question the agent has to
+     answer before the lead moves, so leaving the tabs reachable underneath would
+     invite them to wander off mid-answer and lose what they had typed. */
+  if (campaignSkipRequest) {
+    return (
+      <div
+        className={cn(
+          'flex h-full min-h-0 w-full flex-col bg-white',
+          fullPage
+            ? 'rounded-2xl border border-ucass-active-bg'
+            : 'rounded-[32px] border border-white/80',
+          className,
+        )}
+      >
+        <DialpadCampaignSkipPanel request={campaignSkipRequest} />
+      </div>
+    );
+  }
+
   return (
     <div
       /* `overflowX: auto` on the root put a scrollbar down the side of the
@@ -371,7 +414,11 @@ const DialpadMaxiSidePanel = ({
       <div className="min-h-0 flex flex-1 gap-2">
         {hasScript ? (
           <div className="min-h-0 w-[44%] min-w-[220px] max-w-[320px]">
-            <DialpadMaxiScriptSidebar scriptId={scriptId} sessionId={activeSession?.id} />
+            <DialpadMaxiScriptSidebar
+              scriptId={scriptId}
+              sessionId={activeSession?.id}
+              call={scriptCallValues}
+            />
           </div>
         ) : null}
 

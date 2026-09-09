@@ -1,6 +1,6 @@
 import React from 'react';
 import { Editor, Element as SlateElement, Transforms } from 'slate';
-import { RenderElementProps, RenderLeafProps, useSlate } from 'slate-react';
+import { ReactEditor, RenderElementProps, RenderLeafProps, useSlate } from 'slate-react';
 import { css, cx } from '@emotion/css';
 import isUrl from 'is-url';
 import { Bold, Code, Italic, List, ListOrdered, Underline } from 'lucide-react';
@@ -401,6 +401,40 @@ export const BlockButton: React.FC<{ format: string; icon: string }> = ({ format
     >
       <Icon>{icon}</Icon>
     </Button>
+  );
+};
+
+/* Insert a placeholder at the cursor.
+ *
+ * A call script is written once and read on every call, so the parts that
+ * change are written as {{Customer.FirstName}} and filled in when the agent
+ * reads it. Typing that by hand invites a typo that silently renders blank,
+ * which is why it is a menu rather than a note telling you the syntax. */
+export const VariableMenu: React.FC<{
+  variables: Array<{ token: string; label: string; description?: string }>;
+}> = ({ variables }) => {
+  const editor = useSlate();
+  if (!variables?.length) return null;
+  return (
+    <select
+      className="ml-2 h-7 max-w-[190px] rounded-md border border-gray-300 bg-white px-2 text-xs text-gray-700"
+      value=""
+      title="Insert a detail that fills itself in on every call"
+      onChange={(event) => {
+        const token = event.target.value;
+        event.target.value = '';
+        if (!token) return;
+        ReactEditor.focus(editor as any);
+        Transforms.insertText(editor, `{{${token}}}`);
+      }}
+    >
+      <option value="">Insert a detail…</option>
+      {variables.map((variable) => (
+        <option key={variable.token} value={variable.token} title={variable.description}>
+          {variable.label}
+        </option>
+      ))}
+    </select>
   );
 };
 

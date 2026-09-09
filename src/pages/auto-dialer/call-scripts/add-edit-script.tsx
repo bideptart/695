@@ -1,4 +1,5 @@
 import { yupResolver } from '@hookform/resolvers/yup';
+import { SCRIPT_VARIABLES, unfillableTokens } from '@/lib/script-variables';
 import { Controller, useForm } from 'react-hook-form';
 import { dailMethodsArr, formDefaultValues, validationSchema } from './constants';
 import { Input } from '@/components/ui/input';
@@ -10,7 +11,7 @@ import ErrorTooltip from '@/components/custom/error-tooltip';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { upsertCallScript } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Loader from '@/components/custom/loader';
 
 const ScriptForm = ({
@@ -30,6 +31,7 @@ const ScriptForm = ({
     control,
     reset,
     setValue,
+    watch,
     formState: { errors },
   } = useForm<any>({
     defaultValues: formDefaultValues,
@@ -50,6 +52,22 @@ const ScriptForm = ({
       reset(formDefaultValues);
     },
   });
+
+  /* A queue script and a campaign script can fill in different things: a queue
+     call has no campaign name, and often no name for the caller either. The
+     menu offers only what this kind of script can actually fill, and anything
+     already written that it cannot is said plainly rather than left to render
+     blank on a live call. */
+  const scriptKind: 'campaign' | 'queue' =
+    watch('dialMethod')?.value === 'QUEUE' ? 'queue' : 'campaign';
+  const availableVariables = useMemo(
+    () => SCRIPT_VARIABLES.filter((variable) => variable.availableOn.includes(scriptKind)),
+    [scriptKind],
+  );
+  const unfillable = useMemo(
+    () => unfillableTokens(watch('content'), scriptKind),
+    [watch('content'), scriptKind],
+  );
 
   const onSubmit = (values: any) => {
     const { content, name, dialMethod } = values || {};
@@ -147,8 +165,22 @@ const ScriptForm = ({
                       onChange={field?.onChange}
                       readOnly={false}
                       maxHeight="max-h-full w-full"
+                      variables={availableVariables}
                     />
                   </div>
+                  {unfillable.length > 0 ? (
+                    <p className="text-xs text-amber-700">
+                      {unfillable.map((token) => `{{${token}}}`).join(', ')}{' '}
+                      {unfillable.length === 1 ? 'is not something' : 'are not things'} a{' '}
+                      {scriptKind === 'queue' ? 'queue' : 'campaign'} call can fill in, so{' '}
+                      {unfillable.length === 1 ? 'it' : 'they'} will read as a blank.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-gray-500">
+                      Use “Insert a detail” to drop in a name or number that fills itself in on
+                      every call.
+                    </p>
+                  )}
                 </div>
               )}
             />

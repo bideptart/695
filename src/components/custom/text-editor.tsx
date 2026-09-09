@@ -11,6 +11,7 @@ import {
   Leaf,
   MarkButton,
   Toolbar,
+  VariableMenu,
   withLinks,
   withMentions,
 } from '@/lib/slate-utils';
@@ -21,6 +22,10 @@ const TextEditor = ({
   readOnly = false,
   placeholder = 'Type something...',
   maxHeight = 'max-h-[calc(100vh_-_25.625rem)]',
+  /* Details that fill themselves in when the text is read - see
+     src/lib/script-variables.ts. Absent everywhere except a call script, and
+     the control is not drawn without them. */
+  variables,
 }: any) => {
   const editor = useMemo(() => withMentions(withLinks(withReact(withHistory(createEditor())))), []);
   const [mentionSearch, setMentionSearch] = useState('');
@@ -115,6 +120,7 @@ const TextEditor = ({
             <MarkButton format="code" icon="code" />
             <BlockButton format="numbered-list" icon="format_list_numbered" />
             <BlockButton format="bulleted-list" icon="format_list_bulleted" />
+            <VariableMenu variables={variables || []} />
           </Toolbar>
           // </div>
         )}

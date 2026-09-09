@@ -1,11 +1,28 @@
 import Loader from '@/components/custom/loader';
+import { resolveScriptNodes, scriptValuesFromCall } from '@/lib/script-variables';
 import TextEditor from '@/components/custom/text-editor';
 import { getCallScriptDetail } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+/* The call this script is being read on, so its placeholders can be filled in.
+   Built by the panel above, which already holds the lead, the caller, the
+   agent and the campaign or queue. */
+export type ScriptCallValues = {
+  customerName?: unknown;
+  customerNumber?: unknown;
+  customerEmail?: unknown;
+  agentName?: unknown;
+  agentExtension?: unknown;
+  agentEmail?: unknown;
+  companyName?: unknown;
+  campaignName?: unknown;
+  queueName?: unknown;
+};
+
 type DialpadMaxiScriptSidebarProps = {
   scriptId: string;
+  call?: ScriptCallValues;
   sessionId?: string | null;
 };
 
@@ -76,7 +93,7 @@ const resolveScriptBlocks = (scriptDetail: CallScriptDetail | null): ScriptNode[
   return EMPTY_SCRIPT_BLOCKS;
 };
 
-const DialpadMaxiScriptSidebar = ({ scriptId, sessionId }: DialpadMaxiScriptSidebarProps) => {
+const DialpadMaxiScriptSidebar = ({ scriptId, sessionId, call }: DialpadMaxiScriptSidebarProps) => {
   const normalizedScriptId = String(scriptId || '').trim();
 
   const {
@@ -91,7 +108,12 @@ const DialpadMaxiScriptSidebar = ({ scriptId, sessionId }: DialpadMaxiScriptSide
   });
 
   const scriptTitle = String(scriptDetail?.name || '').trim() || 'Call Script';
-  const scriptBlocks = useMemo(() => resolveScriptBlocks(scriptDetail ?? null), [scriptDetail]);
+  /* The script is stored with its placeholders and resolved every time it is
+     read, so the same script says the right name on every call. */
+  const scriptBlocks = useMemo(() => {
+    const stored = resolveScriptBlocks(scriptDetail ?? null);
+    return resolveScriptNodes(stored, scriptValuesFromCall(call || {}));
+  }, [scriptDetail, call]);
   const hasScriptContent = useMemo(
     () =>
       scriptBlocks.some((block) =>
