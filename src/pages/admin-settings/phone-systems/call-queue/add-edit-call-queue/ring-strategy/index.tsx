@@ -381,7 +381,10 @@ const RingStrategy = () => {
           one person is a choice, never a side effect.
           Service level gives reporting a target, so a supervisor sees a number
           against a goal instead of a bare average.
-          Stored, not yet acted on. */}
+          Last agent is honoured by the queue picker (it looks the repeat caller
+          up and tries that person first, alone, then routes normally). The
+          service-level target is stored only: reporting still measures against
+          a fixed 20 seconds. */}
       <SettingCard
         title="Who to prefer, and the target"
         description="Two choices a supervisor makes about the queue rather than about a single call."
@@ -389,7 +392,12 @@ const RingStrategy = () => {
         <SettingRow
           label="Send them back to the person they spoke to last"
           description="Familiar voice, no repeating themselves. If that person is busy or signed out the call routes normally - nobody waits for one agent unless you ask for it."
-          status="coming-soon"
+          status={
+            watch('settings.after_call.last_agent.mode') &&
+            watch('settings.after_call.last_agent.mode') !== 'DISABLED'
+              ? 'active'
+              : 'off'
+          }
           control={
             <CustomSelect
               options={LAST_AGENT_MODES}
