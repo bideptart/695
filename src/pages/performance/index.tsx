@@ -45,7 +45,7 @@ const ALL_VIEW_KEYS = PERFORMANCE_VIEWS.map((view) => view.key);
 const DEFAULT_VIEW = PERFORMANCE_VIEWS[0].key;
 
 // The live queue KPI band is queue-centric — Waiting, Longest wait, Service
-// level, Occupancy. It only belongs on Queues Activity: on Campaign Activity
+// level, On a call now. It only belongs on Queues Activity: on Campaign Activity
 // those metrics read 0 / — for outbound work, and on Dashboards it repeats
 // figures the tab already shows.
 const SHOW_KPI_HEADER_TABS = new Set(['queues-activity']);
@@ -105,7 +105,7 @@ const Performance = () => {
     avgSla,
     avgHandleTime,
     abandonRate,
-    occupancy,
+    agentsOnCallPct,
     callStats,
     cdrByQueueUuid,
     isCdrSampled,
@@ -119,7 +119,7 @@ const Performance = () => {
   const slAnimated = useAnimatedNumber(avgSla);
   const abandonAnimated = useAnimatedNumber(abandonRate);
   const ahtAnimated = useAnimatedNumber(avgHandleTime);
-  const occupancyAnimated = useAnimatedNumber(occupancy);
+  const onCallAnimated = useAnimatedNumber(agentsOnCallPct);
 
   const kpis: {
     label: string;
@@ -170,9 +170,9 @@ const Performance = () => {
       sub: `of ${agentRows.length} active`,
     },
     {
-      label: 'Occupancy',
-      value: occupancy === null ? '—' : `${Math.round(occupancyAnimated)}%`,
-      sub: 'target 75–85%',
+      label: 'On a call now',
+      value: agentsOnCallPct === null ? '—' : `${Math.round(onCallAnimated)}%`,
+      sub: 'of agents on queue',
     },
   ];
 
@@ -334,8 +334,8 @@ const Performance = () => {
         !(activeTab === 'queues-activity' && selectedQueueUuid) && (
           <div className="page-band">
             <p className="page-note">
-              Waiting, Longest wait, Service level, On queue agents and Occupancy are live right
-              now. Answered, Abandon rate and Avg handle time cover the selected date range.
+              Waiting, Longest wait, Service level, On queue agents and On a call now are live
+              right now. Answered, Abandon rate and Avg handle time cover the selected date range.
             </p>
             {/* The design system's auto-fit grid left the 8th tile alone on a
               second row with the container's divider colour showing through as

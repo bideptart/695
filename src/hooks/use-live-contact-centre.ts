@@ -218,7 +218,17 @@ export const useLiveContactCentre = (selectedRange: any) => {
     callStats.avgHandleSec ??
     (typeof liveSummary?.avg_handle_time === 'number' ? liveSummary.avg_handle_time : null);
   const abandonRate = callStats.abandonRate;
-  const occupancy = onlineAgentsCount ? (interactingCalls.length / onlineAgentsCount) * 100 : null;
+  /* How many of the people on queue are on a call this second.
+     This is NOT occupancy. Occupancy is the share of an agent's DUTY time spent
+     on calls over a period, and it needs a record of how long each person spent
+     in each status — which nothing kept until agent_status_history was added.
+     Shown under the industry's 75–85% occupancy target, an instantaneous
+     snapshot invited a comparison that means nothing: a quiet minute reads 0%
+     and a busy one reads 100%, and neither says anything about how hard anyone
+     is working. Named for what it measures. */
+  const agentsOnCallPct = onlineAgentsCount
+    ? (interactingCalls.length / onlineAgentsCount) * 100
+    : null;
 
   const longestWaitTimestamp = longestWaitingCall
     ? getMonitoringCallTimestamp(longestWaitingCall)
@@ -250,7 +260,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
     avgSla,
     avgHandleTime,
     abandonRate: abandonRate as number | null,
-    occupancy,
+    agentsOnCallPct,
     // call-log derived (date-ranged)
     callStats,
     cdrByQueueUuid: callStats.byQueueUuid,

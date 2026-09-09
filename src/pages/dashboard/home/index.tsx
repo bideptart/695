@@ -105,7 +105,7 @@ const Home = () => {
     avgSla,
     avgHandleTime,
     abandonRate,
-    occupancy,
+    agentsOnCallPct,
   } = live;
 
   const firstName = String(user?.user_info?.first_name || '').trim();
@@ -302,7 +302,7 @@ const Home = () => {
   const slaAnimated = useAnimatedNumber(avgSla);
   const abandonAnimated = useAnimatedNumber(abandonRate);
   const ahtAnimated = useAnimatedNumber(avgHandleTime);
-  const occupancyAnimated = useAnimatedNumber(occupancy);
+  const onCallAnimated = useAnimatedNumber(agentsOnCallPct);
 
   const kpis: Kpi[] = [
     {
@@ -351,10 +351,10 @@ const Home = () => {
       sub: `of ${agentRows.length} on the roster`,
     },
     {
-      key: 'occupancy',
-      label: 'Occupancy',
-      value: occupancy === null ? '—' : `${Math.round(occupancyAnimated)}%`,
-      sub: 'target 75–85%',
+      key: 'agentsOnCall',
+      label: 'On a call now',
+      value: agentsOnCallPct === null ? '—' : `${Math.round(onCallAnimated)}%`,
+      sub: 'of agents on queue',
     },
   ];
 
@@ -750,9 +750,11 @@ const Home = () => {
         </div>
 
         {/* ── Agents ─────────────────────────────────────────────────────
-            Occupancy, adherence and sentiment are in the artifact but have no
-            service behind them yet, so this shows what the platform knows
-            rather than filling the columns in. */}
+            Adherence and sentiment are in the artifact but have no service
+            behind them yet, so this shows what the platform knows rather than
+            filling the columns in. Occupancy needs how long each person spent
+            in each status: agent_status_history started recording that on
+            9 Sep 2026, so it becomes answerable once a range of it exists. */}
         <div className="panel-card" style={{ marginTop: 16 }}>
           <div className="pc-head">
             <h3>Agents</h3>
