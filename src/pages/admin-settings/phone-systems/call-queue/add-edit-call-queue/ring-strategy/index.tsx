@@ -1,4 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
+import { useMemo, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -18,12 +19,67 @@ import {
   CALL_DISTRIBUTION_DATA,
   DEPARTMENT_RING_STRATEGY_DESC,
   LAST_AGENT_MODES,
-  ROUTING_EVALUATIONS,
+  ROUTING_ORDERS,
   ROUTING_PRIORITIES,
 } from '../../constant';
-import StarRating from '@/components/custom/star-rating';
 import { Link } from 'react-router-dom';
-import { holdsQueueSkills, useMembersSkills, useSkillsCatalogue, widenLadder } from '@/hooks/use-queue-skills';
+import {
+  SkillOption,
+  holdsQueueSkills,
+  readRouting,
+  useMembersSkills,
+  useSkillCategories,
+  useSkillsCatalogue,
+  widenLadder,
+} from '@/hooks/use-queue-skills';
+import {
+  QueueRouting,
+  RequirementRow,
+  effectiveRows,
+  legacyFromRows,
+  normaliseRows,
+} from '@/lib/queue-requirements';
+import RequirementRows from './requirement-rows';
+
+/* A queue saved before categories existed holds a flat list. Shown as rows
+   by category - one per category for "all of them", one row for "any one" -
+   until the admin touches it; only then is the list written back as rows. */
+const legacyAsRows = (routing: QueueRouting, skills: SkillOption[]): RequirementRow[] => {
+  if (routing.requirements?.length || !routing.required_skills.length) return [];
+  const byId = new Map(skills.map((s) => [s.value, s]));
+  const base = {
+    min_stars: routing.min_stars,
+    weight: 1,
+    relax: { after_seconds: 0, to: 'ladder' as const },
+  };
+  if (routing.evaluation === 'ANY') {
+    const first = byId.get(routing.required_skills[0]);
+    return [
+      {
+        ...base,
+        category_id: first?.category_id || '',
+        category_name: first?.category_name || '',
+        skill_ids: routing.required_skills,
+        match: 'ANY',
+      },
+    ];
+  }
+  const groups = new Map<string, RequirementRow>();
+  routing.required_skills.forEach((id) => {
+    const skill = byId.get(id);
+    const key = skill?.category_id || '';
+    const row = groups.get(key) || {
+      ...base,
+      category_id: key,
+      category_name: skill?.category_name || '',
+      skill_ids: [],
+      match: 'ALL' as const,
+    };
+    row.skill_ids.push(id);
+    groups.set(key, row);
+  });
+  return Array.from(groups.values());
+};
 import { SettingCard, SettingGrid, SettingNest, SettingRow } from '@/components/mcm/setting-card';
 import RingPreview from '../ring-preview';
 import { Input } from '@/components/ui/input';
@@ -49,21 +105,34 @@ const RingStrategy = () => {
 
   const getRingTimeOption = (ringTime: any) => seedDeviceRingTime(ringTime, companySettings);
 
-  /* The skills this queue asks for, and who on it holds them. */
-  const routing = watch('settings.routing') || {};
-  const requiredSkills: string[] = Array.isArray(routing?.required_skills)
-    ? routing.required_skills.map(String)
-    : [];
+  /* The rows this queue asks for, and who on it meets them. */
+  const routingRaw = watch('settings.routing') || {};
+  const routingKey = JSON.stringify(routingRaw);
+  const routing = useMemo(() => readRouting(routingRaw), [routingKey]);
   const { options: skillOptions, isLoading: skillsLoading } = useSkillsCatalogue();
+  const { rows: categories } = useSkillCategories();
   const { byUser: memberSkills } = useMembersSkills(
     (watchMembers || []).map((m: any) => m?.user_uuid),
   );
+  /* Rows on screen: the saved list, or the old flat list as rows until the
+     admin touches it. A row without a skill yet lives only in the draft. */
+  const savedRows = routing.requirements || [];
+  const legacyRows = useMemo(() => legacyAsRows(routing, skillOptions), [routing, skillOptions]);
+  const [draft, setDraft] = useState<RequirementRow[] | null>(null);
+  const rows: RequirementRow[] = draft ?? (savedRows.length ? savedRows : legacyRows);
+  const writeRows = (next: RequirementRow[]) => {
+    setDraft(next);
+    const kept = normaliseRows(next);
+    setValue('settings.routing.requirements', kept, { shouldDirty: true });
+    /* The flat fields too, for a picker that has not learnt rows yet. */
+    const legacy = legacyFromRows(kept);
+    setValue('settings.routing.required_skills', legacy.required_skills, { shouldDirty: true });
+    setValue('settings.routing.min_stars', legacy.min_stars, { shouldDirty: true });
+    setValue('settings.routing.evaluation', legacy.evaluation, { shouldDirty: true });
+  };
+  const requiredSkills: string[] = effectiveRows(routing).flatMap((row) => row.skill_ids);
   const holders = (watchMembers || []).filter((m: any) =>
-    holdsQueueSkills(memberSkills[String(m?.user_uuid || '')], {
-      required_skills: requiredSkills,
-      min_stars: Number(routing?.min_stars) || 1,
-      evaluation: routing?.evaluation === 'ANY' ? 'ANY' : 'ALL',
-    }),
+    holdsQueueSkills(memberSkills[String(m?.user_uuid || '')], routing),
   );
 
   const getRingStrategyLabel = () => {
@@ -170,85 +239,52 @@ const RingStrategy = () => {
         </div>
       </div>
 
-      {/* Skills this queue asks for. Rated per person on their profile; the
-          queue service offers only people who hold them, best rated first. */}
+      {/* What this queue asks for, one row per category. People are rated on
+          their profile; the queue service offers only those who meet every
+          row, best fit first (or in the ring strategy's order, on "fair"). */}
       <SettingCard
         title="Skills this queue needs"
-        description="Pick the skills a person must hold to take these calls. People are rated on their profile; the highest-rated free person rings first."
+        description="One row per category. A person must meet every row; inside a row, any one skill will do. Read each row as a sentence."
       >
         <SettingRow
-          label="Required skills"
+          label="Requirement"
           description={
-            skillOptions.length
-              ? 'Leave empty and everybody on the queue rings, as before.'
-              : 'No skills exist yet. Add some under Phone System → Skills, then rate people on them.'
+            rows.length
+              ? 'Remove every row and everybody on the queue rings, as before.'
+              : 'Leave empty and everybody on the queue rings, as before.'
           }
           status={requiredSkills.length ? 'active' : 'off'}
-          control={
-            <div className="w-72 max-w-full">
-              <CustomSelect
-                isMulti
-                isClearable
-                isLoading={skillsLoading}
-                placeholder={skillOptions.length ? 'Choose skills' : 'No skills yet'}
-                options={skillOptions}
-                value={skillOptions.filter((o) => requiredSkills.includes(o.value))}
-                handleChange={(picked: any) =>
-                  setValue(
-                    'settings.routing.required_skills',
-                    (Array.isArray(picked) ? picked : []).map((o: any) => String(o?.value)),
-                    { shouldDirty: true },
-                  )
-                }
-              />
-            </div>
-          }
-        />
+        >
+          <RequirementRows
+            rows={rows}
+            onChange={writeRows}
+            skills={skillOptions}
+            categories={categories}
+            loading={skillsLoading}
+          />
+        </SettingRow>
 
         <SettingNest when={requiredSkills.length > 0}>
           <SettingRow
-            label="Lowest rating that counts"
-            description="A person rated below this is not offered the call. One star means anyone who holds the skill at all."
+            label="Who rings first"
+            description={
+              ROUTING_ORDERS.find((o) => o.value === routing.order)?.description ||
+              ROUTING_ORDERS[0].description
+            }
             control={
-              <div className="flex items-center gap-2">
-                <StarRating
-                  value={Number(routing?.min_stars) || 1}
-                  label="Minimum"
-                  onChange={(next) =>
-                    setValue('settings.routing.min_stars', Math.max(1, Math.min(5, next || 1)), {
+              <div className="w-56">
+                <CustomSelect
+                  options={ROUTING_ORDERS}
+                  value={ROUTING_ORDERS.find((o) => o.value === routing.order) || ROUTING_ORDERS[0]}
+                  handleChange={(picked: any) =>
+                    setValue('settings.routing.order', picked?.value === 'fair' ? 'fair' : 'best_first', {
                       shouldDirty: true,
                     })
                   }
                 />
-                <span className="text-xs text-gray-500 tabular-nums">
-                  {Number(routing?.min_stars) || 1} of 5
-                </span>
               </div>
             }
           />
-
-          {requiredSkills.length > 1 && (
-            <SettingRow
-              label="A person needs"
-              description="Whether one skill is enough, or all of them are required."
-              control={
-                <div className="w-56">
-                  <CustomSelect
-                    options={ROUTING_EVALUATIONS}
-                    value={
-                      ROUTING_EVALUATIONS.find((o) => o.value === (routing?.evaluation || 'ALL')) ||
-                      ROUTING_EVALUATIONS[0]
-                    }
-                    handleChange={(picked: any) =>
-                      setValue('settings.routing.evaluation', picked?.value === 'ANY' ? 'ANY' : 'ALL', {
-                        shouldDirty: true,
-                      })
-                    }
-                  />
-                </div>
-              }
-            />
-          )}
 
           <p
             className={`text-xs px-1 ${
@@ -256,12 +292,12 @@ const RingStrategy = () => {
             }`}
           >
             {!watchMembers?.length
-              ? 'Add members on the Members tab to see who holds these skills.'
+              ? 'Add members on the Members tab to see who meets these rows.'
               : holders.length
                 ? `${holders.length} of ${watchMembers.length} member${
                     watchMembers.length === 1 ? '' : 's'
-                  } hold${holders.length === 1 ? 's' : ''} these skills and will be offered calls.`
-                : 'Nobody on this queue holds these skills yet, so the queue rings everyone until somebody is rated. Rate people on their profile, or change the skills.'}{' '}
+                  } meet${holders.length === 1 ? 's' : ''} every row and will be offered calls.`
+                : 'Nobody on this queue meets these rows yet. A row nobody holds is set aside by the queue until somebody is rated. Rate people on their profile, or change the rows.'}{' '}
             <Link to="/admin-settings/phone/skills" className="text-primary underline">
               Manage skills
             </Link>
@@ -315,7 +351,7 @@ const RingStrategy = () => {
           label="Widen the ring if nobody answers"
           description={
             requiredSkills.length
-              ? 'Each round adds the next tier and lowers the skill bar one notch: first to one star, then the requirement is dropped. People are added, never swapped out. Off, the skill requirement holds for the whole wait.'
+              ? 'Each round adds the next tier. A row set to follow the ring drops one notch each round; the other rows keep their own clock. People are added, never swapped out.'
               : 'Start with tier 1, then bring in the next tier. People are added, never swapped out, so the first group keeps ringing.'
           }
           status={watch('settings.escalation.enabled') ? 'active' : 'off'}
@@ -350,20 +386,23 @@ const RingStrategy = () => {
             <ol className="text-xs text-gray-600 px-1 flex flex-col gap-0.5">
               {widenLadder({
                 tiers: (watchMembers || []).map((m: any) => Number(m?.tier) || 1),
-                routing: {
-                  required_skills: requiredSkills,
-                  min_stars: Number(routing?.min_stars) || 1,
-                  evaluation: routing?.evaluation === 'ANY' ? 'ANY' : 'ALL',
-                },
+                routing,
                 widenAfterSeconds: Number(watch('settings.escalation.widen_after_seconds')) || 30,
               }).map((r) => (
                 <li key={r.round} className="tabular-nums">
                   <span className="font-medium text-gray-800">Round {r.round}</span>
                   {r.fromSeconds ? ` from ${r.fromSeconds}s` : ' at once'}:{' '}
                   {r.tiersUpTo > 1 ? `tiers 1–${r.tiersUpTo}` : 'tier 1'},{' '}
-                  {r.bar > 0
-                    ? `skills at ${r.bar === 1 ? '1 star' : `${r.bar}+ stars`}`
-                    : 'no skill requirement'}
+                  {effectiveRows(routing)
+                    .map(
+                      (row, i) =>
+                        `${row.category_name || 'skills'} ${
+                          r.bars[i] > 0
+                            ? `at ${r.bars[i] === 1 ? '1 star' : `${r.bars[i]}+ stars`}`
+                            : 'dropped'
+                        }`,
+                    )
+                    .join(' · ')}
                 </li>
               ))}
             </ol>

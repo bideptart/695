@@ -1179,9 +1179,29 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/skills/user/set',
   },
+  SKILL_PEOPLE_GET: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/people/get',
+  },
+  SKILL_PEOPLE_SET: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/people/set',
+  },
   USERS_SKILLS_GET: {
     METHOD: 'POST',
     URL: '/api/campaign/skills/users/get',
+  },
+  SKILL_CATEGORY_LIST: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/categories/list',
+  },
+  SKILL_CATEGORY_UPSERT: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/categories/upsert',
+  },
+  SKILL_CATEGORY_DELETE: {
+    METHOD: 'DELETE',
+    URL: '/api/campaign/skills/categories/delete',
   },
   RUNNING_CAMPIGN_LIST: {
     METHOD: 'POST',

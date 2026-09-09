@@ -176,7 +176,40 @@ export const ROUTING_DEFAULTS = {
   evaluation: 'ALL' as 'ALL' | 'ANY',
   /* Between queues that share people. 1-10; 5 is normal. */
   priority: 5,
+  /* One row per category: any one of the row's skills at the row's bar, and
+     every row must be met. The flat fields above are written from these for
+     older pickers. See src/lib/queue-requirements.ts. */
+  requirements: [] as any[],
+  order: 'best_first' as 'best_first' | 'fair',
 };
+
+/* What a row does while the caller waits. Each row has its own clock. */
+export const ROW_RELAX_OPTIONS = [
+  { value: 'never', label: 'Hold for the whole wait', description: 'Never loosen this row.' },
+  { value: 'one_star', label: 'Drop to 1 star after a while', description: 'Anyone who holds the skill at all, after the seconds below.' },
+  { value: 'one_star_then_drop', label: 'Drop to 1 star, then drop the row', description: 'One star after the seconds below, then the row stops mattering after twice that.' },
+  { value: 'drop', label: 'Drop the row after a while', description: 'The row stops mattering after the seconds below.' },
+  { value: 'ladder', label: 'Follow the ring widening', description: 'One notch lower each round, in step with the tiers.' },
+];
+
+export const ROW_MATCH_OPTIONS = [
+  { value: 'ANY', label: 'Any one of them', description: 'Holding one of the skills is enough.' },
+  { value: 'ALL', label: 'All of them', description: 'A person must hold every skill in the row.' },
+];
+
+export const ROW_WEIGHTS = [
+  { value: 1, label: 'Normal' },
+  { value: 2, label: '2× - counts double' },
+  { value: 3, label: '3×' },
+  { value: 4, label: '4×' },
+  { value: 5, label: '5× - counts most' },
+];
+
+/* Who rings first among the people who qualify. */
+export const ROUTING_ORDERS = [
+  { value: 'best_first', label: 'Best rated first', description: 'The highest score among those who qualify rings first; the ring strategy breaks ties.' },
+  { value: 'fair', label: 'Share the work', description: 'The rows only decide who qualifies; the ring strategy decides the order, so your best person does not take every call.' },
+];
 
 /* Between queues that share the same people, a free person goes to the
    caller from the higher-priority queue first; at the same priority, to

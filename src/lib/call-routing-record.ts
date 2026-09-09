@@ -5,6 +5,17 @@
  * last answer - the one that produced the agent who picked up, or the last
  * before the queue gave up. Older calls, and calls outside a queue, have
  * nothing here. */
+/* One requirement row as it stood when the answer was given: the category,
+   its skills, the bar it asked for, and whether it held, had relaxed, was
+   dropped by its clock, or was set aside because nobody held it. */
+export interface CallRoutingRow {
+  category: string;
+  skills: string[];
+  bar: number;
+  state: 'held' | 'relaxed' | 'dropped' | 'waived' | '';
+  caller: boolean;
+}
+
 export interface CallRoutingRecord {
   round: number | null;
   rounds: number | null;
@@ -17,6 +28,8 @@ export interface CallRoutingRecord {
   polls: number;
   priority: number | null;
   reason: string;
+  /* Present on calls routed since categories existed; empty before. */
+  rows: CallRoutingRow[];
 }
 
 export const parseCallRoutingRecord = (raw: unknown): CallRoutingRecord | null => {
@@ -44,6 +57,17 @@ export const parseCallRoutingRecord = (raw: unknown): CallRoutingRecord | null =
     polls: num(value.polls) ?? 0,
     priority: num(value.priority),
     reason: String(value.reason || ''),
+    rows: Array.isArray(value.rows)
+      ? value.rows
+          .filter((row: unknown) => row && typeof row === 'object')
+          .map((row: any) => ({
+            category: String(row.category || ''),
+            skills: list(row.skills),
+            bar: num(row.bar) ?? 0,
+            state: ['held', 'relaxed', 'dropped', 'waived'].includes(row.state) ? row.state : '',
+            caller: Boolean(row.caller),
+          }))
+      : [],
   };
 };
 
@@ -57,7 +81,14 @@ export const describeCallRouting = (record: CallRoutingRecord | null): string =>
     parts.push(`${record.skills.join(', ')}${bar}`);
   }
   if (record.caller.length) parts.push(`${record.caller.join(', ')} (caller's choice)`);
-  if (record.dropped) parts.push('skill requirement dropped');
+  const gaveWay = record.rows.filter((row) => row.state === 'relaxed' || row.state === 'dropped' || row.state === 'waived');
+  if (gaveWay.length && record.rows.length > 1) {
+    parts.push(
+      gaveWay
+        .map((row) => `${row.category || row.skills.join('/')} ${row.state === 'relaxed' ? 'relaxed to 1 star' : row.state === 'dropped' ? 'dropped' : 'set aside'}`)
+        .join(', '),
+    );
+  } else if (record.dropped) parts.push('skill requirement dropped');
   else if (record.waived) parts.push('nobody held the skill');
   if (record.held > 0) parts.push(`held for another caller ${record.held}×`);
   return parts.join(' · ');

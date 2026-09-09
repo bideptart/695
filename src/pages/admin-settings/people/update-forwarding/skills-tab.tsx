@@ -72,6 +72,23 @@ const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
 
   const ratedCount = Object.values(ratings).filter((stars) => stars > 0).length;
 
+  /* Under their category headings, so a gap reads at a glance: a person
+     with no Language rating at all is obvious here. */
+  const groups = useMemo(() => {
+    const order = new Map<string, { name: string; sort: number; skills: any[] }>();
+    skills.forEach((skill) => {
+      const key = String(skill?.category_id || '');
+      const group = order.get(key) || {
+        name: String(skill?.category_name || 'General'),
+        sort: Number(skill?.category_sort) || 0,
+        skills: [],
+      };
+      group.skills.push(skill);
+      order.set(key, group);
+    });
+    return Array.from(order.values()).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  }, [skills]);
+
   if (!userUuid) {
     return (
       <div className="p-6 text-sm text-gray-600">
@@ -135,7 +152,18 @@ const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
             <span>Skill</span>
             <span>Rating</span>
           </div>
-          {skills.map((skill) => {
+          {groups.map((group) => [
+            <div
+              key={`h-${group.name}`}
+              className="flex items-center justify-between px-4 py-1.5 bg-gray-50 border-b border-gray-100 text-xs font-semibold text-gray-700"
+            >
+              <span>{group.name}</span>
+              <span className="font-normal text-gray-500">
+                {group.skills.filter((skill) => (ratings[String(skill?._id)] || 0) > 0).length} of{' '}
+                {group.skills.length} rated
+              </span>
+            </div>,
+            ...group.skills.map((skill) => {
             const id = String(skill?._id);
             const stars = ratings[id] || 0;
             return (
@@ -161,7 +189,8 @@ const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
                 </div>
               </div>
             );
-          })}
+            }),
+          ])}
           <div className="px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
             {ratedCount === 0
               ? 'No skills rated yet.'

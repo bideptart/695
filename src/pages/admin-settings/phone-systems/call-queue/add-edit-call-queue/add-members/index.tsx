@@ -9,10 +9,12 @@ import { Input } from '@/components/ui/input';
 import StarRating from '@/components/custom/star-rating';
 import {
   holdsQueueSkills,
+  readRouting,
   useMembersSkills,
   type QueueRouting,
   type RatedSkill,
 } from '@/hooks/use-queue-skills';
+import { effectiveRows, failingRows } from '@/lib/queue-requirements';
 import { forwardActionType } from '@/services/api';
 import { ColumnDef } from '@tanstack/react-table';
 import { FC, useState, useMemo, memo, useCallback } from 'react';
@@ -70,24 +72,36 @@ const MemberSkillsCell = ({
   rated?: RatedSkill[];
   routing: QueueRouting;
 }) => {
-  const required = routing?.required_skills || [];
+  const rows = effectiveRows(routing);
+  const required = rows.flatMap((row) => row.skill_ids);
   const list = (rated || []).filter((r) => !required.length || required.includes(String(r.skill_id)));
   if (!memberData?.uuid) return <span className="text-xs text-gray-400">&mdash;</span>;
-  if (required.length) {
+  if (rows.length) {
     const ok = holdsQueueSkills(rated, routing);
+    const failing = new Set(failingRows(rated, rows).map((row) => rows.indexOf(row)));
     return (
-      <div className="flex flex-col gap-0.5">
-        {required.map((id) => {
-          const hit = (rated || []).find((r) => String(r.skill_id) === String(id));
-          return (
-            <span key={id} className="flex items-center gap-1.5 text-xs">
-              <StarRating value={hit?.stars || 0} readOnly label={hit?.name || 'Skill'} />
-              <span className={hit ? 'text-gray-700' : 'text-gray-400'}>
-                {hit?.name || 'Not rated'}
+      <div className="flex flex-col gap-1">
+        {rows.map((row, index) => (
+          <div key={`${row.category_id}-${index}`} className="flex flex-col gap-0.5">
+            {rows.length > 1 && (
+              <span className={`text-[10px] uppercase tracking-wide ${failing.has(index) ? 'text-amber-700' : 'text-gray-500'}`}>
+                {row.category_name || 'Skills'}
+                {failing.has(index) ? ' · below the bar' : ''}
               </span>
-            </span>
-          );
-        })}
+            )}
+            {row.skill_ids.map((id) => {
+              const hit = (rated || []).find((r) => String(r.skill_id) === String(id));
+              return (
+                <span key={id} className="flex items-center gap-1.5 text-xs">
+                  <StarRating value={hit?.stars || 0} readOnly label={hit?.name || 'Skill'} />
+                  <span className={hit ? 'text-gray-700' : 'text-gray-400'}>
+                    {hit?.name || 'Not rated'}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        ))}
         <span className={`text-[11px] ${ok ? 'text-green-700' : 'text-amber-700'}`}>
           {ok ? 'Will be offered calls' : 'Not offered: does not meet the requirement'}
         </span>
@@ -481,16 +495,8 @@ const AddMembers: FC = () => {
   /* The skills the queue asks for (Routing tab) and how the listed people rate
      on them, so the roster shows who will actually be offered calls. */
   const routingRaw = watch('settings.routing') || {};
-  const routing: QueueRouting = useMemo(
-    () => ({
-      required_skills: Array.isArray(routingRaw?.required_skills)
-        ? routingRaw.required_skills.map(String)
-        : [],
-      min_stars: Number(routingRaw?.min_stars) || 1,
-      evaluation: routingRaw?.evaluation === 'ANY' ? 'ANY' : 'ALL',
-    }),
-    [routingRaw?.required_skills, routingRaw?.min_stars, routingRaw?.evaluation],
-  );
+  const routingKey = JSON.stringify(routingRaw);
+  const routing: QueueRouting = useMemo(() => readRouting(routingRaw), [routingKey]);
   const { byUser: peopleSkills } = useMembersSkills(currentMembers.map((m) => m?.uuid));
 
   const handleSuccess = useCallback((tbldata: any) => {

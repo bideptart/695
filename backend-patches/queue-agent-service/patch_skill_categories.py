@@ -322,6 +322,11 @@ def apply_requirements(spec, rows, ringable, caller_skills=()):
                 if any(satisfies_all(stars) for stars in roster):
                     break
 
+    # A caller's choice that was the only thing asked for and that nobody
+    # holds is the whole requirement being waived, not a narrowing set aside.
+    if caller_waived and not any(not r.get("caller") for r in spec):
+        waived, caller_waived = True, False
+
     in_force = [row for row in spec if row["bar"] > 0]
     set_aside = [row for row in spec if row["state"] == "waived" and not row.get("caller")]
     dropped = [row for row in spec if row["state"] == "dropped"]
@@ -331,9 +336,9 @@ def apply_requirements(spec, rows, ringable, caller_skills=()):
     picked_text = ", ".join(skill_names_list(picked, rows)) if picked else ""
 
     if not in_force:
-        if set_aside or (caller_waived and not dropped):
-            label = ", and ".join(requirement_text(row, rows, row["relax_bar"]) for row in spec
-                                  if row["state"] == "waived" or row.get("caller_waived"))
+        gave_way = [row for row in spec if row["state"] == "waived"]
+        if gave_way:
+            label = ", and ".join(requirement_text(row, rows, row["relax_bar"]) for row in gave_way)
             note = " (nobody on this queue holds %s, so the skill requirement was ignored)" % label
         else:
             note = " (skill requirement dropped for this round)"
@@ -375,19 +380,15 @@ replace_once(
     "plan_for reads",
 )
 replace_once(
-    '''        caller_skills=caller_skills,
+    '''        evaluation=evaluation,
+        caller_skills=caller_skills,
     )
-
-
-def claimed_by(entry, now):
 ''',
-    '''        caller_skills=caller_skills,
+    '''        evaluation=evaluation,
+        caller_skills=caller_skills,
         requirements=requirements,
         order=order,
     )
-
-
-def claimed_by(entry, now):
 ''',
     "plan_for passes",
 )

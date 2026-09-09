@@ -129,7 +129,12 @@ const IvrKeyPresses = ({ initialData = {} }) => {
                       placeholder={skillOptions.length ? 'Any skill' : 'No skills yet'}
                       isClearable
                       isLoading={skillsLoading}
-                      options={skillOptions}
+                      /* "Language · Spanish": on the queue, the choice narrows
+                         that category's row to this one skill. */
+                      options={skillOptions.map((o) => ({
+                        value: o.value,
+                        label: o.category_name ? `${o.category_name} · ${o.label}` : o.label,
+                      }))}
                       value={watch(`ivrActions.[${index}].skill`) || null}
                       handleChange={(picked: ISELECTVALUE | null) =>
                         setValue(`ivrActions.[${index}].skill`, picked || null, { shouldDirty: true })

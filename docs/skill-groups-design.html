@@ -1,0 +1,400 @@
+<title>Skill Categories and Ratings</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root{
+    --ground:#F6F7F6;
+    --panel:#FFFFFF;
+    --ink:#15191A;
+    --ink-soft:#4A5354;
+    --ink-faint:#77807F;
+    --rule:#DDE2E0;
+    --rule-soft:#E9EDEB;
+    --accent:#12665E;
+    --accent-soft:#E2EFEC;
+    --brass:#9A6B18;
+    --brass-soft:#F5EBD8;
+    --good:#2C6E49;
+    --warn:#8A5A00;
+    --bad:#9B3232;
+    --code-bg:#EFF2F0;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --ground:#101413;
+      --panel:#171C1B;
+      --ink:#E9EDEB;
+      --ink-soft:#AFB8B6;
+      --ink-faint:#7E8886;
+      --rule:#2A3231;
+      --rule-soft:#222927;
+      --accent:#5FBFB0;
+      --accent-soft:#17302D;
+      --brass:#D9A94F;
+      --brass-soft:#2E2618;
+      --good:#6FBF8E;
+      --warn:#D4A24C;
+      --bad:#DB7B7B;
+      --code-bg:#1D2322;
+    }
+  }
+  :root[data-theme="dark"]{
+    --ground:#101413;
+    --panel:#171C1B;
+    --ink:#E9EDEB;
+    --ink-soft:#AFB8B6;
+    --ink-faint:#7E8886;
+    --rule:#2A3231;
+    --rule-soft:#222927;
+    --accent:#5FBFB0;
+    --accent-soft:#17302D;
+    --brass:#D9A94F;
+    --brass-soft:#2E2618;
+    --good:#6FBF8E;
+    --warn:#D4A24C;
+    --bad:#DB7B7B;
+    --code-bg:#1D2322;
+  }
+
+  body{background:var(--ground);color:var(--ink);font-family:"Source Serif 4",Georgia,serif;font-size:16.5px;line-height:1.62;}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 96px;}
+  .col{max-width:68ch;}
+  h1,h2,h3,h4{font-family:Archivo,"Helvetica Neue",Arial,sans-serif;text-wrap:balance;margin:0;}
+  h1{font-size:2.6rem;font-weight:700;letter-spacing:-.02em;line-height:1.1;}
+  h2{font-size:1.5rem;font-weight:600;letter-spacing:-.01em;}
+  h3{font-size:1.08rem;font-weight:600;}
+  p{margin:0;}
+  a{color:var(--accent);}
+  code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.86em;}
+  code{background:var(--code-bg);padding:.1em .35em;border-radius:3px;}
+  pre{background:var(--code-bg);border:1px solid var(--rule-soft);border-radius:8px;padding:14px 16px;overflow-x:auto;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.8rem;line-height:1.55;margin:0;}
+
+  header.masthead{border-bottom:1px solid var(--rule);padding:64px 0 28px;display:flex;flex-direction:column;gap:14px;}
+  .eyebrow{font-family:"IBM Plex Mono",monospace;font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-faint);}
+  .standfirst{font-size:1.16rem;color:var(--ink-soft);max-width:62ch;}
+  .meta{display:flex;flex-wrap:wrap;gap:8px 18px;font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.08em;}
+
+  section{padding:44px 0;border-bottom:1px solid var(--rule-soft);display:flex;flex-direction:column;gap:18px;}
+  section:last-of-type{border-bottom:0;}
+  .sec-head{display:flex;flex-direction:column;gap:6px;}
+  .stack{display:flex;flex-direction:column;gap:14px;}
+
+  .panel{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;}
+  .scroll{overflow-x:auto;}
+  table{border-collapse:collapse;width:100%;font-size:.86rem;font-family:Archivo,sans-serif;}
+  th{text-align:left;font-weight:600;font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-faint);border-bottom:1px solid var(--rule);padding:0 14px 8px 0;white-space:nowrap;}
+  td{border-bottom:1px solid var(--rule-soft);padding:9px 14px 9px 0;vertical-align:top;}
+  td.num{font-variant-numeric:tabular-nums;}
+  tr:last-child td{border-bottom:0;}
+
+  .tag{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid var(--rule);color:var(--ink-soft);white-space:nowrap;}
+  .tag.built{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,transparent);}
+  .tag.new{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:var(--accent-soft);}
+  .tag.gap{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,transparent);}
+
+  .stars{color:var(--brass);letter-spacing:.08em;font-size:.9rem;white-space:nowrap;}
+  .stars .off{color:var(--rule);}
+
+  /* model diagram */
+  .model{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));}
+  .grp{border:1px solid var(--rule);border-radius:10px;background:var(--panel);overflow:hidden;}
+  .grp-head{padding:10px 14px;border-bottom:1px solid var(--rule-soft);display:flex;justify-content:space-between;align-items:baseline;gap:8px;background:var(--accent-soft);}
+  .grp-name{font-family:Archivo,sans-serif;font-weight:600;font-size:.95rem;}
+  .grp-rule{font-family:"IBM Plex Mono",monospace;font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);}
+  .grp ul{list-style:none;margin:0;padding:8px 14px 12px;display:flex;flex-direction:column;gap:6px;font-family:Archivo,sans-serif;font-size:.86rem;}
+  .grp li{display:flex;justify-content:space-between;gap:10px;align-items:center;}
+  .joiner{text-align:center;font-family:"IBM Plex Mono",monospace;font-size:.7rem;letter-spacing:.14em;color:var(--ink-faint);text-transform:uppercase;}
+
+  ul.body,ol.body{margin:0;padding-left:1.15em;display:flex;flex-direction:column;gap:8px;}
+  ol.phases{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px;counter-reset:ph;}
+  ol.phases > li{counter-increment:ph;display:grid;grid-template-columns:44px 1fr;gap:16px;align-items:start;}
+  ol.phases > li::before{content:"0" counter(ph);font-family:"IBM Plex Mono",monospace;font-size:.8rem;color:var(--brass);padding-top:3px;}
+  .phase-title{font-family:Archivo,sans-serif;font-weight:600;font-size:1rem;margin-bottom:4px;}
+  .retest{font-size:.86rem;color:var(--ink-soft);border-left:2px solid var(--brass);padding-left:12px;margin-top:8px;font-family:Archivo,sans-serif;}
+  .note{font-size:.9rem;color:var(--ink-soft);}
+  .kicker{font-family:Archivo,sans-serif;font-weight:600;}
+  footer{padding:36px 0 0;color:var(--ink-faint);font-family:"IBM Plex Mono",monospace;font-size:.72rem;letter-spacing:.06em;}
+  @media (max-width:640px){h1{font-size:2rem;} body{font-size:16px;}}
+</style>
+
+<div class="wrap">
+<header class="masthead">
+  <div class="eyebrow">Phone System · Routing</div>
+  <h1>Skill Categories and Ratings</h1>
+  <p class="standfirst">Today a queue holds one flat list of skills. This turns that list into named categories — languages in one, know‑how in another — so a queue can ask for “a language <em>and</em> billing”, and still ring the best‑rated free person first.</p>
+  <div class="meta"><span>9 Sep 2026</span><span>Design + build order</span><span>Website · campaign-api · queue picker</span></div>
+</header>
+
+<section>
+  <div class="sec-head col"><h2>What already works</h2></div>
+  <p class="col">Half of what you asked for is live. Worth saying plainly, so nobody rebuilds it.</p>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Piece</th><th>Where</th><th>State</th></tr></thead>
+      <tbody>
+        <tr><td>A list of skills the company can name</td><td>Phone System → Skills</td><td><span class="tag built">Live</span></td></tr>
+        <tr><td>People on a skill, rated 1–5 stars by the admin</td><td>Skill → People, and the person’s profile</td><td><span class="tag built">Live</span></td></tr>
+        <tr><td>A queue that demands skills</td><td>Queue → Routing</td><td><span class="tag built">Live</span></td></tr>
+        <tr><td>Best‑rated free person rings first</td><td>Queue picker service</td><td><span class="tag built">Live</span></td></tr>
+        <tr><td>The bar drops as the caller waits</td><td>Queue → Escalation</td><td><span class="tag built">Live</span></td></tr>
+        <tr><td>A menu key can name the skill the caller needs</td><td>Menus</td><td><span class="tag built">Live</span></td></tr>
+        <tr><td>Categories: language skills apart from job skills</td><td>—</td><td><span class="tag gap">Missing</span></td></tr>
+        <tr><td>“One of these <em>and</em> one of those”</td><td>—</td><td><span class="tag gap">Missing</span></td></tr>
+        <tr><td>A different bar per category</td><td>—</td><td><span class="tag gap">Missing</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note col">So this is not a rewrite. It is one new thing — a category — threaded through the five places skills already appear.</p>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Why one flat list is not enough</h2></div>
+  <div class="col stack">
+    <p>Say a caller wants billing help in Spanish. With one flat list the queue can only say two things:</p>
+    <ul class="body">
+      <li><span class="kicker">All of them.</span> Spanish <em>and</em> Billing. Correct — until you add French. Now the queue needs “Spanish and Billing” or “French and Billing”, and one list cannot say “or” in the middle.</li>
+      <li><span class="kicker">Any of them.</span> Spanish <em>or</em> Billing. A Spanish speaker who knows nothing about billing gets the call.</li>
+    </ul>
+    <p>Both are wrong. The real sentence has two halves, and each half behaves differently: <em>any one</em> of the languages, <em>and</em> the billing know‑how. A flat list has no place to put that “and” between two “ors”.</p>
+    <p>A category is that place. Inside a category, any one skill counts. Across categories, all of them must count.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>The model</h2><p class="note">Three levels. Nothing else.</p></div>
+  <div class="model">
+    <div class="grp">
+      <div class="grp-head"><span class="grp-name">Language</span><span class="grp-rule">any one</span></div>
+      <ul>
+        <li><span>Spanish</span><span class="stars">★★★★<span class="off">★</span></span></li>
+        <li><span>French</span><span class="stars">★★<span class="off">★★★</span></span></li>
+        <li><span>English</span><span class="stars">★★★★★</span></li>
+      </ul>
+    </div>
+    <div class="grp">
+      <div class="grp-head"><span class="grp-name">Customer service</span><span class="grp-rule">any one</span></div>
+      <ul>
+        <li><span>Billing</span><span class="stars">★★★<span class="off">★★</span></span></li>
+        <li><span>Accounting</span><span class="stars">★★★★<span class="off">★</span></span></li>
+        <li><span>Technical</span><span class="stars"><span class="off">★★★★★</span></span></li>
+      </ul>
+    </div>
+    <div class="grp">
+      <div class="grp-head"><span class="grp-name">Sales</span><span class="grp-rule">any one</span></div>
+      <ul>
+        <li><span>Flight booking</span><span class="stars">★★★★★</span></li>
+        <li><span>Upgrades</span><span class="stars">★★<span class="off">★★★</span></span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="joiner">category ∧ category ∧ category</p>
+  <div class="col stack">
+    <p><span class="kicker">Category.</span> A heading the admin creates, named however the business talks: Language, Customer service, Sales, Flight booking, Technical, Certification. There is no fixed list and no fixed number — the only category the product knows anything about is a language one, and all it does with that knowledge is change the rating help text and let a menu language fill itself in. A skill sits in exactly one category. One category only, deliberately — the moment a skill sits in two, “any one inside the category” stops having a single answer.</p>
+    <p><span class="kicker">Skill.</span> What it is now: a name and a short description. It gains one field, its category.</p>
+    <p><span class="kicker">Rating.</span> What it is now: 1 to 5 stars, set by the admin when they put the person on the skill. No rating means the person does not have the skill at all.</p>
+    <p>The stars above are one person, Maria: fluent Spanish, some French, native English, solid on billing, strong on accounting, nothing on technical, and the person you want for a flight booking. Three categories, one number each — that is the whole of what routing needs to know about her.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>What a star means</h2><p class="note">Written on the rating screen, so five admins rate the same way.</p></div>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Rating</th><th>Name</th><th>Job skill</th><th>Language</th></tr></thead>
+      <tbody>
+        <tr><td class="stars">★<span class="off">★★★★</span></td><td>Learning</td><td>Can take it with help nearby</td><td>A few phrases</td></tr>
+        <tr><td class="stars">★★<span class="off">★★★</span></td><td>Basic</td><td>Handles the everyday case</td><td>Simple conversation</td></tr>
+        <tr><td class="stars">★★★<span class="off">★★</span></td><td>Confident</td><td>Handles it alone</td><td>Comfortable on a call</td></tr>
+        <tr><td class="stars">★★★★<span class="off">★</span></td><td>Strong</td><td>Handles the hard case</td><td>Fluent</td></tr>
+        <tr><td class="stars">★★★★★</td><td>Expert</td><td>Others ask them</td><td>Native or equal</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note col">The wording is per category kind — a language category shows the right‑hand column, every other category shows the middle one. Same five numbers underneath; only the help text changes.</p>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>How a queue asks</h2></div>
+  <div class="col stack">
+    <p>A queue’s requirement stops being one list and becomes one row per category. Each row is its own small sentence:</p>
+  </div>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Category</th><th>Skills that count</th><th>At least</th><th>Weight</th><th>When the caller waits</th></tr></thead>
+      <tbody>
+        <tr><td>Language</td><td>Spanish, French</td><td class="stars">★★★<span class="off">★★</span></td><td class="num">2×</td><td>Never drop</td></tr>
+        <tr><td>Customer service</td><td>Billing</td><td class="stars">★★★<span class="off">★★</span></td><td class="num">1×</td><td>Drop to 1 star after 60s, then drop</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="col stack">
+    <p>Read across, it says: <em>speaks Spanish or French at three stars or better, and knows billing at three stars or better; when the wait gets long, relax the billing side, never the language side.</em> That is the sentence a flat list could not write.</p>
+    <p><span class="kicker">Weight</span> is only about ordering, never about who qualifies. Weight 2 on Language means that when several people qualify, the stronger Spanish wins over the stronger billing.</p>
+    <p><span class="kicker">Leave it empty</span> and nothing changes: a queue with no rows rings everybody, exactly as an unskilled queue does today.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Who gets the call</h2><p class="note">Same caller as above: Spanish, billing.</p></div>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Person</th><th>Spanish</th><th>French</th><th>Billing</th><th>Free?</th><th>Score</th><th>Outcome</th></tr></thead>
+      <tbody>
+        <tr><td>Maria</td><td class="stars">★★★★<span class="off">★</span></td><td class="stars">★★<span class="off">★★★</span></td><td class="stars">★★★<span class="off">★★</span></td><td>yes</td><td class="num">11</td><td><strong>Rings first</strong></td></tr>
+        <tr><td>Diego</td><td class="stars">★★★★★</td><td class="stars">—</td><td class="stars">★★★<span class="off">★★</span></td><td>on a call</td><td class="num">13</td><td>Held — the picker waits a beat for him</td></tr>
+        <tr><td>Anne</td><td class="stars">—</td><td class="stars">★★★★<span class="off">★</span></td><td class="stars">★★★★<span class="off">★</span></td><td>yes</td><td class="num">12</td><td>Skipped — caller asked for Spanish</td></tr>
+        <tr><td>Tom</td><td class="stars">★★<span class="off">★★★</span></td><td class="stars">—</td><td class="stars">★★★★★</td><td>yes</td><td class="num">—</td><td>Skipped — Spanish below the bar</td></tr>
+        <tr><td>Priya</td><td class="stars">★★★★★</td><td class="stars">—</td><td class="stars">—</td><td>yes</td><td class="num">—</td><td>Skipped — no billing at all</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="col stack">
+    <p>The order in three steps, and it is worth keeping them separate in the code as well as in your head:</p>
+    <ol class="body">
+      <li><span class="kicker">Qualify.</span> Every category row must be satisfied. One failed row and the person is out, however good the rest. Tom and Priya go here.</li>
+      <li><span class="kicker">Score.</span> For each row take the person’s <em>best</em> star among that row’s skills, multiply by the row’s weight, add them up. Maria: 4×2 + 3×1 = 11. Diego: 5×2 + 3 = 13.</li>
+      <li><span class="kicker">Order.</span> Highest score first. Equal scores go to whoever has been free longest.</li>
+    </ol>
+    <p><span class="kicker">Anne is the case worth staring at.</span> She scores higher than Maria and is free, and she still does not get the call — because the caller pressed the key for Spanish, and a caller’s own choice narrows the language row to Spanish alone. French does not count for this call. Without a caller choice, Anne would ring first.</p>
+    <p><span class="kicker">Best‑first is not always what you want.</span> Always ringing the top‑rated person means your best agent takes every call and everyone else goes cold. Add one switch on the queue: <em>Best rated first</em> (default) or <em>Share the work</em> — the second qualifies people exactly the same way, then hands the order to the queue’s normal ring strategy instead of the score. Small switch, and it is the difference between a routing feature people keep and one they turn off.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Relaxing while the caller waits</h2></div>
+  <div class="col stack">
+    <p>Today the whole requirement loosens together, one notch per round: the star bar drops to one, then the requirement disappears. With categories, each row loosens on its own clock, and that is the point — a Spanish caller can wait for a Spanish speaker while the billing requirement quietly gives way.</p>
+    <p>Each row gets a ladder of at most three rungs:</p>
+    <ol class="body">
+      <li>Hold at the bar the admin set.</li>
+      <li>Drop to one star — anyone who holds the skill at all.</li>
+      <li>Drop the row — the category stops mattering.</li>
+    </ol>
+    <p>A row set to <em>never drop</em> stays on rung one forever. Rows fall independently, so at 90 seconds you can be strict on language and open on know‑how. And the existing safety rule stays: if nobody on the whole queue satisfies a row, that row is ignored from the start rather than leaving the caller ringing an empty room — but only that row, never the others.</p>
+    <p>Show the ladder on screen the way the queue editor already previews widening: <em>0–30s Spanish ★★★ + Billing ★★★ · 30–60s Spanish ★★★ + Billing ★ · 60s+ Spanish ★★★.</em> Admins get this wrong in their head and right on a preview.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Where the caller’s side comes from</h2></div>
+  <div class="col stack">
+    <p>A requirement is only half the sentence. The other half is what this particular caller needs, and there are three honest ways to learn it:</p>
+    <ul class="body">
+      <li><span class="kicker">A menu key.</span> Already built — a key that sends to a queue can name a skill. It now names <em>a skill in a category</em>, and it narrows that category’s row rather than adding a new demand on top. “Press 2 for Spanish” should shrink Language to Spanish, not stack a second language requirement beside it. This is the single most important rule in the whole design and the easiest one to get backwards.</li>
+      <li><span class="kicker">The menu’s own language.</span> If the caller listened to the Spanish menu, they want Spanish. Map each menu language to a skill in the Language category once, in company settings, and every menu underneath it fills the language row without an admin naming it per key.</li>
+      <li><span class="kicker">The number they called.</span> A number pointed at a queue can carry the same narrowing — a Spanish‑advertised number is a Spanish caller before they press anything.</li>
+    </ul>
+    <p>All three land in the same place the menu key lands today: one field on the call that the picker reads. Do not invent a second channel for the other two.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>The shapes</h2><p class="note">What changes in the data. Everything else stays.</p></div>
+  <div class="stack">
+    <p class="col"><span class="kicker">New collection, tenant database.</span> One row per category.</p>
+    <pre>skill_categories
+{ _id, company_uuid,
+  name:        "Language",
+  kind:        "language" | "general",   // only changes wording + the menu mapping
+  description: "",
+  sort:        1 }</pre>
+    <p class="col"><span class="kicker">Existing skill,</span> one new field. Skills with no category land in a seeded category called <em>General</em> so nothing is orphaned.</p>
+    <pre>skills
+{ _id, company_uuid, name, description,
++ category_id,                     // required from here on
++ code                          // "es", "fr" — language categories only, optional }</pre>
+    <p class="col"><span class="kicker">The queue’s requirement.</span> The old three fields stay readable forever; the new list wins when it is present.</p>
+    <pre>settings.routing
+{ required_skills: [...],  min_stars: 3,  evaluation: "ALL",   // legacy, still read
+  priority: 5,
++ order: "best_first" | "fair",
++ requirements: [
+    { category_id, skill_ids: [...], min_stars: 3, weight: 2,
+      relax: { after_seconds: 0,  to: "never" } },
+    { category_id, skill_ids: [...], min_stars: 3, weight: 1,
+      relax: { after_seconds: 60, to: "one_star_then_drop" } } ] }</pre>
+    <p class="col"><span class="kicker">Ratings do not change.</span> <code>user_skills</code> keeps one row per person per skill. The category is a property of the skill, never of the rating — so moving a skill to another category never touches anybody’s stars.</p>
+    <p class="col"><span class="kicker">Queue member rows do not change either,</span> and that is on purpose. Each requirement row already carries its own explicit list of skill ids, so the picker never has to know which category a skill belongs to. The copies the queue rows carry today — <code>skills</code>, <code>skill_stars</code>, <code>skill_names</code> — are enough as they stand. This avoids the member‑schema trap that bites every new per‑member field.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Screens</h2></div>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Screen</th><th>Change</th></tr></thead>
+      <tbody>
+        <tr><td>Phone System → Skills</td><td>Rows sit under a heading per category. A category header carries its own “Add skill”. Add a small Categories manager: add, rename, reorder, delete‑when‑empty.</td></tr>
+        <tr><td>Add / edit skill</td><td>One new field: which category. Language categories also offer the optional code.</td></tr>
+        <tr><td>Skill → People</td><td>Unchanged. Ratings already work here.</td></tr>
+        <tr><td>Person → Skills tab</td><td>Ratings sit under the same headings, so a gap is visible — “no Language rating at all” should be obvious at a glance.</td></tr>
+        <tr><td>Queue → Routing</td><td>The single “Required skills” picker becomes rows. Add a row, pick the category, tick the skills, set the bar, set the weight, set when it relaxes. Plus the best‑first / share‑the‑work switch.</td></tr>
+        <tr><td>Queue → Members</td><td>Already shows stars per required skill; now shows one column per category row, and marks who fails which row.</td></tr>
+        <tr><td>Menus</td><td>The skill picker on a queue key lists its options by category and says plainly that choosing one narrows that category.</td></tr>
+        <tr><td>Reports</td><td>The per‑call routing record already stores how a call was routed. Add which row was relaxed, and add a coverage view: per category, who holds what, and which skills nobody holds at three stars or better.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note col">That coverage view is the one screen an operations manager will open weekly. A skill one person holds is a rota risk, and today nothing says so.</p>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Build order</h2><p class="note">Each phase ships on its own and leaves the system working.</p></div>
+  <ol class="phases">
+    <li><div>
+      <div class="phase-title">Categories exist <span class="tag new">website + campaign-api</span></div>
+      <p>The collection, the field on a skill, the seeded <em>General</em> category, lists broken out by category on the Skills page and the person’s Skills tab. Routing untouched — a queue still reads the old flat fields.</p>
+      <p class="retest">Retest: every existing skill answers with a category; an old queue routes exactly as it did before the deploy.</p>
+    </div></li>
+    <li><div>
+      <div class="phase-title">Queues ask by category <span class="tag new">website + picker</span></div>
+      <p>The rows on the Routing tab; qualify‑then‑score‑then‑order in the picker; the legacy fields converted to a single row on first save. The website keeps its own copy of the rule so the Members tab agrees with the switch.</p>
+      <p class="retest">Retest: a seeded throwaway queue where only one person satisfies both rows — the picker offers that person and nobody else, and the website marks the same people as failing.</p>
+    </div></li>
+    <li><div>
+      <div class="phase-title">Each row relaxes on its own clock <span class="tag new">picker</span></div>
+      <p>Per‑row ladders replacing the single global one, plus the on‑screen preview.</p>
+      <p class="retest">Retest: a caller who waits past 60 seconds reaches a person with no billing rating and never reaches one without Spanish.</p>
+    </div></li>
+    <li><div>
+      <div class="phase-title">The caller narrows a category <span class="tag new">menus + dialplan + picker</span></div>
+      <p>The menu key’s skill narrows its category instead of adding a demand; the menu language maps to a language skill.</p>
+      <p class="retest">Retest: with the queue asking Spanish‑or‑French, a caller who pressed the Spanish key is never offered the French‑only agent — and a caller who pressed nothing still is.</p>
+    </div></li>
+    <li><div>
+      <div class="phase-title">Show the work <span class="tag new">reports</span></div>
+      <p>Which row relaxed, per call; the coverage view per category.</p>
+      <p class="retest">Retest: a call answered after widening names the row that gave way, and the coverage view flags a skill only one person holds.</p>
+    </div></li>
+  </ol>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Rules to hold on to</h2></div>
+  <div class="col stack">
+    <ul class="body">
+      <li>A skill belongs to exactly one category. Two categories makes “any one inside the category” meaningless.</li>
+      <li>No rating means no skill. There is no zero‑star state, and there never should be.</li>
+      <li>A caller’s choice narrows a category; it never adds a category.</li>
+      <li>An empty requirement list rings everybody. Skills must stay optional at every level.</li>
+      <li>If nobody on the queue can satisfy a row, ignore that row — and only that row.</li>
+      <li>Deleting a category is only allowed when it is empty. Deleting a skill clears its ratings and pulls it out of every queue row it appears in, in the same write.</li>
+      <li>Moving a skill to another category must not touch a single star.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head col"><h2>Deliberately not building</h2></div>
+  <div class="col stack">
+    <ul class="body">
+      <li><span class="kicker">Categories that fill themselves</span> from a rule such as “everyone in the Madrid office”. Real, useful, and a different feature — membership by condition — that should not ride in on this one.</li>
+      <li><span class="kicker">Ratings that expire.</span> Certifications lapse; nobody has asked, and an expiry that silently drops a person out of a queue is a support ticket waiting to happen.</li>
+      <li><span class="kicker">People rating themselves.</span> The admin sets the stars. Self‑rating needs an approval step to be worth anything.</li>
+      <li><span class="kicker">Skills on anything but voice.</span> Chat and email routing can reuse the whole model later without changing it.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>Design note · Skill categories and ratings · 9 Sep 2026</footer>
+</div>

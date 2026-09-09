@@ -26,7 +26,7 @@ import {
   type AcdQueueRules,
   type RingOrder,
 } from '@/lib/acd-routing';
-import { queueSkillFit, queueSkillStage, useMembersSkills } from '@/hooks/use-queue-skills';
+import { queueSkillFit, queueSkillStage, readRouting, useMembersSkills } from '@/hooks/use-queue-skills';
 
 /* The stored strategy names, mapped onto the ones the decision function knows.
    Anything unrecognised falls back to ringing everybody, which is the least
@@ -72,13 +72,9 @@ const RingPreview = () => {
      all, and among those who do the best rated go first - the same rule the
      queue service applies. */
   const routingRaw = watch('settings.routing') || {};
-  const routing = {
-    required_skills: Array.isArray(routingRaw?.required_skills)
-      ? routingRaw.required_skills.map(String)
-      : [],
-    min_stars: Number(routingRaw?.min_stars) || 1,
-    evaluation: (routingRaw?.evaluation === 'ANY' ? 'ANY' : 'ALL') as 'ALL' | 'ANY',
-  };
+  /* Keyed on its text so the memo below does not rebuild on every render. */
+  const routingKey = JSON.stringify(routingRaw);
+  const routing = useMemo(() => readRouting(routingRaw), [routingKey]);
   const { byUser: memberSkills } = useMembersSkills(
     (Array.isArray(members) ? members : []).map((m: any) => m?.user_uuid),
   );
@@ -88,7 +84,7 @@ const RingPreview = () => {
     const widenAfter = asSeconds(escalation?.widen_after_seconds, 30);
     const widening = !!escalation?.enabled;
     const roster = Array.isArray(members) ? members : [];
-    const required = routing.required_skills.length > 0;
+    const required = routing.required_skills.length > 0 || (routing.requirements?.length || 0) > 0;
 
     /* Each person's standing against the skill requirement, encoded on the
        preview's 0-100 scale so the steps below can widen through it:
@@ -156,9 +152,7 @@ const RingPreview = () => {
     escalation?.minimum_rating,
     members,
     memberSkills,
-    routing.required_skills,
-    routing.min_stars,
-    routing.evaluation,
+    routing,
     queueTimeout,
   ]);
 

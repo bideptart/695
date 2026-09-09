@@ -2157,10 +2157,53 @@ export const setUserSkills = (data: any) => {
     data,
   });
 };
+/* One skill's roster: who holds it and at how many stars. The same rows the
+   profile tab writes, read and written from the skill's side. */
+export const getSkillPeople = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_PEOPLE_GET.METHOD,
+    url: routes.SKILL_PEOPLE_GET.URL,
+    data,
+  });
+};
+
+export const setSkillPeople = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_PEOPLE_SET.METHOD,
+    url: routes.SKILL_PEOPLE_SET.URL,
+    data,
+  });
+};
+
 export const getUsersSkills = (data: any) => {
   return apiClient({
     method: routes.USERS_SKILLS_GET.METHOD,
     url: routes.USERS_SKILLS_GET.URL,
+    data,
+  });
+};
+
+/* Skill categories: the headings skills sit under (Language, Sales...). */
+export const getSkillCategories = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_CATEGORY_LIST.METHOD,
+    url: routes.SKILL_CATEGORY_LIST.URL,
+    data,
+  });
+};
+
+export const upsertSkillCategory = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_CATEGORY_UPSERT.METHOD,
+    url: routes.SKILL_CATEGORY_UPSERT.URL,
+    data,
+  });
+};
+
+export const deleteSkillCategory = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_CATEGORY_DELETE.METHOD,
+    url: routes.SKILL_CATEGORY_DELETE.URL,
     data,
   });
 };

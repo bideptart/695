@@ -1,24 +1,60 @@
-import { getSkills, getUsersSkills } from '@/services/api';
+import { getSkillCategories, getSkills, getUsersSkills } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import {
+  LadderRound,
+  QueueRouting,
+  RatedStars,
+  RequirementRow,
+  effectiveRows,
+  holdsRows,
+  normaliseRows,
+  rowsFit,
+  rowsScore,
+  rowsStage,
+  widenLadder as ladderFor,
+} from '@/lib/queue-requirements';
 
-export interface RatedSkill {
-  skill_id: string;
+export type { LadderRound, QueueRouting, RequirementRow };
+export type SkillCategoryKind = 'language' | 'general';
+
+export interface RatedSkill extends RatedStars {
   name: string;
   description?: string;
-  stars: number;
+  category_id?: string;
+  category_name?: string;
+  category_kind?: SkillCategoryKind;
 }
 
 export interface SkillOption {
   value: string;
   label: string;
   description?: string;
+  category_id: string;
+  category_name: string;
+  category_kind: SkillCategoryKind;
+  category_sort: number;
+  code?: string;
 }
 
-/* The company's skills, as select options. */
+/* A heading skills sit under: Language, Customer service, Sales... */
+export interface SkillCategory {
+  _id: string;
+  name: string;
+  kind: SkillCategoryKind;
+  description: string;
+  sort: number;
+  is_default: boolean;
+  skillCount: number;
+}
+
+export const SKILLS_QUERY_KEY = 'getSkillsList';
+export const SKILL_CATEGORIES_QUERY_KEY = 'getSkillCategories';
+
+/* The company's skills, as select options, in category order. */
 export const useSkillsCatalogue = () => {
   const query = useQuery({
-    queryKey: ['getSkillsList', { page: 1, limit: 500, forQueue: true }],
+    queryKey: [SKILLS_QUERY_KEY, { page: 1, limit: 500, forQueue: true }],
     queryFn: () => getSkills({ page: 1, limit: 500 }),
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
@@ -29,10 +65,41 @@ export const useSkillsCatalogue = () => {
         value: String(row?._id),
         label: String(row?.name || ''),
         description: row?.description || '',
+        category_id: String(row?.category_id || ''),
+        category_name: String(row?.category_name || 'General'),
+        category_kind: row?.category_kind === 'language' ? 'language' : 'general',
+        category_sort: Number(row?.category_sort) || 0,
+        code: row?.code || '',
       })),
     [query.data],
   );
   return { ...query, options };
+};
+
+export const useSkillCategories = () => {
+  const query = useQuery({
+    queryKey: [SKILL_CATEGORIES_QUERY_KEY],
+    queryFn: () => getSkillCategories({}),
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const rows: SkillCategory[] = useMemo(
+    () =>
+      (query.data?.data?.data?.rows || [])
+        .map((row: any) => ({
+          _id: String(row?._id),
+          name: String(row?.name || ''),
+          kind: row?.kind === 'language' ? 'language' : 'general',
+          description: String(row?.description || ''),
+          sort: Number(row?.sort) || 0,
+          is_default: Boolean(row?.is_default),
+          skillCount: Number(row?.skillCount) || 0,
+        }))
+        .sort((a: SkillCategory, b: SkillCategory) => a.sort - b.sort || a.name.localeCompare(b.name)),
+    [query.data],
+  );
+  const byId = useMemo(() => new Map(rows.map((row) => [row._id, row])), [rows]);
+  return { ...query, rows, byId };
 };
 
 /* Star ratings for a set of people, keyed by their id. One request, however
@@ -57,85 +124,36 @@ export const useMembersSkills = (userUuids: Array<string | undefined | null>) =>
   return { ...query, byUser };
 };
 
-export interface QueueRouting {
-  required_skills: string[];
-  min_stars: number;
-  evaluation: 'ALL' | 'ANY';
-  /* 1-10 between queues that share people; 5 when unset. */
-  priority?: number;
-}
+/* The routing block as the form stores it, read defensively. */
+export const readRouting = (raw: any): QueueRouting => ({
+  required_skills: Array.isArray(raw?.required_skills) ? raw.required_skills.map(String) : [],
+  min_stars: Number(raw?.min_stars) || 1,
+  evaluation: raw?.evaluation === 'ANY' ? 'ANY' : 'ALL',
+  priority: Number(raw?.priority) || 5,
+  requirements: normaliseRows(raw?.requirements),
+  order: raw?.order === 'fair' ? 'fair' : 'best_first',
+});
 
-/* Whether a person can take this queue's calls, by the same rule the queue
-   service applies: every required skill (or any one of them) at min_stars or
-   more. No requirement means everybody qualifies. */
-export const holdsQueueSkills = (rated: RatedSkill[] | undefined, routing: QueueRouting) => {
-  const required = routing?.required_skills || [];
-  if (!required.length) return true;
-  const stars = new Map((rated || []).map((r) => [String(r.skill_id), Number(r.stars) || 0]));
-  const min = Math.max(1, Number(routing?.min_stars) || 1);
-  const hits = required.map((id) => (stars.get(String(id)) || 0) >= min);
-  return routing?.evaluation === 'ANY' ? hits.some(Boolean) : hits.every(Boolean);
-};
+/* The same rules the queue service applies, from the routing block. See
+   src/lib/queue-requirements.ts for the rules themselves. */
+export const holdsQueueSkills = (rated: RatedStars[] | undefined, routing: Partial<QueueRouting>) =>
+  holdsRows(rated, effectiveRows(routing));
 
-export const queueSkillScore = (rated: RatedSkill[] | undefined, routing: QueueRouting) => {
-  const required = routing?.required_skills || [];
-  if (!required.length) return 0;
-  const stars = new Map((rated || []).map((r) => [String(r.skill_id), Number(r.stars) || 0]));
-  const values = required.map((id) => stars.get(String(id)) || 0);
-  return routing?.evaluation === 'ANY' ? Math.max(...values) : values.reduce((a, b) => a + b, 0);
-};
+export const queueSkillScore = (rated: RatedStars[] | undefined, routing: Partial<QueueRouting>) =>
+  rowsScore(rated, effectiveRows(routing));
 
-/* How far a person meets the queue's requirement: 2 = at the queue's minimum,
-   1 = holds the skills at one star or more, 0 = does not hold them. The ring
-   widens from 2 to 1 to none, one notch per round. */
-export const queueSkillStage = (rated: RatedSkill[] | undefined, routing: QueueRouting) => {
-  if (!routing?.required_skills?.length) return 2;
-  if (holdsQueueSkills(rated, routing)) return 2;
-  if (holdsQueueSkills(rated, { ...routing, min_stars: 1 })) return 1;
-  return 0;
-};
+export const queueSkillStage = (rated: RatedStars[] | undefined, routing: Partial<QueueRouting>) =>
+  rowsStage(rated, effectiveRows(routing));
 
-/* 0..1: how strongly a person fits the required skills, for ordering. */
-export const queueSkillFit = (rated: RatedSkill[] | undefined, routing: QueueRouting) => {
-  const n = routing?.required_skills?.length || 0;
-  if (!n) return 1;
-  const top = routing.evaluation === 'ANY' ? 5 : 5 * n;
-  return Math.max(0, Math.min(1, queueSkillScore(rated, routing) / top));
-};
+export const queueSkillFit = (rated: RatedStars[] | undefined, routing: Partial<QueueRouting>) =>
+  rowsFit(rated, effectiveRows(routing));
 
-export interface WidenRound {
-  round: number;
-  fromSeconds: number;
-  tiersUpTo: number;
-  /* Minimum stars in this round; 0 means the requirement is dropped. */
-  bar: number;
-}
-
-/* The rounds a widening queue goes through, in lockstep on both axes: each
-   round adds the next tier and drops the skill bar one notch (minimum stars,
-   then one star, then none). Mirrors skill_stages() in the queue picker. */
 export const widenLadder = ({
   tiers,
   routing,
   widenAfterSeconds,
 }: {
   tiers: number[];
-  routing: QueueRouting;
+  routing: Partial<QueueRouting>;
   widenAfterSeconds: number;
-}): WidenRound[] => {
-  const levels = Array.from(new Set(tiers.map((t) => Math.max(1, Number(t) || 1)))).sort(
-    (a, b) => a - b,
-  );
-  if (!levels.length) levels.push(1);
-  const required = routing?.required_skills?.length > 0;
-  const min = Math.max(1, Math.min(5, Number(routing?.min_stars) || 1));
-  const stages = required ? (min > 1 ? [min, 1, 0] : [1, 0]) : [0];
-  const rounds = Math.max(levels.length, stages.length);
-  const step = Math.max(0, Number(widenAfterSeconds) || 0);
-  return Array.from({ length: rounds }, (_, i) => ({
-    round: i + 1,
-    fromSeconds: i * step,
-    tiersUpTo: levels[Math.min(i, levels.length - 1)],
-    bar: stages[Math.min(i, stages.length - 1)],
-  }));
-};
+}): LadderRound[] => ladderFor({ tiers, rows: effectiveRows(routing), widenAfterSeconds });
