@@ -48,7 +48,7 @@ const STEP_NOTES: Record<string, { decides: string; ifSkipped: string }> = {
   '/admin-settings/admin-scope': {
     decides: 'How far a role reaches — which locations or groups an administrator covers.',
     ifSkipped:
-      'Every administrator covers the whole company, so the person who runs one location can change another.',
+      'A location admin reaches their own location and a group admin the groups they run. Nothing wider until the owner says so.',
   },
   '/admin-settings/default-permissions': {
     decides: 'What a brand-new person starts on, and what the recommended set is for each kind.',

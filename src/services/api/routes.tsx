@@ -893,7 +893,11 @@ export const routes = {
   },
   /* Admin scope: who an administrator may act on. SET writes one person's
      scope (owner or account admin only); SCOPES lists everybody's resolved
-     role and scope, joined by uuid on the People list. */
+     role and stored scope, joined by uuid on the People list. A newer server
+     also returns, per person, `effective_scope`, `scope_source`
+     ('stored' | 'role-default') and `managed_group_uuids` — the reach the
+     server actually enforces; the browser derives the same when they are
+     absent (lib/admin-scope.ts). */
   PERSON_SCOPE_SET: {
     METHOD: 'POST',
     URL: '/api/person/scope',

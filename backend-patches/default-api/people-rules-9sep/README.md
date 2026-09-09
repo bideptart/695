@@ -1,6 +1,6 @@
 # People rules, 9 Sep 2026 — built, tested, NOT yet on the box
 
-Three server rules for default-api (source committed as `6d1d2f5` on branch
+Four server rules for default-api (source committed as `6d1d2f5` and `b7811db` on branch
 `feat/people-roles-guards-snapshot-9sep`, worktree `/root/UCAAS/worktrees/default-api-guards-9sep`):
 
 1. An invited person is **PENDING** until they accept the link, whatever password the admin
@@ -11,8 +11,15 @@ Three server rules for default-api (source committed as `6d1d2f5` on branch
    mode and log line as the People routes).
 3. A **group-scoped admin** owns membership and duty only: delete, restore, suspend,
    reactivate, role change and identity fields are refused.
+4. **Reach is derived from the role.** A group admin reaches the groups they run (manager of the
+   department); a location admin reaches their own location unless the owner has stored more; the
+   owner reaches everything. Writing a location/company scope on a group admin, or a group scope on
+   a location admin, is refused. Production today: 41 live group admins, 3 of them manage a group,
+   none has a stored scope, so after this deploy most group admins reach nobody until the owner
+   makes them manager of a group or changes their role. This is the industry-standard shape the
+   owner asked for.
 
-`tsc --noEmit` clean. `node people-rules.test.cjs` 15/15 (run it from the default-api root).
+`tsc --noEmit` clean. `node people-rules.test.cjs` 28/28 (run it from the default-api root).
 `UserController.dist.diff` is the full diff of the compiled controller against the running box:
 39 lines, 7 hunks, all invite/role work.
 

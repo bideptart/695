@@ -4,6 +4,9 @@
  *
  *   B  no role change while the target is PENDING          helpers/roleGuard.ts
  *   D  a group admin gets membership verbs, never identity  helpers/adminScope.ts
+ *   E  reach is derived from the role (effectiveScope), and a stored scope
+ *      can only narrow it - or widen a location admin to the whole company;
+ *      a level that does not fit the role is never written  helpers/adminScope.ts
  *   +  the invited-users-pending migration builds the SQL it says it does
  *
  * Run:  node scripts/people-rules.test.cjs
@@ -182,6 +185,144 @@ test("D: the tables hold exactly the keys and fields the rule names", () => {
     ["caller_id", "custom_role_uuid", "email", "extension", "first_name", "last_name", "phone", "role_uuid", "site_uuid"],
   );
   assert.deepEqual([...sc.GROUP_BODY_DECIDES_KEYS], [`${PEOPLE}.edit`]);
+});
+
+/* ---------------------------------------------------------------- rule E */
+
+const SITE = "22222222-2222-4222-8222-222222222222";
+const G1 = "11111111-1111-4111-8111-111111111111";
+const G2 = "55555555-5555-4555-8555-555555555555";
+const storedGroup = { level: "group", location_uuids: [], group_uuids: [G1] };
+const storedLocation = { level: "location", location_uuids: [SITE], group_uuids: [] };
+const storedCompany = { level: "company", location_uuids: [], group_uuids: [] };
+const eff = (role, stored, site_uuid = SITE, managed_group_uuids = []) =>
+  sc.effectiveScope({ role, stored, site_uuid, managed_group_uuids });
+const company = { level: "company", location_uuids: [], group_uuids: [] };
+const locations = (list) => ({ level: "location", location_uuids: list, group_uuids: [] });
+const groups = (list) => ({ level: "group", location_uuids: [], group_uuids: list });
+
+test("E: the owner is company-wide and ignores a stored group or location scope", () => {
+  assert.deepEqual(eff("ADMIN", storedGroup), { scope: company, source: "role-default" });
+  assert.deepEqual(eff("ADMIN", storedLocation), { scope: company, source: "role-default" });
+  assert.deepEqual(eff("ADMIN", null, null), { scope: company, source: "role-default" });
+});
+
+test("E: a MANAGER with nothing stored reaches their own site", () => {
+  assert.deepEqual(eff("MANAGER", null), { scope: locations([SITE]), source: "role-default" });
+  /* A stored group scope on a location admin is a misfit and is not read either. */
+  assert.deepEqual(eff("MANAGER", storedGroup), { scope: locations([SITE]), source: "role-default" });
+});
+
+test("E: a MANAGER with no site reaches nobody but themselves (empty location list, fail closed)", () => {
+  const r = eff("MANAGER", null, null);
+  assert.deepEqual(r, { scope: locations([]), source: "role-default" });
+  assert.equal(sc.decideScopeAccess({ callerRole: "MANAGER", callerUuid: "m", scope: r.scope, target: member }).reason, "empty_scope");
+  assert.deepEqual(sc.decideScopeAccess({ callerRole: "MANAGER", callerUuid: "t1", scope: r.scope, target: member }), { ok: true, reason: "self" });
+  assert.deepEqual(sc.scopeFilter({ callerRole: "MANAGER", callerUuid: "m", scope: r.scope }), { kind: "none" });
+  assert.deepEqual(eff("MANAGER", null, "   "), r);
+});
+
+test("E: a MANAGER keeps a stored location list, and a stored company scope is the explicit widening", () => {
+  assert.deepEqual(eff("MANAGER", storedLocation, null), { scope: storedLocation, source: "stored" });
+  assert.deepEqual(eff("MANAGER", storedCompany, null), { scope: storedCompany, source: "stored" });
+});
+
+test("E: a SUB-ADMIN with stored company or location falls back to the groups they manage", () => {
+  assert.deepEqual(eff("SUB-ADMIN", storedCompany, SITE, [G1, G2]), { scope: groups([G1, G2]), source: "role-default" });
+  assert.deepEqual(eff("SUB-ADMIN", storedLocation, SITE, [G2]), { scope: groups([G2]), source: "role-default" });
+  assert.deepEqual(eff("SUB-ADMIN", null, SITE, [G1]), { scope: groups([G1]), source: "role-default" });
+  /* Never a location: the site is not read for a group admin. */
+  assert.equal(eff("SUB-ADMIN", null, SITE, [G1]).scope.level, "group");
+});
+
+test("E: a SUB-ADMIN keeps a stored group list", () => {
+  assert.deepEqual(eff("SUB-ADMIN", storedGroup, SITE, [G2]), { scope: storedGroup, source: "stored" });
+});
+
+test("E: a SUB-ADMIN managing nothing reaches nobody but themselves", () => {
+  const r = eff("SUB-ADMIN", null, SITE, []);
+  assert.deepEqual(r, { scope: groups([]), source: "role-default" });
+  assert.equal(sc.decideScopeAccess({ callerRole: "SUB-ADMIN", callerUuid: "s", scope: r.scope, target: member }).reason, "empty_scope");
+  assert.deepEqual(sc.scopeFilter({ callerRole: "SUB-ADMIN", callerUuid: "s", scope: r.scope, groupMemberUuids: [] }), { kind: "none" });
+  assert.deepEqual(eff("SUB-ADMIN", storedCompany, SITE, undefined).scope, groups([]));
+});
+
+test("E: a custom role under SUB-ADMIN behaves as SUB-ADMIN; one that does not resolve reaches nobody", () => {
+  /* The role resolver folds a custom role into its parent system key before
+     effectiveScope is called (RoleResolverService.resolveIdentity, step 1), so
+     a "Team lead" custom role under SUB-ADMIN arrives here as SUB-ADMIN. */
+  const teamLead = { systemRole: "SUB-ADMIN", customRoleUuid: "66666666-6666-4666-8666-666666666666" };
+  assert.deepEqual(eff(teamLead.systemRole, storedCompany, SITE, [G1]), eff("SUB-ADMIN", storedCompany, SITE, [G1]));
+  assert.deepEqual(eff(teamLead.systemRole, storedGroup, SITE, [G1]), { scope: storedGroup, source: "stored" });
+  /* A custom role whose parent cannot be resolved is null to the resolver
+     (a free-text "Custom Sub-Admin" is not a key), and null reaches nobody. */
+  assert.equal(g.normaliseSystemRole("Custom Sub-Admin"), null);
+  assert.deepEqual(eff(null, storedCompany, SITE, [G1]), { scope: locations([]), source: "role-default" });
+  assert.deepEqual(eff("AGENT", storedCompany, SITE, [G1]), { scope: locations([]), source: "role-default" });
+});
+
+test("E: the service only fetches managed groups when the default will read them", () => {
+  assert.equal(sc.defaultsToManagedGroups("SUB-ADMIN", null), true);
+  assert.equal(sc.defaultsToManagedGroups("SUB-ADMIN", storedCompany), true);
+  assert.equal(sc.defaultsToManagedGroups("SUB-ADMIN", storedGroup), false);
+  assert.equal(sc.defaultsToManagedGroups("MANAGER", null), false);
+  assert.equal(sc.defaultsToManagedGroups("ADMIN", null), false);
+  assert.equal(sc.defaultsToManagedGroups(null, null), false);
+});
+
+test("E: writing company or location on a group admin is refused with the plain sentence", () => {
+  for (const level of ["company", "location"]) {
+    const r = sc.decideScopeChange({ caller: owner, target: subAdmin, level });
+    assert.deepEqual(r, { ok: false, status: 403, message: sc.SCOPE_CHANGE_MESSAGES.GROUP_ADMIN_LEVEL }, level);
+  }
+  assert.equal(
+    sc.SCOPE_CHANGE_MESSAGES.GROUP_ADMIN_LEVEL,
+    "A group admin's reach is the groups they run. To give someone a location or the whole company, make them a Location admin.",
+  );
+  assert.deepEqual(sc.decideScopeChange({ caller: owner, target: subAdmin, level: "group" }), { ok: true });
+  assert.deepEqual(sc.decideScopeChange({ caller: owner, target: subAdmin, level: " Group " }), { ok: true });
+});
+
+test("E: writing group on a location admin is refused with the plain sentence", () => {
+  const r = sc.decideScopeChange({ caller: owner, target: manager, level: "group" });
+  assert.deepEqual(r, { ok: false, status: 403, message: sc.SCOPE_CHANGE_MESSAGES.LOCATION_ADMIN_LEVEL });
+  assert.equal(sc.SCOPE_CHANGE_MESSAGES.LOCATION_ADMIN_LEVEL, "A location admin's reach is a location or the whole company. Groups are for group admins.");
+  assert.deepEqual(sc.decideScopeChange({ caller: owner, target: manager, level: "location" }), { ok: true });
+  assert.deepEqual(sc.decideScopeChange({ caller: owner, target: manager, level: "company" }), { ok: true });
+});
+
+test("E: checkScopeValue reports the same misfit as a level problem when given the target's role", () => {
+  const known = { locations: [SITE], groups: [G1] };
+  const r = sc.checkScopeValue({ level: "location", location_uuids: [SITE] }, known, "SUB-ADMIN");
+  assert.equal(r.scope, null);
+  assert.deepEqual(r.problems, [{ field: "level", message: sc.SCOPE_CHANGE_MESSAGES.GROUP_ADMIN_LEVEL }]);
+  const g2 = sc.checkScopeValue({ level: "group", group_uuids: [G1] }, known, "MANAGER");
+  assert.deepEqual(g2.problems, [{ field: "level", message: sc.SCOPE_CHANGE_MESSAGES.LOCATION_ADMIN_LEVEL }]);
+  /* Without a role (older callers) and with a fitting role, the value checks are unchanged. */
+  assert.deepEqual(sc.checkScopeValue({ level: "group", group_uuids: [G1] }, known).problems, []);
+  assert.deepEqual(sc.checkScopeValue({ level: "group", group_uuids: [G1] }, known, "SUB-ADMIN").problems, []);
+  assert.deepEqual(sc.checkScopeValue({ level: "location", location_uuids: [SITE] }, known, "MANAGER").problems, []);
+  assert.equal(sc.checkScopeValue({ level: "nope" }, known, "SUB-ADMIN").problems[0].field, "level");
+});
+
+test("E: the earlier scope-change rules still come first, and a defaulted MANAGER sets nobody's scope", () => {
+  /* Nobody sets their own; only owner / company-wide MANAGER; never on the owner or an agent;
+     only the owner changes a MANAGER's scope. All checked before the level fits. */
+  assert.equal(sc.decideScopeChange({ caller: subAdmin, target: subAdmin, level: "company" }).message, sc.SCOPE_CHANGE_MESSAGES.OWN_SCOPE);
+  assert.equal(sc.decideScopeChange({ caller: subAdmin, target: manager, level: "group" }).message, sc.SCOPE_CHANGE_MESSAGES.NOT_ALLOWED);
+  assert.equal(sc.decideScopeChange({ caller: owner, target: owner, level: "company" }).message, sc.SCOPE_CHANGE_MESSAGES.OWN_SCOPE);
+  /* A pure caller passing no scope at all still reads as company-wide (older callers); the owner rule fires. */
+  assert.equal(sc.decideScopeChange({ caller: manager, target: owner, level: "company" }).message, sc.SCOPE_CHANGE_MESSAGES.OWNER_TARGET);
+  assert.equal(sc.decideScopeChange({ caller: owner, target: agent, level: "group" }).message, sc.SCOPE_CHANGE_MESSAGES.NOT_AN_ADMIN);
+  assert.equal(sc.decideScopeChange({ caller: person("m", "MANAGER", { scope: storedCompany }), target: person("m2", "MANAGER"), level: "group" }).message, sc.SCOPE_CHANGE_MESSAGES.MANAGER_TARGET);
+  /* A MANAGER with nothing stored is, effectively, scoped to their own site - so they set nobody's scope. */
+  const defaulted = person("m", "MANAGER", { scope: eff("MANAGER", null).scope });
+  assert.equal(sc.decideScopeChange({ caller: defaulted, target: subAdmin, level: "group" }).message, sc.SCOPE_CHANGE_MESSAGES.CALLER_SCOPED);
+  /* The one the owner made company-wide can. */
+  const regional = person("m", "MANAGER", { scope: eff("MANAGER", storedCompany).scope });
+  assert.deepEqual(sc.decideScopeChange({ caller: regional, target: subAdmin, level: "group" }), { ok: true });
+  /* No level given (an older caller) is not a misfit. */
+  assert.deepEqual(sc.decideScopeChange({ caller: owner, target: subAdmin }), { ok: true });
 });
 
 /* ------------------------------------------------------------ migration */

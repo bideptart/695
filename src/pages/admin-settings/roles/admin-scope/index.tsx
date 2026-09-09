@@ -2,15 +2,21 @@
  *
  * The Roles screen next door answers "what may this person do". It has no answer
  * for "to whom", so a role that grants "edit user" grants it over everybody. This
- * screen writes down the second half, per person: this admin covers the whole
- * company, this one covers Delhi and Mumbai, this one covers Sales and nothing
- * else. "Location admin, in Delhi." "Group admin, for Sales."
+ * screen writes down the second half, per person. "Location admin, in Delhi."
+ * "Group admin, for Sales."
+ *
+ * THE RULE the screen shows (lib/admin-scope.ts has it in full): reach comes
+ * from the role, and a saved scope only narrows it — or, for a location admin,
+ * widens it to the whole company when the owner says so. A group admin reaches
+ * the groups they run; a location admin their own location. So the row for an
+ * administrator with nothing saved does not read "Whole company": it reads
+ * "Their groups (as manager): Sales" or "Runs no group yet — reaches nobody".
  *
  * The scope is saved on the person's own record through POST /api/person/scope/:uuid
- * and the server enforces it on every request that acts on a person (remove,
- * edit, change role, restore, suspend, reactivate): a request outside the
- * caller's scope is refused. Lists and reports do not filter by scope yet, so
- * an administrator still sees everybody. The card says exactly that.
+ * and the server enforces the EFFECTIVE scope on every request that acts on a
+ * person (remove, edit, change role, restore, suspend, reactivate): a request
+ * outside the caller's scope is refused. Lists and reports do not filter by
+ * scope yet, so an administrator still sees everybody. The card says exactly that.
  *
  * The rules — who may set a scope, what a valid one is — are in
  * `lib/admin-scope.ts`, the same rules the server applies. This file is only the
@@ -33,16 +39,18 @@ import { useUser } from '@/hooks/use-user';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { getDepartmentList, getPersonScopes, getUserList, setPersonScope, siteList } from '@/services/api';
 import {
-  LEVELS,
-  blankScope,
   canSetScope,
   checkScope,
   describeScope,
+  effectiveScopeOfRow,
   isScopeSaveable,
+  levelsFor,
+  managedGroupUuids,
   normaliseScope,
   reachOf,
   type AdminScope,
   type Directory,
+  type EffectiveScope,
   type Person,
   type ScopeActor,
   type ScopeLevel,
@@ -88,6 +96,11 @@ const AdminScopePage = () => {
         uuid: String(row?.uuid || ''),
         system_role: (row?.system_role || null) as SystemRole,
         admin_scope: normaliseScope(row?.admin_scope),
+        /* Newer servers resolve the rule themselves; older ones send nothing
+           here and the browser derives it (effectiveScopeOfRow). */
+        effective_scope: normaliseScope(row?.effective_scope),
+        scope_source: row?.scope_source ?? null,
+        managed_group_uuids: Array.isArray(row?.managed_group_uuids) ? row.managed_group_uuids : null,
       }));
     },
   });
@@ -127,7 +140,8 @@ const AdminScopePage = () => {
     return map;
   }, [scopeRows]);
 
-  /** People with their location and their group memberships attached. */
+  /** People with their location, their group memberships and the groups they
+      manage attached. */
   const roster: Person[] = useMemo(() => {
     const byUser = new Map<string, string[]>();
     (departments as any[]).forEach((department) => {
@@ -136,20 +150,46 @@ const AdminScopePage = () => {
         byUser.set(member, [...(byUser.get(member) || []), uuid]);
       });
     });
-    return (people as any[]).map((person) => ({
-      uuid: String(person?.uuid || ''),
-      name: nameOf(person),
-      locationUuid: person?.site_uuid || null,
-      groupUuids: byUser.get(String(person?.uuid || '')) || [],
-    }));
+    return (people as any[]).map((person) => {
+      const uuid = String(person?.uuid || '');
+      return {
+        uuid,
+        name: nameOf(person),
+        extension: person?.extension || null,
+        locationUuid: person?.site_uuid || null,
+        groupUuids: byUser.get(uuid) || [],
+        managedGroupUuids: managedGroupUuids({ uuid, extension: person?.extension }, departments as any[]),
+      };
+    });
   }, [people, departments]);
 
-  const personName = (uuid: string) =>
-    roster.find((person) => person.uuid === uuid)?.name || 'Somebody who has since left';
+  const personByUuid = useMemo(() => {
+    const map = new Map<string, Person>();
+    roster.forEach((person) => map.set(person.uuid, person));
+    return map;
+  }, [roster]);
 
+  const personName = (uuid: string) => personByUuid.get(uuid)?.name || 'Somebody who has since left';
+
+  /** The reach a person actually has: the server's answer when it sends one,
+      otherwise derived from their role, stored scope, location and the groups
+      they manage. Null for anybody who is not an administrator. */
+  const effectiveOf = (uuid: string): EffectiveScope | null => {
+    const row = roleByUuid.get(uuid);
+    if (!row) return null;
+    const person = personByUuid.get(uuid);
+    return effectiveScopeOfRow(row, {
+      site_uuid: person?.locationUuid,
+      managed_group_uuids: person?.managedGroupUuids,
+    });
+  };
+
+  /* Who may set scopes is judged on the EFFECTIVE scope: a location admin with
+     nothing saved reaches their own location, not the whole company, so they
+     cannot hand out scopes unless the owner has widened them. */
   const actorOf = (uuid: string): ScopeActor => {
     const row = roleByUuid.get(uuid);
-    return { uuid, role: row?.system_role ?? null, scope: row?.admin_scope ?? null };
+    return { uuid, role: row?.system_role ?? null, scope: effectiveOf(uuid)?.scope ?? null };
   };
   const me = actorOf(myUuid);
 
@@ -159,10 +199,15 @@ const AdminScopePage = () => {
     () =>
       scopeRows
         .filter((row) => row.system_role === 'MANAGER' || row.system_role === 'SUB-ADMIN')
-        .map((row) => ({ ...row, name: personName(row.uuid), decision: canSetScope(me, actorOf(row.uuid)) }))
+        .map((row) => ({
+          ...row,
+          name: personName(row.uuid),
+          effective: effectiveOf(row.uuid),
+          decision: canSetScope(me, actorOf(row.uuid)),
+        }))
         .sort((a, b) => {
-          const aHas = a.admin_scope && a.admin_scope.level !== 'company' ? 0 : 1;
-          const bHas = b.admin_scope && b.admin_scope.level !== 'company' ? 0 : 1;
+          const aHas = a.effective?.source === 'stored' ? 0 : 1;
+          const bHas = b.effective?.source === 'stored' ? 0 : 1;
           return aHas - bHas || a.name.localeCompare(b.name);
         }),
     [scopeRows, roster, myUuid],
@@ -185,11 +230,23 @@ const AdminScopePage = () => {
     },
   });
 
+  /* The dialog opens on the EFFECTIVE scope, so a group admin with nothing
+     saved sees the groups they manage already ticked, and a location admin
+     their own location — saving that writes down what already applies. */
   const startEditing = (uuid: string) => {
+    const effective = effectiveOf(uuid);
+    const offered = levelsFor(roleByUuid.get(uuid)?.system_role ?? null);
+    const first = offered[0]?.level ?? 'group';
     setChosen(uuid);
-    setDraft(roleByUuid.get(uuid)?.admin_scope ?? blankScope());
+    setDraft(
+      effective && offered.some((item) => item.level === effective.scope.level)
+        ? { ...effective.scope }
+        : { level: first, location_uuids: [], group_uuids: [] },
+    );
   };
 
+  const chosenRole = chosen ? (roleByUuid.get(chosen)?.system_role ?? null) : null;
+  const offeredLevels = levelsFor(chosenRole);
   const problems = draft ? checkScope(draft, directory) : [];
   const chosenDecision = chosen ? canSetScope(me, actorOf(chosen)) : { allowed: false, reason: '' };
   const canSave = Boolean(draft) && isScopeSaveable(problems) && chosenDecision.allowed;
@@ -202,7 +259,7 @@ const AdminScopePage = () => {
     <AdminPage
       section="People"
       title="Admin scope"
-      description="A role says what an administrator may do. This says who they may do it to: the whole company, chosen locations, or chosen groups."
+      description="A role says what an administrator may do. This says who they may do it to: a location, the whole company, or chosen groups."
       actions={<AreaNav current="/admin-settings/admin-scope" />}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
@@ -215,7 +272,7 @@ const AdminScopePage = () => {
               icon={<ShieldCheck className="h-4 w-4" />}
               description={
                 admins.length
-                  ? 'Every administrator except the account owner. Anybody without a scope covers the whole company, which is what happens today.'
+                  ? 'Every administrator except the account owner. Without a saved scope, a location admin reaches their own location and a group admin the groups they run.'
                   : 'Nobody holds an admin role yet, apart from the account owner. Give somebody one under Roles first.'
               }
               status="active"
@@ -241,7 +298,7 @@ const AdminScopePage = () => {
                   label={admin.name}
                   description={
                     <>
-                      {roleDisplayName(admin.system_role || '')} · {describeScope(admin.admin_scope, directory)}
+                      {roleDisplayName(admin.system_role || '')} · {describeScope(admin.effective, directory)}
                       {admin.decision.allowed ? null : <> — {admin.decision.reason}</>}
                     </>
                   }
@@ -263,9 +320,9 @@ const AdminScopePage = () => {
               <SettingCard
                 title={`How far ${personName(chosen)} reaches`}
                 icon={<Users className="h-4 w-4" />}
-                description="Everything inside the scope is theirs to administer. Everything outside it is not."
+                description="A group admin reaches the groups they run. A location admin reaches a location, or the whole company if the owner says so. Everything inside the scope is theirs to administer; everything outside it is not."
               >
-                {LEVELS.map((item) => (
+                {offeredLevels.map((item) => (
                   <SettingRow
                     key={item.level}
                     label={item.label}
@@ -320,7 +377,7 @@ const AdminScopePage = () => {
                 {draft.level === 'group' ? (
                   <SettingRow
                     label="Groups they manage"
-                    description="They reach the people in these groups, wherever those people sit."
+                    description="They reach the people in these groups, wherever those people sit. Groups they are the manager of are ticked already."
                   >
                     <div className="flex flex-col gap-2">
                       {directory.groups.length === 0 ? (

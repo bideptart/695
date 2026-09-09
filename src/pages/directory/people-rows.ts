@@ -1,8 +1,18 @@
 import { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { getDepartmentList, getPersonScopes, getPersonStates, getUserList } from '@/services/api';
-import { normaliseScope, scopeSuffix } from '@/lib/admin-scope';
+import {
+  effectiveScope,
+  effectiveScopeOfRow,
+  managedGroupUuids,
+  normaliseScope,
+  scopeSuffix,
+  type EffectiveScope,
+  type ScopeRow,
+  type SystemRole,
+} from '@/lib/admin-scope';
 import { useGetSite } from '@/hooks/common';
+import { useUser } from '@/hooks/use-user';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useLiveContactCentre, KPI_REFRESH_MS } from '@/hooks/use-live-contact-centre';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
@@ -111,10 +121,15 @@ export type PersonRow = {
   role: string;
   /** The role as a person should read it: "Location admin", not "MANAGER". */
   roleLabel: string;
-  /** Who the role reaches, when it is not the whole company: "Delhi", "Sales +1".
-      Empty for everybody else, so the column stays quiet where nothing is set. */
+  /** Who the role actually reaches — the EFFECTIVE scope, derived from the
+      role when nothing is stored: "Mumbai", "Sales, Support", "no groups yet".
+      Empty for the owner and for everybody who is not an administrator. */
   scopeSuffix: string;
   department: string;
+  /** Where the person sits, for the caller's reach check: their location's
+      uuid and the uuids of the groups they belong to. */
+  locationUuid: string;
+  groupUuids: string[];
   extension: string;
   /** The site's name — in most tenants this reads like a company name. */
   location: string;
@@ -249,17 +264,29 @@ export const usePeopleRows = (query?: PeopleQuery) => {
     retry: false,
   });
   /* One request for every person's admin scope (POST /api/person/scope),
-     joined by uuid below and shown as a suffix on the role. A failed request
-     leaves every suffix empty rather than wrong. */
+     joined by uuid below and shown as a suffix on the role. Every row is
+     kept, not only the ones with a scope written down: under the rule in
+     lib/admin-scope.ts a group admin with nothing stored still reaches
+     something (the groups they run) or nobody, and the column must say which.
+     A newer server sends the resolved answer (effective_scope, scope_source,
+     managed_group_uuids); an older one only the stored scope, and the rest is
+     derived below. A failed request leaves every suffix empty rather than wrong. */
   const { data: scopeByUuid } = useQuery({
     queryKey: ['directoryPersonScopes'],
     queryFn: getPersonScopes,
     select: (res: any) => {
-      const map = new Map<string, ReturnType<typeof normaliseScope>>();
+      const map = new Map<string, ScopeRow>();
       const list = res?.data?.data?.result?.rows;
       (Array.isArray(list) ? list : []).forEach((row: any) => {
-        const scope = normaliseScope(row?.admin_scope);
-        if (row?.uuid && scope) map.set(String(row.uuid), scope);
+        if (!row?.uuid) return;
+        map.set(String(row.uuid), {
+          uuid: String(row.uuid),
+          system_role: (row?.system_role || null) as SystemRole,
+          admin_scope: normaliseScope(row?.admin_scope),
+          effective_scope: normaliseScope(row?.effective_scope),
+          scope_source: row?.scope_source ?? null,
+          managed_group_uuids: Array.isArray(row?.managed_group_uuids) ? row.managed_group_uuids : null,
+        });
       });
       return map;
     },
@@ -293,18 +320,58 @@ export const usePeopleRows = (query?: PeopleQuery) => {
     [sites, departments],
   );
 
-  /** user uuid -> the departments they belong to */
+  /** user uuid -> the departments they belong to: names for the column, uuids
+      for the reach check. */
   const departmentByUser = useMemo(() => {
-    const map = new Map<string, string[]>();
+    const names = new Map<string, string[]>();
+    const uuids = new Map<string, string[]>();
     departments.forEach((department: any) => {
+      const departmentUuid = String(department?.uuid || '');
       parseMembers(department?.members).forEach((member: any) => {
         const key = String(member?.user_uuid || member?.uuid || '');
         if (!key) return;
-        map.set(key, [...(map.get(key) || []), department?.name].filter(Boolean));
+        names.set(key, [...(names.get(key) || []), department?.name].filter(Boolean));
+        if (departmentUuid) uuids.set(key, [...(uuids.get(key) || []), departmentUuid]);
       });
     });
-    return map;
+    return { names, uuids };
   }, [departments]);
+
+  /* The signed-in caller's own reach, for greying out what the server will
+     refuse. The scope list is the first choice — the server has already
+     resolved a custom role to its base role and, when it is new enough,
+     applied the rule itself. Failing that (older server, or the list request
+     failed), the sign-in record carries enough to derive it: the role, the
+     stored scope, the person's own location, and the groups they manage. A
+     caller this cannot place gets no lock at all — the permission tree and
+     the server still decide, as before. */
+  const { user } = useUser();
+  const myInfo: any = (user as any)?.user_info || {};
+  const myUuid = String(myInfo?.uuid || '');
+  const myScope: EffectiveScope | null = useMemo(() => {
+    if (!myUuid) return null;
+    const managed = managedGroupUuids({ uuid: myUuid, extension: myInfo?.extension }, departments);
+    const derive = { site_uuid: myInfo?.site_uuid, managed_group_uuids: managed };
+    const row = scopeByUuid?.get(myUuid);
+    if (row) return effectiveScopeOfRow(row, derive);
+    const rawRole = String(myInfo?.role || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[\s_]+/g, '-');
+    const role: SystemRole =
+      rawRole === 'ADMIN' || rawRole === 'MANAGER' || rawRole === 'SUB-ADMIN' || rawRole === 'AGENT'
+        ? rawRole
+        : null;
+    let settings: any = myInfo?.settings;
+    if (typeof settings === 'string') {
+      try {
+        settings = JSON.parse(settings);
+      } catch {
+        settings = null;
+      }
+    }
+    return effectiveScope({ role, stored: normaliseScope(settings?.admin_scope), ...derive });
+  }, [myUuid, myInfo?.extension, myInfo?.site_uuid, myInfo?.role, myInfo?.settings, departments, scopeByUuid]);
 
   const rows: PersonRow[] = useMemo(
     () =>
@@ -330,6 +397,19 @@ export const usePeopleRows = (query?: PeopleQuery) => {
 
         const live = getAgentLiveState(extension, usersOnlineStatus, activeQueueCalls);
         const role = person?.custom_role_data?.name || person?.role_data?.name || person?.role || '';
+        const personUuid = String(person?.uuid || '');
+        const groupUuids = departmentByUser.uuids.get(personUuid) || [];
+
+        /* The person's reach, if they are an administrator. Without a row from
+           the scope list nothing is derived: a custom role's base role is only
+           known to the server, and a guess would show a wrong reach. */
+        const scopeRow = scopeByUuid?.get(personUuid);
+        const reach = scopeRow
+          ? effectiveScopeOfRow(scopeRow, {
+              site_uuid: person?.site_uuid,
+              managed_group_uuids: managedGroupUuids({ uuid: personUuid, extension }, departments),
+            })
+          : null;
 
         return {
           uuid: String(person?.uuid || extension || name),
@@ -339,8 +419,10 @@ export const usePeopleRows = (query?: PeopleQuery) => {
           email: person?.email || '',
           role: role || '—',
           roleLabel: role ? roleDisplayName(role) : '—',
-          scopeSuffix: scopeSuffix(scopeByUuid?.get(String(person?.uuid)) ?? null, scopeDirectory),
-          department: (departmentByUser.get(String(person?.uuid)) || []).join(', ') || '—',
+          scopeSuffix: scopeSuffix(reach, scopeDirectory),
+          department: (departmentByUser.names.get(personUuid) || []).join(', ') || '—',
+          locationUuid: String(person?.site_uuid || ''),
+          groupUuids,
           extension,
           location: person?.site?.name || '—',
           locationPlace:
@@ -376,7 +458,7 @@ export const usePeopleRows = (query?: PeopleQuery) => {
           raw: person,
         };
       }),
-    [roster, queues, usersOnlineStatus, activeQueueCalls, departmentByUser, sites, stateByUuid, scopeByUuid, scopeDirectory, skillsByUser],
+    [roster, queues, usersOnlineStatus, activeQueueCalls, departmentByUser, departments, sites, stateByUuid, scopeByUuid, scopeDirectory, skillsByUser],
   );
 
   /** Every location the company has, for a filter that must list locations the
@@ -398,6 +480,9 @@ export const usePeopleRows = (query?: PeopleQuery) => {
     total: Number.isFinite(total) ? total : rows.length,
     totalPages: Number.isFinite(totalPages) && totalPages > 0 ? totalPages : 1,
     locationNames,
+    /** The caller's effective reach; null when it cannot be placed (then no
+        button is greyed out on its account). */
+    myScope,
   };
 };
 

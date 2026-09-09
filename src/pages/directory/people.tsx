@@ -28,6 +28,7 @@ import {
   suspendMember,
 } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
+import { locksFor } from '@/lib/admin-scope';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import RemovalWarning, { useRemovalImpact } from '@/components/mcm/removal-warning';
@@ -68,6 +69,15 @@ import { buildRosterCsv, rosterFileName, toExportRow } from '@/lib/user-roster-e
  * on purpose: Edit and Change role used to demand the ADMIN role as well,
  * while Remove did not, so a custom role holding the edit permission could
  * delete a colleague but not rename them.
+ *
+ * The scope check is mirrored too, as greyed-out buttons rather than hidden
+ * ones: a person outside the caller's reach (a location admin's location, a
+ * group admin's groups — see lib/admin-scope.ts) keeps the buttons, disabled,
+ * with the reason as the tooltip. A group admin inside their groups may Edit
+ * (duty, skills, membership) but not change who a person is, their role, or
+ * remove them; those stay disabled with that sentence. Most group admins
+ * manage no group and have no stored scope, so they now reach nobody, and the
+ * buttons must say so rather than fail with a 403.
  *
  * ONE PAGE AT A TIME
  *
@@ -114,7 +124,7 @@ const People = () => {
     setPage(1);
   }, [debouncedSearch, location]);
 
-  const { rows, isLoading, isFetching, total, totalPages, locationNames } = usePeopleRows({
+  const { rows, isLoading, isFetching, total, totalPages, locationNames, myScope } = usePeopleRows({
     page,
     limit: PAGE_SIZE,
     search: debouncedSearch,
@@ -232,6 +242,15 @@ const People = () => {
       setUnassigning(null);
     },
   });
+
+  /* What the caller's admin scope refuses on this row: `edit` for Edit,
+     `identity` for Change role / Suspend / Reactivate / Remove. Each is the
+     reason to show, or null when the action is allowed. Call, chat, video and
+     favourite are not administration and are never locked. */
+  /* Your own row is never locked by scope: the server exempts self, and Profile
+     is where you edit yourself anyway. Everyone else is judged against reach. */
+  const locksOn = (row: PersonRow) =>
+    row.uuid === user?.uuid ? { edit: null, identity: null } : locksFor(myScope, row);
 
   /* Anyone with the edit permission may change a role, except the owner's.
      The role-change dialog refuses the owner role too. Browser-side only. */
@@ -493,7 +512,9 @@ const People = () => {
                   </td>
                   {/* The friendly name, never the stored MANAGER/AGENT string;
                       the same map every other role screen reads. The suffix is
-                      the admin scope, when one is set: "Location admin · Delhi". */}
+                      the administrator's effective reach — derived from the role
+                      when nothing is stored: "Location admin · Mumbai",
+                      "Group admin · Sales, Support", "Group admin · no groups yet". */}
                   <td>
                     {row.roleLabel}
                     {row.scopeSuffix ? (
@@ -645,8 +666,9 @@ const People = () => {
                         <button
                           type="button"
                           className="mini"
-                          title={`Edit ${row.name}`}
+                          title={locksOn(row).edit || `Edit ${row.name}`}
                           aria-label={`Edit ${row.name}`}
+                          disabled={Boolean(locksOn(row).edit)}
                           onClick={() => setEditing(row)}
                         >
                           <Ic n="sliders" size={12} />
@@ -679,8 +701,9 @@ const People = () => {
                         <button
                           type="button"
                           className="mini"
-                          title={`Change ${row.name}'s role`}
+                          title={locksOn(row).identity || `Change ${row.name}'s role`}
                           aria-label={`Change ${row.name}'s role`}
+                          disabled={Boolean(locksOn(row).identity)}
                           onClick={() => setChangingRole(row)}
                         >
                           <Ic n="shield" size={12} />
@@ -690,8 +713,9 @@ const People = () => {
                         <button
                           type="button"
                           className="mini"
-                          title={`Suspend ${row.name}`}
+                          title={locksOn(row).identity || `Suspend ${row.name}`}
                           aria-label={`Suspend ${row.name}`}
+                          disabled={Boolean(locksOn(row).identity)}
                           onClick={() => setSuspending(row)}
                         >
                           <Ic n="pause" size={12} />
@@ -701,8 +725,9 @@ const People = () => {
                         <button
                           type="button"
                           className="mini"
-                          title={`Reactivate ${row.name}`}
+                          title={locksOn(row).identity || `Reactivate ${row.name}`}
                           aria-label={`Reactivate ${row.name}`}
+                          disabled={Boolean(locksOn(row).identity)}
                           onClick={() => setReactivating(row)}
                         >
                           <Ic n="play" size={12} />
@@ -726,8 +751,9 @@ const People = () => {
                         <button
                           type="button"
                           className="mini"
-                          title={`Remove ${row.name}`}
+                          title={locksOn(row).identity || `Remove ${row.name}`}
                           aria-label={`Remove ${row.name}`}
+                          disabled={Boolean(locksOn(row).identity)}
                           onClick={() => setDeleting(row)}
                         >
                           <Ic n="trash" size={12} />
@@ -815,7 +841,13 @@ const People = () => {
                   Full record
                 </button>
                 {canEdit ? (
-                  <button type="button" className="btn primary" onClick={() => setEditing(open)}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    title={locksOn(open).edit || undefined}
+                    disabled={Boolean(locksOn(open).edit)}
+                    onClick={() => setEditing(open)}
+                  >
                     <Ic n="sliders" />
                     Edit
                   </button>

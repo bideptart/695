@@ -3,7 +3,7 @@ from _shared import *
 SHEET = "03 Admin scope"
 F9P = "PENDING-F9"
 ROWS = [
-["3 Scope", "Scope model: whole company / chosen Locations / chosen Groups", "PRESENT",
+["3 Scope", "Scope model: whole company / chosen Locations / chosen Groups", "PARTIAL",
  "People > Admin scope lists every administrator except the owner with 'Group admin · Whole company' and a Change button; the People Role column carries the scope as a suffix. Banner: 'COMING SOON ... Enforced on the server in report mode until switched on'.",
  "Scope lives on the person: users.settings.admin_scope, written by POST /api/person/scope/:uuid (RequireAdminRole + decideScopeChange), listed by POST /api/person/scope. Enforced by PermissionGuard.checkScope -> AdminScopeService.decide on delete / update / assign-role / restore / suspend / reactivate. Same PERMISSION_ENFORCE switch as the tree, and production has enforce.",
  "n/a",
@@ -14,7 +14,7 @@ ROWS = [
  "The screen says report mode and coming soon while production runs enforce, so the banner is the wrong way round. canActOn no longer exists (the 3 Sep row is closed by a different design).",
  "Fix the banner to say scope is enforced on delete / edit / role / restore / suspend, and list what it does not yet cover (list, reports, groups admin). Then retest one refusal.",
  ME,
- f"Live screenshot 9 Sep (Admin scope, four Group admins 'Whole company'). {LIVE_GUARD} dist PermissionGuard.js carries reason 'scope' (2) and RequireInScope (4); adminScope.js and AdminScopeService.js in dist (3 Sep 11:51). SHIPPED 9 Sep 17:44: Admin scope card now says Active and lists what is enforced and what is not.",
+ f"Live screenshot 9 Sep (Admin scope, four Group admins 'Whole company'). {LIVE_GUARD} dist PermissionGuard.js carries reason 'scope' (2) and RequireInScope (4); adminScope.js and AdminScopeService.js in dist (3 Sep 11:51). SHIPPED 9 Sep 17:44: Admin scope card now says Active and lists what is enforced and what is not. BUILT 9 Sep (b7811db, 28/28 tests, not deployed): reach derived from the role — owner = company; Location admin = own location unless the owner stored more; Group admin = groups they manage; cross-level scope writes refused. Production: 41 group admins, 3 manage a group, 0 stored scopes.",
  "live screen + dist + env", "P2", f"{DELTA} s1.3, s2.5; {GD} s4B, rule 3"],
 
 ["3 Scope", "Scope belongs to the grant, not the person", "PARTIAL",
@@ -27,8 +27,8 @@ ROWS = [
  "A role assignment is (Person, Role, Scope[]); the same job exists in every Location.",
  "One role, one scope per person is enough for today's 60 people; it will not express a regional supervisor who is also a local agent.",
  "Keep the shape for now; record the decision so the next model is (Person, Role, Scope[]) rather than a second field.",
- YOU,
- "Code read 9 Sep (helpers/adminScope.ts:9-22).",
+ MEGO,
+ "Code read 9 Sep (helpers/adminScope.ts:9-22). DECIDED 9 Sep (owner: industry standard): keep one scope per person but derive it from the role; (Person, Role, Scope[]) deferred.",
  "code", "P3", f"{GD} s4B, rule 3; {APPX_C} s3"],
 
 ["3 Scope", "Scope applies to reading as well as writing", "PARTIAL",
@@ -55,8 +55,8 @@ ROWS = [
  "Group standing is owned by the group's admin; identity (e-mail, licence, location, role, delete) is owned by the people admin. Never on the same permission.",
  "Our Group admin can delete or re-role a member of their group; the references do not allow that.",
  "Product decision, then narrow the Group scope to membership, Active/duty and skills-in-group; leave identity verbs to Location admins and the owner.",
- YOU,
- "Code read 9 Sep; live screen shows four Group admins with whole-company scope. BUILT 9 Sep per the go-ahead: group-scoped admins refused delete/restore/suspend/reactivate/role change/identity fields (adminScope.ts tables, 6d1d2f5); not deployed. Whole-company SUB-ADMINs keep identity powers.",
+ MEGO,
+ "Code read 9 Sep; live screen shows four Group admins with whole-company scope. BUILT 9 Sep per the go-ahead: group-scoped admins refused delete/restore/suspend/reactivate/role change/identity fields (adminScope.ts tables, 6d1d2f5); not deployed. Whole-company SUB-ADMINs keep identity powers. 9 Sep evening: reach is now role-derived too (b7811db), so a Group admin never has whole-company scope.",
  "code + live screen", "P2", f"{GD} s4A, rule 4; {APPX_C} rule 2"],
 
 ["3 Scope", "Regional admin (several Locations)", "PRESENT",
