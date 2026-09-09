@@ -8,6 +8,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { getCampaignDetail, makeCallQueueAvailable, validateCampaignLeadAssignment } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { campaignWindow, explainEmptyOffer } from '@/lib/campaign-window';
+import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -531,7 +532,19 @@ const DialpadCampaignOverview = ({
      out here from the campaign document (hours, consent rule, a fresh skip).
      A countdown that will never produce a call is worse than no countdown: it
      promises one. It keeps spinning only while a contact could still arrive. */
+  const { mine: myDuty } = useAgentDuty();
   const wait = useMemo(() => {
+    /* Duty gates the campaign as well as the queues: on break or off duty the
+       server hands out no leads, and the countdown must not pretend otherwise. */
+    if (myDuty && myDuty.duty !== 'on_duty') {
+      return {
+        message:
+          myDuty.duty === 'on_break'
+            ? `You are on break${myDuty.reason ? ` (${myDuty.reason})` : ''}. Leads are offered again when you are back on duty.`
+            : 'You are off duty. Start your shift (top right) to be offered leads.',
+        terminal: true,
+      };
+    }
     if (statsReason) return { message: statsReason, terminal: !/free|line limit/i.test(statsReason) };
     if (offerReason) return { message: offerReason, terminal: !/comes back|free/i.test(offerReason) };
     const explained = explainEmptyOffer({
@@ -541,7 +554,7 @@ const DialpadCampaignOverview = ({
     return explained || { message: '', terminal: false };
     // totalContacts re-runs this each time the card empties, so a fresh skip is seen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statsReason, offerReason, campaignDetailForWait, activeCampaign, totalContacts]);
+  }, [statsReason, offerReason, campaignDetailForWait, activeCampaign, totalContacts, myDuty]);
   const waitReason = wait.message;
   const isWaitTerminal = wait.terminal;
 
