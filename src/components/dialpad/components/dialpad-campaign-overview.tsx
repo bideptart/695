@@ -54,6 +54,10 @@ const DEFAULT_PREVIEW_TIMER_KEY = 'campaign-preview-timer';
    allowed to appear after a skip - not timers an admin tunes, and stay put. */
 const PROGRESSIVE_SKIP_NEXT_CONTACT_DELAY_MS = 10000;
 const PREVIEW_SKIP_NEXT_CONTACT_DELAY_MS = 1500;
+/* A live board older than this is a leftover, not the present: the engine
+   pushes every few seconds while it holds a campaign and never again once
+   the campaign has finished. */
+const LIVE_BOARD_MAX_AGE_MS = 30000;
 
 const isCampaignSkippingAllowed = (campaign: any) =>
   campaign?.allowSkipping === true || String(campaign?.allowSkipping).toLowerCase() === 'true';
@@ -247,13 +251,22 @@ const DialpadCampaignOverview = ({
     if (!socketEventsManager) return;
     const onStats = (payload: any) => {
       if (!payload || typeof payload !== 'object') return;
-      setLiveStats(payload);
+      /* Stamped on arrival: the board stops coming the moment the engine
+         drops a finished campaign, and the last push must not be quoted as
+         the present for ever after. */
+      setLiveStats({ ...payload, receivedAt: Date.now() });
     };
     socketEventsManager.on('campaign-live-stats', onStats);
     return () => {
       socketEventsManager.off('campaign-live-stats', onStats);
     };
   }, [socketEventsManager]);
+  /* Ticks so the board's age is re-judged while nothing else changes. */
+  const [boardClock, setBoardClock] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setBoardClock((c) => c + 1), 10000);
+    return () => clearInterval(id);
+  }, []);
 
   const cards = Array.isArray(campaignContactCards) ? campaignContactCards : [];
   const totalContacts = cards.length;
@@ -548,6 +561,13 @@ const DialpadCampaignOverview = ({
     }
     const stats = liveStats;
     if (!stats || String(stats?.campaignId || '') !== String(resolvedCampaignId || '')) return '';
+    /* The board is the engine's view of THIS moment. Once the campaign has
+       stopped, or the engine has not spoken for half a minute, the last push
+       is history: a card that kept quoting "1 contact is scheduled for later"
+       after the campaign had completed was reading exactly such a leftover. */
+    if (isManualStopStatus) return '';
+    const boardAgeMs = Date.now() - Number(stats?.receivedAt || 0);
+    if (!Number.isFinite(boardAgeMs) || boardAgeMs > LIVE_BOARD_MAX_AGE_MS) return '';
     const leads = stats?.leads || {};
     const due = Number(leads?.due) || 0;
     const future = Number(leads?.future) || 0;
@@ -583,7 +603,8 @@ const DialpadCampaignOverview = ({
     if (health === 'line_limit') return 'Holding at the campaign’s line limit.';
     if (health === 'paused' || health === 'not_started') return 'This campaign is not running.';
     return '';
-  }, [liveStats, resolvedCampaignId, heldLeadExplanation, activeCampaign]);
+    // boardClock re-asks the age question every few seconds; it is not read.
+  }, [liveStats, resolvedCampaignId, heldLeadExplanation, activeCampaign, isManualStopStatus, boardClock]);
 
   /* Three sources, most authoritative first: what the dialer engine pushes,
      what the server said when it handed back nothing, and what can be worked

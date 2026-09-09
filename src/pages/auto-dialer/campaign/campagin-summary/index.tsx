@@ -402,7 +402,14 @@ const CampaignRecord = () => {
   const leadTotal = num(states?.totalCall) || assigned;
   const leadDialed = num(states?.DialedCall) || dialed;
   const leadDnc = num(states?.dnc) || dnc;
-  const leadRemaining = Math.max(0, leadTotal - leadDialed - leadDnc);
+  /* "Still callable" is the server's own count of leads that are scheduled,
+     in progress or booked for a callback and not DNC - the same test that
+     keeps a campaign running. It used to be total minus dialled minus DNC,
+     which read 0 for a lead that had been reached once and is due to be
+     tried again, while the agent's card said the opposite. */
+  const leadRemaining = states
+    ? num(states.PendingCall)
+    : Math.max(0, leadTotal - leadDialed - leadDnc);
   const leadWorked = Math.max(0, leadTotal - leadRemaining);
   const historyCalls = num(history?.totals?.calls);
   const historyAnswered = num(history?.totals?.answered);
@@ -417,6 +424,7 @@ const CampaignRecord = () => {
         answeredLeads: leadAnswered,
         totalCallNotAnswered: leadNoAnswer,
         totalDnc: leadDnc,
+        pendingLeads: leadRemaining,
       }
     : analytics;
 

@@ -1,3 +1,4 @@
+import { campaignWindow } from '@/lib/campaign-window';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +15,7 @@ import {
   campaignAnalytics,
   campaignList,
   deleteCampaign,
+  getCampaignActivtyLogs,
   getCampaignDetail,
   playPauseCampaign,
 } from '@/services/api';
@@ -27,6 +29,7 @@ import type { IAutoDialer } from '../power-predictive/campaign-list';
 import AddEditCampaign from './add-edit-campaign';
 import AgentDetailsModal from './modal/agent-details-modal';
 import { DIALER_TYPE } from './add-edit-campaign/consts';
+import type { CampaignAnalytics } from './campaign-ui';
 import {
   DIAL_METHOD_LABEL,
   OutcomeBar,
@@ -55,6 +58,120 @@ import './campaign.css';
  * endpoint, so they are not drawn here; the panel footer says so rather than
  * showing a plausible number nobody computed.
  */
+
+/**
+ * The outcome counts for one campaign, asked of the server rather than read
+ * from the cached snapshot.
+ *
+ * `campaign_analytics` is a document the API rewrites only when something asks
+ * it to, so a campaign nobody has refreshed carries whatever was true last
+ * time — which is why rows showed a solid "no answer" bar and 0 answered while
+ * their own contacts had been reached. The call-statistics endpoint counts the
+ * leads themselves at the moment of asking.
+ *
+ * One query per campaign, shared by the outcome bar and the Answered count
+ * through the same cache key.
+ */
+const useCampaignOutcomeStates = (campaignId: string) =>
+  useQuery({
+    queryKey: ['campaignOutcomeStates', campaignId],
+    queryFn: () =>
+      getCampaignActivtyLogs({
+        page: 1,
+        limit: 1,
+        filters: [{ key: 'campaign_uuid', value: campaignId }],
+      }),
+    select: (response: any) => response?.data?.data?.result?.states || null,
+    enabled: Boolean(campaignId),
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+/**
+ * The server's own state names, in the shape the outcome bar reads.
+ *
+ * `DialedButNotAnswered` is every lead with an outcome that is not ANSWERED,
+ * so no-answer, busy, failed and machine all land in the amber segment — the
+ * same grouping the cached analytics used.
+ */
+const analyticsFromStates = (states: any): CampaignAnalytics | null => {
+  if (!states) return null;
+  const assigned = num(states.totalCall);
+  const dialed = num(states.DialedCall);
+  const answered = num(states.connected);
+  const dnc = num(states.dnc);
+  return {
+    assignedLeads: assigned,
+    dialedLeads: dialed,
+    answeredLeads: answered,
+    totalCallNotAnswered: num(states.DialedButNotAnswered),
+    totalDnc: dnc,
+    /* "Still to call" is the server's own count of leads that are scheduled,
+       in progress or booked for a callback and not DNC - the same test that
+       keeps a campaign running - so "N left" here agrees with the agent's card
+       and the monitor. A lead reached once and due to be tried again counts as
+       left; the remainder of the three outcomes would have said 0. Rows from a
+       server that does not send the figure fall back to that remainder. */
+    ...(states.PendingCall == null ? {} : { pendingLeads: num(states.PendingCall) }),
+  };
+};
+
+/** The outcome bar on a row, drawn from the live counts once they arrive. */
+const OutcomeCell = ({ campaign }: { campaign: any }) => {
+  const { data: states } = useCampaignOutcomeStates(String(campaign?._id || ''));
+  return <OutcomeBar analytics={analyticsFromStates(states) || campaign?.campaignAnalytics} />;
+};
+
+/**
+ * How many of this campaign's leads were actually answered.
+ *
+ * The column used to read `campaignAnalytics.answeredLeads` and show it as a
+ * percentage. Two things were wrong with that. `campaign_analytics` is a
+ * SNAPSHOT the API rewrites when somebody asks it to — a campaign nobody has
+ * refreshed carries whatever was true the last time, which is why rows sat at
+ * 0% while their bar said 100% dialled. And a percentage answers a question
+ * about rate when the question being asked is "how many people did we reach".
+ *
+ * So this asks the call-statistics endpoint instead, which counts the leads
+ * themselves — `systemDisposition === "ANSWERED"` — at the moment of asking.
+ * The cached figure is shown until that lands, so the cell is never blank.
+ */
+const AnsweredCount = ({
+  campaign,
+  onOpen,
+}: {
+  campaign: any;
+  onOpen: (campaign: any) => void;
+}) => {
+  const campaignId = String(campaign?._id || '');
+  const cached = num(campaign?.campaignAnalytics?.answeredLeads);
+  const { data: states } = useCampaignOutcomeStates(campaignId);
+  const answered = states ? num(states.connected) : cached;
+
+  if (!answered) {
+    return (
+      <span className="num" style={{ fontWeight: 800, fontSize: 13, color: 'var(--ink-4)' }}>
+        0
+      </span>
+    );
+  }
+
+  return (
+    <CustomTooltip text="Leads that answered — open them" side="top">
+      <button
+        type="button"
+        className="lnk num"
+        style={{ fontWeight: 800, fontSize: 13 }}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen(campaign);
+        }}
+      >
+        {fmt(answered)}
+      </button>
+    </CustomTooltip>
+  );
+};
 
 export interface ModalState {
   open: boolean;
@@ -119,7 +236,11 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     };
     const onAnalytics = (payload: any) => {
       const id = String(payload?.campaignId || '');
-      if (id) mutateCampaignAnalytics({ campaignId: id });
+      if (!id) return;
+      mutateCampaignAnalytics({ campaignId: id });
+      /* The row's bar and Answered count are counted live, not read from the
+         snapshot that mutation rewrites; they need asking again too. */
+      queryClient.invalidateQueries({ queryKey: ['campaignOutcomeStates', id] });
     };
     socketEventsManager.on('campaign-live-stats', onLive);
     socketEventsManager.on('campaign-state-update', onState);
@@ -203,10 +324,29 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
          Said out loud instead, because a row changing its own status chip is
          easy to miss. */
       if (variables?.campaignStatus === 'PROCESSING') {
-        handleAlert({
-          text: 'Campaign started. Agents assigned to it can now join and start dialling.',
-          type: 'success',
-        });
+        /* Starting a campaign outside its calling hours used to say "Campaign
+           started. Agents can now join and start dialling" and then, a beat
+           later, pop up "has stopped: calling hours ended". Both were on screen
+           at once and the first one was simply untrue - the engine pauses it
+           again immediately, so no agent can dial anything.
+           The window is decided from the campaign's own hours and timezone, the
+           same judgement the engine makes, so the two agree. Closed: raise the
+           hours notice this browser already knows how to show, and say nothing
+           about starting. */
+        const startedCampaign = (Array.isArray(allCampaigns) ? allCampaigns : []).find(
+          (row: any) => String(row?._id || '') === String(variables?.campaignId || ''),
+        );
+        const window = startedCampaign ? campaignWindow(startedCampaign) : null;
+        if (window && !window.open) {
+          globalThis.dispatchEvent?.(
+            new CustomEvent('mcm:campaign-hours-closed', { detail: startedCampaign }),
+          );
+        } else {
+          handleAlert({
+            text: 'Campaign started. Agents assigned to it can now join and start dialling.',
+            type: 'success',
+          });
+        }
       } else if (variables?.campaignStatus === 'PAUSE') {
         handleAlert({ text: 'Campaign paused. No new calls will be placed.', type: 'success' });
       }
@@ -297,10 +437,13 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const handleNavigateToCallLogs = (type: string, data: any) =>
     navigate('/campaign/all-campaigns/compaign-call-logs', { state: { type, data } });
 
+  /* The id also goes in the URL. Router state alone does not survive a reload
+     or a pasted link, and the board would then have no campaign to show. */
   const openMonitor = (data: any) =>
-    navigate('/campaign/all-campaigns/compaign-record', {
-      state: { campaignDetails: data, campaignId: data?._id },
-    });
+    navigate(
+      `/campaign/all-campaigns/compaign-record?campaignId=${encodeURIComponent(String(data?._id || ''))}`,
+      { state: { campaignDetails: data, campaignId: data?._id } },
+    );
 
   /* ── columns ──────────────────────────────────────────────────────── */
   const columns: any = [
@@ -424,7 +567,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         return (
           <div className="outcomecell">
             <div style={{ flex: 1, minWidth: 100 }}>
-              <OutcomeBar analytics={data?.campaignAnalytics} />
+              <OutcomeCell campaign={data} />
             </div>
             {/* Sits with the bar it refreshes, at the same weight as the row's
                 other icon buttons. It was a lone full-strength circle floating
@@ -440,6 +583,12 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                   if (!campaignId || isRefreshing) return;
                   setRefreshingCampaignIds((prev) => ({ ...prev, [campaignId]: true }));
                   mutateCampaignAnalytics({ campaignId });
+                  /* The bar and the Answered count read the live counts, not
+                     the snapshot this mutation rewrites, so they have to be
+                     asked again as well. */
+                  queryClient.invalidateQueries({
+                    queryKey: ['campaignOutcomeStates', campaignId],
+                  });
                 }}
               >
                 <Ic n="refresh" size={12} className={isRefreshing ? 'pulsing' : ''} />
@@ -451,25 +600,14 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     },
     {
       header: 'Answered',
-      accessorKey: 'answeredPercentage',
+      accessorKey: 'answeredLeads',
       enableSorting: false,
-      cell: ({ row }: any) => {
-        const { answered, dialed } = readOutcomes(row?.original?.campaignAnalytics);
-        if (!dialed) return <span style={{ color: 'var(--ink-4)' }}>—</span>;
-        return (
-          <button
-            type="button"
-            className="lnk num"
-            style={{ fontWeight: 800, fontSize: 13 }}
-            onClick={(event) => {
-              event.stopPropagation();
-              handleNavigateToCallLogs('COMPLETED', row?.original);
-            }}
-          >
-            {pct(answered, dialed)}%
-          </button>
-        );
-      },
+      cell: ({ row }: any) => (
+        <AnsweredCount
+          campaign={row?.original}
+          onOpen={(campaign) => handleNavigateToCallLogs('ANSWERED', campaign)}
+        />
+      ),
     },
     {
       header: 'Agents',
@@ -801,6 +939,10 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
               emptyTablePlaceholder: 'No campaigns found',
               descriptionEmptyTable: 'Create a campaign to start dialling',
               getRowClassName: () => 'rowlink',
+              /* Clicking the row opens that campaign's board. Every
+                 interactive cell already stops propagation, so this only fires
+                 on the row itself. Gated by the same permission as the eye. */
+              ...(campaignAccess?.summary ? { onRowClick: openMonitor } : {}),
               extraParams: {
                 ...(debouncedSearch ? { search: debouncedSearch } : {}),
                 filters: [
