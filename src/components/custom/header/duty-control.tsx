@@ -20,7 +20,7 @@ const TONE_CLASS: Record<string, string> = {
 };
 
 const DutyControl = () => {
-  const { mine, setDuty, isSaving, isLoading } = useAgentDuty();
+  const { mine, setDuty, isSaving, isLoading, canChangeOwn, ownRefusal } = useAgentDuty();
   const { reasons } = useBreakReasons();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -42,6 +42,37 @@ const DutyControl = () => {
     setOpen(false);
   };
 
+  const chipBody = (
+    <>
+      <span className="w-2 h-2 rounded-full bg-current opacity-80" aria-hidden="true" />
+      <span>{mine ? describeDuty(mine) : 'Duty'}</span>
+      {mine && mine.since ? (
+        <span className="tabular-nums font-normal opacity-80">{clock(seconds)}</span>
+      ) : null}
+      {over ? <span className="font-normal">· over by {over} min</span> : null}
+      {mine?.missed_too_many ? (
+        <span className="font-normal">· missed {mine.no_answer_count} calls</span>
+      ) : null}
+    </>
+  );
+
+  /* Under the company lock (Company › Duty policy) an agent's chip is a
+     read-out: the state, the clock, and the sentence saying who sets it.
+     The server refuses the change too; this only stops the menu from
+     offering what would be refused. */
+  if (!canChangeOwn) {
+    return (
+      <div
+        className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${TONE_CLASS[tone]}`}
+        title={ownRefusal || 'Your supervisor sets your status'}
+        aria-disabled="true"
+      >
+        {chipBody}
+        <span className="font-normal opacity-80">· {ownRefusal || 'Your supervisor sets your status'}</span>
+      </div>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -53,15 +84,7 @@ const DutyControl = () => {
             : 'Your duty for the queues and campaigns')
         }
       >
-        <span className="w-2 h-2 rounded-full bg-current opacity-80" aria-hidden="true" />
-        <span>{mine ? describeDuty(mine) : 'Duty'}</span>
-        {mine && mine.since ? (
-          <span className="tabular-nums font-normal opacity-80">{clock(seconds)}</span>
-        ) : null}
-        {over ? <span className="font-normal">· over by {over} min</span> : null}
-        {mine?.missed_too_many ? (
-          <span className="font-normal">· missed {mine.no_answer_count} calls</span>
-        ) : null}
+        {chipBody}
       </PopoverTrigger>
       <PopoverContent className="w-72 p-3 mt-2 shadow-xl ring-1 ring-black/5 flex flex-col gap-2">
         <div className="text-sm font-semibold text-gray-900">{mine ? describeDuty(mine) : 'Duty'}</div>

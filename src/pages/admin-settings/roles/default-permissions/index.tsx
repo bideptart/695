@@ -47,6 +47,7 @@ import {
 } from '@/lib/company-defaults';
 import { upsertCustomRole, userRolesList } from '@/services/api';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
+import { withWorkdayGroup } from '@/lib/workday-permissions';
 import {
   NEW_PERSON_ROLE_KEY,
   PER_PERSON_GAPS,
@@ -109,7 +110,10 @@ const DefaultPermissionsPage = () => {
   /* Every default is measured against the company's own plan, so a company that
      has not bought a feature never sees a recommendation that claims to grant
      it. */
-  const plan = useMemo(() => extractPlanFeatures(companyPlanFeatures), [companyPlanFeatures]);
+  const plan = useMemo(
+    () => withWorkdayGroup(extractPlanFeatures(companyPlanFeatures)),
+    [companyPlanFeatures],
+  );
 
   const defaults = useMemo(
     () =>

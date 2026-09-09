@@ -7,9 +7,17 @@ import { getSection } from '@/lib/company-settings-api';
 import { AgentDuty } from '@/lib/agent-duty';
 import { BREAK_REASONS_SECTION, BreakReasonsSettings, normaliseBreakReasons } from '@/lib/break-reasons';
 import { handleAlert } from '@/lib/utils';
+import {
+  DUTY_POLICY_SECTION,
+  DutyPolicy,
+  can,
+  decideFor,
+  normaliseDutyPolicy,
+} from '@/lib/workday-permissions';
 
 export const AGENT_DUTY_QUERY_KEY = ['agentDutyList'];
 export const BREAK_REASONS_QUERY_KEY = ['companySettingsSection', BREAK_REASONS_SECTION];
+export const DUTY_POLICY_QUERY_KEY = ['companySettingsSection', DUTY_POLICY_SECTION];
 
 /* Everyone's duty on the company's queues, keyed by person, kept live by the
    server's "agent-duty-update" broadcast (one row per change) on top of one
@@ -20,6 +28,7 @@ export const useAgentDuty = () => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const myUuid = String(user?.uuid || user?.user_info?.uuid || '');
+  const { policy } = useDutyPolicy();
 
   const query = useQuery({
     queryKey: AGENT_DUTY_QUERY_KEY,
@@ -72,6 +81,11 @@ export const useAgentDuty = () => {
     },
   });
 
+  /* The same two questions the server asks (lib/workday-permissions.ts):
+     may I change my own duty - refused for an agent while the company lock
+     is on - and may I change somebody else's. */
+  const own = decideFor(user, 'duty.own', { lockOwnStatus: policy.lock_own_status });
+
   return {
     ...query,
     byUser,
@@ -79,10 +93,24 @@ export const useAgentDuty = () => {
     myUuid,
     setDuty: mutation.mutate,
     isSaving: mutation.isPending,
-    canManageOthers: ['ADMIN', 'MANAGER', 'SUB-ADMIN', 'SUPER-ADMIN'].includes(
-      String(user?.user_info?.role || '').toUpperCase(),
-    ),
+    canChangeOwn: own.ok,
+    /* Why not, in a sentence, for the read-only chip. */
+    ownRefusal: own.ok ? '' : own.message,
+    canManageOthers: can(user, 'duty.others'),
   };
+};
+
+/* Company › Duty policy: whether agents may change their own duty. Read by
+   everyone (the chip needs it), written by the owner. */
+export const useDutyPolicy = () => {
+  const query = useQuery({
+    queryKey: DUTY_POLICY_QUERY_KEY,
+    queryFn: () => getSection(DUTY_POLICY_SECTION),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const policy: DutyPolicy = useMemo(() => normaliseDutyPolicy(query.data?.settings), [query.data]);
+  return { ...query, policy, version: query.data?.version };
 };
 
 /* The company's break reasons, with the built-in two always present. */

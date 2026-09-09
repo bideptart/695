@@ -73,6 +73,7 @@ const CompanyEmergency = lazy(
 const CompanyMessagingPage = lazy(() => import('@/pages/admin-settings/company/company-messaging'));
 const CompanyPoliciesPage = lazy(() => import('@/pages/admin-settings/company/company-policies'));
 const CompanyBreakReasonsPage = lazy(() => import('@/pages/admin-settings/company/company-break-reasons'));
+const CompanyDutyPolicyPage = lazy(() => import('@/pages/admin-settings/company/company-duty-policy'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
@@ -680,6 +681,7 @@ export const router = createBrowserRouter([
                   { path: 'messaging', element: <CompanyMessagingPage /> },
                   { path: 'policies', element: <CompanyPoliciesPage /> },
                   { path: 'break-reasons', element: <CompanyBreakReasonsPage /> },
+                  { path: 'duty-policy', element: <CompanyDutyPolicyPage /> },
                   { path: 'desk-phone-settings', element: <CompanyDeskPhonesPage /> },
                   {
                     /* Administrator-only. It holds the sign-in policy, and the

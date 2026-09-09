@@ -1,0 +1,316 @@
+# default-api, Stage 3 (agent workday roles): the gateway's permission guard.
+#
+# Apply from the default-api root:   git apply --check backend-patches/.../stage3-workday-permission-guard.src.patch
+#                                    git apply        backend-patches/.../stage3-workday-permission-guard.src.patch
+# then `npm run build` (tsc && tsc-alias) as usual. For the LIVE compiled dist,
+# patch_workday_permission_guard.py carries the same change as tsc emits it.
+#
+# What it does:
+#   src/constants/workdayPermissions.ts     the keys, sentences, defaults (mirror of campaign-api and the website)
+#   src/middlewares/WorkdayPermissionGuard.ts  RequireWorkdayPermission(key, {target, othersKey}): resolved system
+#                                           role + the company's role tree + the duty lock (section duty_policy)
+#   src/routers/callQueueRoute.ts           /agent/duty -> duty.own | duty.others; /agent/duty/list -> reports.agents.view.
+#                                           Also removes four stray lines that the N-35 edit left INSIDE the file's
+#                                           opening comment block (a nested */ closed it early, so the source did not
+#                                           compile: TS1109/TS1161 at line 24). The live dist was patched directly
+#                                           and never hit this.
+--- a/src/routers/callQueueRoute.ts
++++ b/src/routers/callQueueRoute.ts
+@@ -2,6 +2,7 @@
+ import { catchErrors } from "../helpers/responseHelper";
+ import auth from "../middlewares/AuthMiddleware";
+ import callQueueControllerNew from "@/controllers/CallQueue/CallQueueControllerNew";
++import { RequireWorkdayPermission } from "@/middlewares/WorkdayPermissionGuard";
+ const callQueueRoute = express.Router();
+ 
+ const callQueue = new callQueueControllerNew();
+@@ -14,10 +15,6 @@
+ callQueueRoute.post("/role-based-queue", auth, catchErrors(Main.getRoleBasedQueue));
+ callQueueRoute.post("/queue-involvement", auth, catchErrors(Main.getQueueInvolvement));
+ callQueueRoute.post("/agent/status", auth, catchErrors(Main.setAgentQueueStatus));
+-/* The duty axis (on duty / on break / off duty) lives in campaign-api;
+-   both calls are forwarded as they are. */
+-callQueueRoute.post("/agent/duty", auth, catchErrors(Main.setAgentDuty));
+-callQueueRoute.post("/agent/duty/list", auth, catchErrors(Main.listAgentDuty));
+ callQueueRoute.post("/user", auth, catchErrors(Main.getAgentCallQueues));
+ callQueueRoute.post("/monitoring", auth, catchErrors(Main.callQueueMonitoring));
+ */
+@@ -29,6 +26,23 @@
+ callQueueRoute.post("/role-based-queue", auth, catchErrors(callQueue.getRoleBasedQueue));
+ callQueueRoute.post("/queue-involvement", auth, catchErrors(callQueue.getQueueInvolvement));
+ callQueueRoute.post("/agent/status", auth, catchErrors(callQueue.setAgentQueueStatus));
++/* The duty axis (on duty / on break / off duty) lives in campaign-api; both
++   calls are forwarded as they are, once the caller's role has answered:
++   duty.own for oneself (refused for an agent under the company lock),
++   duty.others when the body names somebody else, reports.agents.view for the
++   list. See middlewares/WorkdayPermissionGuard.ts. */
++callQueueRoute.post(
++    "/agent/duty",
++    auth,
++    RequireWorkdayPermission("duty.own", { target: (req) => req.body?.user_uuid, othersKey: "duty.others" }),
++    catchErrors(callQueue.setAgentDuty),
++);
++callQueueRoute.post(
++    "/agent/duty/list",
++    auth,
++    RequireWorkdayPermission("reports.agents.view"),
++    catchErrors(callQueue.listAgentDuty),
++);
+ callQueueRoute.post("/notes-disposition/save", auth, catchErrors(callQueue.saveCallNotesDisposition));
+ callQueueRoute.post("/notes/list", auth, catchErrors(callQueue.listCallNotesDisposition));
+ // callQueueRoute.post("/user", auth, catchErrors(callQueue.getAgentCallQueues));
+--- /dev/null
++++ b/src/constants/workdayPermissions.ts
+@@ -0,0 +1,137 @@
++/* The agent-workday permission keys, in ONE place on this side.
++ *
++ * Mirrors campaign-api src/constants/workdayPermissions.ts and the website's
++ * src/lib/workday-permissions.ts: the same keys, sentences and defaults. A
++ * change to one is a change to all three.
++ *
++ * WHO DECIDES WHAT
++ *
++ * The role STRING is still the real gate on this platform (never rename a
++ * role: ADMIN, MANAGER, SUB-ADMIN, AGENT; SUPER-ADMIN turns up in some
++ * checks). Here the string is the caller's RESOLVED system role
++ * (RoleResolverService: a custom role reads as its parent), never the
++ * free-text users.role column on its own.
++ *
++ *   ADMIN / SUPER-ADMIN   the account owner: everything.
++ *   MANAGER / SUB-ADMIN   there is no SUPERVISOR role string today, so these
++ *                         two play the supervisor's part: other people's duty
++ *                         and the agent reports, never the timers, reasons,
++ *                         limits or the lock.
++ *   AGENT                 their own duty and their own day.
++ *   unresolved            the narrowest answer (the AGENT column).
++ *
++ * This gateway is the one place that can read the company's role TREE
++ * (custom_roles.permission and the role_features rows) and the company's
++ * settings (the duty lock), so it enforces both; campaign-api behind it
++ * enforces the same built-in defaults on the role it is forwarded. */
++
++export const WORKDAY_KEYS = [
++    "duty.own",
++    "duty.others",
++    "breaks.reasons.manage",
++    "breaks.limits.manage",
++    "campaign.timers.manage",
++    "reports.agents.view",
++    "reports.agents.export",
++    "reports.agents.schedule",
++    "duty.lock",
++] as const;
++
++export type WorkdayKey = (typeof WORKDAY_KEYS)[number];
++
++/* Plain sentences, the same ones the Roles screen shows. */
++export const WORKDAY_SENTENCES: Record<WorkdayKey, string> = {
++    "duty.own": "May start and end their own shift and take their own breaks",
++    "duty.others": "May end another person's shift or change their duty",
++    "breaks.reasons.manage": "May add, rename and remove the company's break reasons",
++    "breaks.limits.manage": "May set the allowance on a break reason",
++    "campaign.timers.manage": "May change the company's campaign timer defaults",
++    "reports.agents.view": "May read agent reports for everyone (without it: their own day only)",
++    "reports.agents.export": "May export agent reports",
++    "reports.agents.schedule": "May schedule agent reports to be sent",
++    "duty.lock": "May lock agents out of changing their own duty",
++};
++
++export type WorkdayColumn = "AGENT" | "SUPERVISOR" | "ADMIN";
++
++export const WORKDAY_DEFAULTS: Record<WorkdayKey, Record<WorkdayColumn, boolean>> = {
++    "duty.own": { AGENT: true, SUPERVISOR: true, ADMIN: true },
++    "duty.others": { AGENT: false, SUPERVISOR: true, ADMIN: true },
++    "breaks.reasons.manage": { AGENT: false, SUPERVISOR: false, ADMIN: true },
++    "breaks.limits.manage": { AGENT: false, SUPERVISOR: false, ADMIN: true },
++    "campaign.timers.manage": { AGENT: false, SUPERVISOR: false, ADMIN: true },
++    /* AGENT: true here means "their own day"; the report route scopes it. */
++    "reports.agents.view": { AGENT: true, SUPERVISOR: true, ADMIN: true },
++    "reports.agents.export": { AGENT: false, SUPERVISOR: true, ADMIN: true },
++    "reports.agents.schedule": { AGENT: false, SUPERVISOR: false, ADMIN: true },
++    "duty.lock": { AGENT: false, SUPERVISOR: false, ADMIN: true },
++};
++
++export const workdayColumnForRole = (role: unknown): WorkdayColumn => {
++    const key = String(role ?? "").trim().toUpperCase().replace(/_/g, "-");
++    if (key === "ADMIN" || key === "SUPER-ADMIN") return "ADMIN";
++    if (key === "MANAGER" || key === "SUB-ADMIN") return "SUPERVISOR";
++    return "AGENT";
++};
++
++export const isWorkdayKey = (key: unknown): key is WorkdayKey =>
++    (WORKDAY_KEYS as ReadonlyArray<string>).includes(String(key ?? ""));
++
++/* Where a key sits in a company's role tree: `agent_workday.action.duty_own`.
++   The tree reader splits on dots, so the key's own dots become underscores. */
++export const WORKDAY_TREE_MODULE = "agent_workday";
++export const workdayTreePath = (key: WorkdayKey): string =>
++    `${WORKDAY_TREE_MODULE}.action.${key.replace(/\./g, "_")}`;
++
++/* The company setting that locks agents out of their own duty. */
++export const DUTY_POLICY_SECTION = "duty_policy";
++
++export type WorkdayDecision =
++    | { ok: true; reason: "owner" | "default" | "tree" }
++    | { ok: false; reason: "default" | "tree" | "locked"; message: string };
++
++export const WORKDAY_REFUSALS = {
++    default: "Your role does not allow this.",
++    tree: "Your role does not allow this.",
++    locked: "Your supervisor sets your status.",
++} as const;
++
++export interface ResolveWorkdayInput {
++    role: unknown;
++    key: WorkdayKey;
++    /* An explicit tick box from the company's role tree, when there is one;
++       undefined when the tree does not name the key (the default decides). */
++    tree?: boolean | undefined;
++    /* duty_policy.lock_own_status: agents may not change their own duty.
++       Only duty.own reads it, and only for the AGENT column. */
++    lockOwnStatus?: boolean;
++}
++
++/* The one decision, in order: the owner passes everything; the lock refuses
++   an agent's own duty; an explicit tree box decides; else the default column. */
++export const resolveWorkdayPermission = (input: ResolveWorkdayInput): WorkdayDecision => {
++    const column = workdayColumnForRole(input.role);
++    if (column === "ADMIN") return { ok: true, reason: "owner" };
++    if (input.key === "duty.own" && column === "AGENT" && input.lockOwnStatus) {
++        return { ok: false, reason: "locked", message: WORKDAY_REFUSALS.locked };
++    }
++    if (typeof input.tree === "boolean") {
++        return input.tree
++            ? { ok: true, reason: "tree" }
++            : { ok: false, reason: "tree", message: WORKDAY_REFUSALS.tree };
++    }
++    return WORKDAY_DEFAULTS[input.key][column]
++        ? { ok: true, reason: "default" }
++        : { ok: false, reason: "default", message: WORKDAY_REFUSALS.default };
++};
++
++/* The lock as the folded company policy carries it (CompanyPolicyService
++   .readPolicy().settings[duty_policy]). `1`/"1"/"true" count, because JSON
++   that has been through MySQL and back has arrived in those shapes before. */
++export const readDutyLock = (policySettings: unknown): boolean => {
++    const section = policySettings && typeof policySettings === "object"
++        ? (policySettings as Record<string, any>)[DUTY_POLICY_SECTION]
++        : undefined;
++    const value = section && typeof section === "object" ? section.lock_own_status : undefined;
++    return value === true || value === 1 || value === "1" || value === "true";
++};
+--- /dev/null
++++ b/src/middlewares/WorkdayPermissionGuard.ts
+@@ -0,0 +1,112 @@
++/* Route-level "may this person do `key`?" for the agent-workday keys.
++ *
++ *   callQueueRoute.post("/agent/duty", auth,
++ *       RequireWorkdayPermission("duty.own", { target: (req) => req.body?.user_uuid, othersKey: "duty.others" }),
++ *       catchErrors(callQueue.setAgentDuty));
++ *
++ * Runs after `auth` (it needs req.auth). It is the gateway's half of one
++ * decision written in constants/workdayPermissions.ts; campaign-api makes the
++ * same decision again from the role it is forwarded, so the two cannot
++ * drift, and only this half can read what the other cannot:
++ *
++ *   1. The caller's RESOLVED system role (PermissionTreeService ->
++ *      RoleResolverService): a custom role reads as its parent, and the
++ *      free-text users.role string is never compared on its own.
++ *   2. The company's role tree, for an explicit `agent_workday.action.*`
++ *      box on a custom role. A box decides; a missing key falls back to the
++ *      role's built-in column (unlike PermissionGuard, where a missing key
++ *      is a refusal - these keys were never seeded into any tree, so that
++ *      rule would lock everybody out on day one).
++ *   3. The company lock (section duty_policy, lock_own_status): duty.own is
++ *      refused for an AGENT while it is on, with the sentence the chip shows.
++ *
++ * On success the resolved system role is written back to req.auth.role, so
++ * the forwarder's X-User-role header carries ADMIN / MANAGER / SUB-ADMIN /
++ * AGENT to campaign-api rather than a custom role's name or a uuid; that is
++ * what lets campaign-api's built-in column agree with this decision. The
++ * tree can therefore NARROW what campaign-api allows, never widen it: a box
++ * ticked beyond the parent's column passes here and is still refused there.
++ *
++ * ALWAYS ENFORCED. PermissionGuard has a report mode because its trees were
++ * never checked against real traffic; here every role has a built-in answer,
++ * so there is nothing to observe first. If the tree lookup itself fails
++ * (database away) the decision falls back to the role string on req.auth
++ * with no tree - the same answer campaign-api would give - and is logged;
++ * the lock read already fails open inside CompanyPolicyService. */
++
++import { NextFunction, Response } from "express";
++import { IAuth, IRequest } from "@/interfaces/IRequest";
++import PermissionTreeService from "@/services/PermissionTreeService";
++import CompanyPolicyService from "@/services/CompanyPolicyService";
++import { readPermission } from "@/helpers/permissionTree";
++import {
++    isWorkdayKey,
++    readDutyLock,
++    resolveWorkdayPermission,
++    workdayTreePath,
++    WorkdayKey,
++} from "@/constants/workdayPermissions";
++
++export interface RequireWorkdayPermissionOptions {
++    /** For routes that act on one person: the target's uuid. */
++    target?: (req: IRequest) => unknown;
++    /** The key asked instead of `key` when the target is somebody else. */
++    othersKey?: WorkdayKey;
++}
++
++const routeOf = (req: IRequest): string => `${req.method} ${(req.originalUrl || "").split("?")[0]}`;
++
++export const RequireWorkdayPermission = (key: WorkdayKey | string, options: RequireWorkdayPermissionOptions = {}) => {
++    if (!isWorkdayKey(key)) {
++        /* A typo in a route file must fail at start-up, not at request time. */
++        throw new Error(`RequireWorkdayPermission: "${key}" is not an agent-workday permission key`);
++    }
++    if (options.othersKey && !isWorkdayKey(options.othersKey)) {
++        throw new Error(`RequireWorkdayPermission: "${options.othersKey}" is not an agent-workday permission key`);
++    }
++
++    return async (req: IRequest, res: Response, next: NextFunction): Promise<any> => {
++        const auth = req.auth as IAuth | undefined;
++        if (!auth?.uuid || !auth?.company_uuid) {
++            return res.status(401).json({ success: false, message: "Un-authenticate or deleted User" });
++        }
++
++        const self = String(auth.uuid).trim();
++        const target = options.target ? String(options.target(req) ?? "").trim() : "";
++        const isSelf = !target || target === self;
++        const asked: WorkdayKey = !isSelf && options.othersKey ? options.othersKey : key;
++
++        let role: unknown = auth.role;
++        let box: boolean | undefined;
++        let systemRole: string | null = null;
++        try {
++            const context = await PermissionTreeService.contextForCaller(auth);
++            systemRole = context.systemRole;
++            role = context.systemRole ?? auth.role;
++            box = readPermission(context.chosen.tree, workdayTreePath(asked));
++        } catch (error: any) {
++            console.error(
++                "workdayPermission: tree lookup failed, deciding on the role string alone:",
++                JSON.stringify({ user: auth.uuid, company: auth.company_uuid, key: asked, route: routeOf(req) }),
++                error?.message || error,
++            );
++        }
++
++        let lockOwnStatus = false;
++        if (asked === "duty.own") {
++            const policy = await CompanyPolicyService.readPolicy(auth);
++            lockOwnStatus = policy.source !== "none" && readDutyLock(policy.settings);
++        }
++
++        const decision = resolveWorkdayPermission({ role, key: asked, tree: box, lockOwnStatus });
++        if (decision.ok === false) {
++            return res.status(403).json({ success: false, message: decision.message, permission: asked });
++        }
++
++        /* Forward the resolved key, not the free-text column, to campaign-api. */
++        if (systemRole) auth.role = systemRole;
++        return next();
++    };
++};
++
++export default RequireWorkdayPermission;
