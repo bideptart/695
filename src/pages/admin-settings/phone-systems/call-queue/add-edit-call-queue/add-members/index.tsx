@@ -1,11 +1,18 @@
 import { Icon } from '@/assets/icons/icon';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import TableManager from '@/components/custom/table-manager';
-import { SettingCard, SettingFlag } from '@/components/mcm/setting-card';
+import { SettingCard } from '@/components/mcm/setting-card';
 import { chooseManager, isOnQueue, memberKey, toggleMember } from '@/lib/queue-members';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Input } from '@/components/ui/input';
+import StarRating from '@/components/custom/star-rating';
+import {
+  holdsQueueSkills,
+  useMembersSkills,
+  type QueueRouting,
+  type RatedSkill,
+} from '@/hooks/use-queue-skills';
 import { forwardActionType } from '@/services/api';
 import { ColumnDef } from '@tanstack/react-table';
 import { FC, useState, useMemo, memo, useCallback } from 'react';
@@ -50,55 +57,53 @@ const MANAGER_ROLES = ['MANAGER', 'ADMIN', 'SUB-ADMIN', 'SUPER-ADMIN'];
 const canManage = (member: IMEMBER): boolean =>
   MANAGER_ROLES.includes(roleOf(member).toUpperCase());
 
-/* How well somebody handles this queue's work, 0 to 100.
- *
- * Per queue, not per person: somebody can be the strongest on billing and the
- * weakest on support, and one number per person could not say that.
- *
- * Everybody starts at 100, so a queue that rates nobody behaves exactly as it
- * does today. That default is deliberate - starting at 0 would mean rating one
- * person silently sidelined everybody else, and the first admin to try the
- * feature would break their own queue.
- *
- * Only editable for somebody already in the queue. Rating a person you have not
- * added is a setting with nowhere to live. */
-const MemberRatingCell = ({ memberData }: { memberData: IMEMBER }) => {
-  const { control, setValue, getValues } = useFormContext();
-  const members = useWatch({ control, name: 'members', defaultValue: [] });
-  const index = Array.isArray(members)
-    ? members.findIndex((m: any) => m?.value === memberData?.extension)
-    : -1;
-
-  if (index < 0) {
-    return <span className="text-xs text-gray-400">&mdash;</span>;
+/* How this person rates on the skills the queue asks for. Rated per person,
+   on their profile; shown here so an admin building the queue can see who
+   will actually be offered its calls. With no skills required, the person's
+   own top skills are shown instead. */
+const MemberSkillsCell = ({
+  memberData,
+  rated,
+  routing,
+}: {
+  memberData: IMEMBER;
+  rated?: RatedSkill[];
+  routing: QueueRouting;
+}) => {
+  const required = routing?.required_skills || [];
+  const list = (rated || []).filter((r) => !required.length || required.includes(String(r.skill_id)));
+  if (!memberData?.uuid) return <span className="text-xs text-gray-400">&mdash;</span>;
+  if (required.length) {
+    const ok = holdsQueueSkills(rated, routing);
+    return (
+      <div className="flex flex-col gap-0.5">
+        {required.map((id) => {
+          const hit = (rated || []).find((r) => String(r.skill_id) === String(id));
+          return (
+            <span key={id} className="flex items-center gap-1.5 text-xs">
+              <StarRating value={hit?.stars || 0} readOnly label={hit?.name || 'Skill'} />
+              <span className={hit ? 'text-gray-700' : 'text-gray-400'}>
+                {hit?.name || 'Not rated'}
+              </span>
+            </span>
+          );
+        })}
+        <span className={`text-[11px] ${ok ? 'text-green-700' : 'text-amber-700'}`}>
+          {ok ? 'Will be offered calls' : 'Not offered: does not meet the requirement'}
+        </span>
+      </div>
+    );
   }
-
-  const rating = members[index]?.rating ?? 100;
-
+  if (!list.length) return <span className="text-xs text-gray-400">No skills rated</span>;
   return (
-    <div className="flex items-center gap-2">
-      <Input
-        type="number"
-        min={0}
-        max={100}
-        value={rating}
-        className="h-9 w-20"
-        onChange={(event) => {
-          const raw = event.target.value;
-          /* Clamped rather than refused: an admin typing 150 means "as high as
-             it goes", and an error message for that would be pedantic. */
-          const next = raw === '' ? 100 : Math.min(100, Math.max(0, Number(raw) || 0));
-          /* Read at the moment of the edit, like every other write on this
-             screen. Building from a remembered list here would drop anybody
-             ticked since this input last rendered. */
-          const live = getValues('members') || [];
-          const at = live.findIndex((m: any) => m?.value === memberData?.extension);
-          if (at < 0) return;
-          const copy = [...live];
-          copy[at] = { ...copy[at], rating: next };
-          setValue('members', copy, { shouldValidate: false });
-        }}
-      />
+    <div className="flex flex-col gap-0.5">
+      {list.slice(0, 3).map((r) => (
+        <span key={r.skill_id} className="flex items-center gap-1.5 text-xs text-gray-700">
+          <StarRating value={r.stars} readOnly label={r.name} />
+          {r.name}
+        </span>
+      ))}
+      {list.length > 3 && <span className="text-[11px] text-gray-400">and {list.length - 3} more</span>}
     </div>
   );
 };
@@ -473,6 +478,21 @@ const AddMembers: FC = () => {
   const debouncedSearchKey = useDebounce(searchKey, 500);
   const [currentMembers, setCurrentMembers] = useState<IMEMBER[]>([]);
 
+  /* The skills the queue asks for (Routing tab) and how the listed people rate
+     on them, so the roster shows who will actually be offered calls. */
+  const routingRaw = watch('settings.routing') || {};
+  const routing: QueueRouting = useMemo(
+    () => ({
+      required_skills: Array.isArray(routingRaw?.required_skills)
+        ? routingRaw.required_skills.map(String)
+        : [],
+      min_stars: Number(routingRaw?.min_stars) || 1,
+      evaluation: routingRaw?.evaluation === 'ANY' ? 'ANY' : 'ALL',
+    }),
+    [routingRaw?.required_skills, routingRaw?.min_stars, routingRaw?.evaluation],
+  );
+  const { byUser: peopleSkills } = useMembersSkills(currentMembers.map((m) => m?.uuid));
+
   const handleSuccess = useCallback((tbldata: any) => {
     const rows = tbldata?.data?.data?.result?.rows || [];
     setCurrentMembers(rows);
@@ -508,22 +528,19 @@ const AddMembers: FC = () => {
         cell: ({ row }: any) => <MemberNameCell data={row?.original} />,
       },
       {
-        /* Saved on the member and read by nothing - not by the switch, not by
-           the lookup service, and not used to decide who rings first. Said on
-           the column rather than left for somebody to set carefully and wonder
-           why it never changed anything. */
-        header: () => (
-          <span className="flex items-center gap-1.5">
-            Rating
-            <SettingFlag status="coming-soon" />
-          </span>
+        header: 'Skills',
+        id: 'skills',
+        accessorKey: 'skills',
+        cell: ({ row }: any) => (
+          <MemberSkillsCell
+            memberData={row?.original}
+            rated={peopleSkills[String(row?.original?.uuid || '')]}
+            routing={routing}
+          />
         ),
-        id: 'rating',
-        accessorKey: 'rating',
-        cell: ({ row }: any) => <MemberRatingCell memberData={row?.original} />,
       },
     ],
-    [currentMembers],
+    [currentMembers, peopleSkills, routing],
   );
 
   return (

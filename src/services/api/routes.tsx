@@ -982,6 +982,35 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/tenant/user/company-settings/history',
   },
+  // Scheduled reports
+  REPORT_SCHEDULE_TYPES: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/schedules/types',
+  },
+  REPORT_SCHEDULE_LIST: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/schedules/list',
+  },
+  REPORT_SCHEDULE_CREATE: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/schedules/create',
+  },
+  REPORT_SCHEDULE_UPDATE: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/schedules/update',
+  },
+  REPORT_SCHEDULE_TOGGLE: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/schedules/toggle',
+  },
+  REPORT_SCHEDULE_DELETE: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/schedules/delete',
+  },
+  REPORT_SCHEDULE_RUN_NOW: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/schedules/run-now',
+  },
   // Delete Call Handling Template
   DELETE_CALL_HANDLING_TEMPLATE: {
     URL: '/api/tenant/call-handling/template/delete/',
@@ -1149,6 +1178,10 @@ export const routes = {
   USER_SKILLS_SET: {
     METHOD: 'POST',
     URL: '/api/campaign/skills/user/set',
+  },
+  USERS_SKILLS_GET: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/users/get',
   },
   RUNNING_CAMPIGN_LIST: {
     METHOD: 'POST',

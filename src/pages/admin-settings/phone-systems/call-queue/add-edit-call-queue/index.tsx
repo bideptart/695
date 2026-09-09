@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   AFTER_CALL_DEFAULTS,
   ESCALATION_DEFAULTS,
+  ROUTING_DEFAULTS,
   CALL_DISTRIBUTION_DATA,
   CALL_QUEUE_INIITAL_VALUES,
   DELAY_GREETING_DEFAULT_INTERVAL,
@@ -469,6 +470,12 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
         service_level: { ...AFTER_CALL_DEFAULTS.service_level, ...((watch('settings.after_call') || {}).service_level || {}) },
       },
       escalation: { ...ESCALATION_DEFAULTS, ...(watch('settings.escalation') || {}) },
+      /* Which skills the queue asks for, and the lowest rating that counts. */
+      routing: {
+        ...ROUTING_DEFAULTS,
+        ...(watch('settings.routing') || {}),
+        required_skills: (watch('settings.routing.required_skills') || []).map(String),
+      },
       ring_strategy: {
         value: watch('settings.ring_strategy.value.value'),
         leave_room_if_no_agent: watch('settings.ring_strategy.leave_room_if_no_agent') ?? true,
@@ -765,6 +772,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
         callback: { ...WAITING_DEFAULTS.callback, ...(storedWaiting?.callback || {}) },
       },
       escalation: { ...ESCALATION_DEFAULTS, ...(storedEscalation || {}) },
+      routing: { ...ROUTING_DEFAULTS, ...(queueInfo?.settings?.routing || {}) },
       after_call: {
         ...AFTER_CALL_DEFAULTS,
         ...(storedAfterCall || {}),

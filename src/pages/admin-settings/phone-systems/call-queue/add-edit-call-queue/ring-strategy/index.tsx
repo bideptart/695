@@ -18,8 +18,12 @@ import {
   CALL_DISTRIBUTION_DATA,
   DEPARTMENT_RING_STRATEGY_DESC,
   LAST_AGENT_MODES,
+  ROUTING_EVALUATIONS,
   WAITING_LIMITS,
 } from '../../constant';
+import StarRating from '@/components/custom/star-rating';
+import { Link } from 'react-router-dom';
+import { holdsQueueSkills, useMembersSkills, useSkillsCatalogue } from '@/hooks/use-queue-skills';
 import { SettingCard, SettingGrid, SettingNest, SettingRow } from '@/components/mcm/setting-card';
 import RingPreview from '../ring-preview';
 import { Input } from '@/components/ui/input';
@@ -44,6 +48,23 @@ const RingStrategy = () => {
   const companySettings = companyDefaults?.settings;
 
   const getRingTimeOption = (ringTime: any) => seedDeviceRingTime(ringTime, companySettings);
+
+  /* The skills this queue asks for, and who on it holds them. */
+  const routing = watch('settings.routing') || {};
+  const requiredSkills: string[] = Array.isArray(routing?.required_skills)
+    ? routing.required_skills.map(String)
+    : [];
+  const { options: skillOptions, isLoading: skillsLoading } = useSkillsCatalogue();
+  const { byUser: memberSkills } = useMembersSkills(
+    (watchMembers || []).map((m: any) => m?.user_uuid),
+  );
+  const holders = (watchMembers || []).filter((m: any) =>
+    holdsQueueSkills(memberSkills[String(m?.user_uuid || '')], {
+      required_skills: requiredSkills,
+      min_stars: Number(routing?.min_stars) || 1,
+      evaluation: routing?.evaluation === 'ANY' ? 'ANY' : 'ALL',
+    }),
+  );
 
   const getRingStrategyLabel = () => {
     const index = CALL_DISTRIBUTION_DATA.findIndex(
@@ -149,11 +170,109 @@ const RingStrategy = () => {
         </div>
       </div>
 
-      {/* Widening the ring rather than failing.
-          Established systems ring the best people first and then add more after
-          a timer. Their version can also drop a skill requirement as it widens;
-          we have no skills, so the honest half is tiers. Everyone on tier 1
-          behaves exactly as the queue does today, which is the default. */}
+      {/* Skills this queue asks for. Rated per person on their profile; the
+          queue service offers only people who hold them, best rated first. */}
+      <SettingCard
+        title="Skills this queue needs"
+        description="Pick the skills a person must hold to take these calls. People are rated on their profile; the highest-rated free person rings first."
+      >
+        <SettingRow
+          label="Required skills"
+          description={
+            skillOptions.length
+              ? 'Leave empty and everybody on the queue rings, as before.'
+              : 'No skills exist yet. Add some under Phone System → Skills, then rate people on them.'
+          }
+          status={requiredSkills.length ? 'active' : 'off'}
+          control={
+            <div className="w-72 max-w-full">
+              <CustomSelect
+                isMulti
+                isClearable
+                isLoading={skillsLoading}
+                placeholder={skillOptions.length ? 'Choose skills' : 'No skills yet'}
+                options={skillOptions}
+                value={skillOptions.filter((o) => requiredSkills.includes(o.value))}
+                handleChange={(picked: any) =>
+                  setValue(
+                    'settings.routing.required_skills',
+                    (Array.isArray(picked) ? picked : []).map((o: any) => String(o?.value)),
+                    { shouldDirty: true },
+                  )
+                }
+              />
+            </div>
+          }
+        />
+
+        <SettingNest when={requiredSkills.length > 0}>
+          <SettingRow
+            label="Lowest rating that counts"
+            description="A person rated below this is not offered the call. One star means anyone who holds the skill at all."
+            control={
+              <div className="flex items-center gap-2">
+                <StarRating
+                  value={Number(routing?.min_stars) || 1}
+                  label="Minimum"
+                  onChange={(next) =>
+                    setValue('settings.routing.min_stars', Math.max(1, Math.min(5, next || 1)), {
+                      shouldDirty: true,
+                    })
+                  }
+                />
+                <span className="text-xs text-gray-500 tabular-nums">
+                  {Number(routing?.min_stars) || 1} of 5
+                </span>
+              </div>
+            }
+          />
+
+          {requiredSkills.length > 1 && (
+            <SettingRow
+              label="A person needs"
+              description="Whether one skill is enough, or all of them are required."
+              control={
+                <div className="w-56">
+                  <CustomSelect
+                    options={ROUTING_EVALUATIONS}
+                    value={
+                      ROUTING_EVALUATIONS.find((o) => o.value === (routing?.evaluation || 'ALL')) ||
+                      ROUTING_EVALUATIONS[0]
+                    }
+                    handleChange={(picked: any) =>
+                      setValue('settings.routing.evaluation', picked?.value === 'ANY' ? 'ANY' : 'ALL', {
+                        shouldDirty: true,
+                      })
+                    }
+                  />
+                </div>
+              }
+            />
+          )}
+
+          <p
+            className={`text-xs px-1 ${
+              holders.length ? 'text-gray-600' : 'text-amber-700'
+            }`}
+          >
+            {!watchMembers?.length
+              ? 'Add members on the Members tab to see who holds these skills.'
+              : holders.length
+                ? `${holders.length} of ${watchMembers.length} member${
+                    watchMembers.length === 1 ? '' : 's'
+                  } hold${holders.length === 1 ? 's' : ''} these skills and will be offered calls.`
+                : 'Nobody on this queue holds these skills yet, so the queue rings everyone until somebody is rated. Rate people on their profile, or change the skills.'}{' '}
+            <Link to="/admin-settings/phone/skills" className="text-primary underline">
+              Manage skills
+            </Link>
+          </p>
+        </SettingNest>
+      </SettingCard>
+
+      {/* Widening the ring rather than failing. Tier 1 rings first and the next
+          tier is added after the delay; the queue service has honoured both
+          since 2 Sep 2026. Dropping the skill requirement as it widens is the
+          next step, not this one. */}
       <SettingCard
         title="Widening the ring"
         description="What happens when the first group of people does not pick up."
@@ -161,7 +280,7 @@ const RingStrategy = () => {
         <SettingRow
           label="Widen the ring if nobody answers"
           description="Start with tier 1, then bring in the next tier. People are added, never swapped out, so the first group keeps ringing."
-          status="coming-soon"
+          status={watch('settings.escalation.enabled') ? 'active' : 'off'}
           control={
             <Switch
               checked={!!watch('settings.escalation.enabled')}
@@ -185,23 +304,6 @@ const RingStrategy = () => {
                 onChange={(event) =>
                   setValue('settings.escalation.widen_after_seconds', Number(event.target.value))
                 }
-              />
-            }
-          />
-
-          <SettingRow
-            label="Only ring people rated at least"
-            description="Set ratings on the Members tab. Leave this at 0 and everybody rings from the start; raise it and the first group is only your strongest, with everyone else added when it widens."
-            control={
-              <Input
-                type="number"
-                min={ESCALATION_LIMITS.minimum_rating.min}
-                max={ESCALATION_LIMITS.minimum_rating.max}
-                value={watch('settings.escalation.minimum_rating') ?? 0}
-                onChange={(event) => {
-                  const raw = Number(event.target.value) || 0;
-                  setValue('settings.escalation.minimum_rating', Math.min(100, Math.max(0, raw)));
-                }}
               />
             }
           />

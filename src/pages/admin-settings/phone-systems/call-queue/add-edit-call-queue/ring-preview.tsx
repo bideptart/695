@@ -26,6 +26,7 @@ import {
   type AcdQueueRules,
   type RingOrder,
 } from '@/lib/acd-routing';
+import { holdsQueueSkills, queueSkillScore, useMembersSkills } from '@/hooks/use-queue-skills';
 
 /* The stored strategy names, mapped onto the ones the decision function knows.
    Anything unrecognised falls back to ringing everybody, which is the least
@@ -67,6 +68,20 @@ const RingPreview = () => {
     .replace(/_/g, '-');
   const escalation = watch('settings.escalation');
   const members = watch('members') || [];
+  /* Skills the queue asks for: people who do not hold them are not rung at
+     all, and among those who do the best rated go first - the same rule the
+     queue service applies. */
+  const routingRaw = watch('settings.routing') || {};
+  const routing = {
+    required_skills: Array.isArray(routingRaw?.required_skills)
+      ? routingRaw.required_skills.map(String)
+      : [],
+    min_stars: Number(routingRaw?.min_stars) || 1,
+    evaluation: (routingRaw?.evaluation === 'ANY' ? 'ANY' : 'ALL') as 'ALL' | 'ANY',
+  };
+  const { byUser: memberSkills } = useMembersSkills(
+    (Array.isArray(members) ? members : []).map((m: any) => m?.user_uuid),
+  );
   const queueTimeout = asSeconds(watch('settings.ring_strategy.max_wait_time.queue_timeout'), 60);
 
   const { rules, agents } = useMemo(() => {
@@ -80,17 +95,29 @@ const RingPreview = () => {
         : { waitSeconds: widenAfter };
     const steps = escalation?.enabled ? [firstStep, { waitSeconds: 0 }] : [{ waitSeconds: 0 }];
 
-    const list: AcdAgent[] = (Array.isArray(members) ? members : []).map((m: any, i: number) => ({
-      id: String(m?.value ?? m?.uuid ?? i),
-      name: String(m?.label ?? m?.name ?? m?.first_name ?? 'Someone')
-        .split('/')[0]
-        .trim(),
-      state: 'available',
-      /* Unrated counts as fully able - the same default the rating cell uses,
-         so the preview and the editor cannot disagree about an untouched team. */
-      rating: typeof m?.rating === 'number' ? m.rating : 100,
-      idleSince: 0,
-    }));
+    const roster = Array.isArray(members) ? members : [];
+    const anyHolder = roster.some((m: any) =>
+      holdsQueueSkills(memberSkills[String(m?.user_uuid || '')], routing),
+    );
+    const list: AcdAgent[] = roster
+      /* No holder at all means the queue service ignores the requirement, so
+         the preview does too - the same guard, the same picture. */
+      .filter(
+        (m: any) => !anyHolder || holdsQueueSkills(memberSkills[String(m?.user_uuid || '')], routing),
+      )
+      .map((m: any, i: number) => ({
+        id: String(m?.value ?? m?.uuid ?? i),
+        name: String(m?.label ?? m?.name ?? m?.first_name ?? 'Someone')
+          .split('/')[0]
+          .trim(),
+        state: 'available',
+        /* With skills required, the fit decides the order (stars, scaled to the
+           preview's 0-100). Otherwise everybody counts as fully able. */
+        rating: routing.required_skills.length
+          ? Math.min(100, queueSkillScore(memberSkills[String(m?.user_uuid || '')], routing) * 20)
+          : 100,
+        idleSince: 0,
+      }));
 
     return {
       rules: {
@@ -106,6 +133,10 @@ const RingPreview = () => {
     escalation?.widen_after_seconds,
     escalation?.minimum_rating,
     members,
+    memberSkills,
+    routing.required_skills,
+    routing.min_stars,
+    routing.evaluation,
     queueTimeout,
   ]);
 

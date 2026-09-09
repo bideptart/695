@@ -1706,6 +1706,30 @@ export const listCompanySettings = () => {
   return apiClient(config);
 };
 
+/* Scheduled reports. The list is read on a screen that may be opened by someone
+   whose plan or role has never had the API, so `list` and `types` stay quiet on
+   error and the page shows its own empty state; a save must speak up. */
+const scheduleCall = (route: { METHOD: string; URL: string }, data: any, quiet = false) => {
+  const config: CustomAxiosRequestConfig = {
+    method: route.METHOD,
+    url: route.URL,
+    data,
+    ...(quiet ? { hideToastOnError: true } : {}),
+  };
+  return apiClient(config);
+};
+
+export const listReportScheduleTypes = () => scheduleCall(routes.REPORT_SCHEDULE_TYPES, {}, true);
+export const listReportSchedules = () => scheduleCall(routes.REPORT_SCHEDULE_LIST, {}, true);
+export const createReportSchedule = (data: any) => scheduleCall(routes.REPORT_SCHEDULE_CREATE, data);
+export const updateReportSchedule = (data: any) => scheduleCall(routes.REPORT_SCHEDULE_UPDATE, data);
+export const toggleReportSchedule = (data: { uuid: string; enabled: boolean }) =>
+  scheduleCall(routes.REPORT_SCHEDULE_TOGGLE, data);
+export const deleteReportSchedule = (data: { uuid: string }) =>
+  scheduleCall(routes.REPORT_SCHEDULE_DELETE, data);
+export const runReportScheduleNow = (data: { uuid: string }) =>
+  scheduleCall(routes.REPORT_SCHEDULE_RUN_NOW, data);
+
 export const getCompanySettingsSection = (data: { section: string }) => {
   const config: CustomAxiosRequestConfig = {
     method: routes.COMPANY_SETTINGS_GET.METHOD,
@@ -2130,6 +2154,13 @@ export const setUserSkills = (data: any) => {
   return apiClient({
     method: routes.USER_SKILLS_SET.METHOD,
     url: routes.USER_SKILLS_SET.URL,
+    data,
+  });
+};
+export const getUsersSkills = (data: any) => {
+  return apiClient({
+    method: routes.USERS_SKILLS_GET.METHOD,
+    url: routes.USERS_SKILLS_GET.URL,
     data,
   });
 };

@@ -137,13 +137,10 @@ export const AFTER_CALL_LIMITS = {
  * people after a timer, rather than choosing one group and giving up. Ours only
  * ever rang one set: whoever was on the queue, all at once or in order.
  *
- * Their version can also drop a skill requirement as it widens. We have no
- * skills, so the honest half of the idea is tiers: every member sits in a tier,
- * calls start at tier 1, and each tier is added after its own delay. A queue
- * where everyone is tier 1 behaves exactly as it does today, which is why that
- * is the default for existing members.
- *
- * Stored, not yet acted on — same as the rest of the waiting settings. */
+ * Every member sits in a tier, calls start at tier 1, and each tier is added
+ * after its own delay. A queue where everyone is tier 1 behaves exactly as it
+ * does today, which is why that is the default for existing members. The queue
+ * service honours the switch and the delay (since 2 Sep 2026). */
 export const MEMBER_TIERS = [
   { value: 1, label: 'Tier 1 — rings first' },
   { value: 2, label: 'Tier 2 — added next' },
@@ -165,6 +162,24 @@ export const ESCALATION_LIMITS = {
   widen_after_seconds: { min: 15, max: 600 },
   minimum_rating: { min: 0, max: 100 },
 };
+
+/* Skills this queue asks for.
+ *
+ * A skill is rated per PERSON (1-5 stars, on their profile), not per queue.
+ * The queue names the skills it needs and the lowest rating that counts; the
+ * queue service offers only people who hold them, best rated first, and the
+ * ring strategy breaks ties. No skills named = the queue rings exactly as it
+ * always has. */
+export const ROUTING_DEFAULTS = {
+  required_skills: [] as string[],
+  min_stars: 1,
+  evaluation: 'ALL' as 'ALL' | 'ANY',
+};
+
+export const ROUTING_EVALUATIONS = [
+  { value: 'ALL', label: 'All of them', description: 'A person must hold every skill listed.' },
+  { value: 'ANY', label: 'Any one of them', description: 'Holding one of the skills is enough.' },
+];
 
 export const CALL_QUEUE_INIITAL_VALUES = {
   name: '',
@@ -232,6 +247,7 @@ export const CALL_QUEUE_INIITAL_VALUES = {
     waiting: WAITING_DEFAULTS,
     after_call: AFTER_CALL_DEFAULTS,
     escalation: ESCALATION_DEFAULTS,
+    routing: ROUTING_DEFAULTS,
   },
   greetings: {
     welcome: {
