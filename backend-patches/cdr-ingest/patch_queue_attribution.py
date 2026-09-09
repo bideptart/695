@@ -121,6 +121,12 @@ EDITS = [
     #    is_missed / extension override the general rule above)
     ('                            or g("call_uuid"), 36),\n    }',
      '                            or g("call_uuid"), 36),\n'
+     '        # The insert reads every column in COLS by name, so the queue columns\n'
+     '        # must exist on every row - blank for an ordinary call.\n'
+     '        "forward_type": None,\n'
+     '        "forward_value": None,\n'
+     '        "forward_name": None,\n'
+     '        "waitsec": None,\n'
      '        # Last, so a queue call\'s own verdict on missed/agent wins over\n'
      '        # the general rules above.\n'
      '        **queue_fields(g),\n    }'),
