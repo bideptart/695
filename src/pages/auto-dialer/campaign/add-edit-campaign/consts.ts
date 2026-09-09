@@ -1,4 +1,5 @@
 import { CAMPAIGN_SETTINGS_CONST } from '@/constants/common-const';
+import { DEFAULT_CAMPAIGN_TIMERS } from '@/lib/campaign-timers';
 
 export const PREVIW_INITIALS = {
   name: '',
@@ -20,13 +21,19 @@ export const PREVIW_INITIALS = {
   country: '',
   groupId: [],
   dialerSetting: {
-    preview_time: 30,
+    /* The timers start from the built-in defaults here and are replaced by
+       the company's own defaults (Company › Campaign timers) once those have
+       loaded - see the seeding effect in index.tsx. Ranges and defaults live
+       in src/lib/campaign-timers.ts, never retyped here. */
+    preview_time: DEFAULT_CAMPAIGN_TIMERS.preview_time,
     preview_timeout_action: 'RETURN_TO_POOL',
     ringing_agent_time: 30,
-    wrapup_time: 30,
+    wrapup_time: DEFAULT_CAMPAIGN_TIMERS.wrapup_time,
     /* Same five wrap-up rules a queue has. The default is what a plain timer
        always did, so an existing campaign changes nothing. */
-    wrapup_mode: 'MANDATORY_TIMEOUT',
+    wrapup_mode: DEFAULT_CAMPAIGN_TIMERS.wrapup_mode,
+    /* Seconds between the wrap-up ending and the next lead being offered. */
+    wait_after_call: DEFAULT_CAMPAIGN_TIMERS.wait_after_call,
     max_ring_time: 30,
     /* One attempt means a lead is never called back, which also means the retry
        ladder and the per-outcome waits below can never fire — they were being
@@ -134,6 +141,9 @@ export const CAMPAIGN_TYPE_LIST = [
   },
 ];
 
+/* Still read by the queue settings screen for its wrap-up dropdown. The
+   campaign form no longer uses it: its timers are number inputs with the
+   ranges from src/lib/campaign-timers.ts. */
 export const TIME_LIST = [30, 35, 40, 45, 50, 55, 60];
 
 export const MAX_ATTEMPTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];

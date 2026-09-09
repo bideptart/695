@@ -124,7 +124,13 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
           ...(ds?.retry_by_outcome && Object.keys(ds.retry_by_outcome).length
             ? [`Different waits set for ${Object.keys(ds.retry_by_outcome).map((k) => k.toLowerCase().replace('_', ' ')).join(', ')}.`]
             : []),
-          `Wrap-up ${ds?.wrapup_time ?? 30} s, ${wrapupWords[typeof ds?.wrapup_mode === 'string' ? ds.wrapup_mode : ds?.wrapup_mode?.value] || 'required, moves on when time runs out'}.`,
+          `Wrap-up ${ds?.wrapup_time ?? 30} s, ${wrapupWords[typeof ds?.wrapup_mode === 'string' ? ds.wrapup_mode : ds?.wrapup_mode?.value] || 'required, moves on when time runs out'}.${
+            isInbound || !Number.isFinite(Number(ds?.wait_after_call)) || ds?.wait_after_call === ''
+              ? ''
+              : Number(ds.wait_after_call) === 0
+                ? ' The next lead is offered straight after.'
+                : ` Then ${Number(ds.wait_after_call)} s before the next lead.`
+          }`,
           ...(dialMethod === DIALER_TYPE.PREVIEW
             ? [
                 `Agents get ${ds?.preview_time ?? 30} s to look at a lead. ${

@@ -14,7 +14,10 @@ type DialpadMaxiTabDispositionsProps = {
   activeSession: DialpadSession | null;
 };
 
-const WAIT_AFTER_CALL_MS = 30000;
+/* The wait before the next lead is no longer a constant here. Leaving
+   nextContactDelayMs unset hands the decision to dialpad-campaign-overview,
+   the one reader, which resolves it from the campaign's wait_after_call, the
+   company default, or the built-in number (src/lib/campaign-timers.ts). */
 
 type QueueDispositionItem = {
   _id?: string;
@@ -359,7 +362,7 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
                 return {
                   ...(prev || {}),
                   manualStatus: 'PROCESSING',
-                  nextContactDelayMs: WAIT_AFTER_CALL_MS,
+                  nextContactDelayMs: undefined,
                   deferredNextAction: null,
                 };
               });

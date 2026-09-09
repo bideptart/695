@@ -49,6 +49,9 @@ export const COMPANY_SECTIONS: CompanySection[] = [
   { path: 'break-reasons', label: 'Break reasons' },
   /* Whether agents may change their own duty, or their supervisor sets it. */
   { path: 'duty-policy', label: 'Duty policy' },
+  /* The four preview-dialer timers a new campaign starts with; contact_retry
+     is company-only. Read by the campaign form and the agent's dialer. */
+  { path: 'campaign-timers', label: 'Campaign timers' },
   { path: 'security', label: 'Security' },
   /* Company-wide handset rules (admin password, self setup). The list of
      handsets is a separate screen, Company › Desk phones. */

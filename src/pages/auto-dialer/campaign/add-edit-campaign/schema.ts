@@ -1,4 +1,5 @@
 import * as yup from 'yup';
+import { TIMER_RANGES } from '@/lib/campaign-timers';
 import { CAMPAIGN_UPSERT_TAB_CONSTANT } from '../const';
 import { requiredString } from '@/lib/schema';
 
@@ -57,9 +58,31 @@ export const CAMPAIGN_SCEHAM: any = {
 
   [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING]: yup.object().shape({
     dialerSetting: yup.object().shape({
-      preview_time: yup.number().required('Preview time is required'),
+      /* The same ranges the server refuses outside of (campaign-api Joi);
+         both read src/lib/campaign-timers.ts on this side. A blank field is
+         refused here rather than silently becoming the default. */
+      preview_time: yup
+        .number()
+        .transform((value, originalValue) => (originalValue === '' ? undefined : value))
+        .integer('Preview time must be whole seconds')
+        .min(TIMER_RANGES.preview_time.min, `Preview time must be at least ${TIMER_RANGES.preview_time.min} seconds`)
+        .max(TIMER_RANGES.preview_time.max, `Preview time can be at most ${TIMER_RANGES.preview_time.max} seconds`)
+        .required('Preview time is required'),
       ringing_agent_time: yup.number().optional(),
-      wrapup_time: yup.number().required('Wrapup time is required'),
+      wrapup_time: yup
+        .number()
+        .transform((value, originalValue) => (originalValue === '' ? undefined : value))
+        .integer('Wrap-up time must be whole seconds')
+        .min(TIMER_RANGES.wrapup_time.min, `Wrap-up time must be at least ${TIMER_RANGES.wrapup_time.min} seconds`)
+        .max(TIMER_RANGES.wrapup_time.max, `Wrap-up time can be at most ${TIMER_RANGES.wrapup_time.max} seconds`)
+        .required('Wrap-up time is required'),
+      wait_after_call: yup
+        .number()
+        .transform((value, originalValue) => (originalValue === '' ? undefined : value))
+        .integer('Wait after a call must be whole seconds')
+        .min(TIMER_RANGES.wait_after_call.min, `Wait after a call cannot be negative`)
+        .max(TIMER_RANGES.wait_after_call.max, `Wait after a call can be at most ${TIMER_RANGES.wait_after_call.max} seconds`)
+        .required('Wait after a call is required'),
       max_ring_time: yup.number().optional(),
       // max_attempt: yup.number().required('Max attempts is required'),
       max_attempt_per_record: yup.number().required('Max attempts per record  is required'),
