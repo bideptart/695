@@ -174,7 +174,19 @@ export const ROUTING_DEFAULTS = {
   required_skills: [] as string[],
   min_stars: 1,
   evaluation: 'ALL' as 'ALL' | 'ANY',
+  /* Between queues that share people. 1-10; 5 is normal. */
+  priority: 5,
 };
+
+/* Between queues that share the same people, a free person goes to the
+   caller from the higher-priority queue first; at the same priority, to
+   whoever has waited longest, across queues. Four words, not ten numbers. */
+export const ROUTING_PRIORITIES = [
+  { value: 1, label: 'Low', description: 'Other queues\u2019 callers are served first.' },
+  { value: 5, label: 'Normal', description: 'First come, first served across queues.' },
+  { value: 8, label: 'High', description: 'Served before Normal and Low queues.' },
+  { value: 10, label: 'Urgent', description: 'Served before every other queue.' },
+];
 
 export const ROUTING_EVALUATIONS = [
   { value: 'ALL', label: 'All of them', description: 'A person must hold every skill listed.' },

@@ -19,6 +19,7 @@ import {
   DEPARTMENT_RING_STRATEGY_DESC,
   LAST_AGENT_MODES,
   ROUTING_EVALUATIONS,
+  ROUTING_PRIORITIES,
   WAITING_LIMITS,
 } from '../../constant';
 import StarRating from '@/components/custom/star-rating';
@@ -267,6 +268,40 @@ const RingStrategy = () => {
             </Link>
           </p>
         </SettingNest>
+      </SettingCard>
+
+      {/* Priority between queues. Every waiting call asks the queue picker on
+          its own, so two queues sharing a person used to race for them; the
+          picker now keeps a free person for the higher-priority caller, or the
+          longer-waiting one at the same priority. */}
+      <SettingCard
+        title="Priority between queues"
+        description="When the same people answer for several queues, whose caller gets a free person first."
+      >
+        <SettingRow
+          label="This queue's priority"
+          description={
+            ROUTING_PRIORITIES.find((o) => o.value === (Number(routing?.priority) || 5))
+              ?.description || 'First come, first served across queues.'
+          }
+          status={(Number(routing?.priority) || 5) === 5 ? 'off' : 'active'}
+          control={
+            <div className="w-56">
+              <CustomSelect
+                options={ROUTING_PRIORITIES}
+                value={
+                  ROUTING_PRIORITIES.find((o) => o.value === (Number(routing?.priority) || 5)) ||
+                  ROUTING_PRIORITIES[1]
+                }
+                handleChange={(picked: any) =>
+                  setValue('settings.routing.priority', Number(picked?.value) || 5, {
+                    shouldDirty: true,
+                  })
+                }
+              />
+            </div>
+          }
+        />
       </SettingCard>
 
       {/* Widening the ring rather than failing. Each round adds the next tier

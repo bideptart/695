@@ -61,6 +61,8 @@ export interface QueueRouting {
   required_skills: string[];
   min_stars: number;
   evaluation: 'ALL' | 'ANY';
+  /* 1-10 between queues that share people; 5 when unset. */
+  priority?: number;
 }
 
 /* Whether a person can take this queue's calls, by the same rule the queue
