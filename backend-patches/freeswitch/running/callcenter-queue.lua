@@ -27,6 +27,9 @@ local caller_is_vip_str = caller_is_vip and "true" or "false"
 local queue_uuid = session:getVariable("sip_h_X-Queue") or "unknown"
 local queue_name = session:getVariable("cc_queue_name") or "unknown"
 local queue_exten = session:getVariable("cc_queue_exten") or "unknown"
+-- What the caller chose on the menu ("press 2 for Spanish"): a skill id the
+-- picker must require for this call. Set by the dialplan; empty otherwise.
+local selected_skill = session:getVariable("cc_selected_skill") or ""
 local queue_domain = session:getVariable("sip_h_X-Domain") or ""
 local queue_did_number = session:getVariable("sip_h_X-DID") or session:getVariable("did_number") or ""
 local queue_key = queue_uuid
@@ -48,6 +51,11 @@ freeswitch.consoleLog("notice", "CALLCENTER QUEUE HANDLER: caller_uuid=[" .. cal
 local ring_strategy = session:getVariable("cc_ring_strategy") or "random"
 local queue_timeout = tonumber(session:getVariable("cc_queue_timeout")) or 60
 local queue_exit_destination = nil
+-- The queue's no-answer destination is taken at most once per caller. Several
+-- paths can decide the queue is over (nobody ever free, the line was full, the
+-- ring loop ran out of time) and without this a caller could be sent to
+-- voicemail, come back, and be sent there a second time.
+local queue_exit_taken = false
 -- Declared here, assigned far below. `wait_for_agents_with_moh` calls this on
 -- timeout and it is defined after that function, so without this line the call
 -- compiles as a global lookup, finds nil, and the caller is dropped with an
@@ -247,6 +255,14 @@ local function get_available_agents(queue, strategy)
   if call_timeout and call_timeout > 0 then
     table.insert(query_params, "call_timeout=" .. urlencode(tostring(call_timeout)))
   end
+  -- So the service can send a repeat caller back to whoever they spoke to
+  -- last, when the queue asks for that.
+  if caller_number and caller_number ~= "" and caller_number ~= "unknown" then
+    table.insert(query_params, "caller=" .. urlencode(caller_number))
+  end
+  if selected_skill and selected_skill ~= "" then
+    table.insert(query_params, "skill=" .. urlencode(selected_skill))
+  end
   if #query_params > 0 then
     url = url .. "?" .. table.concat(query_params, "&")
   end
@@ -288,6 +304,62 @@ local function get_available_agents(queue, strategy)
   return data.agents or {}
 end
 
+-- Seconds the caller and the agent were actually joined. The switch stamps
+-- bridge_epoch on the caller's channel when the legs join; the bridge app only
+-- returns once they part, so "now minus then" is the talk time.
+local function talk_seconds_now()
+  -- cc_bridge_answer_epoch is stamped on this channel by cc_answer_stamp.lua
+  -- the instant the agent answers. Preferred over bridge_epoch, which
+  -- FreeSWITCH only writes while the channel is tearing down - by the time
+  -- this is called it has been reliably empty, which is why every handled
+  -- report carried talk=0s.
+  local joined = tonumber(session:getVariable("cc_bridge_answer_epoch")) or 0
+  if joined <= 0 then
+    joined = tonumber(session:getVariable("bridge_epoch")) or 0
+  end
+  if joined <= 0 then
+    -- Unknown, and it stays unknown. A guess here would quietly corrupt the
+    -- ordering that "least talk time" depends on.
+    return 0
+  end
+  local talk = os.time() - joined
+  if talk < 0 then
+    return 0
+  end
+  return talk
+end
+
+-- After an answered call: who took it, for how long, and from which number.
+-- The only source of talk time the routing service has, and what lets it send
+-- this caller back to the same person next time. A failure here is a log
+-- line; the call is already over.
+local function report_handled(agent_name, domain, queue_id)
+  local extension = string.match(tostring(agent_name or ""), "^([^@]+)") or tostring(agent_name or "")
+  extension = string.gsub(extension, "_web", "")
+  extension = string.gsub(extension, "_hw", "")
+  -- Ring-all cannot always tell who picked up; "unknown" is not a person.
+  if extension == "" or extension == "unknown" then
+    return
+  end
+
+  local talk = talk_seconds_now()
+  local url = "http://localhost:9006/api/callcenter/agents/handled"
+  local payload = lunajson.encode({
+    ["extension"] = extension,
+    ["domain"] = domain,
+    ["queue_id"] = queue_id or "",
+    ["talk_time_seconds"] = talk,
+    ["caller_number"] = caller_number or ""
+  })
+
+  local ok, err = pcall(curl, url, "POST", payload)
+  if ok then
+    freeswitch.consoleLog("notice", "Reported handled call: agent=[" .. extension .. "] talk=" .. talk .. "s caller=[" .. tostring(caller_number) .. "]\n")
+  else
+    freeswitch.consoleLog("warn", "Could not report the handled call for [" .. extension .. "]: " .. tostring(err) .. "\n")
+  end
+end
+
 -- Function to record agent no-answer event
 local function record_agent_no_answer(agent_name, domain, queue_id)
   -- Extract extension from agent_name (format: extension@domain)
@@ -326,10 +398,28 @@ local function build_agent_dialstring(agent_contact, leg_timeout, agent_display_
     bridge_forward_value = tostring(original_forward_value or "")
   end
 
+  -- api_on_answer fires on THIS agent's leg the moment they pick up, which is
+  -- the only point at which the answer time can be captured: the queue script
+  -- is blocked inside bridge() until the call ends. Arguments are literal, so
+  -- nothing depends on FreeSWITCH expanding ${...} at the right moment.
+  -- Domain from the agent's own contact rather than queue_domain: that comes
+  -- from the X-Domain SIP header and is empty on some paths, and a call-start
+  -- with no domain names nobody and is discarded.
+  local answer_domain = string.match(contact, "@([^@/]+)$") or tostring(queue_domain or "")
+
+  local answer_hook = string.format(
+    "api_on_answer='luarun /etc/freeswitch/scripts/cc_answer_stamp.lua %s %s %s %s'",
+    tostring(caller_uuid or ""),
+    tostring(agent_extension or ""),
+    answer_domain,
+    tostring(bridge_forward_value or "")
+  )
+
   local queue_headers = string.format(
-    "sip_h_X-ForwardType=QUEUE,sip_h_X-ForwardValue=%s,leg_timeout=%d",
+    "sip_h_X-ForwardType=QUEUE,sip_h_X-ForwardValue=%s,leg_timeout=%d,%s",
     bridge_forward_value,
-    leg_timeout
+    leg_timeout,
+    answer_hook
   )
 
   if bridge_forward_type ~= "QUEUE" then
@@ -359,7 +449,29 @@ local function build_agent_dialstring(agent_contact, leg_timeout, agent_display_
     return contact
   end
 
-  return string.format("[%s]%s", queue_headers, contact)
+  -- An agent's contact may name more than one endpoint, comma separated:
+  -- the browser (1000_web) and the desk phone (1000). "[vars]a,b" would put
+  -- the queue headers on the first leg only, so each leg gets its own copy
+  -- and the desk phone leg carries the same cc_agent / X-ForwardType the
+  -- call records and the agent screen read.
+  local legs = {}
+  for leg in string.gmatch(contact, "[^,]+") do
+    leg = leg:gsub("^%s+", ""):gsub("%s+$", "")
+    if leg ~= "" then
+      -- A desk phone speaks G.711 (and sometimes opus). A browser caller already
+      -- on opus would otherwise be passed through as opus-only and the phone
+      -- answers 488. Browser legs (_web) keep the plain header block.
+      local hdrs = queue_headers
+      if not leg:find("_web@", 1, true) then
+        hdrs = "absolute_codec_string=^^:PCMA:PCMU:opus," .. queue_headers
+      end
+      legs[#legs + 1] = string.format("[%s]%s", hdrs, leg)
+    end
+  end
+  if #legs == 0 then
+    return string.format("[%s]%s", queue_headers, contact)
+  end
+  return table.concat(legs, ",")
 end
 
 local function execute_bridge_attempt(dialstring, bridge_timeout)
@@ -377,6 +489,73 @@ local wait_media_last_started = 0
 local wait_media_refresh_interval = tonumber(session:getVariable("cc_waiting_media_refresh")) or 3
 local wait_media_silence_ms = tonumber(session:getVariable("cc_waiting_media_silence_ms")) or 500
 local agent_lookup_jitter_max_ms = tonumber(session:getVariable("cc_agent_lookup_jitter_ms")) or 120
+
+-- "You are caller number N." On only when the dialplan says this queue wants
+-- it. The line is counted in mod_hash so every caller in the queue shares one
+-- list; see the header of patch_position_announce.py for the whole design.
+local announce_position = (session:getVariable("cc_announce_position") or "") == "1"
+local announce_interval = tonumber(session:getVariable("cc_announce_interval")) or 60
+if announce_interval < 30 then announce_interval = 30 end
+-- The first announcement comes this long after the caller starts waiting: the
+-- welcome has only just finished, and a number spoken over it is lost.
+local announce_first_after = 10
+local announce_last_played = 0
+local position_realm = "queue_line_" .. queue_key
+local position_joined = os.time()
+local position_sounds = "/etc/freeswitch/sounds/mcm/queue/"
+local position_max_spoken = 100
+local in_line = false
+
+local function join_line()
+  if not announce_position or in_line then return end
+  local api = freeswitch.API()
+  api:executeString(string.format("hash insert/%s/%s/%d", position_realm, caller_uuid, position_joined))
+  in_line = true
+end
+
+local function leave_line()
+  if not announce_position or not in_line then return end
+  local api = freeswitch.API()
+  api:executeString(string.format("hash delete/%s/%s", position_realm, caller_uuid))
+  in_line = false
+end
+
+-- One more than the number of callers who joined this queue's line before us.
+-- Entries older than the queue timeout are leftovers from a script that never
+-- got to clean up, so they are dropped rather than counted.
+local function line_position()
+  local api = freeswitch.API()
+  local dump = api:executeString("hash_dump db " .. position_realm) or ""
+  local prefix = "D/" .. position_realm .. "_"
+  local now = os.time()
+  local stale_after = queue_timeout + 60
+  local ahead = 0
+  for line in string.gmatch(dump, "[^\r\n]+") do
+    if string.sub(line, 1, #prefix) == prefix then
+      local key, value = string.match(string.sub(line, #prefix + 1), "^([^/]+)/(.*)$")
+      local joined = tonumber(value)
+      if key and joined and key ~= caller_uuid then
+        if (now - joined) > stale_after then
+          api:executeString(string.format("hash delete/%s/%s", position_realm, key))
+        elseif joined < position_joined or (joined == position_joined and key < caller_uuid) then
+          ahead = ahead + 1
+        end
+      end
+    end
+  end
+  return ahead + 1
+end
+
+local function position_media(position)
+  if position <= 1 then
+    return position_sounds .. "position-next.wav"
+  end
+  if position > position_max_spoken then
+    return position_sounds .. "position-many.wav"
+  end
+  return string.format("file_string://%sposition-intro.wav!%sdigits/%d.wav!%sposition-outro.wav",
+    position_sounds, position_sounds, position, position_sounds)
+end
 
 local function trim(value)
   if value == nil then
@@ -463,10 +642,24 @@ local function queue_wait_media_playback()
     waiting_media,
     wait_media_silence_ms
   )
-  local playback_app = "playback::" .. padded_waiting_media
-  local response = api:executeString(string.format("uuid_broadcast %s %s aleg", caller_uuid, playback_app))
+  -- Displace, NOT `uuid_broadcast ... playback::`.
+  --
+  -- A broadcast playback is queued onto the caller's own session and executed
+  -- inline, to completion. The script's next `sleep` therefore did not return
+  -- after its own timeout - it returned when the audio file ended. With a
+  -- short "please hold" clip that only looked like a few seconds of delay;
+  -- with a real hold-music file (minutes long) the queue handler never
+  -- reached its dial loop, so no agent was ever rung and every caller was
+  -- recorded as CALLER_ABANDONED. Do not put `uuid_broadcast` back here.
+  --
+  -- `uuid_displace` mixes the file into the channel and returns immediately,
+  -- so the lead-in wait, the agent poll and the queue timeout all keep their
+  -- own timing. Re-arming while a displace is already running is refused by
+  -- the switch, which is what `refresh_wait_media` wants: a no-op while the
+  -- audio plays, a restart once it has ended.
+  local response = api:executeString(string.format("uuid_displace %s start %s", caller_uuid, padded_waiting_media))
   wait_media_last_started = os.time()
-  freeswitch.consoleLog("notice", "Queued queue wait media playback for [" .. caller_uuid .. "] app=[" .. playback_app .. "] response=[" .. tostring(response) .. "]\n")
+  freeswitch.consoleLog("notice", "Started queue wait media for [" .. caller_uuid .. "] file=[" .. padded_waiting_media .. "] response=[" .. tostring(response) .. "]\n")
 end
 
 local function is_blocking_wait_media(media)
@@ -475,6 +668,7 @@ local function is_blocking_wait_media(media)
 end
 
 local function start_wait_media()
+  join_line()
   if wait_media_active or not session:ready() then
     return
   end
@@ -511,10 +705,58 @@ local function play_repeat_media()
   end
 
   local api = freeswitch.API()
+  -- Clear the hold audio first. It is mixed into the channel by
+  -- `uuid_displace`, and a displaced file replaces anything else being
+  -- written to the channel - so without this the caller hears music instead
+  -- of the announcement. `wait_media_last_started` is set just below, which
+  -- holds the hold audio off for one refresh so the two do not talk over
+  -- each other.
+  api:executeString(string.format("uuid_displace %s stop", caller_uuid))
   api:executeString(string.format("uuid_broadcast %s playback::%s aleg", caller_uuid, repeat_media))
   repeat_last_played = now
   wait_media_last_started = now
   freeswitch.consoleLog("notice", "Played the repeating message for [" .. caller_uuid .. "] (every " .. repeat_interval .. "s)\n")
+end
+
+-- "You are caller number N", on its own timer. Skipped on a poll where the
+-- repeating message has just played, so the caller is never told two things at
+-- once. Any failure here is silence, never a dropped call.
+local function play_position()
+  if not announce_position or not in_line or not session:ready() then
+    return
+  end
+
+  local now = os.time()
+  if announce_last_played == 0 then
+    announce_last_played = now - announce_interval + announce_first_after
+    return
+  end
+  if (now - announce_last_played) < announce_interval then
+    return
+  end
+  if repeat_last_played == now then
+    return
+  end
+
+  local ok, position = pcall(line_position)
+  if not ok or not position then
+    freeswitch.consoleLog("warn", "Could not count the queue line for [" .. caller_uuid .. "]: " .. tostring(position) .. "\n")
+    announce_last_played = now
+    return
+  end
+
+  local api = freeswitch.API()
+  -- Clear the hold audio first. It is mixed into the channel by
+  -- `uuid_displace`, and a displaced file replaces anything else being
+  -- written to the channel - so without this the caller hears music instead
+  -- of the announcement. `wait_media_last_started` is set just below, which
+  -- holds the hold audio off for one refresh so the two do not talk over
+  -- each other.
+  api:executeString(string.format("uuid_displace %s stop", caller_uuid))
+  api:executeString(string.format("uuid_broadcast %s playback::%s aleg", caller_uuid, position_media(position)))
+  announce_last_played = now
+  wait_media_last_started = now
+  freeswitch.consoleLog("notice", "Told caller [" .. caller_uuid .. "] they are number " .. position .. " in queue [" .. queue_key .. "]\n")
 end
 
 local function refresh_wait_media()
@@ -522,6 +764,7 @@ local function refresh_wait_media()
   -- on its own timer, and must still play when the hold audio is a blocking
   -- stream or absent entirely.
   play_repeat_media()
+  play_position()
 
   if not wait_media_active or waiting_media == "" or not session:ready() or is_blocking_wait_media(waiting_media) then
     return
@@ -533,10 +776,17 @@ local function refresh_wait_media()
 end
 
 local function stop_wait_media()
+  leave_line()
+  -- Stopping the displace happens BEFORE the `wait_media_active` check on
+  -- purpose. This runs immediately before every bridge attempt, and hold
+  -- music left mixing into the channel would be played over the agent once
+  -- they answered. Stopping audio that is not running is a harmless -ERR;
+  -- failing to stop it is a broken call.
+  local api = freeswitch.API()
+  api:executeString(string.format("uuid_displace %s stop", caller_uuid))
   if not wait_media_active then
     return
   end
-  local api = freeswitch.API()
   local response = api:executeString(string.format("uuid_break %s all", caller_uuid))
   wait_media_active = false
   wait_media_last_started = 0
@@ -666,7 +916,8 @@ local function bridge_to_agent(agent, queue_domain)
     session:setVariable("cc_agent", agent_extension)
     local bridge_uuid = session:getVariable("bridge_uuid") or "unknown"
     stamp_queue_bridge_vars(bridge_uuid, answered_epoch, agent.name, agent_extension, display_name)
-    
+    report_handled(agent.name, queue_domain, queue_key)
+
     -- Publish wrap-up required event for ESL-Manager to handle (only for answered calls)
     publish_event("agent-wrapup-required", {
       agent_name = display_name,
@@ -829,6 +1080,7 @@ local function bridge_all_agents(agents, queue_domain)
     session:setVariable("cc_agent", answering_agent_info.extension or "")
     session:setVariable("cc_agent_display_name", answering_agent_display or "")
     stamp_queue_bridge_vars(      bridge_uuid,      answered_epoch,      answering_agent,      answering_agent_info.extension or "",      answering_agent_display or ""    )
+    report_handled(answering_agent, queue_domain, queue_key)
     -- Publish wrap-up required event for ESL-Manager to handle (only for answered calls)
     publish_event("agent-wrapup-required", {
       agent_name = answering_agent,
@@ -916,6 +1168,7 @@ end
 -- Each destination uses the same application the dialplan uses for it, so an
 -- exit behaves exactly like reaching that place any other way.
 take_queue_exit = function()
+  if queue_exit_taken then return false end
   if not queue_exit_destination then return false end
   if not session:ready() then return false end
 
@@ -932,6 +1185,7 @@ take_queue_exit = function()
     -- keeps one company's voicemail separate from another's on disk.
     session:setVariable("vm_target_extension", value)
     session:execute("answer", "")
+    queue_exit_taken = true
     session:execute("lua", "save-voicemail.lua")
     return true
   end
@@ -939,6 +1193,7 @@ take_queue_exit = function()
   if kind == "EXTENSION" then
     session:setVariable("continue_on_fail", "true")
     session:setVariable("hangup_after_bridge", "true")
+    queue_exit_taken = true
     session:execute("bridge",
       "user/" .. value .. "_web@" .. domain .. ",user/" .. value .. "@" .. domain)
     return true
@@ -946,6 +1201,7 @@ take_queue_exit = function()
 
   if kind == "IVR" then
     session:execute("answer", "")
+    queue_exit_taken = true
     session:execute("ivr", value)
     return true
   end
@@ -1139,6 +1395,25 @@ local function handle_queue()
         stop_wait_media()
         local agent = agents[1]
 
+        -- Never start a ring the queue timeout will cut off part-way.
+        --
+        -- Without this the queue would begin one more attempt with only a few
+        -- seconds left, so an agent's phone rang briefly and died mid-ring -
+        -- which reads as "the queue went back to the first person and broke",
+        -- and spends the caller's last seconds on a ring that could never be
+        -- answered in time. If there is not room for a full ring, the queue is
+        -- over: fall through to the queue's own no-answer destination.
+        local agent_ring_seconds = resolve_agent_timeout(agent)
+        local seconds_left = queue_timeout - (os.time() - start_time)
+        if seconds_left < agent_ring_seconds then
+          freeswitch.consoleLog("notice",
+            "Not starting another ring: " .. seconds_left .. "s left of the "
+            .. queue_timeout .. "s queue timeout, and [" .. agent.name .. "] rings for "
+            .. agent_ring_seconds .. "s\n")
+          result = "QUEUE_TIMEOUT"
+          break
+        end
+
         freeswitch.consoleLog("notice", "Attempting single agent [" .. agent.name .. "] for strategy [" .. ring_strategy .. "]\n")
 
         if not session:ready() then
@@ -1185,6 +1460,16 @@ local function handle_queue()
 
   freeswitch.consoleLog("notice", "Bridge result: " .. tostring(result) .. "\n")
 
+  -- Everybody was rung and nobody picked up. That is the ordinary way a queue
+  -- ends, and until now it was the one ending that ignored the queue's own
+  -- "if nobody answers" setting: the handler simply returned and the call
+  -- stopped. The exit is taken here so the voicemail, extension or menu the
+  -- admin chose is actually reached. take_queue_exit is single-shot, so the
+  -- paths that already took it above do nothing here.
+  if result == "QUEUE_TIMEOUT" then
+    take_queue_exit()
+  end
+
   -- Publish call completion event
   local final_bridge_uuid = session:getVariable("bridge_uuid") or ""
   if result == "CALLER_ABANDONED" then
@@ -1208,6 +1493,7 @@ end
 -- Execute queue handler
 if session:ready() then
   local result = handle_queue()
+  leave_line()
   freeswitch.consoleLog("notice", "Queue handler completed with result: " .. tostring(result) .. "\n")
 else
   freeswitch.consoleLog("err", "Session not ready\n")
