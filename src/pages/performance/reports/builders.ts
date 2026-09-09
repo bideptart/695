@@ -6,6 +6,7 @@ import {
   isMissedCall,
 } from '@/hooks/use-call-stats';
 import { SERVICE_LEVEL_DEFAULTS, type ServiceLevelTarget } from '@/lib/queue-service-target';
+import { isFlowOut } from '@/lib/call-routing-record';
 import { formatSecsToClock } from '../format';
 import { clockText, pctText } from '@/lib/agent-day';
 
@@ -66,14 +67,28 @@ const SHORT_ABANDON_SEC = SERVICE_LEVEL_DEFAULTS.shortAbandonSeconds;
 const isShortAbandon = (row: any, floorSec: number = SHORT_ABANDON_SEC) =>
   !isAnswered(row) && Math.max(callWaitSeconds(row), callTotalSeconds(row)) < floorSec;
 
-/** Offered / handled / abandoned / SL / ASA / AHT for an arbitrary set of calls,
+/**
+ * A caller the queue sent on - to voicemail, a menu, an extension - or whose
+ * wait the queue itself ended. Not answered, but not a customer giving up
+ * either, so it is neither handled nor abandoned. It stays in Offered
+ * (Offered = handled + abandoned + flow-out + short abandons) and is kept
+ * out of the service-level denominator, which counts only what an agent
+ * could have answered: handled plus real abandons. The CDR writer marks it
+ * in the routing record (flow_out); older rows have no mark and still read
+ * as abandons.
+ */
+const isFlowOutCall = (row: any) => !isAnswered(row) && isFlowOut(row);
+
+/** Offered / handled / abandoned / flow-out / SL / ASA / AHT for an arbitrary set of calls,
     measured against a queue's own target and floor when one is given. */
 const summarise = (calls: any[], target?: ServiceLevelTarget) => {
   const targetSec = target?.seconds ?? SERVICE_LEVEL_TARGET_SEC;
   const floorSec = target?.shortAbandonSeconds ?? SHORT_ABANDON_SEC;
   const counted = calls.filter((row) => !isShortAbandon(row, floorSec));
   const handled = counted.filter(isAnswered);
-  const abandoned = counted.filter(isMissedCall);
+  const flowOut = counted.filter(isFlowOutCall);
+  const abandoned = counted.filter((row) => isMissedCall(row) && !isFlowOutCall(row));
+  const inDenominator = handled.length + abandoned.length;
   const withinTarget = handled.filter((row) => callWaitSeconds(row) <= targetSec);
   return {
     offered: calls.length,
@@ -81,8 +96,11 @@ const summarise = (calls: any[], target?: ServiceLevelTarget) => {
     counted: counted.length,
     handled: handled.length,
     abandoned: abandoned.length,
+    flowOut: flowOut.length,
+    /* Abandon % is over everything offered (less misdials), flow-outs
+       included; SL % is over what an agent could have answered. */
     abandonPct: pct(abandoned.length, counted.length),
-    slPct: pct(withinTarget.length, counted.length),
+    slPct: pct(withinTarget.length, inDenominator),
     asa: avg(handled.map(callWaitSeconds)),
     aht: avg(handled.map(callTalkSeconds)),
     talkTotal: handled.reduce((sum, row) => sum + callTalkSeconds(row), 0),
@@ -103,6 +121,7 @@ const SUMMARY_HEAD = [
   'Offered',
   'Handled',
   'Abandoned',
+  'Flow-out',
   'Abandon %',
   'SL %',
   'ASA',
@@ -116,6 +135,7 @@ const summaryCells = (calls: any[], target?: ServiceLevelTarget) => {
     s.offered,
     s.handled,
     s.abandoned,
+    s.flowOut,
     s.abandonPct,
     s.slPct,
     clock(s.asa),
@@ -126,8 +146,11 @@ const summaryCells = (calls: any[], target?: ServiceLevelTarget) => {
 
 const slNote =
   `SL % counts calls answered within each queue's own target (${SERVICE_LEVEL_TARGET_SEC}s ` +
-  `where a queue has not set one). Hang-ups faster than the queue's floor (${SHORT_ABANDON_SEC}s ` +
-  `unless it chose otherwise) are counted as misdials, not abandonment, and are left out of ` +
+  `where a queue has not set one), out of handled plus abandoned. Flow-out is a caller the ` +
+  `queue sent on to voicemail, a menu or an extension, or whose wait it ended itself: not ` +
+  `abandoned, so it is left out of SL % but stays in Offered. Hang-ups faster than the queue's ` +
+  `floor (${SHORT_ABANDON_SEC}s unless it chose otherwise) are counted as misdials, not ` +
+  `abandonment, and are left out of ` +
   `both SL % and Abandoned % — Offered still shows every call. Internal calls between ` +
   `extensions are not included in any of these reports.`;
 
@@ -190,7 +213,9 @@ const ABANDON_BUCKETS: { label: string; max: number }[] = [
 ];
 
 export const abandonInsights = ({ rows }: ReportContext): ReportTable => {
-  const abandoned = rows.filter(isQueueCall).filter(isMissedCall);
+  const abandoned = rows
+    .filter(isQueueCall)
+    .filter((row) => isMissedCall(row) && !isFlowOutCall(row));
   const grouped = groupBy(abandoned, queueNameOf);
 
   const bucketCounts = (calls: any[]) =>

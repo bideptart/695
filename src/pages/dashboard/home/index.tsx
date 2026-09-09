@@ -8,6 +8,7 @@ import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import Timer from '@/components/timer';
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { useLiveContactCentre, KPI_REFRESH_MS } from '@/hooks/use-live-contact-centre';
+import { serviceLevelBand } from '@/lib/queue-series';
 import { useAnimatedNumber } from '@/pages/performance/use-animated-number';
 import { formatSecsToClock } from '@/pages/performance/format';
 import buildQueueRows from '@/pages/performance/queue-rows';
@@ -102,7 +103,7 @@ const Home = () => {
     usersOnlineStatus,
     totals,
     onlineAgentsCount,
-    avgSla,
+    serviceLevel,
     avgHandleTime,
     abandonRate,
     agentsOnCallPct,
@@ -299,7 +300,7 @@ const Home = () => {
   const waitingAnimated = useAnimatedNumber(waitingCalls.length);
   const answeredAnimated = useAnimatedNumber(totals.answered);
   const onlineAgentsAnimated = useAnimatedNumber(onlineAgentsCount);
-  const slaAnimated = useAnimatedNumber(avgSla);
+  const slaAnimated = useAnimatedNumber(serviceLevel.percent);
   const abandonAnimated = useAnimatedNumber(abandonRate);
   const ahtAnimated = useAnimatedNumber(avgHandleTime);
   const onCallAnimated = useAnimatedNumber(agentsOnCallPct);
@@ -322,14 +323,22 @@ const Home = () => {
     {
       key: 'sla',
       label: 'Service level',
-      value: avgSla === null ? '—' : `${Math.round(slaAnimated)}%`,
-      sub: 'target 80% in 20s',
+      value: serviceLevel.percent === null ? '—' : `${Math.round(slaAnimated)}%`,
+      /* The real goal, from the queues' own settings: one line when they all
+         ask for the same thing, "per-queue targets" when they do not. */
+      sub: serviceLevel.targetText,
       /* The one figure on the strip with a number to be judged against, so it
          is the one that gets a track. Both values are real: the level comes
          from the same feed as the figure above it, the target is the 80% the
          sub-line already quotes. */
-      meter: avgSla === null ? undefined : { value: Math.round(slaAnimated), target: 80 },
-      tone: avgSla === null ? undefined : avgSla >= 80 ? 'good' : avgSla >= 60 ? 'warnv' : 'bad',
+      meter:
+        serviceLevel.percent === null || serviceLevel.targetPercent === null
+          ? undefined
+          : { value: Math.round(slaAnimated), target: serviceLevel.targetPercent },
+      tone: (() => {
+        const band = serviceLevelBand(serviceLevel.percent, serviceLevel.targetPercent);
+        return band === null ? undefined : band === 'warn' ? 'warnv' : band;
+      })(),
     },
     { key: 'answered', label: 'Answered today', value: round(answeredAnimated), sub: 'all queues' },
     {

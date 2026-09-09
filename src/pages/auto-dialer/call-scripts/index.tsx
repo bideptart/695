@@ -4,11 +4,12 @@ import { convertDateFormateApis, getObjectLength, handleAlert } from '@/lib/util
 import { useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
 import TableManager from '@/components/custom/table-manager';
-import { deleteCallScript, getCallScript } from '@/services/api';
+import { deleteCallScript, getCallScript, upsertCallScript } from '@/services/api';
+import { isPublished, pagesOf } from '@/lib/script-pages';
 import SideDrawer from '@/components/custom/side-drawer';
 import ScriptForm from './add-edit-script';
 import { EyeIcon } from 'lucide-react';
-import { dailMethodsArr } from './constants';
+import { STATUS_LABEL, dailMethodsArr } from './constants';
 
 import OverviewScript from './overview-script';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -49,6 +50,32 @@ const CallScripts = () => {
     },
   });
 
+  /* Publish / Unpublish from the list: the same save route, with the row's
+     own content and the new status. The server refuses an unpublish while a
+     campaign or a queue still points at the script, and says which. */
+  const { mutate: mutateStatus, isPending: isPendingStatus } = useMutation({
+    mutationFn: upsertCallScript,
+    onSuccess: (_data, variables: any) => {
+      handleAlert({
+        text: variables?.status === 'published' ? 'Script published.' : 'Script unpublished.',
+        type: 'success',
+      });
+      queryClient.invalidateQueries({ queryKey: ['getCallScript'] });
+      queryClient.invalidateQueries({ queryKey: [`getCallScript-${view}`] });
+    },
+  });
+  const setStatus = (row: any, status: 'draft' | 'published') =>
+    mutateStatus({
+      uuid: row?._id,
+      name: row?.name,
+      dialMethod: row?.dialMethod,
+      description: row?.description || '',
+      isTemplate: Boolean(row?.isTemplate),
+      script: row?.script || [],
+      ...(Array.isArray(row?.pages) && row.pages.length ? { pages: row.pages } : {}),
+      status,
+    });
+
   const columns: any = [
     {
       header: 'Date',
@@ -71,21 +98,41 @@ const CallScripts = () => {
     },
 
     {
+      header: 'Status',
+      accessorKey: 'status',
+      cell: ({ row }: any) => {
+        const published = isPublished(row?.original);
+        return (
+          <span
+            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+              published ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+            }`}
+          >
+            {published ? STATUS_LABEL.published : STATUS_LABEL.draft}
+          </span>
+        );
+      },
+    },
+    {
       header: 'Content',
       accessorKey: 'description',
       cell: ({ row }: any) => {
+        const pageCount = pagesOf(row?.original).length;
         return (
           <div className="flex flex-col gap-0.5">
             {row?.original?.description ? (
               <span className="text-gray-600 text-xs">{row.original.description}</span>
             ) : null}
-            <div
-              className="flex items-center gap-1 text-primary cursor-pointer"
-              onClick={() => {
-                setModalState({ selectedCampaign: row?.original, isModalOpen: true });
-              }}
-            >
-              <EyeIcon className="h-4 w-4" /> Overview
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-gray-500">{pageCount === 1 ? '1 page' : `${pageCount} pages`}</span>
+              <div
+                className="flex items-center gap-1 text-primary cursor-pointer"
+                onClick={() => {
+                  setModalState({ selectedCampaign: row?.original, isModalOpen: true });
+                }}
+              >
+                <EyeIcon className="h-4 w-4" /> Preview
+              </div>
             </div>
           </div>
         );
@@ -96,8 +143,23 @@ const CallScripts = () => {
       accessorKey: 'action',
       cell: ({ row }: any) => {
         const data = row?.original;
+        const published = isPublished(data);
         return (
           <span className="flex gap-2 items-center">
+            {scriptAccess?.edit && !data?.isTemplate && (
+              <button
+                type="button"
+                disabled={isPendingStatus}
+                onClick={() => setStatus(data, published ? 'draft' : 'published')}
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                  published
+                    ? 'border-gray-200 text-gray-700 hover:bg-gray-100'
+                    : 'border-primary text-primary hover:bg-primary hover:text-white'
+                } disabled:opacity-50`}
+              >
+                {published ? 'Unpublish' : 'Publish'}
+              </button>
+            )}
             {scriptAccess?.edit && (
               <span
                 className={`cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white`}
@@ -177,7 +239,7 @@ const CallScripts = () => {
 
       {drawerState?.isModalOpen && (
         <SideDrawer
-          width="min(500px, 96vw)"
+          width="min(760px, 96vw)"
           isOpen={drawerState.isModalOpen}
           title={
             getObjectLength(drawerState.selectedCampaign)

@@ -460,6 +460,14 @@ export const callLogQueueList = (data: any) => {
   });
 };
 
+export const callQueueSeries = (data: any) => {
+  return apiClient({
+    method: routes.CALL_QUEUE_SERIES.METHOD,
+    url: routes.CALL_QUEUE_SERIES.URL,
+    data,
+  });
+};
+
 export const callLogQueueReportList = (data: any) => {
   return apiClient({
     method: routes.CALL_LOG_QUEUE_REPORT_DETAIL.METHOD,
@@ -3567,4 +3575,35 @@ export const changeOmniStatus = (data: { uuid: string; status: 0 | 1 }) => {
     url: routes.OMNI_CHANGE_STATUS.URL,
     data,
   });
+};
+
+/* Queue alerts. `rules` and `history` are read on a screen a supervisor may
+   open before the server has this API, so they stay quiet on error and the
+   page shows its own empty state; a save must speak up. */
+export const listQueueAlertRules = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.QUEUE_ALERT_RULES.METHOD,
+    url: routes.QUEUE_ALERT_RULES.URL,
+    data: {},
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const saveQueueAlertRules = (data: { rules: any[]; version?: number }) => {
+  return apiClient({
+    method: routes.QUEUE_ALERT_SAVE.METHOD,
+    url: routes.QUEUE_ALERT_SAVE.URL,
+    data,
+  });
+};
+
+export const listQueueAlertHistory = (data: { limit?: number; rule_id?: string } = {}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.QUEUE_ALERT_HISTORY.METHOD,
+    url: routes.QUEUE_ALERT_HISTORY.URL,
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
 };

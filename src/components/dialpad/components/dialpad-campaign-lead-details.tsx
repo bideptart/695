@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { DialpadSession } from '@/context/dialpad-context';
+import { answersToRows } from '@/lib/script-inputs';
 import { formatPhoneNumber } from '@/lib/utils';
 
 /**
@@ -155,6 +156,20 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
         Number.isFinite(left) ? `${total} made, ${Math.max(0, left)} left` : `${total} made`,
       );
     }
+    /* A lead somebody skipped is handed straight on to another agent, and used
+       to arrive looking untouched - the next person had no way to know it had
+       been passed over, or why.
+       The field is `lastSkipStatus`, NOT `callDeclinedByAgent`: that second one
+       is declared on the model and is empty on all 86 live leads, while 17 of
+       them carry lastSkipStatus. Reading the declared-but-unused field would
+       have drawn a row that never appears.
+       Who skipped it is deliberately not claimed - the record keeps no
+       lastSkipBy - so this says what happened, not who did it. */
+    if (String(text(record.lastSkipStatus)).toUpperCase() === 'SKIPPED') {
+      const why =
+        meaningfulOutcome(text(record.lastSkipDispositionName)) || text(record.lastSkipNote);
+      push('Skipped', why ? `Passed over — ${why}` : 'Passed over by an agent');
+    }
     push('Last call', readableDate(record.callEndTime));
     push('Talk time', readableDuration(record.billSec) || readableDuration(record.duration));
     push('Due', readableDate(record.startExecutionDate));
@@ -173,8 +188,18 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
   const singleNote = text(record.note);
   const isDnc = record.isDnc === true || text(record.isDnc) === '1';
 
+  /* What earlier calls filled into the script's questions, kept on the lead.
+     Read-only here: answers are given on a call, in the script itself. */
+  const scriptAnswerRows = useMemo(() => answersToRows(record.script_answers), [record.script_answers]);
+
   const hasAnything = Boolean(
-    name || number || about.length || progress.length || noteEntries.length || singleNote,
+    name ||
+      number ||
+      about.length ||
+      progress.length ||
+      noteEntries.length ||
+      singleNote ||
+      scriptAnswerRows.length,
   );
 
   if (!hasAnything) {
@@ -212,6 +237,14 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
         <Section title="On this campaign">
           {progress.map((row) => (
             <Row key={row.label} label={row.label} value={row.value} />
+          ))}
+        </Section>
+      ) : null}
+
+      {scriptAnswerRows.length ? (
+        <Section title="Script answers">
+          {scriptAnswerRows.map((row) => (
+            <Row key={row.key} label={row.label} value={row.text} />
           ))}
         </Section>
       ) : null}

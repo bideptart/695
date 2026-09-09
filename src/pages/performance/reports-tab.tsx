@@ -6,7 +6,9 @@ import Loader from '@/components/custom/loader';
 import { SocketEvents } from '@/context/socket-events-context';
 import { useUser } from '@/hooks/use-user';
 import { useCallStats } from '@/hooks/use-call-stats';
+import { serviceLevelTargetsByUuid } from '@/lib/queue-service-target';
 import {
+  callQueueList,
   callReportAgentList,
   campaignList,
   getAgentDaySummary,
@@ -19,8 +21,10 @@ import {
   AVAILABLE_REPORT_COUNT,
   TOTAL_REPORT_COUNT,
   findReport,
+  isReportAvailable,
 } from './reports/catalog';
 import type { ReportTable } from './reports/builders';
+import QueueSeriesReport from './reports/queue-series-report';
 
 const toCsvValue = (value: unknown) => {
   const text = String(value ?? '');
@@ -35,7 +39,26 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
 
   const selected = findReport(selectedId);
-  const callStats = useCallStats(selectedRange);
+
+  /* Each queue's own answering target and short-abandon floor, so a report row
+     is judged by what that queue asked for rather than one number for all.
+     Same query key as the live contact-centre hook, so the two share a cache
+     entry instead of fetching the list twice. */
+  const { data: queueRows = [] } = useQuery({
+    queryKey: ['performanceQueueList'],
+    queryFn: () => callQueueList({ page: 1, limit: 200, filters: [], search: '' }),
+    select: (res: any) => res?.data?.data?.result?.rows || [],
+  });
+  const targetsByQueue = useMemo(() => serviceLevelTargetsByUuid(queueRows), [queueRows]);
+  const targetSecondsByQueue = useMemo(() => {
+    const map: Record<string, number> = {};
+    Object.entries(targetsByQueue).forEach(([uuid, target]) => {
+      map[uuid] = target.seconds;
+    });
+    return map;
+  }, [targetsByQueue]);
+
+  const callStats = useCallStats(selectedRange, { targetSecondsByQueue });
 
   const { campaignAiLiveCallData, getAiLiveWallboardData, isSocketConnected } =
     useContext(SocketEvents);
@@ -128,6 +151,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
     try {
       return selected.build({
         rows: callStats.rows,
+        targetsByQueue,
         isSampled: callStats.isQueueBreakdownSampled,
         agentStatsRows,
         agentDayRows,
@@ -142,6 +166,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   }, [
     selected,
     callStats.rows,
+    targetsByQueue,
     agentStatsRows,
     agentDayRows,
     campaigns,
@@ -243,11 +268,11 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
                 <option
                   key={definition.id}
                   value={definition.id}
-                  disabled={!definition.build}
+                  disabled={!isReportAvailable(definition)}
                   title={definition.unavailableReason}
                 >
                   {definition.title}
-                  {definition.build ? '' : ' — no data source'}
+                  {isReportAvailable(definition) ? '' : ' — no data source'}
                 </option>
               ))}
             </optgroup>
@@ -261,16 +286,19 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
 
         <span style={{ flex: 1 }} />
 
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={exportCsv}
-          disabled={!report || !report.rows.length}
-          style={{ opacity: !report || !report.rows.length ? 0.5 : 1 }}
-        >
-          <Download style={{ width: 14, height: 14 }} />
-          Export CSV
-        </button>
+        {/* A custom report carries its own export, next to its own controls. */}
+        {!selected?.custom && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={exportCsv}
+            disabled={!report || !report.rows.length}
+            style={{ opacity: !report || !report.rows.length ? 0.5 : 1 }}
+          >
+            <Download style={{ width: 14, height: 14 }} />
+            Export CSV
+          </button>
+        )}
       </div>
 
       {/* ---- catalog (collapsed by default, like the console) ---- */}
@@ -297,7 +325,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
                 >
                   {group.reports.map((definition) => {
                     const isSelected = definition.id === selectedId;
-                    const isAvailable = Boolean(definition.build);
+                    const isAvailable = isReportAvailable(definition);
                     return (
                       <button
                         type="button"
@@ -360,6 +388,9 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
       )}
 
       {/* ---- selected report ---- */}
+      {selected?.custom === 'queue-series' ? (
+        <QueueSeriesReport selectedRange={selectedRange} />
+      ) : (
       <div className="panel-card">
         <div className="pc-head">
           <h3>{selected?.title}</h3>
@@ -495,6 +526,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

@@ -100,7 +100,8 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       getCallScript({
         page: 1,
         limit: 200,
-        filters: [],
+        /* A draft is not offered: it is still being written. */
+        filters: [{ key: 'status', value: 'published' }],
         sort: {
           key: 'createdAt',
           desc: true,
@@ -336,21 +337,27 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         inventoryNumberList,
       });
 
-      setValue('name', prefilledValues.name);
-      setValue('description', prefilledValues.description);
-      setValue('dialerSetting', prefilledValues.dialerSetting);
-      setValue('greetings', prefilledValues.greetings);
-      setValue('agentDisposition', prefilledValues.agentDisposition);
-      setValue('allowSkipping', prefilledValues.allowSkipping);
-      setValue('agentScripting', prefilledValues.agentScripting);
-      setValue('members', prefilledValues.members);
-      setValue('startDate', prefilledValues.startDate);
-      setValue('endDate', prefilledValues.endDate);
-      setValue('settings', prefilledValues.settings);
+      /* Put back EVERY field the mapper produced, not a hand-kept subset.
+         This used to be fifteen named setValue calls against a mapper that
+         returns twenty fields, so six of them were read from the campaign and
+         then dropped on the floor: the Skip-reason ticks
+         (`declineDispositions`), the whole `inbound` block including "send all
+         calls to this team", agent-owned records, country, caller-ID rotation
+         and the consent gate. Every one of them saved correctly and came back
+         empty the next time the campaign was opened — the classic shape of this
+         bug, where the list of fields to restore has to be remembered by hand
+         and quietly falls behind the list of fields that exist.
+         Driving it off the mapper's own keys means a field added there is
+         restored the same day it is added.
+         `maskingType` is the one deliberate exception: it is a flattened alias
+         the form stores at a nested path, so it keeps its explicit line and is
+         not written as a top-level key. */
+      const MAPPER_ONLY_KEYS = new Set(['maskingType']);
+      (Object.keys(prefilledValues) as Array<keyof typeof prefilledValues>).forEach((key) => {
+        if (MAPPER_ONLY_KEYS.has(key as string)) return;
+        setValue(key as any, (prefilledValues as any)[key]);
+      });
       setValue('settings.display_number.masking.type', prefilledValues.maskingType);
-      setValue('siteId', prefilledValues.siteId);
-      setValue('groupId', prefilledValues.groupId);
-      setValue('callerId', prefilledValues.callerId);
       setIsFormInitialized(true);
     }
   }, [

@@ -1,5 +1,6 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { hasAnyAnswer, validateScriptAnswers, type ScriptAnswerProblem } from '@/lib/script-inputs';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -121,6 +122,9 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
   const currentCompanyUuid = user?.company_info?.uuid || '';
   const [selectedDispositionId, setSelectedDispositionId] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  /* Script questions still unanswered (or answered badly) when Save was
+     pressed. The label cannot be saved over a required question left blank. */
+  const [answerProblems, setAnswerProblems] = useState<ScriptAnswerProblem[]>([]);
   const [wrapupTimeSnapshotSeconds, setWrapupTimeSnapshotSeconds] = useState<number>(
     getWrapupTimeSnapshotSeconds(activeSession),
   );
@@ -185,6 +189,17 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
     const isCampaignCallSession = shouldForceCampaignFromHeader ? true : Boolean(campaignId);
     if (!isQueueCallSession && !isCampaignCallSession) return;
 
+    /* What the agent filled into the script, cleaned against the questions
+       it asked. A required question left blank stops the save here, with the
+       question named, rather than saving a label over a half-done script. */
+    const scriptCheck = validateScriptAnswers(
+      Array.isArray(activeSession.scriptInputs) ? activeSession.scriptInputs : [],
+      activeSession.scriptAnswers || {},
+    );
+    setAnswerProblems(scriptCheck.problems);
+    if (scriptCheck.problems.length) return;
+    const scriptAnswers = hasAnyAnswer(scriptCheck.answers) ? scriptCheck.answers : null;
+
     const currentWrapupSnapshot = Math.max(0, Math.floor(wrapupTimeSnapshotSeconds));
     const dispositionName = selectedDisposition.disposition?.name || '';
     const userName =
@@ -225,6 +240,7 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
           },
           wrap_time_sec: currentWrapupSnapshot,
           queueUuid: queueId,
+          ...(scriptAnswers ? { script_answers: scriptAnswers } : {}),
         };
 
         await queueDisposition(queuePayload);
@@ -286,6 +302,8 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
           },
           wrap_time_sec: currentWrapupSnapshot,
           campaignNumberId,
+          /* Saved with the call and merged onto the lead (campaign-api). */
+          ...(scriptAnswers ? { script_answers: scriptAnswers } : {}),
         };
 
         await addDispositionInLeadContatc(campaignPayload);
@@ -434,7 +452,14 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
                     name="dialpad-disposition"
                     value={dispositionId}
                     checked={isSelected}
-                    onChange={() => setSelectedDispositionId(dispositionId)}
+                    onChange={() => {
+                      setSelectedDispositionId(dispositionId);
+                      /* Told to the session at once: the script beside this
+                         tab may branch on it before the save. */
+                      if (activeSession?.id) {
+                        patchSession(activeSession.id, { dispositionName: dispositionName });
+                      }
+                    }}
                     className="h-4 w-4 accent-ucass-active"
                   />
                   <span className="truncate text-[13px] font-medium text-[#243a59] max-[380px]:text-xs sm:text-sm">
@@ -444,6 +469,17 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
               );
             })}
           </div>
+
+          {answerProblems.length ? (
+            <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
+              <p className="font-semibold">Finish the script first</p>
+              <ul className="mt-1 list-disc pl-4">
+                {answerProblems.map((problem) => (
+                  <li key={problem.key}>{problem.message}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <button
             type="button"

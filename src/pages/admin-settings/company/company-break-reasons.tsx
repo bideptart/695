@@ -10,6 +10,7 @@ import { handleAlert } from '@/lib/utils';
 import { saveSection } from '@/lib/company-settings-api';
 import { BREAK_REASONS_SECTION, BreakReason, LIMIT_RANGE, newReasonId } from '@/lib/break-reasons';
 import { BREAK_REASONS_QUERY_KEY, useBreakReasons } from '@/hooks/use-agent-duty';
+import CompanyQueueGrace from './company-queue-grace';
 
 /* Company › Break reasons.
  *
@@ -198,6 +199,10 @@ const CompanyBreakReasons = () => {
           {isPending ? 'Saving…' : 'Save'}
         </Button>
       </SectionActions>
+      {/* Its own section (`queue`) and its own Save: a break reason and the
+          lost-connection window are different records, and one screen must
+          not save the other by accident. */}
+      <CompanyQueueGrace />
     </div>
   );
 };

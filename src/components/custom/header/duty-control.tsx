@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
-import { clock, describeDuty, describePending, dutyTone, overBy, secondsInState } from '@/lib/agent-duty';
+import {
+  clock,
+  describeDuty,
+  describePending,
+  dutyTone,
+  missedCallNotice,
+  overBy,
+  secondsInState,
+} from '@/lib/agent-duty';
 
 /* The duty chip in the header: On duty / On break · Lunch / Off duty, with the
    running clock, and the three acts an agent has in a day - start the shift,
@@ -72,8 +80,31 @@ const DutyControl = () => {
       </div>
     );
   }
+  const missed = missedCallNotice(mine);
 
   return (
+    <div className="flex shrink-0 items-center gap-2">
+      {/* Said in the open, not behind the chip: the engine has stopped
+          offering this person calls and nothing else on the screen says so.
+          One press puts them back. */}
+      {missed ? (
+        <div
+          className="inline-flex max-w-[360px] items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
+          role="status"
+        >
+          <span className="truncate text-xs font-medium text-red-700" title={missed}>
+            {missed}
+          </span>
+          <button
+            type="button"
+            className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100 disabled:opacity-60"
+            disabled={isSaving}
+            onClick={() => act('ready')}
+          >
+            Ready again
+          </button>
+        </div>
+      ) : null}
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${TONE_CLASS[tone]}`}
@@ -160,6 +191,7 @@ const DutyControl = () => {
         </p>
       </PopoverContent>
     </Popover>
+    </div>
   );
 };
 

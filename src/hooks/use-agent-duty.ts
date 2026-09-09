@@ -1,10 +1,15 @@
 import { listAgentDuty, setAgentDuty } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { getSection } from '@/lib/company-settings-api';
-import { AgentDuty } from '@/lib/agent-duty';
+import {
+  AgentDuty,
+  INCOMING_UNANSWERED_EVENT,
+  MISSED_REFETCH_DELAY_MS,
+  missedCallNotice,
+} from '@/lib/agent-duty';
 import { BREAK_REASONS_SECTION, BreakReasonsSettings, normaliseBreakReasons } from '@/lib/break-reasons';
 import { handleAlert } from '@/lib/utils';
 import {
@@ -66,6 +71,37 @@ export const useAgentDuty = () => {
   }, [query.data, live]);
 
   const mine: AgentDuty | null = myUuid ? byUser[myUuid] || null : null;
+
+  /* An incoming call that rang here and was not answered is exactly when the
+     engine counts a miss, so the list is re-read a moment later (the engine
+     writes the count on the switch's report, which follows the hang-up). The
+     60 s timed refresh remains the fallback: nothing pushes a miss. */
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let timer: number | null = null;
+    const onUnanswered = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        queryClient.invalidateQueries({ queryKey: AGENT_DUTY_QUERY_KEY });
+      }, MISSED_REFETCH_DELAY_MS);
+    };
+    window.addEventListener(INCOMING_UNANSWERED_EVENT, onUnanswered);
+    return () => {
+      window.removeEventListener(INCOMING_UNANSWERED_EVENT, onUnanswered);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [queryClient]);
+
+  /* Said once, when the engine stops offering calls - not on every refresh. */
+  const wasMissedTooMany = useRef(false);
+  useEffect(() => {
+    const now = !!mine?.missed_too_many;
+    if (now && !wasMissedTooMany.current) {
+      handleAlert({ type: 'warning', text: `${missedCallNotice(mine)} Press Ready again when you are back.` });
+    }
+    wasMissedTooMany.current = now;
+  }, [mine]);
 
   const mutation = useMutation({
     mutationFn: setAgentDuty,

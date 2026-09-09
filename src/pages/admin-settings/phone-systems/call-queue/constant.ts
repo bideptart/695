@@ -122,6 +122,12 @@ export const AFTER_CALL_DEFAULTS = {
        long-standing contact centre convention, so it is the starting point. */
     percent: 80,
     seconds: 20,
+    /* Hang-ups faster than this are misdials, not abandonment, and are left out
+       of the abandon rate and the service level. Five seconds is the usual
+       floor; a queue may lower it to zero to count every hang-up. Read by
+       src/lib/queue-service-target.ts, and applied whether or not a target is
+       set — a misdial is a misdial either way. */
+    short_abandon_seconds: 5,
   },
 };
 
@@ -129,6 +135,8 @@ export const AFTER_CALL_LIMITS = {
   window_hours: { min: 1, max: 720 },
   percent: { min: 1, max: 100 },
   seconds: { min: 1, max: 3600 },
+  /* Zero means count every hang-up. Above a minute nobody is "too quick". */
+  short_abandon: { min: 0, max: 60 },
 };
 
 /* Widening the ring instead of failing.
@@ -189,7 +197,7 @@ export const ROW_RELAX_OPTIONS = [
   { value: 'one_star', label: 'Drop to 1 star after a while', description: 'Anyone who holds the skill at all, after the seconds below.' },
   { value: 'one_star_then_drop', label: 'Drop to 1 star, then drop the row', description: 'One star after the seconds below, then the row stops mattering after twice that.' },
   { value: 'drop', label: 'Drop the row after a while', description: 'The row stops mattering after the seconds below.' },
-  { value: 'ladder', label: 'Follow the ring widening', description: 'One notch lower each round, in step with the tiers.' },
+  { value: 'ladder', label: 'Follow the ring widening', description: 'One notch lower each round, in step with the tiers. Needs "Widen the ring" switched on.' },
 ];
 
 export const ROW_MATCH_OPTIONS = [
@@ -197,12 +205,19 @@ export const ROW_MATCH_OPTIONS = [
   { value: 'ALL', label: 'All of them', description: 'A person must hold every skill in the row.' },
 ];
 
+/* How much a row weighs when the people who qualify are put in order.
+ *
+ * This only ever changes the ORDER. It never changes who qualifies - every row
+ * still has to be met. The five labels used to be "Normal", "2x - counts
+ * double", "3x", "4x", "5x - counts most": two carried an explanation and two
+ * did not, and "counts most" described it being the largest on offer rather
+ * than what it does. Each one now says the same kind of thing. */
 export const ROW_WEIGHTS = [
-  { value: 1, label: 'Normal' },
-  { value: 2, label: '2× - counts double' },
-  { value: 3, label: '3×' },
-  { value: 4, label: '4×' },
-  { value: 5, label: '5× - counts most' },
+  { value: 1, label: 'Normal', description: 'Counts once when ranking.' },
+  { value: 2, label: 'Double', description: 'This row counts twice as much as a normal row.' },
+  { value: 3, label: 'Triple', description: 'This row counts three times as much as a normal row.' },
+  { value: 4, label: 'Four times', description: 'This row counts four times as much as a normal row.' },
+  { value: 5, label: 'Five times', description: 'This row counts five times as much as a normal row.' },
 ];
 
 /* Who rings first among the people who qualify. */
@@ -229,7 +244,6 @@ export const ROUTING_EVALUATIONS = [
 export const CALL_QUEUE_INIITAL_VALUES = {
   name: '',
   extension: '',
-  script_data: '',
   site_uuid: null,
   description: '',
   script: null,

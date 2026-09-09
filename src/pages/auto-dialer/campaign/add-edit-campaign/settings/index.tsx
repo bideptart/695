@@ -1,5 +1,6 @@
 import { Icon } from '@/assets/icons/icon';
 import CustomSelect from '@/components/custom/custom-select';
+import WaitPicker from '@/components/custom/wait-picker';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -92,6 +93,9 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
     rows[index] = { ...current, ...next };
     setValue('dialerSetting.retry_ladder', rows, { shouldDirty: true });
   };
+
+  /* How many dispositions the agent will actually be offered on a skip. */
+  const declineDispositionCount = (watch('declineDispositions') || []).length;
 
   const isDispositionChecked = (item: any) => {
     return (watch('agentDisposition') || []).some((d: any) => d._id === item?._id);
@@ -306,7 +310,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div>
               <h3 className="text-gray-900 font-semibold text-sm">Wait by outcome</h3>
               <p className="text-xs text-gray-500">
-                A busy line is worth trying again soon; a machine is not. Blank uses the attempt ladder or the default.
+                A busy line is worth trying again soon; a machine is not. Pick a wait for each outcome, or leave it on the ladder or the default.
               </p>
               {/* These waits only ever apply to a second attempt, so with one attempt
                   per record they are collected and never used. Say so rather than
@@ -329,25 +333,14 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   setValue('dialerSetting.retry_by_outcome', all, { shouldDirty: true });
                 };
                 return (
-                  <div key={outcome.value} className="flex items-end gap-2">
-                    <Input
-                      label={outcome.label}
-                      type="number"
-                      min={1}
-                      disabled={isCampaignLocked(campaignStatus, dialMethod)}
-                      value={current.period ?? ''}
-                      onChange={(e) => setOutcome({ period: e.target.value === '' ? '' : Math.max(1, Number(e.target.value)) })}
-                    />
-                    <CustomSelect
-                      label={'Unit'}
-                      isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-                      placeholder="Unit"
-                      options={DEFAULT_RETRY_PERIOD_TYPE}
-                      handleChange={(e: ISELECTVALUE | null) => setOutcome({ unit: typeof e?.value === 'string' ? e.value : 'min' })}
-                      value={DEFAULT_RETRY_PERIOD_TYPE.find((o) => o.value === (current.unit || 'min')) || DEFAULT_RETRY_PERIOD_TYPE[0]}
-                      menuPlacement="auto"
-                    />
-                  </div>
+                  <WaitPicker
+                    key={outcome.value}
+                    label={outcome.label}
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    value={current.period ? current : null}
+                    onChange={(next) => setOutcome(next ? next : { period: '' })}
+                    blankLabel="Use the ladder or the default"
+                  />
                 );
               })}
             </div>
@@ -359,33 +352,19 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div>
               <h3 className="text-gray-900 font-semibold text-sm">Wait between attempts</h3>
               <p className="text-xs text-gray-500">
-                Leave a row blank to use the default retry period above. Row 1 is the wait after the first attempt.
+                Pick how long to wait after each attempt; the first row is the wait after the first attempt. A row left on the default uses the retry period above.
               </p>
             </div>
             <div className="grid w-full grid-cols-1 gap-2 md:grid-cols-2 2xl:grid-cols-4">
               {Array.from({ length: Math.min(20, Number(watch('dialerSetting.max_attempt_per_record') || 1) - 1) }).map((_, index) => (
-                <div key={index} className="flex items-end gap-2">
-                  <Input
-                    label={`After attempt ${index + 1}`}
-                    type="number"
-                    min={1}
-                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
-                    value={retryLadder[index]?.period ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setLadderStep(index, { period: raw === '' ? '' : Math.max(1, Number(raw)) });
-                    }}
-                  />
-                  <CustomSelect
-                    label={'Unit'}
-                    isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-                    placeholder="Unit"
-                    options={DEFAULT_RETRY_PERIOD_TYPE}
-                    handleChange={(e: ISELECTVALUE | null) => setLadderStep(index, { unit: typeof e?.value === 'string' ? e.value : 'min' })}
-                    value={DEFAULT_RETRY_PERIOD_TYPE.find((o) => o.value === (retryLadder[index]?.unit || 'min')) || DEFAULT_RETRY_PERIOD_TYPE[0]}
-                    menuPlacement="auto"
-                  />
-                </div>
+                <WaitPicker
+                  key={index}
+                  label={`After attempt ${index + 1}`}
+                  disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                  value={retryLadder[index]?.period ? retryLadder[index] : null}
+                  onChange={(next) => setLadderStep(index, next ? next : { period: '' })}
+                  blankLabel="Use the default retry period"
+                />
               ))}
             </div>
           </div>
@@ -570,9 +549,16 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   checked={Boolean(watch('require_consent'))}
                 />
               </div>
+              {/* Say what this switch really does. The old text promised
+                  consent could be set "on the contact's record" - a contact has
+                  no such field - and that leads are "parked as No consent",
+                  which only the server-dialled modes do. A preview campaign
+                  simply offers agents nothing, so a group uploaded without a
+                  consent column looks like a broken dialer. */}
               <p className="text-xs text-gray-500">
-                A lead whose contact has no recorded consent is parked as "No consent" instead of being dialled. Consent
-                comes from the contact upload (consent, consentDate, consentSource columns) or the contact's record.
+                Only contacts uploaded with a <span className="font-mono">consent</span> column set to given are
+                offered or dialled. A contact record has no consent switch of its own, so if the lead group was
+                uploaded without that column, this campaign will offer nothing at all.
               </p>
             </div>
           </div>
@@ -714,6 +700,23 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   <Icon name="Plus" className="w-3 h-3" />
                 </Button>
               </div>
+              {/* The Skip reason tick is what puts a disposition in front of the
+                  agent when they skip a lead. Nothing on this screen said so, so
+                  a campaign could be set up with every disposition switched on and
+                  the agent would still be asked nothing. */}
+              {dialMethod === DIALER_TYPE.PREVIEW ? (
+                <p className="text-xs text-gray-500">
+                  Switch a disposition on to offer it after a call. Also tick{' '}
+                  <span className="font-medium text-gray-700">Skip reason</span> to have the
+                  agent choose it when they skip a lead without calling.
+                  {!declineDispositionCount ? (
+                    <span className="text-amber-600">
+                      {' '}
+                      None are ticked, so a skip goes through without asking anything.
+                    </span>
+                  ) : null}
+                </p>
+              ) : null}
             </div>
             {/* <div
               className={`w-full h-full grid grid-cols-2 gap-2 overflow-y-auto ${dialMethod === 'PREDICTIVE' ? 'max-h-[calc(100vh_-_41rem)]' : 'max-h-[calc(100vh_-_30rem)]'}  pr-1`}

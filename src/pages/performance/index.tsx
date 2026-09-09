@@ -5,6 +5,7 @@ import DateDropdown from '@/components/custom/date-dropdown';
 import { DateFilterTypes, handleDate } from '@/components/custom/date-dropdown/constant';
 import Timer from '@/components/timer';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
+import { serviceLevelBand } from '@/lib/queue-series';
 import {
   getMonitoringCallTimestamp,
   isMonitoringCallForForwardValue,
@@ -59,11 +60,15 @@ const KPI_TONE_STYLES: Record<string, string> = {
   danger: 'bad',
 };
 
-const slaTone = (sla: number | null): 'default' | 'success' | 'warning' | 'danger' => {
-  if (sla === null) return 'default';
-  if (sla >= 80) return 'success';
-  if (sla >= 60) return 'warning';
-  return 'danger';
+const slaTone = (
+  sla: number | null,
+  targetPercent: number | null,
+): 'default' | 'success' | 'warning' | 'danger' => {
+  const band = serviceLevelBand(sla, targetPercent);
+  if (band === 'good') return 'success';
+  if (band === 'warn') return 'warning';
+  if (band === 'bad') return 'danger';
+  return 'default';
 };
 
 const Performance = () => {
@@ -73,9 +78,7 @@ const Performance = () => {
   const { setParam, getParam } = useSearchParamManager();
   const viewParam = getParam('view');
   const activeTab =
-    viewParam && ALL_VIEW_KEYS.includes(viewParam as string)
-      ? (viewParam as string)
-      : DEFAULT_VIEW;
+    viewParam && ALL_VIEW_KEYS.includes(viewParam as string) ? (viewParam as string) : DEFAULT_VIEW;
   const setActiveTab = (key: string) => setParam({ view: key });
   const [selectedQueueUuid, setSelectedQueueUuid] = useState<string | null>(null);
   const [isWallboardOpen, setIsWallboardOpen] = useState(false);
@@ -102,7 +105,7 @@ const Performance = () => {
     longestWaitSecs,
     totals,
     onlineAgentsCount,
-    avgSla,
+    serviceLevel,
     avgHandleTime,
     abandonRate,
     agentsOnCallPct,
@@ -116,7 +119,7 @@ const Performance = () => {
   const waitingAnimated = useAnimatedNumber(waitingCalls.length);
   const answeredAnimated = useAnimatedNumber(totals.answered);
   const onlineAgentsAnimated = useAnimatedNumber(onlineAgentsCount);
-  const slAnimated = useAnimatedNumber(avgSla);
+  const slAnimated = useAnimatedNumber(serviceLevel.percent);
   const abandonAnimated = useAnimatedNumber(abandonRate);
   const ahtAnimated = useAnimatedNumber(avgHandleTime);
   const onCallAnimated = useAnimatedNumber(agentsOnCallPct);
@@ -144,9 +147,11 @@ const Performance = () => {
     },
     {
       label: 'Service level',
-      value: avgSla === null ? '—' : `${Math.round(slAnimated)}%`,
-      sub: 'target 80% in 20s',
-      tone: slaTone(avgSla),
+      value: serviceLevel.percent === null ? '—' : `${Math.round(slAnimated)}%`,
+      /* The real goal: one line when every queue asks for the same thing,
+         "per-queue targets" when they do not. Never a fixed number. */
+      sub: serviceLevel.targetText,
+      tone: slaTone(serviceLevel.percent, serviceLevel.targetPercent),
     },
     {
       label: 'Answered',
@@ -195,9 +200,9 @@ const Performance = () => {
     {
       key: 'sl',
       label: 'Service level',
-      value: avgSla === null ? '—' : `${Math.round(avgSla)}%`,
-      warn: avgSla !== null && avgSla < 80,
-      good: avgSla !== null && avgSla >= 80,
+      value: serviceLevel.percent === null ? '—' : `${Math.round(serviceLevel.percent)}%`,
+      warn: serviceLevelBand(serviceLevel.percent, serviceLevel.targetPercent) === 'bad',
+      good: serviceLevelBand(serviceLevel.percent, serviceLevel.targetPercent) === 'good',
     },
     { key: 'answered', label: 'Answered today', value: String(totals.answered) },
     {
@@ -334,8 +339,8 @@ const Performance = () => {
         !(activeTab === 'queues-activity' && selectedQueueUuid) && (
           <div className="page-band">
             <p className="page-note">
-              Waiting, Longest wait, Service level, On queue agents and On a call now are live
-              right now. Answered, Abandon rate and Avg handle time cover the selected date range.
+              Waiting, Longest wait, Service level, On queue agents and On a call now are live right
+              now. Answered, Abandon rate and Avg handle time cover the selected date range.
             </p>
             {/* The design system's auto-fit grid left the 8th tile alone on a
               second row with the container's divider colour showing through as

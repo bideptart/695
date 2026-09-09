@@ -85,3 +85,19 @@ export const overBy = (
   const over = secondsInState(duty, nowMs) - limitMinutes * 60;
   return over > 0 ? Math.ceil(over / 60) : 0;
 };
+
+/* Missed-call feedback (the queue engine's max_no_answer). The engine stops
+   offering calls after N unanswered rings in a row and says nothing; the
+   duty list carries the count, and the person clears it with "Ready again"
+   (the duty action `ready`, which resets the count on every row). */
+export const missedCallNotice = (duty: AgentDuty | null | undefined): string | null => {
+  if (!duty?.missed_too_many) return null;
+  const n = Number(duty.no_answer_count) || 0;
+  return `You missed ${n} queue call${n === 1 ? '' : 's'} in a row, so calls are not being offered to you.`;
+};
+
+/* Fired on window by the dialpad when an incoming call ends without being
+   answered - the very moment the engine counts a miss - so the duty list is
+   re-read straight away instead of at the next timed refresh. */
+export const INCOMING_UNANSWERED_EVENT = 'mcm:incoming-call-unanswered';
+export const MISSED_REFETCH_DELAY_MS = 2500;

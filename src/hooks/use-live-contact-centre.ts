@@ -2,6 +2,14 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useCallStats } from '@/hooks/use-call-stats';
+import { useQueueSeries } from '@/hooks/use-queue-series';
+import {
+  addServiceLevelCounts,
+  describeTargets,
+  emptyServiceLevelCounts,
+  serviceLevelOf,
+} from '@/lib/queue-series';
+import { serviceLevelTargetOf, type ServiceLevelTarget } from '@/lib/queue-service-target';
 import { callLogQueueList, callQueueList, callReportAgentList, getUserList } from '@/services/api';
 import {
   getMonitoringCallTimestamp,
@@ -23,6 +31,8 @@ import {
  */
 
 export const KPI_REFRESH_MS = 2000;
+/** The service-level series is a grouped query over the range; a slower beat is plenty. */
+const SERIES_REFRESH_MS = 30000;
 
 const INTERACTING_STATUSES = ['answered', 'bridged', 'on_hold'];
 
@@ -41,6 +51,8 @@ export type LiveQueue = {
   membersCount: number;
   memberKeys: string[];
   members: any[];
+  /** What this queue is measured against, from its own settings. */
+  target: ServiceLevelTarget;
 };
 
 export const useLiveContactCentre = (selectedRange: any) => {
@@ -75,10 +87,30 @@ export const useLiveContactCentre = (selectedRange: any) => {
           membersCount: members.length,
           memberKeys,
           members,
+          target: serviceLevelTargetOf(row),
         };
       }),
     [queueRows],
   );
+
+  /* Each queue's own answering seconds, for the call-log arithmetic below. The
+     server-side Queue report already measures every queue against its own
+     number; this hands the same numbers to the client-side figures so
+     Performance and the report cannot disagree about one queue. */
+  const targetsByQueueUuid = useMemo(() => {
+    const map: Record<string, ServiceLevelTarget> = {};
+    queues.forEach((queue) => {
+      if (queue.uuid) map[queue.uuid] = queue.target;
+    });
+    return map;
+  }, [queues]);
+  const targetSecondsByQueue = useMemo(() => {
+    const map: Record<string, number> = {};
+    Object.entries(targetsByQueueUuid).forEach(([uuid, target]) => {
+      map[uuid] = target.seconds;
+    });
+    return map;
+  }, [targetsByQueueUuid]);
 
   const { data: roster = [], isPending: isRosterLoading } = useQuery({
     queryKey: ['performanceUserRoster'],
@@ -202,7 +234,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
   // selected range. The live queue feed only carries a right-now snapshot and
   // the per-queue REST report reads near-zero for today, so neither matched
   // the call volume actually visible in Call History.
-  const callStats = useCallStats(selectedRange);
+  const callStats = useCallStats(selectedRange, { targetSecondsByQueue });
 
   const totals = useMemo(
     () => ({ answered: callStats.answeredCalls, total: callStats.totalCalls }),
@@ -210,10 +242,58 @@ export const useLiveContactCentre = (selectedRange: any) => {
   );
 
   const onlineAgentsCount = (usersOnlineStatus || []).filter((user: any) => user?.online).length;
-  const slaValues = Object.values(liveSlaByName);
-  const avgSla = slaValues.length
-    ? slaValues.reduce((sum, value) => sum + value, 0) / slaValues.length
-    : null;
+
+  /* The headline service level, across every queue, from totals.
+
+     It used to be the arithmetic mean of each queue's live percentage under a
+     caption that promised "80% in 20s" whatever the queues had asked for. A
+     mean of percentages is not a service level - a queue that took 2 calls
+     at 100% and one that took 200 at 40% did not run at 70% - and the caption
+     was wrong for any queue with its own target. Now the counts come from the
+     series report (answered within target, judged answered, abandoned beyond
+     the floor, summed over the selected range and every queue) and the
+     caption is whatever the queues actually ask for. Until that report is
+     reachable the same sum is taken from the call-log rows already fetched,
+     which is total-based too, just capped at the page the log returns. */
+  const queueUuids = useMemo(() => queues.map((queue) => queue.uuid).filter(Boolean), [queues]);
+  const { data: seriesForRange } = useQueueSeries(selectedRange, {
+    granularity: 'day',
+    queueUuids,
+    enabled: queueUuids.length > 0,
+    refetchMs: SERIES_REFRESH_MS,
+  });
+  const serviceLevel = useMemo(() => {
+    const target = describeTargets(queues.map((queue) => queue.target));
+    const reported = seriesForRange?.totals?.totals;
+    if (reported) {
+      return {
+        percent: reported.service_level_percent,
+        targetText: target.text,
+        targetPercent: target.percent,
+        targetsDiffer: target.differ,
+        answeredUnmeasured: reported.answered_unmeasured,
+        source: 'report' as const,
+      };
+    }
+    const counts = emptyServiceLevelCounts();
+    let unmeasured = 0;
+    Object.values(callStats.byQueueUuid).forEach((queue) => {
+      addServiceLevelCounts(counts, {
+        answeredWithinTarget: queue.answeredWithinTarget,
+        answeredMeasured: queue.answeredMeasured,
+        abandoned: queue.missed,
+      });
+      unmeasured += Math.max(0, queue.answered - queue.answeredMeasured);
+    });
+    return {
+      percent: serviceLevelOf(counts),
+      targetText: target.text,
+      targetPercent: target.percent,
+      targetsDiffer: target.differ,
+      answeredUnmeasured: unmeasured,
+      source: 'call-log' as const,
+    };
+  }, [queues, seriesForRange, callStats.byQueueUuid]);
   const avgHandleTime =
     callStats.avgHandleSec ??
     (typeof liveSummary?.avg_handle_time === 'number' ? liveSummary.avg_handle_time : null);
@@ -257,13 +337,14 @@ export const useLiveContactCentre = (selectedRange: any) => {
     // headline figures
     totals,
     onlineAgentsCount,
-    avgSla,
+    serviceLevel,
     avgHandleTime,
     abandonRate: abandonRate as number | null,
     agentsOnCallPct,
     // call-log derived (date-ranged)
     callStats,
     cdrByQueueUuid: callStats.byQueueUuid,
+    targetsByQueueUuid,
     isCdrSampled: callStats.isQueueBreakdownSampled,
     // loading
     isQueuesLoading,

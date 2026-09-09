@@ -418,6 +418,7 @@ const DialpadMaxiSidePanel = ({
               scriptId={scriptId}
               sessionId={activeSession?.id}
               call={scriptCallValues}
+              disposition={activeSession?.dispositionName || null}
             />
           </div>
         ) : null}

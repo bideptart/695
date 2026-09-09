@@ -27,5 +27,8 @@
     },
     "typeRoots": ["src/types"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  /* Unit tests run under node --test (see backend-patches / staging runners),
+     not the browser build; they import node:test, which the app has no types for. */
+  "exclude": ["src/**/*.test.ts"]
 }

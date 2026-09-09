@@ -78,6 +78,11 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/tenant/report/call-queue/list',
   },
+  /* Service level by hour or by day, per queue, from totals. */
+  CALL_QUEUE_SERIES: {
+    METHOD: 'POST',
+    URL: '/api/tenant/report/call-queue/series',
+  },
 
   CALL_LOG_QUEUE_REPORT_DETAIL: {
     METHOD: 'POST',
@@ -1783,5 +1788,19 @@ export const routes = {
   FACEBOOK_AUTH_CALLBACK: {
     METHOD: 'GET',
     URL: '/api/omni/auth/facebook/callback',
+  },
+  /* Queue alerts: the rules (a company settings section, read and saved
+     through default-api so the server checks them) and the recent alerts. */
+  QUEUE_ALERT_RULES: {
+    METHOD: 'POST',
+    URL: '/api/tenant/queue-alerts/rules',
+  },
+  QUEUE_ALERT_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/tenant/queue-alerts/save',
+  },
+  QUEUE_ALERT_HISTORY: {
+    METHOD: 'POST',
+    URL: '/api/tenant/queue-alerts/history',
   },
 };

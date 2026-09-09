@@ -52,6 +52,8 @@ export const COMPANY_SECTIONS: CompanySection[] = [
   /* The four preview-dialer timers a new campaign starts with; contact_retry
      is company-only. Read by the campaign form and the agent's dialer. */
   { path: 'campaign-timers', label: 'Campaign timers' },
+  /* Queue metric alerts: who is told when a queue is in trouble. */
+  { path: 'alerts', label: 'Alerts' },
   { path: 'security', label: 'Security' },
   /* Company-wide handset rules (admin password, self setup). The list of
      handsets is a separate screen, Company › Desk phones. */

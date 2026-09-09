@@ -4,6 +4,7 @@ import { ReactEditor, RenderElementProps, RenderLeafProps, useSlate } from 'slat
 import { css, cx } from '@emotion/css';
 import isUrl from 'is-url';
 import { Bold, Code, Italic, List, ListOrdered, Underline } from 'lucide-react';
+import { ScriptEmbedElement, ScriptInputElement } from '@/components/custom/script-blocks';
 
 // -------------------- Custom Types --------------------
 
@@ -40,6 +41,31 @@ type ListElement = {
   type: 'bulleted-list' | 'numbered-list' | 'list-item';
   children: CustomText[];
 };
+
+/* A question the agent answers, and a page shown beside the script. Stored
+   shape and rules in src/lib/script-inputs.ts; drawn by script-blocks.tsx. */
+type ScriptInputElement = {
+  type: 'input';
+  kind: 'checkbox' | 'dropdown' | 'number' | 'text';
+  key: string;
+  label: string;
+  options?: string[];
+  required?: boolean;
+  children: CustomText[];
+};
+
+type ScriptEmbedElement = {
+  type: 'embed';
+  url: string;
+  height: number;
+  children: CustomText[];
+};
+
+/* The slate module augmentation below must match the one in
+   src/pages/messenger/chat/editor/utils.tsx exactly (TypeScript merges them),
+   so the script blocks are not added to this union; the places that meet
+   them read `type` as a plain string instead. */
+export type ScriptBlockElement = ScriptInputElement | ScriptEmbedElement;
 
 type CustomElement = MentionElement | LinkElement | ParagraphElement | ListElement;
 
@@ -96,6 +122,17 @@ export const withMentions = (editor: Editor): Editor => {
   const { isInline, isVoid } = editor;
   editor.isInline = (element: SlateElement) => element.type === 'mention' || isInline(element);
   editor.isVoid = (element: SlateElement) => element.type === 'mention' || isVoid(element);
+  return editor;
+};
+
+/* The script blocks are void: the caret never enters them and Backspace
+   removes the whole block, the way an image behaves in a document. */
+export const withScriptBlocks = (editor: Editor): Editor => {
+  const { isVoid } = editor;
+  editor.isVoid = (element: SlateElement) => {
+    const type = String((element as { type?: string }).type || '');
+    return type === 'input' || type === 'embed' || isVoid(element);
+  };
   return editor;
 };
 
@@ -167,7 +204,7 @@ export const Leaf: React.FC<RenderLeafProps> = ({ attributes, children, leaf }) 
 };
 
 export const ElementRender: React.FC<RenderElementProps> = ({ attributes, children, element }) => {
-  switch (element.type) {
+  switch ((element as { type?: string }).type as string) {
     // case 'mention':
     //   return (
     //     <span
@@ -198,6 +235,10 @@ export const ElementRender: React.FC<RenderElementProps> = ({ attributes, childr
           {children}
         </a>
       );
+    case 'input':
+      return <ScriptInputElement attributes={attributes} element={element}>{children}</ScriptInputElement>;
+    case 'embed':
+      return <ScriptEmbedElement attributes={attributes} element={element}>{children}</ScriptEmbedElement>;
     case 'bulleted-list':
       return (
         <ul {...attributes} style={{ listStyleType: 'disc', paddingLeft: 24 }}>

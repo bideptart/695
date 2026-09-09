@@ -10,7 +10,13 @@ interface StartFromProps {
   onClose: () => void;
   /* Called with the script the new one should begin from: name, type,
      description and content. The form opens with these filled in. */
-  onPick: (start: { name: string; dialMethod: string; description: string; script: any[] }) => void;
+  onPick: (start: {
+    name: string;
+    dialMethod: string;
+    description: string;
+    script: any[];
+    pages?: any[];
+  }) => void;
 }
 
 /* Where a new script begins. The four starting points ship with the
@@ -31,6 +37,7 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
       dialMethod: template.dialMethod,
       description: template.key === 'blank' ? '' : template.description,
       script: JSON.parse(JSON.stringify(template.script)),
+      ...(template.pages ? { pages: JSON.parse(JSON.stringify(template.pages)) } : {}),
     });
   const pickSaved = (row: any) =>
     onPick({
@@ -38,6 +45,9 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
       dialMethod: row?.dialMethod || 'PREVIEW',
       description: row?.description || '',
       script: JSON.parse(JSON.stringify(row?.script || [])),
+      ...(Array.isArray(row?.pages) && row.pages.length
+        ? { pages: JSON.parse(JSON.stringify(row.pages)) }
+        : {}),
     });
 
   return (

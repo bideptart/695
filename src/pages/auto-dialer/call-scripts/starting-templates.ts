@@ -14,8 +14,11 @@ export interface StartingTemplate {
   name: string;
   description: string;
   dialMethod: 'PREVIEW' | 'PROGRESSIVE' | 'PREDICTIVE' | 'QUEUE';
-  /* The rich-text nodes the editor stores. */
+  /* The rich-text nodes the editor stores: page one. */
   script: any[];
+  /* The whole script as pages, when it has more than one. Page one's body
+     is `script` above, so the two never disagree. */
+  pages?: any[];
 }
 
 const p = (...runs: Array<string | { text: string; bold?: boolean }>) => ({
@@ -26,6 +29,17 @@ const bullets = (...items: string[]) => ({
   type: 'bulleted-list',
   children: items.map((text) => ({ type: 'list-item', children: [{ text }] })),
 });
+
+/* Page one of the preview opener, shared by `script` and `pages`. */
+const PREVIEW_OPENING = [
+  p({ text: 'Opening', bold: true }),
+  p(
+    `Hello, may I speak with ${asToken('Customer.FirstName')}? `,
+    `This is ${asToken('Agent.Name')} calling from ${asToken('Company.Name')} about ${asToken('Campaign.Name')}.`,
+  ),
+  p({ text: 'Check it is a good time', bold: true }),
+  p('Is now a good time for two minutes? If not, when would suit you better?'),
+];
 
 export const STARTING_TEMPLATES: StartingTemplate[] = [
   {
@@ -55,24 +69,46 @@ export const STARTING_TEMPLATES: StartingTemplate[] = [
   {
     key: 'preview-campaign',
     name: 'Preview campaign opener',
-    description: 'For an outbound call where the agent sees the lead first. Names the lead and the campaign.',
+    description:
+      'For an outbound call where the agent sees the lead first. Three pages: the opening asks whether it is a good time and branches.',
     dialMethod: 'PREVIEW',
-    script: [
-      p({ text: 'Opening', bold: true }),
-      p(
-        `Hello, may I speak with ${asToken('Customer.FirstName')}? `,
-        `This is ${asToken('Agent.Name')} calling from ${asToken('Company.Name')} about ${asToken('Campaign.Name')}.`,
-      ),
-      p({ text: 'Check it is a good time', bold: true }),
-      p('Is now a good time for two minutes? If not, when would suit you better?'),
-      p({ text: 'The reason for the call', bold: true }),
-      p('State the reason in one sentence, then stop and let them answer.'),
-      p({ text: 'Close', bold: true }),
-      bullets(
-        `Confirm the next step and who will do it.`,
-        `Confirm the number we should use: ${asToken('Customer.Number')}.`,
-        `Thank them by name: "Thank you, ${asToken('Customer.FirstName')}."`,
-      ),
+    script: PREVIEW_OPENING,
+    pages: [
+      {
+        id: 'opening',
+        title: 'Opening',
+        body: PREVIEW_OPENING,
+        choices: ['Good time', 'Not now'],
+        rules: [
+          { on: 'choice', value: 'Good time', page: 'reason' },
+          { on: 'choice', value: 'Not now', page: 'later' },
+        ],
+      },
+      {
+        id: 'reason',
+        title: 'The reason for the call',
+        body: [
+          p('State the reason in one sentence, then stop and let them answer.'),
+          p({ text: 'Close', bold: true }),
+          bullets(
+            `Confirm the next step and who will do it.`,
+            `Confirm the number we should use: ${asToken('Customer.Number')}.`,
+            `Thank them by name: "Thank you, ${asToken('Customer.FirstName')}."`,
+          ),
+        ],
+        choices: [],
+        rules: [],
+      },
+      {
+        id: 'later',
+        title: 'Another time',
+        body: [
+          p(`No problem. When would suit you better? I will call ${asToken('Customer.Number')} then.`),
+          p(`Thank you, ${asToken('Customer.FirstName')}. Speak soon.`),
+        ],
+        choices: [],
+        rules: [],
+      },
     ],
   },
   {

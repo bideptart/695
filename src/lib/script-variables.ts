@@ -160,6 +160,16 @@ export const scriptValuesFromCall = ({
   };
 };
 
+/* The values a preview uses: the catalogue's own examples, so an admin sees
+   the script the way an agent will, with a name in every blank. The same
+   keys `scriptValuesFromCall` produces, so the renderer cannot tell the two
+   apart. */
+export const sampleScriptValues = (): ScriptVariableValues =>
+  SCRIPT_VARIABLES.reduce<ScriptVariableValues>((values, variable) => {
+    values[variable.token.toLowerCase()] = variable.example;
+    return values;
+  }, {});
+
 /* One line of a script, with its placeholders filled in. */
 export const resolveScriptText = (text: string, values: ScriptVariableValues): string => {
   if (!text || text.indexOf('{{') < 0) return text;

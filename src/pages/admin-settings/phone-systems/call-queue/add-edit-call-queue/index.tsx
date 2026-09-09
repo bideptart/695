@@ -152,7 +152,9 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
 
   const { data: scriptList = [] } = useQuery({
     queryKey: ['getScriptListAccToTypeForQueue'],
-    queryFn: () => getCallScript(),
+    /* Published scripts only: a draft is still being written. */
+    queryFn: () =>
+      getCallScript({ page: 1, limit: 200, filters: [{ key: 'status', value: 'published' }] }),
     select: (data) =>
       data?.data?.data?.result?.rows?.filter((item: any) => item?.dialMethod === 'QUEUE') || [],
   });
@@ -575,7 +577,6 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
     const media = queueInfo?.settings?.media;
     setValue('name', queueInfo?.name);
     setValue('extension', queueInfo?.extension);
-    setValue('script_data', queueInfo?.script_data);
     setValue('description', queueInfo?.description);
     setValue('settings.wrapup_time', queueInfo?.settings?.wrapup_time);
     setValue('site_uuid', {

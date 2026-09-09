@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dialog';
 import { callQueueInfo, getCampaignDetail, getContactInfoV1 } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
+import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import { queueIdFromHeaders } from '@/lib/queue-session';
 import JsSIP from 'jssip';
@@ -25,6 +26,25 @@ import {
 import { Mic, Video } from 'lucide-react';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
 import { toNullableString } from '@/components/notes';
+
+/* A skip in progress: everything the side panel needs to ask the agent why,
+   plus the way back to the card that started it. onConfirm is the card's own
+   skip handler, so the decision about what a skip DOES stays where it already
+   lives instead of being reimplemented in the panel. */
+export type CampaignSkipRequest = {
+  campaignNumberId: string;
+  contactName: string;
+  contactNumber: string;
+  contactId?: string;
+  campaignId?: string;
+  campaignName?: string;
+  campaignType?: string;
+  reasons: { _id: string; name: string }[];
+  /* Every disposition the campaign switched on for its agents, offered below
+     the note so a skipped lead can still be dispositioned. */
+  dispositions?: { _id: string; name: string }[];
+  onConfirm: (choice: { dispositionId: string; dispositionName: string; note: string }) => void;
+};
 
 export type DialpadModalSize = 'micro' | 'mini' | 'maxi';
 export type DialpadMakeCallOptions = {
@@ -152,9 +172,19 @@ export type DialpadSession = {
   hasAnswered: boolean;
   /** The agent saved a disposition for this call (wrap-up rules read it). */
   dispositionSaved?: boolean;
+  /** The disposition the agent has picked so far, by name; a script page can
+      branch on it (src/lib/script-pages.ts). Set on pick, before the save. */
+  dispositionName?: string;
   /** The disposition tab resolved to zero choices for this call - there is
       nothing to label, so a mandatory wrap-up cannot demand one. */
   dispositionUnavailable?: boolean;
+  /** What the agent has filled into the script's questions on this call
+      (src/lib/script-inputs.ts), keyed by the question's key. Saved with the
+      disposition; on a campaign call written onto the lead as well. */
+  scriptAnswers?: Record<string, string | number | boolean | null>;
+  /** The questions the script asks, so the save can validate the answers
+      without re-reading the script. */
+  scriptInputs?: any[];
   username?: string;
   email?: string;
   extension?: string;
@@ -212,6 +242,12 @@ interface DialpadContextType {
   lastError: string | null;
   campaignContactCards: any[] | null;
   setCampaignContactCards: Dispatch<SetStateAction<any[] | null>>;
+  /* A skip the agent has started but not finished. The lead card raises it and
+     the side panel answers it, which is why it lives here rather than in either
+     of them: they are siblings, not parent and child. Null means no skip is in
+     progress and the panel shows its ordinary tabs. */
+  campaignSkipRequest: CampaignSkipRequest | null;
+  setCampaignSkipRequest: Dispatch<SetStateAction<CampaignSkipRequest | null>>;
   joinedCampaignId: string | null;
   setJoinedCampaignId: Dispatch<SetStateAction<string | null>>;
   activeCampaign: any | null;
@@ -284,6 +320,8 @@ export const DialpadContext = createContext<DialpadContextType>({
   lastError: null,
   campaignContactCards: null,
   setCampaignContactCards: EMPTY_FN,
+  campaignSkipRequest: null,
+  setCampaignSkipRequest: EMPTY_FN,
   joinedCampaignId: null,
   setJoinedCampaignId: EMPTY_FN,
   activeCampaign: null,
@@ -740,6 +778,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const [isRegistered, setIsRegistered] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const [campaignContactCards, setCampaignContactCards] = useState<any[] | null>(null);
+  const [campaignSkipRequest, setCampaignSkipRequest] = useState<CampaignSkipRequest | null>(null);
   const [joinedCampaignId, setJoinedCampaignId] = useState<string | null>(null);
   const [activeCampaign, setActiveCampaign] = useState<any | null>(null);
   const [campaignClearingSecondsLeft, setCampaignClearingSecondsLeft] = useState(0);
@@ -1736,6 +1775,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
       const clearUnansweredIncomingSession = (wasActiveSession: boolean) => {
         clearIceCandidateReadyTimeout();
+        /* Tell the duty hook: the queue engine counts this as a missed call
+           and, past its limit, stops offering calls without saying so. */
+        window.dispatchEvent(new CustomEvent(INCOMING_UNANSWERED_EVENT, { detail: { sessionId } }));
         removeSessionAudioResources(sessionId);
         delete sessionRef.current[sessionId];
         delete speakerStateRef.current[sessionId];
@@ -1918,6 +1960,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       playIncomingRingtone,
       removeSessionAudioResources,
       setCampaignContactCards,
+      setCampaignSkipRequest,
       stopIncomingRingtone,
       switchActiveSession,
     ],
@@ -3174,6 +3217,8 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         lastError,
         campaignContactCards,
         setCampaignContactCards,
+        campaignSkipRequest,
+        setCampaignSkipRequest,
         joinedCampaignId,
         setJoinedCampaignId,
         activeCampaign,

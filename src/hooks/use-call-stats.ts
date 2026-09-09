@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { callList } from '@/services/api';
+import { formatSecondsToMMSS } from '@/lib/utils';
+import { SERVICE_LEVEL_DEFAULTS } from '@/lib/queue-service-target';
 
 /**
  * Shared date-ranged call stats, derived from the call log (CDR).
@@ -101,8 +103,11 @@ export const callHandleSeconds = (row: any) => {
   return Math.max(0, talk - callWaitSeconds(row));
 };
 
-/** Genesys' own default, and the one the service-level figures here mean. */
-export const SERVICE_LEVEL_TARGET_SEC = 20;
+/** What a queue with no target of its own is measured against: the platform
+    default, defined once in queue-service-target and re-exported here for the
+    readers that already import it from this module. */
+export const SERVICE_LEVEL_TARGET_SEC: number = SERVICE_LEVEL_DEFAULTS.seconds;
+const EMPTY_TARGETS: Record<string, number> = {};
 
 /**
  * How long the caller waited in a queue, or null when nobody measured it.
@@ -116,6 +121,35 @@ export const SERVICE_LEVEL_TARGET_SEC = 20;
  * instant.
  */
 export const queueWaitSeconds = (row: any): number | null => parseSeconds(row?.waitsec);
+
+/**
+ * The caller's wait, formatted for a call-log column, or a dash when it was
+ * never measured.
+ *
+ * Four screens showed a column called "Wait Time" and computed it four
+ * different ways: three subtracted talk from total and never read `waitsec` at
+ * all, and the fourth fell back to printing the talk time when `waitsec` was
+ * missing. On a queue call the subtraction is not merely imprecise — the hold
+ * music sits inside both figures, so it lands on 00:00, and a queue whose
+ * waits were never recorded reads as answered instantly.
+ *
+ * So the rule differs by call type, deliberately:
+ *   - queue call, `waitsec` present  -> show it, it is the switch's own figure
+ *   - queue call, `waitsec` absent   -> show a dash; nothing is known, and a
+ *                                       plausible-looking number is worse than
+ *                                       an honest blank
+ *   - anything else                  -> the subtraction stands, as before
+ *
+ * Non-queue rows keep their existing behaviour so nothing that reads correctly
+ * today changes.
+ */
+export const formatCallWaitTime = (row: any, blank = '—'): string => {
+  if (isQueueCall(row)) {
+    const measured = queueWaitSeconds(row);
+    return measured === null ? blank : formatSecondsToMMSS(measured);
+  }
+  return formatSecondsToMMSS(callWaitSeconds(row));
+};
 
 /**
  * Which queue a call belongs to. Mirrors `isMonitoringCallForForwardValue`,
@@ -148,15 +182,35 @@ export type QueueCallStats = {
   avgHandleSec: number | null;
   /** Longest any caller waited in this queue over the range. */
   longestWaitSec: number | null;
-  /** Share of answered calls picked up inside SERVICE_LEVEL_TARGET_SEC. */
+  /** Share of answered calls picked up inside `targetSec`. */
   serviceLevelPct: number | null;
+  /** The counts behind it, so several queues can be summed into one service
+      level instead of averaging their percentages. */
+  answeredWithinTarget: number;
+  /** Answered calls whose wait was recorded - the only ones that can be judged. */
+  answeredMeasured: number;
+  /** The seconds that share was measured against: the queue's own, else 20. */
+  targetSec: number;
   /** Total time agents spent talking to this queue's callers. */
   talkSec: number;
   /** One row per agent who answered for this queue, busiest first. */
   agents: QueueAgentStats[];
 };
 
-export const useCallStats = (selectedRange: { from: string; to: string }) => {
+export type CallStatsOptions = {
+  /**
+   * Each queue's own answering target in seconds, keyed by queue uuid. A queue
+   * absent here is measured against the platform's SERVICE_LEVEL_TARGET_SEC —
+   * the same fallback the server-side Queue report applies — so the two
+   * screens can never quote different service levels for the same queue.
+   */
+  targetSecondsByQueue?: Record<string, number>;
+};
+
+export const useCallStats = (
+  selectedRange: { from: string; to: string },
+  options: CallStatsOptions = {},
+) => {
   const { data, isPending } = useQuery({
     queryKey: ['sharedCallStats', selectedRange?.from, selectedRange?.to],
     queryFn: () => callList({ page: 1, limit: CDR_LIMIT, filter_date: selectedRange }),
@@ -175,6 +229,7 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
   const rows = data?.rows;
   const callStats = data?.callStats;
   const totalCount = data?.totalCount;
+  const targetSecondsByQueue = options.targetSecondsByQueue || EMPTY_TARGETS;
 
   return useMemo(() => {
     const safeRows: any[] = rows || [];
@@ -205,6 +260,8 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
       waitCount: number;
       longestWait: number;
       withinTarget: number;
+      /** The seconds this queue's service level is measured against. */
+      targetSec: number;
       agents: Record<string, AgentBucket>;
     };
     const working: Record<string, QueueBucket> = {};
@@ -245,6 +302,7 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
           waitCount: 0,
           longestWait: 0,
           withinTarget: 0,
+          targetSec: targetSecondsByQueue[queueKey] ?? SERVICE_LEVEL_TARGET_SEC,
           agents: {},
         };
       }
@@ -273,7 +331,7 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
       if (queueWait !== null) {
         bucket.waitTotal += queueWait;
         bucket.waitCount += 1;
-        if (queueWait <= SERVICE_LEVEL_TARGET_SEC) bucket.withinTarget += 1;
+        if (queueWait <= bucket.targetSec) bucket.withinTarget += 1;
       }
 
       // Which of our people took it. Only a real extension counts — a caller's
@@ -309,6 +367,9 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
         avgHandleSec: bucket.answered ? bucket.handleTotal / bucket.answered : null,
         longestWaitSec: bucket.waitCount ? bucket.longestWait : null,
         serviceLevelPct: bucket.waitCount ? (bucket.withinTarget / bucket.waitCount) * 100 : null,
+        answeredWithinTarget: bucket.withinTarget,
+        answeredMeasured: bucket.waitCount,
+        targetSec: bucket.targetSec,
         talkSec: bucket.handleTotal,
         agents: Object.entries(bucket.agents)
           .map(([extension, agent]) => ({
@@ -343,5 +404,5 @@ export const useCallStats = (selectedRange: { from: string; to: string }) => {
       sampledRowCount: safeRows.length,
       totalCount: count,
     };
-  }, [rows, callStats, totalCount, isPending]);
+  }, [rows, callStats, totalCount, isPending, targetSecondsByQueue]);
 };
