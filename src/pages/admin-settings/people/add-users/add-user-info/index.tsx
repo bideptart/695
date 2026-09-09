@@ -19,6 +19,7 @@ import { AlertTriangle, Info, Minus, Plus, RefreshCw, Trash2 } from 'lucide-reac
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { NEW_PERSON_ROLE_KEY, readNewPersonRole } from '@/lib/role-permission-defaults';
 import { decideInviteRole, describeRole, roleWarning, toRoleChoice } from '@/lib/invite-role';
+import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import {
   blocksInvite,
   clashForField,
@@ -787,7 +788,10 @@ const AddUserInfo = ({
                     value={watch(`users.${index}.role`)}
                     options={roleList.map(
                       (role: { name: string; role_uuid: string; type: string; uuid: string }) => ({
-                        label: role?.name,
+                        /* The same friendly name every other People screen shows
+                           ("Location admin", not MANAGER). A custom role keeps
+                           the name the company gave it. */
+                        label: roleDisplayName(role?.name),
                         value: role?.type === 'custom' ? role?.uuid : role?.role_uuid,
                       }),
                     )}

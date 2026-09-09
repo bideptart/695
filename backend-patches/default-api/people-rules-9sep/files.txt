@@ -1,0 +1,8 @@
+dist/controllers/UserController.js
+dist/helpers/adminScope.js
+dist/helpers/roleGuard.js
+dist/middlewares/PermissionGuard.js
+dist/middlewares/WorkdayPermissionGuard.js
+dist/services/AdminScopeService.js
+dist/services/RoleResolverService.js
+migrations/20260909190000-invited-users-pending.js

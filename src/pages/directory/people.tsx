@@ -8,12 +8,25 @@ import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { useInstantMeeting } from '@/hooks/use-instant-meeting';
-import { PERSON_STATE_LABEL, usePeopleRows, type PersonRow } from './people-rows';
+import {
+  PERSON_STATE_LABEL,
+  SKILL_STARS_MAX,
+  STATUS_FILTER_OPTIONS,
+  stateOfStatusFilter,
+  usePeopleRows,
+  type PersonRow,
+} from './people-rows';
 import RemovedPeople from './people-removed';
 import { useDirectoryFavourites } from './use-directory-favourites';
 import { useUser } from '@/hooks/use-user';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { deleteMember, reactivateMember, removeAssignNumber, suspendMember } from '@/services/api';
+import {
+  deleteMember,
+  reactivateMember,
+  removeAssignNumber,
+  resendInvite,
+  suspendMember,
+} from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import AlertConfirm from '@/components/custom/alert-confirm';
@@ -35,8 +48,8 @@ import { buildRosterCsv, rosterFileName, toExportRow } from '@/lib/user-roster-e
  * Directory ▸ People — the organisation roster.
  *
  * Everyone in the org with their role, department, extension, the queues they
- * take (the platform's nearest thing to an ACD skill), live presence, and one
- * click to call, message or start video.
+ * take, their rated skills, live presence, and one click to call, message or
+ * start video.
  *
  * Row actions reuse the platform's own person editor rather than inventing a
  * second one: "Edit" opens Update Forwarding, and every action is gated on the
@@ -45,14 +58,16 @@ import { buildRosterCsv, rosterFileName, toExportRow } from '@/lib/user-roster-e
  * WHAT THE GATES HERE ARE, AND ARE NOT
  *
  * The buttons below are hidden or shown from the role's permission tree
- * (account_setting.access.USER.action.edit / .delete). That is a browser-side
- * courtesy: it keeps people from seeing buttons that would fail or that they
- * should not use. The server does not read this tree at all — its only check
- * on these routes is the stored role string (whether the caller is ADMIN), so
- * nothing here should be described as enforcement. It is the same gate for
- * all three actions on purpose: Edit and Change role used to demand the ADMIN
- * role as well, while Remove did not, so a custom role holding the edit
- * permission could delete a colleague but not rename them.
+ * (account_setting.access.USER.action.edit / .delete). Hiding a button is a
+ * courtesy: it keeps people from seeing buttons that would fail. The real
+ * check is on the server, which reads the same tree on the People routes
+ * (and on media, devices and company settings), and checks the caller's
+ * admin scope on remove, edit, role change, restore and suspend. So a hidden
+ * button and a refused request are the same decision made twice, and the
+ * server's is the one that counts. It is the same gate for all three actions
+ * on purpose: Edit and Change role used to demand the ADMIN role as well,
+ * while Remove did not, so a custom role holding the edit permission could
+ * delete a colleague but not rename them.
  *
  * ONE PAGE AT A TIME
  *
@@ -60,14 +75,14 @@ import { buildRosterCsv, rosterFileName, toExportRow } from '@/lib/user-roster-e
  * uses. It used to ask for 500 rows once, and any company larger than that
  * was silently cut off — with an export button that still said "everybody".
  * Search and Location go to the server (it matches name, e-mail, extension and
- * the location's name); Groups and Presence are only known once the page has
- * arrived, so they narrow the page on screen. The export covers exactly the
+ * the location's name); Groups, Presence and Status are only known once the
+ * page has arrived, so they narrow the page on screen. The export covers exactly the
  * rows on screen and its label says so.
  *
  * STATES
  *
- * Every person has a state as well as a presence: Pending (invited, not yet
- * signed in), Active, Suspended (an administrator switched them off), and
+ * Every person has a state as well as a presence: Invited (has not accepted
+ * the invite yet), Active, Suspended (an administrator switched them off), and
  * Removed (soft-deleted, restorable for 72 hours on the Removed tab). The
  * pill in the Status column is the state; Presence stays what it was. What
  * Suspended actually blocks today is written on the pill itself, and it must
@@ -115,10 +130,12 @@ const People = () => {
   } = useMyPresenceControl();
   const { features } = useCompanyFeatures();
 
-  /* Browser-side only — see the note at the top of the file. The server's gate
-     on every one of these routes is the stored role string, not this tree. */
+  /* The same tree the server reads on these routes — see the note at the top
+     of the file. Hiding a button here only saves somebody a refused request. */
   const userAccess = features?.plan_features?.account_setting?.access?.USER?.action;
-  const isAdmin = user?.user_info?.role === 'ADMIN';
+  /* The Activity page is a report, so the button follows the reports
+     permission the Reports pages are guarded with, not the raw role string. */
+  const canViewActivity = Boolean(features?.plan_features?.reports?.IS_SHOW);
   const canEdit = Boolean(userAccess?.edit);
   const canAssignCallerId = Boolean(
     features?.plan_features?.virtual_numbers?.action?.assign_number,
@@ -127,6 +144,9 @@ const People = () => {
   /* Trial accounts and people without the add permission don't get an invite
      button that would fail. */
   const canInvite = Boolean(userAccess?.add) && user?.company_info?.is_trial !== 'Y';
+  /* Sending an invite again is the same permission as sending it the first
+     time. The server refuses it for anybody who has already accepted. */
+  const canResendInvite = Boolean(userAccess?.add);
   const canDelete = Boolean(userAccess?.delete);
 
   const queryClient = useQueryClient();
@@ -180,6 +200,26 @@ const People = () => {
     },
   });
 
+  /* Send the invite link again to somebody who has not accepted it yet. The
+     server makes a new link and the old one stops working. */
+  const {
+    mutate: resendInviteTo,
+    isPending: isResendingInvite,
+    variables: resendingUuid,
+  } = useMutation({
+    mutationKey: ['resendInvite'],
+    mutationFn: (uuid: string) => resendInvite({ user_uuid: uuid }),
+    onSuccess: () => {
+      handleAlert({ text: 'Invite sent again. The link works for 3 days.', type: 'success' });
+    },
+    onError: (error: any) => {
+      handleAlert({
+        text: error?.response?.data?.message || 'The invite could not be sent. Please try again.',
+        type: 'error',
+      });
+    },
+  });
+
   const { mutate: removeCallerId, isPending: isUnassigning } = useMutation({
     mutationFn: removeAssignNumber,
     onSuccess: (data: any) => {
@@ -218,6 +258,7 @@ const People = () => {
   const [department, setDepartment] = useState('All');
   const { isFavourite, toggleFavourite } = useDirectoryFavourites();
   const [presence, setPresence] = useState('Any');
+  const [status, setStatus] = useState('Any');
   const [open, setOpen] = useState<PersonRow | null>(null);
   const [editing, setEditing] = useState<PersonRow | null>(null);
 
@@ -238,15 +279,17 @@ const People = () => {
   }, [rows]);
 
   /* Search and location already went to the server; this narrows the page
-     that came back by the two filters the server does not know about. */
+     that came back by the three filters the server does not know about. */
+  const statusFilter = stateOfStatusFilter(status);
   const visible = useMemo(
     () =>
       rows.filter((row) => {
         if (department !== 'All' && row.department !== department) return false;
         if (presence !== 'Any' && row.presence !== presence) return false;
+        if (statusFilter && row.state !== statusFilter) return false;
         return true;
       }),
-    [rows, department, presence],
+    [rows, department, presence, statusFilter],
   );
 
   const onQueue = rows.filter((row) => row.tone === 'good').length;
@@ -349,6 +392,12 @@ const People = () => {
               options={presences}
               onChange={setPresence}
             />
+            <FilterChip
+              label="Status"
+              value={status}
+              options={STATUS_FILTER_OPTIONS}
+              onChange={setStatus}
+            />
             <SearchChip value={search} onChange={setSearch} placeholder="Search people" />
             <span className="fchip" style={{ marginLeft: 'auto' }}>
               {total ? (
@@ -414,14 +463,15 @@ const People = () => {
               <th>Groups</th>
               <th>Location</th>
               <th>Numbers</th>
-              <th>ACD skills</th>
+              <th>Queues</th>
+              <th>Skills</th>
               <th>Presence</th>
               <th>Contact</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
-              <EmptyRow span={9} message="Loading the roster…" />
+              <EmptyRow span={10} message="Loading the roster…" />
             ) : visible.length ? (
               visible.map((row: PersonRow) => (
                 <tr key={row.uuid}>
@@ -484,8 +534,27 @@ const People = () => {
                     ) : null}
                   </td>
                   <td>
+                    {row.queues.length ? (
+                      row.queues.join(', ')
+                    ) : (
+                      <span style={{ color: 'var(--ink-4)' }}>—</span>
+                    )}
+                  </td>
+                  {/* Rated skills from the Skills feature, best first, on the
+                      same one-to-five scale the drawer's Skills tab uses. */}
+                  <td>
                     {row.skills.length ? (
-                      row.skills.join(', ')
+                      <span className="flex flex-wrap items-center gap-1">
+                        {row.skills.map((skill) => (
+                          <span
+                            key={skill.id}
+                            className="tag neu"
+                            title={`${skill.name}: ${skill.stars} of ${SKILL_STARS_MAX} stars`}
+                          >
+                            {skill.name} {skill.stars}/{SKILL_STARS_MAX}
+                          </span>
+                        ))}
+                      </span>
                     ) : (
                       <span style={{ color: 'var(--ink-4)' }}>—</span>
                     )}
@@ -583,7 +652,19 @@ const People = () => {
                           <Ic n="sliders" size={12} />
                         </button>
                       ) : null}
-                      {isAdmin ? (
+                      {canResendInvite && row.state === 'PENDING' ? (
+                        <button
+                          type="button"
+                          className="mini"
+                          title={`Resend invite to ${row.name}`}
+                          aria-label={`Resend invite to ${row.name}`}
+                          disabled={isResendingInvite && resendingUuid === row.uuid}
+                          onClick={() => resendInviteTo(row.uuid)}
+                        >
+                          <Ic n="send" size={12} />
+                        </button>
+                      ) : null}
+                      {canViewActivity ? (
                         <button
                           type="button"
                           className="mini"
@@ -669,7 +750,7 @@ const People = () => {
               ))
             ) : (
               <EmptyRow
-                span={9}
+                span={10}
                 message={
                   rows.length
                     ? 'Nobody on this page matches those filters.'
@@ -797,8 +878,18 @@ const People = () => {
               <span className="v num">{open.phone || '—'}</span>
             </div>
             <div className="kv">
-              <span className="k">ACD skills</span>
-              <span className="v">{open.skills.length ? open.skills.join(', ') : '—'}</span>
+              <span className="k">Queues</span>
+              <span className="v">{open.queues.length ? open.queues.join(', ') : '—'}</span>
+            </div>
+            <div className="kv">
+              <span className="k">Skills</span>
+              <span className="v">
+                {open.skills.length
+                  ? open.skills
+                      .map((skill) => `${skill.name} ${skill.stars}/${SKILL_STARS_MAX}`)
+                      .join(' · ')
+                  : '—'}
+              </span>
             </div>
 
             <div className="ac-acts" style={{ marginTop: 14 }}>

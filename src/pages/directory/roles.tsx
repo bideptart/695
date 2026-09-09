@@ -143,12 +143,16 @@ const Roles = () => {
         title="Roles"
         description="What each person sees in this app — and how many people hold each role."
         /* Honest about where the gate is. The tick boxes decide what this app
-           shows and hides; the server checks only whether somebody is the
-           Account owner. Saying "enforced" here would be untrue. */
+           shows and hides, and the server reads the same tree on the People
+           routes, media, devices and company settings, plus admin scope on
+           remove / edit / role change / restore / suspend. Roles management
+           itself has no tree key yet, so it stays owner-and-admin only. */
         note={
           <>
-            A role decides what a person can see and open <b>in this app</b>. The server itself
-            checks only whether someone is the <b>Account owner</b>; the owner role is built in
+            A role decides what a person can see and open <b>in this app</b>. The server checks a
+            role's permissions on the People routes, media, devices and company settings, and
+            checks admin scope on remove, edit, role change, restore and suspend. Roles themselves
+            can only be managed by the <b>Account owner</b> and admins; the owner role is built in
             and cannot be changed here.
           </>
         }

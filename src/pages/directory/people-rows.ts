@@ -8,6 +8,7 @@ import { useLiveContactCentre, KPI_REFRESH_MS } from '@/hooks/use-live-contact-c
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { getAgentLiveState } from '@/pages/performance/agent-rows';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
+import { useMembersSkills } from '@/hooks/use-queue-skills';
 
 /**
  * The organisation roster, as the console's People page reads it.
@@ -55,9 +56,9 @@ export type PersonState = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REMOVED';
 /** How each state reads on screen, and the honest note behind it. */
 export const PERSON_STATE_LABEL: Record<PersonState, { label: string; tone: PresenceTone; note: string }> = {
   PENDING: {
-    label: 'Pending',
+    label: 'Invited',
     tone: 'warn',
-    note: 'Invited, has not signed in yet. Cannot sign in until the invitation is accepted.',
+    note: 'Has not accepted the invite yet. Roles can be changed once they have signed in.',
   },
   ACTIVE: { label: 'Active', tone: 'good', note: 'Can sign in and use their phone.' },
   SUSPENDED: {
@@ -67,6 +68,38 @@ export const PERSON_STATE_LABEL: Record<PersonState, { label: string; tone: Pres
   },
   REMOVED: { label: 'Removed', tone: 'idle', note: 'Removed. Can be restored for 72 hours.' },
 };
+
+/** The states the Status filter offers, in the order they are listed. Removed
+    people have their own tab, so that state is not a filter here. */
+export const STATUS_FILTER_STATES: PersonState[] = ['ACTIVE', 'PENDING', 'SUSPENDED'];
+
+/** "Any", then the same labels the pill shows — one map, so the filter and the
+    pill can never disagree about what a state is called. */
+export const STATUS_FILTER_OPTIONS: string[] = [
+  'Any',
+  ...STATUS_FILTER_STATES.map((state) => PERSON_STATE_LABEL[state].label),
+];
+
+/** The state behind a filter label, or null for "Any". */
+export const stateOfStatusFilter = (label: string): PersonState | null =>
+  STATUS_FILTER_STATES.find((state) => PERSON_STATE_LABEL[state].label === label) ?? null;
+
+/**
+ * A skill a person has been rated on, from the Skills feature
+ * (`POST /api/campaign/skills/users/get`, the same rows the drawer's Skills
+ * tab and the queue member list read).
+ */
+export type PersonSkill = {
+  id: string;
+  name: string;
+  stars: number;
+};
+
+/** The rating scale the Skills feature uses: one to five stars. The star
+    control defaults to five and the queue rules clamp every rating to 1–5;
+    there is no separate named constant for it in the feature, so it is
+    written down once here for the roster. */
+export const SKILL_STARS_MAX = 5;
 
 export type PersonRow = {
   uuid: string;
@@ -91,7 +124,11 @@ export type PersonRow = {
   phone: string;
   /** Outbound number assigned to the user; blank until one is assigned. */
   callerId: string;
-  skills: string[];
+  /** The queues whose member list has this person. */
+  queues: string[];
+  /** Rated skills from the Skills feature, best first. Empty until the
+      skills request has answered, or when nobody has rated them. */
+  skills: PersonSkill[];
   /** Live state from the socket — On Call, Offline, Available… */
   presence: string;
   /** The availability stored against the person, which an admin can change. */
@@ -183,6 +220,15 @@ export const usePeopleRows = (query?: PeopleQuery) => {
 
   const roster: any[] = useMemo(() => (Array.isArray(page?.rows) ? page.rows : []), [page]);
 
+  /* One request for every rated skill of everybody on this page, keyed by
+     uuid. The same hook the queue member list uses, so a rating shows the
+     same here as it does there. */
+  const rosterUuids = useMemo(
+    () => roster.map((person: any) => String(person?.uuid || '')).filter(Boolean),
+    [roster],
+  );
+  const { byUser: skillsByUser } = useMembersSkills(rosterUuids);
+
   /* One request for every person's state, joined by uuid below. Refreshed on
      the same clock as the roster, and invalidated by suspend / reactivate /
      remove / restore. A failed request leaves every state null, and the
@@ -267,10 +313,20 @@ export const usePeopleRows = (query?: PeopleQuery) => {
         const extension = String(person?.extension || '');
         const keys = [person?.uuid, person?.user_uuid, extension].filter(Boolean).map(String);
 
-        // Queue membership is the platform's nearest thing to an ACD skill.
-        const skills = queues
+        // The queues this person is a member of. Shown as Queues, not as
+        // skills: the real skills come from the Skills feature below.
+        const memberOfQueues = queues
           .filter((queue: any) => queue.memberKeys.some((key: string) => keys.includes(key)))
           .map((queue: any) => queue.name);
+
+        const skills: PersonSkill[] = (skillsByUser[String(person?.uuid || '')] || [])
+          .map((rated: any) => ({
+            id: String(rated?.skill_id || ''),
+            name: String(rated?.name || 'Skill'),
+            stars: Number(rated?.stars) || 0,
+          }))
+          .filter((skill) => skill.id && skill.stars > 0)
+          .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name));
 
         const live = getAgentLiveState(extension, usersOnlineStatus, activeQueueCalls);
         const role = person?.custom_role_data?.name || person?.role_data?.name || person?.role || '';
@@ -298,6 +354,7 @@ export const usePeopleRows = (query?: PeopleQuery) => {
           jobTitle: person?.job_title || '',
           phone: person?.phone || person?.mobile || '',
           callerId: person?.caller_id || '',
+          queues: memberOfQueues,
           skills,
           presence: live.status,
           availability: (() => {
@@ -319,7 +376,7 @@ export const usePeopleRows = (query?: PeopleQuery) => {
           raw: person,
         };
       }),
-    [roster, queues, usersOnlineStatus, activeQueueCalls, departmentByUser, sites, stateByUuid, scopeByUuid, scopeDirectory],
+    [roster, queues, usersOnlineStatus, activeQueueCalls, departmentByUser, sites, stateByUuid, scopeByUuid, scopeDirectory, skillsByUser],
   );
 
   /** Every location the company has, for a filter that must list locations the

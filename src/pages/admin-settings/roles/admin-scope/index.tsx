@@ -7,10 +7,10 @@
  * else. "Location admin, in Delhi." "Group admin, for Sales."
  *
  * The scope is saved on the person's own record through POST /api/person/scope/:uuid
- * and the server reads it on every request that acts on a person (edit, remove,
- * change role, suspend, reactivate, restore). The server check runs in report
- * mode until it is switched on: it writes down what it would have refused and
- * lets the request through. The card says exactly that.
+ * and the server enforces it on every request that acts on a person (remove,
+ * edit, change role, restore, suspend, reactivate): a request outside the
+ * caller's scope is refused. Lists and reports do not filter by scope yet, so
+ * an administrator still sees everybody. The card says exactly that.
  *
  * The rules — who may set a scope, what a valid one is — are in
  * `lib/admin-scope.ts`, the same rules the server applies. This file is only the
@@ -218,12 +218,13 @@ const AdminScopePage = () => {
                   ? 'Every administrator except the account owner. Anybody without a scope covers the whole company, which is what happens today.'
                   : 'Nobody holds an admin role yet, apart from the account owner. Give somebody one under Roles first.'
               }
-              status="coming-soon"
+              status="active"
               note={
                 <>
-                  Saved now. Enforced on the server in report mode until switched on: the server
-                  writes down what it would have refused, and does not refuse it yet. The account
-                  owner always covers the whole company.
+                  Enforced on the server for remove, edit, role change, restore and suspend: a
+                  request outside somebody's scope is refused. Lists and reports do not filter by
+                  scope yet, so an administrator still sees everybody. The account owner always
+                  covers the whole company.
                 </>
               }
             >
