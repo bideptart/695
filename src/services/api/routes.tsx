@@ -774,6 +774,22 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/did/call-forwarding',
   },
+  /* Rename a number in its own did_name column (durable: survives Remove
+     forwarding and Release). The number's uuid is appended to the URL. */
+  UPDATE_DID_LABEL: {
+    METHOD: 'PATCH',
+    URL: '/api/did',
+  },
+  /* Voicemail workflow: who owns a message, whether it is resolved, and the
+     note on it. The call's uuid is appended to the GET URL. */
+  VOICEMAIL_ACTION_GET: {
+    METHOD: 'GET',
+    URL: '/api/tenant/voicemail/action',
+  },
+  VOICEMAIL_ACTION_SET: {
+    METHOD: 'POST',
+    URL: '/api/tenant/voicemail/action',
+  },
   CALL_HANDLING_LIST: {
     URL: '/api/tenant/call-handling/template/list',
     METHOD: 'POST',
@@ -1113,6 +1129,26 @@ export const routes = {
   DISPOSITION_DELETE: {
     METHOD: 'DELETE',
     URL: '/api/campaign/disposition/delete',
+  },
+  SKILL_LIST: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/list',
+  },
+  SKILL_UPSERT: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/upsert',
+  },
+  SKILL_DELETE: {
+    METHOD: 'DELETE',
+    URL: '/api/campaign/skills/delete',
+  },
+  USER_SKILLS_GET: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/user/get',
+  },
+  USER_SKILLS_SET: {
+    METHOD: 'POST',
+    URL: '/api/campaign/skills/user/set',
   },
   RUNNING_CAMPIGN_LIST: {
     METHOD: 'POST',

@@ -71,6 +71,16 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           enabled: true,
           visible: Boolean(features?.plan_features?.account_setting?.access?.SITE?.action?.view),
         },
+        {
+          /* The company's handsets and who each belongs to. Beside locations,
+             not under People: a room phone has no person, and the reference
+             products keep phones with the office for the same reason. */
+          title: 'Desk phones',
+          icon: 'PhoneIcon',
+          path: '/admin-settings/desk-phones',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
       ].filter(Boolean),
     },
     {
@@ -220,6 +230,15 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           title: 'Call Queues',
           path: '/admin-settings/phone/queues',
           icon: 'CallQueue',
+          enabled: Boolean(features?.plan_features?.phone_system_action?.access?.QUEUE),
+          visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
+        },
+        {
+          /* Skills only matter to queue routing, so they sit beside queues
+             and share the queue permission. */
+          title: 'Skills',
+          path: '/admin-settings/phone/skills',
+          icon: 'Star',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.QUEUE),
           visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
         },

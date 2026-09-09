@@ -40,6 +40,7 @@ export const FORWARDING_TAB_CONSTANT = {
   BASIC_INFORMATION: 'Basic Information',
   SETTING_PERMISSIONS: 'Settings & Permissions',
   GREETING_NOTIFICATION: 'Media',
+  SKILLS: 'Skills',
   CALL_RULES: 'Call Rules',
 };
 
@@ -47,6 +48,7 @@ export const ERROR_TYPES = {
   [FORWARDING_TAB_CONSTANT.BASIC_INFORMATION]: 'basic',
   [FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS]: 'settings',
   [FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION]: 'greetings',
+  [FORWARDING_TAB_CONSTANT.SKILLS]: 'skills',
   [FORWARDING_TAB_CONSTANT.CALL_RULES]: 'callRules',
 };
 
@@ -327,8 +329,9 @@ export const getDepartmentTimeoutOptions = (companySettings: unknown, current?: 
 
 export const DEVICE_TYPE_NAME_CONST = {
   web: 'Desktop',
-  pstn: 'ATA Device',
+  pstn: 'Outside number',
   mobile: 'Mobile',
+  desk: 'Desk phone',
 } as const;
 
 export const holidaySchema = yup.object().shape({

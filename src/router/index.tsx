@@ -73,6 +73,7 @@ const CompanyEmergency = lazy(
 const CompanyMessagingPage = lazy(() => import('@/pages/admin-settings/company/company-messaging'));
 const CompanyPoliciesPage = lazy(() => import('@/pages/admin-settings/company/company-policies'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
+const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
 const Performance = lazy(() => import('@/pages/performance'));
 const Login = lazy(() => import('@/pages/login'));
@@ -99,6 +100,7 @@ const PastMeetings = lazy(() => import('@/pages/video-meetings/past-meetings'));
 const AllRecording = lazy(() => import('@/pages/video-meetings/recordings/all-recording'));
 const MyRecording = lazy(() => import('@/pages/video-meetings/recordings/my-recording'));
 const CallQueues = lazy(() => import('@/pages/admin-settings/phone-systems/call-queue'));
+const SkillsPage = lazy(() => import('@/pages/admin-settings/phone-systems/skills'));
 const GreetingDetailsPage = lazy(() => import('@/pages/greetings'));
 const GreetingContent = lazy(() => import('@/pages/greetings/greetings-content'));
 const Plan = lazy(loadBillingPlan);
@@ -231,6 +233,7 @@ const BILLING_ELEMENTS: Record<string, ReactElement> = {
 /* Admin ▸ Users reuses the Directory screens rather than keeping a second,
    older implementation of the same lists. Same components, same actions. */
 const DirectoryPeople = lazy(() => import('@/pages/directory/people'));
+const DeskPhones = lazy(() => import('@/pages/admin-settings/people/desk-phones'));
 const DirectoryGroups = lazy(() => import('@/pages/directory/groups'));
 const DirectoryRoles = lazy(() => import('@/pages/directory/roles'));
 const AdminScope = lazy(() => import('@/pages/admin-settings/roles/admin-scope'));
@@ -257,8 +260,32 @@ const AuthProvider = lazy(() => import('@/auth/auth-provider'));
 const AuthRemover = lazy(() => import('@/auth/auth-remover'));
 const AuthLayout = lazy(() => import('@/layout/auth-layout'));
 const PlanPendingGuard = lazy(() => import('@/auth/plan-pending-guard'));
+const HubspotDialer = lazy(() => import('@/pages/hubspot-dialer'));
+const CrmWidget = lazy(() => import('@/pages/crm-widget/widget-shell'));
 
 export const router = createBrowserRouter([
+  {
+    // No AuthProvider here on purpose -- see widget-shell.tsx. A redirect out of
+    // this route lands somewhere the embedding CRM is not allowed to frame.
+    path: '/crm-widget',
+    element: <CrmWidget />,
+    errorElement: <ErrorPage text="Error Occurred" />,
+  },
+  {
+    path: '/hubspot-dialer',
+    element: (
+      <PlanPendingGuard>
+        <AuthProvider>
+          <SocketEventsProvider>
+            <JitsiContextProvider>
+              <HubspotDialer />
+            </JitsiContextProvider>
+          </SocketEventsProvider>
+        </AuthProvider>
+      </PlanPendingGuard>
+    ),
+    errorElement: <ErrorPage text="Error Occurred" />,
+  },
   {
     path: '/no-organization',
     element: <NoOrganization />,
@@ -650,6 +677,7 @@ export const router = createBrowserRouter([
                   { path: 'calling', element: <CompanyCalling /> },
                   { path: 'messaging', element: <CompanyMessagingPage /> },
                   { path: 'policies', element: <CompanyPoliciesPage /> },
+                  { path: 'desk-phone-settings', element: <CompanyDeskPhonesPage /> },
                   {
                     /* Administrator-only. It holds the sign-in policy, and the
                            phone-system permission is far too wide a key for that. */
@@ -859,6 +887,20 @@ export const router = createBrowserRouter([
                 }}
               />
             ),
+          },
+          {
+            /* The company's desk phones (Yealink, Poly) and who each belongs
+               to. Administrator-only: it hands out SIP credentials. */
+            path: 'desk-phones',
+            id: 'desk-phones',
+            element: <ProtectedRoute element={<DeskPhones />} guard={{ adminOnly: true }} />,
+          },
+          {
+            /* First shipped under People on 7 Sep 2026; moved beside Company
+               the same day because a phone is a thing in a place (room phones
+               have no person). Old address still opens. */
+            path: 'people/desk-phones',
+            element: <Navigate to="/admin-settings/desk-phones" replace />,
           },
           {
             /* This page defines what every role in the company may do, and it
@@ -1151,6 +1193,21 @@ export const router = createBrowserRouter([
                 element: (
                   <ProtectedRoute
                     element={<CallQueues />}
+                    guard={{
+                      feature: 'phone_system_action.access.QUEUE',
+                      permission: 'phone_system_action.action.view',
+                    }}
+                  />
+                ),
+              },
+              {
+                /* Skills exist for queue routing, so they share the queue
+                   permission rather than waiting on a key of their own. */
+                path: 'skills',
+                id: 'skills',
+                element: (
+                  <ProtectedRoute
+                    element={<SkillsPage />}
                     guard={{
                       feature: 'phone_system_action.access.QUEUE',
                       permission: 'phone_system_action.action.view',

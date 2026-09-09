@@ -1,5 +1,6 @@
 import { useEffect, useState, type FC } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import SkillsTab from './skills-tab';
 import { yupResolver } from '@hookform/resolvers/yup';
 import {
   basicInitialState,
@@ -31,6 +32,8 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 import CommonSettingPermission from '@/components/common-settings';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { mergeCallForwarding } from '@/lib/call-forwarding-record';
+import { listDeskPhones } from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
+import { deskRowPayload, isDeskRowKey, mergeDeskPhoneRows, outsideNumberDigits, storedRowKey } from '@/lib/desk-phone-device-rows';
 
 // ========== Types =========
 interface DeviceOption {
@@ -93,6 +96,7 @@ const TABS_ORDER = [
   FORWARDING_TAB_CONSTANT.BASIC_INFORMATION,
   FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS,
   FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION,
+  FORWARDING_TAB_CONSTANT.SKILLS,
   FORWARDING_TAB_CONSTANT.CALL_RULES,
 ];
 
@@ -236,6 +240,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
         type: 'manual',
         message: 'Template is required',
       });
+      handleAlert({ text: 'Choose a template before saving.', type: 'error' });
       setActiveTab(FORWARDING_TAB_CONSTANT.BASIC_INFORMATION);
       return;
     }
@@ -256,6 +261,10 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
               message: validationError.message,
             });
           }
+        });
+        handleAlert({
+          text: `Fix the highlighted field under ${tabKey} before saving.`,
+          type: 'error',
         });
         setActiveTab(tabKey);
         return;
@@ -470,8 +479,9 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   });
 
   function transformPayloadNew(res: any[]) {
-    return res.map((item) => ({
+    return res.map((item) => isDeskRowKey(item?.key) ? deskRowPayload(item.key, item, selectedUser?.extension || '') : ({
       type: item?.type || 'web',
+      ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
       status: item.status ?? false,
       label: item.value.label || '',
       value: item?.key === 'web' ? selectedUser?.extension || '' : item.option?.value || '',
@@ -501,8 +511,24 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
     return obj;
   }
 
+  /* This person's desk phones (the list endpoint, filtered to their extension
+     and owner). Waited for before the form is seeded. */
+  const personPhones = useQuery({
+    queryKey: ['admin', 'desk-phones', 'for-person', data?.uuid, data?.extension],
+    queryFn: () => listDeskPhones({ search: String(data?.extension || ''), limit: 200, kind: 'user' }),
+    enabled: Boolean(data?.uuid && data?.extension),
+    retry: false,
+  });
+  const phonesSettled = !data?.extension || personPhones.isFetched || personPhones.isError;
+  const phoneRows =
+    personPhones.data?.kind === 'ok'
+      ? personPhones.data.list.result.filter(
+          (p) => p.owner?.uuid === data?.uuid || String(p.extension ?? p.sip_username ?? '') === String(data?.extension || ''),
+        )
+      : [];
+
   useEffect(() => {
-    if (!data?.uuid || !roleList.length || isSelectedTemplate) return;
+    if (!data?.uuid || !roleList.length || isSelectedTemplate || !phonesSettled) return;
     try {
       if (data?.uuid) {
         const roleID = data?.custom_role_uuid || data?.role_uuid;
@@ -531,12 +557,14 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
 
           // Build initial tempObj
           tempDeviceOptions.forEach((item) => {
-            const typeKey =
-              data?.extension !== item?.value ? item?.name || 'web' : item?.type || 'web';
+            const typeKey = storedRowKey(item, data?.extension || '');
             tempObj[typeKey] = {
               status: item?.status,
               isDefault: item?.isDefault,
               type: item?.type || 'web',
+              device: (item as any)?.device,
+              number: (item as any)?.number || '',
+              suggested: item?.type === 'pstn' ? data?.phone || '' : undefined,
               value: {
                 label: item?.label,
                 value: seedDeviceRingTime(
@@ -570,6 +598,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
               status: true,
               value: seedDeviceRingTime(undefined, companyDefaults?.settings),
               type: 'pstn',
+              suggested: data?.phone || '',
               option: {
                 label: selectedUser?.name || '',
                 value: selectedUser?.extension || '',
@@ -601,6 +630,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
               status: true,
               value: seedDeviceRingTime(undefined, companyDefaults?.settings),
               type: 'pstn',
+              suggested: data?.phone || '',
               option: {
                 label: selectedUser?.name || '',
                 value: selectedUser?.extension || '',
@@ -621,6 +651,13 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
           },
           personal: !!callHandlingData?.forward_calls?.personal,
         });
+
+        tempObj = mergeDeskPhoneRows(
+          tempObj,
+          phoneRows,
+          data?.extension || '',
+          seedDeviceRingTime(undefined, companyDefaults?.settings),
+        );
 
         setValue('callRules.incomingCall', {
           enabled: true,
@@ -817,7 +854,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
     } catch (error: any) {
       console.error('Something went wrong', error?.message);
     }
-  }, [data, roleList, isSelectedTemplate]);
+  }, [data, roleList, isSelectedTemplate, phonesSettled]);
 
   useEffect(() => {
     if (!data?.uuid || !isSelectedTemplate) return;
@@ -1056,6 +1093,12 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                 className="mcm-userform-body"
               >
                 <GreetingNotification customClass="h-full" />
+              </TabsContent>
+              <TabsContent value={FORWARDING_TAB_CONSTANT.SKILLS} className="mcm-userform-body">
+                <SkillsTab
+                  userUuid={data?.uuid}
+                  personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
+                />
               </TabsContent>
               <TabsContent value={FORWARDING_TAB_CONSTANT.CALL_RULES} className="mcm-userform-body">
                 <CallRules {...{ UUID: data?.uuid, userData: data }} customClass="h-full" />

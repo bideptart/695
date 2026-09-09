@@ -1345,6 +1345,45 @@ export const callForwarding = (data: any) => {
   });
 };
 
+/* Write a durable label into the number's did_name column. Returns a 404 until
+   the PATCH /api/did/:uuid route is bound on the API; the caller falls back to
+   the call-handling-blob write (callForwarding) in that case, so a label is
+   never lost while the backend catches up. */
+export const updateDidLabel = ({ uuid, did_name }: { uuid: string; did_name: string }) => {
+  return apiClient({
+    method: routes.UPDATE_DID_LABEL.METHOD,
+    url: `${routes.UPDATE_DID_LABEL.URL}/${uuid}`,
+    data: { did_name },
+  });
+};
+
+/* Voicemail workflow — who owns a message, whether it is resolved, and its note.
+   Keyed by the call's uuid. */
+export const getVoicemailAction = (callUuid: string) => {
+  return apiClient({
+    method: routes.VOICEMAIL_ACTION_GET.METHOD,
+    url: `${routes.VOICEMAIL_ACTION_GET.URL}/${callUuid}`,
+    /* One of these fires per voicemail row, so on a tenant where the route
+       isn't live yet a call list becomes a wall of toasts. The caller already
+       treats a failed read as "no state yet", not an error - see
+       voicemail-workflow.tsx. */
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+export const updateVoicemailAction = (data: {
+  call_uuid: string;
+  assigned_to?: string | null;
+  resolved?: boolean;
+  note?: string | null;
+}) => {
+  return apiClient({
+    method: routes.VOICEMAIL_ACTION_SET.METHOD,
+    url: routes.VOICEMAIL_ACTION_SET.URL,
+    data,
+  });
+};
+
 export const getCallHandlingList = (data: any) => {
   return apiClient({
     method: routes.CALL_HANDLING_LIST.METHOD,
@@ -2056,6 +2095,41 @@ export const deleteReposition = (data: any) => {
   return apiClient({
     method: routes.DISPOSITION_DELETE.METHOD,
     url: routes.DISPOSITION_DELETE.URL,
+    data,
+  });
+};
+export const getSkills = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_LIST.METHOD,
+    url: routes.SKILL_LIST.URL,
+    data,
+  });
+};
+export const upsertSkill = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_UPSERT.METHOD,
+    url: routes.SKILL_UPSERT.URL,
+    data,
+  });
+};
+export const deleteSkill = (data: any) => {
+  return apiClient({
+    method: routes.SKILL_DELETE.METHOD,
+    url: routes.SKILL_DELETE.URL,
+    data,
+  });
+};
+export const getUserSkills = (data: any) => {
+  return apiClient({
+    method: routes.USER_SKILLS_GET.METHOD,
+    url: routes.USER_SKILLS_GET.URL,
+    data,
+  });
+};
+export const setUserSkills = (data: any) => {
+  return apiClient({
+    method: routes.USER_SKILLS_SET.METHOD,
+    url: routes.USER_SKILLS_SET.URL,
     data,
   });
 };
