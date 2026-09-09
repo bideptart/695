@@ -48,7 +48,20 @@ export default tseslint.config(
       'react-hooks/exhaustive-deps': ['off'],
       '@typescript-eslint/ban-tslint-comment': 'error',
       '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-unused-vars': 'error',
+      /* An underscore prefix is this codebase's way of saying "deliberately
+         unused" - a caught error nobody inspects, a handler argument the
+         signature requires. Without these patterns every such place was an
+         error, so the rule was reporting convention rather than mistakes. */
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          args: 'after-used',
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          destructuredArrayIgnorePattern: '^_',
+        },
+      ],
       '@typescript-eslint/ban-ts-comment': 'error',
       'unused-imports/no-unused-imports': 'error',
     },

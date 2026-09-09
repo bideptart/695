@@ -596,178 +596,17 @@ const DialpadEndedScreen = ({
       setIsScheduling(true);
       try {
         const response = await createEventAndTask(eventTaskPayload);
-        console.log(response?.data, 'lllsss');
 
         handleAlert({
           text: response?.data?.data?.message || 'Callback scheduled successfully',
           type: 'success',
         });
-        console.log('Queue callback scheduled payload:', eventTaskPayload);
         setIsScheduleCallbackOpen(false);
       } catch (error) {
         console.error('Failed to schedule queue callback disposition', error);
       } finally {
         setIsScheduling(false);
       }
-      // if (isQueueCallSession) {
-      //   const queueDispositions = Array.isArray(session?.queueMetaData?.response?.agentDisposition)
-      //     ? session?.queueMetaData?.response?.agentDisposition
-      //     : [];
-      //   const selectedDisposition = queueDispositions[0] || null;
-      //   const dispositionName = selectedDisposition?.disposition?.name || null;
-      //   const queuePayload = {
-      //     disposition: {
-      //       disposition: dispositionName,
-      //       name: userName || null,
-      //       extension: user?.user_info?.extension || null,
-      //       uuid: user?.uuid || null,
-      //       createdAt: new Date().toISOString(),
-      //       _id: queueId || null,
-      //     },
-      //     contactId: contactId || null,
-      //     contactName: contactPhone || null,
-      //     contactPhone: contactPhone || null,
-      //     sipCallId: sipCallId || null,
-      //     source: 'QUEUE',
-      //     serviceDetail: {
-      //       name: queueName || null,
-      //       type: 'QUEUE',
-      //       uuid: queueId || null,
-      //     },
-      //     wrap_time_sec: currentWrapupSnapshot,
-      //     queueUuid: queueId || null,
-      //     callbackScheduledDate,
-
-      //   };
-
-      // try {
-      //   const response = await queueDisposition(queuePayload);
-      //   handleAlert({
-      //     text: getScheduleCallbackSuccessMessage(response),
-      //     type: 'success',
-      //   });
-      //   console.log('Queue callback scheduled payload:', queuePayload);
-
-      // } catch (error) {
-      //   console.error('Failed to schedule queue callback disposition', error);
-      // }
-      // } else if (hasCampaignSession) {
-      //   const campaignDispositions = Array.isArray(
-      //     session?.campaignMetaData?.response?.agentDisposition,
-      //   )
-      //     ? session?.campaignMetaData?.response?.agentDisposition
-      //     : [];
-      //   const selectedDisposition = campaignDispositions[0] || null;
-      //   const dispositionName = selectedDisposition?.disposition?.name || null;
-      //   const campaignPayload = {
-      //     disposition: {
-      //       disposition: dispositionName,
-      //       name: userName || null,
-      //       extension: user?.user_info?.extension || null,
-      //       uuid: user?.uuid || null,
-      //       createdAt: new Date().toISOString(),
-      //       _id: String(selectedDisposition?._id || '').trim() || null,
-      //     },
-      //     contactId: contactId || null,
-      //     contactName: contactName || null,
-      //     contactPhone: contactPhone || null,
-      //     sipCallId: sipCallId || null,
-      //     source: 'LEAD',
-      //     serviceDetail: {
-      //       name: campaignName || null,
-      //       type: campaignType || null,
-      //       uuid: campaignId || null,
-      //     },
-      //     wrap_time_sec: currentWrapupSnapshot,
-      //     campaignNumberId: campaignNumberId || null,
-      //     callbackScheduledDate,
-      //     //
-      //   };
-
-      //   try {
-      //     const response = await addDispositionInLeadContatc(campaignPayload);
-      //     handleAlert({
-      //       text: getScheduleCallbackSuccessMessage(response),
-      //       type: 'success',
-      //     });
-      //     console.log('Campaign callback scheduled payload:', campaignPayload);
-      //   } catch (error) {
-      //     console.error('Failed to schedule campaign callback disposition', error);
-      //   }
-      // } else {
-      //   const fallbackPayload = {
-      //     contactName: contactPhone || null,
-      //     contactPhone: contactPhone || null,
-      //     sipCallId: sipCallId || null,
-      //     source: 'CALL',
-      //     callbackScheduledDate
-      //     // disposition: {
-      //     //   disposition: null,
-      //     //   name: userName || null,
-      //     //   extension: user?.user_info?.extension || null,
-      //     //   uuid: user?.uuid || null,
-      //     //   createdAt: new Date().toISOString(),
-      //     //   _id: null,
-      //     // },
-      //     // contactId: contactId || null,
-      //     // contactName: contactName || null,
-      //     // contactPhone: contactPhone || null,
-      //     // sipCallId: sipCallId || null,
-      //     // source: 'CALLBACK',
-      //     // serviceDetail: {
-      //     //   name: null,
-      //     //   type: null,
-      //     //   uuid: null,
-      //     // },
-      //     // wrap_time_sec: currentWrapupSnapshot,
-      //     // campaignNumberId: campaignNumberId || null,
-      //     // queueUuid: null,
-      //     // callbackScheduledDate,
-      //   };
-
-      //   try {
-      //     const response = await addDispositionInLeadContatc(fallbackPayload);
-      //     handleAlert({
-      //       text: getScheduleCallbackSuccessMessage(response),
-      //       type: 'success',
-      //     });
-      //     console.log('Fallback callback scheduled payload:', fallbackPayload);
-
-      //     const eventTaskPayload = {
-      //       name: 'Call Back Schedule',
-      //       startTime: moment(selectedDateTime).format('YYYY-MM-DD HH:mm:ss'),
-      //       description: '',
-      //       category: 'TASK',
-      //       reminderMode: ['EMAIL', 'NOTIFICATION'],
-      //       reminder: true,
-      //       mode: 'CALL',
-      //       requestStatus: 'CALLBACK_SCHEDULED',
-      //       source: window?.location?.pathname.includes('/contact') ? 'CONTACT' : window?.location?.pathname.includes('/department/organization/') ? "DEPARTMENT" : 'DIALER',
-      //       sipCallId: sipCallId || null,
-      //       didNumber: user?.user_info?.caller_id || '',
-      //       timezone:
-      //         user?.settings?.operational_hours?.regional?.timezone?.value ||
-      //         Intl.DateTimeFormat().resolvedOptions().timeZone ||
-      //         'Asia/Kolkata',
-      //       members: [
-      //         {
-      //           extension: String(user?.user_info?.extension || '').trim(),
-      //           email: String(user?.user_info?.email || user?.email || '').trim(),
-      //           name: userName,
-      //           type: String(user?.role || user?.user_info?.role || 'ADMIN').toUpperCase(),
-      //           user_uuid: String(user?.uuid || '').trim(),
-      //         },
-      //       ],
-      //       details: {
-      //         contactName: contactName || ' ',
-      //         contactPhone: contactPhone || '',
-      //       },
-      //     };
-      //     await createEventAndTask(eventTaskPayload);
-      //   } catch (error) {
-      //     console.error('Failed to schedule callback with fallback payload', error);
-      //   }
-      // }
 
       /* Until now the chosen date was only logged: the lead never became a
          scheduled callback and nothing ever dialled it. The campaign service's

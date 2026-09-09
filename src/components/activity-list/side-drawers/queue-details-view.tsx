@@ -42,7 +42,6 @@ const QueueDetailsView = ({ rowData }: { rowData: any }) => {
   const siteInfo: any = safeJSONParse(site, {});
   const transformedCalls = departmentData?.calls || [];
   const routing = parseCallRoutingRecord(rowData?.call_flow);
-  console.log(transformedCalls, 'transformedCallstransformedCalls', departmentData);
 
   return (
     <>

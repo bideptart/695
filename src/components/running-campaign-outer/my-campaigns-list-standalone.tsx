@@ -336,7 +336,6 @@ const MyCampaignListStandalone = () => {
   }, []);
 
   const launchCampaign = async (campaign: any) => {
-    console.log('🚀 ~ handleJoinCampaign ~ campaign:', campaign);
     const { _id } = campaign || {};
 
     if (!_id) return;
@@ -449,7 +448,6 @@ const MyCampaignListStandalone = () => {
           }
 
           setActiveCampaign((prev: any) => ({ ...prev, manualStatus: campaignStatus }));
-          console.log('res-X', res);
           const rows = getCampaignRows(res);
           setCampaignContactCards(rows);
           openDialpad('maxi');

@@ -63,7 +63,6 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   const { data: dataSiteList = [] } = useGetSite();
   const { data: groupList = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const [dialMethod, setDialMethod] = useState<string>();
-  console.log(dialMethod, 'dialMethoddialMethod');
 
   const [schemaContext, setSchemaContext] = useState(null);
   const [modalState, setModalState] = useState<boolean>(false);

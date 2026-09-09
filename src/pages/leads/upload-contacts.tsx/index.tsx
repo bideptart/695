@@ -81,7 +81,8 @@ const UploadContacts: FC<IUploadContactProps> = ({
         if (!belongsTo) throw new Error('The list could not be created');
       }
       setUploadedInto(into);
-      const { groupLabel, ...rest } = payload;
+      /* The label is for the screen only; the request takes the id. */
+      const { groupLabel: _groupLabel, ...rest } = payload;
       return uploadContactInLead({ ...rest, belongsTo });
     },
     onSuccess: (data) => {

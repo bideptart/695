@@ -75,7 +75,6 @@ const QueueCallLogs = () => {
         row.original.avg_engage_time ? formatDuration(row.original.avg_engage_time) : '-',
     },
   ];
-  console.log(data?.data?.data?.result?.rows, 'data');
   const handleRefetchTableData = () => {
     mutateCallQueueList({
       page: 1,

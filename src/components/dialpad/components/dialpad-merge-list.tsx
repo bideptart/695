@@ -172,7 +172,6 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
     };
   }, []);
 
-  console.log('🚀 ~ DialpadMergeList ~ currentSession:', currentSession);
 
   return (
     <div className="flex h-full min-h-0 flex-col w-full">
@@ -196,7 +195,6 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
         ) : (
           <div className="mt-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y pr-1 sm:mt-3 sm:space-y-2">
             {otherLiveSessions.map((targetSession) => {
-              console.log('🚀 ~ DialpadMergeList ~ targetSession:', targetSession);
               const displayName = getDisplayName(targetSession);
               const displayNumber = getDisplayNumber(targetSession);
               const normalizedMergeTarget = normalizeMergeTarget(displayNumber);

@@ -432,7 +432,6 @@ export const isJsonString = (str: string, type = 'object') => {
   try {
     return JSON.parse(str);
   } catch (_) {
-    console.log('isJsonString:', _);
     if (type === 'array') {
       return [];
     }
@@ -1852,7 +1851,6 @@ export const connectMetaChannel = async (
     const response = await facebookAuthStart(channel, tenantId);
 
     const redirectUrl = response?.data?.data?.result?.url;
-    console.log(redirectUrl, 'redirectUrl');
 
     if (redirectUrl) {
       // Calculate center position
