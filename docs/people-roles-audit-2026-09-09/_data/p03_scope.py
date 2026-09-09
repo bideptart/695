@@ -14,7 +14,7 @@ ROWS = [
  "The screen says report mode and coming soon while production runs enforce, so the banner is the wrong way round. canActOn no longer exists (the 3 Sep row is closed by a different design).",
  "Fix the banner to say scope is enforced on delete / edit / role / restore / suspend, and list what it does not yet cover (list, reports, groups admin). Then retest one refusal.",
  ME,
- f"Live screenshot 9 Sep (Admin scope, four Group admins 'Whole company'). {LIVE_GUARD} dist PermissionGuard.js carries reason 'scope' (2) and RequireInScope (4); adminScope.js and AdminScopeService.js in dist (3 Sep 11:51).",
+ f"Live screenshot 9 Sep (Admin scope, four Group admins 'Whole company'). {LIVE_GUARD} dist PermissionGuard.js carries reason 'scope' (2) and RequireInScope (4); adminScope.js and AdminScopeService.js in dist (3 Sep 11:51). SHIPPED 9 Sep 17:44: Admin scope card now says Active and lists what is enforced and what is not.",
  "live screen + dist + env", "P2", f"{DELTA} s1.3, s2.5; {GD} s4B, rule 3"],
 
 ["3 Scope", "Scope belongs to the grant, not the person", "PARTIAL",
@@ -56,7 +56,7 @@ ROWS = [
  "Our Group admin can delete or re-role a member of their group; the references do not allow that.",
  "Product decision, then narrow the Group scope to membership, Active/duty and skills-in-group; leave identity verbs to Location admins and the owner.",
  YOU,
- "Code read 9 Sep; live screen shows four Group admins with whole-company scope.",
+ "Code read 9 Sep; live screen shows four Group admins with whole-company scope. BUILT 9 Sep per the go-ahead: group-scoped admins refused delete/restore/suspend/reactivate/role change/identity fields (adminScope.ts tables, 6d1d2f5); not deployed. Whole-company SUB-ADMINs keep identity powers.",
  "code + live screen", "P2", f"{GD} s4A, rule 4; {APPX_C} rule 2"],
 
 ["3 Scope", "Regional admin (several Locations)", "PRESENT",
@@ -84,7 +84,7 @@ ROWS = [
  "Company-wide today: WorkdayPermissionGuard.ts has 0 references to scope/AdminScope (control: permissionTree 1), so any Location or Group admin can change the duty of anyone in the company.",
  "Read WorkdayPermissionGuard; if no scope call, add checkScope on the target before the duty write.",
  MEGO,
- "grep 9 Sep: scope/AdminScope/checkScope in WorkdayPermissionGuard.ts = 0, permissionTree = 1.",
+ "grep 9 Sep: scope/AdminScope/checkScope in WorkdayPermissionGuard.ts = 0, permissionTree = 1. BUILT 9 Sep: scope check added in WorkdayPermissionGuard (6d1d2f5); not deployed.",
  "code", "P2", f"{DELTA} s2.8; {GD} s6, rule 7"],
 
 ["3 Scope", "Visibility follows membership for live views and recordings", "NOT DETERMINED",

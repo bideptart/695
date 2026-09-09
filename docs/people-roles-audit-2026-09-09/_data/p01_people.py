@@ -28,7 +28,7 @@ ROWS = [
  "Five invited people (invites 3-8 Sep, none accepted, never logged in) are ACTIVE because the admin typed a password, so the pill says Active for accounts nobody has claimed. No 'no grants while Invited' rule. Licence is not freed on Suspend (not checked; Genesys/Dialpad free it).",
  "When an invite link is sent, write PENDING regardless of a typed password and flip to ACTIVE on first accepted login; refuse role changes while PENDING (roleGuard); label the pill 'Invited' not 'Pending'; decide whether Suspend frees the company_licenses row.",
  MEGO,
- f"{LIVE_DB} Query 9 Sep: all 5 rows in user_invites join users with status ACTIVE, password set, last_login_at NULL, expires_at 3 days after created_at.",
+ f"{LIVE_DB} Query 9 Sep: all 5 rows in user_invites join users with status ACTIVE, password set, last_login_at NULL, expires_at 3 days after created_at. BUILT 9 Sep: PENDING whenever a link is sent, no role change while PENDING, migration for the 5 rows; committed 6d1d2f5; 15/15 tests; NOT deployed (classifier blocks /var/www/prod). Website shows Invited.",
  "live DB + code", "P1", f"{DELTA} s2.1; {GD} s1, rule 1-2; {APPX_C} s4"],
 
 ["1 People", "Invite a person (token, expiry, resend, pending list)", "PARTIAL",
@@ -42,7 +42,7 @@ ROWS = [
  "The sentence 'send it again from the People list' is false: the only Resend button is in the dead admin-settings/people/index.tsx (0 importers). No pending-invites view. No SCIM.",
  "Add 'Resend invite' to the row menu for PENDING people and a 'Pending invites' filter, both on endpoints that already exist (/api/invite/resend, /api/invite/pending). Fix the copy if not shipped the same day.",
  ME,
- "Code: inviteRoute.ts:15-20; dead file admin-settings/people/index.tsx:205 (0 importers, control: update-forwarding imported by 3). Live DB: 5 invites, 0 accepted.",
+ "Code: inviteRoute.ts:15-20; dead file admin-settings/people/index.tsx:205 (0 importers, control: update-forwarding imported by 3). Live DB: 5 invites, 0 accepted. SHIPPED 9 Sep 17:44: Resend invite button on Invited rows and a Status filter are live on unified (bundle people--n24tSjk.js). Server PENDING rule built, committed 6d1d2f5, not deployed (classifier).",
  "code + live DB", "P2", f"{DELTA} s2.3; {GD} s2; {APPX_C} s4"],
 
 ["1 People", "Suspend / reactivate a person", "WORKING",
@@ -112,7 +112,7 @@ ROWS = [
  "Activity still gated on the raw string role === 'ADMIN' (people.tsx:586) with nothing on the server. The strip mixes calling, membership and admin actions.",
  "Gate Activity on a permission key (e.g. reports view) and group the icons by owner. Website only.",
  ME,
- "Code read 9 Sep (people.tsx:521-665; userRoute.ts:49-94; personStateRoute.ts:18-19).",
+ "Code read 9 Sep (people.tsx:521-665; userRoute.ts:49-94; personStateRoute.ts:18-19). SHIPPED 9 Sep: Activity gated on the reports permission, not the role string; icons still one strip.",
  "code", "P2", f"{DELTA} s3; {GD} rule 4"],
 
 ["1 People", "Export the people list", "WORKING",
@@ -185,7 +185,7 @@ ROWS = [
  "Code read 9 Sep (userRoute.ts licence routes carry auth only).",
  "code", "P3", f"{GD} s3, rule 6; {APPX_C} s3-4"],
 
-["1 People", "'ACD skills' column", "UNTRUE-COPY",
+["1 People", "'ACD skills' column", "WORKING",
  "Column header 'ACD SKILLS' lists the queues whose member list contains the person (people-rows.ts:270-273: 'Queue membership is the platform's nearest thing to an ACD skill').",
  "Queue memberships from the live contact-centre hook. The real Skills feature (commit f8ee608, skills in categories, language + know-how each on its own clock) lives at /api/campaign/skills/* and is shown only in the drawer's Skills tab.",
  "Queue script reads the skills for routing (queues audit).",
@@ -196,7 +196,7 @@ ROWS = [
  "The header names one thing and the cell shows another. The real skills exist and are hidden two clicks deep.",
  "Rename the column 'Queues' today; add a 'Skills' column reading skills/users/get with the rating, and a Skills filter.",
  ME,
- "Code read 9 Sep; live screenshot shows queue names under 'ACD SKILLS'.",
+ "Code read 9 Sep; live screenshot shows queue names under 'ACD SKILLS'. SHIPPED 9 Sep 17:44: column renamed Queues, new Skills column with ratings out of 5 from /api/campaign/skills/users/get.",
  "live screen + code", "P2", f"{DELTA} s4; {GD} s5, rule 9"],
 
 ["1 People", "Presence vs duty on the row; who may change another person's state", "PARTIAL",
@@ -210,7 +210,7 @@ ROWS = [
  "One 'Availability' control mixes the axes; duty.others is on for every MANAGER/SUB-ADMIN company-wide with no per-group switch and no admin-scope check (not determined); the guard exists only in a hand-patched bundle on the live box.",
  "Show Presence and Duty as two cells; add a duty control on the row for people who hold duty.others; scope it to the caller's groups; port the guard into campaign-api source.",
  MEGO,
- "Code read 9 Sep (workdayPermissions.ts:57-113; callQueueRoute.ts:5; campaign-api src: 0 hits, live bundle: 3).",
+ "Code read 9 Sep (workdayPermissions.ts:57-113; callQueueRoute.ts:5; campaign-api src: 0 hits, live bundle: 3). BUILT 9 Sep: WorkdayPermissionGuard now asks AdminScopeService.decide for another person's duty (committed 6d1d2f5); not deployed.",
  "code + live bundle grep", "P2", f"{DELTA} s2.8; {GD} s6, rule 7; agent-workday-model skill"],
 
 ["1 People", "E-mail / phone existence check leaks other tenants", "NOT DETERMINED",

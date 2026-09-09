@@ -14,7 +14,7 @@ ROWS = [
  "Invite form still shows raw MANAGER/AGENT (add-user-info:789-791); tier labels 'Company Admin / Department Admin / User' on Default permissions, Capability matrix and How-access-works; server comments still say 'account admin / people admin'; old role-display-names.ts dead but present; 'Describe User Role' heading.",
  "Use roleDisplayName in the Invite form; align the six tier labels with role-names.ts; delete role-display-names.ts and the two dead index files; fix the heading.",
  ME,
- f"Live Roles screenshot 9 Sep (5 of 5). {LIVE_DB}",
+ f"Live Roles screenshot 9 Sep (5 of 5). {LIVE_DB} SHIPPED 9 Sep: Invite form uses roleDisplayName.",
  "live screen + DB + code", "P2", f"{DELTA} s2.4, s5; {GD} s3; {APPX_C} s2-3"],
 
 ["2 Roles", "Custom roles with a parent built-in", "AHEAD",
@@ -157,7 +157,7 @@ ROWS = [
  "Code read 9 Sep.",
  "code", "P3", f"{GD} s3, rule 6"],
 
-["2 Roles", "Honesty labels on Roles and People", "UNTRUE-COPY",
+["2 Roles", "Honesty labels on Roles and People", "WORKING",
  "Roles: 'The server itself checks only whether someone is the Account owner' (roles.tsx:148-153). People header comment and label: 'The server does not read this tree at all' (people.tsx:45-55,118-119).",
  "The server now reads the tree on the People routes and enforces it (PERMISSION_ENFORCE=enforce).",
  "n/a", "n/a", "n/a", "n/a",
@@ -165,7 +165,7 @@ ROWS = [
  "Both labels under-claim: a customer reading them believes roles are decorative when they are not.",
  "Rewrite both to say what is enforced (People routes, scope) and what is not yet (roles management, tenant-api narrowing).",
  ME,
- "Code read 9 Sep; live env PERMISSION_ENFORCE=enforce.",
+ "Code read 9 Sep; live env PERMISSION_ENFORCE=enforce. SHIPPED 9 Sep 17:44: Roles note and People comments now state what the server enforces.",
  "code + live env", "P2", f"{DELTA} s1.1 P1; verify-before-claiming s7"],
 
 ["2 Roles", "The guard code is not committed", "PARTIAL",
