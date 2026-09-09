@@ -1275,6 +1275,8 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
     skill_note = ""
     counted_rows = rows
     waived = False
+    caller_waived = False
+    picked = ""
     if asks and bar <= 0:
         # This ring has widened past the skill requirement.
         skill_note = " (skill requirement dropped for this round)"
@@ -1287,6 +1289,19 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
         if chosen:
             picked = skill_label(chosen, rows)
             label = ("%s, and %s which the caller asked for" % (label, picked)) if label else ("%s, which the caller asked for" % picked)
+        # Drop only what cannot be met. The caller's own choice goes first:
+        # a queue that asks for Accounting keeps asking for it even when
+        # nobody on it speaks the language the caller pressed.
+        if not holders and chosen and required:
+            queue_only = [r for r in rows if holds_skills(r, required, bar, evaluation)]
+            if queue_only:
+                caller_waived = True
+                holders = queue_only
+                chosen = []
+                picked = skill_label(list(caller_skills or []), rows)
+                label = skill_label(required, rows)
+                if len(required) > 1:
+                    label = joiner.join(label.split(", "))
         if not holders:
             waived = True
             skill_note = " (nobody on this queue holds %s%s, so the skill requirement was ignored)" % (label, bar_text)
@@ -1295,8 +1310,9 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
             qualified = [r for r in ringable if holds_skills(r, required, bar, evaluation, chosen)]
             held_back = len(ringable) - len(qualified)
             ringable = qualified
-            skill_note = " (needs %s%s%s)" % (
+            skill_note = " (needs %s%s%s%s)" % (
                 label, bar_text,
+                "; nobody here holds %s, which the caller asked for" % picked if caller_waived else "",
                 "; %d without it held back" % held_back if held_back else "")
 
     # The first ring may ask for a minimum rating. Only the first: the wider
@@ -1356,10 +1372,11 @@ def decide_ring(rows, tiers, strategy, waited_seconds, already_tried=(),
             "round": step_index + 1,
             "rounds": ring_count,
             "skills": skill_names_list(required, rows),
-            "caller": skill_names_list(chosen, rows),
+            "caller": skill_names_list(list(caller_skills or []), rows),
             "bar": int(bar) if asks else 0,
             "dropped": bool(asks and bar <= 0),
             "waived": bool(waived),
+            "caller_waived": bool(caller_waived),
         },
     }
 

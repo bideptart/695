@@ -32,15 +32,15 @@ class RoutingSummary(unittest.TestCase):
 
     def test_plain_queue(self):
         d = svc.decide_ring(self.ROWS, tiers("1001", "1002"), "top-down", 0, now=NOW, widen=False)
-        self.assertEqual(d["routing"], {"round": 1, "rounds": 1, "skills": [], "caller": [], "bar": 0, "dropped": False, "waived": False})
+        self.assertEqual(d["routing"], {"round": 1, "rounds": 1, "skills": [], "caller": [], "bar": 0, "dropped": False, "waived": False, "caller_waived": False})
 
     def test_skills_named_and_bar(self):
         d = svc.decide_ring(self.ROWS, tiers("1001", "1002"), "top-down", 0, now=NOW, widen=True, step_seconds=30,
                             required_skills=[ACC], min_stars=3, caller_skills=[SPA])
         r = d["routing"]
         self.assertEqual((r["skills"], r["caller"], r["bar"], r["round"], r["rounds"]), (["Accounting"], ["Spanish"], 3, 1, 3))
-        # nobody speaks Spanish at all -> waived
-        self.assertTrue(r["waived"]); self.assertFalse(r["dropped"])
+        # nobody speaks Spanish, but 1001 holds Accounting: only the caller's choice is dropped
+        self.assertTrue(r["caller_waived"]); self.assertFalse(r["waived"]); self.assertFalse(r["dropped"])
 
     def test_dropped_after_widening(self):
         d = svc.decide_ring(self.ROWS, tiers("1001", "1002"), "top-down", 61, now=NOW, widen=True, step_seconds=30,
