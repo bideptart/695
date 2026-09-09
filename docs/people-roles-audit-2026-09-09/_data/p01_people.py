@@ -237,8 +237,8 @@ ROWS = [
  "Optional; needed only for reports-to filtering and approval flows.",
  "Absent; low cost of absence today.",
  "Defer until a report or approval needs it.",
- YOU,
- "DB columns listed 9 Sep.",
+ NONE,
+ "DB columns listed 9 Sep. DECIDED 9 Sep (1 of 3): deferred.",
  "live DB", "P3", f"{GD} s1B; mcm-structure-audit s05"],
 
 ["1 People", "Proxy login (support signs in as a person)", "MISSING",
@@ -251,8 +251,8 @@ ROWS = [
  "If built: explicit grant, visible banner, audit line with who and when; never quiet.",
  "Deliberately not built (3 Sep note): needs an audit and consent decision first.",
  "Decide whether support needs it; if yes, build the audit line and banner before the button.",
- YOU,
- "Code read 3 Sep; unchanged.",
+ NONE,
+ "Code read 3 Sep; unchanged. DECIDED 9 Sep (industry standard, 1 of 3): not built.",
  "code", "P3", f"{GD} s4A; {APPX_C} s2"],
 
 ["1 People", "Audit trail of admin changes to people and roles", "NOT DETERMINED",

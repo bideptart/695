@@ -11,7 +11,7 @@ DIST_ROOT=/var/www/prod/default-api
 FILES=${FILES:-$SCR/api-ship-files.txt}   # relative dist paths to ship, one per line
 case "${1:-}" in
   build)
-    cd $SRC && rm -rf $OUT && npx tsc -p . --outDir $OUT/dist && npx tsc-alias -p tsconfig.json --outDir $OUT/dist && mkdir -p $OUT/migrations && cp migrations/20260909190000-invited-users-pending.js $OUT/migrations/
+    cd $SRC && rm -rf $OUT && npx tsc -p . --outDir $OUT/dist && npx tsc-alias -p tsconfig.json --outDir $OUT/dist && mkdir -p $OUT/migrations && cp migrations/202609091*-*.js migrations/20260909200000-add-supervisor-system-role.js migrations/20260909201000-group-admins-without-groups-become-agents.js $OUT/migrations/
     if grep -rln 'require("@/' $OUT | head -3 | grep -q .; then echo "ABORT: unresolved @/ aliases in build"; exit 1; fi
     echo "built $(find $OUT -name '*.js' | wc -l) files, aliases resolved";;
   diff)

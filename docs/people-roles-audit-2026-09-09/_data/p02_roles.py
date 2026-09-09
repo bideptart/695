@@ -83,8 +83,8 @@ ROWS = [
  "Supervisor = live-ops verbs on the groups they stand in, no configuration; the people-writes ship off and each group switches them on.",
  "No supervisor role of its own; the two admin tiers inherit supervisor powers everywhere; no per-group switch; no live-ops verbs to grant.",
  "Decide: add a SUPERVISOR system role (parent AGENT) whose duty/monitor writes are per-group switches, default off; keep Location/Group admin as configuration roles.",
- YOU,
- "Code read 9 Sep; agent-workday-model skill (Stage 3 built the duty guard on the two admin tiers).",
+ MEGO,
+ "Code read 9 Sep; agent-workday-model skill (Stage 3 built the duty guard on the two admin tiers). DECIDED + BUILT 9 Sep (industry standard): SUPERVISOR system role seeded per plan, reach = member groups, not an admin, duty.others behind company switch duty_policy.supervisor_may_change_duty (off). Website live 18:44 (Company > Duty policy switch, role names, presets, scope rows). API committed 4903740, 44/44 tests, not deployed. Per-group switch still to do.",
  "code", "P2", f"{DELTA} s2.8; {GD} s4A, s6, rule 7; agent-workday-model"],
 
 ["2 Roles", "Self vs other as two permissions", "PARTIAL",
@@ -153,8 +153,8 @@ ROWS = [
  "Either model works; what matters is that a role a plan does not include cannot be granted.",
  "Nothing stops granting a role whose tree exceeds the plan except the tree seed itself.",
  "Product decision: single seat type (Dialpad shape) or role-carried entitlement (Genesys shape). Until then, clamp a role's tree to the plan tree on save.",
- YOU,
- "Code read 9 Sep.",
+ MEGO,
+ "Code read 9 Sep. DECIDED 9 Sep (industry standard, 2 of 3): licence stays per person; a custom role's tree is clamped to the plan on save (8c46841, dropped paths returned).",
  "code", "P3", f"{GD} s3, rule 6"],
 
 ["2 Roles", "Honesty labels on Roles and People", "WORKING",

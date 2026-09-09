@@ -1,6 +1,6 @@
 # People rules, 9 Sep 2026 — built, tested, NOT yet on the box
 
-Four server rules for default-api (source committed as `6d1d2f5` and `b7811db` on branch
+Seven changes for default-api (source committed as `6d1d2f5`, `b7811db`, `8c46841` and the Supervisor commit on branch
 `feat/people-roles-guards-snapshot-9sep`, worktree `/root/UCAAS/worktrees/default-api-guards-9sep`):
 
 1. An invited person is **PENDING** until they accept the link, whatever password the admin
@@ -18,8 +18,19 @@ Four server rules for default-api (source committed as `6d1d2f5` and `b7811db` o
    none has a stored scope, so after this deploy most group admins reach nobody until the owner
    makes them manager of a group or changes their role. This is the industry-standard shape the
    owner asked for.
+5. **Supervisor role.** A fifth built-in role (seeded per plan by migration
+   `20260909200000-add-supervisor-system-role.js`): reach = the groups they belong to, not an
+   admin, cannot change roles or scope or people; may change another person's duty only when
+   the company switch `duty_policy.supervisor_may_change_duty` is on (off by default; the switch
+   is already on the website under Company > Duty policy).
+6. **Group admins who run no group become agents** (migration
+   `20260909201000-group-admins-without-groups-become-agents.js`): live SUB-ADMINs with no saved
+   scope who manage no department, per tenant; previous values kept in `role_migration_undo`;
+   `down` restores exactly those rows. Expected: about 38 of 41.
+7. **A custom role cannot grant more than the plan** (`clampTreeToPlan` on save; dropped paths
+   are returned to the screen).
 
-`tsc --noEmit` clean. `node people-rules.test.cjs` 28/28 (run it from the default-api root).
+`tsc --noEmit` clean. `node people-rules.test.cjs` 44/44 (run it from the default-api root).
 `UserController.dist.diff` is the full diff of the compiled controller against the running box:
 39 lines, 7 hunks, all invite/role work.
 
@@ -42,7 +53,7 @@ ssh mcm-new "cd /var/www/prod/default-api && tar xzf -" < $S/people-rules-9sep.t
 ssh mcm-new 'cd /var/www/prod/default-api && node -e "for (const f of require(\"fs\").readFileSync(0,\"utf8\").trim().split(\"\\n\")) require(\"./\"+f); console.log(\"load-check ok\")"' < $S/files.txt
 # 4. restart and confirm
 ssh mcm-new "pm2 restart default-api --update-env && sleep 3 && pm2 list | grep default-api"
-# 5. run the one-off migration (five rows: invited, never accepted, never logged in)
+# 5. run the migrations (invited rows -> PENDING; Supervisor role seed; group admins without groups -> agents)
 ssh mcm-new "cd /var/www/prod/default-api && npx sequelize-cli db:migrate 2>&1 | tail -5"
 ```
 
@@ -55,6 +66,14 @@ Expect: process start later than the file mtime, and counts 1 / 1 / 1 or more.
 
 Then the People page shows the five invited people as **Invited** (the website side is
 already live), and their admins can use **Resend invite**.
+
+## After the deploy
+
+- campaign-api re-decides `duty.others` on the role the gateway forwards; its live bundle and the
+  `feat/queue-settings-and-tiers` source do not know the SUPERVISOR key yet, so a supervisor's duty
+  change will be refused there until the same one-line mapping lands (MANAGER/SUB-ADMIN mapping is
+  unchanged, so admins are unaffected).
+- The seed logs, per plan, which report leaves it could set; read that log once.
 
 ## Retests with a control (need a second account or two phones)
 

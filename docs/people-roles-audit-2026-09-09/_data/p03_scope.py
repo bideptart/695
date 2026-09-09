@@ -56,7 +56,7 @@ ROWS = [
  "Our Group admin can delete or re-role a member of their group; the references do not allow that.",
  "Product decision, then narrow the Group scope to membership, Active/duty and skills-in-group; leave identity verbs to Location admins and the owner.",
  MEGO,
- "Code read 9 Sep; live screen shows four Group admins with whole-company scope. BUILT 9 Sep per the go-ahead: group-scoped admins refused delete/restore/suspend/reactivate/role change/identity fields (adminScope.ts tables, 6d1d2f5); not deployed. Whole-company SUB-ADMINs keep identity powers. 9 Sep evening: reach is now role-derived too (b7811db), so a Group admin never has whole-company scope.",
+ "Code read 9 Sep; live screen shows four Group admins with whole-company scope. BUILT 9 Sep per the go-ahead: group-scoped admins refused delete/restore/suspend/reactivate/role change/identity fields (adminScope.ts tables, 6d1d2f5); not deployed. Whole-company SUB-ADMINs keep identity powers. 9 Sep evening: reach is now role-derived too (b7811db), so a Group admin never has whole-company scope. 9 Sep: migration 20260909201000 turns group admins who run no group (about 38 of 41) into agents, reversible via role_migration_undo; in the staged bundle.",
  "code + live screen", "P2", f"{GD} s4A, rule 4; {APPX_C} rule 2"],
 
 ["3 Scope", "Regional admin (several Locations)", "PRESENT",

@@ -8,6 +8,8 @@
  *      can only narrow it - or widen a location admin to the whole company;
  *      a level that does not fit the role is never written  helpers/adminScope.ts
  *   +  the invited-users-pending migration builds the SQL it says it does
+ *   +  a custom role is clamped to the plan on save (clampTreeToPlan)
+ *                                                       helpers/permissionTree.ts
  *
  * Run:  node scripts/people-rules.test.cjs
  * The TypeScript helpers are transpiled in memory (both files import nothing),
@@ -35,6 +37,7 @@ function loadTs(rel) {
 
 const g = loadTs("src/helpers/roleGuard.ts");
 const sc = loadTs("src/helpers/adminScope.ts");
+const pt = loadTs("src/helpers/permissionTree.ts");
 const migration = require(path.join(root, "migrations/20260909190000-invited-users-pending.js"));
 
 const person = (uuid, systemRole, extra = {}) => ({ uuid, systemRole, ...extra });
@@ -338,4 +341,351 @@ test("migration: up selects ACTIVE, never-accepted, never-logged-in, not-removed
   assert.match(down.update, /SET u\.status = 'ACTIVE' WHERE .* AND u\.status = 'PENDING'$/);
   assert.equal(typeof migration.up, "function");
   assert.equal(typeof migration.down, "function");
+});
+
+/* --------------------------------------------------------- plan clamp */
+
+/* The plan as the guard sees it: the ADMIN role_features row for the plan,
+   already peeled to the module map. Reports on, recording off, whisper
+   spelled the old way, plus a non-boolean setting that must survive. */
+const PLAN = {
+  account_setting: { access: { USER: { IS_SHOW: true, action: { view: true, add: true, edit: true, delete: false } } } },
+  reports: { action: { call: true, sms: true, call_recording_listen: false } },
+  monitoring_features: { IS_SHOW: true, action: { listen: true, wishper: true, barge: false } },
+  phone_system: { access: { QUEUE: true, IVR: false }, limits: { max_queues: 3, note: "seeded" } },
+};
+
+test("clamp: a leaf the plan allows is kept, and a false request stays false", () => {
+  const r = pt.clampTreeToPlan(
+    { account_setting: { access: { USER: { IS_SHOW: true, action: { view: true, add: false, edit: true } } } }, reports: { action: { call: true } } },
+    PLAN,
+  );
+  assert.deepEqual(r.tree, {
+    account_setting: { access: { USER: { IS_SHOW: true, action: { view: true, add: false, edit: true } } } },
+    reports: { action: { call: true } },
+  });
+  assert.deepEqual(r.dropped, []);
+  /* The MySQL shapes readPermission accepts count as true in both trees. */
+  assert.deepEqual(pt.clampTreeToPlan({ a: { x: 1, y: "true" } }, { a: { x: "1", y: true } }).dropped, []);
+});
+
+test("clamp: a leaf true in the request but false or missing in the plan is set false and reported by path", () => {
+  const r = pt.clampTreeToPlan(
+    {
+      account_setting: { access: { USER: { action: { delete: true } }, SITE: { IS_SHOW: true, action: { add: true } } } },
+      reports: { action: { call_recording_listen: true, sms: true } },
+      billing: { access: { PLAN: { IS_SHOW: true } } },
+    },
+    PLAN,
+  );
+  assert.deepEqual(r.tree, {
+    account_setting: { access: { USER: { action: { delete: false } }, SITE: { IS_SHOW: false, action: { add: false } } } },
+    reports: { action: { call_recording_listen: false, sms: true } },
+    billing: { access: { PLAN: { IS_SHOW: false } } },
+  });
+  assert.deepEqual(r.dropped, [
+    "account_setting.access.USER.action.delete",
+    "account_setting.access.SITE.IS_SHOW",
+    "account_setting.access.SITE.action.add",
+    "reports.action.call_recording_listen",
+    "billing.access.PLAN.IS_SHOW",
+  ]);
+  /* Every reported path really reads false afterwards, and nothing else moved. */
+  for (const key of r.dropped) assert.equal(pt.readPermission(r.tree, key), false, key);
+  assert.equal(pt.readPermission(r.tree, "reports.action.sms"), true);
+  /* No plan at all: fail closed, everything true is reported. */
+  const none = pt.clampTreeToPlan({ reports: { action: { call: true, sms: false } } }, {});
+  assert.deepEqual(none.tree, { reports: { action: { call: false, sms: false } } });
+  assert.deepEqual(none.dropped, ["reports.action.call"]);
+  assert.deepEqual(pt.clampTreeToPlan({ reports: { action: { call: true } } }, null).dropped, ["reports.action.call"]);
+});
+
+test("clamp: nested structure and non-boolean values are preserved; the wrapper is peeled before the walk", () => {
+  const requested = {
+    phone_system: { access: { QUEUE: true, IVR: false }, limits: { max_queues: 3, note: "custom" }, tags: ["a", "b"] },
+    monitoring_features: { IS_SHOW: true, action: { listen: true, whisper: true, barge: false } },
+    empty: {},
+  };
+  const r = pt.clampTreeToPlan(requested, PLAN);
+  assert.deepEqual(r.tree, {
+    phone_system: { access: { QUEUE: true, IVR: false }, limits: { max_queues: 3, note: "custom" }, tags: ["a", "b"] },
+    /* "whisper" is answered by the plan's older "wishper" spelling. */
+    monitoring_features: { IS_SHOW: true, action: { listen: true, whisper: true, barge: false } },
+    empty: {},
+  });
+  assert.deepEqual(r.dropped, []);
+  /* The input is not mutated. */
+  assert.equal(requested.phone_system.access.QUEUE, true);
+  /* What the website posts ({ plan_features: ... }) and what the company row
+     holds ({ plan_features: { plan_features: ... } }) both peel to the same map,
+     and unwrapPlanFeatures still does what it did. */
+  assert.deepEqual(pt.peelPlanFeatures({ plan_features: { plan_features: PLAN } }), PLAN);
+  assert.deepEqual(pt.peelPlanFeatures(JSON.stringify({ plan_features: PLAN })), PLAN);
+  assert.equal(pt.unwrapPlanFeatures({ plan_features: PLAN }).monitoring_features.action.whisper, true);
+  const viaWrapper = pt.clampTreeToPlan(
+    pt.peelPlanFeatures({ plan_features: { reports: { action: { call: true, call_recording_listen: true } } } }),
+    pt.unwrapPlanFeatures({ plan_features: { plan_features: PLAN } }),
+  );
+  assert.deepEqual(viaWrapper.dropped, ["reports.action.call_recording_listen"]);
+});
+
+/* ---------------------------------------------------------------- rule S */
+
+const wd = loadTs("src/constants/workdayPermissions.ts");
+const seed = require(path.join(root, "migrations/20260909200000-add-supervisor-system-role.js"));
+const cleanup = require(path.join(root, "migrations/20260909201000-group-admins-without-groups-become-agents.js"));
+const supervisor = person("sup", "SUPERVISOR");
+
+test("S: SUPERVISOR is a system role key, and is not an administrator", () => {
+  assert.ok(g.SYSTEM_ROLE_KEYS.includes("SUPERVISOR"));
+  assert.equal(g.normaliseSystemRole(" supervisor "), "SUPERVISOR");
+  assert.equal(g.isAdminRole("SUPERVISOR"), false);
+  assert.equal(g.isSupervisorRole("SUPERVISOR"), true);
+  assert.equal(g.isOwnerRole("SUPERVISOR"), false);
+  assert.deepEqual([...g.ADMIN_ROLES], ["ADMIN", "MANAGER", "SUB-ADMIN"]);
+});
+
+test("S: a supervisor changes nobody's role, edits nobody, removes nobody, manages nothing", () => {
+  assert.equal(g.decideRoleChange({ caller: supervisor, target: agent, requested: want("MANAGER") }).message, g.MESSAGES.NOT_ADMIN_ROLE);
+  assert.equal(g.decideRoleChange({ caller: supervisor, target: agent, requested: want("AGENT") }).message, g.MESSAGES.NOT_ADMIN_ROLE);
+  assert.equal(g.decidePersonEdit({ caller: supervisor, target: agent }).message, g.MESSAGES.NOT_ADMIN_EDIT);
+  assert.equal(g.decidePersonDelete({ caller: supervisor, target: agent }).message, g.MESSAGES.NOT_ADMIN_DELETE);
+  assert.equal(g.decidePersonSuspend({ caller: supervisor, target: agent }).message, g.MESSAGES.NOT_ADMIN_SUSPEND);
+  assert.equal(g.decideAdminAction({ caller: supervisor }).message, g.MESSAGES.NOT_ADMIN_MANAGE);
+  assert.equal(g.decideNewMemberRole({ caller: supervisor, requested: want("AGENT") }).message, g.MESSAGES.NOT_ADMIN_MANAGE);
+  /* Their own record: the self rule, as for everybody. */
+  assert.deepEqual(g.decidePersonEdit({ caller: supervisor, target: supervisor }), { ok: true, apply: true });
+  assert.deepEqual(g.decideRoleChange({ caller: supervisor, target: supervisor, requested: want("SUPERVISOR") }), { ok: true, apply: false });
+});
+
+test("S: anyone who may add or re-role people may make a SUPERVISOR; a PENDING target still waits", () => {
+  for (const caller of [owner, manager, subAdmin]) {
+    assert.deepEqual(g.decideNewMemberRole({ caller, requested: want("SUPERVISOR") }), { ok: true, apply: true }, caller.uuid);
+    assert.deepEqual(g.decideRoleChange({ caller, target: agent, requested: want("SUPERVISOR") }), { ok: true, apply: true }, caller.uuid);
+  }
+  assert.equal(g.decideRoleChange({ caller: owner, target: invited, requested: want("SUPERVISOR") }).message, g.MESSAGES.PENDING_TARGET);
+  /* And a supervisor can be re-roled by an admin like any non-owner. */
+  assert.deepEqual(g.decideRoleChange({ caller: subAdmin, target: supervisor, requested: want("AGENT") }), { ok: true, apply: true });
+});
+
+test("S: effectiveScope for a SUPERVISOR is the groups they are a MEMBER of; stored keys and managed groups are ignored", () => {
+  const effS = (stored, members) => sc.effectiveScope({ role: "SUPERVISOR", stored, site_uuid: SITE, managed_group_uuids: [G2], member_group_uuids: members });
+  assert.deepEqual(effS(null, [G1]), { scope: groups([G1]), source: "role-default" });
+  assert.deepEqual(effS(storedCompany, [G1]), { scope: groups([G1]), source: "role-default" });
+  assert.deepEqual(effS(storedLocation, [G1]), { scope: groups([G1]), source: "role-default" });
+  assert.deepEqual(effS(storedGroup, [G2]), { scope: groups([G2]), source: "role-default" });
+  /* In no group: nobody but themselves. */
+  assert.deepEqual(effS(null, []), { scope: groups([]), source: "role-default" });
+  assert.deepEqual(effS(null, undefined), { scope: groups([]), source: "role-default" });
+  assert.equal(sc.decideScopeAccess({ callerRole: "SUPERVISOR", callerUuid: "sup", scope: effS(null, []).scope, target: member, action: { key: "duty.others" } }).reason, "empty_scope");
+  /* The service asks for memberships only for a supervisor. */
+  assert.equal(sc.defaultsToMemberGroups("SUPERVISOR"), true);
+  for (const role of ["ADMIN", "MANAGER", "SUB-ADMIN", "AGENT", null]) assert.equal(sc.defaultsToMemberGroups(role), false, String(role));
+  assert.equal(sc.defaultsToManagedGroups("SUPERVISOR", null), false);
+  /* Older callers that pass no member list are unchanged for every other role. */
+  assert.deepEqual(eff("SUB-ADMIN", null, SITE, [G1]), { scope: groups([G1]), source: "role-default" });
+});
+
+const asSupervisor = (action, target = member) =>
+  sc.decideScopeAccess({ callerRole: "SUPERVISOR", callerUuid: "sup", scope: groupScope, target, action });
+
+test("S: a supervisor is refused every identity key, as a group admin is", () => {
+  for (const key of IDENTITY_KEYS) {
+    const r = asSupervisor({ key });
+    assert.equal(r.ok, false, key);
+    assert.equal(r.reason, "group_identity", key);
+    assert.equal(r.message, sc.SCOPE_DENY_MESSAGES.group_identity, key);
+  }
+  const bulk = asSupervisor({ key: `${PEOPLE}.edit`, body: { role_uuid: "33333333-3333-4333-8333-333333333333", users: ["t1"] } });
+  assert.equal(bulk.reason, "group_identity");
+});
+
+test("S: a supervisor is refused the people edit key even without identity fields, with the plain sentence", () => {
+  const r = asSupervisor({ key: `${PEOPLE}.edit`, body: { settings: "{}", job_title: "Lead", call_forwarding: {} } });
+  assert.deepEqual(r, { ok: false, reason: "supervisor_configure", message: sc.SCOPE_DENY_MESSAGES.supervisor_configure });
+  assert.equal(
+    sc.SCOPE_DENY_MESSAGES.supervisor_configure,
+    "A supervisor watches and helps the people in their groups. Changing a person's settings needs a group or location admin.",
+  );
+  /* The same body passes for a group admin (rule D unchanged). */
+  assert.deepEqual(asGroupAdmin({ key: `${PEOPLE}.edit`, body: { settings: "{}", job_title: "Lead" } }), { ok: true, reason: "group" });
+  /* Refused before membership is read, and whatever scope a pure caller passes. */
+  assert.equal(asSupervisor({ key: `${PEOPLE}.edit`, body: {} }, { uuid: "t9", group_uuids: [] }).reason, "supervisor_configure");
+  assert.equal(sc.decideScopeAccess({ callerRole: "SUPERVISOR", callerUuid: "sup", scope: null, target: member, action: { key: `${PEOPLE}.edit` } }).reason, "supervisor_configure");
+  assert.equal(sc.decideScopeAccess({ callerRole: "SUPERVISOR", callerUuid: "sup", scope: null, target: member, action: { key: `${PEOPLE}.delete` } }).reason, "group_identity");
+  assert.deepEqual([...sc.SUPERVISOR_CONFIGURE_KEYS], [`${PEOPLE}.edit`]);
+});
+
+test("S: what is left to a supervisor is membership and duty on members of their own groups", () => {
+  assert.deepEqual(asSupervisor({ key: "duty.others", body: { user_uuid: "t1", status: "on_break" } }), { ok: true, reason: "group" });
+  assert.deepEqual(asSupervisor(undefined), { ok: true, reason: "group" });
+  const outsider = { uuid: "t2", site_uuid: SITE, group_uuids: [G2] };
+  assert.equal(asSupervisor({ key: "duty.others" }, outsider).reason, "outside_group");
+  assert.equal(asSupervisor({ key: "duty.others" }, { uuid: "t3", group_uuids: [] }).reason, "no_group");
+  /* Themselves: never scoped. */
+  assert.deepEqual(sc.decideScopeAccess({ callerRole: "SUPERVISOR", callerUuid: "t1", scope: groupScope, target: member, action: { key: `${PEOPLE}.edit` } }), { ok: true, reason: "self" });
+  /* The list filter is the group one: members of their groups plus themselves. */
+  const M1 = "77777777-7777-4777-8777-777777777777";
+  const M2 = "88888888-8888-4888-8888-888888888888";
+  const SUP = "99999999-9999-4999-8999-999999999999";
+  assert.deepEqual(sc.scopeFilter({ callerRole: "SUPERVISOR", callerUuid: SUP, scope: groupScope, groupMemberUuids: [M1, M2] }), { kind: "users", user_uuids: [M1, M2, SUP] });
+});
+
+test("S: nobody writes a scope on a supervisor, and a supervisor writes nobody's", () => {
+  for (const level of ["company", "location", "group", undefined]) {
+    const r = sc.decideScopeChange({ caller: owner, target: supervisor, level });
+    assert.deepEqual(r, { ok: false, status: 403, message: sc.SCOPE_CHANGE_MESSAGES.SUPERVISOR_TARGET }, String(level));
+  }
+  assert.equal(sc.SCOPE_CHANGE_MESSAGES.SUPERVISOR_TARGET, "A supervisor reaches the groups they belong to. Their scope is not set by hand.");
+  const regional = person("m", "MANAGER", { scope: storedCompany });
+  assert.equal(sc.decideScopeChange({ caller: regional, target: supervisor, level: "group" }).message, sc.SCOPE_CHANGE_MESSAGES.SUPERVISOR_TARGET);
+  assert.equal(sc.decideScopeChange({ caller: supervisor, target: subAdmin, level: "group" }).message, sc.SCOPE_CHANGE_MESSAGES.NOT_ALLOWED);
+  assert.equal(sc.decideScopeChange({ caller: supervisor, target: supervisor, level: "group" }).message, sc.SCOPE_CHANGE_MESSAGES.OWN_SCOPE);
+  for (const level of ["company", "location", "group"]) assert.equal(sc.levelFitsRole("SUPERVISOR", level), sc.SCOPE_CHANGE_MESSAGES.SUPERVISOR_TARGET, level);
+  const v = sc.checkScopeValue({ level: "group", group_uuids: [G1] }, { locations: [SITE], groups: [G1] }, "SUPERVISOR");
+  assert.equal(v.scope, null);
+  assert.deepEqual(v.problems, [{ field: "level", message: sc.SCOPE_CHANGE_MESSAGES.SUPERVISOR_TARGET }]);
+});
+
+test("S: the SUPERVISOR role reads the SUPERVISOR column; admins still do too", () => {
+  assert.equal(wd.workdayColumnForRole("SUPERVISOR"), "SUPERVISOR");
+  assert.equal(wd.workdayColumnForRole("supervisor"), "SUPERVISOR");
+  assert.equal(wd.workdayColumnForRole("MANAGER"), "SUPERVISOR");
+  assert.equal(wd.workdayColumnForRole("SUB-ADMIN"), "SUPERVISOR");
+  assert.equal(wd.workdayColumnForRole("ADMIN"), "ADMIN");
+  assert.equal(wd.workdayColumnForRole("AGENT"), "AGENT");
+  assert.equal(wd.isSupervisorRole("SUPERVISOR"), true);
+  assert.equal(wd.isSupervisorRole("SUB-ADMIN"), false);
+});
+
+test("S: duty.others for a SUPERVISOR depends on the company switch, which ships off", () => {
+  const off = wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.others" });
+  assert.deepEqual(off, { ok: false, reason: "switch_off", message: wd.WORKDAY_REFUSALS.switch_off });
+  assert.equal(
+    wd.WORKDAY_REFUSALS.switch_off,
+    "Supervisors may not change other people's duty here yet. The account owner can switch it on under Company Rules.",
+  );
+  assert.equal(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.others", supervisorMayChangeDuty: false }).reason, "switch_off");
+  /* A ticked tree box does not open what the company has not switched on. */
+  assert.equal(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.others", tree: true }).reason, "switch_off");
+  /* Switched on: the column (or the tree) decides as for any supervisor-column role. */
+  assert.deepEqual(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.others", supervisorMayChangeDuty: true }), { ok: true, reason: "default" });
+  assert.deepEqual(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.others", supervisorMayChangeDuty: true, tree: true }), { ok: true, reason: "tree" });
+  assert.equal(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.others", supervisorMayChangeDuty: true, tree: false }).reason, "tree");
+  /* Admins are not gated by the switch. */
+  for (const role of ["MANAGER", "SUB-ADMIN"]) {
+    assert.deepEqual(wd.resolveWorkdayPermission({ role, key: "duty.others" }), { ok: true, reason: "default" }, role);
+  }
+  assert.deepEqual(wd.resolveWorkdayPermission({ role: "ADMIN", key: "duty.others" }), { ok: true, reason: "owner" });
+  /* An agent is refused for the old reason, not the switch. */
+  assert.equal(wd.resolveWorkdayPermission({ role: "AGENT", key: "duty.others", supervisorMayChangeDuty: true }).reason, "default");
+  /* The switch gates only duty.others: reports and own duty are untouched. */
+  assert.deepEqual(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "reports.agents.view" }), { ok: true, reason: "default" });
+  assert.deepEqual(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "reports.agents.export" }), { ok: true, reason: "default" });
+  assert.deepEqual(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.own" }), { ok: true, reason: "default" });
+  assert.equal(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.lock" }).reason, "default");
+  assert.equal(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.lock" }).ok, false);
+  /* The lock still only reads the AGENT column. */
+  assert.deepEqual(wd.resolveWorkdayPermission({ role: "SUPERVISOR", key: "duty.own", lockOwnStatus: true }), { ok: true, reason: "default" });
+});
+
+test("S: the switch is read from duty_policy like the lock, in the shapes MySQL hands back", () => {
+  assert.equal(wd.SUPERVISOR_DUTY_SWITCH_KEY, "supervisor_may_change_duty");
+  assert.equal(wd.readSupervisorDutySwitch({ duty_policy: { supervisor_may_change_duty: true } }), true);
+  assert.equal(wd.readSupervisorDutySwitch({ duty_policy: { supervisor_may_change_duty: 1 } }), true);
+  assert.equal(wd.readSupervisorDutySwitch({ duty_policy: { supervisor_may_change_duty: "true" } }), true);
+  assert.equal(wd.readSupervisorDutySwitch({ duty_policy: { supervisor_may_change_duty: false } }), false);
+  assert.equal(wd.readSupervisorDutySwitch({ duty_policy: { lock_own_status: true } }), false);
+  assert.equal(wd.readSupervisorDutySwitch({ duty_policy: {} }), false);
+  assert.equal(wd.readSupervisorDutySwitch({}), false);
+  assert.equal(wd.readSupervisorDutySwitch(null), false);
+  /* The lock reader is unchanged. */
+  assert.equal(wd.readDutyLock({ duty_policy: { lock_own_status: "1", supervisor_may_change_duty: true } }), true);
+  assert.equal(wd.readDutyLock({ duty_policy: { supervisor_may_change_duty: true } }), false);
+});
+
+/* ------------------------------------------------------------ seed */
+
+test("seed: the SUPERVISOR tree is the AGENT tree plus the boxes, in either shape, and is stable", () => {
+  assert.match(seed.SUPERVISOR_ROLE_UUID, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(seed.NAME, "SUPERVISOR");
+  assert.equal(seed.DESCRIPTION, "Watches and helps the people in their groups. Configures nothing.");
+
+  /* Nested (interfaces/IPlan.ts FeatureFlags) shape. */
+  const nested = {
+    plan_features: {
+      account_setting: { access: { USER: { IS_SHOW: true, action: { view: true, add: false, edit: false, delete: false } } } },
+      reports: {
+        access: {
+          CALL_LOG: { IS_SHOW: false, action: { call: false, sms: false, call_recording_listen: false }, call_report_permission: { all: false, himself: true, team: false } },
+          SMS_LOG: { IS_SHOW: false, sms_report_permission: { all: false } },
+        },
+      },
+    },
+  };
+  const before = JSON.stringify(nested);
+  const n = seed.withSupervisorBoxes(nested);
+  assert.equal(JSON.stringify(nested), before, "input is not mutated");
+  const pf = n.permission.plan_features;
+  assert.deepEqual(pf.account_setting, nested.plan_features.account_setting, "other modules untouched");
+  assert.equal(pf.reports.access.CALL_LOG.IS_SHOW, true);
+  assert.equal(pf.reports.access.CALL_LOG.action.call, true);
+  assert.equal(pf.reports.access.CALL_LOG.action.sms, true);
+  assert.equal(pf.reports.access.CALL_LOG.action.call_recording_listen, false, "listening is not a view box");
+  assert.equal(pf.reports.access.CALL_LOG.call_report_permission.team, true);
+  assert.equal(pf.reports.access.CALL_LOG.call_report_permission.all, false, "company-wide stays with admins");
+  assert.equal(pf.reports.access.SMS_LOG.IS_SHOW, true);
+  assert.equal("IS_SHOW" in pf.reports, false, "a leaf the tree lacks is not invented");
+  assert.deepEqual(pf.agent_workday, { action: { duty_others: true, reports_agents_view: true, reports_agents_export: true } });
+  assert.deepEqual(n.absent, ["reports.IS_SHOW", "reports.action.view", "reports.action.call", "reports.action.sms", "reports.call_report_permission.team"]);
+
+  /* Flat (website router) shape, double-wrapped as company trees are. */
+  const flat = { plan_features: { plan_features: { reports: { IS_SHOW: false, action: { call: false, sms: false, call_recording_listen: true } }, agent_workday: { action: { duty_own: true, duty_others: false } } } } };
+  const f = seed.withSupervisorBoxes(flat).permission.plan_features.plan_features;
+  assert.deepEqual(f.reports, { IS_SHOW: true, action: { call: true, sms: true, call_recording_listen: true } });
+  assert.deepEqual(f.agent_workday, { action: { duty_own: true, duty_others: true, reports_agents_view: true, reports_agents_export: true } });
+
+  /* Applying it to its own output changes nothing. */
+  const twice = seed.withSupervisorBoxes(n.permission).permission;
+  assert.deepEqual(twice, n.permission);
+
+  /* No tree at all (roles.permission NULL) -> a wrapped tree with only the workday boxes. */
+  assert.deepEqual(seed.withSupervisorBoxes(null).permission, { plan_features: { agent_workday: { action: { duty_others: true, reports_agents_view: true, reports_agents_export: true } } } });
+  assert.deepEqual(seed.withSupervisorBoxes(seed.parseTree('{"plan_features":{"reports":{"IS_SHOW":false}}}')).permission.plan_features.reports, { IS_SHOW: true });
+  assert.equal(seed.parseTree("not json"), null);
+  assert.equal(typeof seed.up, "function");
+  assert.equal(typeof seed.down, "function");
+});
+
+/* ------------------------------------------------------------ cleanup */
+
+test("cleanup: a group admin is kept when a scope is stored or they manage a group; otherwise demoted", () => {
+  const managers = cleanup.managerUuidsFrom([
+    { manager: '{"user_uuid":"m1"}' },
+    { manager: { user_uuid: "m2" } },
+    { manager: null },
+    { manager: "" },
+    { manager: '"m3"' },
+    { manager: "not json m4" },
+  ]);
+  assert.deepEqual([...managers].sort(), ["m1", "m2", "m3", "not json m4"]);
+
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "u1", settings: null }, managers), { action: "demote" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "u1", settings: "{}" }, managers), { action: "demote" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "u1", settings: '{"admin_scope":null}' }, managers), { action: "demote" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "u1", settings: '{"admin_scope":{}}' }, managers), { action: "demote" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "u1", settings: '{"admin_scope":{"level":"group","group_uuids":[]}}' }, managers), { action: "keep", reason: "stored admin_scope" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "u1", settings: { admin_scope: { level: "company" } } }, managers), { action: "keep", reason: "stored admin_scope" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "u1", settings: { admin_scope: '{"level":"nonsense"}' } }, managers), { action: "keep", reason: "stored admin_scope" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "m1", settings: null }, managers), { action: "keep", reason: "manages a group" });
+  assert.deepEqual(cleanup.decideCandidate({ uuid: "m2", settings: "broken json" }, managers), { action: "keep", reason: "manages a group" });
+  assert.equal(cleanup.hasStoredScope("broken json"), false);
+
+  assert.equal(cleanup.safeDbName("tenant_abc123"), true);
+  assert.equal(cleanup.safeDbName("tenant`; DROP"), false);
+  assert.equal(cleanup.safeDbName(""), false);
+  assert.equal(cleanup.MIGRATION, "20260909201000-group-admins-without-groups-become-agents");
+  assert.equal(cleanup.UNDO_TABLE, "role_migration_undo");
+  assert.equal(typeof cleanup.up, "function");
+  assert.equal(typeof cleanup.down, "function");
 });
