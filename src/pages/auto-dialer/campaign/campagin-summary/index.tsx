@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { allNumbersList } from '@/services/api';
 import {
@@ -21,6 +21,7 @@ import {
   hasPacingControls,
 } from '@/lib/campaign-dial-mode';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import { useUser } from '@/hooks/use-user';
 import {
   BreakdownRow,
   Crumb,
@@ -34,6 +35,22 @@ import {
   readOutcomes,
 } from '../campaign-ui';
 import { RETRY_PERIOD_TYPE } from '../add-edit-campaign/consts';
+import {
+  rate,
+  reportWindow,
+  useCampaignHistory,
+  useCampaignStates,
+  useLiveSnapshot,
+} from '../campaign-report-data';
+import {
+  CampaignAgentPerformance,
+  CampaignContactBreakdown,
+  CampaignDailyTable,
+  CampaignDispositionMix,
+  CampaignLeadTable,
+  CampaignNumberTable,
+  CampaignWindowSummary,
+} from '../campaign-report-panels';
 import '@/components/mcm/mcm-page.css';
 import '../campaign.css';
 
@@ -111,11 +128,16 @@ const CampaignRecord = () => {
   const { state } = useLocation();
   const queryClient: any = useQueryClient();
   const { features } = useCompanyFeatures();
+  const { user } = useUser();
   const { socketEventsManager } = useContext(SocketEvents);
   const campaignAccess = features?.plan_features?.campaign?.action;
 
+  const [searchParams] = useSearchParams();
   const { campaignDetails, campaignId } = (state || {}) as any;
-  const resolvedCampaignId = campaignId || campaignDetails?._id;
+  /* Router state is lost on a reload or a pasted link; the id in the query
+     string is not, and the board needs one to ask for anything at all. */
+  const resolvedCampaignId =
+    campaignId || campaignDetails?._id || searchParams.get('campaignId') || '';
 
   const [tab, setTab] = useState<TabId>('live');
   const [analytics, setAnalytics] = useState<any>(campaignDetails?.campaignAnalytics || {});
@@ -225,11 +247,18 @@ const CampaignRecord = () => {
     socketEventsManager.on('campaign-live-stats', onLive);
     socketEventsManager.on('campaign-analytics-updated', onAnalytics);
     socketEventsManager.on('campaign-state-update', onState);
-    // Ask once for the current board rather than waiting for the next push.
-    socketEventsManager.emit('campaign-live-calls', {
-      domain: campaign?.domain,
-      company_uuid: campaign?.company_uuid,
-    });
+    /* Ask once for the current board rather than waiting for the next push.
+       The campaign document is not always loaded when this runs, and asking
+       with no domain is what filled campaign-api's error log with 422
+       "Missing or invalid domain" - so fall back to the viewer's own domain,
+       and if even that is unknown, wait for the push instead. */
+    const domain = campaign?.domain || user?.sip_credentials?.domain || user?.user_info?.domain;
+    if (domain) {
+      socketEventsManager.emit('campaign-live-calls', {
+        domain,
+        company_uuid: campaign?.company_uuid || user?.company_info?.uuid,
+      });
+    }
     return () => {
       socketEventsManager.off('campaign-live-stats', onLive);
       socketEventsManager.off('campaign-analytics-updated', onAnalytics);
@@ -248,6 +277,25 @@ const CampaignRecord = () => {
     if (resolvedCampaignId) refreshAnalytics({ campaignId: resolvedCampaignId });
   }, [resolvedCampaignId, refreshAnalytics]);
 
+  /* The engine's board asked for directly, not waited for.
+     The socket push is the fast path, but it only arrives every few seconds
+     and only while this browser is in the tenant's room - a page opened in
+     between, or with the room never joined, showed an empty Live tab for a
+     running campaign. A 404 means the engine is not holding this campaign,
+     which is an answer: the board simply stops refreshing and the page falls
+     back to what was stored. */
+  const { data: restBoard, isError: noLiveBoard } = useLiveSnapshot(
+    resolvedCampaignId,
+    String(campaign?.campaignStatus).toUpperCase() === 'PROCESSING',
+  );
+  useEffect(() => {
+    if (noLiveBoard || !restBoard) return;
+    setLive((current: any) =>
+      current && num(current.updatedAt) > num(restBoard.updatedAt) ? current : restBoard,
+    );
+    setLiveReceivedAt(Date.now());
+  }, [restBoard, noLiveBoard]);
+
   // Timers on the live rows tick once a second.
   useEffect(() => {
     const id = setInterval(() => setClock((c) => c + 1), 1000);
@@ -255,7 +303,7 @@ const CampaignRecord = () => {
   }, []);
 
   const outcomes = useMemo(() => readOutcomes(analytics), [analytics]);
-  const { assigned, answered, noAnswer, dnc, pending, dialed } = outcomes;
+  const { assigned, answered, noAnswer, dnc, dialed } = outcomes;
 
   const members: any[] = useMemo(() => {
     const raw = campaign?.members;
@@ -271,6 +319,19 @@ const CampaignRecord = () => {
   const dispositions: any[] = Array.isArray(campaign?.agentDisposition)
     ? campaign.agentDisposition
     : [];
+  /* The leads store the disposition by NAME, which is what the lead query
+     filters on, so the mix is counted by name. */
+  const dispositionNames: string[] = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          dispositions
+            .map((item: any) => String(item?.disposition?.name || item?.name || '').trim())
+            .filter(Boolean),
+        ),
+      ),
+    [dispositions],
+  );
   const callerIds: string[] = Array.isArray(campaign?.callerId) ? campaign.callerId : [];
   const dialer = campaign?.dialerSetting || {};
   const isRunning = String(campaign?.campaignStatus).toUpperCase() === 'PROCESSING';
@@ -316,6 +377,48 @@ const CampaignRecord = () => {
   const abandonPct = Number(run?.abandonRate || 0) * 100;
   const abandonOver = abandonPct > targetAbandon;
 
+  /* ── the three sources that do not need the engine ────────────────────
+     The live board exists only while the dialer holds the campaign in
+     memory, which is a small part of a campaign's life. Everything below is
+     read from what the platform stored: the leads themselves and the call
+     log. The page uses the board when it is there and these when it is not,
+     so no panel is ever empty just because nothing is dialling. */
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  /* Not called `window`: that shadows the global inside this component. */
+  const reportRange = useMemo(() => reportWindow(campaign?.startDate), [campaign?.startDate]);
+  const { states } = useCampaignStates(resolvedCampaignId);
+  const { data: history, isLoading: isHistoryLoading } = useCampaignHistory({
+    campaignId: resolvedCampaignId,
+    from: reportRange.from,
+    to: reportRange.to,
+    timezone,
+    abandonCapPercent: targetAbandon,
+  });
+
+  /* Lead counts from the leads, call counts from the call log. Neither comes
+     from the stored analytics snapshot, which is only as fresh as the last
+     time something asked it to recompute. */
+  const leadTotal = num(states?.totalCall) || assigned;
+  const leadDialed = num(states?.DialedCall) || dialed;
+  const leadDnc = num(states?.dnc) || dnc;
+  const leadRemaining = Math.max(0, leadTotal - leadDialed - leadDnc);
+  const leadWorked = Math.max(0, leadTotal - leadRemaining);
+  const historyCalls = num(history?.totals?.calls);
+  const historyAnswered = num(history?.totals?.answered);
+  const leadAnswered = states ? num(states.connected) : answered;
+  const leadNoAnswer = states ? num(states.DialedButNotAnswered) : noAnswer;
+  /* The donut takes the same shape the stored snapshot has, filled with the
+     counts just read from the leads. One drawing, one source. */
+  const outcomeAnalytics = states
+    ? {
+        assignedLeads: leadTotal,
+        dialedLeads: leadDialed,
+        answeredLeads: leadAnswered,
+        totalCallNotAnswered: leadNoAnswer,
+        totalDnc: leadDnc,
+      }
+    : analytics;
+
   const KPI_CARDS = liveIsFresh
     ? [
         {
@@ -324,17 +427,22 @@ const CampaignRecord = () => {
           value: fmt(leads?.pending),
           sub: `contacts still to call · ${num(leads?.progressPct)}% done`,
         },
+        /* The engine's run counters are a ROLLING 30-DAY window, not this
+           run: it seeds them from the call log every fifteen minutes so a
+           restart cannot reset the abandon rate and let the dialer over-dial.
+           Every card that reads them says so, because "Attempted 1" under a
+           dial log that says "nothing dialled yet" is otherwise a puzzle. */
         {
           key: 'attempted',
           label: 'Attempted',
           value: fmt(run?.dialed),
-          sub: `${fmt(live?.calls?.linesInUse)} in flight now`,
+          sub: `${fmt(live?.calls?.linesInUse)} in flight now · 30 days`,
         },
         {
           key: 'connected',
           label: 'Connected',
           value: fmt(run?.bridged),
-          sub: `${ratePct(run?.connectRate)} connect rate`,
+          sub: `${ratePct(run?.connectRate)} connect rate · 30 days`,
           tone: 'good' as const,
         },
         {
@@ -343,7 +451,12 @@ const CampaignRecord = () => {
           value: fmt(run?.noAnswer),
           sub: `${fmt(run?.busy)} busy · ${fmt(run?.failed)} failed`,
         },
-        { key: 'machine', label: 'Machine', value: fmt(run?.machine), sub: 'answering machines' },
+        {
+          key: 'machine',
+          label: 'Machine',
+          value: fmt(run?.machine),
+          sub: 'answering machines · 30 days',
+        },
         {
           key: 'skips',
           label: 'Skipped',
@@ -383,44 +496,66 @@ const CampaignRecord = () => {
           tone: num(live?.agents?.idle) === 0 && isRunning ? ('warnv' as const) : undefined,
         },
       ]
-    : [
+    : /* Not dialling this second. The same eight questions, answered from the
+         leads and the call log instead of the engine, so the strip keeps its
+         shape and nobody has to learn a second layout. */
+      [
         {
-          key: 'assigned',
-          label: 'Leads assigned',
-          value: fmt(assigned),
-          sub: `${fmt(pending)} still callable`,
+          key: 'remaining',
+          label: 'Remaining',
+          value: fmt(leadRemaining),
+          sub: `contacts still to call · ${pct(leadWorked, leadTotal)}% done`,
         },
         {
-          key: 'dialed',
-          label: 'Dialled',
-          value: fmt(dialed),
-          sub: `${pct(dialed, assigned)}% of assigned`,
+          key: 'attempted',
+          label: 'Attempted',
+          value: fmt(leadDialed),
+          sub: `${fmt(historyCalls)} calls placed in the window`,
         },
         {
-          key: 'answered',
-          label: 'Answered',
-          value: `${pct(answered, dialed)}%`,
-          sub: `${fmt(answered)} connects`,
+          key: 'connected',
+          label: 'Connected',
+          value: fmt(historyAnswered),
+          sub: `${rate(historyAnswered, historyCalls)}% connect rate`,
           tone: 'good' as const,
         },
         {
           key: 'noanswer',
           label: 'No answer',
-          value: `${pct(noAnswer, dialed)}%`,
-          sub: fmt(noAnswer),
+          value: fmt(history?.totals?.noAnswer),
+          sub: `${fmt(history?.totals?.busy)} busy`,
+        },
+        {
+          key: 'machine',
+          label: 'Machine',
+          value: fmt(history?.totals?.machine),
+          sub: 'answering machines',
         },
         {
           key: 'dnc',
-          label: 'DNC / blocked',
-          value: `${pct(dnc, dialed)}%`,
-          sub: fmt(dnc),
-          tone: dnc > 0 ? ('warnv' as const) : undefined,
+          label: 'Do not call',
+          value: fmt(states?.dnc ?? dnc),
+          sub: 'leads the dialer will not ring',
+          tone: num(states?.dnc ?? dnc) > 0 ? ('warnv' as const) : undefined,
+        },
+        {
+          key: 'abandon',
+          label: 'Abandon rate',
+          value: paced ? `${num(history?.totals?.abandonRatePercent).toFixed(1)}%` : '—',
+          sub: paced
+            ? `cap ${targetAbandon}% · ${fmt(history?.totals?.abandoned)} abandoned`
+            : 'preview calls cannot abandon',
+          tone: paced
+            ? num(history?.totals?.abandonRatePercent) > targetAbandon
+              ? ('warnv' as const)
+              : ('good' as const)
+            : undefined,
         },
         {
           key: 'agents',
-          label: 'Agents assigned',
+          label: 'Agents',
           value: String(members.length),
-          sub: members.length ? 'on this campaign' : 'unassigned',
+          sub: members.length ? 'assigned to this campaign' : 'unassigned',
         },
       ];
 
@@ -506,6 +641,14 @@ const CampaignRecord = () => {
             ) : (
               <StatusPill status={campaign?.campaignStatus} dialMethod={campaign?.dialMethod} />
             )}
+            {String(campaign?.pausedBy || '').toUpperCase() === 'HOURS' && (
+              <span className="text-xs text-amber-700" title={campaign?.pausedReason || ''}>
+                Stopped by calling hours
+                {campaign?.pausedReason ? `: ${String(campaign.pausedReason).replace(/\.$/, '')}` : ''}
+                {campaign?.timezone ? ` (${campaign.timezone})` : ''}. Starts again on its own when
+                they open.
+              </span>
+            )}
             {campaignAccess?.pause && String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' && (
               <button
                 type="button"
@@ -573,7 +716,7 @@ const CampaignRecord = () => {
               onClick={() => setTab(id)}
             >
               <Ic n={icon} size={15} />
-              {label}
+              <span>{label}</span>
               {count ? <span className="cnt num">{count}</span> : null}
             </button>
           ))}
@@ -583,19 +726,41 @@ const CampaignRecord = () => {
         {tab === 'live' && (
           <>
             {!liveIsFresh ? (
-              <div className="panel-card">
-                <div className="empty">
-                  <Ic n="bolt" />
-                  <b>
-                    {isRunning ? 'Waiting for the dialer to report' : 'The campaign is not running'}
-                  </b>
-                  <p>
-                    {isRunning
-                      ? 'The live board is pushed by the dialer service every few seconds. If this stays empty for more than half a minute the service is not running the engine yet.'
-                      : 'Start the campaign to see calls in flight, agent state and pacing here as they happen.'}
-                  </p>
+              /* No engine board. That is the normal state for a campaign that
+                 is not dialling this second, and it used to leave this tab
+                 with a single grey box on it. The campaign's own record is
+                 still here: what its leads did, and every call it placed. */
+              <>
+                <div className="panel-card" style={{ marginBottom: 14 }}>
+                  <div className="pc-head">
+                    <h3>{isRunning ? 'Waiting for the dialer' : 'Not dialling right now'}</h3>
+                    <span className="src pc-right">nothing live to show</span>
+                  </div>
+                  <div className="pc-body">
+                    <div className="src">
+                      {isRunning
+                        ? 'The dialer engine has not reported this campaign in the last half minute. Calls in flight and agent state appear the moment it does. Everything below is read from the campaign record and is up to date.'
+                        : 'Calls in flight, agent duty and pacing need a running campaign. Everything below is the campaign\u2019s own record and does not.'}
+                    </div>
+                  </div>
                 </div>
-              </div>
+                <div className="grid2">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <CampaignWindowSummary
+                      history={history}
+                      isLoading={isHistoryLoading}
+                      cap={targetAbandon}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <CampaignContactBreakdown states={states} />
+                    <CampaignNumberTable history={history} />
+                  </div>
+                </div>
+                <div style={{ marginTop: 14 }}>
+                  <CampaignLeadTable campaignId={resolvedCampaignId} />
+                </div>
+              </>
             ) : (
               <>
                 <div className="panel-card" style={{ marginBottom: 14 }}>
@@ -734,9 +899,9 @@ const CampaignRecord = () => {
 
                     <div className="panel-card">
                       <div className="pc-head">
-                        <h3>This run</h3>
+                        <h3>Dialling activity</h3>
                         <span className="src pc-right">
-                          since {timeOf(live?.startedAt || Date.now())}
+                          last 30 days · engine up since {timeOf(live?.startedAt || Date.now())}
                         </span>
                       </div>
                       <div className="pc-body tight">
@@ -776,6 +941,12 @@ const CampaignRecord = () => {
                           <span className="k">Failed</span>
                           <span className="v num">{fmt(run?.failed)}</span>
                         </div>
+                      </div>
+                      <div className="pc-foot">
+                        Counted over the last 30 days from the campaign call log, re-read every
+                        fifteen minutes — which is what keeps the abandon rate honest across a
+                        restart. Skipped and the compliance count are from the engine itself and
+                        cover the period since that last read.
                       </div>
                     </div>
                   </div>
@@ -883,43 +1054,43 @@ const CampaignRecord = () => {
                 className="pc-body"
                 style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}
               >
-                {assigned ? (
+                {leadTotal ? (
                   <>
-                    <OutcomeDonut analytics={analytics} />
+                    <OutcomeDonut analytics={outcomeAnalytics} />
                     <div style={{ textAlign: 'center' }}>
                       <div className="num" style={{ fontSize: 15, fontWeight: 800 }}>
-                        {fmt(dialed)}{' '}
+                        {fmt(leadDialed)}{' '}
                         <span style={{ color: 'var(--ink-4)', fontWeight: 600 }}>
-                          of {fmt(assigned)}
+                          of {fmt(leadTotal)}
                         </span>
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontWeight: 600 }}>
-                        {fmt(pending)} records still callable
+                        {fmt(leadRemaining)} records still callable
                       </div>
                     </div>
                     <div style={{ width: '100%' }}>
                       <BreakdownRow
                         label="Answered"
-                        value={answered}
-                        total={assigned}
+                        value={leadAnswered}
+                        total={leadTotal}
                         colour="var(--live)"
                       />
                       <BreakdownRow
                         label="No answer"
-                        value={noAnswer}
-                        total={assigned}
+                        value={leadNoAnswer}
+                        total={leadTotal}
                         colour="var(--warn)"
                       />
                       <BreakdownRow
                         label="DNC / blocked"
-                        value={dnc}
-                        total={assigned}
+                        value={leadDnc}
+                        total={leadTotal}
                         colour="var(--crit)"
                       />
                       <BreakdownRow
                         label="Pending"
-                        value={pending}
-                        total={assigned}
+                        value={leadRemaining}
+                        total={leadTotal}
                         colour="var(--surface-3)"
                       />
                     </div>
@@ -1014,11 +1185,45 @@ const CampaignRecord = () => {
                 </div>
               ) : null}
             </div>
+
+            {/* Everything below is the campaign's own record: the calls it
+                placed, day by day and number by number, what agents coded
+                them as, and the leads themselves. None of it needs the
+                campaign to be running. */}
+            <CampaignWindowSummary
+              history={history}
+              isLoading={isHistoryLoading}
+              cap={targetAbandon}
+            />
+            <CampaignDailyTable history={history} cap={targetAbandon} />
+            <CampaignDispositionMix campaignId={resolvedCampaignId} names={dispositionNames} />
+            <CampaignNumberTable history={history} />
+            <div style={{ gridColumn: '1 / -1' }}>
+              <CampaignLeadTable campaignId={resolvedCampaignId} />
+            </div>
           </div>
         )}
 
         {/* ── agents ───────────────────────────────────────────────── */}
         {tab === 'agents' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {liveIsFresh ? (
+            <div className="kpis">
+              {[
+                ['Available', num(live?.agents?.idle), 'good'],
+                ['On a call', num(live?.agents?.onCall), ''],
+                ['Wrapping up', num(live?.agents?.wrapUp), ''],
+                ['On a break', num(live?.agents?.onBreak), ''],
+                ['Signed out', num(live?.agents?.offline), ''],
+              ].map(([label, value, tone]: any) => (
+                <div className="kpi" key={label}>
+                  <div className="k">{label}</div>
+                  <div className={`v num${tone ? ` ${tone}` : ''}`}>{fmt(value)}</div>
+                  <div className="d">of {fmt(live?.agents?.total)} on the campaign</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <div className="panel-card">
             <div className="pc-head">
               <h3>Agents on this campaign</h3>
@@ -1115,6 +1320,13 @@ const CampaignRecord = () => {
                 : 'Live agent state (idle, on a call, wrapping up) shows here while the campaign runs.'}
             </div>
           </div>
+          <CampaignAgentPerformance
+            members={members}
+            from={reportRange.from}
+            to={reportRange.to}
+            timezone={timezone}
+          />
+          </div>
         )}
 
         {/* ── configuration ────────────────────────────────────────── */}
@@ -1189,6 +1401,135 @@ const CampaignRecord = () => {
 
             <div className="panel-card">
               <div className="pc-head">
+                <h3>Schedule and retries</h3>
+              </div>
+              <div className="pc-body tight">
+                <div className="kv">
+                  <span className="k">Runs between</span>
+                  <span className="v num">
+                    {campaign?.startDate ? convertDateFormateApis(campaign.startDate, 'DD MMM YYYY') : '—'}
+                    {' – '}
+                    {campaign?.endDate ? convertDateFormateApis(campaign.endDate, 'DD MMM YYYY') : '—'}
+                  </span>
+                </div>
+                <div className="kv">
+                  <span className="k">Timezone</span>
+                  <span className="v">{campaign?.timezone || '—'}</span>
+                </div>
+                <div className="kv">
+                  <span className="k">Attempts per record</span>
+                  <span className="v num">{num(dialer?.max_attempt_per_record) || '—'}</span>
+                </div>
+                <div className="kv">
+                  <span className="k">Wait between attempts</span>
+                  <span className="v num">
+                    {dialer?.default_retry_period
+                      ? `${dialer.default_retry_period} ${RETRY_UNIT_LABEL[dialer?.default_retry_period_type] || ''}`
+                      : '—'}
+                  </span>
+                </div>
+                <div className="kv">
+                  <span className="k">Ring the contact for</span>
+                  <span className="v num">
+                    {num(dialer?.max_ring_time) ? `${num(dialer.max_ring_time)}s` : '—'}
+                  </span>
+                </div>
+                <div className="kv">
+                  <span className="k">Ring the agent for</span>
+                  <span className="v num">
+                    {num(dialer?.ringing_agent_time) ? `${num(dialer.ringing_agent_time)}s` : '—'}
+                  </span>
+                </div>
+                {String(campaign?.dialMethod).toUpperCase() === 'PREVIEW' ? (
+                  <div className="kv">
+                    <span className="k">Preview time</span>
+                    <span className="v num">
+                      {num(dialer?.preview_time) ? `${num(dialer.preview_time)}s` : 'no limit'}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="kv">
+                  <span className="k">Wrap-up</span>
+                  <span className="v num">
+                    {num(dialer?.wrapup_time) ? `${num(dialer.wrapup_time)}s` : '—'}{' '}
+                    <span className="src">
+                      {String(dialer?.wrapup_mode || '')
+                        .replace(/_/g, ' ')
+                        .toLowerCase()}
+                    </span>
+                  </span>
+                </div>
+                <div className="kv">
+                  <span className="k">Leads held per agent</span>
+                  <span className="v num">{num(dialer?.agent_contact_limit) || '—'}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="panel-card">
+              <div className="pc-head">
+                <h3>Compliance</h3>
+              </div>
+              <div className="pc-body tight">
+                <div className="kv">
+                  <span className="k">Only dial contacts with consent</span>
+                  <span className="v">
+                    {campaign?.require_consent ? (
+                      <span className="tag pos">on</span>
+                    ) : (
+                      <span className="tag neu">off</span>
+                    )}
+                  </span>
+                </div>
+                <div className="kv">
+                  <span className="k">Rotate caller ID</span>
+                  <span className="v">
+                    {campaign?.rotateCallerId ? (
+                      <span className="tag pos">on</span>
+                    ) : (
+                      <span className="tag neu">off</span>
+                    )}
+                  </span>
+                </div>
+                <div className="kv">
+                  <span className="k">On the do-not-call list</span>
+                  <span className="v num">{fmt(leadDnc)}</span>
+                </div>
+                {paced ? (
+                  <>
+                    <div className="kv">
+                      <span className="k">Abandon cap</span>
+                      <span className="v num">{targetAbandon}%</span>
+                    </div>
+                    <div className="kv">
+                      <span className="k">Counts as abandoned after</span>
+                      <span className="v num">
+                        {num(dialer?.compliance_abandon_seconds ?? 2)}s waiting
+                      </span>
+                    </div>
+                    <div className="kv">
+                      <span className="k">Days over the cap in this window</span>
+                      <span className={`v num${num(history?.daysOverCap) ? ' warnv' : ''}`}>
+                        {fmt(history?.daysOverCap)}
+                      </span>
+                    </div>
+                  </>
+                ) : null}
+                <div className="kv">
+                  <span className="k">Call recording announcement</span>
+                  <span className="v">
+                    <span className="src">set on the queue, not the campaign</span>
+                  </span>
+                </div>
+              </div>
+              <div className="pc-foot">
+                The abandon figures are the campaign call log for {reportRange.from} to {reportRange.to},
+                measured the way the rule measures it: abandoned over calls a person answered.
+              </div>
+            </div>
+
+            <div className="panel-card">
+              <div className="pc-head">
                 <h3>Dispositions</h3>
                 <span className="tag neu num">{dispositions.length}</span>
               </div>
@@ -1213,7 +1554,7 @@ const CampaignRecord = () => {
                 </div>
               )}
               <div className="pc-foot">
-                Per-disposition counts need a disposition report keyed by campaign.
+                How often each one was used is on the Outcomes tab.
               </div>
             </div>
           </div>

@@ -5,11 +5,13 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { makeCallQueueAvailable, validateCampaignLeadAssignment } from '@/services/api';
+import { getCampaignDetail, makeCallQueueAvailable, validateCampaignLeadAssignment } from '@/services/api';
+import { useQuery } from '@tanstack/react-query';
+import { campaignWindow, explainEmptyOffer } from '@/lib/campaign-window';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
-import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
+import { cn, getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import { AlertTriangle, Clock3, LoaderCircle, PhoneCall } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCampaignContactCard, {
@@ -25,6 +27,12 @@ type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 type DialpadCampaignOverviewProps = {
   campaignContactCards: CampaignContactCard[] | null;
   dialpadScreen: DialpadScreenState;
+  /* The floating dialer is a fixed 360-430px box with nothing below the
+     campaign bar, so its lead card has to float above the bar to be seen at
+     all. The full-page campaign dialer has a whole column to work with, and
+     there that same float lands on top of the keypad and the sentiment
+     gauges. Only the cramped case gets the overlay. */
+  fullPage?: boolean;
 };
 
 const CAMPAIGN_OVERVIEW_ACCORDION_VALUE = 'campaign-overview';
@@ -136,6 +144,7 @@ const pickCallerId = (
 const DialpadCampaignOverview = ({
   campaignContactCards,
   dialpadScreen,
+  fullPage = false,
 }: DialpadCampaignOverviewProps) => {
   const {
     makeCall,
@@ -208,6 +217,11 @@ const DialpadCampaignOverview = ({
      campaign saw a countdown that restarted for ever and no reason for it.
      Taken here so the wait can say what it is waiting for. */
   const [liveStats, setLiveStats] = useState<any>(null);
+  /* The server's own word on why the last request came back empty, when the
+     deployed campaign-api sends one; and when this agent last passed on a
+     record, so the wait for it to come round again can be explained. */
+  const [offerReason, setOfferReason] = useState('');
+  const lastSkipAtRef = useRef<number | null>(null);
   useEffect(() => {
     if (!socketEventsManager) return;
     const onStats = (payload: any) => {
@@ -312,6 +326,14 @@ const DialpadCampaignOverview = ({
       .map((d: any) => ({ _id: String(d._id), name: String(d?.disposition?.name || '').trim() }))
       .filter((d: any) => d.name);
   }, [activeCampaign?.declineDispositions, activeCampaign?.agentDisposition]);
+  /* Every disposition the campaign switched on for its agents. The skip panel
+     offers these below the note so a skipped lead can still be dispositioned,
+     not only the narrower set an admin also ticked as a skip reason. */
+  const agentDispositions = useMemo(() => {
+    return (Array.isArray(activeCampaign?.agentDisposition) ? activeCampaign.agentDisposition : [])
+      .map((d: any) => ({ _id: String(d?._id || ''), name: String(d?.disposition?.name || '').trim() }))
+      .filter((d: any) => d._id && d.name);
+  }, [activeCampaign?.agentDisposition]);
   /* Another call - an incoming one, a transfer - has the agent's attention.
      The preview clock stands still until it is over, so the agent comes back
      to the same record with the same time left. */
@@ -359,7 +381,19 @@ const DialpadCampaignOverview = ({
    * spinning and no idea it will never produce a call - contacts scheduled for
    * later being the one that looks most like a fault.
    */
-  const waitReason = useMemo(() => {
+  /* The campaign's hours, zone, consent rule and retry period. The list the
+     agent joined from may not carry all of them, so while the card is empty
+     the full document is fetched once and kept for a minute. */
+  const { data: campaignDetailForWait } = useQuery({
+    queryKey: ['campaignDetailForWait', resolvedCampaignId],
+    queryFn: () => getCampaignDetail({ campaignId: String(resolvedCampaignId) }),
+    select: (data: any) => data?.data?.data?.result,
+    enabled: Boolean(resolvedCampaignId) && totalContacts === 0 && !isPredictiveDialMethod,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const statsReason = useMemo(() => {
     const stats = liveStats;
     if (!stats || String(stats?.campaignId || '') !== String(resolvedCampaignId || '')) return '';
     const leads = stats?.leads || {};
@@ -386,9 +420,24 @@ const DialpadCampaignOverview = ({
     return '';
   }, [liveStats, resolvedCampaignId]);
 
-  /* A countdown that will never produce a call is worse than no countdown: it
+  /* Three sources, most authoritative first: what the dialer engine pushes,
+     what the server said when it handed back nothing, and what can be worked
+     out here from the campaign document (hours, consent rule, a fresh skip).
+     A countdown that will never produce a call is worse than no countdown: it
      promises one. It keeps spinning only while a contact could still arrive. */
-  const isWaitTerminal = Boolean(waitReason) && !/free|line limit/i.test(waitReason);
+  const wait = useMemo(() => {
+    if (statsReason) return { message: statsReason, terminal: !/free|line limit/i.test(statsReason) };
+    if (offerReason) return { message: offerReason, terminal: !/comes back|free/i.test(offerReason) };
+    const explained = explainEmptyOffer({
+      campaign: campaignDetailForWait || activeCampaign,
+      lastSkipAt: lastSkipAtRef.current,
+    });
+    return explained || { message: '', terminal: false };
+    // totalContacts re-runs this each time the card empties, so a fresh skip is seen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statsReason, offerReason, campaignDetailForWait, activeCampaign, totalContacts]);
+  const waitReason = wait.message;
+  const isWaitTerminal = wait.terminal;
 
   useEffect(() => {
     if (!Array.isArray(campaignContactCards) || campaignContactCards.length === 0) return;
@@ -590,6 +639,15 @@ const DialpadCampaignOverview = ({
     if (!isRegistered) return;
     if (!normalizedContactNumber) return;
 
+    /* Preview dials from the browser, so the calling hours are held here as
+       well as on the server: a call outside them is refused with the same
+       popup the engine's stop produces. */
+    const hoursCampaign = campaignDetailForWait || activeCampaign;
+    if (hoursCampaign && !campaignWindow(hoursCampaign).open) {
+      window.dispatchEvent(new CustomEvent('mcm:campaign-hours-closed', { detail: hoursCampaign }));
+      return;
+    }
+
     const validationResult = await validateLeadBeforeCall(firstCampaignCard);
     if (!validationResult.valid) {
       if (validationResult.shouldRefresh) {
@@ -642,6 +700,8 @@ const DialpadCampaignOverview = ({
     normalizedContactNumber,
     showLeadValidationRefreshAlert,
     validateLeadBeforeCall,
+    campaignDetailForWait,
+    activeCampaign,
   ]);
 
   useEffect(() => {
@@ -753,18 +813,31 @@ const DialpadCampaignOverview = ({
   const handleSkip = useCallback(
     (
       status: CampaignSkipStatus = 'SKIPPED',
-      options?: { isManual?: boolean; dispositionId?: string; dispositionName?: string },
+      options?: {
+        isManual?: boolean;
+        dispositionId?: string;
+        dispositionName?: string;
+        note?: string;
+      },
     ) => {
       if (isSkipLoading) return;
       if (!socketEventsManager || !resolvedCampaignId || !currentUserUuid || !currentCompanyUuid)
         return;
 
+      /* How long the agent looked at the record. The ring timer reports the
+         seconds LEFT, and that number used to be sent as the dwell time - so a
+         skip after five seconds of a thirty-second preview was recorded as
+         twenty-five, and a lead that timed out was recorded as zero. */
       const durationSnapshot =
         !isProgressiveDialMethod && previewTimeSeconds > 0
-          ? Math.max(0, Math.floor(previewTimerSnapshotRef.current))
-          : Math.max(0, Math.floor(previewTimeSeconds));
+          ? Math.max(
+              0,
+              Math.floor(previewTimeSeconds) - Math.max(0, Math.floor(previewTimerSnapshotRef.current)),
+            )
+          : 0;
 
       setIsSkipLoading(true);
+      lastSkipAtRef.current = Date.now();
       if (options?.isManual) {
         handleAlert({ text: 'Contact Skipped', type: 'success' });
       }
@@ -786,6 +859,9 @@ const DialpadCampaignOverview = ({
                 ...(options?.dispositionId
                   ? { dispositionId: options.dispositionId, dispositionName: options.dispositionName }
                   : {}),
+                /* Only sent when the agent actually wrote something, so an empty
+                   box does not overwrite a note left by an earlier skip. */
+                ...(options?.note ? { note: options.note } : {}),
               },
             },
           },
@@ -856,9 +932,10 @@ const DialpadCampaignOverview = ({
     if (!socketEventsManager || !resolvedCampaignId || !currentUserUuid || !currentCompanyUuid)
       return;
 
+    // Seconds spent on the record, not seconds left on the clock (see handleSkip).
     const durationSnapshot = Math.max(
       0,
-      Math.floor(previewTimerSnapshotRef.current || previewTimeSeconds || 0),
+      Math.floor(previewTimeSeconds || 0) - Math.floor(previewTimerSnapshotRef.current || 0),
     );
     const defaultNextActionPayload = {
       campaign_number: {
@@ -912,6 +989,7 @@ const DialpadCampaignOverview = ({
           }
 
           const rows = getCampaignRows(res);
+          setOfferReason(rows.length ? '' : String(getCampaignPayload(res)?.reason || '').trim());
           const callableContacts = rows.filter((contact: any) => !isScheduledForFuture(contact));
           const nextRetryAt = rows.reduce((earliest: number | null, contact: any) => {
             const retryDate = contact?.startExecutionDate || contact?.sipcallDetail?.[0]?.retryDate;
@@ -1395,7 +1473,14 @@ const DialpadCampaignOverview = ({
         onValueChange={handleAccordionValueChange}
       >
         <AccordionItem value={CAMPAIGN_OVERVIEW_ACCORDION_VALUE} className="relative border-0">
-          <AccordionContent className="absolute bottom-[calc(100%+0.5rem)] left-0 right-0 z-20 !pb-0 !pt-0">
+          <AccordionContent
+            className={cn(
+              '!pb-0 !pt-0',
+              fullPage
+                ? 'mb-2'
+                : 'absolute bottom-[calc(100%+0.5rem)] left-0 right-0 z-20',
+            )}
+          >
             <DialpadCampaignContactCard
               firstCampaignCard={firstCampaignCard}
               onCall={handleCall}
@@ -1412,6 +1497,7 @@ const DialpadCampaignOverview = ({
               timerKey={previewTimerKey}
               onTimerValueChange={handlePreviewTimerValueChange}
               skipReasons={skipReasons}
+              agentDispositions={agentDispositions}
               pauseTimer={interruptedByAnotherCall}
             />
           </AccordionContent>

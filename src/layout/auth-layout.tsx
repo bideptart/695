@@ -14,7 +14,10 @@ import MeetRinging from '@/pages/messenger/chat/meet-ringing';
 import { GlobalCallbackReminder } from '@/components/custom/callback-reminder/global-callback-reminder';
 import { SuspenseOutlet } from '@/components/custom/route-suspense';
 // import PowerDialerCampaign from '@/components/power-dialer-campaign';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { handleAlert } from '@/lib/utils';
+import { HoursNotice, hoursStopNotice } from '@/lib/campaign-window';
 
 import { useIdleTimeout } from '@/hooks/use-idle-timeout';
 
@@ -79,10 +82,39 @@ const AuthLayout = () => {
       },
     };
   }, [allChats, meetInitiateModalData]);
+  /* The popup when a campaign is stopped by its calling hours - by the dialer
+     engine (campaign-state-update, pausedBy HOURS) or because this browser
+     refused a preview call outside them. Shown on every page: an agent on
+     the dialpad and a supervisor on the campaign list both need to know why
+     the campaign went quiet. */
+  const [hoursNotice, setHoursNotice] = useState<HoursNotice | null>(null);
+  useEffect(() => {
+    const onLocal = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail && typeof detail === 'object') setHoursNotice(hoursStopNotice(detail));
+    };
+    window.addEventListener('mcm:campaign-hours-closed', onLocal);
+    return () => window.removeEventListener('mcm:campaign-hours-closed', onLocal);
+  }, []);
+
   useEffect(() => {
     if (!socketEventsManager) return;
     const handler = (data: any) => {
       if (data && data?._id) {
+        if (
+          data?.campaignStatus === CAMPAIGN_STATUS_CONST.PAUSE &&
+          String(data?.pausedBy || '').toUpperCase() === 'HOURS'
+        ) {
+          setHoursNotice(hoursStopNotice(data));
+        } else if (
+          data?.campaignStatus === CAMPAIGN_STATUS_CONST.PROCESSING &&
+          String(data?.resumedBy || '').toUpperCase() === 'HOURS'
+        ) {
+          handleAlert({
+            type: 'success',
+            text: `${data?.name || 'Campaign'} is running again: its calling hours have opened.`,
+          });
+        }
         if (
           data?._id === selectedCampaign?.value &&
           data?.campaignStatus === CAMPAIGN_STATUS_CONST.PAUSE
@@ -131,6 +163,18 @@ const AuthLayout = () => {
         </div>
       </div>
       {/* <Dialer {...{ isDialerDrawerOpen, setIsDialerDrawerOpen, isDialerOpen, setIsDialerOpen }} /> */}
+      {hoursNotice ? (
+        <AlertConfirm
+          open
+          setOpen={() => setHoursNotice(null)}
+          headerText={hoursNotice.title}
+          descriptionTextComp={<p className="text-sm text-gray-700">{hoursNotice.text}</p>}
+          singleButton
+          singleButtonText="OK"
+          singleButtonHandler={() => setHoursNotice(null)}
+          onConfirm={() => setHoursNotice(null)}
+        />
+      ) : null}
       <DialpadGlobalOverlay />
       {/* <PowerDialerCampaign /> */}
       <UpgradePlanWidget />
