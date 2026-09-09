@@ -520,6 +520,9 @@ class TenantController extends BaseController_1.default {
                Off, missing or nonsense means the queue is not sent and tenant-api keeps
                the platform's 20 seconds. */
             const serviceLevels = {};
+            /* The floor under which a hang-up is a misdial, not an abandon. Applies
+               whether or not the target is switched on. */
+            const shortAbandons = {};
             ((result)?.rows || []).forEach((row) => {
                 const plain = row?.get ? row.get({ plain: true }) : row;
                 let settings = plain?.settings || {};
@@ -529,12 +532,16 @@ class TenantController extends BaseController_1.default {
                     try { settings = JSON.parse(settings || "{}"); } catch (e) { settings = {}; }
                 }
                 const level = settings?.after_call?.service_level;
+                const floor = Number(level?.short_abandon_seconds);
+                if (plain?.uuid && Number.isFinite(floor) && floor >= 0) {
+                    shortAbandons[String(plain.uuid)] = Math.min(60, Math.round(floor));
+                }
                 const seconds = Number(level?.seconds);
                 if (level?.enabled && plain?.uuid && Number.isFinite(seconds) && seconds > 0) {
                     serviceLevels[String(plain.uuid)] = Math.min(600, Math.round(seconds));
                 }
             });
-            const callQueueRequest = Object.assign(Object.assign({}, req.body), { queue_uuids: queueUuidsAr, service_levels: serviceLevels });
+            const callQueueRequest = Object.assign(Object.assign({}, req.body), { queue_uuids: queueUuidsAr, service_levels: serviceLevels, short_abandons: shortAbandons });
             try {
                 // Call the tenant API using the service
                 const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, "report/call-queue/list", // Tenant API endpoint

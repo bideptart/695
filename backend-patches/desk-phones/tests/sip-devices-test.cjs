@@ -70,7 +70,7 @@ test("one row: a good row comes back clean, a bad row names every problem", () =
   assert.equal(good.ok, true);
   assert.deepEqual(good.value, {
     mac_address: "805ec0a1b2c3", vendor: "yealink", model: "T46U", model_known: true,
-    serial_number: null, owner: "alice@x.com", label: null, site: null,
+    serial_number: null, owner: "alice@x.com", label: null, site: null, room_extension: null,
   });
   const bad = m.validateDeviceRow({ mac_address: "nope", vendor: "snom", model: "" }, 7);
   assert.equal(bad.ok, false);
@@ -102,10 +102,64 @@ test("spreadsheet text without a header takes columns in the template order", ()
   assert.equal(parsed.rows[0].owner, "alice@x.com");
 });
 
-test("the template itself parses to two clean rows", () => {
+test("the template itself parses to three clean rows: two desks and a room", () => {
   const checks = m.checkBulkRows(m.parseBulkText(m.BULK_TEMPLATE_CSV));
-  assert.equal(checks.length, 2);
+  assert.equal(checks.length, 3);
   assert.ok(checks.every((c) => c.ok));
+  assert.deepEqual(checks.map((c) => c.value.room_extension), [null, null, "2001"]);
+  assert.deepEqual(checks.map((c) => Boolean(c.value.owner)), [true, true, false]);
+});
+
+/* A spreadsheet of reception phones used to arrive with no extension and no
+   column to give them one: they landed in the list unable to ring. */
+test("bulk: a room phone carries its own extension, under any of its header names", () => {
+  for (const header of ["room_extension", "room", "room ext", "Room Extension"]) {
+    const checks = m.checkBulkRows(m.parseBulkText(
+      `mac,vendor,model,label,${header}\n64167f001122,poly,VVX450,Reception,2001\n`,
+    ));
+    assert.equal(checks.length, 1, header);
+    assert.equal(checks[0].ok, true, header);
+    assert.equal(checks[0].value.room_extension, "2001", header);
+    assert.equal(checks[0].value.owner, null, header);
+  }
+});
+
+test("bulk: an owner and a room extension together is refused, not silently resolved", () => {
+  const checks = m.checkBulkRows(m.parseBulkText(
+    "mac,vendor,model,owner,room_extension\n64167f001122,poly,VVX450,1000,2001\n",
+  ));
+  assert.equal(checks[0].ok, false);
+  assert.equal(checks[0].problems[0].field, "room_extension");
+  assert.match(checks[0].problems[0].message, /not both/);
+});
+
+test("bulk: a room extension that is not 3 to 6 digits is refused", () => {
+  for (const bad of ["lobby", "20", "1234567", "20a1"]) {
+    const checks = m.checkBulkRows(m.parseBulkText(
+      `mac,vendor,model,room_extension\n64167f001122,poly,VVX450,${bad}\n`,
+    ));
+    assert.equal(checks[0].ok, false, bad);
+    assert.equal(checks[0].problems[0].field, "room_extension", bad);
+  }
+});
+
+test("bulk: a room extension repeated in one file names the earlier line", () => {
+  const checks = m.checkBulkRows(m.parseBulkText(
+    "mac,vendor,model,label,room\n64167f001122,poly,VVX450,Reception,2001\n0004f2aa11bb,poly,VVX350,Lobby,2001\n",
+  ));
+  assert.equal(checks[0].ok, true);
+  assert.equal(checks[1].ok, false);
+  assert.equal(checks[1].problems[0].field, "room_extension");
+  assert.match(checks[1].problems[0].message, /line 2/);
+});
+
+test("bulk: a sheet with no room column behaves exactly as before", () => {
+  const checks = m.checkBulkRows(m.parseBulkText(
+    "mac_address,vendor,model,serial_number,owner,label\n805ec0a1b2c3,yealink,T46U,,1000,Alice desk\n",
+  ));
+  assert.equal(checks[0].ok, true);
+  assert.equal(checks[0].value.room_extension, null);
+  assert.equal(checks[0].value.owner, "1000");
 });
 
 test("a MAC repeated inside the file is rejected on its second line", () => {

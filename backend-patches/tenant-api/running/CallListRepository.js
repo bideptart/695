@@ -1633,13 +1633,28 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
         const slCase = slPairs.length
             ? "CASE forward_value " + slPairs.map(([uuid, seconds]) => `WHEN '${uuid}' THEN ${seconds}`).join(" ") + " ELSE 20 END"
             : "20";
+        /* The seconds under which a hang-up is a misdial rather than an abandon,
+           per queue, from the gateway. Zero is a real choice ("count everything") and
+           is kept; anything missing keeps the platform's five seconds. */
+        const shortAbandons = (request).short_abandons || {};
+        const saPairs = Object.entries(shortAbandons)
+            .map(([uuid, seconds]) => [String(uuid).replace(/[^A-Za-z0-9_-]/g, ""), Number(seconds)])
+            .filter(([uuid, seconds]) => uuid && Number.isFinite(seconds) && seconds >= 0)
+            .map(([uuid, seconds]) => [uuid, Math.min(60, Math.round(seconds))]);
+        const saCase = saPairs.length
+            ? "CASE forward_value " + saPairs.map(([uuid, seconds]) => `WHEN '${uuid}' THEN ${seconds}`).join(" ") + " ELSE 5 END"
+            : "5";
+        // A queue call nobody answered, hung up inside the floor.
+        const shortAbandonSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND CAST(COALESCE(NULLIF(waitsec, ''), '0') AS UNSIGNED) < (${saCase})`;
         // Step 1: Get rows grouped by queue + destination (agent)
         const rows = await CallsHistory.findAll({
             attributes: [
                 [(0, sequelize_1.col)("forward_value"), "queue_uuid"],
                 [(0, sequelize_1.col)("destination_number"), "agent"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT sipcall_id)"), "total_calls"],
-                [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN billsec = 0 AND direction = 'Inbound' AND is_voicemail = 0 THEN sipcall_id END)"), "missed_calls"],
+                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN billsec = 0 AND direction = 'Inbound' AND is_voicemail = 0 AND NOT (${shortAbandonSql}) THEN sipcall_id END)`), "missed_calls"],
+                /* A hang-up inside the queue's own floor is a misdial, not an abandon. */
+                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN ${shortAbandonSql} THEN sipcall_id END)`), "short_abandons"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec > 0 THEN sipcall_id END)"), "answered_calls"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 1 THEN sipcall_id END)"), "voicemail"],
                 [(0, sequelize_1.literal)("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN CAST(waitsec AS UNSIGNED) END)"), "avg_waiting_time"],
@@ -1675,6 +1690,7 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
                     held_for_priority: 0,
                     answered_within_target: 0,
                     service_level_seconds: 20,
+                    short_abandons: 0,
                     destinations: [],
                     count: 0
                 };
@@ -1693,7 +1709,8 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
                 skill_dropped: Number(r.skill_dropped || 0),
                 held_for_priority: Number(r.held_for_priority || 0),
                 answered_within_target: Number(r.answered_within_target || 0),
-                service_level_seconds: Number(r.service_level_seconds || 20)
+                service_level_seconds: Number(r.service_level_seconds || 20),
+                short_abandons: Number(r.short_abandons || 0)
             };
             queueMap[r.queue_uuid].destinations.push(agentData);
             // Aggregate for queue level
@@ -1709,6 +1726,7 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             queueMap[r.queue_uuid].held_for_priority += agentData.held_for_priority;
             queueMap[r.queue_uuid].answered_within_target += agentData.answered_within_target;
             queueMap[r.queue_uuid].service_level_seconds = agentData.service_level_seconds;
+            queueMap[r.queue_uuid].short_abandons += agentData.short_abandons;
             queueMap[r.queue_uuid].count += 1;
         });
         // Step 3: Compute final avg waiting/engage time for queue level
@@ -1728,8 +1746,17 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             service_level_seconds: q.service_level_seconds,
             /* Out of the calls that were answered: a queue that answered nothing has no
                service level, which is not the same as a service level of zero. */
-            service_level_percent: q.answered_calls
-                ? Math.round((q.answered_within_target / q.answered_calls) * 1000) / 10
+            short_abandons: q.short_abandons,
+            /* Out of the calls genuinely offered - answered plus abandoned after the
+               floor - which is how Performance measures it, so one queue reads one number
+               on every screen. A queue with nothing to measure has no service level,
+               which is not the same as zero. */
+            counted_calls: q.answered_calls + q.missed_calls,
+            service_level_percent: q.answered_calls + q.missed_calls
+                ? Math.round((q.answered_within_target / (q.answered_calls + q.missed_calls)) * 1000) / 10
+                : null,
+            abandon_rate_percent: q.answered_calls + q.missed_calls
+                ? Math.round((q.missed_calls / (q.answered_calls + q.missed_calls)) * 1000) / 10
                 : null,
             destinations: q.destinations
         }));
