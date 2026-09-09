@@ -99,7 +99,8 @@ const IVRDetailsView = ({ rowData }: any) => {
                     <div className="w-full">
                       {item?.type !== 'HANGUP' && (
                         <div className="text-sm text-gray-500">
-                          {item?.label || '--'}{' '}
+                          {item?.label || '--'}
+                          {item?.skill_label ? ` (caller needs ${item.skill_label})` : ''}{' '}
                           {/* {isPlay ? (
                           <div className={`flex items-center gap-2`}>
                             <audio

@@ -1,4 +1,5 @@
 import { FC, useEffect, useMemo, useState } from 'react';
+import { joinMenuTarget, splitMenuTarget } from '@/lib/menu-target';
 import { useNavigate } from 'react-router-dom';
 import { IVR_PATH, IVR_DEFAULT_TAB, ivrSlugFromTab, ivrTabFromSlug } from '../ivr-tabs';
 import { Button } from '@/components/ui/button';
@@ -320,12 +321,18 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
       language: language?.value,
       site: JSON.stringify(site),
       settings: JSON.stringify(nextSettings),
-      ivr_option: ivrActions?.map((item: any) => ({
-        key: item?.key?.value,
-        type: item?.forwardType?.value,
-        value: item?.forwardValue?.value,
-        label: item?.forwardValue?.label,
-      })),
+      ivr_option: ivrActions?.map((item: any) => {
+        /* A queue key may also say what the caller needs; the skill rides
+           inside the value, see src/lib/menu-target.ts. */
+        const skill = item?.forwardType?.value === 'QUEUE' ? item?.skill?.value || '' : '';
+        return {
+          key: item?.key?.value,
+          type: item?.forwardType?.value,
+          value: joinMenuTarget(item?.forwardValue?.value, skill),
+          label: item?.forwardValue?.label,
+          ...(skill ? { skill, skill_label: item?.skill?.label || '' } : {}),
+        };
+      }),
 
       generic_keys: JSON.stringify({
         enabled: generic?.enabled,
@@ -432,7 +439,10 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
     const ivrOptionValues = ivrOptionsData?.map((item: any) => ({
       key: { label: item?.key?.toString() || '', value: item?.key ?? '' },
       forwardType: { label: '', value: item?.type || '' },
-      forwardValue: { label: item?.label, value: item?.value || '' },
+      forwardValue: { label: item?.label, value: splitMenuTarget(item?.value).target },
+      skill: splitMenuTarget(item?.value).skill
+        ? { label: item?.skill_label || '', value: splitMenuTarget(item?.value).skill }
+        : null,
     }));
 
     const genericValues = {
