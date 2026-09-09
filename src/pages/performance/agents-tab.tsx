@@ -7,6 +7,8 @@ import PerfStatCard from './stat-card';
 import { formatSecsToClock } from './format';
 import { useEffect, useState } from 'react';
 import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
+import { useAgentDayToday } from '@/hooks/use-agent-day';
+import { clockText } from '@/lib/agent-day';
 import { clock, describeDuty, describePending, dutyTone, overBy, secondsInState } from '@/lib/agent-duty';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -102,6 +104,25 @@ export type QueueMembership = {
   memberKeys: string[];
 };
 
+/* "Today so far" for one person: on calls and on breaks today, from the
+   agent-day summary (one request for everyone, refreshed every minute). Live
+   status stays in the columns to the left; this is the day's running total.
+   On calls counts campaign calls only, hence the ≈. */
+const TodayCell = ({ row }: { row: any }) => {
+  if (!row) return <span className="text-xs" style={{ color: 'var(--ink-4)' }}>Nothing yet today</span>;
+  const breaks = (row.breaks || []) as { reason: string; count: number; seconds: number }[];
+  return (
+    <div className="flex flex-col" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>
+      <span>On duty: {clockText(row.on_duty_s)}</span>
+      <span>On calls: ≈{clockText(row.on_call_s)}</span>
+      <span title={breaks.map((b) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join(', ') || 'No breaks yet'}>
+        Breaks: {clockText(row.break_s)}
+        {breaks.length ? ` (${breaks.map((b) => `${b.reason} ${clockText(b.seconds)}`).join(', ')})` : ''}
+      </span>
+    </div>
+  );
+};
+
 const AgentsTab = ({
   agentRows,
   usersOnlineStatus,
@@ -116,6 +137,7 @@ const AgentsTab = ({
   isLoading: boolean;
 }) => {
   const rows = buildAgentRows({ agentRows, queues, usersOnlineStatus, activeQueueCalls });
+  const today = useAgentDayToday();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -198,6 +220,13 @@ const AgentsTab = ({
       accessorKey: 'duty',
       cell: ({ row }: any) => (
         <DutyCell userUuid={String(row.original.uuid || row.original.user_uuid || '')} now={now} />
+      ),
+    },
+    {
+      header: 'Today so far',
+      accessorKey: 'todaySoFar',
+      cell: ({ row }: any) => (
+        <TodayCell row={today.byUser[String(row.original.uuid || row.original.user_uuid || '')]} />
       ),
     },
     { header: 'Queue / Campaign', accessorKey: 'queueOrCampaign' },

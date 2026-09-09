@@ -188,6 +188,11 @@ const DialpadCampaignOverview = ({
   const contactRetryAlertShownRef = useRef(false);
   const emittedCallEventKeysRef = useRef<Set<string>>(new Set());
   const emittedWrapupEventKeysRef = useRef<Set<string>>(new Set());
+  /* Preview events for the agent-day report: which lead was offered (once per
+     card), and when a wrap-up began so its length can be reported when the
+     session goes away. */
+  const offeredPreviewCardIdsRef = useRef<Set<string>>(new Set());
+  const wrapupStartedAtBySessionRef = useRef<Record<string, number>>({});
   const leadValidationCountdownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [leadValidationAlert, setLeadValidationAlert] = useState({
     open: false,
@@ -286,6 +291,38 @@ const DialpadCampaignOverview = ({
   });
   const currentUserUuid = user?.uuid || '';
   const currentCompanyUuid = user?.company_info?.uuid || '';
+
+  /* One preview event to campaign-api on the existing campaign-event-logs
+     socket event (eventType PREVIEW_EVENT). companyId is left empty on purpose:
+     campaign-api takes the company from userDetail, and the roster handler in
+     the presence service, which shares this event, then has nothing to
+     broadcast. Best effort - a report row is never worth blocking a call. */
+  const emitPreviewEvent = useCallback(
+    (
+      name: 'preview_offered' | 'preview_skipped' | 'preview_dialled' | 'wrapup_ended',
+      seconds: number,
+      card?: any,
+    ) => {
+      if (!socketEventsManager || !resolvedCampaignId || !currentUserUuid) return;
+      try {
+        socketEventsManager.emit('campaign-event-logs', {
+          campaignDetail: { campaignId: resolvedCampaignId, campaignName, companyId: '' },
+          eventType: 'PREVIEW_EVENT',
+          userDetail: userDetailsPayload,
+          event: {
+            name,
+            seconds: Math.max(0, Math.round(Number(seconds) || 0)),
+            at: new Date().toISOString(),
+            contact_id: String(card?.contactId || '').trim(),
+            campaign_number_id: String(card?._id || '').trim(),
+          },
+        });
+      } catch {
+        /* nothing to do: the report simply misses this event */
+      }
+    },
+    [campaignName, currentUserUuid, resolvedCampaignId, socketEventsManager, userDetailsPayload],
+  );
   const allowSkipping = isCampaignSkippingAllowed({
     allowSkipping: firstCampaignCard?.allowSkipping ?? activeCampaign?.allowSkipping ?? false,
   });
@@ -635,6 +672,24 @@ const DialpadCampaignOverview = ({
     [activeCampaign?.campaignType, activeCampaign?.dialMethod, activeCampaignId],
   );
 
+  /* Seconds the agent has looked at the current lead (the ring timer reports
+     seconds LEFT; see handleSkip for why that mattered). */
+  const previewSecondsUsed = useCallback(
+    () =>
+      previewTimeSeconds > 0
+        ? Math.max(0, Math.floor(previewTimeSeconds) - Math.max(0, Math.floor(previewTimerSnapshotRef.current)))
+        : 0,
+    [previewTimeSeconds],
+  );
+
+  useEffect(() => {
+    if (!isPreviewDialMethod) return;
+    const cardId = String(firstCampaignCard?._id || '').trim();
+    if (!cardId || offeredPreviewCardIdsRef.current.has(cardId)) return;
+    offeredPreviewCardIdsRef.current.add(cardId);
+    emitPreviewEvent('preview_offered', 0, firstCampaignCard);
+  }, [emitPreviewEvent, firstCampaignCard, isPreviewDialMethod]);
+
   const handleCall = useCallback(async () => {
     if (!isRegistered) return;
     if (!normalizedContactNumber) return;
@@ -682,8 +737,12 @@ const DialpadCampaignOverview = ({
       `X-CallerId: ${randomCallerId}`,
     ];
 
+    if (isPreviewDialMethod) emitPreviewEvent('preview_dialled', previewSecondsUsed(), firstCampaignCard);
     makeCall(normalizedContactNumber, { extraHeaders });
   }, [
+    emitPreviewEvent,
+    isPreviewDialMethod,
+    previewSecondsUsed,
     activeCampaign?.callerId,
     activeCampaign?.selectedCallerId,
     activeCampaignDialMethod,
@@ -838,6 +897,7 @@ const DialpadCampaignOverview = ({
 
       setIsSkipLoading(true);
       lastSkipAtRef.current = Date.now();
+      if (isPreviewDialMethod) emitPreviewEvent('preview_skipped', durationSnapshot, firstCampaignCard);
       if (options?.isManual) {
         handleAlert({ text: 'Contact Skipped', type: 'success' });
       }
@@ -912,6 +972,7 @@ const DialpadCampaignOverview = ({
       isPreviewDialMethod,
       isPredictiveDialMethod,
       isSkipLoading,
+      emitPreviewEvent,
       openDialpad,
       previewTimeSeconds,
       resolvedCampaignId,
@@ -1281,6 +1342,10 @@ const DialpadCampaignOverview = ({
 
       if (['ended', 'failed'].includes(normalizedStatus)) {
         const wrapupEventKey = `${session?.id}:${session?.endedAt || ''}`;
+        if (session?.id && !wrapupStartedAtBySessionRef.current[String(session.id)]) {
+          wrapupStartedAtBySessionRef.current[String(session.id)] =
+            Number(session?.endedAt) > 0 ? Number(session.endedAt) : Date.now();
+        }
         if (emittedWrapupEventKeysRef.current.has(wrapupEventKey)) return;
 
         emittedWrapupEventKeysRef.current.add(wrapupEventKey);
@@ -1308,6 +1373,19 @@ const DialpadCampaignOverview = ({
     socketEventsManager,
     userDetailsPayload,
   ]);
+
+  /* A wrap-up ends when its ended session is cleared (timer ran out, "Next
+     contact", or the no-answer strip moved on). The seconds are reported for
+     the agent-day report. */
+  useEffect(() => {
+    const started = wrapupStartedAtBySessionRef.current;
+    Object.keys(started).forEach((sessionId) => {
+      if (sessions?.[sessionId]) return;
+      const seconds = Math.max(0, Math.round((Date.now() - started[sessionId]) / 1000));
+      delete started[sessionId];
+      emitPreviewEvent('wrapup_ended', seconds);
+    });
+  }, [emitPreviewEvent, sessions]);
 
   useEffect(() => {
     if (!resolvedCampaignId || !isPredictiveDialMethod) return;

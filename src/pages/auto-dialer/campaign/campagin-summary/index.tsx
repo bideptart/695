@@ -51,6 +51,7 @@ import {
   CampaignNumberTable,
   CampaignWindowSummary,
 } from '../campaign-report-panels';
+import CampaignPreviewTab from './campaign-preview-tab';
 import '@/components/mcm/mcm-page.css';
 import '../campaign.css';
 
@@ -81,7 +82,7 @@ const RETRY_UNIT_LABEL: Record<string, string> = {
   [RETRY_PERIOD_TYPE.DAY]: 'days',
 };
 
-type TabId = 'live' | 'overview' | 'agents' | 'config';
+type TabId = 'live' | 'overview' | 'agents' | 'preview' | 'config';
 
 const DIAL_LOG_LABEL: Record<string, string> = {
   CONNECTED: 'Connected',
@@ -559,10 +560,12 @@ const CampaignRecord = () => {
         },
       ];
 
+  const isPreviewCampaign = String(campaign?.campaignType || campaign?.dialMethod || '').toUpperCase() === 'PREVIEW';
   const TABS: Array<[TabId, string, any, number | null]> = [
     ['live', 'Live', 'bolt', activeCalls.length || null],
     ['overview', 'Outcomes', 'chart', null],
     ['agents', 'Agents', 'users', liveIsFresh ? liveAgents.length : members.length],
+    ...(isPreviewCampaign ? ([['preview', 'Preview', 'clock', null]] as Array<[TabId, string, any, number | null]>) : []),
     ['config', 'Configuration', 'sliders', null],
   ];
 
@@ -1330,6 +1333,8 @@ const CampaignRecord = () => {
         )}
 
         {/* ── configuration ────────────────────────────────────────── */}
+        {tab === 'preview' && <CampaignPreviewTab campaignId={resolvedCampaignId} />}
+
         {tab === 'config' && (
           <div className="grid2">
             <div className="panel-card">

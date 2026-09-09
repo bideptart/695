@@ -2224,6 +2224,24 @@ export const listAgentDuty = (data: { user_uuids?: string[] }) => {
   });
 };
 
+/* Agent-day reports, read from the duty history. Dates are calendar days in
+   `timezone`; an agent gets their own day only, whatever they ask for. */
+export interface AgentDayParams {
+  date_from: string;
+  date_to: string;
+  timezone: string;
+  user_uuids?: string[];
+  queue_uuid?: string;
+  campaign_id?: string;
+  allowances?: Record<string, number>;
+}
+const agentDayCall = (route: { METHOD: string; URL: string }, data: AgentDayParams) =>
+  apiClient({ method: route.METHOD, url: route.URL, data });
+export const getAgentDaySummary = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_SUMMARY, data);
+export const getAgentDayIntervals = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_INTERVALS, data);
+export const getAgentDayBreaks = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_BREAKS, data);
+export const getAgentDayPreview = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_PREVIEW, data);
+
 export const getSkillCategories = (data: any) => {
   return apiClient({
     method: routes.SKILL_CATEGORY_LIST.METHOD,
