@@ -26,7 +26,7 @@ import { buildCampaignUpsertPayload, mapCampaignToFormDefaults } from './campaig
 import { defaultCampaignDates, followZoneDates } from '@/lib/campaign-dates';
 import { readBrowserZone } from '@/lib/campaign-timezone';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
-import { CAMPAIGN_LEVEL_TIMER_KEYS, campaignTimerSeed } from '@/lib/campaign-timers';
+import { planCampaignTimerSeed } from '@/lib/campaign-timers';
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -413,24 +413,23 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   const timersSeededRef = useRef<string>('');
   useEffect(() => {
     if (!companyTimersFetched) return;
-    const seed = campaignTimerSeed(companyTimers);
+    /* The decision itself is planCampaignTimerSeed (src/lib/campaign-timers.ts,
+       unit-tested); this effect only writes what it returns. A new campaign
+       is seeded once per company value, so an admin's own edits are not
+       overwritten by a refetch of the same numbers. */
+    const writes = planCampaignTimerSeed({
+      isEditMode,
+      isFormInitialized,
+      companyTimers,
+      current: isEditMode ? getValues('dialerSetting') || {} : null,
+    });
     if (!isEditMode) {
-      const seedKey = JSON.stringify(seed);
+      const seedKey = JSON.stringify(writes);
       if (timersSeededRef.current === seedKey) return;
       timersSeededRef.current = seedKey;
-      for (const key of CAMPAIGN_LEVEL_TIMER_KEYS) {
-        setValue(`dialerSetting.${key}`, seed[key], { shouldValidate: false });
-      }
-      setValue('dialerSetting.wrapup_mode', seed.wrapup_mode, { shouldValidate: false });
-      return;
     }
-    if (!isFormInitialized) return;
-    const current = getValues('dialerSetting') || {};
-    for (const key of CAMPAIGN_LEVEL_TIMER_KEYS) {
-      const value = current?.[key];
-      if (value === undefined || value === null || value === '') {
-        setValue(`dialerSetting.${key}`, seed[key], { shouldValidate: false });
-      }
+    for (const [key, value] of Object.entries(writes)) {
+      setValue(`dialerSetting.${key}` as any, value, { shouldValidate: false });
     }
   }, [companyTimersFetched, companyTimers, isEditMode, isFormInitialized, setValue, getValues]);
 

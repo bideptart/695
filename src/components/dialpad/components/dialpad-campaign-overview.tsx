@@ -29,7 +29,7 @@ import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { getHeaderFirstValue } from '../session-display';
 
 import { isServerDialed } from '@/lib/campaign-dial-mode';
-import { resolveCampaignTimer } from '@/lib/campaign-timers';
+import { nextOfferDelayMs, resolveCampaignTimer } from '@/lib/campaign-timers';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
@@ -662,9 +662,13 @@ const DialpadCampaignOverview = ({
       if (!Number.isFinite(retryTime) || retryTime <= Date.now()) return earliest;
       return earliest === null ? retryTime : Math.min(earliest, retryTime);
     }, null);
-    const waitMs = nextRetryAt
-      ? Math.max(1000, Math.min(nextRetryAt - Date.now(), contactRetryMsRef.current))
-      : contactRetryMsRef.current;
+    const waitMs = nextOfferDelayMs({
+      callableCount: 0,
+      nextRetryAt,
+      nowMs: Date.now(),
+      waitAfterCallMs: waitAfterCallMsRef.current,
+      contactRetryMs: contactRetryMsRef.current,
+    });
 
     setCampaignContactCards([]);
     setActiveCampaign((prev: any) => ({
@@ -1217,9 +1221,16 @@ const DialpadCampaignOverview = ({
             if (!Number.isFinite(retryTime) || retryTime <= Date.now()) return earliest;
             return earliest === null ? retryTime : Math.min(earliest, retryTime);
           }, null);
-          const scheduledRetryMs = nextRetryAt
-            ? Math.max(1000, Math.min(nextRetryAt - Date.now(), contactRetryMsRef.current))
-            : contactRetryMsRef.current;
+          /* A lead in hand: the campaign's wait after a call. Nothing to
+             offer: the company's check-for-leads interval, shortened to the
+             next scheduled retry when that comes sooner (campaign-timers.ts). */
+          const nextDelayMs = nextOfferDelayMs({
+            callableCount: callableContacts.length,
+            nextRetryAt,
+            nowMs: Date.now(),
+            waitAfterCallMs: waitAfterCallMsRef.current,
+            contactRetryMs: contactRetryMsRef.current,
+          });
 
           setActiveCampaign((prev: any) =>
             prev
@@ -1227,8 +1238,7 @@ const DialpadCampaignOverview = ({
                   ...prev,
                   manualStatus: campaignStatus,
                   deferredNextAction: undefined,
-                  nextContactDelayMs:
-                    callableContacts.length > 0 ? waitAfterCallMsRef.current : scheduledRetryMs,
+                  nextContactDelayMs: nextDelayMs,
                 }
               : prev,
           );
