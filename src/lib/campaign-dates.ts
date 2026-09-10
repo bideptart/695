@@ -109,3 +109,60 @@ export const describeWindow = (
   const calling = callingDayCount(start, end, hours);
   return `${total} ${total === 1 ? 'day' : 'days'} · ${calling} calling`;
 };
+
+export type ReportWindow = { from: string; to: string; timezone: string };
+
+const browserZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
+
+/**
+ * The days a campaign's call-log figures cover, in the campaign's own zone.
+ *
+ * From the campaign's start (never more than 93 days back, the report's
+ * limit) to today - or, for a campaign that has finished, to the day it
+ * finished, so a completed campaign reads as its run and not "up to today in
+ * the viewer's zone" (row #12, 9 Sep: the card said "today in Asia/Calcutta"
+ * for a New York campaign). Days are the campaign's zone because that is how
+ * the report groups them; the viewer's zone was used before, so the same
+ * campaign showed different days to people in different places.
+ */
+export const reportWindowFor = (
+  campaign?: {
+    startDate?: string | Date | null;
+    endDate?: string | Date | null;
+    campaignStatus?: string | null;
+    updatedAt?: string | Date | null;
+    timezone?: string | null;
+  } | null,
+  now: Date = new Date(),
+): ReportWindow => {
+  const timezone = String(campaign?.timezone || '').trim() || browserZone();
+  const today = dayIn(timezone, now);
+  const earliest = moment(today, DAY).subtract(92, 'days');
+  const startDay = storedDay(campaign?.startDate, timezone);
+  const start = startDay ? moment(startDay, DAY) : null;
+  const from = start && start.isValid() && start.isAfter(earliest) ? start : earliest;
+
+  let to = moment(today, DAY);
+  const status = String(campaign?.campaignStatus || '').toUpperCase();
+  if (status === 'COMPLETED' || status === 'COMPLETE') {
+    /* The finish is the completion write (updatedAt) or the planned end,
+       whichever came first; a campaign edited after it finished still ends
+       on its end date. Never after today, never before it began. */
+    const doneDay = campaign?.updatedAt ? dayIn(timezone, new Date(campaign.updatedAt)) : '';
+    const endDay = storedDay(campaign?.endDate, timezone);
+    [doneDay, endDay]
+      .filter((day) => isDay(day))
+      .forEach((day) => {
+        const candidate = moment(day, DAY);
+        if (candidate.isBefore(to)) to = candidate;
+      });
+  }
+  if (to.isBefore(from)) to = from.clone();
+  return { from: from.format(DAY), to: to.format(DAY), timezone };
+};

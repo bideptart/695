@@ -5,6 +5,7 @@ import {
   dayIn,
   defaultCampaignDates,
   describeWindow,
+  reportWindowFor,
   storedDay,
   windowDayCount,
 } from './campaign-dates';
@@ -72,4 +73,55 @@ test('the chip says both numbers, so "22 Days" for a month is no longer a puzzle
   assert.equal(describeWindow('2026-09-10', '2026-10-10', WEEKDAYS), '31 days · 22 calling');
   assert.equal(describeWindow('2026-09-10', '2026-09-10', WEEKDAYS), '1 day · 1 calling');
   assert.equal(describeWindow('', '', WEEKDAYS), '0 days');
+});
+
+/* The live predictive test campaign (6aa1a9e6…): New York, started 9 Sep,
+   planned to 10 Oct, completed 18:52:52Z on 9 Sep. */
+const PREDICTIVE = {
+  startDate: '2026-09-09T04:00:00.000Z',
+  endDate: '2026-10-10T04:00:00.000Z',
+  timezone: 'America/New_York',
+  updatedAt: '2026-09-09T18:52:52.789Z',
+};
+
+test('a finished campaign\'s call-log window is its run, in its own zone', () => {
+  const later = new Date('2026-09-10T03:00:00Z'); /* 10 Sep 08:30 in India, still 9 Sep in New York */
+  assert.deepEqual(reportWindowFor({ ...PREDICTIVE, campaignStatus: 'COMPLETED' }, later), {
+    from: '2026-09-09',
+    to: '2026-09-09',
+    timezone: 'America/New_York',
+  });
+  /* Viewed a week later it still ends on the day it finished. */
+  assert.deepEqual(reportWindowFor({ ...PREDICTIVE, campaignStatus: 'COMPLETED' }, new Date('2026-09-16T12:00:00Z')), {
+    from: '2026-09-09',
+    to: '2026-09-09',
+    timezone: 'America/New_York',
+  });
+});
+
+test('a running campaign\'s window runs to today in the campaign zone, not the viewer\'s', () => {
+  const later = new Date('2026-09-10T03:00:00Z');
+  assert.deepEqual(reportWindowFor({ ...PREDICTIVE, campaignStatus: 'PROCESSING' }, later), {
+    from: '2026-09-09',
+    to: '2026-09-09',
+    timezone: 'America/New_York',
+  });
+});
+
+test('a finished campaign edited afterwards still ends on its end date, and the window never runs backwards', () => {
+  assert.deepEqual(
+    reportWindowFor(
+      { ...PREDICTIVE, endDate: '2026-09-12T04:00:00.000Z', campaignStatus: 'COMPLETED', updatedAt: '2026-09-20T10:00:00Z' },
+      new Date('2026-09-25T12:00:00Z'),
+    ),
+    { from: '2026-09-09', to: '2026-09-12', timezone: 'America/New_York' },
+  );
+  const w = reportWindowFor({ startDate: '2026-09-20T04:00:00.000Z', timezone: 'America/New_York', campaignStatus: 'COMPLETED', updatedAt: '2026-09-01T00:00:00Z' }, new Date('2026-09-25T12:00:00Z'));
+  assert.equal(w.from <= w.to, true);
+});
+
+test('the window is capped at the report\'s 93 days', () => {
+  const w = reportWindowFor({ startDate: '2026-01-01T05:00:00.000Z', timezone: 'America/New_York', campaignStatus: 'PROCESSING' }, new Date('2026-09-10T12:00:00Z'));
+  assert.equal(w.from, '2026-06-10');
+  assert.equal(w.to, '2026-09-10');
 });

@@ -240,6 +240,10 @@ const CampaignRecord = () => {
     const onAnalytics = (payload: any) => {
       if (String(payload?.campaignId) !== String(resolvedCampaignId)) return;
       refreshAnalytics({ campaignId: resolvedCampaignId });
+      /* The engine recomputed the snapshot because a call ended: the leads
+         and the call log have moved too. */
+      queryClient.invalidateQueries({ queryKey: ['campaignOutcomeStates', resolvedCampaignId] });
+      queryClient.invalidateQueries({ queryKey: ['campaignCallHistory', resolvedCampaignId] });
     };
     const onState = (payload: any) => {
       if (String(payload?._id) !== String(resolvedCampaignId)) return;
@@ -384,17 +388,46 @@ const CampaignRecord = () => {
      read from what the platform stored: the leads themselves and the call
      log. The page uses the board when it is there and these when it is not,
      so no panel is ever empty just because nothing is dialling. */
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  /* Not called `window`: that shadows the global inside this component. */
-  const reportRange = useMemo(() => reportWindow(campaign?.startDate), [campaign?.startDate]);
-  const { states } = useCampaignStates(resolvedCampaignId);
+  /* The window is the campaign's run in the campaign's own zone: from its
+     start to today, or to the day it finished once it has (row #12, 9 Sep:
+     the card read "to today · Asia/Calcutta" for a New York campaign).
+     Not called `window`: that shadows the global inside this component. */
+  const reportRange = useMemo(
+    () =>
+      reportWindow({
+        startDate: campaign?.startDate,
+        endDate: campaign?.endDate,
+        campaignStatus: campaign?.campaignStatus,
+        updatedAt: campaign?.updatedAt,
+        timezone: campaign?.timezone,
+      }),
+    [campaign?.startDate, campaign?.endDate, campaign?.campaignStatus, campaign?.updatedAt, campaign?.timezone],
+  );
+  const timezone = reportRange.timezone;
+  /* Re-read every half minute while the campaign runs. Both used to be read
+     once, when the page opened, and never again: the contact list still said
+     "Dialled, no answer 1" for a lead the leads themselves had counted as
+     answered for two minutes, and the call-log card was one call behind the
+     header. Stopped campaigns are read once. */
+  const storedRefreshSeconds = isRunning ? 30 : 0;
+  const { states } = useCampaignStates(resolvedCampaignId, storedRefreshSeconds);
   const { data: history, isLoading: isHistoryLoading } = useCampaignHistory({
     campaignId: resolvedCampaignId,
     from: reportRange.from,
     to: reportRange.to,
     timezone,
     abandonCapPercent: targetAbandon,
+    refreshEverySeconds: storedRefreshSeconds,
   });
+  /* And the moment the campaign changes state (paused, completed, started
+     again) both are re-read, so a completed page shows the finished run at
+     once rather than the last reading of the running one. */
+  const campaignStatusForRefresh = String(campaign?.campaignStatus || '').toUpperCase();
+  useEffect(() => {
+    if (!resolvedCampaignId || !campaignStatusForRefresh) return;
+    queryClient.invalidateQueries({ queryKey: ['campaignOutcomeStates', resolvedCampaignId] });
+    queryClient.invalidateQueries({ queryKey: ['campaignCallHistory', resolvedCampaignId] });
+  }, [campaignStatusForRefresh, queryClient, resolvedCampaignId]);
 
   /* Lead counts from the leads, call counts from the call log. Neither comes
      from the stored analytics snapshot, which is only as fresh as the last
@@ -518,24 +551,29 @@ const CampaignRecord = () => {
           value: fmt(leadRemaining),
           sub: `contacts still to call · ${pct(leadWorked, leadTotal)}% done`,
         },
+        /* One reading: the tiles count LEADS, the same counts the contact
+           list and the Outcomes bar draw, and the call-log figures sit in
+           the sub-line as calls. Connected used to be a call count next to an
+           Attempted lead count, so a completed campaign said "Attempted 3 /
+           Connected 2" over a contact list of one lead (row #12, 9 Sep). */
         {
           key: 'attempted',
           label: 'Attempted',
           value: fmt(leadDialed),
-          sub: `${fmt(historyCalls)} calls placed in the window`,
+          sub: `leads dialled · ${fmt(historyCalls)} calls placed in the run`,
         },
         {
           key: 'connected',
           label: 'Connected',
-          value: fmt(historyAnswered),
-          sub: `${rate(historyAnswered, historyCalls)}% connect rate`,
+          value: fmt(leadAnswered),
+          sub: `leads answered · ${fmt(historyAnswered)} calls, ${rate(historyAnswered, historyCalls)}% of placed`,
           tone: 'good' as const,
         },
         {
           key: 'noanswer',
           label: 'No answer',
-          value: fmt(history?.totals?.noAnswer),
-          sub: `${fmt(history?.totals?.busy)} busy`,
+          value: fmt(leadNoAnswer),
+          sub: `leads not reached · ${fmt(history?.totals?.noAnswer)} no-answer, ${fmt(history?.totals?.busy)} busy calls`,
         },
         {
           key: 'machine',
