@@ -8,7 +8,7 @@ import {
 import { SERVICE_LEVEL_DEFAULTS, type ServiceLevelTarget } from '@/lib/queue-service-target';
 import { isFlowOut } from '@/lib/call-routing-record';
 import { formatSecsToClock } from '../format';
-import { clockText, pctText } from '@/lib/agent-day';
+import { STATUS_SUMMARY_HEAD, STATUS_SUMMARY_NOTE, statusSummaryRows } from '@/lib/agent-day-rows';
 
 /**
  * Report builders.
@@ -36,6 +36,10 @@ export type ReportContext = {
   agentStatsRows: any[];
   /** Agent-day summary rows (one per agent per day) from the duty history. */
   agentDayRows: any[];
+  /** The users directory, for naming a person whose queue rows carry no name. */
+  users?: any[];
+  /** "Days are cut at midnight in Asia/Kolkata (company).": the zone of the agent-day rows. */
+  timeZoneLabel?: string;
   campaigns: any[];
   aiResult: any;
   smsRows: any[];
@@ -315,43 +319,11 @@ export const agentSummary = ({ agentStatsRows }: ReportContext): ReportTable => 
  * marked as such. Adherence needs schedules the platform does not have, so
  * that column says so instead of showing a number.
  */
-export const agentStatusSummary = ({ agentDayRows }: ReportContext): ReportTable => {
-  const tableRows = agentDayRows.map((row: any) => [
-    row?.name || row?.user_uuid || '—',
-    row?.date || '—',
-    clockText(row?.signed_in_s),
-    clockText(row?.on_duty_s),
-    `${clockText(row?.on_call_s)} ≈`,
-    `${clockText(row?.wrapup_s)} ≈`,
-    clockText(row?.free_s),
-    clockText(row?.break_s),
-    (row?.breaks || []).map((b: any) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join('; ') || '—',
-    Number(row?.connected_calls || 0),
-    pctText(row?.occupancy_pct),
-    pctText(row?.productive_pct),
-    'Needs schedules',
-  ]);
-  return {
-    head: [
-      'Agent',
-      'Date',
-      'Signed in',
-      'On duty',
-      'On calls',
-      'Wrap-up',
-      'Free on duty',
-      'Time on breaks',
-      'Breaks',
-      'Connected calls',
-      'Occupancy',
-      'Productive',
-      'Adherence',
-    ],
-    rows: tableRows,
-    note:
-      'From the duty history (start shift, breaks, end shift). ≈ On calls counts campaign calls only and wrap-up is what the browser reported; both are estimates of the whole day. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on calls + wrap-up) ÷ signed in. Adherence needs schedules, which do not exist yet.',
-  };
-};
+export const agentStatusSummary = ({ agentDayRows, users, timeZoneLabel }: ReportContext): ReportTable => ({
+  head: [...STATUS_SUMMARY_HEAD],
+  rows: statusSummaryRows(agentDayRows, users || []),
+  note: `${timeZoneLabel ? `${timeZoneLabel} ` : ''}${STATUS_SUMMARY_NOTE}`,
+});
 
 const agentNameOf = (row: any) =>
   String(row?.to_display_name || '').trim() ||

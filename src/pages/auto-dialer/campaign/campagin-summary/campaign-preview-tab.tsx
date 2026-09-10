@@ -1,30 +1,32 @@
 import { useState } from 'react';
-import { useAgentDay, browserTimeZone } from '@/hooks/use-agent-day';
+import { useAgentDay } from '@/hooks/use-agent-day';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { clockText } from '@/lib/agent-day';
+import { personName, truncationNote } from '@/lib/agent-day-rows';
+import { todayIn } from '@/lib/company-time-zone';
 
 /* Preview tab of the campaign summary: how the agents used their preview
    time on this campaign, per person and day. Counts come from the events the
    dialer sends as each lead is offered, skipped or dialled and as each
-   wrap-up ends; talk time and connected calls from the campaign call log. */
+   wrap-up ends; talk time and connected calls from the campaign call log.
+   Days are cut in the company's zone (hooks/use-company-time-zone). */
 
-const todayText = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-
-const daysAgo = (days: number, timeZone: string) => {
-  const d = new Date(Date.now() - days * 86400000);
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-};
+const daysAgo = (days: number, timeZone: string) => todayIn(timeZone, new Date(Date.now() - days * 86400000));
 
 const CampaignPreviewTab = ({ campaignId }: { campaignId: string }) => {
-  const timezone = browserTimeZone();
+  const zone = useCompanyTimeZone();
+  const { users } = useUsersDirectory();
+  const timezone = zone.timeZone;
   const [range, setRange] = useState<'today' | '7' | '30'>('7');
-  const dateTo = todayText(timezone);
+  const dateTo = todayIn(timezone);
   const dateFrom = range === 'today' ? dateTo : daysAgo(range === '7' ? 6 : 29, timezone);
-  const { rows, isPending, isError } = useAgentDay(
+  const { rows, isPending, isError, truncated, maxRows } = useAgentDay(
     'preview',
     { date_from: dateFrom, date_to: dateTo, timezone, campaign_id: campaignId },
     { enabled: Boolean(campaignId) },
   );
+  const cut = truncationNote({ truncated, max_rows: maxRows });
 
   const sum = (key: string) => rows.reduce((total, row) => total + (Number(row?.[key]) || 0), 0);
   const previewed = sum('leads_previewed');
@@ -94,7 +96,7 @@ const CampaignPreviewTab = ({ campaignId }: { campaignId: string }) => {
                 {rows.map((row: any) => (
                   <tr key={`${row.user_uuid}:${row.date}`}>
                     <td>
-                      <strong>{row.name || row.user_uuid}</strong>
+                      <strong>{personName(row, users)}</strong>
                     </td>
                     <td className="num">{row.date}</td>
                     <td className="num">{row.leads_previewed}</td>
@@ -116,8 +118,9 @@ const CampaignPreviewTab = ({ campaignId }: { campaignId: string }) => {
           </div>
         )}
         <div className="pc-body tight" style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>
-          Preview and wrap-up seconds are what each agent's dialer reported; talk time and connected calls come
-          from the campaign call log. AHT incl. wrap-up = (talk + wrap-up) ÷ connected calls.
+          {zone.sentence} Preview and wrap-up seconds are what each agent's dialer reported; talk time and
+          connected calls come from the campaign call log. AHT incl. wrap-up = (talk + wrap-up) ÷ connected calls.
+          {cut ? ` ${cut}` : ''}
         </div>
       </div>
     </div>

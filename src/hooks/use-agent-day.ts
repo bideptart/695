@@ -45,6 +45,10 @@ export const useAgentDay = (
     range: data.range as { date_from: string; date_to: string; timezone: string; days: number } | undefined,
     sources: (data.sources || {}) as Record<string, string>,
     now: Number(data.now) || 0,
+    /* The server cuts a reply at its row cap and says so. */
+    truncated: Boolean(data.truncated),
+    maxRows: Number(data.max_rows) || 0,
+    timezone,
     isPending: query.isPending,
     isError: query.isError,
     error: query.error as any,
@@ -52,7 +56,10 @@ export const useAgentDay = (
   };
 };
 
-/* "Today so far" for everyone: one summary request for today, keyed by person. */
+/* "Today so far" for everyone: one summary request for today, keyed by
+   person. Today is the BROWSER's today on purpose: the person looking wants
+   their own day; the screen says which zone it is. The report screens use
+   the company's zone instead (hooks/use-company-time-zone). */
 export const useAgentDayToday = (enabled = true) => {
   const timezone = browserTimeZone();
   const today = todayText(timezone);
@@ -64,5 +71,5 @@ export const useAgentDayToday = (enabled = true) => {
     });
     return map;
   }, [result.rows]);
-  return { ...result, byUser, today };
+  return { ...result, byUser, today, timeZone: timezone };
 };
