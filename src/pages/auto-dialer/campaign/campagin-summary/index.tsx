@@ -52,6 +52,7 @@ import {
   CampaignWindowSummary,
 } from '../campaign-report-panels';
 import CampaignPreviewTab from './campaign-preview-tab';
+import CampaignSkillCoverageCard from './skill-coverage-card';
 import '@/components/mcm/mcm-page.css';
 import '../campaign.css';
 
@@ -1386,6 +1387,7 @@ const CampaignRecord = () => {
 
         {tab === 'config' && (
           <div className="grid2">
+            <CampaignSkillCoverageCard campaignId={resolvedCampaignId} />
             <div className="panel-card">
               <div className="pc-head">
                 <h3>Targeting</h3>
