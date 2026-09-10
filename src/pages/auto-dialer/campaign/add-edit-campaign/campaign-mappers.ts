@@ -1,6 +1,7 @@
 import { toIso2 } from '@/lib/company-default-country';
 import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
 import moment from 'moment';
+import { storedDay } from '@/lib/campaign-dates';
 import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/constants/forwarding-consts';
 import { CAMPAIGN_SETTINGS_CONST } from '@/constants/common-const';
 import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE } from './consts';
@@ -370,6 +371,11 @@ export const mapCampaignToFormDefaults = ({
   inventoryNumberList?: any[];
 }) => {
   const media = selectedCampaign?.settings?.media;
+  const savedZone = String(
+    selectedCampaign?.timezone ||
+      selectedCampaign?.settings?.operational_hours?.regional?.timezone?.value ||
+      '',
+  );
   const retryPeriodLabel =
     DEFAULT_RETRY_PERIOD_TYPE.find(
       (item) => item.value === selectedCampaign?.dialerSetting?.default_retry_period_type,
@@ -514,10 +520,11 @@ export const mapCampaignToFormDefaults = ({
     country: toIso2(selectedCampaign?.country),
     agentScripting: toBoolean(selectedCampaign?.agentScripting, false),
     members,
-    startDate: selectedCampaign?.startDate
-      ? moment(selectedCampaign.startDate).format('YYYY-MM-DD')
-      : '',
-    endDate: selectedCampaign?.endDate ? moment(selectedCampaign.endDate).format('YYYY-MM-DD') : '',
+    /* Read back in the campaign's own zone: the server stores each date as
+       midnight there, and formatting that instant in the browser's zone put
+       the day before into the form for anyone west of the campaign. */
+    startDate: storedDay(selectedCampaign?.startDate, savedZone),
+    endDate: storedDay(selectedCampaign?.endDate, savedZone),
     settings: {
       ...settings,
       ai_call_monitoring: {

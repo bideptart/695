@@ -22,8 +22,9 @@ import InboundAndCallbacks from './inbound';
 import Review from './review';
 import { findDidRow, routeNumberToCampaign } from '../inbound-routing';
 import Spin from '@/components/spin';
-import moment from 'moment';
 import { buildCampaignUpsertPayload, mapCampaignToFormDefaults } from './campaign-mappers';
+import { defaultCampaignDates } from '@/lib/campaign-dates';
+import { readBrowserZone } from '@/lib/campaign-timezone';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { CAMPAIGN_LEVEL_TIMER_KEYS, campaignTimerSeed } from '@/lib/campaign-timers';
 
@@ -110,11 +111,15 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     select: (data) => data?.data?.data?.result?.rows || [],
   });
   const formInstance = useForm<any>({
+    /* The dates start from the browser's day only until the Hours step has
+       settled the campaign's zone; the effect below then moves them to that
+       zone's day. Filling them from the browser alone left a New York
+       campaign created after midnight in India dated tomorrow, paused
+       "Before the campaign start date" (live test, 9 Sep). */
     defaultValues: useMemo(
       () => ({
         ...PREVIW_INITIALS,
-        startDate: moment().format('YYYY-MM-DD'),
-        endDate: moment().add(1, 'month').format('YYYY-MM-DD'),
+        ...defaultCampaignDates(readBrowserZone()),
       }),
       [],
     ),
@@ -127,7 +132,24 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     watch,
     setValue,
     getValues,
+    formState: { dirtyFields, touchedFields },
   } = formInstance;
+
+  /* A new campaign's dates follow its zone until somebody types a date. The
+     zone is chosen on the Hours step (src/lib/campaign-timezone.ts), which
+     may be after this form was created, and may change again; each time,
+     "today" is re-read in the new zone unless the person has already set a
+     date of their own. An existing campaign keeps what it saved. */
+  const campaignZone = String(watch('settings.operational_hours.regional.timezone')?.value || '');
+  const datesTouched = Boolean(
+    dirtyFields?.startDate || dirtyFields?.endDate || touchedFields?.startDate || touchedFields?.endDate,
+  );
+  useEffect(() => {
+    if (isEditMode || !campaignZone || datesTouched) return;
+    const next = defaultCampaignDates(campaignZone);
+    if (getValues('startDate') !== next.startDate) setValue('startDate', next.startDate, { shouldValidate: true });
+    if (getValues('endDate') !== next.endDate) setValue('endDate', next.endDate, { shouldValidate: true });
+  }, [campaignZone, datesTouched, getValues, isEditMode, setValue]);
 
   const notifyValidationErrors = (fallback?: string) => {
     /* Read the live error state: the closure copy lags one render behind and
