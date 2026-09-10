@@ -1,6 +1,6 @@
 import ActivityList from '@/components/activity-list/activity-list';
 import { useMemo, useState } from 'react';
-import SkillMatchFilter, { SKILL_MATCH_FILTER_KEY, SkillMatch } from './skill-match-filter';
+import SkillMatchFilter, { SkillMatch, withSkillMatchFilter } from './skill-match-filter';
 
 /* The campaign call log with its own filter row.
  *
@@ -22,13 +22,7 @@ const CampaignCallLogList = ({
 }: CampaignCallLogListProps) => {
   const [skillMatch, setSkillMatch] = useState<SkillMatch>('');
   const merged = useMemo(
-    () => ({
-      ...(payloadExtraParams || {}),
-      filters: [
-        ...((payloadExtraParams?.filters || []).filter((f) => f?.key !== SKILL_MATCH_FILTER_KEY)),
-        ...(skillMatch ? [{ key: SKILL_MATCH_FILTER_KEY, value: skillMatch }] : []),
-      ],
-    }),
+    () => withSkillMatchFilter(payloadExtraParams, skillMatch),
     [payloadExtraParams, skillMatch],
   );
 

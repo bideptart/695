@@ -5,6 +5,7 @@ import {
   dayIn,
   defaultCampaignDates,
   describeWindow,
+  followZoneDates,
   reportWindowFor,
   storedDay,
   windowDayCount,
@@ -124,4 +125,78 @@ test('the window is capped at the report\'s 93 days', () => {
   const w = reportWindowFor({ startDate: '2026-01-01T05:00:00.000Z', timezone: 'America/New_York', campaignStatus: 'PROCESSING' }, new Date('2026-09-10T12:00:00Z'));
   assert.equal(w.from, '2026-06-10');
   assert.equal(w.to, '2026-09-10');
+});
+
+/* ── T1, 10 Sep: the wizard's dates in the campaign's zone ──────────────── */
+
+/* 10 Sep 2026 00:30 in Kolkata is 9 Sep 15:00 in New York (19:00 UTC): the
+   Indian tester is already on tomorrow, the campaign is not. */
+const INDIAN_MIDNIGHT = new Date('2026-09-09T19:00:00Z');
+
+test('after midnight in India, today in America/New_York is still yesterday\'s date', () => {
+  assert.equal(dayIn('Asia/Kolkata', INDIAN_MIDNIGHT), '2026-09-10');
+  assert.equal(dayIn('America/New_York', INDIAN_MIDNIGHT), '2026-09-09');
+  /* And the wizard's default start is that New York day, not the browser's. */
+  assert.equal(defaultCampaignDates('America/New_York', INDIAN_MIDNIGHT).startDate, '2026-09-09');
+  /* The line under the dates: "Dates are in America/New_York, where today is 2026-09-09." */
+  assert.equal(`Dates are in America/New_York, where today is ${dayIn('America/New_York', INDIAN_MIDNIGHT)}.`,
+    'Dates are in America/New_York, where today is 2026-09-09.');
+});
+
+test('the dates follow a zone change until somebody types a date', () => {
+  /* Form created from the browser (India): 10 Sep. The Hours step then settles New York. */
+  const fromBrowser = defaultCampaignDates('Asia/Kolkata', INDIAN_MIDNIGHT);
+  assert.deepEqual(fromBrowser, { startDate: '2026-09-10', endDate: '2026-10-10' });
+  const toNewYork = followZoneDates(
+    { isEditMode: false, timezone: 'America/New_York', datesTouched: false, ...fromBrowser },
+    INDIAN_MIDNIGHT,
+  );
+  assert.deepEqual(toNewYork, { startDate: '2026-09-09', endDate: '2026-10-09' });
+  /* Zone changed back to Kolkata: the start moves to today in Kolkata. */
+  const backToKolkata = followZoneDates(
+    { isEditMode: false, timezone: 'Asia/Kolkata', datesTouched: false, ...toNewYork },
+    INDIAN_MIDNIGHT,
+  );
+  assert.deepEqual(backToKolkata, { startDate: '2026-09-10', endDate: '2026-10-10' });
+  /* Same zone, same dates: nothing to write. */
+  assert.equal(
+    followZoneDates({ isEditMode: false, timezone: 'Asia/Kolkata', datesTouched: false, ...backToKolkata }, INDIAN_MIDNIGHT),
+    null,
+  );
+});
+
+test('a typed date stands: a zone change after that moves nothing', () => {
+  const typed = { startDate: '2026-09-15', endDate: '2026-09-30' };
+  assert.equal(
+    followZoneDates({ isEditMode: false, timezone: 'Asia/Kolkata', datesTouched: true, ...typed }, INDIAN_MIDNIGHT),
+    null,
+  );
+  /* An existing campaign keeps what it saved, whatever the zone. */
+  assert.equal(
+    followZoneDates({ isEditMode: true, timezone: 'Asia/Kolkata', datesTouched: false, ...typed }, INDIAN_MIDNIGHT),
+    null,
+  );
+  /* No zone chosen yet: the browser's dates stay until the Hours step settles one. */
+  assert.equal(
+    followZoneDates({ isEditMode: false, timezone: '', datesTouched: false, ...typed }, INDIAN_MIDNIGHT),
+    null,
+  );
+});
+
+test('the day chip for the default window: 10 Sep to 10 Oct is 31 days, 22 calling', () => {
+  /* What the wizard shows on 10 Sep in New York: start today, end a month on. */
+  const at = new Date('2026-09-10T14:00:00Z');
+  const dates = defaultCampaignDates('America/New_York', at);
+  assert.deepEqual(dates, { startDate: '2026-09-10', endDate: '2026-10-10' });
+  assert.equal(windowDayCount(dates.startDate, dates.endDate), 31);
+  assert.equal(callingDayCount(dates.startDate, dates.endDate, WEEKDAYS), 22);
+  assert.equal(describeWindow(dates.startDate, dates.endDate, WEEKDAYS), '31 days · 22 calling');
+  /* The live campaign 215 (9 Sep to 10 Oct) is one day longer: 32 days, 23 weekdays.
+     Its end was a month from the browser's day, not from its own start. */
+  assert.equal(describeWindow('2026-09-09', '2026-10-10', WEEKDAYS), '32 days · 23 calling');
+  /* Weekends on: every day is a calling day. */
+  assert.equal(
+    describeWindow(dates.startDate, dates.endDate, { ...WEEKDAYS, saturday: { open: true }, sunday: { open: true } }),
+    '31 days · 31 calling',
+  );
 });

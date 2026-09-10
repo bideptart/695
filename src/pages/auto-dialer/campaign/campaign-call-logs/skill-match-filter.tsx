@@ -20,6 +20,24 @@ export const SKILL_MATCH_OPTIONS: Array<ISELECTVALUE & { value: SkillMatch }> = 
   { label: 'No skill', value: 'none' },
 ];
 
+/* The list's payload with the Skill match choice merged into `filters`: any
+   earlier skill_match entry is replaced, the other filters (the campaign,
+   the answered-only view) pass through untouched, and an empty choice sends
+   no skill_match key at all. Pure, so the shape the server receives is
+   provable without the list. */
+export const withSkillMatchFilter = <
+  T extends { filters?: Array<{ key: string; value: unknown }>; [key: string]: unknown },
+>(
+  payloadExtraParams: T | undefined,
+  skillMatch: SkillMatch,
+): T & { filters: Array<{ key: string; value: unknown }> } => ({
+  ...((payloadExtraParams || {}) as T),
+  filters: [
+    ...(payloadExtraParams?.filters || []).filter((f) => f?.key !== SKILL_MATCH_FILTER_KEY),
+    ...(skillMatch ? [{ key: SKILL_MATCH_FILTER_KEY, value: skillMatch }] : []),
+  ],
+});
+
 interface SkillMatchFilterProps {
   value: SkillMatch;
   onChange: (next: SkillMatch) => void;

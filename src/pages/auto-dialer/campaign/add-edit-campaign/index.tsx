@@ -23,7 +23,7 @@ import Review from './review';
 import { findDidRow, routeNumberToCampaign } from '../inbound-routing';
 import Spin from '@/components/spin';
 import { buildCampaignUpsertPayload, mapCampaignToFormDefaults } from './campaign-mappers';
-import { defaultCampaignDates } from '@/lib/campaign-dates';
+import { defaultCampaignDates, followZoneDates } from '@/lib/campaign-dates';
 import { readBrowserZone } from '@/lib/campaign-timezone';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { CAMPAIGN_LEVEL_TIMER_KEYS, campaignTimerSeed } from '@/lib/campaign-timers';
@@ -145,8 +145,16 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     dirtyFields?.startDate || dirtyFields?.endDate || touchedFields?.startDate || touchedFields?.endDate,
   );
   useEffect(() => {
-    if (isEditMode || !campaignZone || datesTouched) return;
-    const next = defaultCampaignDates(campaignZone);
+    /* The rule itself lives in src/lib/campaign-dates.ts (followZoneDates),
+       where it is tested; this only writes what it returns. */
+    const next = followZoneDates({
+      isEditMode,
+      timezone: campaignZone,
+      datesTouched,
+      startDate: getValues('startDate'),
+      endDate: getValues('endDate'),
+    });
+    if (!next) return;
     if (getValues('startDate') !== next.startDate) setValue('startDate', next.startDate, { shouldValidate: true });
     if (getValues('endDate') !== next.endDate) setValue('endDate', next.endDate, { shouldValidate: true });
   }, [campaignZone, datesTouched, getValues, isEditMode, setValue]);

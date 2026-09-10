@@ -215,3 +215,17 @@ is carried by campaign-api and the gateway; this is the browser's copy.
       --format=cjs --outfile=tests/workday-permissions.build.cjs \
       --alias:@/context/user-context=./tests/workday-stubs/user-context.cjs --alias:@=./src
     node --test tests/workday-permissions-test.cjs
+
+## Dialer and skill-routing web fixes, 10 Sep (T1, T2, T4, T9)
+
+One runner bundles and runs the five files: the wizard's dates in the
+campaign's zone (`src/lib/campaign-dates.test.ts`), the server's per-row
+upload rejections (`src/lib/upload-row-errors.test.ts`), the lead sample and
+the dialog's column copy (`tests/lead-upload.test.ts`), the Review step
+rendered to static HTML (`tests/campaign-review.test.tsx`), and the Skill
+coverage card plus the Skill match filter payload (`tests/skill-coverage.test.tsx`).
+Components render through react-dom/server inside real react-hook-form and
+react-query providers; `@/services/api`, `@/lib/utils` (it plays a ringtone on
+import) and the activity list are the stubs in `tests/campaign-stubs/`.
+
+    bash tests/run-web-t1-t9.sh

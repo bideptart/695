@@ -46,6 +46,30 @@ export const defaultCampaignDates = (
 };
 
 /**
+ * What the wizard should do with its dates when the campaign's zone settles
+ * or changes: move them to "today in that zone" - unless the person has
+ * already typed a date (theirs stands), the campaign already exists (what it
+ * saved stands), or no zone is chosen yet. Returns null when nothing should
+ * move, so the caller writes only when a value actually differs.
+ */
+export const followZoneDates = (
+  state: {
+    isEditMode?: boolean;
+    timezone?: string | null;
+    datesTouched?: boolean;
+    startDate?: string | null;
+    endDate?: string | null;
+  },
+  now: Date = new Date(),
+): { startDate: string; endDate: string } | null => {
+  const zone = String(state.timezone || '').trim();
+  if (state.isEditMode || !zone || state.datesTouched) return null;
+  const next = defaultCampaignDates(zone, now);
+  if (state.startDate === next.startDate && state.endDate === next.endDate) return null;
+  return next;
+};
+
+/**
  * A stored campaign date read back as the day it was saved as. The server
  * keeps midnight in the campaign's zone as a UTC instant; formatting that
  * instant in the browser's zone shows the day before for anyone west of the
