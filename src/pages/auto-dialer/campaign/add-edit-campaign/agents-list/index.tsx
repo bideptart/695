@@ -15,7 +15,16 @@ import useDebounce from '@/hooks/use-debounce';
 import { DIALER_TYPE } from '../consts';
 import { useUser } from '@/hooks/use-user';
 import StarRating from '@/components/custom/star-rating';
-import { useMembersSkills, useSkillsCatalogue, type RatedSkill } from '@/hooks/use-queue-skills';
+import {
+  queueSkillFit,
+  queueSkillStage,
+  readRouting,
+  useMembersSkills,
+  useSkillsCatalogue,
+  type RatedSkill,
+} from '@/hooks/use-queue-skills';
+import { effectiveRows, failingRows } from '@/lib/queue-requirements';
+import TeamSkillRequirements from './team-skill-requirements';
 
 /* The skills a person has been rated on, best first, the same rows the
    queue member list and the People drawer show. A supervisor building a
@@ -48,22 +57,70 @@ MemberSkillsCell.displayName = 'MemberSkillsCell';
 
 const ANY_SKILL = { label: 'Any skill', value: '' };
 
+/* How well a person fits the campaign's requirement rows, in the words the
+   picker would use: 2 meets every row at its bar, 1 holds every row's skills
+   at one star or more, 0 does not. Same rule as the queue Members tab. */
+const FIT_LABEL: Record<0 | 1 | 2, string> = {
+  2: 'Meets every row',
+  1: 'At one star',
+  0: 'Does not meet',
+};
+const FIT_CLASS: Record<0 | 1 | 2, string> = {
+  2: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  1: 'bg-amber-50 text-amber-700 border-amber-200',
+  0: 'bg-gray-100 text-gray-500 border-gray-200',
+};
+
+const FitChip = memo(({ rated, routing }: { rated?: RatedSkill[]; routing: any }) => {
+  const rows = effectiveRows(routing);
+  if (!rows.length) return null;
+  const stage = queueSkillStage(rated, routing);
+  const failing = stage === 2 ? [] : failingRows(rated, rows);
+  const title =
+    stage === 2
+      ? 'Holds every row at the stars it asks for'
+      : `Short on: ${failing.map((r) => r.category_name || r.skill_ids.join(', ')).join(', ') || 'a row'}`;
+  return (
+    <span
+      title={title}
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${FIT_CLASS[stage]}`}
+    >
+      {FIT_LABEL[stage]}
+    </span>
+  );
+});
+FitChip.displayName = 'FitChip';
+
 /* The people list, then their ratings, then only the people who hold the
-   chosen skill, best rated first. One fetcher so the table refetches when
-   the skill changes and the count in the header stays honest. */
+   chosen skill, best rated first — and, when the campaign has requirement
+   rows and asks for "best rated first", the people who fit them best at the
+   top. One fetcher so the table refetches when the skill or the rows change
+   and the count in the header stays honest. */
 const fetchTeamRows = async (payload: any) => {
-  const { skill_id, ...params } = payload || {};
+  const { skill_id, routing_key, ...params } = payload || {};
   const response = await forwardActionType(params);
   const skill = String(skill_id || '');
-  if (!skill) return response;
+  let routing: any = null;
+  try {
+    routing = routing_key ? readRouting(JSON.parse(String(routing_key))) : null;
+  } catch {
+    routing = null;
+  }
+  const rankByFit = Boolean(routing && effectiveRows(routing).length && routing.order === 'best_first');
+  if (!skill && !rankByFit) return response;
   const rows: any[] = response?.data?.data?.result?.rows || [];
   const ids = Array.from(new Set(rows.map((row) => String(row?.uuid || '')).filter(Boolean)));
   if (!ids.length) return response;
   const skillsResponse = await getUsersSkills({ user_uuids: ids });
   const byUser: Record<string, RatedSkill[]> = skillsResponse?.data?.data?.users || {};
+  const ratedOf = (row: any) => byUser[String(row?.uuid || '')] || [];
   const starsOf = (row: any) =>
-    Number((byUser[String(row?.uuid || '')] || []).find((r) => String(r.skill_id) === skill)?.stars) || 0;
-  const kept = rows.filter((row) => starsOf(row) > 0).sort((a, b) => starsOf(b) - starsOf(a));
+    Number(ratedOf(row).find((r) => String(r.skill_id) === skill)?.stars) || 0;
+  const stageOf = (row: any) => (rankByFit ? queueSkillStage(ratedOf(row), routing) : 0);
+  const fitOf = (row: any) => (rankByFit ? queueSkillFit(ratedOf(row), routing) : 0);
+  const kept = (skill ? rows.filter((row) => starsOf(row) > 0) : [...rows]).sort(
+    (a, b) => stageOf(b) - stageOf(a) || fitOf(b) - fitOf(a) || starsOf(b) - starsOf(a),
+  );
   return {
     ...response,
     data: {
@@ -280,6 +337,12 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
   const [skillFilter, setSkillFilter] = useState<ISELECTVALUE>(ANY_SKILL);
   const { options: skillOptions } = useSkillsCatalogue();
   const { byUser: peopleSkills } = useMembersSkills(currentMembers.map((m) => m?.uuid));
+  /* The campaign's requirement rows, read once per change of the block, so
+     the Fit column and the table's order follow what the rows above say. */
+  const routingRaw = watch('routing') || {};
+  const routingKey = JSON.stringify(routingRaw);
+  const routing = useMemo(() => readRouting(routingRaw), [routingKey]);
+  const hasRequirementRows = effectiveRows(routing).length > 0;
   const skillFilterOptions = useMemo(
     () => [
       ANY_SKILL,
@@ -325,8 +388,20 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
           />
         ),
       },
+      ...(hasRequirementRows
+        ? [
+            {
+              header: 'Fit',
+              id: 'fit',
+              accessorKey: 'user_uuid',
+              cell: ({ row }: any) => (
+                <FitChip rated={peopleSkills[String(row?.original?.uuid || '')]} routing={routing} />
+              ),
+            } as ColumnDef<IMEMBER>,
+          ]
+        : []),
     ],
-    [currentMembers, peopleSkills, skillFilter?.value],
+    [currentMembers, peopleSkills, skillFilter?.value, hasRequirementRows, routing],
   );
   /* Every script the company has, the ones written for this dial mode first.
      Filtering to the mode alone left the menu empty for any mode nobody had
@@ -342,6 +417,9 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
   }, [scriptList, dialMethod]);
   return (
     <div className="flex h-[calc(100vh_-_22.5rem)] flex-col overflow-auto">
+      <div className="w-full mb-4">
+        <TeamSkillRequirements dialMethod={dialMethod} />
+      </div>
       <div className="w-full">
         <div className="w-full flex flex-row items-end gap-6 flex-wrap ">
           {dialMethod === DIALER_TYPE.PREVIEW && (
@@ -462,6 +540,11 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
               limit: 999,
               search: debouncedSearchKey,
               skill_id: String(skillFilter?.value || ''),
+              /* Only the parts that change the order, so a keystroke in a row
+                 that changes nothing does not refetch the table. */
+              routing_key: hasRequirementRows
+                ? JSON.stringify({ requirements: routing.requirements, order: routing.order })
+                : '',
             },
             showPagination: false,
           }}
