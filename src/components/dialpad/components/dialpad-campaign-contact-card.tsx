@@ -1,6 +1,5 @@
 import { useDialpad } from '@/hooks/use-dialpad';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
-import { previewTimeoutDecision } from '@/lib/campaign-timers';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
 import { Loader2, PhoneCall, SkipForward, X } from 'lucide-react';
@@ -116,7 +115,7 @@ const DialpadCampaignContactCard = ({
      actually be placed - otherwise we fall back to returning the lead rather
      than silently doing nothing. */
   const handleTimerEnds = () => {
-    if (previewTimeoutDecision(previewTimeoutAction, canCall) === 'dial') {
+    if (previewTimeoutAction === 'DIAL' && canCall) {
       onCall();
       return;
     }
