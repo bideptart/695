@@ -27,7 +27,7 @@ const DUTY_TONE_CLASS: Record<string, string> = {
 };
 
 const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
-  const { byUser, setDuty, isSaving, canManageOthers, canChangeOwn, myUuid } = useAgentDuty();
+  const { byUser, setDuty, isSaving, canManageOthers, canChangeOwn, ownRefusal, othersRefusal, myUuid } = useAgentDuty();
   const { reasons } = useBreakReasons();
   const [open, setOpen] = useState(false);
   const duty = byUser[userUuid];
@@ -38,7 +38,12 @@ const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
   const pending = describePending(duty);
   /* My own row asks duty.own (refused for an agent under the company lock);
      anybody else's asks duty.others. The same two answers the server gives. */
-  const canAct = userUuid === myUuid ? canChangeOwn : canManageOthers;
+  const isMe = userUuid === myUuid;
+  const canAct = isMe ? canChangeOwn : canManageOthers;
+  /* The server's own sentence for a cell that is read-only: the lock on my
+     row ("Your supervisor sets your status."), the role or the company
+     switch on anybody else's. */
+  const refusal = isMe ? ownRefusal : othersRefusal;
   const act = (action: 'start' | 'break' | 'end' | 'ready', r?: { id: string; name: string }) => {
     setDuty({ action, ...(userUuid !== myUuid ? { user_uuid: userUuid } : {}), ...(r ? { reason_id: r.id, reason: r.name } : {}) });
     setOpen(false);
@@ -81,8 +86,11 @@ const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
           </PopoverContent>
         </Popover>
       ) : (
-        chip
+        <span title={refusal || undefined} aria-disabled="true">{chip}</span>
       )}
+      {!canAct && isMe && refusal ? (
+        <span className="text-[11px]" style={{ color: 'var(--ink-4)' }}>{refusal}</span>
+      ) : null}
       {over ? <span className="text-[11px] text-amber-700">over the {reason?.limit_minutes} min allowance by {over} min</span> : null}
       {pending ? <span className="text-[11px] text-amber-700">{pending}</span> : null}
       {duty.missed_too_many ? <span className="text-[11px] text-red-700">missed {duty.no_answer_count} calls in a row — not being offered</span> : null}

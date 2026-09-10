@@ -129,8 +129,8 @@ test('the Roles screen gets one extra group with a box per key, and the plan is 
 });
 
 test('the duty_policy section reads as a boolean whatever shape it arrives in', () => {
-  assert.deepEqual(normaliseDutyPolicy(undefined), { schema_version: 1, lock_own_status: false });
-  assert.deepEqual(normaliseDutyPolicy({ lock_own_status: true }), { schema_version: 1, lock_own_status: true });
+  assert.deepEqual(normaliseDutyPolicy(undefined), { schema_version: 1, lock_own_status: false, supervisor_may_change_duty: false });
+  assert.deepEqual(normaliseDutyPolicy({ lock_own_status: true }), { schema_version: 1, lock_own_status: true, supervisor_may_change_duty: false });
   assert.equal(normaliseDutyPolicy({ lock_own_status: '1' }).lock_own_status, true);
   assert.equal(normaliseDutyPolicy({ lock_own_status: 'true' }).lock_own_status, true);
   assert.equal(normaliseDutyPolicy({ lock_own_status: 0 }).lock_own_status, false);
