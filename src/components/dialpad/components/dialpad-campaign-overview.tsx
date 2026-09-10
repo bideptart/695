@@ -18,7 +18,7 @@ import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
-import { cn, getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
+import { cn, handleAlert } from '@/lib/utils';
 import { AlertTriangle, Clock3, LoaderCircle, PhoneCall } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCampaignContactCard, {
@@ -1551,6 +1551,20 @@ const DialpadCampaignOverview = ({
     });
   }, [emitPreviewEvent, sessions]);
 
+  /* Closing or reloading the tab during a server-dialled campaign.
+
+     This used to POST the agent's duty to On Break / Idle with a keepalive
+     fetch. A reload, a link out of the page or a crash therefore changed the
+     person's duty without them asking and without a history row (live test,
+     9 Sep 18:20: the chip flipped to On break on a plain navigation). Duty is
+     the person's own; a browser going away is not a break. The server's
+     Disconnected sweep already takes a lost tab out of the queues.
+
+     What the engine needs to know is that this person has left the campaign,
+     which is what the Leave button says: the join ledger's DELETE. It goes on
+     the socket that is already open; there is no HTTP leave route to fall
+     back to (the gateway's /api/campaign/join/upsert reaches nothing), so it
+     is best effort - the sweep is the backstop. */
   useEffect(() => {
     if (!resolvedCampaignId || !isPredictiveDialMethod) return;
 
@@ -1559,21 +1573,15 @@ const DialpadCampaignOverview = ({
       if (!didRunUnloadCleanup) {
         didRunUnloadCleanup = true;
         try {
-          const accessToken = localStorage.getItem(SESSION_NAME);
-          const apiBaseUrl = String(getEnv().VITE_API_BASE_URL || '').replace(/\/$/, '');
-          void fetch(`${apiBaseUrl}/api/call-queue/agent/status`, {
-            method: 'POST',
-            body: JSON.stringify({
-              campaign_uuid: resolvedCampaignId,
-              status: 'On Break',
-              state: 'Idle',
-            }),
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${accessToken}`,
+          socketEventsManager?.emit('campaign-event-logs', {
+            campaignDetail: {
+              campaignName,
+              campaignId: resolvedCampaignId,
+              companyId: activeCampaign?.companyId,
             },
-            keepalive: true,
-          }).catch(() => undefined);
+            eventType: 'DELETE',
+            userDetail: userDetailsPayload,
+          });
         } catch {
           // Browser unload cleanup is best-effort.
         }
@@ -1590,7 +1598,14 @@ const DialpadCampaignOverview = ({
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('pagehide', handleBeforeUnload as EventListener);
     };
-  }, [isPredictiveDialMethod, resolvedCampaignId]);
+  }, [
+    activeCampaign?.companyId,
+    campaignName,
+    isPredictiveDialMethod,
+    resolvedCampaignId,
+    socketEventsManager,
+    userDetailsPayload,
+  ]);
 
   if (isPredictiveDialMethod && dialpadScreen === 'idle' && !hasAnyDialpadSession) {
     return (
