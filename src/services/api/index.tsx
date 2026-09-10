@@ -2143,6 +2143,20 @@ export const getCampaignLiveSnapshot = (data: { campaignId: string }) => {
   } as CustomAxiosRequestConfig);
 };
 
+/**
+ * Skill coverage for one campaign: leads grouped by the skill they name, how
+ * many people on the team hold each, and how many leads nobody can take.
+ * A 404 is an answer (the server predates the route), not a failure; the
+ * card says so instead of toasting.
+ */
+export const getCampaignSkillCoverage = (data: { campaignId: string }) => {
+  return apiClient({
+    method: routes.CAMPAIGN_SKILL_COVERAGE.METHOD,
+    url: `${routes.CAMPAIGN_SKILL_COVERAGE.URL}/${encodeURIComponent(data.campaignId)}/skill-coverage`,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const getDispositions = (data: any) => {
   return apiClient({
     method: routes.DISPOSITION_LIST.METHOD,

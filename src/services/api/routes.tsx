@@ -646,6 +646,12 @@ export const routes = {
   /* The dialer engine's own board, over HTTP. The same object the engine
      pushes on "campaign-live-stats", so a screen can have it immediately
      instead of waiting for the next push - or when the socket never arrives. */
+  /* Leads by skill, who on the team holds each, and the count nobody can
+     take. GET <URL>/<campaignId>/skill-coverage; the helper builds the path. */
+  CAMPAIGN_SKILL_COVERAGE: {
+    METHOD: 'GET',
+    URL: '/api/tenant/campaign',
+  },
   CAMPAIGN_LIVE_SNAPSHOT: {
     METHOD: 'POST',
     URL: '/api/campaign/live/snapshot',
