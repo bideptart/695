@@ -8,6 +8,7 @@ import {
   clampTimer,
   isWithinRange,
   normaliseCampaignTimers,
+  planCampaignTimerSeed,
   resolveCampaignTimer,
 } from './campaign-timers';
 
@@ -116,4 +117,83 @@ test('seed: a new campaign starts from the company, never carries contact_retry'
     wrapup_mode: 'MANDATORY_TIMEOUT',
     wait_after_call: 5,
   });
+});
+
+/* B2 - the campaign form's Calling rules, seeded by planCampaignTimerSeed. */
+test('B2 new campaign, section never saved: the built-in defaults', () => {
+  const writes = planCampaignTimerSeed({
+    isEditMode: false,
+    isFormInitialized: false,
+    companyTimers: null,
+    current: null,
+  });
+  assert.deepEqual(writes, {
+    preview_time: 30,
+    wrapup_time: 30,
+    wrapup_mode: 'MANDATORY_TIMEOUT',
+    wait_after_call: 5,
+  });
+  assert.equal('contact_retry' in writes, false);
+});
+
+test('B2 new campaign, company saved 45: Calling rules shows 45 before anybody types', () => {
+  const writes = planCampaignTimerSeed({
+    isEditMode: false,
+    isFormInitialized: false,
+    companyTimers: { preview_time: 45, wrapup_time: 60, wrapup_mode: 'OPTIONAL', wait_after_call: 7, contact_retry: 20 },
+    current: null,
+  });
+  assert.deepEqual(writes, { preview_time: 45, wrapup_time: 60, wrapup_mode: 'OPTIONAL', wait_after_call: 7 });
+});
+
+test('B2 new campaign, a section holding out-of-range or junk values: clamped, never refused', () => {
+  const writes = planCampaignTimerSeed({
+    isEditMode: false,
+    isFormInitialized: false,
+    companyTimers: { preview_time: 9999, wrapup_time: 4, wrapup_mode: 'abc' as any, wait_after_call: 'abc' as any },
+    current: null,
+  });
+  assert.deepEqual(writes, { preview_time: 300, wrapup_time: 10, wrapup_mode: 'MANDATORY_TIMEOUT', wait_after_call: 5 });
+});
+
+test('B2 existing campaign: its own numbers are never touched', () => {
+  const current = { preview_time: 20, wrapup_time: 90, wrapup_mode: 'MANDATORY', wait_after_call: 2 };
+  const writes = planCampaignTimerSeed({
+    isEditMode: true,
+    isFormInitialized: true,
+    companyTimers: { preview_time: 45, wrapup_time: 60, wrapup_mode: 'OPTIONAL', wait_after_call: 7 },
+    current,
+  });
+  assert.deepEqual(writes, {});
+  assert.deepEqual(current, { preview_time: 20, wrapup_time: 90, wrapup_mode: 'MANDATORY', wait_after_call: 2 });
+});
+
+test('B2 existing campaign saved before wait_after_call existed: only that blank is filled', () => {
+  const writes = planCampaignTimerSeed({
+    isEditMode: true,
+    isFormInitialized: true,
+    companyTimers: { preview_time: 45, wait_after_call: 7 },
+    current: { preview_time: 20, wrapup_time: 90, wrapup_mode: 'MANDATORY' },
+  });
+  assert.deepEqual(writes, { wait_after_call: 7 });
+  /* A stored 0 is a value, not a blank. */
+  assert.deepEqual(
+    planCampaignTimerSeed({
+      isEditMode: true,
+      isFormInitialized: true,
+      companyTimers: { wait_after_call: 7 },
+      current: { preview_time: 20, wrapup_time: 90, wait_after_call: 0 },
+    }),
+    {},
+  );
+});
+
+test('B2 existing campaign, form not yet holding its values: nothing is written (no race with the reset)', () => {
+  const writes = planCampaignTimerSeed({
+    isEditMode: true,
+    isFormInitialized: false,
+    companyTimers: { preview_time: 45 },
+    current: {},
+  });
+  assert.deepEqual(writes, {});
 });

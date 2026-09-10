@@ -149,3 +149,81 @@ export const campaignTimerSeed = (
     wait_after_call: full.wait_after_call,
   };
 };
+
+/* ---- The campaign form: what to write into dialerSetting -----------------
+ *
+ * One decision for the Calling rules block, made without React so it can be
+ * proven: a NEW campaign takes every timer from the company section (or the
+ * built-in defaults when the section was never saved); an EXISTING campaign
+ * keeps every number it has, and only a timer it never stored (wait_after_call
+ * on a campaign saved before it existed) is filled from the company - and
+ * only once the form holds the campaign's own values, or the fill would race
+ * the reset and overwrite them. The keys are the form's dialerSetting keys;
+ * the caller writes each one with setValue. An empty result means "touch
+ * nothing". */
+export type CampaignTimerSeedInput = {
+  isEditMode: boolean;
+  /* The edit form has copied the campaign's stored values into the fields. */
+  isFormInitialized: boolean;
+  /* Company › Campaign timers as loaded; null/undefined = never saved. */
+  companyTimers: Partial<CampaignTimers> | null | undefined;
+  /* The form's current dialerSetting values (edit mode only). */
+  current: Record<string, unknown> | null | undefined;
+};
+
+export type CampaignTimerSeedWrites = Partial<
+  Record<CampaignLevelTimerKey | 'wrapup_mode', number | WrapupMode>
+>;
+
+const isBlankTimer = (value: unknown): boolean =>
+  value === undefined || value === null || value === '';
+
+export const planCampaignTimerSeed = (input: CampaignTimerSeedInput): CampaignTimerSeedWrites => {
+  const seed = campaignTimerSeed(input.companyTimers);
+  if (!input.isEditMode) {
+    return { ...seed };
+  }
+  if (!input.isFormInitialized) return {};
+  const current = input.current && typeof input.current === 'object' ? input.current : {};
+  const writes: CampaignTimerSeedWrites = {};
+  for (const key of CAMPAIGN_LEVEL_TIMER_KEYS) {
+    if (isBlankTimer(current[key])) writes[key] = seed[key];
+  }
+  return writes;
+};
+
+/* ---- The dialer panel: what the timers make it do -------------------------
+ *
+ * Two decisions the panel used to make inline, lifted here so they can be
+ * proven with a fixed clock. */
+
+/* When the preview countdown runs out. Dialling for the agent is opt-in per
+   campaign (preview_timeout_action DIAL) and only when a call could actually
+   be placed; everything else returns the lead to the pool, which keeps a
+   person in charge of every call that gets placed. */
+export type PreviewTimeoutDecision = 'dial' | 'return_to_pool';
+export const previewTimeoutDecision = (
+  action: unknown,
+  canCall: boolean,
+): PreviewTimeoutDecision =>
+  String(action || 'RETURN_TO_POOL').toUpperCase() === 'DIAL' && canCall ? 'dial' : 'return_to_pool';
+
+/* How long the panel waits before asking for the next lead. A lead in hand:
+   the campaign's wait-after-call. Nothing callable: the company's
+   check-for-leads interval, shortened to the next scheduled retry when that
+   comes sooner, never under one second so the screen cannot spin. */
+export type NextOfferDelayInput = {
+  callableCount: number;
+  /* Epoch ms of the earliest future retry among the rows returned, or null. */
+  nextRetryAt: number | null;
+  nowMs: number;
+  waitAfterCallMs: number;
+  contactRetryMs: number;
+};
+export const nextOfferDelayMs = (input: NextOfferDelayInput): number => {
+  if (input.callableCount > 0) return Math.max(0, input.waitAfterCallMs);
+  if (input.nextRetryAt && input.nextRetryAt > input.nowMs) {
+    return Math.max(1000, Math.min(input.nextRetryAt - input.nowMs, input.contactRetryMs));
+  }
+  return input.contactRetryMs;
+};
