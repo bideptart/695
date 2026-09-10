@@ -1244,7 +1244,10 @@ export const uploadContactInLead = (data: any) => {
     method: routes.UPLOAD_CONTACT.METHOD,
     url: routes.UPLOAD_CONTACT.URL,
     data: formData,
-  });
+    /* The upload dialog shows the server's answer itself, row by row; a toast
+       on top of that would say the same thing twice, in less detail. */
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
 };
 
 export const exportContact = (data: {

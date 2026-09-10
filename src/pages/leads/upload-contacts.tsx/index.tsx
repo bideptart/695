@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import CustomSelect from '@/components/custom/custom-select';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import sampleCSVFIle from '@/assets/json/sampleCSVFIle.csv?raw';
+import sampleLeadCSVFile from '@/assets/json/sampleLeadCSVFile.csv?raw';
+import { UploadRowError, readUploadMessage, readUploadRowErrors } from '@/lib/upload-row-errors';
 import { UploadIcon } from 'lucide-react';
 import { LeadsTableRow } from '../lead-group-list';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -67,6 +69,11 @@ const UploadContacts: FC<IUploadContactProps> = ({
 
   const [newListName, setNewListName] = useState('');
   const [uploadedInto, setUploadedInto] = useState<{ value: string; label: string } | null>(null);
+  /* What the server refused, row by row ("Unknown skill "Spanich" in row 4"),
+     shown in the dialog beside the file so the list can be fixed and sent
+     again. A toast cannot hold a list, and the request no longer toasts. */
+  const [uploadErrors, setUploadErrors] = useState<UploadRowError[]>([]);
+  const [uploadMessage, setUploadMessage] = useState('');
   const { mutate: mutateAddGroup, isPending } = useMutation({
     /* "New list" typed in the box: make the list first, then upload into it.
        One dialog, one step, no trip to the lists page. */
@@ -89,24 +96,46 @@ const UploadContacts: FC<IUploadContactProps> = ({
       if (data?.data?.success) {
         onUploaded?.(uploadedInto);
         setNewListName('');
+        queryClient.invalidateQueries({ queryKey: ['getGroupList'] });
+        queryClient.invalidateQueries({ queryKey: ['getGroupListQuery'] });
+        queryClient.invalidateQueries({ queryKey: ['getGroupContactsById'] });
+        /* Rows the server took the file but would not import stay on screen;
+           the rest of the list is in, and the person can fix these and send
+           them again. */
+        const rowErrors = readUploadRowErrors(data);
+        if (rowErrors.length) {
+          setUploadErrors(rowErrors);
+          setUploadMessage(
+            `${rowErrors.length} ${rowErrors.length === 1 ? 'row was' : 'rows were'} not imported. The rest of the file is in.`,
+          );
+          return;
+        }
         handleAlert({
           text: data?.data?.message || 'Upload started. Waiting for processing summary...',
           type: 'success',
         });
         reset();
-        queryClient.invalidateQueries({ queryKey: ['getGroupList'] });
-        queryClient.invalidateQueries({ queryKey: ['getGroupListQuery'] });
-        queryClient.invalidateQueries({ queryKey: ['getGroupContactsById'] });
         setDrawerState(false);
       }
+    },
+    onError: (error: any) => {
+      const rowErrors = readUploadRowErrors(error);
+      const message = readUploadMessage(error) || error?.message || 'The file could not be uploaded.';
+      setUploadErrors(rowErrors);
+      setUploadMessage(message);
+      if (!rowErrors.length) handleAlert({ text: message, type: 'error' });
     },
   });
 
   const handleUploadModalClose = () => {
+    setUploadErrors([]);
+    setUploadMessage('');
     setDrawerState(false);
   };
 
   const onSubmit = (data: any) => {
+    setUploadErrors([]);
+    setUploadMessage('');
     const countryPrefix = data?.countryCode?.prefix?.split('-')?.[0] || '';
     if (!data?.groupId?.value && !newListName.trim() && !selectedGroupId) {
       handleAlert({ text: 'Choose a list, or type a name for a new one.', type: 'warning' });
@@ -152,11 +181,12 @@ const UploadContacts: FC<IUploadContactProps> = ({
     }
   }, [drawerState, refetchGroupList]);
 
+  /* Leads get the sample with the Skill column; contacts keep the plain one. */
   const handleDownload = () => {
-    const blob = new Blob([sampleCSVFIle], { type: 'text/csv' });
+    const blob = new Blob([isLead ? sampleLeadCSVFile : sampleCSVFIle], { type: 'text/csv' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = 'sampleCSVFIle.csv';
+    link.download = isLead ? 'sample-leads.csv' : 'sampleCSVFIle.csv';
     link.click();
   };
   const watchCountry = watch('countryCode');
@@ -229,6 +259,13 @@ const UploadContacts: FC<IUploadContactProps> = ({
                       Any CSV or Excel file with a phone column works. Names, email and consent columns are optional;
                       common headings such as "Mobile" or "Phone Number" are understood.
                     </p>
+                    {isLead ? (
+                      <p className="mt-1 text-xs text-gray-500">
+                        Columns: firstName, lastName, email, phone, skill. A Skill column names the skill or
+                        language a lead needs, as it is spelt under Skills; that lead is then only offered to
+                        people rated on it. Leave the cell empty for a lead anyone can take.
+                      </p>
+                    ) : null}
                   </div>
                 )}
                 <CustomSelect
@@ -307,6 +344,25 @@ const UploadContacts: FC<IUploadContactProps> = ({
                   />
                 </label>
               </div>
+              {uploadMessage || uploadErrors.length ? (
+                <div
+                  className="w-full rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 flex flex-col gap-1"
+                  role="alert"
+                >
+                  {uploadMessage ? <p className="font-medium">{uploadMessage}</p> : null}
+                  {uploadErrors.length ? (
+                    <ul className="list-disc pl-4 max-h-32 overflow-y-auto">
+                      {uploadErrors.slice(0, 50).map((item, index) => (
+                        <li key={`${item.row ?? 'x'}-${index}`}>
+                          {item.row ? `Row ${item.row}: ` : ''}
+                          {item.message}
+                        </li>
+                      ))}
+                      {uploadErrors.length > 50 ? <li>and {uploadErrors.length - 50} more</li> : null}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
               <a
                 className="w-full text-right text-primary hover:text-primary/90 flex items-center justify-end"
                 href="javascript:void(0);"
