@@ -249,6 +249,10 @@ interface DialpadContextType {
   sipCredentials: SipCredentials | null;
   uaStatus: DialpadUaStatus;
   isRegistered: boolean;
+  /* This tab's SIP contact identity (`sip:<token>@<token>.invalid`), set once the
+     phone is registered. A campaign join sends it so the switch rings this tab
+     only, not every tab the login has open. */
+  sipContact: string;
   lastError: string | null;
   campaignContactCards: any[] | null;
   setCampaignContactCards: Dispatch<SetStateAction<any[] | null>>;
@@ -327,6 +331,7 @@ export const DialpadContext = createContext<DialpadContextType>({
   sipCredentials: null,
   uaStatus: 'idle',
   isRegistered: false,
+  sipContact: '',
   lastError: null,
   campaignContactCards: null,
   setCampaignContactCards: EMPTY_FN,
@@ -781,11 +786,46 @@ const buildPcConfig = (credentials: SipCredentials) => {
 
 const CAMPAIGN_CLEARING_TIMER_SECONDS = 30;
 
+/* A stable SIP contact identity for THIS tab.
+
+   The switch keeps one registration row per browser tab (each REGISTER's
+   Contact is `sip:<user>@<host>`), and the campaign queue script rings the
+   tab whose contact identity the agent row names (`ring_contact`). By
+   default the phone library invents a fresh random contact on every start,
+   so nothing could name a tab twice. sessionStorage is per tab and survives
+   a reload, so the same token is registered again after a refresh and the
+   row the join wrote stays right. The host is `<token>.invalid`, the same
+   shape the library uses (the switch never resolves it: the proxy maps the
+   registration to the open websocket). */
+const SIP_TAB_TOKEN_KEY = 'mcm_sip_tab';
+const sipTabToken = (): string => {
+  let token = '';
+  try {
+    token = window.sessionStorage.getItem(SIP_TAB_TOKEN_KEY) || '';
+  } catch {
+    token = '';
+  }
+  if (!/^[a-z0-9]{8,12}$/.test(token)) {
+    token = Math.random().toString(36).slice(2, 12).padEnd(8, '0').replace(/[^a-z0-9]/g, '0');
+    try {
+      window.sessionStorage.setItem(SIP_TAB_TOKEN_KEY, token);
+    } catch {
+      /* no storage (private mode): the token still lives for this page load */
+    }
+  }
+  return token;
+};
+const tabContactUri = (): string => {
+  const token = sipTabToken();
+  return `sip:${token}@${token}.invalid;transport=ws`;
+};
+
 export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const [isDialpadOpen, setIsDialpadOpen] = useState(false);
   const [modalSize, setModalSize] = useState<DialpadModalSize>('mini');
   const [uaStatus, setUaStatus] = useState<DialpadUaStatus>('idle');
   const [isRegistered, setIsRegistered] = useState(false);
+  const [sipContact, setSipContact] = useState('');
   const [lastError, setLastError] = useState<string | null>(null);
   const [campaignContactCards, setCampaignContactCards] = useState<any[] | null>(null);
   const [campaignSkipRequest, setCampaignSkipRequest] = useState<CampaignSkipRequest | null>(null);
@@ -2001,12 +2041,16 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       ua.on('registered', () => {
         setUaStatus('registered');
         setIsRegistered(true);
+        /* The identity the switch stored for this tab's registration: what a
+           campaign join sends so only this tab is rung. */
+        setSipContact(String(ua?.contact?.uri?.toString?.() || ''));
         setLastError(null);
       });
 
       ua.on('unregistered', () => {
         setUaStatus('unregistered');
         setIsRegistered(false);
+        setSipContact('');
       });
 
       ua.on('registrationFailed', (event: any) => {
@@ -2279,6 +2323,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         password,
         session_timers: false,
         registrar_server: `sip:${domain}`,
+        /* One identity per tab (see tabContactUri): the switch stores it, and a
+           campaign join names it so the queue rings this tab only. */
+        contact_uri: tabContactUri(),
         /* Puts the caller's name in the SIP From header, so an internal call
            arrives as `"Umar Ansari" <sip:1010_web@...>` rather than the bare
            extension. The name was already being sent, but only in the custom
@@ -2314,7 +2361,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
   const unregisterUa = useCallback(() => {
     try {
-      uaRef.current?.unregister({ all: true });
+      /* Own contact only. `all: true` sends `Contact: *`, which removes EVERY
+         registration of the login: with one row per tab on the switch, one
+         tab signing out would unregister the person's other tabs. */
+      uaRef.current?.unregister();
     } catch (error: any) {
       setLastError(error?.message || 'Unable to unregister UA');
     }
@@ -3224,6 +3274,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         sipCredentials,
         uaStatus,
         isRegistered,
+        sipContact,
         lastError,
         campaignContactCards,
         setCampaignContactCards,
