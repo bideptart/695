@@ -568,18 +568,12 @@ const MyCampaignListStandalone = () => {
     });
     const isPredictiveCampaign = isServerDialed(campaign?.dialMethod);
 
+    /* Leaving a campaign is not a break: the leave event below is what the
+       engine reads, and the person's duty on every queue stays as it is.
+       (isPredictiveCampaign is still read above for the other branches.) */
+    void isPredictiveCampaign;
     try {
-      if (isPredictiveCampaign) {
-        const availabilityResponse = await makeCallQueueAvailable({
-          campaign_uuid: _id,
-          status: 'On Break',
-          state: 'Idle',
-          sip_contact: '',
-        });
-        console.log('makeCallQueueAvailable leave response:', availabilityResponse);
-      }
-    } catch (error) {
-      console.error('makeCallQueueAvailable failed while leaving campaign:', error);
+      /* nothing to write before the leave event */
     } finally {
       startCampaignClearingTimer();
       setJoinedCampaignId(null);
