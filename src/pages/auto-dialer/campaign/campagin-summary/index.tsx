@@ -15,8 +15,8 @@ import { campaignAnalytics, getCampaignDetail, playPauseCampaign } from '@/servi
 import { capitalizeFirstLetter, convertDateFormateApis, handleAlert } from '@/lib/utils';
 import {
   CALL_STATUS_LABEL,
-  DUTY_LABEL,
   HEALTH_LABEL,
+  agentDutyLabel,
   OUTCOME_LABEL,
   hasPacingControls,
 } from '@/lib/campaign-dial-mode';
@@ -1312,7 +1312,7 @@ const CampaignRecord = () => {
                             className={`tag ${agent?.duty === 'idle' ? 'pos' : agent?.duty === 'on_call' ? 'acc' : agent?.duty === 'offline' ? 'neu' : 'warn'}`}
                           >
                             {agent?.duty === 'idle' ? <span className="dot green" /> : null}
-                            {DUTY_LABEL[agent?.duty] || agent?.status || '—'}
+                            {agentDutyLabel(agent)}
                           </span>
                         </td>
                         <td style={{ color: 'var(--ink-3)' }}>

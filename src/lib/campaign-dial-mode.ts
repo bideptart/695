@@ -51,6 +51,9 @@ export const HEALTH_LABEL: Record<
   outside_hours: { label: 'Outside calling hours', tone: 'warn' },
   line_limit: { label: 'At the line limit', tone: 'warn' },
   predictive_floor: { label: 'Too few agents to dial ahead', tone: 'warn' },
+  /* The abandon cap is a pacing knob, never a stop: over it the dialer places
+     one call per free agent until the windowed rate is back under. */
+  abandon_cap: { label: 'Over the abandon cap', tone: 'warn' },
   /* "Agents dial from their records" is accurate but it was the widest thing
      in the campaign table's status column by a distance, and it set the width
      of a column that every other row filled with one short word. The sentence
@@ -88,3 +91,13 @@ export const DUTY_LABEL: Record<string, string> = {
   break: 'On break',
   offline: 'Offline',
 };
+
+/* A finer word for the agent row when the board says why: not joined to this
+   campaign (so the dialer will not ring them), or in the wait after a call. */
+export const AGENT_PHASE_LABEL: Record<string, string> = {
+  not_joined: 'Not joined',
+  wait_after_call: 'Waiting after call',
+};
+
+export const agentDutyLabel = (agent: { duty?: string; phase?: string | null; status?: string } | null | undefined): string =>
+  (agent?.phase && AGENT_PHASE_LABEL[agent.phase]) || DUTY_LABEL[agent?.duty || ''] || agent?.status || '—';
