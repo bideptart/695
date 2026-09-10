@@ -26,7 +26,7 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "vite.config.ts", "vite-plugin-eslint.d.ts"]
+  "include": ["src", "vite.config.ts", "vitest.config.ts", "vite-plugin-eslint.d.ts"]
 }
  
  
