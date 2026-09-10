@@ -1528,6 +1528,12 @@ export const suspendMember = (id: string) => {
   });
 };
 
+export const signOutEverywhere = (id: string) => {
+  return apiClient({
+    method: routes.PERSON_SIGN_OUT.METHOD,
+    url: `${routes.PERSON_SIGN_OUT.URL}/${id}`,
+  });
+};
 export const reactivateMember = (id: string) => {
   return apiClient({
     method: routes.PERSON_REACTIVATE.METHOD,

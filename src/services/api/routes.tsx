@@ -889,6 +889,11 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/person/suspend',
   },
+  /* People module stage 1: end every session of one person (administrators, in scope). */
+  PERSON_SIGN_OUT: {
+    METHOD: 'POST',
+    URL: '/api/person/sign-out',
+  },
   PERSON_REACTIVATE: {
     METHOD: 'POST',
     URL: '/api/person/reactivate',
