@@ -38,7 +38,7 @@ export type ReportContext = {
   agentDayRows: any[];
   /** The users directory, for naming a person whose queue rows carry no name. */
   users?: any[];
-  /** "times in Asia/Kolkata (company)": which zone the agent-day rows are cut in. */
+  /** "Days are cut at midnight in Asia/Kolkata (company).": the zone of the agent-day rows. */
   timeZoneLabel?: string;
   campaigns: any[];
   aiResult: any;
@@ -322,7 +322,7 @@ export const agentSummary = ({ agentStatsRows }: ReportContext): ReportTable => 
 export const agentStatusSummary = ({ agentDayRows, users, timeZoneLabel }: ReportContext): ReportTable => ({
   head: [...STATUS_SUMMARY_HEAD],
   rows: statusSummaryRows(agentDayRows, users || []),
-  note: `${timeZoneLabel ? `Days are ${timeZoneLabel}. ` : ''}${STATUS_SUMMARY_NOTE}`,
+  note: `${timeZoneLabel ? `${timeZoneLabel} ` : ''}${STATUS_SUMMARY_NOTE}`,
 });
 
 const agentNameOf = (row: any) =>

@@ -118,7 +118,7 @@ const CampaignPreviewTab = ({ campaignId }: { campaignId: string }) => {
           </div>
         )}
         <div className="pc-body tight" style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>
-          Days are {zone.label}. Preview and wrap-up seconds are what each agent's dialer reported; talk time and
+          {zone.sentence} Preview and wrap-up seconds are what each agent's dialer reported; talk time and
           connected calls come from the campaign call log. AHT incl. wrap-up = (talk + wrap-up) ÷ connected calls.
           {cut ? ` ${cut}` : ''}
         </div>

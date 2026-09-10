@@ -64,16 +64,16 @@ export const resolveCompanyTimeZone = (input: {
   return { timeZone: isValidTimeZone(input.browser) ? input.browser : 'UTC', source: 'browser' };
 };
 
+const whyText = (choice: TimeZoneChoice): string =>
+  choice.source === 'company' ? 'company' : choice.source === 'personal' ? 'your regional setting' : 'this browser';
+
 /* "times in Asia/Kolkata (company)" — the small label beside a report. */
-export const timeZoneLabel = (choice: TimeZoneChoice): string => {
-  const why =
-    choice.source === 'company'
-      ? 'company'
-      : choice.source === 'personal'
-        ? 'your regional setting'
-        : 'this browser';
-  return `times in ${choice.timeZone} (${why})`;
-};
+export const timeZoneLabel = (choice: TimeZoneChoice): string => `times in ${choice.timeZone} (${whyText(choice)})`;
+
+/* "Days are cut at midnight in Asia/Kolkata (company)." — the note under a
+   report whose rows are calendar days. */
+export const midnightSentence = (choice: TimeZoneChoice): string =>
+  `Days are cut at midnight in ${choice.timeZone} (${whyText(choice)}).`;
 
 /* Today's calendar date in a zone, YYYY-MM-DD. */
 export const todayIn = (timeZone: string, now: Date = new Date()): string =>

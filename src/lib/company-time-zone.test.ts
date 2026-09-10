@@ -2,7 +2,7 @@
    Bundled by tests/run-stage-d.sh; run with node --test. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isValidTimeZone, mainSite, resolveCompanyTimeZone, timeZoneLabel, todayIn } from './company-time-zone';
+import { isValidTimeZone, mainSite, midnightSentence, resolveCompanyTimeZone, timeZoneLabel, todayIn } from './company-time-zone';
 
 const BROWSER = 'America/Los_Angeles';
 const withPersonal = { settings: { operational_hours: { regional: { timezone: { value: 'Europe/London' } } } } };
@@ -34,6 +34,7 @@ test('the label names the zone and where it came from', () => {
   assert.equal(timeZoneLabel({ timeZone: 'Asia/Kolkata', source: 'company' }), 'times in Asia/Kolkata (company)');
   assert.equal(timeZoneLabel({ timeZone: 'Europe/London', source: 'personal' }), 'times in Europe/London (your regional setting)');
   assert.equal(timeZoneLabel({ timeZone: BROWSER, source: 'browser' }), `times in ${BROWSER} (this browser)`);
+  assert.equal(midnightSentence({ timeZone: 'Asia/Kolkata', source: 'company' }), 'Days are cut at midnight in Asia/Kolkata (company).');
 });
 
 test('todayIn and isValidTimeZone', () => {

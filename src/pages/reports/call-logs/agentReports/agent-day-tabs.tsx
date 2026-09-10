@@ -112,7 +112,7 @@ export const AgentDayTab = ({ from, to, search }: { from: string; to: string; se
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Note>
-          Days are {zone.label}. ≈ On calls counts campaign calls only; wrap-up is what each agent's dialer
+          {zone.sentence} ≈ On calls counts campaign calls only; wrap-up is what each agent's dialer
           reported. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on
           calls + wrap-up) ÷ signed in. Adherence needs schedules, which do not exist yet.
           {cut ? ` ${cut}` : ''}
@@ -157,8 +157,8 @@ export const AgentBreaksTab = ({ from, to, search }: { from: string; to: string;
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Note>
-          {shown.length} break{shown.length === 1 ? '' : 's'}, {overCount} over the allowance; {zone.label}. Allowances
-          come from Company › Break reasons; going over is shown and counted, never enforced.
+          {shown.length} break{shown.length === 1 ? '' : 's'}, {overCount} over the allowance; {zone.label}.
+          Allowances come from Company › Break reasons; going over is shown and counted, never enforced.
           {cut ? ` ${cut}` : ''}
         </Note>
         <ExportButton name={`agent-breaks_${from}_${to}`} head={BREAK_HEAD} rows={tableRows} />
