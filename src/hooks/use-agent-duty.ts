@@ -56,7 +56,22 @@ export const useAgentDuty = () => {
     };
   }, [socketEventsManager]);
 
-  /* A fresh list wins over older live rows; a live row newer than the list wins over it. */
+  /* The start of each person's current duty period, as this tab has seen it.
+
+     The server's `since` is the newest last_status_change across the
+     person's queue rows, and the queue service stamps that field on EVERY
+     write to a row - a call starting, a call ending - not only on a duty
+     change. So the list came back with `since` moved to the last call and
+     the header's on-duty clock restarted at every call (row #16, 9 Sep:
+     13:57 -> 0:56 at the 18:43:41 bridge).
+
+     A duty period only starts when the duty itself changes. So a row that
+     reports the same duty, reason and pending change as the row before it is
+     the same period, and its earlier start is kept. A different duty (or a
+     live row from the server's own broadcast, which every duty change sends)
+     starts a new period as before. This is per tab: after a reload the clock
+     shows what the server says until the API carries a real duty_since. */
+  const periodStartRef = useRef<Record<string, { key: string; since: number }>>({});
   const byUser: Record<string, AgentDuty> = useMemo(() => {
     const rows: AgentDuty[] = query.data?.data?.data?.rows || [];
     const map: Record<string, AgentDuty> = {};
@@ -66,6 +81,17 @@ export const useAgentDuty = () => {
     Object.entries(live).forEach(([uuid, row]) => {
       const listed = map[uuid];
       if (!listed || (Number(row.since) || 0) >= (Number(listed.since) || 0) || row.pending !== listed.pending) map[uuid] = row;
+    });
+    const starts = periodStartRef.current;
+    Object.entries(map).forEach(([uuid, row]) => {
+      const key = `${row.duty}|${row.reason_id || ''}|${row.pending ? `${row.pending.duty}|${row.pending.reason_id || ''}` : ''}`;
+      const since = Number(row.since) || 0;
+      const known = starts[uuid];
+      if (known && known.key === key && known.since > 0 && since > known.since) {
+        map[uuid] = { ...row, since: known.since };
+        return;
+      }
+      starts[uuid] = { key, since };
     });
     return map;
   }, [query.data, live]);
