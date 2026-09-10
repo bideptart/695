@@ -6,7 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
-import { forwardActionType } from '@/services/api';
+import { forwardActionType, getUsersSkills } from '@/services/api';
 import { ColumnDef } from '@tanstack/react-table';
 import { FC, useState, useMemo, useCallback, memo } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
@@ -14,6 +14,67 @@ import { Search } from 'lucide-react';
 import useDebounce from '@/hooks/use-debounce';
 import { DIALER_TYPE } from '../consts';
 import { useUser } from '@/hooks/use-user';
+import StarRating from '@/components/custom/star-rating';
+import { useMembersSkills, useSkillsCatalogue, type RatedSkill } from '@/hooks/use-queue-skills';
+
+/* The skills a person has been rated on, best first, the same rows the
+   queue member list and the People drawer show. A supervisor building a
+   team for a project needs to see who speaks the language or knows the
+   product before ticking them, not after the first call. */
+const MemberSkillsCell = memo(({ rated, highlight }: { rated?: RatedSkill[]; highlight?: string }) => {
+  const list = [...(rated || [])]
+    .filter((r) => Number(r?.stars) > 0)
+    .sort((a, b) => Number(b.stars) - Number(a.stars) || String(a.name).localeCompare(String(b.name)));
+  if (!list.length) return <span className="text-xs text-gray-400">No skills rated</span>;
+  const shown = highlight
+    ? [...list.filter((r) => String(r.skill_id) === highlight), ...list.filter((r) => String(r.skill_id) !== highlight)]
+    : list;
+  return (
+    <div className="flex flex-col gap-0.5">
+      {shown.slice(0, 3).map((r) => (
+        <span
+          key={String(r.skill_id)}
+          className={`flex items-center gap-1.5 text-xs ${String(r.skill_id) === highlight ? 'font-semibold text-gray-900' : 'text-gray-700'}`}
+        >
+          <StarRating value={Number(r.stars) || 0} readOnly label={String(r.name || 'Skill')} />
+          {r.name}
+        </span>
+      ))}
+      {shown.length > 3 && <span className="text-[11px] text-gray-400">and {shown.length - 3} more</span>}
+    </div>
+  );
+});
+MemberSkillsCell.displayName = 'MemberSkillsCell';
+
+const ANY_SKILL = { label: 'Any skill', value: '' };
+
+/* The people list, then their ratings, then only the people who hold the
+   chosen skill, best rated first. One fetcher so the table refetches when
+   the skill changes and the count in the header stays honest. */
+const fetchTeamRows = async (payload: any) => {
+  const { skill_id, ...params } = payload || {};
+  const response = await forwardActionType(params);
+  const skill = String(skill_id || '');
+  if (!skill) return response;
+  const rows: any[] = response?.data?.data?.result?.rows || [];
+  const ids = Array.from(new Set(rows.map((row) => String(row?.uuid || '')).filter(Boolean)));
+  if (!ids.length) return response;
+  const skillsResponse = await getUsersSkills({ user_uuids: ids });
+  const byUser: Record<string, RatedSkill[]> = skillsResponse?.data?.data?.users || {};
+  const starsOf = (row: any) =>
+    Number((byUser[String(row?.uuid || '')] || []).find((r) => String(r.skill_id) === skill)?.stars) || 0;
+  const kept = rows.filter((row) => starsOf(row) > 0).sort((a, b) => starsOf(b) - starsOf(a));
+  return {
+    ...response,
+    data: {
+      ...response?.data,
+      data: {
+        ...response?.data?.data,
+        result: { ...response?.data?.data?.result, rows: kept, total: kept.length },
+      },
+    },
+  };
+};
 
 interface IMEMBER {
   first_name: string;
@@ -216,6 +277,19 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
   const [searchKey, setSearchKey] = useState('');
   const debouncedSearchKey = useDebounce(searchKey, 500);
   const [currentMembers, setCurrentMembers] = useState<IMEMBER[]>([]);
+  const [skillFilter, setSkillFilter] = useState<ISELECTVALUE>(ANY_SKILL);
+  const { options: skillOptions } = useSkillsCatalogue();
+  const { byUser: peopleSkills } = useMembersSkills(currentMembers.map((m) => m?.uuid));
+  const skillFilterOptions = useMemo(
+    () => [
+      ANY_SKILL,
+      ...skillOptions.map((skill) => ({
+        label: skill.category_name ? `${skill.label} · ${skill.category_name}` : skill.label,
+        value: skill.value,
+      })),
+    ],
+    [skillOptions],
+  );
 
   const handleSuccess = useCallback((tbldata: any) => {
     const rows = tbldata?.data?.data?.result?.rows || [];
@@ -240,8 +314,19 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
           return <MemberNameCell data={row?.original} />;
         },
       },
+      {
+        header: 'Skills',
+        id: 'skills',
+        accessorKey: 'uuid',
+        cell: ({ row }: any) => (
+          <MemberSkillsCell
+            rated={peopleSkills[String(row?.original?.uuid || '')]}
+            highlight={String(skillFilter?.value || '') || undefined}
+          />
+        ),
+      },
     ],
-    [currentMembers],
+    [currentMembers, peopleSkills, skillFilter?.value],
   );
   /* Every script the company has, the ones written for this dial mode first.
      Filtering to the mode alone left the menu empty for any mode nobody had
@@ -324,18 +409,36 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
             )}
           </div>
 
-          {/* Search Input on the right side */}
-          <div className="relative w-full max-w-sm ml-auto pb-0.5">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <Input
-              type="text"
-              placeholder="Search by name, email, or extension..."
-              value={searchKey}
-              onChange={(e) => setSearchKey(e.target.value)}
-              className="pl-10 h-9 text-sm"
-            />
+          {/* Skill filter and search on the right side */}
+          <div className="flex items-end gap-3 ml-auto flex-wrap">
+            <div className="w-[200px] sm:w-[230px]" title="Only people rated on this skill, best rated first">
+              <CustomSelect
+                className="w-full"
+                placeholder="Any skill"
+                label=""
+                options={skillFilterOptions}
+                value={skillFilter}
+                handleChange={(e: ISELECTVALUE | null) => setSkillFilter(e || ANY_SKILL)}
+                menuPlacement="auto"
+              />
+            </div>
+            <div className="relative w-full max-w-sm pb-0.5">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+              <Input
+                type="text"
+                placeholder="Search by name, email, or extension..."
+                value={searchKey}
+                onChange={(e) => setSearchKey(e.target.value)}
+                className="pl-10 h-9 text-sm"
+              />
+            </div>
           </div>
         </div>
+        {skillFilter?.value ? (
+          <p className="mt-2 text-xs text-gray-500">
+            Showing only people rated on this skill, best rated first. People already ticked stay on the team even when hidden by the filter.
+          </p>
+        ) : null}
       </div>
       {(errors?.members as any)?.message && (
         <div className="flex gap-2 mt-2 mb-1">
@@ -349,8 +452,8 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
         <TableManager
           {...{
             columns,
-            fetcherKey: 'forwardActionType',
-            fetcherFn: forwardActionType,
+            fetcherKey: 'campaignTeamRows',
+            fetcherFn: fetchTeamRows,
             onSuccess: handleSuccess,
             extraParams: {
               site_uuid: selectedSite,
@@ -358,6 +461,7 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
               page: 1,
               limit: 999,
               search: debouncedSearchKey,
+              skill_id: String(skillFilter?.value || ''),
             },
             showPagination: false,
           }}
