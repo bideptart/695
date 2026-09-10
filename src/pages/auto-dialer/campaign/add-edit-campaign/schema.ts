@@ -169,6 +169,20 @@ export const CAMPAIGN_SCEHAM: any = {
       )
       .min(1, 'Add at least one person to the team'),
     allowSkipping: yup.boolean(),
+    /* Who on the team may take these calls: one requirement row per skill
+       category, the same shape a call queue stores under settings.routing.
+       Rows are normalised on the way out (src/lib/queue-requirements.ts), so
+       a half-made row can never fail the save; nothing here is required. */
+    routing: yup
+      .object()
+      .shape({
+        requirements: yup.array().optional(),
+        order: yup.mixed().optional(),
+        required_skills: yup.array().optional(),
+        min_stars: yup.number().min(1).max(5).optional(),
+        evaluation: yup.mixed().optional(),
+      })
+      .optional(),
     agentScripting: yup.boolean(),
     script: yup.object().shape({
       value: yup.string().when('$schemaContext', {

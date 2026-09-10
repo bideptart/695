@@ -6,6 +6,8 @@ import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/constants/forwarding-consts';
 import { CAMPAIGN_SETTINGS_CONST } from '@/constants/common-const';
 import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE } from './consts';
 import { currentBusinessHoursRule, findDidRow } from '../inbound-routing';
+import { readRouting } from '@/hooks/use-queue-skills';
+import { legacyFromRows, normaliseRows } from '@/lib/queue-requirements';
 
 type Option = { label: string; value: string };
 type CampaignMember = {
@@ -90,7 +92,31 @@ const normalizeMemberForForm = (member: any) => {
   };
 };
 
-const buildSettingsPayload = (formValues: any, inventoryNumberList: any[] = [], existingInbound: any = null) => {
+/* The team's skill requirement, written the way the call-queue form writes
+   it: the rows, plus the flat required_skills / min_stars / evaluation beside
+   them for a picker that has not learnt rows yet. Read through readRouting so
+   whatever else lives in settings.routing (priority) survives a save, and the
+   campaign's own queue mirrors the campaign exactly. */
+const buildRoutingPayload = (formRouting: any, existingRouting: any = null) => {
+  const routing = readRouting({ ...(existingRouting || {}), ...(formRouting || {}) });
+  const rows = normaliseRows(routing.requirements);
+  const legacy = legacyFromRows(rows);
+  return {
+    ...routing,
+    requirements: rows,
+    order: routing.order,
+    required_skills: legacy.required_skills,
+    min_stars: legacy.min_stars,
+    evaluation: legacy.evaluation,
+  };
+};
+
+const buildSettingsPayload = (
+  formValues: any,
+  inventoryNumberList: any[] = [],
+  existingInbound: any = null,
+  existingRouting: any = null,
+) => {
   const {
     display_number: { masking = {}, incoming = {}, show_number_if_blocked = 'NO' } = {},
     operational_hours = {},
@@ -184,6 +210,10 @@ const buildSettingsPayload = (formValues: any, inventoryNumberList: any[] = [], 
       did_uuid: didRow?.uuid || existingInbound?.did_uuid || '',
       previous_business_hours: previousRule || null,
     },
+    /* Who can take these calls. The form keeps it at the top level as
+       `routing`; a campaign saved before the Team tab had rows still carries
+       it under settings, which is the fallback. */
+    routing: buildRoutingPayload(formValues?.routing ?? formValues?.settings?.routing, existingRouting),
   };
 };
 
@@ -319,7 +349,12 @@ export const buildCampaignUpsertPayload = ({
   });
   const uniqueMembers = Array.from(uniqueMemberMap.values());
 
-  const settingsPayload = buildSettingsPayload(formValues, inventoryNumberList, existingSettings?.inbound || null);
+  const settingsPayload = buildSettingsPayload(
+    formValues,
+    inventoryNumberList,
+    existingSettings?.inbound || null,
+    existingSettings?.routing || null,
+  );
   const timezone = formValues?.settings?.operational_hours?.regional?.timezone?.value || '';
 
   return {
@@ -519,6 +554,9 @@ export const mapCampaignToFormDefaults = ({
     agentOwnedRecords: toBoolean(selectedCampaign?.agentOwnedRecords, false),
     country: toIso2(selectedCampaign?.country),
     agentScripting: toBoolean(selectedCampaign?.agentScripting, false),
+    /* The Team tab's requirement rows, read defensively: an older campaign
+       has no block at all and gets an empty one, which means "anyone". */
+    routing: readRouting(settings?.routing),
     members,
     /* Read back in the campaign's own zone: the server stores each date as
        midnight there, and formatting that instant in the browser's zone put
