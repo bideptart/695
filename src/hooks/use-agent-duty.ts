@@ -15,7 +15,6 @@ import { handleAlert } from '@/lib/utils';
 import {
   DUTY_POLICY_SECTION,
   DutyPolicy,
-  can,
   decideFor,
   normaliseDutyPolicy,
 } from '@/lib/workday-permissions';
@@ -148,6 +147,9 @@ export const useAgentDuty = () => {
      is on - and may I change somebody else's - refused for a supervisor
      until the company's second switch is on. */
   const own = decideFor(user, 'duty.own', { lockOwnStatus: policy.lock_own_status });
+  const others = decideFor(user, 'duty.others', {
+    supervisorMayChangeDuty: policy.supervisor_may_change_duty,
+  });
 
   return {
     ...query,
@@ -159,9 +161,9 @@ export const useAgentDuty = () => {
     canChangeOwn: own.ok,
     /* Why not, in a sentence, for the read-only chip. */
     ownRefusal: own.ok ? '' : own.message,
-    canManageOthers: can(user, 'duty.others', {
-      supervisorMayChangeDuty: policy.supervisor_may_change_duty,
-    }),
+    canManageOthers: others.ok,
+    /* Why not, for a read-only cell on somebody else's row. */
+    othersRefusal: others.ok ? '' : others.message,
   };
 };
 

@@ -1476,6 +1476,7 @@ __export(workday_permissions_exports, {
   WORKDAY_TREE_MODULE_LABEL: () => WORKDAY_TREE_MODULE_LABEL,
   can: () => can,
   decideFor: () => decideFor,
+  isSupervisorRole: () => isSupervisorRole,
   isWorkdayKey: () => isWorkdayKey,
   normaliseDutyPolicy: () => normaliseDutyPolicy,
   readTreeBox: () => readTreeBox,
@@ -1562,12 +1563,14 @@ var WORKDAY_DEFAULTS = {
   "reports.agents.schedule": { AGENT: false, SUPERVISOR: false, ADMIN: true },
   "duty.lock": { AGENT: false, SUPERVISOR: false, ADMIN: true }
 };
+var roleKey = (role) => String(role ?? "").trim().toUpperCase().replace(/[\s_]+/g, "-");
 var workdayColumnForRole = (role) => {
-  const key = String(role ?? "").trim().toUpperCase().replace(/_/g, "-");
+  const key = roleKey(role);
   if (key === "ADMIN" || key === "SUPER-ADMIN") return "ADMIN";
-  if (key === "MANAGER" || key === "SUB-ADMIN") return "SUPERVISOR";
+  if (key === "MANAGER" || key === "SUB-ADMIN" || key === "SUPERVISOR") return "SUPERVISOR";
   return "AGENT";
 };
+var isSupervisorRole = (role) => roleKey(role) === "SUPERVISOR";
 var isWorkdayKey = (key) => WORKDAY_KEYS.includes(String(key ?? ""));
 var WORKDAY_TREE_MODULE = "agent_workday";
 var WORKDAY_TREE_MODULE_LABEL = "Agent workday";
@@ -1598,13 +1601,17 @@ var readTreeBox = (tree, path) => {
 var WORKDAY_REFUSALS = {
   default: "Your role does not allow this.",
   tree: "Your role does not allow this.",
-  locked: "Your supervisor sets your status."
+  locked: "Your supervisor sets your status.",
+  policy: "The company has not turned this on for supervisors. The switch is under Company \u203A Duty policy."
 };
 var resolveWorkdayPermission = (input) => {
   const column = workdayColumnForRole(input.role);
   if (column === "ADMIN") return { ok: true, reason: "owner" };
   if (input.key === "duty.own" && column === "AGENT" && input.lockOwnStatus) {
     return { ok: false, reason: "locked", message: WORKDAY_REFUSALS.locked };
+  }
+  if (input.key === "duty.others" && isSupervisorRole(input.role) && !input.supervisorMayChangeDuty) {
+    return { ok: false, reason: "policy", message: WORKDAY_REFUSALS.policy };
   }
   if (typeof input.tree === "boolean") {
     return input.tree ? { ok: true, reason: "tree" } : { ok: false, reason: "tree", message: WORKDAY_REFUSALS.tree };
@@ -1620,16 +1627,23 @@ var decideFor = (user, key, options = {}) => resolveWorkdayPermission({
   role: user?.user_info?.role,
   key,
   tree: readTreeBox(workdayTreeOf(user), workdayTreePath(key)),
-  lockOwnStatus: options.lockOwnStatus
+  lockOwnStatus: options.lockOwnStatus,
+  supervisorMayChangeDuty: options.supervisorMayChangeDuty
 });
 var can = (user, key, options = {}) => decideFor(user, key, options).ok;
 var DUTY_POLICY_SECTION = "duty_policy";
-var DEFAULT_DUTY_POLICY = { schema_version: 1, lock_own_status: false };
+var DEFAULT_DUTY_POLICY = {
+  schema_version: 1,
+  lock_own_status: false,
+  supervisor_may_change_duty: false
+};
+var asFlag = (value) => value === true || value === 1 || value === "1" || value === "true";
 var normaliseDutyPolicy = (raw) => {
-  const value = raw && typeof raw === "object" ? raw.lock_own_status : void 0;
+  const source = raw && typeof raw === "object" ? raw : {};
   return {
     schema_version: 1,
-    lock_own_status: value === true || value === 1 || value === "1" || value === "true"
+    lock_own_status: asFlag(source.lock_own_status),
+    supervisor_may_change_duty: asFlag(source.supervisor_may_change_duty)
   };
 };
 var LOCKED_SENTENCE = WORKDAY_REFUSALS.locked;
@@ -1647,6 +1661,7 @@ var LOCKED_SENTENCE = WORKDAY_REFUSALS.locked;
   WORKDAY_TREE_MODULE_LABEL,
   can,
   decideFor,
+  isSupervisorRole,
   isWorkdayKey,
   normaliseDutyPolicy,
   readTreeBox,

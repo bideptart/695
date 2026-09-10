@@ -215,3 +215,23 @@ is carried by campaign-api and the gateway; this is the browser's copy.
       --format=cjs --outfile=tests/workday-permissions.build.cjs \
       --alias:@/context/user-context=./tests/workday-stubs/user-context.cjs --alias:@=./src
     node --test tests/workday-permissions-test.cjs
+
+`workday-permissions-roles-test.cjs` is Stage C (roles) in full: the nine keys
+against every role string the site can meet (AGENT, MANAGER, SUB-ADMIN,
+SUPERVISOR, ADMIN, SUPER-ADMIN, a custom role's name, a uuid, an empty string,
+no user at all), the company lock, the supervisor switch, the custom-role
+object exactly as /api/user/info hands it to useUser() (the parent's key in
+`role`, the tree in `custom_role_data.permission`, often as a JSON string),
+every stored shape of the duty_policy section - and a key-by-key diff of the
+site's table against the two servers' tables, built from THEIR source files,
+so the three copies cannot drift without this test saying so. CAMPAIGN_API
+and DEFAULT_API name the checkouts to read (defaults below).
+
+    npx esbuild src/lib/workday-permissions.ts --bundle --platform=node \
+      --format=cjs --outfile=tests/workday-permissions.build.cjs \
+      --alias:@/context/user-context=./tests/workday-stubs/user-context.cjs --alias:@=./src
+    npx esbuild ${CAMPAIGN_API:-/root/mcm-wt/campaign-api-preview-blockers}/src/constants/workdayPermissions.ts \
+      --format=cjs --outfile=tests/workday-server-campaign.build.cjs
+    npx esbuild ${DEFAULT_API:-/root/UCAAS/mcm-repos/default-api}/src/constants/workdayPermissions.ts \
+      --format=cjs --outfile=tests/workday-server-gateway.build.cjs
+    node --test tests/workday-permissions-roles-test.cjs
