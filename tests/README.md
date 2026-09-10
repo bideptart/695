@@ -215,3 +215,20 @@ is carried by campaign-api and the gateway; this is the browser's copy.
       --format=cjs --outfile=tests/workday-permissions.build.cjs \
       --alias:@/context/user-context=./tests/workday-stubs/user-context.cjs --alias:@=./src
     node --test tests/workday-permissions-test.cjs
+
+## Agent-day reports (Stage D), 10 Sep
+
+`run-stage-d.sh` bundles and runs five files: the pure arithmetic of a
+person's day (`src/lib/agent-day.test.ts`: chained history rows, day windows
+in a zone, half-hour buckets that sum to the day, the 12:30 bucket splitting a
+lunch, occupancy and productive with no division by zero, breaks against an
+allowance, preview figures); the rows the Day/Breaks tabs and the Agent Status
+Summary put on the table and export (`agent-day-rows.test.ts`: the name a
+person gets when their queue rows carry none, times written in the company's
+zone, the CSV with plain-English headings, quoting, ≈ and × kept, numbers
+bare, the BOM); the one CSV writer (`csv-download.test.ts`); which zone a
+report is in and how the screen says so (`company-time-zone.test.ts`); and who
+sees the Export button (`report-export-rules.test.ts`: an AGENT never exports
+an agent report).
+
+    bash tests/run-stage-d.sh

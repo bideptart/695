@@ -4,8 +4,12 @@ import { Download, Info, LayoutGrid, Lock } from 'lucide-react';
 import { useContext, useEffect } from 'react';
 import Loader from '@/components/custom/loader';
 import { SocketEvents } from '@/context/socket-events-context';
+import { UsersDirectoryContext } from '@/context/users-directory-context';
 import { useUser } from '@/hooks/use-user';
 import { useCallStats } from '@/hooks/use-call-stats';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { downloadCsv } from '@/lib/csv-download';
+import { canExportReport } from '@/lib/report-export-rules';
 import { serviceLevelTargetsByUuid } from '@/lib/queue-service-target';
 import {
   callQueueList,
@@ -28,13 +32,11 @@ import QueueSeriesReport from './reports/queue-series-report';
 import ScriptAnswersReportScreen from './reports/script-answers-report';
 import { useSearchParamManager } from '@/hooks/use-search-params';
 
-const toCsvValue = (value: unknown) => {
-  const text = String(value ?? '');
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
-
 const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  /* The agent-day report cuts days in the company's zone, not the browser's,
+     so two people in two places read the same numbers; the note says which. */
+  const companyZone = useCompanyTimeZone();
   /* A link can open a report directly (?report=script-answers&script=<id>),
      the way the script list's "Answers" action does. */
   const { getParam } = useSearchParamManager();
@@ -98,16 +100,23 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   });
 
   const { data: agentDayRows = [], isPending: isAgentDayPending } = useQuery({
-    queryKey: ['performanceReportAgentDay', selectedRange, browserTimezone],
+    queryKey: ['performanceReportAgentDay', selectedRange, companyZone.timeZone],
     queryFn: () =>
       getAgentDaySummary({
         date_from: selectedRange.from,
         date_to: selectedRange.to,
-        timezone: browserTimezone,
+        timezone: companyZone.timeZone,
       }),
     select: (res: any) => res?.data?.data?.rows || [],
     enabled: needsAgentDay,
   });
+
+  /* Names for people whose queue rows carry none (they left every queue):
+     the users directory the site already holds, asked only for this report. */
+  const directory = useContext(UsersDirectoryContext);
+  useEffect(() => {
+    if (needsAgentDay) directory.ensureUsersDirectory();
+  }, [needsAgentDay, directory.ensureUsersDirectory]);
 
   const { data: campaigns = [], isPending: isCampaignPending } = useQuery({
     queryKey: ['performanceReportCampaigns'],
@@ -164,6 +173,8 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         isSampled: callStats.isQueueBreakdownSampled,
         agentStatsRows,
         agentDayRows,
+        users: directory.users,
+        timeZoneLabel: companyZone.label,
         campaigns,
         aiResult: campaignAiLiveCallData?.data?.result,
         smsRows,
@@ -178,6 +189,8 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
     targetsByQueue,
     agentStatsRows,
     agentDayRows,
+    directory.users,
+    companyZone.label,
     campaigns,
     campaignAiLiveCallData,
     smsRows,
@@ -192,21 +205,16 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
     (needsSms && isSmsPending) ||
     (needsLists && isListsPending);
 
+  /* The shared writer (lib/csv-download): one quoting rule for every screen,
+     a BOM so Excel keeps the ≈ and ×. The total line, when a report has
+     one, goes out as the last row. */
   const exportCsv = () => {
     if (!report || !selected) return;
-    const lines = [report.head.map(toCsvValue).join(',')];
-    report.rows.forEach((row) => lines.push(row.map(toCsvValue).join(',')));
-    if (report.total) lines.push(report.total.map(toCsvValue).join(','));
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${selected.id}_${selectedRange.from}_${selectedRange.to}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const rows = report.total ? [...report.rows, report.total] : report.rows;
+    downloadCsv(`${selected.id}_${selectedRange.from}_${selectedRange.to}`, report.head, rows);
   };
+  /* Agent reports leave the building only with reports.agents.export. */
+  const mayExport = canExportReport(user, selected?.id);
 
   return (
     <div
@@ -292,11 +300,16 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           {selectedRange.from} <span style={{ color: 'var(--ink-4)' }}>→</span> {selectedRange.to}
         </span>
         <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>(set by the date filter above)</span>
+        {needsAgentDay && (
+          <span style={{ fontSize: 11, color: 'var(--ink-3)' }} title="Days in this report are cut at midnight in this zone">
+            {companyZone.label}
+          </span>
+        )}
 
         <span style={{ flex: 1 }} />
 
         {/* A custom report carries its own export, next to its own controls. */}
-        {!selected?.custom && (
+        {!selected?.custom && mayExport && (
           <button
             type="button"
             className="btn ghost sm"

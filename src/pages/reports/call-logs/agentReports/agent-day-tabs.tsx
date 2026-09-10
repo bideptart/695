@@ -1,9 +1,22 @@
 import { useMemo } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useAgentDay, browserTimeZone } from '@/hooks/use-agent-day';
+import { useAgentDay } from '@/hooks/use-agent-day';
 import { useBreakReasons } from '@/hooks/use-agent-duty';
-import { clockText, pctText } from '@/lib/agent-day';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { useUser } from '@/hooks/use-user';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
+import {
+  BREAK_HEAD,
+  DAY_HEAD,
+  breakRows,
+  dayRows,
+  filterByName,
+  overAllowanceCount,
+  truncationNote,
+} from '@/lib/agent-day-rows';
+import { downloadCsv } from '@/lib/csv-download';
+import { canExportAgentReports } from '@/lib/report-export-rules';
 
 /* The "Day" and "Breaks" tabs of Reports › Call logs › Agent reports.
 
@@ -14,40 +27,14 @@ import { clockText, pctText } from '@/lib/agent-day';
 
    Time in each state is exact. On calls counts campaign calls only and
    wrap-up is what the dialer reported, so both carry a ≈ on screen.
-   Adherence needs schedules the platform does not have; the column says so. */
+   Adherence needs schedules the platform does not have; the column says so.
 
-const toCsvValue = (value: unknown) => {
-  const text = String(value ?? '');
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
+   Days are cut at midnight in the COMPANY's zone (main location), so two
+   people in two places read the same numbers; the note says which zone.
+   The rows themselves are built in lib/agent-day-rows.ts, where they are
+   tested. */
 
-const downloadCsv = (name: string, head: string[], rows: (string | number)[][]) => {
-  const lines = [head.map(toCsvValue).join(',')];
-  rows.forEach((row) => lines.push(row.map(toCsvValue).join(',')));
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-};
-
-const localTime = (ms: number | null | undefined, timeZone: string) => {
-  if (!ms) return '—';
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date(ms));
-};
-
-const Table = ({ head, rows, empty }: { head: string[]; rows: (string | number)[][]; empty: string }) => (
+const Table = ({ head, rows, empty }: { head: readonly string[]; rows: (string | number)[][]; empty: string }) => (
   <div className="w-full overflow-x-auto rounded-lg border border-gray-200 bg-white">
     <table className="w-full text-sm">
       <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
@@ -86,51 +73,33 @@ const Note = ({ children }: { children: React.ReactNode }) => (
   <p className="text-xs text-gray-500">{children}</p>
 );
 
-export const AgentDayTab = ({ from, to, search }: { from: string; to: string; search: string }) => {
-  const timezone = browserTimeZone();
-  const { rows, isPending, isError, error } = useAgentDay('summary', { date_from: from, date_to: to, timezone });
-  const needle = search.trim().toLowerCase();
-  const shown = useMemo(
-    () => rows.filter((row: any) => !needle || String(row?.name || '').toLowerCase().includes(needle)),
-    [rows, needle],
+const ExportButton = ({ name, head, rows }: { name: string; head: readonly string[]; rows: (string | number)[][] }) => {
+  const { user } = useUser();
+  if (!canExportAgentReports(user)) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="h-8 shrink-0 gap-1 text-xs"
+      disabled={!rows.length}
+      onClick={() => downloadCsv(name, [...head], rows)}
+    >
+      <Download className="h-3.5 w-3.5" /> CSV
+    </Button>
   );
+};
 
-  const head = [
-    'Agent',
-    'Date',
-    'Signed in',
-    'On duty',
-    'On calls ≈',
-    'Wrap-up ≈',
-    'Free on duty',
-    'Time on breaks',
-    'Breaks',
-    'Missed too many',
-    'Connected calls',
-    'Occupancy',
-    'Productive',
-    'Adherence',
-    'First start',
-    'Last end',
-  ];
-  const tableRows = shown.map((row: any) => [
-    row.name || row.user_uuid,
-    row.date,
-    clockText(row.signed_in_s),
-    clockText(row.on_duty_s),
-    clockText(row.on_call_s),
-    clockText(row.wrapup_s),
-    clockText(row.free_s),
-    clockText(row.break_s),
-    (row.breaks || []).map((b: any) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join('; ') || '—',
-    clockText(row.missed_s),
-    Number(row.connected_calls || 0),
-    pctText(row.occupancy_pct),
-    pctText(row.productive_pct),
-    'Needs schedules',
-    localTime(row.first_start, timezone),
-    localTime(row.last_end, timezone),
-  ]);
+export const AgentDayTab = ({ from, to, search }: { from: string; to: string; search: string }) => {
+  const zone = useCompanyTimeZone();
+  const { users } = useUsersDirectory();
+  const { rows, isPending, isError, error, truncated, maxRows } = useAgentDay('summary', {
+    date_from: from,
+    date_to: to,
+    timezone: zone.timeZone,
+  });
+  const shown = useMemo(() => filterByName(rows, search, users), [rows, search, users]);
+  const tableRows = useMemo(() => dayRows(shown, { timeZone: zone.timeZone, users }), [shown, zone.timeZone, users]);
+  const cut = truncationNote({ truncated, max_rows: maxRows });
 
   if (isPending) return <p className="p-3 text-sm text-gray-500">Loading the day…</p>;
   if (isError)
@@ -143,27 +112,21 @@ export const AgentDayTab = ({ from, to, search }: { from: string; to: string; se
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Note>
-          Days are {timezone}. ≈ On calls counts campaign calls only; wrap-up is what each agent's dialer
+          Days are {zone.label}. ≈ On calls counts campaign calls only; wrap-up is what each agent's dialer
           reported. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on
           calls + wrap-up) ÷ signed in. Adherence needs schedules, which do not exist yet.
+          {cut ? ` ${cut}` : ''}
         </Note>
-        <Button
-          type="button"
-          variant="outline"
-          className="h-8 shrink-0 gap-1 text-xs"
-          disabled={!tableRows.length}
-          onClick={() => downloadCsv(`agent-day_${from}_${to}.csv`, head, tableRows)}
-        >
-          <Download className="h-3.5 w-3.5" /> CSV
-        </Button>
+        <ExportButton name={`agent-day_${from}_${to}`} head={DAY_HEAD} rows={tableRows} />
       </div>
-      <Table head={head} rows={tableRows} empty="No shifts in this range. Rows appear once people start a shift, take breaks and end it." />
+      <Table head={DAY_HEAD} rows={tableRows} empty="No shifts in this range. Rows appear once people start a shift, take breaks and end it." />
     </div>
   );
 };
 
 export const AgentBreaksTab = ({ from, to, search }: { from: string; to: string; search: string }) => {
-  const timezone = browserTimeZone();
+  const zone = useCompanyTimeZone();
+  const { users } = useUsersDirectory();
   const { reasons } = useBreakReasons();
   const allowances = useMemo(() => {
     const map: Record<string, number> = {};
@@ -172,30 +135,16 @@ export const AgentBreaksTab = ({ from, to, search }: { from: string; to: string;
     });
     return map;
   }, [reasons]);
-  const { rows, isPending, isError, error } = useAgentDay('breaks', {
+  const { rows, isPending, isError, error, truncated, maxRows } = useAgentDay('breaks', {
     date_from: from,
     date_to: to,
-    timezone,
+    timezone: zone.timeZone,
     allowances,
   });
-  const needle = search.trim().toLowerCase();
-  const shown = useMemo(
-    () => rows.filter((row: any) => !needle || String(row?.name || '').toLowerCase().includes(needle)),
-    [rows, needle],
-  );
-
-  const head = ['Agent', 'Reason', 'Started', 'Ended', 'Length', 'Allowance', 'Over allowance', 'Set by'];
-  const tableRows = shown.map((row: any) => [
-    row.name || row.user_uuid,
-    row.reason,
-    localTime(row.started, timezone),
-    row.ended ? localTime(row.ended, timezone) : 'still on break',
-    clockText(row.seconds),
-    row.allowance_minutes ? `${row.allowance_minutes} min` : '—',
-    row.over_by_s ? clockText(row.over_by_s) : '—',
-    row.source === 'supervisor' ? 'a manager' : row.source === 'system' ? 'the system' : 'the agent',
-  ]);
-  const overCount = shown.filter((row: any) => row.over_by_s > 0).length;
+  const shown = useMemo(() => filterByName(rows, search, users), [rows, search, users]);
+  const tableRows = useMemo(() => breakRows(shown, { timeZone: zone.timeZone, users }), [shown, zone.timeZone, users]);
+  const overCount = overAllowanceCount(shown);
+  const cut = truncationNote({ truncated, max_rows: maxRows });
 
   if (isPending) return <p className="p-3 text-sm text-gray-500">Loading breaks…</p>;
   if (isError)
@@ -208,20 +157,13 @@ export const AgentBreaksTab = ({ from, to, search }: { from: string; to: string;
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Note>
-          {shown.length} break{shown.length === 1 ? '' : 's'}, {overCount} over the allowance. Allowances come
-          from Company › Break reasons; going over is shown and counted, never enforced.
+          {shown.length} break{shown.length === 1 ? '' : 's'}, {overCount} over the allowance; {zone.label}. Allowances
+          come from Company › Break reasons; going over is shown and counted, never enforced.
+          {cut ? ` ${cut}` : ''}
         </Note>
-        <Button
-          type="button"
-          variant="outline"
-          className="h-8 shrink-0 gap-1 text-xs"
-          disabled={!tableRows.length}
-          onClick={() => downloadCsv(`agent-breaks_${from}_${to}.csv`, head, tableRows)}
-        >
-          <Download className="h-3.5 w-3.5" /> CSV
-        </Button>
+        <ExportButton name={`agent-breaks_${from}_${to}`} head={BREAK_HEAD} rows={tableRows} />
       </div>
-      <Table head={head} rows={tableRows} empty="No breaks in this range." />
+      <Table head={BREAK_HEAD} rows={tableRows} empty="No breaks in this range." />
     </div>
   );
 };

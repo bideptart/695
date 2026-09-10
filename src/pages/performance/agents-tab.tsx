@@ -225,7 +225,9 @@ const AgentsTab = ({
       ),
     },
     {
-      header: 'Today so far',
+      /* Today is this browser's today (the person looking wants their own
+         day); the header says which zone so nobody reads it as the company's. */
+      header: `Today so far (${today.timeZone})`,
       accessorKey: 'todaySoFar',
       cell: ({ row }: any) => (
         <TodayCell row={today.byUser[String(row.original.uuid || row.original.user_uuid || '')]} />
