@@ -64,7 +64,8 @@ export const secondsInState = (duty: AgentDuty | null | undefined, nowMs = Date.
 };
 
 export const clock = (seconds: number): string => {
-  const s = Math.max(0, Math.floor(seconds));
+  /* NaN (a report row with no figure) showed as "NaN:NaN"; it reads as 0:00. */
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
