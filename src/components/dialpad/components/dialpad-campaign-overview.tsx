@@ -707,15 +707,9 @@ const DialpadCampaignOverview = ({
       userDetail: userDetailsPayload,
     });
 
-    if (isPredictiveDialMethod && resolvedCampaignId) {
-      void makeCallQueueAvailable({
-        campaign_uuid: resolvedCampaignId,
-        status: 'On Break',
-        state: 'Idle',
-      }).catch((error) => {
-        console.error('Failed to mark predictive campaign idle after stopping:', error);
-      });
-    }
+    /* A campaign ending is not a duty change. The leave event above is what
+       the engine reads; writing On Break here put the person on break on
+       every queue they belong to the moment a campaign completed. */
 
     previewTimerReferenceMapRef.current = {};
     previewTimerSnapshotRef.current = 0;
@@ -1321,17 +1315,11 @@ const DialpadCampaignOverview = ({
       return;
     }
 
+    /* Leaving a campaign is not a break. The leave event below tells the
+       engine to stop offering this person calls; their duty on every other
+       queue is untouched. */
     try {
-      if (isPredictiveDialMethod && resolvedCampaignId) {
-        const availabilityResponse = await makeCallQueueAvailable({
-          campaign_uuid: resolvedCampaignId,
-          status: 'On Break',
-          state: 'Idle',
-        });
-        console.log('makeCallQueueAvailable leave response:', availabilityResponse);
-      }
-    } catch (error) {
-      console.error('makeCallQueueAvailable failed while leaving campaign:', error);
+      /* nothing to write before the leave event */
     } finally {
       socketEventsManager?.emit('campaign-event-logs', {
         campaignDetail: {
