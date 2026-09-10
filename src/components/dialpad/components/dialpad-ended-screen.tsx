@@ -15,7 +15,8 @@ import moment from 'moment';
 import { CalendarClock, Clock3, NotebookPen, Phone, PhoneOff, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
-import { wrapupVerdict } from '@/lib/wrapup-rule';
+import { holdsForLabel, wrapupVerdict } from '@/lib/wrapup-rule';
+import { tickedDisposition, useDispositionSave } from '@/hooks/use-disposition-save';
 import DialpadScheduleCallback from './dialpad-schedule-callback';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import { formatDialpadDuration } from './dialpad-call-timer';
@@ -72,8 +73,15 @@ const DialpadEndedScreen = ({
   onCallAgain,
   onClose,
 }: DialpadEndedScreenProps) => {
-  const { clearAllSessions, clearSession, setCampaignContactCards, setActiveCampaign, makeCall } =
-    useDialpad();
+  const {
+    clearAllSessions,
+    clearSession,
+    setCampaignContactCards,
+    setActiveCampaign,
+    makeCall,
+    patchSession,
+  } = useDialpad();
+  const { save: saveDisposition } = useDispositionSave();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const userDetailsPayload = useMemo(
@@ -207,11 +215,17 @@ const DialpadEndedScreen = ({
     hasDisposition: Boolean(session?.dispositionSaved) || Boolean(session?.dispositionUnavailable),
   });
 
+  /* The campaign wrap-up ran out with nothing saved and the rule requires a
+     label: the screen stays, at 0:00, until one is saved. Close is hidden
+     for the same reason the timer no longer moves on. */
+  const hasDispositionForRule =
+    Boolean(session?.dispositionSaved) || Boolean(session?.dispositionUnavailable);
+  const isHeldForLabel = Boolean(session?.wrapupHeld) && !hasDispositionForRule;
   const shouldHideCloseButton =
     (isQueueCallFromSession || isCampaignCallFromSession) &&
     !isRejectedCause &&
     /* Both a queue and a campaign now carry a rule of their own. */
-    !wrapupRule.mayLeave;
+    (!wrapupRule.mayLeave || isHeldForLabel);
   const sessionDialTarget = String(session?.remoteNumber || session?.extension || '').trim();
   const isExtensionCallSession = isExtensionDialTarget(sessionDialTarget);
   const monitorCallLabel = getMonitoringCallLabel(
@@ -410,6 +424,16 @@ const DialpadEndedScreen = ({
     }
   }, [clearAllSessions, session?.id, session?.queueMetaData?.id]);
 
+  /* When the campaign wrap-up runs out (live test, 9 Sep: both predictive
+     calls ended with the tick lost when the 15 s passed):
+       1. a label is ticked and not saved  -> save it now, then move on as a
+          Save press would (the hook clears the session and asks for the next
+          contact);
+       2. nothing is ticked and the rule requires a label -> stay here, timer
+          at 0:00, until one is saved; the next contact waits;
+       3. otherwise -> close and move on, as before.
+     A save that fails falls through to 2, so the label is never silently
+     dropped: the agent sees the screen and can press Save. */
   const handleCampaignWrapupTimeEnds = useCallback(async () => {
     const campaignId = String(session?.campaignMetaData?.id || '').trim();
     const sessionId = String(session?.id || '').trim();
@@ -419,6 +443,21 @@ const DialpadEndedScreen = ({
     if (wrapupAvailabilityCallRef.current === callKey) return;
 
     wrapupAvailabilityCallRef.current = callKey;
+
+    const ticked = tickedDisposition(session);
+    if (ticked) {
+      const saved = await saveDisposition(session, ticked);
+      if (saved) return;
+    }
+
+    const labelled =
+      Boolean(session?.dispositionSaved) || Boolean(session?.dispositionUnavailable);
+    const mode = session?.campaignMetaData?.response?.dialerSetting?.wrapup_mode;
+    if (!labelled && holdsForLabel(mode)) {
+      patchSession(sessionId, { wrapupHeld: true });
+      return;
+    }
+
     try {
       clearSession(sessionId);
       void fetchCampaignPreviewContacts(campaignId, { status: '' });
@@ -426,7 +465,7 @@ const DialpadEndedScreen = ({
       wrapupAvailabilityCallRef.current = null;
       console.error('Failed to fetch campaign contacts after wrap-up timer end', error);
     }
-  }, [clearSession, fetchCampaignPreviewContacts, session?.campaignMetaData?.id, session?.id]);
+  }, [clearSession, fetchCampaignPreviewContacts, patchSession, saveDisposition, session]);
 
   const handleWrapupTimeEnds = useCallback(() => {
     if (wrapupTimerSource === 'queue') {
@@ -758,6 +797,11 @@ const DialpadEndedScreen = ({
               referenceTimestampMs={wrapupReferenceTimestampMs}
               onTimeEnds={handleWrapupTimeEnds}
             />
+            {isHeldForLabel ? (
+              <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-[12px] font-medium text-amber-900">
+                Pick an outcome for this call and save it. The next contact waits until you do.
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

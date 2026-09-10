@@ -175,6 +175,13 @@ export type DialpadSession = {
   /** The disposition the agent has picked so far, by name; a script page can
       branch on it (src/lib/script-pages.ts). Set on pick, before the save. */
   dispositionName?: string;
+  /** The same pick by id, so the campaign wrap-up timer can save it when it
+      runs out (src/hooks/use-disposition-save.ts). Set on pick, before the save. */
+  dispositionId?: string;
+  /** The campaign wrap-up timer ran out with no label saved and the
+      campaign's rule requires one: the ended screen stays, at 0:00, until a
+      label is saved. The next contact waits. */
+  wrapupHeld?: boolean;
   /** The disposition tab resolved to zero choices for this call - there is
       nothing to label, so a mandatory wrap-up cannot demand one. */
   dispositionUnavailable?: boolean;
