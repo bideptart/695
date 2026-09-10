@@ -112,6 +112,7 @@ const MyCampaignListStandalone = () => {
     startCampaignClearingTimer,
     sessions,
     isRegistered,
+    sipContact,
   } = useDialpad();
   const { user } = useUser();
 
@@ -387,6 +388,8 @@ const MyCampaignListStandalone = () => {
           campaign_uuid: _id,
           status: 'Available',
           state: 'Waiting',
+          /* This tab's SIP identity: the queue rings this tab, not every tab of the login. */
+          sip_contact: sipContact,
         });
         console.log('makeCallQueueAvailable response:', availabilityResponse);
       } catch (error) {
@@ -571,6 +574,7 @@ const MyCampaignListStandalone = () => {
           campaign_uuid: _id,
           status: 'On Break',
           state: 'Idle',
+          sip_contact: '',
         });
         console.log('makeCallQueueAvailable leave response:', availabilityResponse);
       }

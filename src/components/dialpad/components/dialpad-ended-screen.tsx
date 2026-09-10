@@ -80,6 +80,7 @@ const DialpadEndedScreen = ({
     setActiveCampaign,
     makeCall,
     patchSession,
+    sipContact,
   } = useDialpad();
   const { save: saveDisposition } = useDispositionSave();
   const { socketEventsManager } = useSocketEvents();
@@ -362,6 +363,7 @@ const DialpadEndedScreen = ({
             campaign_uuid: normalizedCampaignId,
             status: 'Available',
             state: 'Waiting',
+            sip_contact: sipContact,
           });
           console.log('makeCallQueueAvailable response:', availabilityResponse);
         } catch (error) {

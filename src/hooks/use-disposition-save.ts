@@ -114,6 +114,7 @@ export const useDispositionSave = () => {
     isDialpadOpen,
     setActiveCampaign,
     patchSession,
+    sipContact,
   } = useDialpad();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
@@ -340,6 +341,7 @@ export const useDispositionSave = () => {
                   campaign_uuid: campaignId,
                   status: 'Available',
                   state: 'Waiting',
+                  sip_contact: sipContact,
                 });
                 console.log('makeCallQueueAvailable response:', availabilityResponse);
 

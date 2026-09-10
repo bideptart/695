@@ -176,6 +176,7 @@ const DialpadCampaignOverview = ({
     sessions,
     activeSessionId,
     isRegistered,
+    sipContact,
     activeCampaign,
     setActiveCampaign,
     startCampaignClearingTimer,
@@ -1009,6 +1010,8 @@ const DialpadCampaignOverview = ({
         campaign_uuid: resolvedCampaignId,
         status: 'Available',
         state: 'Waiting',
+        /* This tab's SIP identity: the queue rings this tab, not every tab of the login. */
+        sip_contact: sipContact,
       });
       console.log('makeCallQueueAvailable response:', availabilityResponse);
     } catch (error) {
