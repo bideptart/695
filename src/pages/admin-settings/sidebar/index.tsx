@@ -156,6 +156,17 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           enabled: IS_ADMIN || IS_ACCOUNT_ADMIN,
           visible: IS_ADMIN || IS_ACCOUNT_ADMIN,
         },
+        {
+          /* How people sign in and how they are provisioned: single sign-on
+             status, the inactivity timeout (enforced on the server since 11 Sep
+             2026), allowed e-mail domains, and the SCIM provisioning token.
+             Owner only: every one of these is a company-wide rule. */
+          title: 'Authentication',
+          icon: 'RoleIcon',
+          path: '/admin-settings/authentication',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
       ].filter(Boolean),
     },
     {

@@ -635,7 +635,9 @@ const CompanySecurity = () => {
     // company defaults blob, and other screens write into it.
     const nextSettings = {
       ...savedSettings,
-      [SECURITY_KEY]: buildSecurityPayload(form),
+      /* Keys this page does not edit (allowed_domains, provisioning - written
+         by Admin › People › Authentication) ride along instead of being dropped. */
+      [SECURITY_KEY]: { ...(savedSettings?.[SECURITY_KEY] || {}), ...buildSecurityPayload(form) },
     };
 
     saveSecurity({

@@ -241,6 +241,7 @@ const DeskPhones = lazy(() => import('@/pages/admin-settings/people/desk-phones'
 const DirectoryGroups = lazy(() => import('@/pages/directory/groups'));
 const DirectoryRoles = lazy(() => import('@/pages/directory/roles'));
 const AdminScope = lazy(() => import('@/pages/admin-settings/roles/admin-scope'));
+const Authentication = lazy(() => import('@/pages/admin-settings/people/authentication'));
 const DefaultPermissions = lazy(() => import('@/pages/admin-settings/roles/default-permissions'));
 const AccessControl = lazy(() => import('@/pages/admin-settings/roles/access-control'));
 const CapabilityMatrix = lazy(() => import('@/pages/admin-settings/roles/capability-matrix'));
@@ -949,6 +950,13 @@ export const router = createBrowserRouter([
                 guard={{ permission: 'account_setting.access.USER.action.edit' }}
               />
             ),
+          },
+          {
+            /* Sign-in, sessions, allowed domains and provisioning. Owner only:
+               each one is a company-wide security rule. */
+            path: 'authentication',
+            id: 'authentication',
+            element: <ProtectedRoute element={<Authentication />} guard={{ adminOnly: true }} />,
           },
           {
             /* What each kind of person should be able to do on their first day.
