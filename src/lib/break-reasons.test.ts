@@ -24,10 +24,10 @@ test('built-ins: Break 15 min, Lunch 30 min once a day, both built_in, section n
   assert.deepEqual(LIMIT_RANGE, { min: 1, max: 240 });
 });
 
-test('nothing stored: the two built-ins, in order, schema_version 1', () => {
+test('nothing stored: the two built-ins, in order, schema_version 2', () => {
   for (const raw of [undefined, null, {}, { reasons: 'x' }, { reasons: [] }, 'junk', 42]) {
     const out = normaliseBreakReasons(raw);
-    assert.equal(out.schema_version, 1);
+    assert.equal(out.schema_version, 2);
     assert.deepEqual(out.reasons, BUILT_IN_REASONS, `raw=${JSON.stringify(raw)}`);
   }
 });

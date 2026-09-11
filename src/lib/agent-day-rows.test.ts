@@ -70,14 +70,14 @@ test('dayRows: sixteen cells in the order of the heading, the day in plain text'
 test('breakRows: one line per break, still-open breaks say so, source in plain words', () => {
   const rows = breakRows(
     [
-      { user_uuid: 'u-1001', name: 'u-1001', reason: 'Lunch', started: local(12, 30), ended: local(12, 45), seconds: 900, allowance_minutes: 10, over_by_s: 300, source: 'agent' },
+      { user_uuid: 'u-1001', name: 'u-1001', reason: 'Lunch', reason_id: 'lunch', started: local(12, 30), ended: local(12, 45), seconds: 900, allowance_minutes: 10, over_by_s: 300, source: 'agent' },
       { user_uuid: 'u-1002', name: '1002', extension: '1002', reason: '', started: local(15), ended: null, seconds: 120, allowance_minutes: null, over_by_s: 0, source: 'supervisor' },
     ],
-    { timeZone: TZ, users },
+    { timeZone: TZ, users, categories: { lunch: 'Break' } },
   );
   assert.equal(rows[0].length, BREAK_HEAD.length);
-  assert.deepEqual(rows[0], ['Asha Rao', 'Lunch', '08 Sep, 12:30', '08 Sep, 12:45', '15:00', '10 min', '5:00', 'the agent']);
-  assert.deepEqual(rows[1], ['priya', 'Break (no reason)', '08 Sep, 15:00', 'still on break', '2:00', '—', '—', 'a manager']);
+  assert.deepEqual(rows[0], ['Asha Rao', 'Lunch', 'Break', '08 Sep, 12:30', '08 Sep, 12:45', '15:00', '10 min', '5:00', 'the agent']);
+  assert.deepEqual(rows[1], ['priya', 'Break (no reason)', '—', '08 Sep, 15:00', 'still on break', '2:00', '—', '—', 'a manager']);
   assert.equal(setByText('system'), 'the system');
   assert.equal(overAllowanceCount([{ over_by_s: 300 }, { over_by_s: 0 }, {}]), 1);
 });

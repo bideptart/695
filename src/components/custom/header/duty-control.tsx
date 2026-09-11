@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
+import { pickableReasons } from '@/lib/break-reasons';
 import {
   clock,
   describeDuty,
@@ -158,7 +159,7 @@ const DutyControl = () => {
               <span className="text-[10px] uppercase tracking-widest text-gray-500 px-2 pt-1">
                 Take a break
               </span>
-              {reasons.map((r) => (
+              {pickableReasons(reasons).map((r) => (
                 <button
                   key={r.id}
                   type="button"

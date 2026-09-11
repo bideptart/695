@@ -2287,6 +2287,15 @@ export const getAgentDaySummary = (data: AgentDayParams) => agentDayCall(routes.
 export const getAgentDayIntervals = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_INTERVALS, data);
 export const getAgentDayBreaks = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_BREAKS, data);
 export const getAgentDayPreview = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_PREVIEW, data);
+/* Workforce: schedules, time off and coverage (campaign-api behind the gateway). */
+const workforceCall = (route: { METHOD: string; URL: string }, data: Record<string, unknown>) => apiClient({ method: route.METHOD, url: route.URL, data });
+export const listSchedules = (data: { date_from: string; date_to: string; user_uuids?: string[] }) => workforceCall(routes.WORKFORCE_SCHEDULE_LIST, data);
+export const saveSchedules = (data: { timezone: string; publish?: boolean; rows: Array<{ user_uuid: string; date: string; blocks: Array<{ start: string; end: string; code: string; label?: string }> }> }) => workforceCall(routes.WORKFORCE_SCHEDULE_SAVE, data);
+export const publishSchedules = (data: { date_from: string; date_to: string; user_uuids?: string[] }) => workforceCall(routes.WORKFORCE_SCHEDULE_PUBLISH, data);
+export const listTimeOff = (data: { status?: string; user_uuid?: string }) => workforceCall(routes.WORKFORCE_TIMEOFF_LIST, data);
+export const requestTimeOff = (data: { code: string; date_from: string; date_to: string; note?: string; user_uuid?: string }) => workforceCall(routes.WORKFORCE_TIMEOFF_REQUEST, data);
+export const decideTimeOff = (data: { id: string; decision: 'approved' | 'declined'; note?: string; timezone?: string }) => workforceCall(routes.WORKFORCE_TIMEOFF_DECIDE, data);
+export const getCoverage = (data: { date: string; timezone: string; handle_seconds?: number; occupancy?: number }) => workforceCall(routes.WORKFORCE_COVERAGE, data);
 
 export const getSkillCategories = (data: any) => {
   return apiClient({

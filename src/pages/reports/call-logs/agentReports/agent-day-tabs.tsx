@@ -3,6 +3,7 @@ import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAgentDay } from '@/hooks/use-agent-day';
 import { useBreakReasons } from '@/hooks/use-agent-duty';
+import { categoryLabels } from '@/lib/break-reasons';
 import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
 import { useUser } from '@/hooks/use-user';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
@@ -142,7 +143,8 @@ export const AgentBreaksTab = ({ from, to, search }: { from: string; to: string;
     allowances,
   });
   const shown = useMemo(() => filterByName(rows, search, users), [rows, search, users]);
-  const tableRows = useMemo(() => breakRows(shown, { timeZone: zone.timeZone, users }), [shown, zone.timeZone, users]);
+  const categories = useMemo(() => categoryLabels(reasons), [reasons]);
+  const tableRows = useMemo(() => breakRows(shown, { timeZone: zone.timeZone, users, categories }), [shown, zone.timeZone, users, categories]);
   const overCount = overAllowanceCount(shown);
   const cut = truncationNote({ truncated, max_rows: maxRows });
 

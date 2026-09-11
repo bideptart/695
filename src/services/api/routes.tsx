@@ -1341,6 +1341,35 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/call-queue/agent-day/preview',
   },
+  /* Workforce (campaign-api behind the gateway): schedules, time off, coverage. */
+  WORKFORCE_SCHEDULE_LIST: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/workforce/schedule/list',
+  },
+  WORKFORCE_SCHEDULE_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/workforce/schedule/save',
+  },
+  WORKFORCE_SCHEDULE_PUBLISH: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/workforce/schedule/publish',
+  },
+  WORKFORCE_TIMEOFF_LIST: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/workforce/timeoff/list',
+  },
+  WORKFORCE_TIMEOFF_REQUEST: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/workforce/timeoff/request',
+  },
+  WORKFORCE_TIMEOFF_DECIDE: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/workforce/timeoff/decide',
+  },
+  WORKFORCE_COVERAGE: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/workforce/coverage',
+  },
   USER_BASED_CAMPAIGNS_LIST: {
     METHOD: 'POST',
     URL: '/api/campaign/user-campaigns',

@@ -130,6 +130,7 @@ export const dayRows = (
 export const BREAK_HEAD = [
   'Agent',
   'Reason',
+  'Category',
   'Started',
   'Ended',
   'Length',
@@ -140,11 +141,13 @@ export const BREAK_HEAD = [
 
 export const breakRows = (
   rows: any[],
-  options: { timeZone: string; users?: DirectoryUser[] },
+  options: { timeZone: string; users?: DirectoryUser[]; categories?: Record<string, string> },
 ): (string | number)[][] =>
   rows.map((row: any) => [
     personName(row, options.users),
     text(row?.reason) || 'Break (no reason)',
+    /* The activity code's category (Company › Activity codes); a break whose code was deleted shows a dash. */
+    options.categories?.[text(row?.reason_id)] || '—',
     localTime(row?.started, options.timeZone),
     row?.ended ? localTime(row.ended, options.timeZone) : 'still on break',
     clockText(row?.seconds),

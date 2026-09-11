@@ -105,13 +105,14 @@ const AccessControlPage = () => {
           title="Step 1 — the kinds of person"
           icon={<Users className="h-4 w-4" />}
           description="Each name says how far that kind of person reaches, not how senior they are. Somebody who runs two groups and somebody who runs the company do the same sorts of thing to different sets of people."
-          status="coming-soon"
+          status="active"
           note={
             <>
-              Coming soon: reach. There is no record yet of which locations or groups somebody
-              looks after, so a Location admin&rsquo;s permissions currently apply to every
-              location. The Admin scope screen is where you write it down, ready for the day it
-              arrives. The permissions themselves decide what a person sees inside this app; the
+              Reach is live. The server derives it from the role on every request that acts on
+              a person: a Location admin reaches their locations, a Group admin the groups they
+              manage, a Supervisor the groups they belong to. The Admin scope screen shows each
+              administrator&rsquo;s reach and lets the owner narrow it or, for a Location admin,
+              widen it to the whole company. The permissions themselves decide what a person sees inside this app; the
               server checks only whether someone is the Account owner.
             </>
           }

@@ -8,6 +8,25 @@
 
 export const BREAK_REASONS_SECTION = 'break_reasons';
 
+/* Activity codes (11 Sep 2026). A break reason grew into an activity code:
+   the same row the chip offers and the report counts, plus what the
+   workforce layer needs to schedule it and to count shrinkage. The queue
+   picker keeps reading the same status words; only the vocabulary here grew. */
+export type ActivityCategory = 'break' | 'meal' | 'meeting' | 'training' | 'time_off' | 'unavailable' | 'off_queue_work';
+
+export const ACTIVITY_CATEGORIES: Array<{ key: ActivityCategory; label: string; paid: boolean; work: boolean; shrinkage: 'planned' | 'unplanned' | null }> = [
+  { key: 'break', label: 'Break', paid: true, work: false, shrinkage: 'planned' },
+  { key: 'meal', label: 'Meal', paid: false, work: false, shrinkage: 'planned' },
+  { key: 'meeting', label: 'Meeting', paid: true, work: true, shrinkage: 'planned' },
+  { key: 'training', label: 'Training', paid: true, work: true, shrinkage: 'planned' },
+  { key: 'off_queue_work', label: 'Off-queue work', paid: true, work: true, shrinkage: null },
+  { key: 'time_off', label: 'Time off', paid: false, work: false, shrinkage: 'planned' },
+  { key: 'unavailable', label: 'Unavailable', paid: false, work: false, shrinkage: 'unplanned' },
+];
+
+export const categoryOf = (key: unknown): (typeof ACTIVITY_CATEGORIES)[number] =>
+  ACTIVITY_CATEGORIES.find((c) => c.key === String(key ?? '')) || ACTIVITY_CATEGORIES[0];
+
 export interface BreakReason {
   id: string;
   name: string;
@@ -16,16 +35,24 @@ export interface BreakReason {
   /* Optional soft cap on how many times a day; null = no cap. */
   max_per_day: number | null;
   built_in: boolean;
+  /* Activity-code fields. Older rows have none: the category's defaults apply. */
+  category: ActivityCategory;
+  paid: boolean;
+  counts_as_work: boolean;
+  shrinkage: 'planned' | 'unplanned' | null;
+  /* Whether an agent may pick it on the chip; scheduled-only codes (training,
+     meetings) are placed by a schedule instead. */
+  agent_may_pick: boolean;
 }
 
 export interface BreakReasonsSettings {
-  schema_version: 1;
+  schema_version: 1 | 2;
   reasons: BreakReason[];
 }
 
 export const BUILT_IN_REASONS: BreakReason[] = [
-  { id: 'break', name: 'Break', limit_minutes: 15, max_per_day: null, built_in: true },
-  { id: 'lunch', name: 'Lunch', limit_minutes: 30, max_per_day: 1, built_in: true },
+  { id: 'break', name: 'Break', limit_minutes: 15, max_per_day: null, built_in: true, category: 'break', paid: true, counts_as_work: false, shrinkage: 'planned', agent_may_pick: true },
+  { id: 'lunch', name: 'Lunch', limit_minutes: 30, max_per_day: 1, built_in: true, category: 'meal', paid: false, counts_as_work: false, shrinkage: 'planned', agent_may_pick: true },
 ];
 
 export const LIMIT_RANGE = { min: 1, max: 240 };
@@ -44,9 +71,16 @@ export const normaliseBreakReasons = (raw: unknown): BreakReasonsSettings => {
     seen.add(id);
     const limit = Number(r?.limit_minutes);
     const max = Number(r?.max_per_day);
+    const category = ACTIVITY_CATEGORIES.some((c) => c.key === r?.category) ? (r.category as ActivityCategory) : builtIn && id === 'lunch' ? 'meal' : 'break';
+    const defaults = categoryOf(category);
     reasons.push({
       id,
       name,
+      category,
+      paid: typeof r?.paid === 'boolean' ? r.paid : defaults.paid,
+      counts_as_work: typeof r?.counts_as_work === 'boolean' ? r.counts_as_work : defaults.work,
+      shrinkage: r?.shrinkage === 'planned' || r?.shrinkage === 'unplanned' ? r.shrinkage : r?.shrinkage === null ? null : defaults.shrinkage,
+      agent_may_pick: typeof r?.agent_may_pick === 'boolean' ? r.agent_may_pick : true,
       limit_minutes:
         Number.isFinite(limit) && limit > 0
           ? Math.max(LIMIT_RANGE.min, Math.min(LIMIT_RANGE.max, Math.round(limit)))
@@ -62,7 +96,7 @@ export const normaliseBreakReasons = (raw: unknown): BreakReasonsSettings => {
   for (const r of list) {
     if (!BUILT_IN_REASONS.some((b) => b.id === String(r?.id ?? ''))) push(r, false);
   }
-  return { schema_version: 1, reasons };
+  return { schema_version: 2, reasons };
 };
 
 export const newReasonId = (name: string, existing: BreakReason[]): string => {
@@ -77,3 +111,10 @@ export const newReasonId = (name: string, existing: BreakReason[]): string => {
   while (existing.some((r) => r.id === id)) id = `${base}-${n++}`;
   return id;
 };
+
+/** What the chip offers: codes an agent may pick themselves. */
+export const pickableReasons = (reasons: BreakReason[]): BreakReason[] => reasons.filter((r) => r.agent_may_pick !== false);
+
+/** reason_id → category label, for the breaks report. */
+export const categoryLabels = (reasons: BreakReason[]): Record<string, string> =>
+  Object.fromEntries(reasons.map((r) => [r.id, categoryOf(r.category).label]));

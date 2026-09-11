@@ -7,6 +7,7 @@ import PerfStatCard from './stat-card';
 import { formatSecsToClock } from './format';
 import { useEffect, useState } from 'react';
 import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
+import { pickableReasons } from '@/lib/break-reasons';
 import { useAgentDayToday } from '@/hooks/use-agent-day';
 import { clockText } from '@/lib/agent-day';
 import { clock, describeDuty, describePending, dutyTone, overBy, secondsInState } from '@/lib/agent-duty';
@@ -73,7 +74,7 @@ const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
             {duty.duty !== 'off_duty' ? (
               <>
                 <span className="text-[10px] uppercase tracking-widest text-gray-500 px-2 pt-1">Break</span>
-                {reasons.map((r) => (
+                {pickableReasons(reasons).map((r) => (
                   <button key={r.id} type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving || (duty.duty === 'on_break' && duty.reason_id === r.id)} onClick={() => act('break', r)}>
                     {r.name}
                   </button>

@@ -9,6 +9,7 @@ import { SectionActions } from './section-actions';
 import { handleAlert } from '@/lib/utils';
 import { saveSection } from '@/lib/company-settings-api';
 import { BREAK_REASONS_SECTION, BreakReason, LIMIT_RANGE, newReasonId } from '@/lib/break-reasons';
+import { ACTIVITY_CATEGORIES, categoryOf } from '@/lib/break-reasons';
 import { BREAK_REASONS_QUERY_KEY, useBreakReasons } from '@/hooks/use-agent-duty';
 import CompanyQueueGrace from './company-queue-grace';
 
@@ -48,7 +49,7 @@ const CompanyBreakReasons = () => {
     }
     setReasons((prev) => [
       ...prev,
-      { id: newReasonId(name, prev), name, limit_minutes: 15, max_per_day: null, built_in: false },
+      { id: newReasonId(name, prev), name, limit_minutes: 15, max_per_day: null, built_in: false, category: 'break', paid: true, counts_as_work: false, shrinkage: 'planned', agent_may_pick: true },
     ]);
     setNewName('');
     setDirty(true);
@@ -84,20 +85,24 @@ const CompanyBreakReasons = () => {
     <div className="flex flex-col gap-4">
       <SectionHeading
         icon={<Coffee size={20} />}
-        title="Break reasons"
-        description="What an agent picks when they step away from the queues. Lunch and Break are built in. The minutes are an allowance, not a cut-off: past it the agent's clock turns amber and supervisors see how far over they are. One list for the whole company."
+        title="Activity codes"
+        description="What a person can be doing when not on a call: Lunch and Break are built in and picked on the chip; codes with 'Agent may pick' off (training, meetings, time off) are placed by a schedule instead. The category decides paid, work and shrinkage defaults. Lunch and Break are built in. The minutes are an allowance, not a cut-off: past it the agent's clock turns amber and supervisors see how far over they are. One list for the whole company."
       />
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-        <div className="grid grid-cols-[1fr_140px_140px_80px] gap-3 px-4 py-2 text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 border-b border-gray-200">
-          <span>Reason</span>
+        <div className="grid grid-cols-[1fr_150px_120px_120px_70px_70px_90px_80px] gap-3 px-4 py-2 text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 border-b border-gray-200">
+          <span>Code</span>
+          <span>Category</span>
           <span>Allowance (min)</span>
           <span>Max per day</span>
+          <span>Paid</span>
+          <span>Work</span>
+          <span>Agent may pick</span>
           <span />
         </div>
         {reasons.map((r) => (
           <div
             key={r.id}
-            className="grid grid-cols-[1fr_140px_140px_80px] gap-3 items-center px-4 py-2 border-b last:border-b-0 border-gray-100"
+            className="grid grid-cols-[1fr_150px_120px_120px_70px_70px_90px_80px] gap-3 items-center px-4 py-2 border-b last:border-b-0 border-gray-100"
           >
             <div className="flex items-center gap-2">
               <Input
@@ -112,6 +117,19 @@ const CompanyBreakReasons = () => {
                 </span>
               ) : null}
             </div>
+            <select
+              className="h-9 rounded-md border bg-background px-2 text-sm"
+              value={r.category}
+              aria-label={`Category of ${r.name}`}
+              onChange={(e) => {
+                const c = categoryOf(e.target.value);
+                update(r.id, { category: c.key, paid: c.paid, counts_as_work: c.work, shrinkage: c.shrinkage });
+              }}
+            >
+              {ACTIVITY_CATEGORIES.map((c) => (
+                <option key={c.key} value={c.key}>{c.label}</option>
+              ))}
+            </select>
             <Input
               type="number"
               min={LIMIT_RANGE.min}
@@ -144,6 +162,9 @@ const CompanyBreakReasons = () => {
                 });
               }}
             />
+            <input type="checkbox" aria-label={`${r.name} is paid`} checked={r.paid} onChange={(e) => update(r.id, { paid: e.target.checked })} />
+            <input type="checkbox" aria-label={`${r.name} counts as work`} checked={r.counts_as_work} onChange={(e) => update(r.id, { counts_as_work: e.target.checked })} />
+            <input type="checkbox" aria-label={`Agents may pick ${r.name}`} checked={r.agent_may_pick} onChange={(e) => update(r.id, { agent_may_pick: e.target.checked })} />
             <div className="flex justify-end">
               {r.built_in ? (
                 <span className="text-[11px] text-gray-400" title="Built in: it can be renamed, not removed.">

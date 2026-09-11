@@ -256,6 +256,10 @@ const Inbound = lazy(() => import('@/pages/reports/call-logs/inbound'));
 const Outbound = lazy(() => import('@/pages/reports/call-logs/outbound'));
 const ActivityCallLogs = lazy(() => import('@/pages/reports/call-logs/activity'));
 const AgentReports = lazy(() => import('@/pages/reports/call-logs/agentReports'));
+const WorkforceSchedules = lazy(() => import('@/pages/reports/workforce/schedules'));
+const WorkforceAdherence = lazy(() => import('@/pages/reports/workforce/adherence'));
+const WorkforceTimeOff = lazy(() => import('@/pages/reports/workforce/time-off'));
+const WorkforceCoverage = lazy(() => import('@/pages/reports/workforce/coverage'));
 const CallAnalytics = lazy(() => import('@/pages/reports/analytics'));
 const ScheduledReports = lazy(() => import('@/pages/reports/scheduled'));
 const ContactActivity = lazy(() => import('@/pages/new-contact/contact-activity'));
@@ -1977,6 +1981,10 @@ export const router = createBrowserRouter([
             path: 'agent-reports',
             element: <AgentReports />,
           },
+          { path: 'workforce/schedules', element: <WorkforceSchedules /> },
+          { path: 'workforce/adherence', element: <WorkforceAdherence /> },
+          { path: 'workforce/time-off', element: <WorkforceTimeOff /> },
+          { path: 'workforce/coverage', element: <WorkforceCoverage /> },
           {
             path: 'sms-log',
             element: (
