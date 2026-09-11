@@ -130,7 +130,7 @@ const Schedules = () => {
         {query.isError && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">{errorText(query.error, 'Could not load schedules.')}</div>}
         <p className="text-sm text-gray-600">
           {canManageOthers
-            ? 'Click a day to write it. Drafts stay private until you publish the week; adherence is measured against published days only.'
+            ? 'Click a day to write it. A draft stays private until you publish the week (saving a published day without publishing makes it a draft again); adherence is measured against published days only.'
             : 'Your published week. Ask a supervisor to change it.'}
         </p>
         <div className="overflow-x-auto rounded-lg border">
