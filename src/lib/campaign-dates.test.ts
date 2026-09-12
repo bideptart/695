@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   callingDayCount,
+  campaignWindowDays,
   dayIn,
   defaultCampaignDates,
   describeWindow,
@@ -199,4 +200,58 @@ test('the day chip for the default window: 10 Sep to 10 Oct is 31 days, 22 calli
     describeWindow(dates.startDate, dates.endDate, { ...WEEKDAYS, saturday: { open: true }, sunday: { open: true } }),
     '31 days · 31 calling',
   );
+});
+
+/* The 12 Sep symptom: a campaign whose window is 12 Sep - 12 Oct in
+   Asia/Kolkata, read at 19:00 New York time on 11 Sep, which is already
+   04:30 on 12 Sep in Kolkata. */
+const kolkataWindow = {
+  timezone: 'Asia/Kolkata',
+  startDate: '2026-09-11T18:30:00.000Z',
+  endDate: '2026-10-11T18:30:00.000Z',
+};
+
+test('the window is read in the campaign zone, not the browser one', () => {
+  const now = new Date('2026-09-11T23:00:00.000Z');
+  const days = campaignWindowDays(kolkataWindow, now);
+  assert.equal(days.today, '2026-09-12');
+  assert.equal(days.startDay, '2026-09-12');
+  assert.equal(days.endDay, '2026-10-12');
+  assert.equal(days.beforeStart, false, 'the campaign starts today in its own zone');
+  assert.equal(days.inWindow, true);
+  assert.equal(days.windowText, '12 Sep to 12 Oct');
+});
+
+test('the first and last day of the window are both inside it', () => {
+  const firstDay = campaignWindowDays(kolkataWindow, new Date('2026-09-12T05:00:00.000Z'));
+  assert.equal(firstDay.inWindow, true);
+  const lastDay = campaignWindowDays(kolkataWindow, new Date('2026-10-12T05:00:00.000Z'));
+  assert.equal(lastDay.inWindow, true);
+  assert.equal(lastDay.afterEnd, false);
+});
+
+test('before the start and after the end are still refused', () => {
+  const early = campaignWindowDays(kolkataWindow, new Date('2026-09-10T05:00:00.000Z'));
+  assert.equal(early.beforeStart, true);
+  assert.equal(early.inWindow, false);
+  const late = campaignWindowDays(kolkataWindow, new Date('2026-10-13T05:00:00.000Z'));
+  assert.equal(late.afterEnd, true);
+  assert.equal(late.inWindow, false);
+});
+
+test('a campaign with no zone keeps the old browser-day behaviour', () => {
+  const days = campaignWindowDays(
+    { startDate: '2026-09-12T00:00:00.000Z', endDate: '2026-09-12T00:00:00.000Z' },
+    new Date('2026-09-12T12:00:00.000Z'),
+  );
+  assert.equal(days.startDay, days.endDay);
+  assert.equal(days.windowText, '12 Sep to 12 Sep');
+});
+
+test('a campaign with no dates is never out of its window', () => {
+  const days = campaignWindowDays({ timezone: 'Asia/Kolkata' }, new Date('2026-09-12T05:00:00.000Z'));
+  assert.equal(days.beforeStart, false);
+  assert.equal(days.afterEnd, false);
+  assert.equal(days.inWindow, true);
+  assert.equal(days.windowText, '? to ?');
 });

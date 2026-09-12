@@ -161,3 +161,54 @@ export const hoursCompliance = (
 
   return warnings;
 };
+
+/**
+ * The team's timezone against the country being called.
+ *
+ * The wizard asks two independent questions - which country these leads are
+ * in (Calling rules) and which zone the team keeps its hours in (Hours &
+ * recording) - and nothing ever compared the answers. On 11 Sep two test
+ * campaigns dialled +91 numbers with a New York team zone and one used Aruba
+ * with New York; the hours grid then describes a working day nobody in the
+ * called country is awake for, and the compliance warnings above are read
+ * against a window in the wrong half of the planet.
+ *
+ * This is a WARNING and never a block. Calling another country from a
+ * different zone is an ordinary, legitimate thing to do - a Manila team
+ * calling the United States is the normal case, not a mistake - so the
+ * sentence says what the consequence is and leaves the choice alone.
+ *
+ * Pure: the caller passes the country's zone names in (the same list the
+ * timezone picker is built from), so this never guesses which zones a country
+ * has and cannot drift from the picker.
+ */
+export type ZoneCountryCheck = {
+  /** The zone the team chose. */
+  timezone: string;
+  /** The country being called, in words. */
+  country: string;
+  text: string;
+};
+
+export const zoneCountryMismatch = (input: {
+  /** settings.operational_hours.regional.timezone.value */
+  timezone?: string | null;
+  /** The country the leads are in, in words ('India'). */
+  countryName?: string | null;
+  /** Every zone name that country offers; empty when the list is unknown. */
+  countryZones?: ReadonlyArray<string> | null;
+}): ZoneCountryCheck | null => {
+  const timezone = String(input.timezone || '').trim();
+  const country = String(input.countryName || '').trim();
+  const zones = (Array.isArray(input.countryZones) ? input.countryZones : [])
+    .map((zone) => String(zone || '').trim())
+    .filter(Boolean);
+  /* Nothing to compare: say nothing rather than warn on a missing list. */
+  if (!timezone || !country || !zones.length) return null;
+  if (zones.includes(timezone)) return null;
+  return {
+    timezone,
+    country,
+    text: `The calling hours are kept in ${timezone}, which is not a ${country} timezone. Leads are still called inside ${country}'s own window in their local time, so the hours below describe your team's day, not the customer's.`,
+  };
+};

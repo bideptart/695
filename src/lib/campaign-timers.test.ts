@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AUTO_ANSWER_FALLBACK_MS,
   CAMPAIGN_TIMERS_SECTION,
   DEFAULT_CAMPAIGN_TIMERS,
   TIMER_RANGES,
+  autoAnswerDelayMs,
   campaignTimerSeed,
   clampTimer,
   isWithinRange,
@@ -196,4 +198,22 @@ test('B2 existing campaign, form not yet holding its values: nothing is written 
     current: {},
   });
   assert.deepEqual(writes, {});
+});
+
+test('predictive auto-answer uses the campaign\'s own "answer after" seconds', () => {
+  assert.equal(autoAnswerDelayMs({ enabled: true, timeout: 8 }), 8000);
+  assert.equal(autoAnswerDelayMs({ enabled: true, timeout: '12' }), 12000);
+});
+
+test('a campaign saved before the field existed keeps the old 3 s constant', () => {
+  assert.equal(autoAnswerDelayMs({ enabled: true }), AUTO_ANSWER_FALLBACK_MS);
+  assert.equal(autoAnswerDelayMs(undefined), AUTO_ANSWER_FALLBACK_MS);
+  assert.equal(autoAnswerDelayMs({ enabled: true, timeout: '' }), AUTO_ANSWER_FALLBACK_MS);
+  assert.equal(autoAnswerDelayMs({ enabled: true, timeout: 'nonsense' }), AUTO_ANSWER_FALLBACK_MS);
+});
+
+test('a stored value outside the range is clamped, never refused', () => {
+  /* This is on the call path: a bad number must not stop the phone answering. */
+  assert.equal(autoAnswerDelayMs({ timeout: 1 }), 2000);
+  assert.equal(autoAnswerDelayMs({ timeout: 99 }), 30000);
 });

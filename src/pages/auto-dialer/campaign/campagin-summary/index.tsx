@@ -12,8 +12,10 @@ import {
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SocketEvents } from '@/context/socket-events-context';
 import { campaignAnalytics, getCampaignDetail, playPauseCampaign } from '@/services/api';
-import { capitalizeFirstLetter, convertDateFormateApis, handleAlert } from '@/lib/utils';
+import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import { normalizeCallNumber } from '@/lib/call-number';
+import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
+import { dayWords, storedDay } from '@/lib/campaign-dates';
 import {
   CALL_STATUS_LABEL,
   HEALTH_LABEL,
@@ -658,6 +660,23 @@ const CampaignRecord = () => {
     ['config', 'Configuration', 'sliders', null],
   ];
 
+  /* Who stopped this campaign and why. HOURS was the only case with words on
+     this page, so a wallet that ran dry and an administrator's pause both read
+     as a bare grey "Paused" once the live board retired. The sentence,
+     including what to do about it, comes from the server; see
+     src/lib/campaign-pause-notice.ts. */
+  const pauseNotice = useMemo(() => campaignPauseNotice(campaign), [campaign]);
+
+  /* The window is the campaign's own days. Formatting the stored instants in
+     the browser's zone printed "11 Sep - 11 Oct" for a 12 Sep - 12 Oct
+     Asia/Kolkata campaign to anybody west of it. */
+  const windowText = useMemo(() => {
+    const start = storedDay(campaign?.startDate, campaign?.timezone);
+    const end = storedDay(campaign?.endDate, campaign?.timezone);
+    if (!start) return '';
+    return `${dayWords(start)} – ${dayWords(end) || '—'}${campaign?.timezone ? ` (${campaign.timezone})` : ''}`;
+  }, [campaign?.startDate, campaign?.endDate, campaign?.timezone]);
+
   const healthTone =
     health?.tone === 'good'
       ? 'pos'
@@ -684,9 +703,7 @@ const CampaignRecord = () => {
             <h1>{capitalizeFirstLetter(campaign?.name) || 'Campaign'}</h1>
             <p>
               {mode ? <span className="tag neu">{mode}</span> : null}{' '}
-              {campaign?.startDate
-                ? `${convertDateFormateApis(campaign?.startDate, 'DD MMM YYYY')} – ${convertDateFormateApis(campaign?.endDate, 'DD MMM YYYY')}`
-                : 'No campaign window set'}
+              {windowText || 'No campaign window set'}
               {campaign?.description ? ` · ${campaign.description}` : ''}
             </p>
             {/* Inbound routing only. `inboundNumber` falls back to the
@@ -731,16 +748,26 @@ const CampaignRecord = () => {
                 {health.label}
               </span>
             ) : (
-              <StatusPill status={campaign?.campaignStatus} dialMethod={campaign?.dialMethod} />
+              <StatusPill
+                status={campaign?.campaignStatus}
+                dialMethod={campaign?.dialMethod}
+                pauseTitle={pauseNotice ? `${pauseNotice.title}. ${pauseNotice.text}` : ''}
+              />
             )}
-            {String(campaign?.pausedBy || '').toUpperCase() === 'HOURS' && (
-              <span className="text-xs text-amber-700" title={campaign?.pausedReason || ''}>
-                Stopped by calling hours
-                {campaign?.pausedReason ? `: ${String(campaign.pausedReason).replace(/\.$/, '')}` : ''}
-                {campaign?.timezone ? ` (${campaign.timezone})` : ''}. Starts again on its own when
-                they open.
+            {pauseNotice ? (
+              <span
+                className={`text-xs ${
+                  pauseNotice.tone === 'crit'
+                    ? 'text-red-700'
+                    : pauseNotice.tone === 'warn'
+                      ? 'text-amber-700'
+                      : 'text-gray-600'
+                }`}
+                title={campaign?.pausedReason || ''}
+              >
+                {pauseNotice.title}. {pauseNotice.text}
               </span>
-            )}
+            ) : null}
             {campaignAccess?.pause && String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' && (
               <button
                 type="button"
@@ -785,6 +812,22 @@ const CampaignRecord = () => {
                 {live?.window && !live.window.open ? ` ${live.window.reason}` : ''}
                 {Array.isArray(live?.notes) && live.notes.length ? ` ${live.notes.join(' ')}` : ''}
               </div>
+            </div>
+          </div>
+        ) : pauseNotice ? (
+          /* The engine retires a paused campaign's board about a minute after
+             it stops, and with it the attention box above. A pause a person
+             has to act on - no credit, no carrier, a dead routing service -
+             must not lose its only explanation at that moment. */
+          <div
+            className={`attn${pauseNotice.tone === 'crit' ? ' crit' : pauseNotice.tone === 'warn' ? ' warn' : ''}`}
+          >
+            <span className="attn-ic">
+              <Ic n="alert" size={14} />
+            </span>
+            <div>
+              <div className="attn-t">{pauseNotice.title}</div>
+              <div className="attn-d">{pauseNotice.text}</div>
             </div>
           </div>
         ) : null}
@@ -1505,9 +1548,10 @@ const CampaignRecord = () => {
                 <div className="kv">
                   <span className="k">Runs between</span>
                   <span className="v num">
-                    {campaign?.startDate ? convertDateFormateApis(campaign.startDate, 'DD MMM YYYY') : '—'}
+                    {/* The campaign's own days, like the header above. */}
+                    {dayWords(storedDay(campaign?.startDate, campaign?.timezone)) || '—'}
                     {' – '}
-                    {campaign?.endDate ? convertDateFormateApis(campaign.endDate, 'DD MMM YYYY') : '—'}
+                    {dayWords(storedDay(campaign?.endDate, campaign?.timezone)) || '—'}
                   </span>
                 </div>
                 <div className="kv">

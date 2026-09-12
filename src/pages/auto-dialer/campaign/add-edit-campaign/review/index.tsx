@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { DIALER_TYPE } from '../consts';
 import { getCountryName } from '@/lib/company-default-country';
 import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
-import { hoursCompliance } from '@/lib/campaign-compliance';
+import { hoursCompliance, zoneCountryMismatch } from '@/lib/campaign-compliance';
+import countriesData from '@/assets/json/countries.json';
 import { getCallingRules } from '@/services/api';
 
 /**
@@ -66,6 +67,12 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
   const openDays = Object.entries(hours)
     .filter(([, d]: any) => d?.open !== false && (d?.start || d?.end))
     .map(([day, d]: any) => `${day.slice(0, 3)} ${d?.start || ''}-${d?.end || ''}`);
+  /* Days switched on at all, whether or not they carry hours. "Open all day,
+     every day." used to be printed whenever no day carried a start and end -
+     including the case where every day was switched OFF, which is the exact
+     opposite of what it says, and which the hours chip beside it reported as
+     "0 calling". */
+  const anyDayOpen = Object.values(hours).some((d: any) => d && d.open !== false);
   const recording = v?.settings?.recording?.automatic?.enabled;
   const wrapupWords: Record<string, string> = {
     OPTIONAL: 'optional',
@@ -82,6 +89,23 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
   /* The hours grid against the called country's rule, said once more here:
      a day the dialer will skip or hours it will cut (amber), and a weekend
      day it will call (plain). Same helper as the Hours & recording step. */
+  /* The team's zone against the country being called, said once here too. */
+  const zoneMismatch = zoneCountryMismatch({
+    timezone: v?.settings?.operational_hours?.regional?.timezone?.value,
+    countryName: getCountryName(countryChoice.iso2),
+    countryZones: (
+      ((countriesData.find((item: any) => item?.isoCode === countryChoice.iso2) as any)
+        ?.timezones || []) as any[]
+    )
+      .map((zone: any) => String(zone?.zoneName || ''))
+      .filter(Boolean),
+  });
+  const zoneMismatchLine: ReactNode = zoneMismatch ? (
+    <span key="zone-country" className="text-amber-700">
+      {zoneMismatch.text}
+    </span>
+  ) : null;
+
   const hoursComplianceLines: ReactNode[] = hoursCompliance(
     callingRules,
     hours,
@@ -184,7 +208,12 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         title: 'Hours & recording',
         lines: [
           `${v?.startDate || ''} to ${v?.endDate || ''}${v?.settings?.operational_hours?.regional?.timezone?.value ? ` · ${v.settings.operational_hours.regional.timezone.value}` : ''}.`,
-          openDays.length ? `Open ${openDays.join(', ')}.` : 'Open all day, every day.',
+          !anyDayOpen
+            ? 'No calling days are switched on, so the dialer will not place any calls.'
+            : openDays.length
+              ? `Open ${openDays.join(', ')}.`
+              : 'Open all day on the days that are switched on.',
+          ...(zoneMismatchLine ? [zoneMismatchLine] : []),
           ...(isInbound ? [] : hoursComplianceLines),
           recording ? 'Calls are recorded.' : 'Calls are not recorded.',
         ],
@@ -209,7 +238,11 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
   return (
     <div className="flex w-full flex-col gap-3 overflow-auto h-[calc(100vh_-_22.5rem)] pr-1">
       <p className="text-sm text-gray-600">
-        Check the summary. Press <b>{isEditMode ? 'Save changes' : 'Launch campaign'}</b> when it reads right, or go back to a step to change it.
+        Check the summary. Press <b>{isEditMode ? 'Save changes' : 'Create campaign'}</b> when it
+        reads right, or go back to a step to change it.
+        {isEditMode
+          ? ''
+          : ' It is created without dialling anything; press Start campaign on its page when you are ready.'}
       </p>
       {blocks.map((b) => (
         <section key={b.title} className="rounded-md border border-gray-200 bg-white p-3">

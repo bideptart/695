@@ -190,3 +190,64 @@ export const reportWindowFor = (
   if (to.isBefore(from)) to = from.clone();
   return { from: from.format(DAY), to: to.format(DAY), timezone };
 };
+
+/** A 'YYYY-MM-DD' day written for a reader: dayWords('2026-09-12') -> '12 Sep 2026'.
+    Formatted from the day string itself, never from an instant, so no zone can
+    shift it by one on the way to the screen. */
+export const dayWords = (day: unknown, format = 'DD MMM YYYY'): string =>
+  isDay(day) ? moment(day as string, DAY).format(format) : '';
+
+export type CampaignWindowDays = {
+  /** Today, as a day in the campaign's own zone. */
+  today: string;
+  /** The stored start and end, read back as the days they were saved as. */
+  startDay: string;
+  endDay: string;
+  beforeStart: boolean;
+  afterEnd: boolean;
+  /** True when today is inside the window, both ends included. */
+  inWindow: boolean;
+  /** "12 Sep to 12 Oct", for the sentence that refuses a Start. */
+  windowText: string;
+};
+
+/**
+ * Is today inside the campaign's window, judged in the campaign's zone?
+ *
+ * The campaign page header and the list's Start guard both used
+ * `moment.utc(startDate).local()` and compared days in the BROWSER's zone.
+ * The server stores midnight in the campaign's zone, so anybody west of the
+ * campaign saw the day before ("11 Sep" for a 12 Sep Asia/Kolkata campaign)
+ * and, near midnight, was refused a Start with "The campaign window is ..."
+ * on the campaign's own first day. The wizard already does this correctly
+ * (defaultCampaignDates / storedDay); this is the same rule for the pages
+ * that read a campaign back.
+ *
+ * Days are 'YYYY-MM-DD' strings, which sort and compare as dates, so no
+ * timezone arithmetic happens twice.
+ */
+export const campaignWindowDays = (
+  campaign?: {
+    startDate?: string | Date | null;
+    endDate?: string | Date | null;
+    timezone?: string | null;
+  } | null,
+  now: Date = new Date(),
+): CampaignWindowDays => {
+  const timezone = String(campaign?.timezone || '').trim();
+  const today = dayIn(timezone, now);
+  const startDay = storedDay(campaign?.startDate, timezone);
+  const endDay = storedDay(campaign?.endDate, timezone);
+  const beforeStart = Boolean(startDay) && today < startDay;
+  const afterEnd = Boolean(endDay) && today > endDay;
+  const asWords = (day: string) => (day ? moment(day, DAY).format('D MMM') : '?');
+  return {
+    today,
+    startDay,
+    endDay,
+    beforeStart,
+    afterEnd,
+    inWindow: !beforeStart && !afterEnd,
+    windowText: `${asWords(startDay)} to ${asWords(endDay)}`,
+  };
+};

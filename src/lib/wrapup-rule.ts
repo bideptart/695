@@ -46,14 +46,49 @@ export const readWrapupMode = (raw: unknown): WrapupMode => {
 
 /**
  * Whether a wrap-up that runs out of time with no label saved should stay
- * open until one is. "Required" rules do; the two that let the agent go
- * (optional, only when asked) and the one whose whole point is being closed
- * for them (required, forced closed) do not. A ticked label is saved for the
- * agent first, whatever the rule - that decision is the caller's.
+ * open until one is.
+ *
+ * Only MANDATORY does. That mode has no time limit at all - it exists so an
+ * agent is never hurried - so there is nothing for a timer to end and holding
+ * is the whole of it.
+ *
+ * MANDATORY_TIMEOUT used to hold too, and that was the product contradicting
+ * its own label: the wizard, the company defaults screen and the review all
+ * describe it as "required, then moves on when time runs out", while the
+ * ended screen sat at 0:00 until a label was picked. It is also the default
+ * mode of every campaign, so the default behaviour was the one nobody had
+ * chosen. It now moves on, recording UNLABELLED_WRAPUP_OUTCOME (below) so the
+ * call is not silently blank.
+ *
+ * A ticked label is saved for the agent first, whatever the rule - that
+ * decision is the caller's.
  */
-export const holdsForLabel = (raw: unknown): boolean => {
+export const holdsForLabel = (raw: unknown): boolean =>
+  readWrapupMode(raw) === WRAPUP_MODES.MANDATORY;
+
+/**
+ * What a call is labelled with when its wrap-up ran out and nobody chose.
+ *
+ * Not a new code: "No Disposition" is what campaign-api's own lead model
+ * stores by default (CampaignNumberModel disposition.disposition) and what
+ * its `dispositionKind` reads as NONE - so a lead labelled this way settles
+ * exactly as an unlabelled one does ("answered but not labelled: try again").
+ * Recording it changes no outcome; it only stops the call and the wrap-up
+ * from disappearing without a trace.
+ */
+export const UNLABELLED_WRAPUP_OUTCOME = 'No Disposition';
+
+/**
+ * The outcome to record when the timer ends with nothing chosen, or null when
+ * the screen should not record anything: OPTIONAL and AGENT_REQUESTED never
+ * asked for a label, and MANDATORY does not end on a timer at all.
+ */
+export const systemOutcomeOnTimeout = (raw: unknown): string | null => {
   const mode = readWrapupMode(raw);
-  return mode === WRAPUP_MODES.MANDATORY || mode === WRAPUP_MODES.MANDATORY_TIMEOUT;
+  return mode === WRAPUP_MODES.MANDATORY_TIMEOUT ||
+    mode === WRAPUP_MODES.MANDATORY_FORCED_TIMEOUT
+    ? UNLABELLED_WRAPUP_OUTCOME
+    : null;
 };
 
 export type WrapupState = {

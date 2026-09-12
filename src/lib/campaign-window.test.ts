@@ -174,3 +174,28 @@ test('the stop notice names the campaign, the reason, the zone and the restart',
   const ended = hoursStopNotice({ ...kolkata, pausedReason: 'After the campaign end date.' });
   assert.match(ended.text, /past its end date, so it will not start again on its own/);
 });
+
+test('the stop notice names the closed DAY, not yesterday\'s hours', () => {
+  /* 11 Sep: a tester saw "Calling hours are 00:00-23:59 today." at 23:59 IST
+     when the real reason was that Saturday is shut. The live window wins. */
+  const sundayClosed = {
+    ...kolkata,
+    settings: {
+      operational_hours: {
+        ...kolkata.settings.operational_hours,
+        value: {
+          ...kolkata.settings.operational_hours.value,
+          sunday: { open: false, start: '', end: '' },
+        },
+      },
+    },
+  };
+  const notice = hoursStopNotice(
+    { ...sundayClosed, pausedBy: 'HOURS', pausedReason: 'Calling hours are 00:00-23:59 today.' },
+    // Sun 13 Sep 2026 06:00 UTC = 11:30 Sunday in Kolkata
+    new Date('2026-09-13T06:00:00Z'),
+  );
+  assert.match(notice.text, /Closed on Sundays \(Asia\/Kolkata\)/);
+  assert.doesNotMatch(notice.text, /00:00-23:59/);
+  assert.match(notice.text, /starts again automatically tomorrow at 09:00/);
+});

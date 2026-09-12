@@ -20,10 +20,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getDialpadSessionDisplayInfo, getHeaderFirstValue } from './session-display';
+import { autoAnswerDelayMs } from '@/lib/campaign-timers';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 type DialpadRenderMode = 'route' | 'overlay';
-const PREDICTIVE_AUTO_ANSWER_DELAY_MS = 3000;
+/* Predictive auto-answer used to wait a fixed 3 s while the wizard collected,
+   saved and displayed "Answer after (seconds)" - a control with no consumer,
+   and two different answers to "when does my phone pick up". The campaign's
+   own number is read below; the old constant survives as the fallback inside
+   autoAnswerDelayMs (src/lib/campaign-timers.ts). */
 
 type DialpadProps = {
   mode?: DialpadRenderMode;
@@ -521,6 +526,9 @@ const Dialpad = ({
       autoAnsweringSetting?.enabled ?? autoAnsweringSetting?.enable,
     );
     const isAutoAnswerEnabled = autoAnswerFromHeader ?? autoAnswerFromCampaign ?? false;
+    /* The campaign's own number, not a constant: the wizard collected it, the
+       server stored it, and nothing read it. */
+    const autoAnswerDelay = autoAnswerDelayMs(autoAnsweringSetting);
 
     if (autoAnswerTimeoutRef.current) {
       clearTimeout(autoAnswerTimeoutRef.current);
@@ -536,7 +544,7 @@ const Dialpad = ({
 
       autoAnsweredSessionIdRef.current = sessionId;
       handleAcceptIncomingCall(sessionId);
-    }, PREDICTIVE_AUTO_ANSWER_DELAY_MS);
+    }, autoAnswerDelay);
 
     return () => {
       if (autoAnswerTimeoutRef.current) {

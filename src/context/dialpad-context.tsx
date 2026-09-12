@@ -185,6 +185,14 @@ export type DialpadSession = {
   /** The disposition tab resolved to zero choices for this call - there is
       nothing to label, so a mandatory wrap-up cannot demand one. */
   dispositionUnavailable?: boolean;
+  /** The callback this agent booked on this call, as an ISO instant. An
+      outcome that promises another call ("Call Back Later") cannot be saved
+      without one, or the lead is simply retried by the campaign's ordinary
+      rule and the promise is lost (src/lib/campaign-callback.ts). */
+  callbackScheduledAt?: string | null;
+  /** Who the booked callback belongs to: the agent who booked it, or anyone
+      on the team. Recorded on the reminder task. */
+  callbackOwner?: 'ME' | 'ANYONE';
   /** What the agent has filled into the script's questions on this call
       (src/lib/script-inputs.ts), keyed by the question's key. Saved with the
       disposition; on a campaign call written onto the lead as well. */

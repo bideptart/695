@@ -15,9 +15,14 @@ import moment from 'moment';
 import { CalendarClock, Clock3, NotebookPen, Phone, PhoneOff, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
-import { holdsForLabel, wrapupVerdict } from '@/lib/wrapup-rule';
+import { holdsForLabel, systemOutcomeOnTimeout, wrapupVerdict } from '@/lib/wrapup-rule';
 import { tickedDisposition, useDispositionSave } from '@/hooks/use-disposition-save';
 import DialpadScheduleCallback from './dialpad-schedule-callback';
+import {
+  callbackRequirement,
+  callbackZone,
+  type CallbackOwner,
+} from '@/lib/campaign-callback';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import { formatDialpadDuration } from './dialpad-call-timer';
 import { handleAlert } from '@/lib/utils';
@@ -430,12 +435,17 @@ const DialpadEndedScreen = ({
      calls ended with the tick lost when the 15 s passed):
        1. a label is ticked and not saved  -> save it now, then move on as a
           Save press would (the hook clears the session and asks for the next
-          contact);
-       2. nothing is ticked and the rule requires a label -> stay here, timer
-          at 0:00, until one is saved; the next contact waits;
-       3. otherwise -> close and move on, as before.
-     A save that fails falls through to 2, so the label is never silently
-     dropped: the agent sees the screen and can press Save. */
+          contact). A save that is refused - an unfinished script, a call-back
+          label with no date, a failed request - holds the screen so the tick
+          is never silently dropped and never replaced;
+       2. nothing is ticked and the rule is MANDATORY (no time limit at all)
+          -> stay here until a label is saved; the next contact waits;
+       3. nothing is ticked and the rule is one of the timed required modes
+          -> record the server's own unlabelled outcome and move on, which is
+          what the wizard, the company defaults screen and the review all say
+          this mode does. Until 12 Sep the screen held the agent at 0:00 here,
+          on the DEFAULT mode of every campaign;
+       4. anything else (optional, only-when-asked) -> close and move on. */
   const handleCampaignWrapupTimeEnds = useCallback(async () => {
     const campaignId = String(session?.campaignMetaData?.id || '').trim();
     const sessionId = String(session?.id || '').trim();
@@ -446,18 +456,40 @@ const DialpadEndedScreen = ({
 
     wrapupAvailabilityCallRef.current = callKey;
 
+    const mode = session?.campaignMetaData?.response?.dialerSetting?.wrapup_mode;
     const ticked = tickedDisposition(session);
     if (ticked) {
       const saved = await saveDisposition(session, ticked);
       if (saved) return;
+      /* The agent chose something and it could not be recorded. Hold, whatever
+         the mode: moving on now would throw their choice away. */
+      patchSession(sessionId, { wrapupHeld: true });
+      return;
     }
 
     const labelled =
       Boolean(session?.dispositionSaved) || Boolean(session?.dispositionUnavailable);
-    const mode = session?.campaignMetaData?.response?.dialerSetting?.wrapup_mode;
     if (!labelled && holdsForLabel(mode)) {
       patchSession(sessionId, { wrapupHeld: true });
       return;
+    }
+
+    if (!labelled) {
+      /* "No Disposition" is campaign-api's own word for an unlabelled call
+         (its lead model's default, read by dispositionKind as NONE), so the
+         lead settles exactly as it would have; nothing is invented and no
+         outcome changes. See UNLABELLED_WRAPUP_OUTCOME. */
+      const systemOutcome = systemOutcomeOnTimeout(mode);
+      if (systemOutcome) {
+        const recorded = await saveDisposition(session, {
+          _id: '',
+          disposition: { name: systemOutcome },
+        });
+        /* The hook clears the session and asks for the next contact on its
+           own. If it refused, this mode still promises to move on, so fall
+           through and close the screen rather than trapping the agent. */
+        if (recorded) return;
+      }
     }
 
     try {
@@ -555,8 +587,51 @@ const DialpadEndedScreen = ({
     shouldShowWrapupTimer,
   ]);
 
+  /* Which clock the booked time should be read in: the campaign's, else the
+     agent's own setting, else the browser's - and the panel says which it is
+     using rather than quietly writing a zone nobody chose. */
+  const callbackTimeZone = useMemo(
+    () =>
+      callbackZone({
+        campaignZone: session?.campaignMetaData?.response?.timezone,
+        userZone: user?.settings?.operational_hours?.regional?.timezone?.value,
+        browserZone: (() => {
+          try {
+            return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+          } catch {
+            return '';
+          }
+        })(),
+      }),
+    [session?.campaignMetaData?.response?.timezone, user?.settings],
+  );
+
+  /* The outcome the agent has ticked but not saved, and whether it promises a
+     call back that has no time booked yet. When it does, the Schedule
+     Callback panel opens itself and says why - the wrap-up cannot close
+     until a time is picked (src/hooks/use-disposition-save.ts refuses it). */
+  const pendingCallback = useMemo(
+    () =>
+      callbackRequirement({
+        dispositionName: session?.dispositionName,
+        callbackAt: session?.callbackScheduledAt,
+      }),
+    [session?.dispositionName, session?.callbackScheduledAt],
+  );
+  useEffect(() => {
+    if (pendingCallback.satisfied) return;
+    if (session?.dispositionSaved) return;
+    if (isExtensionCallSession) return;
+    setIsScheduleCallbackOpen(true);
+  }, [
+    isExtensionCallSession,
+    pendingCallback.satisfied,
+    session?.dispositionSaved,
+    session?.id,
+  ]);
+
   const handleSaveScheduleCallback = useCallback(
-    async (selectedDateTime: Date) => {
+    async (selectedDateTime: Date, callbackOwner: CallbackOwner = 'ME') => {
       const queueId = String(session?.queueMetaData?.id || '').trim();
       const campaignId = String(session?.campaignMetaData?.id || '').trim();
       const forwardTypeFromHeaderForSave = getHeaderFirstValue('x-forwardtype')
@@ -606,22 +681,31 @@ const DialpadEndedScreen = ({
         '';
       // const queueName = session?.queueMetaData?.response?.name || '';
 
+      /* "Call me back" means the reminder is this agent's; "anyone on the team"
+         means no personal reminder, just a lead that comes due at that time.
+         Those are the two things the platform can actually do today: nothing
+         on any web route writes a lead's ownerExtension, so the engine still
+         offers a due callback to whoever is free. The choice is recorded on
+         the task so the difference is visible and reportable. */
+      const isOwnCallback = callbackOwner !== 'ANYONE';
       const eventTaskPayload = {
-        name: 'Call Back Schedule',
+        name: isOwnCallback ? 'Call Back Schedule' : 'Call Back Schedule (team)',
         startTime: moment(selectedDateTime).format('YYYY-MM-DD HH:mm:ss'),
-        description: '',
+        description: isOwnCallback
+          ? `${userName || 'The agent'} asked to call this contact back.`
+          : 'Anyone on the team may call this contact back.',
         category: 'TASK',
-        reminderMode: ['EMAIL', 'NOTIFICATION'],
-        reminder: true,
+        reminderMode: isOwnCallback ? ['EMAIL', 'NOTIFICATION'] : [],
+        reminder: isOwnCallback,
         mode: 'CALL',
         requestStatus: 'CALLBACK_SCHEDULED',
         source: isQueueCallSession ? 'QUEUE' : hasCampaignSession ? 'LEAD' : 'CONTACT',
         sipCallId: sipCallId || null,
         didNumber: user?.user_info?.caller_id || '',
-        timezone:
-          user?.settings?.operational_hours?.regional?.timezone?.value ||
-          Intl.DateTimeFormat().resolvedOptions().timeZone ||
-          'Asia/Kolkata',
+        /* The campaign's zone first, then the agent's own setting, then the
+           browser's. The hard-coded Asia/Kolkata that used to sit at the end
+           of this list was a guess that could be wrong for everybody. */
+        timezone: callbackTimeZone.zone || 'UTC',
         members: [
           {
             extension: String(user?.user_info?.extension || '').trim(),
@@ -638,19 +722,35 @@ const DialpadEndedScreen = ({
       };
 
       setIsScheduling(true);
+      let taskCreated = false;
       try {
-        const response = await createEventAndTask(eventTaskPayload);
-
-        handleAlert({
-          text: response?.data?.data?.message || 'Callback scheduled successfully',
-          type: 'success',
-        });
-        setIsScheduleCallbackOpen(false);
+        await createEventAndTask(eventTaskPayload);
+        taskCreated = true;
+        /* One booking used to raise two success toasts on a campaign call -
+           one here and one after the lead was written. The lead is what
+           matters, so only that one speaks; the reminder is reported only
+           when it is the whole of the booking (a queue or plain call). */
+        if (!hasCampaignSession) {
+          handleAlert({
+            text: isOwnCallback
+              ? `Callback booked for ${moment(selectedDateTime).format('D MMM, h:mm a')}. You will be reminded.`
+              : `Callback booked for ${moment(selectedDateTime).format('D MMM, h:mm a')}.`,
+            type: 'success',
+          });
+          setIsScheduleCallbackOpen(false);
+        }
       } catch (error) {
-        console.error('Failed to schedule queue callback disposition', error);
+        console.error('Failed to create the callback reminder task', error);
+        if (!hasCampaignSession) {
+          handleAlert({
+            text: 'The callback reminder could not be created. Try again, or note the time yourself.',
+            type: 'error',
+          });
+        }
       } finally {
         setIsScheduling(false);
       }
+      void taskCreated;
 
       /* Until now the chosen date was only logged: the lead never became a
          scheduled callback and nothing ever dialled it. The campaign service's
@@ -664,6 +764,12 @@ const DialpadEndedScreen = ({
         const contactUuid =
           getHeaderFirstValue('x-contactuuid') ||
           String((session as any)?.liveCallData?.contact_uuid || '').trim();
+        /* A label the agent has ticked but not saved rides along with the
+           booking. Booking a callback closes the call, so without this the
+           very outcome that DEMANDED the date - "Call Back Later" - was the
+           one thrown away on the way to saving it. The validator names
+           `disposition`, so one request carries both. */
+        const tickedLabel = tickedDisposition(session);
         try {
           /* Only the keys the campaign service's validator names; anything
              else is a 400. */
@@ -679,14 +785,39 @@ const DialpadEndedScreen = ({
               campaignName: session?.campaignMetaData?.response?.name || '',
               campaignType: session?.campaignMetaData?.response?.dialMethod || '',
             },
+            ...(tickedLabel
+              ? {
+                  disposition: {
+                    disposition: tickedLabel.disposition?.name || '',
+                    name: userName,
+                    extension: String(user?.user_info?.extension || '').trim(),
+                    uuid: String(user?.uuid || '').trim(),
+                    createdAt: new Date().toISOString(),
+                    _id: String(tickedLabel._id || '').trim(),
+                  },
+                }
+              : {}),
             callback_scheduled_date: callbackScheduledDate,
           });
           handleAlert({
-            text: `Callback scheduled for ${moment(selectedDateTime).format('D MMM, h:mm a')}. The lead will be dialled again then.`,
+            text: `Callback booked for ${moment(selectedDateTime).format('D MMM, h:mm a')}${
+              tickedLabel?.disposition?.name ? `, outcome "${tickedLabel.disposition.name}"` : ''
+            }. The contact will be called again then${
+              isOwnCallback ? ' and you will be reminded' : ''
+            }.`,
             type: 'success',
           });
           setNoAnswerCountdown(null);
           const sessionId = String(session?.id || '').trim();
+          /* Recorded before the session goes, so a wrap-up still open on
+             another tab knows the promise has been kept. */
+          if (sessionId) {
+            patchSession(sessionId, {
+              callbackScheduledAt: callbackScheduledDate,
+              callbackOwner: isOwnCallback ? 'ME' : 'ANYONE',
+              ...(tickedLabel ? { dispositionSaved: true } : {}),
+            });
+          }
           if (sessionId) clearSession(sessionId);
           if (campaignId && !isServerDialed(session?.campaignMetaData?.response?.dialMethod)) {
             void fetchCampaignPreviewContacts(campaignId, { status: '' });
@@ -696,12 +827,24 @@ const DialpadEndedScreen = ({
             text: `Could not schedule the callback: ${error?.response?.data?.error?.message || error?.message || 'unknown error'}`,
             type: 'error',
           });
+          /* The panel stays open on a failure: the promise is not kept yet. */
+          return;
+        }
+      } else {
+        const sessionId = String(session?.id || '').trim();
+        if (sessionId) {
+          patchSession(sessionId, {
+            callbackScheduledAt: callbackScheduledDate,
+            callbackOwner: isOwnCallback ? 'ME' : 'ANYONE',
+          });
         }
       }
       setIsScheduleCallbackOpen(false);
     },
     [
       getHeaderFirstValue,
+      callbackTimeZone.zone,
+      patchSession,
       clearSession,
       fetchCampaignPreviewContacts,
       user?.uuid,
@@ -817,6 +960,8 @@ const DialpadEndedScreen = ({
                   <DialpadScheduleCallback
                     onSave={handleSaveScheduleCallback}
                     isLoading={isScheduling}
+                    zone={callbackTimeZone}
+                    requiredNote={pendingCallback.satisfied ? '' : pendingCallback.message}
                   />
                 ) : (
                   <button

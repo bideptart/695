@@ -16,7 +16,7 @@ type DialpadMaxiTabDispositionsProps = {
 
 const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDispositionsProps) => {
   const { patchSession } = useDialpad();
-  const { save, isSaving, answerProblems } = useDispositionSave();
+  const { save, isSaving, answerProblems, callbackProblem } = useDispositionSave();
   const [selectedDispositionId, setSelectedDispositionId] = useState(
     String(activeSession?.dispositionId || ''),
   );
@@ -75,7 +75,10 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
         <>
           {activeSession.wrapupHeld && !activeSession.dispositionSaved ? (
             <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[12px] text-amber-900">
-              Wrap-up time is over. Pick an outcome and save it to finish this call.
+              {/* The hold no longer only means "the clock ran out": the
+                  no-time-limit rule holds from the start, and a refused save
+                  holds too. Say what is needed, not what the clock did. */}
+              This call needs an outcome before it can be finished. Pick one and save it.
             </p>
           ) : null}
           <div className="mt-3 space-y-2 max-[380px]:space-y-1.5 sm:space-y-2.5">
@@ -121,6 +124,13 @@ const DialpadMaxiTabDispositions = ({ activeSession }: DialpadMaxiTabDisposition
               );
             })}
           </div>
+
+          {callbackProblem ? (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+              <p className="font-semibold">This outcome needs a time</p>
+              <p className="mt-1">{callbackProblem}</p>
+            </div>
+          ) : null}
 
           {answerProblems.length ? (
             <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">

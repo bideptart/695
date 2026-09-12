@@ -1,5 +1,6 @@
 import { SearchLine } from '@/assets/icons';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { emitWithAck } from '@/lib/socket-ack';
 import { Icon } from '@/assets/icons/icon';
 import Loader from '@/components/custom/loader';
 import type { DialpadSession } from '@/context/dialpad-context';
@@ -23,7 +24,7 @@ import {
   makeCallQueueAvailable,
 } from '@/services/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Info, Loader2, Mic, RefreshCcw, X } from 'lucide-react';
 
 type TabKey = 'running-campaign' | 'assigned-queues';
@@ -169,6 +170,69 @@ const MyCampaignListStandalone = () => {
   // const { mutateAsync: mutateCampaignJoinUpsert } = useMutation({
   //   mutationFn: upsertCampaignJoin,
   // });
+
+  /* Who the SERVER thinks is joined, asked once when the workspace loads.
+     "Joined" was browser state only, so a reload - or a second tab - offered
+     Join Campaign again on a campaign the agent was already on the roster of,
+     and the dialer went on ringing them for it. campaign-event-logs returns
+     the company's whole roster for any eventType it does not recognise, so
+     this reads without writing anything. */
+  const rosterRestoredRef = useRef(false);
+  useEffect(() => {
+    if (rosterRestoredRef.current) return;
+    if (!socketEventsManager || isCampaignListLoading || !campaignList.length) return;
+    if (!userDetailsPayload.user_uuid || !userDetailsPayload.company_uuid) return;
+    if (joinedCampaignId) {
+      rosterRestoredRef.current = true;
+      return;
+    }
+    rosterRestoredRef.current = true;
+
+    emitWithAck(
+      (onAck) =>
+        socketEventsManager.emit(
+          'campaign-event-logs',
+          { campaignDetail: {}, eventType: 'ROSTER', userDetail: userDetailsPayload },
+          onAck,
+        ),
+      {
+        retries: 0,
+        what: 'check which campaign you are on',
+        /* Silent on failure: this only restores a convenience, and a toast on
+           every slow load would be noise. The agent can still press Join. */
+        onTimeout: () => {},
+        onAck: (res: any) => {
+          const rosterRows: any[] = Array.isArray(res) ? (Array.isArray(res[0]) ? res[0] : res) : [];
+          const mine = rosterRows.find(
+            (row: any) =>
+              Array.isArray(row?.userDetail) &&
+              row.userDetail.some(
+                (member: any) =>
+                  String(member?.user_uuid || '') === userDetailsPayload.user_uuid,
+              ),
+          );
+          const rosterCampaignId = String(mine?.campaignDetail?.campaignId || '').trim();
+          if (!rosterCampaignId) return;
+          /* Only a campaign this agent can actually work right now: the list
+             already holds only PROCESSING campaigns they are a member of. */
+          const campaign = campaignList.find(
+            (row: any) => String(row?._id || '').trim() === rosterCampaignId,
+          );
+          if (!campaign) return;
+          setJoinedCampaignId(rosterCampaignId);
+          setActiveCampaign({ ...campaign, selectedCallerId: getRandomCallerId(campaign) });
+        },
+      },
+    );
+  }, [
+    campaignList,
+    isCampaignListLoading,
+    joinedCampaignId,
+    setActiveCampaign,
+    setJoinedCampaignId,
+    socketEventsManager,
+    userDetailsPayload,
+  ]);
 
   useEffect(() => {
     if (!joinedCampaignId || isCampaignListLoading) return;
@@ -336,6 +400,20 @@ const MyCampaignListStandalone = () => {
     }
   }, []);
 
+  /* Undo a join that never took. The browser marks the agent joined before
+     anything is confirmed, which is what keeps the card responsive; when the
+     confirmation never comes, this is what puts it back rather than leaving a
+     workspace waiting on a dialer that has never heard of them. */
+  const rollBackJoin = useCallback(
+    (message: string) => {
+      setJoinedCampaignId(null);
+      setActiveCampaign(null);
+      setCampaignContactCards(null);
+      handleAlert({ text: message, type: 'error' });
+    },
+    [setActiveCampaign, setCampaignContactCards, setJoinedCampaignId],
+  );
+
   const launchCampaign = async (campaign: any) => {
     const { _id } = campaign || {};
 
@@ -392,10 +470,19 @@ const MyCampaignListStandalone = () => {
           sip_contact: sipContact,
         });
         console.log('makeCallQueueAvailable response:', availabilityResponse);
-      } catch (error) {
-        console.error('makeCallQueueAvailable failed for predictive campaign:', error);
-      } finally {
         openDialpad('maxi');
+      } catch (error: any) {
+        /* This write is what makes the agent callable. It used to be swallowed
+           to the console and the dialer opened anyway, so a failed join sat on
+           "Waiting for call - connecting you to the next campaign contact"
+           forever while the dialer had never heard of the agent. */
+        console.error('makeCallQueueAvailable failed for predictive campaign:', error);
+        rollBackJoin(
+          `Could not join ${campaign?.name || 'the campaign'}: ${
+            error?.response?.data?.error?.message || error?.message || 'the server refused'
+          }. Try again.`,
+        );
+      } finally {
         setCampaignActionPendingId(null);
       }
     } else {
@@ -404,17 +491,30 @@ const MyCampaignListStandalone = () => {
         return;
       }
 
-      socketEventsManager.emit(
-        'campaign-preview-contact-list',
+      emitWithAck(
+        (onAck) =>
+          socketEventsManager.emit(
+            'campaign-preview-contact-list',
+            {
+              body: {
+                campaignId: _id,
+                user_uuid: userDetailsPayload.user_uuid,
+                company_uuid: userDetailsPayload.company_uuid,
+                userDetail: userDetailsPayload,
+              },
+            },
+            onAck,
+          ),
         {
-          body: {
-            campaignId: _id,
-            user_uuid: userDetailsPayload.user_uuid,
-            company_uuid: userDetailsPayload.company_uuid,
-            userDetail: userDetailsPayload,
+          what: `join ${campaign?.name || 'the campaign'}`,
+          /* The campaign service never reports a failure on this socket - an
+             answer arrives or nothing does - so the timeout has to be ours.
+             Without it "Joining..." sat on the card for the rest of the shift. */
+          onTimeout: (message) => {
+            setCampaignActionPendingId(null);
+            rollBackJoin(message);
           },
-        },
-        (res: any) => {
+          onAck: (res: any) => {
           const campaignStatus = getCampaignStatus(res);
           if (['COMPLETED', 'COMPLETE', 'PAUSE'].includes(campaignStatus)) {
             socketEventsManager.emit('campaign-event-logs', {
@@ -450,11 +550,12 @@ const MyCampaignListStandalone = () => {
             return;
           }
 
-          setActiveCampaign((prev: any) => ({ ...prev, manualStatus: campaignStatus }));
-          const rows = getCampaignRows(res);
-          setCampaignContactCards(rows);
-          openDialpad('maxi');
-          setCampaignActionPendingId(null);
+            setActiveCampaign((prev: any) => ({ ...prev, manualStatus: campaignStatus }));
+            const rows = getCampaignRows(res);
+            setCampaignContactCards(rows);
+            openDialpad('maxi');
+            setCampaignActionPendingId(null);
+          },
         },
       );
     }

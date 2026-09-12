@@ -75,8 +75,19 @@ export const DIAL_METHOD_LABEL: Record<string, string> = {
   [DIALER_TYPE.PREDICTIVE]: 'Predictive',
 };
 
-/** Status pill; running campaigns get a live dot. */
-export const StatusPill = ({ status, dialMethod }: { status?: string; dialMethod?: string }) => {
+/** Status pill; running campaigns get a live dot. `pauseTitle` is the
+    who-and-why sentence for a paused campaign (src/lib/campaign-pause-notice),
+    so hovering a bare "Paused" says whether a person stopped it, the calling
+    hours did, or the dialer did and is waiting for somebody. */
+export const StatusPill = ({
+  status,
+  dialMethod,
+  pauseTitle,
+}: {
+  status?: string;
+  dialMethod?: string;
+  pauseTitle?: string;
+}) => {
   const running = String(status || '').toUpperCase() === 'PROCESSING';
   /* An inbound line is never "started": it is receiving calls or it is off. */
   const inbound = String(dialMethod || '').toUpperCase() === 'INBOUND';
@@ -86,7 +97,7 @@ export const StatusPill = ({ status, dialMethod }: { status?: string; dialMethod
       : { label: 'Line off', cls: 'busy' }
     : statusOf(status);
   return (
-    <span className={`state ${cls}`}>
+    <span className={`state ${cls}`} title={pauseTitle || undefined}>
       {running ? <span className="dot green pulse" /> : null}
       {label}
     </span>

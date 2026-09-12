@@ -27,6 +27,7 @@ import { defaultCampaignDates, followZoneDates } from '@/lib/campaign-dates';
 import { readBrowserZone } from '@/lib/campaign-timezone';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { planCampaignTimerSeed } from '@/lib/campaign-timers';
+import { firstTabForPaths, tabsWithErrors, type CampaignTabKey } from '@/lib/campaign-wizard-tabs';
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -132,8 +133,12 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     watch,
     setValue,
     getValues,
-    formState: { dirtyFields, touchedFields },
+    formState: { dirtyFields, touchedFields, errors: formErrors },
   } = formInstance;
+
+  /* Which steps currently hold something to fix, for the dots on the tab
+     strip. The field-to-step map is src/lib/campaign-wizard-tabs.ts. */
+  const tabsHoldingErrors = tabsWithErrors(formErrors);
 
   /* A new campaign's dates follow its zone until somebody types a date. The
      zone is chosen on the Hours step (src/lib/campaign-timezone.ts), which
@@ -211,6 +216,31 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         if (newId) navigate('/campaign/all-campaigns/compaign-record', { state: { campaignId: String(newId) } });
       }
     },
+    /* A refused save used to arrive only as a red toast in the corner, while the
+       wizard sat on whichever step it was on with nothing marked. The commonest
+       refusal by far names a field - the campaign name is already used in this
+       company - so put it ON that field and go back to the step that holds it,
+       the way a client-side validation error behaves. Anything the server sends
+       that cannot be placed still falls through to the toast. */
+    onError: (error: any) => {
+      const serverMessage = String(
+        error?.response?.data?.error?.message ||
+          error?.response?.data?.message ||
+          error?.message ||
+          '',
+      );
+      if (/name already taken/i.test(serverMessage)) {
+        const typedName = String(formInstance.getValues('name') || '').trim();
+        formInstance.setError('name', {
+          type: 'server',
+          message: typedName
+            ? `A campaign called "${typedName}" already exists in this company. Choose a different name.`
+            : 'That campaign name is already used in this company. Choose a different name.',
+        });
+        setActiveTab(CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION);
+        formInstance.setFocus('name');
+      }
+    },
   });
 
   /* Running campaigns are locked; offer the pause right here instead of
@@ -233,6 +263,50 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     }
   }, [user_info, selectedCampaign, isEditMode]);
 
+  /**
+   * Validate a run of steps the way Next does, and say which one failed.
+   *
+   * Two things were wrong with the old inline version. It called
+   * `schema.validate(values, { abortEarly: false })` with no `context`, while
+   * the form's resolver passes `{ schemaContext }` - so every rule written as
+   * `.when('$schemaContext', ...)` took its `otherwise` branch. For an INBOUND
+   * campaign that meant "Choose at least one lead group to call", a group an
+   * inbound campaign has no business having, and the only way to reach the
+   * Review step was to press Next five times. And when it did refuse, it left
+   * the person on the step they were on, with the errors written onto fields
+   * somewhere else.
+   */
+  const findFirstInvalidTab = async (
+    tabs: string[],
+  ): Promise<{ tab: string; message?: string } | null> => {
+    const values = formInstance.getValues();
+    for (const tabKey of tabs) {
+      const schema = CAMPAIGN_SCEHAM[tabKey];
+      if (!schema) continue;
+      try {
+        /* The same shape the resolver is given (index.tsx `context`), so a
+           conditional rule reads the same values here as it does there. */
+        await schema.validate(values, { abortEarly: false, context: { schemaContext: values } });
+      } catch (err: any) {
+        const inner: any[] = Array.isArray(err?.inner) && err.inner.length ? err.inner : [err];
+        inner.forEach((validationError: any) => {
+          if (validationError?.path) {
+            formInstance.setError(validationError.path as any, {
+              type: 'manual',
+              message: validationError.message,
+            });
+          }
+        });
+        /* The failing rule may belong to a different step than the schema it
+           was found in (the schemas overlap a little); the field map decides. */
+        const byField = firstTabForPaths(inner.map((e: any) => e?.path));
+        const mapped = byField ? CAMPAIGN_UPSERT_TAB_CONSTANT[byField] : null;
+        return { tab: mapped || tabKey, message: inner[0]?.message || err?.message };
+      }
+    }
+    return null;
+  };
+
   const handleTabChange = async (nextTab: string) => {
     const currentIndex = TABS_ORDER.indexOf(activeTab);
     const nextIndex = TABS_ORDER.indexOf(nextTab);
@@ -241,31 +315,13 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       setActiveTab(nextTab);
       return;
     }
-    const values = formInstance.getValues();
-
-    for (let i = currentIndex; i < nextIndex; i++) {
-      const tabKey = TABS_ORDER[i];
-      const schema = CAMPAIGN_SCEHAM[tabKey];
-
-      try {
-        await schema.validate(values, {
-          abortEarly: false,
-        });
-      } catch (err: any) {
-        if (err?.inner) {
-          err.inner.forEach((validationError: any) => {
-            if (validationError.path) {
-              formInstance.setError(validationError.path as any, {
-                type: 'manual',
-                message: validationError.message,
-              });
-            }
-          });
-        }
-        notifyValidationErrors(err?.inner?.[0]?.message || err?.message);
-
-        return;
-      }
+    const failure = await findFirstInvalidTab(TABS_ORDER.slice(currentIndex, nextIndex));
+    if (failure) {
+      /* Land on the step that needs attention rather than leaving the person
+         where they were with errors written on a tab they cannot see. */
+      setActiveTab(failure.tab);
+      notifyValidationErrors(failure.message);
+      return;
     }
 
     setActiveTab(nextTab);
@@ -328,7 +384,18 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     ],
   );
 
-  const onSubmit = () => {
+  const onSubmit = async () => {
+    /* The Review step's schema is empty, so pressing the last button used to
+       validate nothing at all: a wrap-up time edited on the Calling rules step
+       after that step had been passed went straight to the server and came
+       back as a corner toast with no field marked. Re-run every step's schema,
+       with the same context, and land on the first one that refuses. */
+    const failure = await findFirstInvalidTab(TABS_ORDER);
+    if (failure) {
+      setActiveTab(failure.tab);
+      notifyValidationErrors(failure.message);
+      return;
+    }
     const payload = buildCampaignUpsertPayload({
       formValues: getValues(),
       dialMethod,
@@ -512,8 +579,22 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                     className="relative flex h-full flex-none gap-1 rounded-none border-b-2 bg-transparent px-4 text-xs font-semibold text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:flex-1 sm:justify-center sm:px-6 sm:text-sm"
                     key={key}
                     value={value}
+                    title={
+                      tabsHoldingErrors.includes(key as CampaignTabKey)
+                        ? 'This step has something to fix'
+                        : undefined
+                    }
                   >
                     {value}{' '}
+                    {/* A blocked step used to write its errors onto fields the
+                        person was not looking at and say so only in a corner
+                        toast. The strip now shows which step holds them. */}
+                    {tabsHoldingErrors.includes(key as CampaignTabKey) ? (
+                      <span
+                        aria-label="This step has something to fix"
+                        className="ml-0.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 align-middle"
+                      />
+                    ) : null}
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -545,7 +626,11 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                   )}
                   {activeTab === LAST_TAB && (
                     <Button variant={'primary'} type="submit" disabled={isPendingAddCampaign}>
-                      {isPendingAddCampaign ? 'Saving...' : isEditMode ? 'Save changes' : 'Launch campaign'}
+                      {/* "Launch" promised a campaign that starts dialling and
+                          delivered a saved campaign on a page whose only
+                          primary button is "Start campaign". Say what the
+                          button does. */}
+                      {isPendingAddCampaign ? 'Saving...' : isEditMode ? 'Save changes' : 'Create campaign'}
                     </Button>
                   )}
                 </div>

@@ -2,7 +2,6 @@ import { campaignWindow } from '@/lib/campaign-window';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import moment from 'moment';
 
 import TableManager from '@/components/custom/table-manager';
 import SideDrawer from '@/components/custom/side-drawer';
@@ -24,6 +23,8 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import useDebounce from '@/hooks/use-debounce';
 import { SocketEvents } from '@/context/socket-events-context';
 import { HEALTH_LABEL } from '@/lib/campaign-dial-mode';
+import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
+import { campaignWindowDays } from '@/lib/campaign-dates';
 import type { IAutoDialer } from '../power-predictive/campaign-list';
 
 import AddEditCampaign from './add-edit-campaign';
@@ -453,12 +454,38 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       cell: ({ row }: any) => {
         const board = liveBoardFor(row?.original?._id);
         const health = board?.health?.state ? HEALTH_LABEL[board.health.state] : null;
+        /* Who stopped it and why, in the row itself. Before this a wallet
+           with no credit and an administrator's pause were the same grey
+           "Paused" chip. */
+        const pause = campaignPauseNotice(row?.original);
         if (!board || !health)
           return (
-            <StatusPill
-              status={row?.original?.campaignStatus}
-              dialMethod={row?.original?.dialMethod}
-            />
+            <div
+              style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}
+            >
+              <StatusPill
+                status={row?.original?.campaignStatus}
+                dialMethod={row?.original?.dialMethod}
+                pauseTitle={pause ? `${pause.title}. ${pause.text}` : ''}
+              />
+              {pause ? (
+                <span
+                  className="src"
+                  style={{
+                    maxWidth: 260,
+                    color:
+                      pause.tone === 'crit'
+                        ? '#b42318'
+                        : pause.tone === 'warn'
+                          ? '#b54708'
+                          : undefined,
+                  }}
+                  title={`${pause.title}. ${pause.text}`}
+                >
+                  {pause.title}
+                </span>
+              ) : null}
+            </div>
           );
         const tone =
           health.tone === 'good'
@@ -478,6 +505,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                  form of the label, which the chip itself no longer has room
                  for. Never an empty tooltip. */
               title={
+                (pause ? `${pause.title}. ${pause.text}` : '') ||
                 board?.health?.reason ||
                 (board?.health?.state === 'agent_driven'
                   ? 'Agents dial from their own records; the system does not dial for them.'
@@ -487,6 +515,23 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
               {health.tone === 'good' ? <span className="dot green" /> : null}
               {health.label}
             </span>
+            {pause ? (
+              <span
+                className="src"
+                style={{
+                  maxWidth: 260,
+                  color:
+                    pause.tone === 'crit'
+                      ? '#b42318'
+                      : pause.tone === 'warn'
+                        ? '#b54708'
+                        : undefined,
+                }}
+                title={`${pause.title}. ${pause.text}`}
+              >
+                {pause.title}
+              </span>
+            ) : null}
             <span className="src num">
               {num(board?.calls?.linesInUse)} call{num(board?.calls?.linesInUse) === 1 ? '' : 's'}{' '}
               up · {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
@@ -671,18 +716,18 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       enableSorting: false,
       cell: ({ row }: any) => {
         const data = row?.original || {};
-        const now = moment();
-        const start = data?.startDate ? moment.utc(data.startDate).local() : null;
-        const end = data?.endDate ? moment.utc(data.endDate).local() : null;
+        /* The window belongs to the campaign's own zone, not the reader's.
+           Comparing browser days refused a Start on the campaign's own first
+           day to anybody west of it, and printed the day before in the
+           sentence that said why (src/lib/campaign-dates campaignWindowDays). */
+        const days = campaignWindowDays(data);
         const outOfWindow =
-          data?.campaignStatus === 'COMPLETED' ||
-          (!!start && now.isBefore(start, 'day')) ||
-          (!!end && now.isAfter(end, 'day'));
-        const isExpired = !!(end && now.isAfter(end, 'day'));
+          data?.campaignStatus === 'COMPLETED' || days.beforeStart || days.afterEnd;
+        const isExpired = days.afterEnd;
         const canReschedule = data?.campaignStatus !== 'COMPLETED' && isExpired;
         const isRunning = data?.campaignStatus === 'PROCESSING';
 
-        const windowText = `${start ? start.format('D MMM') : '?'} to ${end ? end.format('D MMM') : '?'}`;
+        const windowText = days.windowText;
         const say = (text: string) => handleAlert({ text, type: 'warning' });
         const isCompleted = data?.campaignStatus === 'COMPLETED';
         /* Every icon does something: the action when it can, a sentence

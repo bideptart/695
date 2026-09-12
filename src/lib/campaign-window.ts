@@ -152,8 +152,15 @@ export type HoursNotice = { title: string; text: string };
 export const hoursStopNotice = (campaign: any, nowUtc: Date = new Date()): HoursNotice => {
   const name = String(campaign?.name || 'This campaign');
   const timezone = String(campaign?.timezone || 'UTC');
-  const reason = String(campaign?.pausedReason || campaignWindow(campaign, nowUtc).reason || '')
-    .replace(/\.$/, '');
+  /* The stored reason is a snapshot of the moment the dialer stopped. A
+     campaign closed at 23:59 on Friday still carries "Calling hours are
+     00:00-23:59 today." on Saturday, when the truth is that Saturday is shut -
+     which is exactly what a tester was shown on 11 Sep. The live reading of
+     the campaign's own window wins whenever it disagrees. */
+  const live = campaignWindow(campaign, nowUtc);
+  const reason = String(
+    (!live.open && live.reason) || campaign?.pausedReason || live.reason || '',
+  ).replace(/\.$/, '');
   const next = nextOpening(campaign, nowUtc);
   const afterEnd = /end date/i.test(reason);
   return {

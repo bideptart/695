@@ -1,6 +1,7 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { hasAnyAnswer, validateScriptAnswers, type ScriptAnswerProblem } from '@/lib/script-inputs';
+import { callbackRequirement } from '@/lib/campaign-callback';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -138,12 +139,19 @@ export const useDispositionSave = () => {
   /* Script questions still unanswered (or answered badly) when the save was
      asked for. The label cannot be saved over a required question left blank. */
   const [answerProblems, setAnswerProblems] = useState<ScriptAnswerProblem[]>([]);
+  /* Set when the outcome the agent picked promises the customer another call
+     and no time has been booked for it. On 11 Sep two leads were labelled
+     "Call Back Later" with no date: the label saved, no callback was created,
+     and the dialer simply retried them two minutes later. */
+  const [callbackProblem, setCallbackProblem] = useState<string>('');
 
   /**
    * Save `disposition` on `session`. Resolves true when the label was
    * recorded (the session is cleared and the next contact asked for), false
    * when nothing was saved: no label, a script problem (reported through
-   * `answerProblems`), a session that is neither queue nor campaign, or a
+   * `answerProblems`), an outcome that promises a callback with no time
+   * booked (reported through `callbackProblem`), a session that is neither
+   * queue nor campaign, or a
    * request that failed.
    */
   const save = useCallback(
@@ -172,6 +180,16 @@ export const useDispositionSave = () => {
       );
       setAnswerProblems(scriptCheck.problems);
       if (scriptCheck.problems.length) return false;
+
+      /* An outcome that promises another call needs the time of that call.
+         Without it campaign-api never writes CALLBACK_SCHEDULED and the lead
+         is a plain retry - which is exactly what the label said it was not. */
+      const callbackCheck = callbackRequirement({
+        dispositionName: disposition.disposition?.name,
+        callbackAt: session.callbackScheduledAt,
+      });
+      setCallbackProblem(callbackCheck.satisfied ? '' : callbackCheck.message);
+      if (!callbackCheck.satisfied) return false;
       const scriptAnswers = hasAnyAnswer(scriptCheck.answers) ? scriptCheck.answers : null;
       /* Which script was open, so the answers report can find this call. Sent
          only when it is a real id; the server ignores anything else. */
@@ -401,5 +419,5 @@ export const useDispositionSave = () => {
     ],
   );
 
-  return { save, isSaving, answerProblems };
+  return { save, isSaving, answerProblems, callbackProblem };
 };

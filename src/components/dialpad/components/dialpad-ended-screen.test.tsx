@@ -4,9 +4,13 @@
    on what the agent ticked and the campaign's rule:
      - a ticked label is saved for them (one POST, session cleared, next
        contact asked for);
-     - nothing ticked + Required / Required-then-moves-on: the screen stays
-       at 00:00 with "Pick an outcome..." and no Close, until a label is
-       saved through the Dispositions tab;
+     - nothing ticked + Required (no time limit): the screen stays at 00:00
+       with "Pick an outcome..." and no Close, until a label is saved through
+       the Dispositions tab;
+     - nothing ticked + Required-then-moves-on: the server's own unlabelled
+       outcome ("No Disposition") is recorded and the agent moves on, which is
+       what that mode's own description promises. Until 12 Sep this held the
+       agent too, on the DEFAULT mode of every campaign;
      - nothing ticked + Optional: it closes as before;
      - the auto-save and a Save press in the same second post once.
 
@@ -49,7 +53,7 @@ import DialpadEndedScreen from './dialpad-ended-screen';
 import DialpadMaxiTabDispositions from './dialpad-maxi-tab-dispositions';
 
 const HELD_HINT = 'Pick an outcome for this call and save it. The next contact waits until you do.';
-const TAB_HINT = 'Wrap-up time is over. Pick an outcome and save it to finish this call.';
+const TAB_HINT = 'This call needs an outcome before it can be finished. Pick one and save it.';
 
 /* The session lives in one piece of state, as it does in the dialpad
    context; patchSession / clearSession from the mocked context write it. */
@@ -174,36 +178,50 @@ describe('T5 campaign wrap-up at 0:00', () => {
     expect(mocks.dialpad.current.clearSession).toHaveBeenCalledWith('session-1');
   });
 
-  it.each(['MANDATORY_TIMEOUT', 'MANDATORY'])(
-    'Run B: nothing ticked under %s holds the screen at 00:00 with the hint and no Close',
-    async (mode) => {
-      renderWrapup(campaignSession({ wrapupMode: mode }));
-      expect(screen.queryByText(HELD_HINT)).toBeNull();
+  it('Run B: nothing ticked under MANDATORY (no time limit) holds the screen with no Close', async () => {
+    renderWrapup(campaignSession({ wrapupMode: 'MANDATORY' }));
+    expect(screen.queryByText(HELD_HINT)).toBeNull();
 
-      await runTimerOut(10);
+    await runTimerOut(10);
 
-      /* Held: nothing posted, nothing cleared, the session flagged. */
-      expect(dispositionPosts()).toHaveLength(0);
-      expect(mocks.dialpad.current.clearSession).not.toHaveBeenCalled();
-      expect(heldPatches()).toHaveLength(1);
-      expect(heldPatches()[0][0]).toBe('session-1');
+    /* Held: nothing posted, nothing cleared, the session flagged. */
+    expect(dispositionPosts()).toHaveLength(0);
+    expect(mocks.dialpad.current.clearSession).not.toHaveBeenCalled();
+    expect(heldPatches()).toHaveLength(1);
+    expect(heldPatches()[0][0]).toBe('session-1');
 
-      /* What the agent sees: the ring at 00:00, the hint, no Close button. */
-      expect(screen.getByText('00:00')).toBeTruthy();
-      expect(screen.getByText(HELD_HINT)).toBeTruthy();
-      expect(screen.getByText(TAB_HINT)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
+    /* What the agent sees: the ring at 00:00, the hint, no Close button. */
+    expect(screen.getByText('00:00')).toBeTruthy();
+    expect(screen.getByText(HELD_HINT)).toBeTruthy();
+    expect(screen.getByText(TAB_HINT)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
 
-      /* Ten more seconds change nothing: the hold does not time out. */
-      await runTimerOut(10);
-      expect(dispositionPosts()).toHaveLength(0);
-      expect(screen.getByText(HELD_HINT)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
-    },
-  );
+    /* Ten more seconds change nothing: the hold does not time out. */
+    await runTimerOut(10);
+    expect(dispositionPosts()).toHaveLength(0);
+    expect(screen.getByText(HELD_HINT)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
+  });
+
+  it('Run B2: nothing ticked under MANDATORY_TIMEOUT records the unlabelled outcome and moves on', async () => {
+    /* The mode the wizard, the company defaults screen and the review all
+       describe as "required, then moves on when time runs out". It used to
+       behave exactly like MANDATORY, which is the mode nobody had chosen. */
+    renderWrapup(campaignSession({ wrapupMode: 'MANDATORY_TIMEOUT' }));
+
+    await runTimerOut(10);
+
+    expect(dispositionPosts()).toHaveLength(1);
+    /* campaign-api's own word for an unlabelled call: dispositionKind reads
+       it as NONE, so the lead settles exactly as it would have. */
+    expect(dispositionPosts()[0][0].disposition.disposition).toBe('No Disposition');
+    expect(mocks.dialpad.current.clearSession).toHaveBeenCalledWith('session-1');
+    expect(heldPatches()).toHaveLength(0);
+    expect(screen.queryByText(HELD_HINT)).toBeNull();
+  });
 
   it('Run B, then a save: ticking a label and pressing Save posts it once and closes the screen', async () => {
-    renderWrapup(campaignSession({ wrapupMode: 'MANDATORY_TIMEOUT' }));
+    renderWrapup(campaignSession({ wrapupMode: 'MANDATORY' }));
     await runTimerOut(10);
     expect(screen.getByText(HELD_HINT)).toBeTruthy();
 
@@ -241,10 +259,13 @@ describe('T5 campaign wrap-up at 0:00', () => {
     expect(screen.queryByText(HELD_HINT)).toBeNull();
   });
 
-  it('nothing ticked under Required-and-forced-closed also closes: only the two Required rules hold', async () => {
+  it('nothing ticked under Required-and-forced-closed records the unlabelled outcome and closes', async () => {
+    /* Only MANDATORY - the rule with no time limit at all - holds now. */
     renderWrapup(campaignSession({ wrapupMode: 'MANDATORY_FORCED_TIMEOUT' }));
     await runTimerOut(10);
     expect(heldPatches()).toHaveLength(0);
+    expect(dispositionPosts()).toHaveLength(1);
+    expect(dispositionPosts()[0][0].disposition.disposition).toBe('No Disposition');
     expect(mocks.dialpad.current.clearSession).toHaveBeenCalledWith('session-1');
   });
 

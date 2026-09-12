@@ -29,6 +29,7 @@ import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { getHeaderFirstValue } from '../session-display';
 
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { emitWithAck } from '@/lib/socket-ack';
 import { nextOfferDelayMs, resolveCampaignTimer } from '@/lib/campaign-timers';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
@@ -92,6 +93,18 @@ const getCampaignStatus = (response: any) => {
 const getCampaignRows = (response: any) => {
   const payload = getCampaignPayload(response);
   return Array.isArray(payload?.rows) ? payload.rows : [];
+};
+
+/* "Mon 09:00" for a release time, and nothing at all for a missing or past
+   one - a card that promises a time it cannot name is worse than one that
+   says only why. Matches the wording built from the lead rows. */
+const describeHoldRelease = (at?: number | null) => {
+  if (!Number.isFinite(at as number) || (at as number) <= Date.now()) return '';
+  return new Date(at as number).toLocaleString(undefined, {
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 };
 
 /* Lead statuses with nothing left to do. */
@@ -247,6 +260,10 @@ const DialpadCampaignOverview = ({
      deployed campaign-api sends one; and when this agent last passed on a
      record, so the wait for it to come round again can be explained. */
   const [offerReason, setOfferReason] = useState('');
+  /* The moment the server says those held leads are released, when it sends
+     one. Kept beside the reason so the card can finish the sentence with a
+     time instead of leaving the agent to guess how long "later" is. */
+  const [offerHeldUntil, setOfferHeldUntil] = useState<number | null>(null);
   const lastSkipAtRef = useRef<number | null>(null);
   useEffect(() => {
     if (!socketEventsManager) return;
@@ -588,7 +605,15 @@ const DialpadCampaignOverview = ({
          both on the future leads it filters out.
          So say what is actually happening and when it ends, rather than leaving
          an agent to watch a countdown that cannot produce a call. */
-      const held = heldLeadExplanation;
+      /* Two places can explain the hold and neither is always present. The
+         lead rows carry it when the browser holds any - but the server drops
+         held rows from the offer, so usually it holds none. The offer reply
+         carries it in exactly that case. Read whichever spoke. */
+      const held = heldLeadExplanation?.reason
+        ? heldLeadExplanation
+        : offerReason
+          ? { reason: offerReason, when: describeHoldRelease(offerHeldUntil) }
+          : heldLeadExplanation;
       const count = future === 1 ? '1 contact is' : `${future} contacts are`;
       if (held?.reason) {
         return `${count} being held: ${held.reason}${held.when ? ` They become callable ${held.when}.` : ''}`;
@@ -605,7 +630,16 @@ const DialpadCampaignOverview = ({
     if (health === 'paused' || health === 'not_started') return 'This campaign is not running.';
     return '';
     // boardClock re-asks the age question every few seconds; it is not read.
-  }, [liveStats, resolvedCampaignId, heldLeadExplanation, activeCampaign, isManualStopStatus, boardClock]);
+  }, [
+    liveStats,
+    resolvedCampaignId,
+    heldLeadExplanation,
+    offerReason,
+    offerHeldUntil,
+    activeCampaign,
+    isManualStopStatus,
+    boardClock,
+  ]);
 
   /* Three sources, most authoritative first: what the dialer engine pushes,
      what the server said when it handed back nothing, and what can be worked
@@ -1065,31 +1099,44 @@ const DialpadCampaignOverview = ({
       }
 
       try {
-        socketEventsManager.emit(
-          'campaign-skip-lead',
-          {
-            body: {
-              campaignId: resolvedCampaignId,
-              campaignNumberId: firstCampaignCard?._id?.trim() || '',
-              userDetail: userDetailsPayload,
-              next_action: {
-                campaign_number: {
-                  ...firstCampaignCard,
+        emitWithAck(
+          (onAck) =>
+            socketEventsManager.emit(
+              'campaign-skip-lead',
+              {
+                body: {
+                  campaignId: resolvedCampaignId,
+                  campaignNumberId: firstCampaignCard?._id?.trim() || '',
+                  userDetail: userDetailsPayload,
+                  next_action: {
+                    campaign_number: {
+                      ...firstCampaignCard,
+                    },
+                    status,
+                    duration: durationSnapshot,
+                    ...(options?.dispositionId
+                      ? {
+                          dispositionId: options.dispositionId,
+                          dispositionName: options.dispositionName,
+                        }
+                      : {}),
+                    /* Only sent when the agent actually wrote something, so an
+                       empty box does not overwrite a note left by an earlier
+                       skip. */
+                    ...(options?.note ? { note: options.note } : {}),
+                  },
                 },
-                status,
-                duration: durationSnapshot,
-                ...(options?.dispositionId
-                  ? { dispositionId: options.dispositionId, dispositionName: options.dispositionName }
-                  : {}),
-                /* Only sent when the agent actually wrote something, so an empty
-                   box does not overwrite a note left by an earlier skip. */
-                ...(options?.note ? { note: options.note } : {}),
               },
-            },
+              onAck,
+            ),
+          {
+            what: 'pass on this contact',
+            /* The acknowledgement used to be thrown away, so a skip the server
+               never received looked exactly like one it did: the card emptied,
+               the lead stayed reserved, and nobody found out. */
+            onAck: () => {},
+            onTimeout: (message) => handleAlert({ text: message, type: 'error' }),
           },
-          /* The switch acknowledges the skip; there is nothing to do with the
-             acknowledgement, and the callback is required by the emitter. */
-          () => {},
         );
 
         if (isPredictiveDialMethod) {
@@ -1194,12 +1241,25 @@ const DialpadCampaignOverview = ({
         previewContactListBody.next_action = resolvedNextActionPayload;
       }
 
-      socketEventsManager.emit(
-        'campaign-preview-contact-list',
+      emitWithAck(
+        (onAck) =>
+          socketEventsManager.emit(
+            'campaign-preview-contact-list',
+            {
+              body: previewContactListBody,
+            },
+            onAck,
+          ),
         {
-          body: previewContactListBody,
-        },
-        (res: any) => {
+          what: 'fetch the next contact',
+          /* Without a timeout the "a fetch is in flight" flag was only ever
+             cleared inside this callback, so one lost acknowledgement left the
+             waiting ring restarting every cycle and never asking again. */
+          onTimeout: (message) => {
+            isTryFetchingContactsPendingRef.current = false;
+            handleAlert({ text: message, type: 'error' });
+          },
+          onAck: (res: any) => {
           const campaignStatus = getCampaignStatus(res);
           if (isCampaignStopStatus(campaignStatus)) {
             setCampaignContactCards([]);
@@ -1212,7 +1272,12 @@ const DialpadCampaignOverview = ({
           }
 
           const rows = getCampaignRows(res);
-          setOfferReason(rows.length ? '' : String(getCampaignPayload(res)?.reason || '').trim());
+          const emptyOfferPayload = rows.length ? null : getCampaignPayload(res);
+          setOfferReason(String(emptyOfferPayload?.reason || '').trim());
+          const heldUntilMs = emptyOfferPayload?.heldUntil
+            ? new Date(emptyOfferPayload.heldUntil).getTime()
+            : NaN;
+          setOfferHeldUntil(Number.isFinite(heldUntilMs) ? heldUntilMs : null);
           const callableContacts = rows.filter((contact: any) => !isScheduledForFuture(contact));
           const nextRetryAt = rows.reduce((earliest: number | null, contact: any) => {
             const retryDate = contact?.startExecutionDate || contact?.sipcallDetail?.[0]?.retryDate;
@@ -1242,11 +1307,12 @@ const DialpadCampaignOverview = ({
                 }
               : prev,
           );
-          applyNewCampaignContacts(rows);
-          if (!isDialpadOpen) {
-            openDialpad('maxi');
-          }
-          isTryFetchingContactsPendingRef.current = false;
+            applyNewCampaignContacts(rows);
+            if (!isDialpadOpen) {
+              openDialpad('maxi');
+            }
+            isTryFetchingContactsPendingRef.current = false;
+          },
         },
       );
     } catch {

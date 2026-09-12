@@ -227,3 +227,27 @@ export const nextOfferDelayMs = (input: NextOfferDelayInput): number => {
   }
   return input.contactRetryMs;
 };
+
+/* How long a predictive campaign's browser waits before answering the leg the
+   dialer has bridged to it.
+ *
+ * The wizard collects "Answer after (seconds)" (dialerSetting.auto_answering
+ * .timeout, 2-30) and saves it, and the workspace answered after a fixed 3 s
+ * regardless: a control with no consumer, and two different answers to "when
+ * does my phone pick up". The campaign's own number is read here, with the
+ * old constant kept as the fallback so a campaign saved before the field
+ * existed behaves exactly as it did.
+ *
+ * Anything outside the range the wizard and the server both enforce is
+ * clamped rather than refused - this runs on the call path, where a stored
+ * value nobody can fix in the moment must never stop the phone answering. */
+export const AUTO_ANSWER_RANGE = { min: 2, max: 30 } as const;
+export const AUTO_ANSWER_FALLBACK_MS = 3000;
+
+export const autoAnswerDelayMs = (autoAnswering: any): number => {
+  const raw = autoAnswering?.timeout ?? autoAnswering?.timeOut ?? autoAnswering?.seconds;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds <= 0) return AUTO_ANSWER_FALLBACK_MS;
+  const clamped = Math.min(AUTO_ANSWER_RANGE.max, Math.max(AUTO_ANSWER_RANGE.min, seconds));
+  return Math.round(clamped * 1000);
+};

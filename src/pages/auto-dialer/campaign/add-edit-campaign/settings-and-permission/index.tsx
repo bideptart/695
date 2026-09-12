@@ -10,7 +10,7 @@ import { getTodayInTimezone } from '@/lib/utils';
 import { describeWindow } from '@/lib/campaign-dates';
 import { chooseCampaignTimezone, isZoneKept, readBrowserZone } from '@/lib/campaign-timezone';
 import { effectiveCampaignCountry } from '@/lib/campaign-country';
-import { hoursCompliance } from '@/lib/campaign-compliance';
+import { hoursCompliance, zoneCountryMismatch } from '@/lib/campaign-compliance';
 import { getCountryName } from '@/lib/company-default-country';
 import { getCallingRules } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
@@ -174,6 +174,25 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
   const complianceWarnLines = complianceWarnings.filter((w) => w.level === 'warn');
   const complianceInfoLines = complianceWarnings.filter((w) => w.level === 'info');
 
+  /* The two country questions are independent, and nothing compared them: on
+     11 Sep a campaign dialling +91 leads kept its hours in New York, so this
+     grid described a working day nobody it called was awake for. A warning,
+     never a block - a team in one place calling customers in another is the
+     ordinary case. */
+  const calledCountryZones = useMemo(
+    () =>
+      ((countriesData.find((item: any) => item?.isoCode === complianceCountry.iso2) as any)
+        ?.timezones || [])
+        .map((zone: any) => String(zone?.zoneName || ''))
+        .filter(Boolean),
+    [complianceCountry.iso2],
+  );
+  const zoneMismatch = zoneCountryMismatch({
+    timezone: selectedTimezone,
+    countryName: getCountryName(complianceCountry.iso2),
+    countryZones: calledCountryZones,
+  });
+
   const isDayWithinRange = (day: string) => {
     if (!startDate || !endDate) return true;
     const dayIndex = moment().day(day).day();
@@ -242,18 +261,20 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
               label="Start Date"
               placeholder="Enter start date"
               type="date"
+              /* A one-day campaign is a real thing - a single Saturday push -
+                 and the server stores the window as midnight to midnight in
+                 the campaign's zone, so start == end is valid. It used to be
+                 refused with "Start date must be before end date". */
               {...register('startDate', {
                 required: 'Start date is required',
                 validate: (value) =>
                   !_end_date ||
-                  moment(value).isBefore(moment(_end_date), 'day') ||
-                  'Start date must be before end date',
+                  moment(value).isSameOrBefore(moment(_end_date), 'day') ||
+                  'Start date must be on or before the end date',
               })}
               error={errors?.startDate?.message}
               min={today}
-              max={
-                _end_date ? moment(_end_date).subtract(1, 'day').format('YYYY-MM-DD') : undefined
-              }
+              max={_end_date ? moment(_end_date).format('YYYY-MM-DD') : undefined}
             />
           </div>
 
@@ -267,11 +288,11 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
                 required: 'End date is required',
                 validate: (value) =>
                   !_start_date ||
-                  moment(value).isAfter(moment(_start_date), 'day') ||
-                  'End date must be after start date',
+                  moment(value).isSameOrAfter(moment(_start_date), 'day') ||
+                  'End date must be on or after the start date',
               })}
               error={errors?.endDate?.message}
-              min={_start_date ? moment(_start_date).add(1, 'day').format('YYYY-MM-DD') : today}
+              min={_start_date ? moment(_start_date).format('YYYY-MM-DD') : today}
             />
 
             <span
@@ -378,6 +399,15 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
             country being called. Amber for a day it will skip or an hour it
             will cut; grey for a weekend day it will call, with the country's
             note. Saving is never blocked by either. */}
+        {zoneMismatch ? (
+          <div
+            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-700"
+            role="status"
+            data-testid="hours-zone-country-warn"
+          >
+            {zoneMismatch.text}
+          </div>
+        ) : null}
         {complianceWarnLines.length ? (
           <div
             className="flex flex-col gap-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-700"
