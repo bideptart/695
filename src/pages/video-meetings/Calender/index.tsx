@@ -1051,10 +1051,14 @@ const CalendarPage = () => {
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto overflow-x-hidden p-3 lg:overflow-hidden">
       <div className="rounded-lg bg-white border border-slate-200 overflow-visible lg:overflow-hidden">
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] min-h-[calc(100vh-88px)] overflow-visible lg:overflow-hidden">
+        {/* 260px fit the month/year picker only for short names ("May 2026") -
+            "September" and "November" pushed the nav arrows past this
+            column's own right border. 288px gives the longest month name
+            room without a fight over a handful of pixels every month. */}
+        <div className="grid grid-cols-1 lg:grid-cols-[288px_1fr] min-h-[calc(100vh-88px)] overflow-visible lg:overflow-hidden">
           <aside className="border-r border-slate-200 bg-slate-50 p-4">
             <div className="relative mb-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1">
                   <button
                     type="button"

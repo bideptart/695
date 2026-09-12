@@ -6,11 +6,13 @@
  * to one person and ring with their calls. ROOM phones stand in shared spaces
  * and register as their own extension.
  *
- * What a phone is doing on the switch (registered / offline) fills in once the
- * switch reports back; until then the state column can only say "ready" or
+ * What a phone is doing on the switch (registered / offline) is only ever the
+ * switch's own answer. When it cannot be asked the column says "Cannot tell"
+ * rather than guessing; until a phone has been in touch once it can only say
+ * "never connected" or
  * "not set up". */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, SearchLine } from '@/assets/icons';
 import { Input } from '@/components/ui/input';
@@ -37,11 +39,37 @@ export const DESK_PHONES_PATH = '/admin-settings/desk-phones';
 
 const VENDOR_LABEL: Record<string, string> = { yealink: 'Yealink', poly: 'Poly', 'poly-obi': 'Poly OBi', cisco: 'Cisco', grandstream: 'Grandstream' };
 
-const STATE: Record<DeskPhoneState, { label: string; className: string }> = {
-  unassigned: { label: 'Not set up', className: 'text-amber-700 border-amber-200 bg-amber-50' },
-  ready: { label: 'Ready to register', className: 'text-slate-700 border-slate-200 bg-slate-50' },
-  registered: { label: 'Registered', className: 'text-emerald-700 border-emerald-200 bg-emerald-50' },
-  offline: { label: 'Offline', className: 'text-red-700 border-red-200 bg-red-50' },
+/* `unknown` is not a fault. It means the switch could not be asked, so the
+   list refuses to guess: a phone that has been unplugged used to go on
+   reporting Registered for two hours, which is exactly the window in which
+   somebody needed the truth. The two cases also call for different actions -
+   chase the phone, or chase the switch. */
+const STATE: Record<DeskPhoneState, { label: string; className: string; hint: string }> = {
+  unassigned: {
+    label: 'Not set up',
+    className: 'text-amber-700 border-amber-200 bg-amber-50',
+    hint: 'No person and no extension yet, so it has nothing to sign in as.',
+  },
+  ready: {
+    label: 'Never connected',
+    className: 'text-slate-700 border-slate-200 bg-slate-50',
+    hint: 'Set up and waiting. It has not reached us once yet - plug it in and switch it on.',
+  },
+  registered: {
+    label: 'Registered',
+    className: 'text-emerald-700 border-emerald-200 bg-emerald-50',
+    hint: 'Signed in to the switch right now. It can make and take calls.',
+  },
+  offline: {
+    label: 'Offline',
+    className: 'text-red-700 border-red-200 bg-red-50',
+    hint: 'Not signed in. Usually switched off, unplugged, or its internet is down.',
+  },
+  unknown: {
+    label: 'Cannot tell',
+    className: 'text-slate-700 border-slate-300 bg-slate-100',
+    hint: 'The switch did not answer, so this is the last thing we knew rather than the truth now.',
+  },
 };
 
 const TABS: Array<{ kind: DeskPhoneKind; label: string; blurb: string }> = [
@@ -66,11 +94,23 @@ const DeskPhones = () => {
   const [details, setDetails] = useState<DeskPhone | null>(null);
   const [removing, setRemoving] = useState<DeskPhone | null>(null);
 
-  const { data, isLoading, error } = useQuery({
+  /* Registration state is read from the switch on every fetch, so the list
+     re-asks every 20 seconds while the page is open (a phone registers within
+     a minute of being set up), and a Check now button asks at once. The
+     "checked N s ago" note is what tells the person the screen is not stale. */
+  const { data, isLoading, error, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: [...DESK_PHONES_QUERY_KEY, { kind, search: debouncedSearch, page }],
     queryFn: () => listDeskPhones({ kind, search: debouncedSearch, page, limit: 50 }),
     retry: false,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
   });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, []);
+  const checkedAgo = dataUpdatedAt ? Math.max(0, Math.round((now - dataUpdatedAt) / 1000)) : null;
 
   /* Counts for the tab labels, independent of the search box. */
   const { data: counts } = useQuery({
@@ -193,6 +233,16 @@ const DeskPhones = () => {
                     {summary[k]} {STATE[k].label.toLowerCase()}
                   </span>
                 ))}
+              <span className="ml-auto flex items-center gap-2 text-gray-500">
+                {checkedAgo !== null ? (
+                  <span>
+                    {isFetching ? 'Checking the switch…' : checkedAgo < 5 ? 'Checked just now' : `Checked ${checkedAgo}s ago`}
+                  </span>
+                ) : null}
+                <button type="button" className="btn ghost" disabled={isFetching} onClick={() => refetch()}>
+                  Check now
+                </button>
+              </span>
             </div>
           ) : null}
 
@@ -262,9 +312,19 @@ const DeskPhones = () => {
                       </td>
                       <td className="text-xs text-gray-600">{phone.site?.name ?? '—'}</td>
                       <td>
-                        <span className={`inline-block rounded-md border px-2 py-0.5 text-xs ${state.className}`}>
+                        <span
+                          className={`inline-block rounded-md border px-2 py-0.5 text-xs ${state.className}`}
+                          title={state.hint}
+                        >
                           {state.label}
                         </span>
+                        {/* Six minutes is a phone being moved between desks.
+                            Since yesterday evening is somebody who has been
+                            unreachable all morning. The number is what makes
+                            the difference worth acting on. */}
+                        {phone.away_for && phone.state !== 'registered' ? (
+                          <div className="mt-0.5 text-xs text-gray-500">for {phone.away_for}</div>
+                        ) : null}
                       </td>
                       <td className="text-xs text-gray-600">
                         {phone.last_seen_at ? when(phone.last_seen_at) : 'Never'}

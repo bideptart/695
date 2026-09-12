@@ -111,6 +111,9 @@ const validationSchema: Record<string, yup.AnyObjectSchema> = {
     ring_strategy: yup.object().shape({
       value: yup.string().required('Ring Strategy is required'),
     }),
+    /* Call waiting for members: on (default) rings a member even while they
+       are on a call; off leaves busy members out of the ring. */
+    call_waiting: yup.boolean().optional(),
   }),
   [DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION]: yup.object().shape({
     media: yup.object({
@@ -175,6 +178,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
       label: 'Ring All',
       value: 'ring_all',
     },
+    call_waiting: true,
     failover: {
       type: { label: 'Send to Voicemail', value: 'VOICEMAIL' },
       value: { label: 'Select', value: user_info?.extension },
@@ -335,8 +339,17 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
   };
 
   const onSubmit = (data: any) => {
-    const { site, timeout, failover, settings, media, ring_strategy, members, ...rest } =
-      data || {};
+    const {
+      site,
+      timeout,
+      failover,
+      settings,
+      media,
+      ring_strategy,
+      members,
+      call_waiting,
+      ...rest
+    } = data || {};
     /* Keyed on the id, falling back to the extension. Keying on user_uuid alone
        collapsed the whole group to one person whenever the people list came
        back under the other id spelling and every member's was blank. */
@@ -377,6 +390,9 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
             label: failover?.value?.label,
             name: failover?.value?.name,
           },
+          /* Read by the router's group branch: false leaves members already
+             on a call out of the ring. Anything else rings everybody. */
+          call_waiting: call_waiting !== false,
         },
         media: {
           welcome: {
@@ -500,6 +516,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
         //   ...parseJSON(caller_id),
         // },
         ring_strategy: MEMBER_RING_STRATEGY_OPTIONS.find(({ value }) => value === ring_strategy),
+        call_waiting: call_handling?.call_waiting !== false,
       });
     } else {
       const obj = {

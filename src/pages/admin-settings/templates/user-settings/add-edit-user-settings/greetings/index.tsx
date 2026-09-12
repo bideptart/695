@@ -179,15 +179,17 @@ const GreetingNotification: FC<IGREETINGPROPS> = ({ intro, footer, containerClas
       }
     >
       {intro}
-      {/* No badge. `status` is dropped rather than set to something softer:
-          with neither `status` nor `enforced`, `resolveStatus` returns undefined
-          and the header renders no chip at all. The note below is untouched -
-          it is the part that actually tells an admin recordings do not reach a
-          caller yet, and it has to stay until they do. */}
+      {/* Active since 9 Sep 2026: the switch reads these four slots on every
+          call that rings a person or a group (dialplan_service.py,
+          call_audio_actions and person_greeting_actions). The person's own
+          choice wins; the company's applies where the person has none, or
+          always when the company row is locked. Queues keep the audio set on
+          the queue itself. Keep this note true if that changes. */}
       <SettingCard
         title="Recorded messages"
         description="What a caller hears at each point. Each one is off until you turn it on and choose a recording."
-        note="Your choices are saved, but no caller hears them yet — call routing does not play recordings at all. Nothing is lost: whatever you set here starts playing when it does."
+        status="active"
+        note="Active on calls to a person or a group: the welcome message plays before ringing, the ringback tone plays while they ring, the on-hold music plays when they put the caller on hold, and the voicemail message plays before the beep. A person's own choice on their Greetings tab wins over the company's unless the company has locked it. Queues play the recordings chosen on the queue itself. A new choice reaches the switch within a minute."
       >
         {mediaOptionsGreetingNotifications.map(({ name, label, title, blurb }) => (
           <div key={name} className="user-settings-template-greeting-row">

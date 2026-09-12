@@ -417,6 +417,28 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/didw/available',
   },
+  /* Numbers we already own, served from our own stock. The carrier is only
+     asked when a state has run dry - see DID_AVAILABLE above. */
+  DID_INVENTORY_AVAILABLE: {
+    METHOD: 'POST',
+    URL: '/api/did/inventory/available',
+  },
+  DID_INVENTORY_OPTIONS: {
+    METHOD: 'GET',
+    URL: '/api/did/inventory/options',
+  },
+  DID_INVENTORY_HOLD: {
+    METHOD: 'POST',
+    URL: '/api/did/inventory/hold',
+  },
+  DID_INVENTORY_RELEASE: {
+    METHOD: 'POST',
+    URL: '/api/did/inventory/release',
+  },
+  DID_INVENTORY_CLAIM: {
+    METHOD: 'POST',
+    URL: '/api/did/inventory/claim',
+  },
   FAX_DID_COUNTRY_LIST: {
     METHOD: 'POST',
     URL: '/api/fax/did/country/list',
@@ -807,6 +829,37 @@ export const routes = {
   VOICEMAIL_ACTION_SET: {
     METHOD: 'POST',
     URL: '/api/tenant/voicemail/action',
+  },
+  /* Coaching teams (tenant-api coaching_teams, created on first use). The
+     team's uuid is appended to GET and DELETE. */
+  COACHING_TEAM_LIST: {
+    METHOD: 'POST',
+    URL: '/api/tenant/coaching-team/list',
+  },
+  COACHING_TEAM_MINE: {
+    METHOD: 'GET',
+    URL: '/api/tenant/coaching-team/mine',
+  },
+  COACHING_TEAM_GET: {
+    METHOD: 'GET',
+    URL: '/api/tenant/coaching-team',
+  },
+  COACHING_TEAM_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/tenant/coaching-team/save',
+  },
+  COACHING_TEAM_DELETE: {
+    METHOD: 'DELETE',
+    URL: '/api/tenant/coaching-team',
+  },
+  /* Agent screen recordings (tenant-api screen_recordings). */
+  SCREEN_RECORDING_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/tenant/screen-recording/save',
+  },
+  SCREEN_RECORDING_LIST: {
+    METHOD: 'POST',
+    URL: '/api/tenant/screen-recording/list',
   },
   CALL_HANDLING_LIST: {
     URL: '/api/tenant/call-handling/template/list',
@@ -1270,6 +1323,15 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/contact/tag',
   },
+  /* The block list (Directory > Blocked). */
+  BLOCKED_LIST: { METHOD: 'POST', URL: '/api/contact/blocked/list' },
+  BLOCKED_ADD: { METHOD: 'POST', URL: '/api/contact/blocked/add' },
+  BLOCKED_UPDATE: { METHOD: 'POST', URL: '/api/contact/blocked/update' },
+  BLOCKED_REMOVE: { METHOD: 'POST', URL: '/api/contact/blocked/remove' },
+  BLOCKED_REACH: { METHOD: 'POST', URL: '/api/contact/blocked/reach' },
+  /* The get-started flow's "Setting things up" screen. */
+  SIGNUP_STATUS: { METHOD: 'GET', URL: '/api/get-started/status' },
+  SIGNUP_PROVISION_RETRY: { METHOD: 'POST', URL: '/api/get-started/provision-retry' },
   CAMPAIGN_CALL_LOGS: {
     METHOD: 'POST',
     URL: '/api/campaign/call/statistics',

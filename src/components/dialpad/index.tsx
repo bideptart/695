@@ -93,9 +93,38 @@ const Dialpad = ({
      switched that on, so this is purely additive: a tenant that has not enabled
      it sees exactly the list it saw before. */
   const { groupCallerIdOptions } = useGroupCallerIdOptions();
+  /* The number of the campaign this person has joined, offered alongside their
+     own. A campaign member does not need a personal DID to work its leads, and
+     without this an agent who has none saw "No number assigned" on a campaign
+     that plainly has one, and could not dial at all.
+     It has to live in THIS list rather than just being selected: the effect
+     below resets any selection that is not one of these options, so a
+     synthetic pick made elsewhere was silently thrown away on the next render.
+     Only while joined, and only when it is not already one of their own. */
+  const joinedCampaignCallerId = useMemo<CallerIdOption | null>(() => {
+    if (!String(joinedCampaignId || '').trim()) return null;
+    const raw = String((activeCampaign?.callerId || [])[0] || '').trim();
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return null;
+    const owned = [...callerIdOptions, ...groupCallerIdOptions].some(
+      (option) => String((option as any)?.number || '').replace(/\D/g, '') === digits,
+    );
+    if (owned) return null;
+    return {
+      id: `campaign-${digits}`,
+      label: String(activeCampaign?.name || '').trim() || 'Campaign number',
+      country: String((activeCampaign as any)?.country || 'US').toUpperCase(),
+      number: raw,
+    };
+  }, [activeCampaign, joinedCampaignId, callerIdOptions, groupCallerIdOptions]);
+
   const allCallerIdOptions = useMemo(
-    () => [...callerIdOptions, ...groupCallerIdOptions],
-    [callerIdOptions, groupCallerIdOptions],
+    () => [
+      ...callerIdOptions,
+      ...groupCallerIdOptions,
+      ...(joinedCampaignCallerId ? [joinedCampaignCallerId] : []),
+    ],
+    [callerIdOptions, groupCallerIdOptions, joinedCampaignCallerId],
   );
   const [typedNumber, setTypedNumber] = useState('');
   const [selectedCallerId, setSelectedCallerId] = useState<CallerIdOption>(defaultCallerIdOption);
@@ -330,13 +359,18 @@ const Dialpad = ({
   const campaignNumberRef = useRef<string>('');
   useEffect(() => {
     const digits = (value: any) => String(value || '').replace(/\D/g, '');
-    const campaignNumber = digits((activeCampaign?.callerId || [])[0]);
+    const rawCampaignNumber = String((activeCampaign?.callerId || [])[0] || '').trim();
+    const campaignNumber = digits(rawCampaignNumber);
     const joined = Boolean(String(joinedCampaignId || '').trim()) && campaignNumber;
     if (joined) {
       const match = allCallerIdOptions.find((option) => digits((option as any)?.number) === campaignNumber);
-      if (match && campaignNumberRef.current !== campaignNumber) {
+      /* The campaign's own entry is in allCallerIdOptions while joined (see
+         joinedCampaignCallerId above), so `match` finds it whether the number
+         belongs to this person or to the campaign. */
+      const campaignOption = match;
+      if (campaignOption && campaignNumberRef.current !== campaignNumber) {
         campaignNumberRef.current = campaignNumber;
-        setSelectedCallerId(match);
+        setSelectedCallerId(campaignOption);
       }
       return;
     }

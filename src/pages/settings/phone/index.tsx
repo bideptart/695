@@ -1,4 +1,5 @@
 import CallRules from '@/pages/admin-settings/people/update-forwarding/call-rules';
+import { buildBusyActionPayload, readBusyActionForm } from '@/lib/busy-action';
 import { updateUserSettings } from '@/services/api';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -132,6 +133,9 @@ const IncomingCalls = () => {
           },
         }),
       },
+      /* When already on a call: call waiting (off) or send it somewhere (on).
+         Same shape as failure_action; the router reads it as rule 3.5. */
+      busy_action: buildBusyActionPayload(callRules?.busyAction, selectedUser),
       outgoing_calls: {
         enabled: callRules?.outgoingCall?.enabled,
         default_caller_id: callRules?.outgoingCall?.defaultCallerId?.value || '',
@@ -339,6 +343,11 @@ const IncomingCalls = () => {
         personal: incoming_calls?.failure_action?.personal ?? true,
       });
 
+      setValue(
+        'callRules.busyAction',
+        readBusyActionForm(callHandlingData?.busy_action, userDetails?.user_info?.extension || ''),
+      );
+
       setValue('callRules.closedHoursAction', {
         enabled: incoming_calls?.closed_hour_action?.enabled || false,
         type: {
@@ -416,10 +425,14 @@ const IncomingCalls = () => {
         </div>
       </div>
       <FormProvider {...methods}>
-        <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="gap-3 flex flex-col justify-between min-h-full p-3"
-        >
+        <form onSubmit={handleSubmit(onSubmit)} className="gap-3 flex flex-col p-3">
+          {/* `justify-between min-h-full` used to sit here so the Save button
+              would land at the bottom of the viewport even when the page's
+              own content was short - the same trick that, combined with
+              CallRules' own fixed-height inner scroll box below, was making
+              the button read as pinned to that box rather than to the actual
+              end of the page. Plain flow now: the button is simply the last
+              thing on the page, wherever that ends up being. */}
           {/* What the switch reads from this page, as of the patch of 3 Sep
               2026 (proven by offline tests and by reading the running switch,
               not yet by a real call), for a call dialled straight to the
@@ -450,20 +463,24 @@ const IncomingCalls = () => {
           <div className="mcm-callsummary" role="status">
             <span className="mcm-callsummary-l">What works today</span>
             <p>
-              Forward All Calls, Do Not Disturb, your ring time and Default Caller ID are live for
-              calls straight to you. What happens after ringing is live when it sends callers to
-              voicemail, to an extension or hangs up; an outside number, a queue or a menu is saved
-              but not followed after the ring. Which devices ring, in what order and for how long
-              is live for your desktop app, desk phones and an outside number once you save one;
-              ringing a mobile app is not offered yet. The status in your avatar menu is live too: Do not disturb sends every
-              caller to your voicemail, and Busy does the same for colleagues while outside callers
-              still ring you. Calls through a queue or a menu follow that queue&rsquo;s or
-              menu&rsquo;s own rules.
+              Live for direct calls: Forward All, Do Not Disturb, presence, ring time, device order,
+              Caller ID, and after-ring voicemail/extension/hangup.
             </p>
           </div>
           <MyDeskPhones isAdmin={isAdmin} />
-          <CallRules customClass="md:min-h-[calc(100vh_-_13rem)]" />
-          <div className="mcm-stickyfoot">
+          {/* CallRules normally scrolls inside its own fixed-height box
+              (`customClass` default `h-[calc(100vh_-_17rem)]`) - its own
+              little panel, independent of this page's scroll. Overridden to
+              flow as plain content here, so it is part of the one scroll the
+              rest of the page and the Save button are already in, not a
+              second scrollbar of its own. */}
+          <CallRules customClass="!h-auto !overflow-visible" />
+          {/* Plain flow, not `mcm-stickyfoot` - the button sits at the true
+              bottom of the form instead of floating over it while scrolling,
+              same fix as Preferences and Profile. The border/spacing
+              `mcm-stickyfoot` used to supply is kept here directly so the
+              button does not lose its separation from the content above. */}
+          <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
             <Button variant={'primary'} type="submit" disabled={isPendingUpdateMember}>
               {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
             </Button>

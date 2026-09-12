@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { useSearchParamManager } from '@/hooks/use-search-params';
+import { DIRECTORY_VIEWS } from '@/components/custom/nav-areas';
 import Loader from '@/components/custom/loader';
 import People from './people';
 import Groups from './groups';
@@ -32,9 +33,19 @@ import '@/components/mcm/mcm-page.css';
  *   Blocked    -> the contact book's Blocked tag, which had no list of its own
  */
 
+/* The rail lights its FIRST view when the URL carries no `?view=`, and says so
+   in its own comment. This page used to hardcode `people` instead, so landing on
+   a bare /directory lit Contacts in the sidebar and rendered People in the body —
+   two sources of truth for one default, disagreeing.
+   Derived from the same list the rail is built from, which is how the
+   Performance area already does it, so the two cannot drift apart again. */
+const DEFAULT_VIEW = DIRECTORY_VIEWS[0].key;
+const VIEW_KEYS = DIRECTORY_VIEWS.map((entry) => entry.key);
+
 const Directory = () => {
   const { getParam } = useSearchParamManager();
-  const view = String(getParam('view') || 'people');
+  const requested = String(getParam('view') || '');
+  const view = VIEW_KEYS.includes(requested) ? requested : DEFAULT_VIEW;
 
   return (
     <div className="mcm-page">

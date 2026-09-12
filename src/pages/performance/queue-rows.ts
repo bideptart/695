@@ -3,6 +3,8 @@ import {
   isMonitoringCallForForwardValue,
 } from '@/pages/monitoring/live-call-helpers';
 import type { QueueAgentStats, QueueCallStats } from '@/hooks/use-call-stats';
+import { SERVICE_LEVEL_TARGET_SEC } from '@/hooks/use-call-stats';
+import type { ServiceLevelTarget } from '@/lib/queue-service-target';
 import { formatPercent } from './format';
 
 /**
@@ -23,6 +25,8 @@ export type QueueRow = {
   membersCount: number;
   memberKeys: string[];
   members: any[];
+  /** The queue's own answering target, when the caller has it. */
+  target?: ServiceLevelTarget;
 };
 
 export type QueueStats = {
@@ -42,6 +46,10 @@ export type LiveQueueRow = QueueRow & {
   offered: number | null;
   abandoned: number | null;
   sla: number | null;
+  /** The seconds `sla` was measured against — the queue's own, else the platform's 20. */
+  slaTargetSec: number;
+  /** The share the queue asked to hit, or null when it set no goal. */
+  slaTargetPct: number | null;
   asa: number | null;
   aht: number | null;
   available: number;
@@ -121,6 +129,8 @@ export const buildQueueRows = ({
       offered: offeredCount ?? null,
       abandoned: abandonedCount ?? null,
       sla: serviceLevel,
+      slaTargetSec: cdr?.targetSec ?? queue.target?.seconds ?? SERVICE_LEVEL_TARGET_SEC,
+      slaTargetPct: queue.target?.percent ?? null,
       asa,
       aht: cdr?.avgHandleSec ?? null,
       available: liveStats ? liveStats.availableCount : 0,

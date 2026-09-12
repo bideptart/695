@@ -29,6 +29,7 @@ import DepartmentDetailsView from '@/components/activity-list/side-drawers/depar
 import QueueDetailsView from '@/components/activity-list/side-drawers/queue-details-view';
 import TableManager from '@/components/custom/table-manager';
 import { useRecordingAccess } from '@/hooks/use-recording-access';
+import { formatCallWaitTime } from '@/hooks/use-call-stats';
 
 const timeStringToSeconds = (value: string | null | undefined) => {
   const trimmedValue = String(value || '').trim();
@@ -52,13 +53,6 @@ const timeStringToSeconds = (value: string | null | undefined) => {
   return Math.max(0, Math.floor(seconds));
 };
 
-const formatWaitTime = (row: any) => {
-  const durationSeconds = timeStringToSeconds(row?.duration) ?? 0;
-  const billsecSeconds = timeStringToSeconds(row?.billsec) ?? 0;
-  const waitSeconds = Math.max(0, durationSeconds - billsecSeconds);
-
-  return formatSecondsToMMSS(waitSeconds);
-};
 
 const Outbound = () => {
   const tableRef = useRef<any>(null);
@@ -390,7 +384,7 @@ const Outbound = () => {
       header: 'Wait Time',
       accessorKey: 'wait_time',
       cell: ({ row }: any) => {
-        return <span>{formatWaitTime(row?.original)}</span>;
+        return <span>{formatCallWaitTime(row?.original)}</span>;
       },
     },
     {

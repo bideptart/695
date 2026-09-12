@@ -41,11 +41,28 @@ export const useAreaNav = () => {
     [bottomItems, currentArea],
   );
 
+  // Monitoring's landing page depends on the same role + plan-access check
+  // the header used to make for its quick-menu icon, and Agent Activity is
+  // just this person's own `/activity/:uuid` — both are resolved here, where
+  // the signed-in user and their plan access already live.
+  const monitoringAccessView = Boolean(features?.plan_features?.monitoring?.action?.view);
+  const roleName =
+    (user as any)?.user_info?.custom_role_data?.name ||
+    (user as any)?.user_info?.role_data?.name ||
+    (user as any)?.user_info?.role ||
+    'User';
+  const monitoringHref =
+    roleName !== 'ADMIN' || !monitoringAccessView ? '/monitoring/department' : '/monitoring/all-calls';
+  const activityUuid = (user as any)?.user_info?.uuid as string | undefined;
+  const activityHref = activityUuid ? `/activity/${activityUuid}` : undefined;
+
   /**
    * An area that carries its own views shows those in the rail instead of its
    * route items — that is how the console navigates Performance. They are
    * shaped as nav items so the rail renders them without knowing the
-   * difference, and they link through `?view=`, which the page already reads.
+   * difference, and they link through `?view=`, which the page already reads
+   * — except a `hrefKind` entry, which points at a page outside `?view=`
+   * entirely (Monitoring's own route, this agent's Activity page).
    */
   const areaConfig = AREA_VIEWS[currentArea];
   const areaViews = areaConfig?.views;
@@ -59,17 +76,28 @@ export const useAreaNav = () => {
       if (view.feature === 'ai') return Boolean(planFeatures?.ai?.IS_SHOW);
       if (view.feature === 'queue')
         return Boolean(planFeatures?.phone_system_action?.access?.QUEUE);
+      if (view.hrefKind === 'monitoring') return monitoringAccessView;
+      if (view.hrefKind === 'agent-activity') return Boolean(activityHref);
+      /* Coaching is open to everyone: the page itself says who you coach. */
+      if (view.hrefKind === 'coaching') return true;
       return true;
     });
     return allowed.map((view, index) => ({
       id: 1000 + index,
       name: view.label,
-      link: `${base}?view=${view.key}`,
+      link:
+        view.hrefKind === 'monitoring'
+          ? monitoringHref
+          : view.hrefKind === 'agent-activity'
+            ? (activityHref as string)
+            : view.hrefKind === 'coaching'
+              ? '/coaching'
+              : `${base}?view=${view.key}`,
       icon: view.icon,
       sep: view.sep,
       viewKey: view.key,
     }));
-  }, [areaViews, areaConfig, currentArea, planFeatures]);
+  }, [areaViews, areaConfig, currentArea, planFeatures, monitoringAccessView, monitoringHref, activityHref]);
 
   const rail = viewItems.length ? viewItems : railTop;
   const hasRail = rail.length + railBottom.length > 1;

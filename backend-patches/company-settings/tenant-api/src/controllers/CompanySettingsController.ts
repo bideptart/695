@@ -1,6 +1,6 @@
 /* The company settings endpoints.
  *
- *   POST user/company-settings/list      everyone signed in
+ *   POST user/company-settings/list      everyone signed in    (desk_phones.admin_password admin-only)
  *   POST user/company-settings/get       everyone signed in    { section }
  *   POST user/company-settings/save      ADMIN only            { section, settings, version? }
  *   POST user/company-settings/history   everyone signed in    { section, limit? }
@@ -33,6 +33,44 @@ import { RULE_FIELDS, readRuleFlags } from "@/helpers/companyRuleFlags";
 
 const isAdmin = (roles: unknown): boolean => String(roles || "").trim().toUpperCase() === "ADMIN";
 
+/* WHAT A NON-ADMIN MAY READ
+ *
+ * Every signed-in person reads the company record: the idle timeout, the duty
+ * policy, break reasons and campaign timers are all read by the agent's own
+ * screens. One value in it is a credential, not a setting: `desk_phones.admin_password`
+ * is the password provisioned onto every handset's admin page. Only an admin can
+ * change it, so only an admin gets to read it. Everyone else sees whether one is set.
+ */
+const REDACTED_SECTION = "desk_phones";
+const REDACTED_KEY = "admin_password";
+
+const redactSettings = (section: string, settings: any): any => {
+    if (section !== REDACTED_SECTION) return settings;
+    const value = typeof settings === "string" ? safeParse(settings) : settings;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return settings;
+    const { [REDACTED_KEY]: secret, ...rest } = value as Record<string, any>;
+    return { ...rest, admin_password_set: typeof secret === "string" && secret.length > 0 };
+};
+
+const safeParse = (value: string): any => {
+    try {
+        return JSON.parse(value);
+    } catch (error) {
+        return value;
+    }
+};
+
+const redactRow = <T extends { section: string; settings: any }>(row: T): T => ({
+    ...row,
+    settings: redactSettings(row.section, row.settings),
+});
+
+/* The folded shape keeps each section under its own top-level key. */
+const redactFolded = (settings: Record<string, any>): Record<string, any> => {
+    if (!settings || typeof settings !== "object" || !(REDACTED_SECTION in settings)) return settings;
+    return { ...settings, [REDACTED_SECTION]: redactSettings(REDACTED_SECTION, settings[REDACTED_SECTION]) };
+};
+
 export class CompanySettingsController extends BaseController {
     private fail(error: any, response: Response): void {
         if (error instanceof CompanySettingsError) {
@@ -59,6 +97,11 @@ export class CompanySettingsController extends BaseController {
         try {
             const globalReq = request as GlobalRequest;
             const result = await CompanySettingsRepository.list(globalReq.tenantDbName);
+            if (!isAdmin(globalReq.user?.roles)) {
+                Object.keys(result.sections || {}).forEach((section) => {
+                    result.sections[section] = redactRow(result.sections[section]);
+                });
+            }
             return response.status(200).send(
                 new ResponseModel({ success: true, data: { message: "Success", result } }),
             );
@@ -78,8 +121,9 @@ export class CompanySettingsController extends BaseController {
             if (!row) {
                 throw new CompanySettingsError(`No settings saved for section "${section}"`, 404);
             }
+            const result = isAdmin(globalReq.user?.roles) ? row : redactRow(row);
             return response.status(200).send(
-                new ResponseModel({ success: true, data: { message: "Success", result: row } }),
+                new ResponseModel({ success: true, data: { message: "Success", result } }),
             );
         } catch (error) {
             this.fail(error, response);
@@ -132,7 +176,8 @@ export class CompanySettingsController extends BaseController {
             if (!isValidSectionName(section)) {
                 throw new CompanySettingsError("Invalid section name", 400);
             }
-            const rows = await CompanySettingsRepository.history(globalReq.tenantDbName, section, limit);
+            const stored = await CompanySettingsRepository.history(globalReq.tenantDbName, section, limit);
+            const rows = isAdmin(globalReq.user?.roles) ? stored : stored.map(redactRow);
             return response.status(200).send(
                 new ResponseModel({ success: true, data: { message: "Success", result: { section, rows } } }),
             );
@@ -163,7 +208,9 @@ export class CompanySettingsController extends BaseController {
                         message: "Success",
                         result: {
                             source: effective.source,
-                            settings: effective.settings,
+                            settings: isAdmin(globalReq.user?.roles)
+                                ? effective.settings
+                                : redactFolded(effective.settings),
                             greetings: effective.greetings,
                             rules,
                         },

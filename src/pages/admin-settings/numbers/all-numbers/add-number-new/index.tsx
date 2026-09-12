@@ -77,11 +77,10 @@ const AddNumber = ({ handleClose }: any) => {
   }, [formValues]);
 
   const proofs = useWatch({ name: 'proofs', control }) || [];
-  const [watchVirtualNumbers, watchLocation, watchGroupId, watchQuantity, numberType, location] =
-    useWatch({
-      control,
-      name: ['virtualNumbers', 'location', 'groupId', 'quantity', 'numberType', 'location'],
-    });
+  const [watchVirtualNumbers, watchGroupId, watchQuantity, numberType, location] = useWatch({
+    control,
+    name: ['virtualNumbers', 'groupId', 'quantity', 'numberType', 'location'],
+  });
 
   const { data: billingDetails } = useQuery({
     queryKey: ['getDIDBillingDetails', numberType?.label, location?.value],
@@ -203,7 +202,10 @@ const AddNumber = ({ handleClose }: any) => {
     },
   });
 
-  const { mutate: mutateReserveDid, isPending } = useMutation({
+  // `mutate` is intentionally not taken out: step 1 no longer reserves specific
+  // numbers (see onSubmit). Restore by destructuring `mutate` again if the API
+  // learns to order through a reservation.
+  const { isPending } = useMutation({
     mutationKey: ['reserveDid'],
     mutationFn: reserveDid,
     onSuccess: () => {
@@ -391,10 +393,22 @@ const AddNumber = ({ handleClose }: any) => {
           did_id: watchGroupId?.value,
         });
       } else {
-        mutateReserveDid({
-          available_did_id: watchVirtualNumbers?.map((v: any) => v?.value),
-          country_iso: watchLocation?.value,
-        });
+        /* Deliberately NOT reserved before ordering. This is the same defect
+           the signup flow was fixed for on 7 Sep, still live here: the order
+           path resolves the SKU with GET /v3/available_dids/{id}, and DIDWW
+           removes a reserved DID from available_dids - so reserving a number
+           seconds before ordering it makes the carrier reject the very same id
+           as "invalid". Live evidence, both 10 Sep: reserved 09:49:09 -> order
+           09:49:19 -> 422 "items/0/available_did_id - is invalid"; reserved
+           11:24:21 -> order 11:24:28 -> same 422. Zero successful orders since
+           8 Sep. Nothing sits between Confirm and payment that a hold would
+           protect, so a hold buys nothing here anyway.
+           The mutation is kept, not deleted: once the order path can resolve
+           a reserved DID (or order through the reservation), restoring this is
+           a one-line change. Fax and quantity paths are untouched - fax needs
+           its reservation_id for buyFaxDidNumbers, and quantity orders by SKU,
+           not by available_did_id. */
+        setCurrentStep((p) => p + 1);
       }
     } else if (currentStep === 2 && needsRegistration) {
       const {

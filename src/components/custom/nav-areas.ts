@@ -46,7 +46,11 @@ export const NAV_AREAS: NavArea[] = [
     id: 'activity',
     label: 'Activity',
     icon: 'PhoneIcon',
-    items: ['Phone', 'Chat', 'Agent Chat', 'Video', 'Campaign', 'Inbox'],
+    // Tasks and Calendar joined this rail from the header's old "+" quick
+    // menu — they are the agent's own work, the same as Phone/Chat/Campaign,
+    // not a queue-facing channel, so they land at the end rather than among
+    // those.
+    items: ['Phone', 'Chat', 'Agent Chat', 'Video', 'Campaign', 'Inbox', 'Tasks', 'Calendar'],
   },
   {
     id: 'performance',
@@ -84,6 +88,17 @@ export const areaOfPath = (pathname: string, items: { name: string; link: string
   });
   if (owner) return owner;
 
+  // Rail items that send you off to a page outside their area's own base
+  // (Monitoring, Agent Activity — both live under Performance's rail but
+  // route to `/monitoring/...` and `/activity/:uuid`) still need the top nav
+  // and the rail to read as Performance while you are on them.
+  const extraOwner = (Object.keys(AREA_EXTRA_PATHS) as AreaId[]).find((id) =>
+    (AREA_EXTRA_PATHS[id] || []).some(
+      (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+    ),
+  );
+  if (extraOwner) return extraOwner;
+
   // Fall back to the first path segment, which covers routes an item links to
   // only indirectly (e.g. /campaign/... when the item points at a sub-page).
   const segment = path.split('/').filter(Boolean)[0] || '';
@@ -109,6 +124,14 @@ export type AreaView = {
   sep?: boolean;
   /** Plan feature that must be on for this view to appear. */
   feature?: 'ai' | 'video' | 'queue';
+  /**
+   * Marks a rail entry that does not read `?view=` at all — it sends you to
+   * a page outside the area's own base (Monitoring's own route, or the
+   * signed-in agent's Activity page). `useAreaNav` resolves the real link
+   * for these at runtime, since it depends on the signed-in user and their
+   * plan access rather than anything static this list can hold.
+   */
+  hrefKind?: 'monitoring' | 'agent-activity' | 'coaching';
 };
 
 /**
@@ -155,7 +178,33 @@ export const PERFORMANCE_VIEWS: AreaView[] = [
   { key: 'ai-wallboard', label: 'AI Wall', icon: 'AnalyticsIcon', feature: 'ai' },
   { key: 'call-queue', label: 'Queue', icon: 'PhoneIcon', feature: 'queue' },
   { key: 'video-dashboard', label: 'Video', icon: 'VideoIcon', feature: 'video' },
+  // These two used to live behind the header's "+" quick menu. They are
+  // performance surfaces — watching live calls, reviewing your own activity
+  // — so they belong in this rail, not a menu floating over the search box.
+  { key: 'monitoring', label: 'Monitoring', icon: 'Desktop', hrefKind: 'monitoring' },
+  { key: 'coaching', label: 'Coaching', icon: 'UsersIcon', hrefKind: 'coaching' },
+  { key: 'agent-activity', label: 'Agent Activity', icon: 'ActivityIcon', hrefKind: 'agent-activity' },
 ];
+
+/**
+ * Extra path prefixes an area owns beyond what its nav items already cover.
+ * `areaOfPath`'s own item-link matching only works when `link` is a bare
+ * path — a `hrefKind` entry (Monitoring, Agent Activity) sends you to a page
+ * outside the area's base entirely, and Tasks/Calendar both point at
+ * `/calendar` with a `?view=` query baked into `link`, which a plain path
+ * comparison never matches. Without this, all four read as Home the moment
+ * you land on them, and the top nav and rail go with it.
+ *
+ * `/my-campaigns` ("Campaign Workspace" in the Campaign sidebar) is the same
+ * problem from a different angle: it isn't a top-level nav item at all, only
+ * a link inside that sidebar's own list, so `areaOfPath` had nothing to match
+ * it against and it fell all the way through to Home — same symptom, the top
+ * nav and the rail both went with it.
+ */
+export const AREA_EXTRA_PATHS: Partial<Record<AreaId, string[]>> = {
+  performance: ['/monitoring', '/activity'],
+  activity: ['/calendar', '/my-campaigns'],
+};
 
 /** The views an area carries in its rail, if it carries any. */
 /**

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { useCompanyPolicy, type GreetingSlot } from '@/lib/company-policy';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import {
@@ -55,6 +56,15 @@ const Greetings = () => {
     context: { schemaContext },
   });
   const queryClient: any = useQueryClient();
+
+  /* The company rule the Preferences page already honours, read here too: a
+     recording the company has locked is shown greyed out with the same note,
+     instead of being editable on this page and silently ignored by the switch
+     (which plays the company's choice whenever the row is locked). The query is
+     shared with the Preferences page, so this costs no extra request. */
+  const companyPolicy = useCompanyPolicy({ enabled: true });
+  const isSlotLocked = (slot: GreetingSlot) =>
+    companyPolicy.isActive && !companyPolicy.allowsGreeting(slot);
 
   const { data: userInfoData } = useUserDetails();
 
@@ -180,9 +190,19 @@ const Greetings = () => {
               onSubmit={handleSubmit(onSubmit)}
               className="w-full h-full flex flex-col gap-3 justify-between"
             >
-              <PersonalGreetings customClass="h-[calc(100vh_-_13rem)]" />
+              <PersonalGreetings
+                customClass="h-[calc(100vh_-_13rem)]"
+                isSlotLocked={isSlotLocked}
+              />
               <div className="mcm-stickyfoot">
-                <Button variant={'primary'} type="submit" disabled={PendingGreetingSetting}>
+                {/* As on Preferences: saving before the company rule has arrived
+                    could write a value the company does not allow, so the button
+                    waits for it. One request long either way. */}
+                <Button
+                  variant={'primary'}
+                  type="submit"
+                  disabled={PendingGreetingSetting || companyPolicy.isLoading}
+                >
                   {PendingGreetingSetting ? 'Please wait...' : 'Save greetings'}
                 </Button>
               </div>

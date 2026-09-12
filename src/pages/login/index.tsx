@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Icon } from '@/assets/icons/icon';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import OtpVerification from '../signup/otp-verification';
@@ -106,13 +106,16 @@ const Login = () => {
   const { mainSiteInfo } = useOrganization();
   const { handleSetUser } = useUser();
   const [showPassword, setShowPassword] = useState(false);
+  /* The sign-up flow sends people here with their email when the account
+     already exists, so the box is not empty again. */
+  const arrivedWith = useLocation().state as { email?: string } | null;
   const {
     handleSubmit,
     control,
     formState: { errors },
   } = useForm<Inputs>({
     defaultValues: {
-      email: '',
+      email: String(arrivedWith?.email || ''),
       password: '',
     },
     resolver: yupResolver(schema),
@@ -600,6 +603,7 @@ const Login = () => {
                                 <Input
                                   placeholder="Enter Your Password"
                                   type={showPassword ? 'text' : 'password'}
+                                  autoFocus={Boolean(arrivedWith?.email)}
                                   {...field}
                                   Icon={
                                     showPassword ? (

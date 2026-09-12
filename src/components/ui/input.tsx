@@ -6,6 +6,9 @@ import { EyeLine, EyeLineOff } from '@/assets/icons';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: React.ReactNode;
+  /* Pass-through to the shared Label, so a form marks a field required in one
+     place rather than hand-writing an asterisk beside the input. */
+  required?: boolean;
   error?: any;
   Icon?: React.ReactNode;
   onIconClick?: () => void;
@@ -22,6 +25,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
     className,
     type = 'text',
     label = null,
+    required,
     error = '',
     Icon = null,
     IconPosition = 'right-0 inset-y-0 pr-2',
@@ -40,7 +44,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
     <div className="flex flex-col gap-1.5 w-full">
       {(label || error) && (
         <div className="flex items-center justify-between">
-          <Label>{label}</Label>
+          <Label required={required}>{label}</Label>
           <div className="flex items-start ">{error && <ErrorTooltip text={error} />}</div>
         </div>
       )}

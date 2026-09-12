@@ -178,7 +178,9 @@ const BasicInfoSettings = () => {
       job_title: watch('basic.job_title'),
     };
     const pronouns = cleanPronouns(watch('basic.pronouns'));
-    const interfaceLanguage = String(watch('basic.interface_language') || DEFAULT_INTERFACE_LANGUAGE);
+    const interfaceLanguage = String(
+      watch('basic.interface_language') || DEFAULT_INTERFACE_LANGUAGE,
+    );
     const uploadedProfile = watch('profile');
     const photoChanged = !!uploadedProfile || isImageRemoved;
 
@@ -262,133 +264,150 @@ const BasicInfoSettings = () => {
           </div>
         ) : (
           <div className="w-full flex-1 overflow-y-auto p-4">
-            <div className="mx-auto mb-4 w-full md:max-w-[80%]">
+            <div className="mb-4 w-full">
               {/* Reads the extension and location off `user_info` and fetches
                   the person's own assigned numbers itself. */}
               <HowCallsReachYou userInfo={userInfoData?.user_info} />
             </div>
-            <div className="mx-auto flex w-full flex-col gap-4 rounded-xl bg-white p-6 shadow-xs md:max-w-[80%]">
-              <label htmlFor="file-upload" className="w-16 h-16 cursor-pointer mb-6">
-                {imagePreview || watch('profile') ? (
-                  <div className="relative w-20 h-20 rounded-full group">
-                    <img
-                      src={imagePreview || watch('profile')}
-                      alt="Preview"
-                      className="w-full h-full rounded-full border"
-                      loading="lazy"
-                    />
-                    <span
-                      title="Edit image"
-                      className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
-                    >
-                      <Icon name="EditIcon" className="text-white w-full h-full" />
-                    </span>
+            {/* The form and the setup checklist used to stack, the checklist
+                last - on any screen taller than a phone that left it a long
+                way below the fold. Side by side, the form takes only the
+                width a name/title/photo actually needs and the checklist
+                gets its own card in the room that frees up. */}
+            <div className="flex w-full flex-col gap-4 lg:flex-row lg:items-start">
+              <div className="flex w-full flex-col gap-4 rounded-xl bg-white p-6 shadow-xs lg:w-[620px] lg:shrink-0">
+                <label htmlFor="file-upload" className="w-16 h-16 cursor-pointer mb-6">
+                  {imagePreview || watch('profile') ? (
+                    <div className="relative w-20 h-20 rounded-full group">
+                      <img
+                        src={imagePreview || watch('profile')}
+                        alt="Preview"
+                        className="w-full h-full rounded-full border"
+                        loading="lazy"
+                      />
+                      <span
+                        title="Edit image"
+                        className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
+                      >
+                        <Icon name="EditIcon" className="text-white w-full h-full" />
+                      </span>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
 
-                        setImagePreview('');
-                        setValue('profile', '');
-                        setIsImageRemoved(true);
-                      }}
-                      className="absolute cursor-pointer top-0 right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity p-0"
-                      title="Remove image"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ) : (
-                  <div className="relative w-20 h-20 rounded-full group">
-                    <CustomAvatar
-                      size="80"
-                      name={`${userInfoData?.user_info?.first_name} ${userInfoData?.user_info?.last_name || ''}`}
-                      showPresence={false}
-                      extension={userInfoData?.user_info?.extension}
-                      image={
-                        isImageRemoved
-                          ? null
-                          : imagePreview || watch('profile') || userInfoData?.user_info?.profile
-                      }
-                      isActivityInfo={false}
-                    />
+                          setImagePreview('');
+                          setValue('profile', '');
+                          setIsImageRemoved(true);
+                        }}
+                        className="absolute cursor-pointer top-0 right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity p-0"
+                        title="Remove image"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="relative w-20 h-20 rounded-full group">
+                      <CustomAvatar
+                        size="80"
+                        name={`${userInfoData?.user_info?.first_name} ${userInfoData?.user_info?.last_name || ''}`}
+                        showPresence={false}
+                        extension={userInfoData?.user_info?.extension}
+                        image={
+                          isImageRemoved
+                            ? null
+                            : imagePreview || watch('profile') || userInfoData?.user_info?.profile
+                        }
+                        isActivityInfo={false}
+                      />
 
-                    <span
-                      title="Edit image"
-                      className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
-                    >
-                      <Icon name="EditIcon" className="text-white w-full h-full" />
-                    </span>
+                      <span
+                        title="Edit image"
+                        className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
+                      >
+                        <Icon name="EditIcon" className="text-white w-full h-full" />
+                      </span>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
 
-                        setImagePreview(null);
-                        setValue('profile', '');
-                        setIsImageRemoved(true);
-                      }}
-                      className="absolute cursor-pointer top-0 right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity p-0"
-                      title="Remove image"
-                    >
-                      ×
-                    </button>
-                  </div>
-                )}
+                          setImagePreview(null);
+                          setValue('profile', '');
+                          setIsImageRemoved(true);
+                        }}
+                        className="absolute cursor-pointer top-0 right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity p-0"
+                        title="Remove image"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
 
-                <input
-                  id="file-upload"
-                  type="file"
-                  className="hidden"
-                  accept="image/*"
-                  onChange={handleChangeFile}
-                />
-              </label>
-              <div
-                className="mcm-page"
-                style={
-                  {
-                    display: 'block',
-                    height: 'auto',
-                    minHeight: 0,
-                    overflow: 'visible',
-                    background: 'transparent',
-                    fontFamily: 'inherit',
-                    fontSize: 'inherit',
-                    lineHeight: 'inherit',
-                    '--sans': 'inherit',
-                    '--mono': 'inherit',
-                  } as CSSProperties
-                }
-              >
-                <FormProvider {...methods}>
-                  <form onSubmit={handleSubmit(onSubmit)} className="flex w-full flex-col gap-5">
-                    <ProfileForm selfProfile={selfProfileAvailable} />
-                    {/* Always shown. This is the person's own name, title and
+                  <input
+                    id="file-upload"
+                    type="file"
+                    className="hidden"
+                    accept="image/*"
+                    onChange={handleChangeFile}
+                  />
+                </label>
+                <div
+                  className="mcm-page"
+                  style={
+                    {
+                      display: 'block',
+                      height: 'auto',
+                      minHeight: 0,
+                      overflow: 'visible',
+                      background: 'transparent',
+                      fontFamily: 'inherit',
+                      fontSize: 'inherit',
+                      lineHeight: 'inherit',
+                      '--sans': 'inherit',
+                      '--mono': 'inherit',
+                    } as CSSProperties
+                  }
+                >
+                  <FormProvider {...methods}>
+                    <form onSubmit={handleSubmit(onSubmit)} className="flex w-full flex-col gap-5">
+                      <ProfileForm selfProfile={selfProfileAvailable} />
+                      {/* Always shown. This is the person's own name, title and
                         photo, and saving those is theirs to do. The button used
                         to hide behind the People-admin permission
                         (account_setting.USER.action.edit), which is the key that
                         gates editing OTHER people - so anyone without it saw a
-                        form with no way to save it. */}
-                    <div className="flex justify-end border-t border-gray-200 pt-4 mcm-stickyfoot">
-                      <Button
-                        variant={'primary'}
-                        type="submit"
-                        disabled={PendingProfileUpdate || PendingSelfUpdate}
-                      >
-                        {PendingProfileUpdate || PendingSelfUpdate ? 'Saving...' : 'Save profile'}
-                      </Button>
-                    </div>
-                  </form>
-                </FormProvider>
+                        form with no way to save it.
 
-                {/* The profile above says who you are; this says what happens
-                    when someone calls you, which is the part people arrive on
-                    this page looking for and could not previously see. */}
+                        Plain flow, not `mcm-stickyfoot` - this page's own
+                        scroll container is short enough that a sticky footer
+                        just floated over the last field instead of sitting
+                        below it. The button now sits at the true bottom of
+                        the form, reached the same way the rest of it is. */}
+                      <div className="flex justify-end border-t border-gray-200 pt-4">
+                        <Button
+                          variant={'primary'}
+                          type="submit"
+                          disabled={PendingProfileUpdate || PendingSelfUpdate}
+                        >
+                          {PendingProfileUpdate || PendingSelfUpdate ? 'Saving...' : 'Save profile'}
+                        </Button>
+                      </div>
+                    </form>
+                  </FormProvider>
+                </div>
+              </div>
+
+              {/* The profile beside this says who you are; this says what
+                  happens when someone calls you, which is the part people
+                  arrive on this page looking for and could not previously
+                  see. Its own card now, next to the form rather than
+                  stacked underneath it. */}
+              <div className="w-full rounded-xl bg-white p-6 shadow-xs lg:min-w-0 lg:max-w-[380px] lg:flex-1">
                 <CallSetupGuide userInfo={userInfoData} />
               </div>
             </div>

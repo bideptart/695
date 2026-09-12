@@ -15,6 +15,7 @@ import { CALL_DIRECTIONS, FORWARD_ICONS } from '@/pages/dashboard/constant';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import ContactNumber from '@/components/custom/contact-number';
+import BlockNumberButton from '@/components/custom/block-number-button';
 import AudioModal from '@/pages/phone/audio-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
@@ -36,6 +37,7 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import TranscriptInfo from '@/pages/phone/transcript-info';
 import AiSessionDetailDrawer from '@/pages/admin-settings/knowledge-base/components/ai-session-detail-drawer';
 import { useRecordingAccess } from '@/hooks/use-recording-access';
+import { formatCallWaitTime } from '@/hooks/use-call-stats';
 
 type CallHistoryDateFilter = {
   from?: string;
@@ -97,13 +99,6 @@ const timeStringToSeconds = (value: string | null | undefined) => {
   return Math.max(0, Math.floor(seconds));
 };
 
-const formatWaitTime = (row: any) => {
-  const durationSeconds = timeStringToSeconds(row?.duration) ?? 0;
-  const billsecSeconds = timeStringToSeconds(row?.billsec) ?? 0;
-  const waitSeconds = Math.max(0, durationSeconds - billsecSeconds);
-
-  return formatSecondsToMMSS(waitSeconds);
-};
 
 const TERMINAL_DIALPAD_SESSION_STATUSES = new Set(['ended', 'failed']);
 
@@ -299,7 +294,7 @@ const CallHistory = ({
       Duration: row?.billsectotal
         ? formatSecondsToMMSS(Number(row?.billsectotal))
         : row?.billsec?.slice(3) || '00:00',
-      'Wait Time': formatWaitTime(row),
+      'Wait Time': formatCallWaitTime(row),
       Charge: row?.charge || '0.00',
     }));
   };
@@ -630,13 +625,31 @@ const CallHistory = ({
             data?.status === 'SUCCESS'
               ? 'answered'
               : data?.status?.toLowerCase()?.replaceAll('_', ' ') || '---';
+          /* Call monitoring's verdict on the call, written by the API once the
+             transcript has been read through. Shown only when it exists, so
+             a call that was never transcribed looks exactly as before. */
+          const sentiment = String(data?.sentiment || '').trim().toLowerCase();
+          const sentimentTone =
+            sentiment === 'negative'
+              ? 'bg-red-50 text-red-700 border-red-200'
+              : sentiment === 'positive'
+                ? 'bg-green-50 text-green-700 border-green-200'
+                : 'bg-gray-50 text-gray-600 border-gray-200';
           return (
-            <div className="w-full flex">
+            <div className="w-full flex items-center gap-1.5 flex-wrap">
               <div
                 className={`flex items-center gap-1 text-[12px] text capitalize rounded-full px-2 py-0.5 ${handleStatus(status)}`}
               >
                 {status}
               </div>
+              {['positive', 'neutral', 'negative'].includes(sentiment) ? (
+                <span
+                  title="Call monitoring: how the call read overall"
+                  className={`text-[11px] capitalize rounded-full border px-2 py-0.5 ${sentimentTone}`}
+                >
+                  {sentiment}
+                </span>
+              ) : null}
             </div>
           );
         },
@@ -657,7 +670,7 @@ const CallHistory = ({
         header: 'Wait Time',
         accessorKey: 'wait_time',
         cell: ({ row }: any) => {
-          return <span>{formatWaitTime(row?.original)}</span>;
+          return <span>{formatCallWaitTime(row?.original)}</span>;
         },
       },
       {
@@ -793,6 +806,9 @@ const CallHistory = ({
                   </span>
                 </CustomTooltip>
               )}
+              {/* Block the outside party of this call, the way the reference
+                  products block from the conversation in front of you. */}
+              <BlockNumberButton number={number} source="call-history" />
               {callLogActionAccess?.sms && (
                 <CustomTooltip text="SMS" side="top">
                   <Button
@@ -832,6 +848,9 @@ const CallHistory = ({
     { label: 'Outgoing Calls', count: callStats?.outbound_calls || 0 },
     { label: 'Missed Calls', count: callStats?.missed_calls || 0 },
     { label: 'Voicemails', count: callStats?.voicemail || 0 },
+    /* Calls the block list stopped. Kept out of Missed on the server, so a
+       blocked caller never looks like somebody the team failed to answer. */
+    { label: 'Blocked', count: callStats?.blocked_calls || 0 },
   ];
   const handleTabClick = (tab: string) => {
     let temp = '';
@@ -845,6 +864,8 @@ const CallHistory = ({
       temp = 'Missed';
     } else if (tab === 'Voicemails') {
       temp = 'Voicemail';
+    } else if (tab === 'Blocked') {
+      temp = 'Blocked';
     }
     if (temp) {
       setFilters([

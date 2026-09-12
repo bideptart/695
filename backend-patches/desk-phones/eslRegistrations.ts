@@ -30,6 +30,23 @@ export function eslConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
 /* The CSV columns `show registrations` prints, in order. */
 const COLUMNS = ["reg_user", "realm", "token", "url", "expires", "network_ip", "network_port", "network_proto", "hostname", "metadata"];
 
+/** Is this registration still current?
+ *
+ * `expires` is an absolute Unix time, and `show registrations` keeps printing
+ * a row after that moment has passed - FreeSWITCH only drops it when its own
+ * cleanup pass comes round. Counting those rows made a phone that had been
+ * unplugged carry on reporting "Registered" for minutes afterwards, which is
+ * exactly the thing this list exists to tell the truth about.
+ *
+ * A row with no usable expiry is kept. The switch has told us it is there and
+ * has not told us when it lapses; throwing it away would invent an outage.
+ */
+export function isCurrent(reg: Pick<LiveRegistration, "expires">, nowMs: number = Date.now()): boolean {
+    const expires = Number(reg?.expires);
+    if (!Number.isFinite(expires) || expires <= 0) return true;
+    return expires * 1000 > nowMs;
+}
+
 /** Parse the CSV body of `show registrations`. Pure; tested. */
 export function parseShowRegistrations(body: string): LiveRegistration[] {
     const lines = String(body ?? "").split(/\r?\n/);
@@ -106,6 +123,7 @@ export async function liveRegistrationsFor(realm: string, env: NodeJS.ProcessEnv
         const map = new Map<string, LiveRegistration>();
         for (const r of parseShowRegistrations(body)) {
             if (r.realm.toLowerCase() !== want) continue;
+            if (!isCurrent(r)) continue;
             map.set(r.user.toLowerCase(), r);
         }
         return map;

@@ -24,9 +24,9 @@ ROWS = [
 
 [M, "Warm (attended) transfer", "PRESENT",
  "Console: Transfer (ask first) exists.", "esl-manager.",
- "Not exercised with a second person. Tracker D3 OPEN: vars.xml force_transfer_context=xfer and att_xfer.lua referenced — xfer now served by router (5 Sep test), att_xfer.lua existence not re-checked.",
+ "D3 CLOSED 10 Sep: att_xfer.lua is absent on host and in the container AND is not needed — the console does the warm transfer in SIP (hold → consult call → REFER with Replaces, dialpad-context); force_transfer_context=xfer is set and the router serves the xfer context (xfer lookup 1000→9088 returns the user bridge; unknown user → not found). Only the two-person call itself is unproven.",
  "Unknown.", "Consult lifecycle, recording continuity across the transfer.", "Recording is per leg — a warm transfer will produce two files (same as ref).", "—",
- "Needs two people + one outside caller.", "Routing-parity G 'Attended transfer and three-way: built, not exercised'.", "Not verified", 2, RP + "; docs/admin-audit-tracker.md D3"],
+ "Needs two people + one outside caller (script in PRESENT-TO-WORKING-TESTS.md).", "10 Sep read-only: path proven (SIP consult+REFER in the console, xfer context served); routing-parity G 'built, not exercised'.", "Path proven (10 Sep); call owed", 2, RP + "; docs/admin-audit-tracker.md D3"],
 
 [M, "Transfer to voicemail / personal hold queue", "PARTIAL",
  "Transfer-to-voicemail BUILT (staged, router): feature code *99<ext> drops the caller into that extension's mailbox, reusing the proven greeting + save-voicemail.lua block (backend-patches/switch/patch_transfer_to_voicemail.py). Console 'To voicemail' button BUILT (stage-column.tsx, transfers to *99<ext> for an internal extension). Personal hold queue still missing.", "None (router feature code).", "Router *99<ext> -> voicemail block.", "Built (staged).",
@@ -46,7 +46,7 @@ ROWS = [
  "Router *70/*7N branch (valet_park=2 today; mod_valet_parking loaded=2). Pickup proven by loopback 5 Sep 19:35; owner's 7 Sep *71 retest inconclusive (far leg silent).",
  "Yes (loopback-proven).", "Parked-calls panel, slot shown on screen, park timeout ring-back, desk-phone BLF for park (ref 3.7).",
  "Slot-rotation patch staged (owner runs). Real outside-call pickup proof still owed.", "—", "esl-manager (valet_parking::info relay) + console panel.",
- "call-park-and-pickup memory 5 & 7 Sep; greps today.", "Live (prior, loopback) + grep today", 2, "memory call-park-and-pickup"],
+ "10 Sep live lookups: *70 → park-auto (valet_park <tenant lot> auto in 71 79), *71 → park-pickup-71; mod_valet_parking loaded; valet_info already shows a lot for one tenant. Outside-call pickup script in PRESENT-TO-WORKING-TESTS.md.", "Dialplan proven (10 Sep); call owed", 2, "memory call-park-and-pickup"],
 
 [M, "Call flip / switch between devices", "MISSING", "Not built.", "None.", "None.", "n/a", "Pull an active call to another device (ref 3.8).", "—", "Gap", "esl-manager + console.",
  "Routing-parity G; desk-phone audit E 'Call flip: missing'.", "Prior audit 8 Sep", 3, RP],
@@ -77,15 +77,15 @@ ROWS = [
  "Forward all calls (voicemail / extension / number / queue / menu / hang up) proven; per-person device list with switches, order and ring time; browser + desk phone ring together.",
  "users.call_forwarding.forward_calls; device list.",
  "STALE-FINDING CORRECTION: person_endpoints.py (live, imported by the router) HONOURS per-device switches (a row off does not ring), the dragged order, simultaneous vs sequential, per-leg timeouts, AND outside forwarding numbers as a carrier leg with a press-1 guard (render_bridge external=person_external_leg, supplied at both call sites 2712/3358). Only the MOBILE leg is skipped, correctly, because nothing registers as mobile yet.",
- "Forward-all yes; device selection no.",
+ "Forward-all yes; device switches unit-proven.",
  "Verified outside forwarding numbers (up to 5) ringing in parallel with press-1 guard (ref 3.12).",
- "Was audited as ignored; the live router honours them. Needs a two-device + outside-number live call to reach WORKING.", "Was gap, now built (live)",
+ "DATA BUG (10 Sep): every live user's outside-number (pstn) device row is saved switched ON with NO number — the screen lets the row save without a number, so the router skips it (skipped=pstn (no number)) on every tenant; the outside leg can never render today. Also no live user has any device switched off (60/60 carry the default 3 rows on). Fix: require a number when the pstn row is on.", "Was gap, now built (live)",
  "Built and live in person_endpoints.py; verification by call owed.",
- "Router read TODAY: person_endpoints.py implements order/switch/sequential/outside-number; both render_bridge sites pass external=person_external_leg. Live (file mtime = service start).", "Code (today) + prior", 3, RP + "; docs/desk-phone-audit-8sep2026/ours.py"],
+ "10 Sep: unit on live person_endpoints.py (32 author tests + own): off desk row absent from the bridge, all-off → empty bridge; pstn row with a number renders the carrier leg with leg_timeout, group_confirm_key=1 press-one file and the company DID as caller ID. No live tenant has data that would show it in a lookup.", "Unit on live copy (10 Sep)", 3, RP + "; docs/desk-phone-audit-8sep2026/ours.py"],
 
 [M, "Find-me / follow-me / sequential ring", "PRESENT",
  "BUILT & LIVE: incoming_calls.type == sequential makes person_endpoints use MODE_ORDER, rendering the bridge with | (one device then the next) and summing leg timeouts to the ceiling; drag order is the row order.", "device_options read by person_endpoints.", "Sequential ring live in the router (render_bridge sep=| for order).", "Yes (built).",
- "Sequential device ring; one next-hop after no-answer exists (ref 3.13).", "Was audited as ignored; live router does it. Live call to confirm ordering.", "Was gap, now built", "Live in person_endpoints.py.", "Code (today).", "Code (today)", 3, RP],
+ "Sequential device ring; one next-hop after no-answer exists (ref 3.13).", "Unit-proven 10 Sep. The one live sequential person (ext 5398) is on Busy presence, so a live lookup lands on the busy rule before the bridge — a real call needs them Available.", "Was gap, now built", "Live in person_endpoints.py.", "10 Sep unit on live copy: sequential renders [leg_timeout=10]web | [leg_timeout=15]desk, total 25 s capped at the company ceiling; simultaneous control uses ','.", "Unit on live copy (10 Sep)", 3, RP],
 
 [M, "Executive assistant / delegation", "MISSING", "Not built; no shared line appearance.", "None.", "None.", "n/a", "Pairing, answer-on-behalf, EA caller ID (ref 3.14).", "—", "Gap", "Router + people screen.",
  "Routing-parity F 'Executive assistant: missing'.", "Prior audit 8 Sep", 3, RP],

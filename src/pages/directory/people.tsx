@@ -19,8 +19,10 @@ import {
 import RemovedPeople from './people-removed';
 import { useDirectoryFavourites } from './use-directory-favourites';
 import { useUser } from '@/hooks/use-user';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  assignRoleBulkUsers,
+  getRoleList,
   deleteMember,
   reactivateMember,
   removeAssignNumber,
@@ -40,6 +42,7 @@ import {
 } from '@/hooks/use-presence-control';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import RoleChangeModal from '@/pages/admin-settings/people/role-change-modal';
+import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import AssignCallerIdModal from '@/pages/admin-settings/people/add-users/assign-caller-id-modal';
 import AddUsers from '@/pages/admin-settings/people/add-users';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
@@ -107,6 +110,50 @@ const TONE_CLASS: Record<string, string> = {
   idle: 'tag neu',
 };
 
+/** Columns a supervisor can order the roster by. */
+export type SortKey = 'name' | 'roleLabel' | 'state' | 'department' | 'location' | 'presence';
+
+/* Sorts the way a person reads a name list: case-insensitively, with an empty
+   value last whichever direction the column is pointing. */
+const compareBy = (key: SortKey, desc: boolean) => (left: any, right: any) => {
+  const a = String(left?.[key] ?? '').trim();
+  const b = String(right?.[key] ?? '').trim();
+  const aEmpty = !a || a === '—';
+  const bEmpty = !b || b === '—';
+  if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
+  const compared = a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+  return desc ? -compared : compared;
+};
+
+/**
+ * One sortable column heading.
+ *
+ * Sorting orders the WHOLE company: picking a column puts the roster into its
+ * whole-roster load, so the first name in the list is the first name in the
+ * company rather than the first on page one.
+ */
+const SortHeader = ({
+  sortKey,
+  label,
+  sort,
+  onSort,
+}: {
+  sortKey: SortKey;
+  label: string;
+  sort: { key: SortKey; desc: boolean } | null;
+  onSort: (key: SortKey) => void;
+}) => {
+  const active = sort?.key === sortKey;
+  return (
+    <th aria-sort={active ? (sort?.desc ? 'descending' : 'ascending') : 'none'}>
+      <button type="button" className="mcm-sort" onClick={() => onSort(sortKey)}>
+        {label}
+        <span className="mcm-sort-mark">{active ? (sort?.desc ? '\u25BC' : '\u25B2') : '\u21C5'}</span>
+      </button>
+    </th>
+  );
+};
+
 const PAGE_SIZE = 50;
 
 const People = () => {
@@ -124,11 +171,26 @@ const People = () => {
     setPage(1);
   }, [debouncedSearch, location]);
 
+  const [department, setDepartment] = useState('All');
+  const [presence, setPresence] = useState('Any');
+  const [status, setStatus] = useState('Any');
+
+  /* Groups, Presence and Status are decided here rather than by the server —
+     presence is live socket state and neither groups nor the invited/suspended
+     state is a column on the users table. So the moment one of them (or a sort)
+     is in play the screen needs the whole company in hand, not one page of it,
+     or a match on page two would simply not exist. */
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
+  const [exportAll, setExportAll] = useState(false);
+  const needsWholeRoster =
+    department !== 'All' || presence !== 'Any' || status !== 'Any' || Boolean(sort) || exportAll;
+
   const { rows, isLoading, isFetching, total, totalPages, locationNames, myScope } = usePeopleRows({
     page,
     limit: PAGE_SIZE,
     search: debouncedSearch,
     location,
+    loadAll: needsWholeRoster,
   });
 
   const { user } = useUser();
@@ -274,10 +336,7 @@ const People = () => {
   const [assigningCallerId, setAssigningCallerId] = useState<PersonRow | null>(null);
   const [inviting, setInviting] = useState(false);
 
-  const [department, setDepartment] = useState('All');
   const { isFavourite, toggleFavourite } = useDirectoryFavourites();
-  const [presence, setPresence] = useState('Any');
-  const [status, setStatus] = useState('Any');
   const [open, setOpen] = useState<PersonRow | null>(null);
   const [editing, setEditing] = useState<PersonRow | null>(null);
 
@@ -297,40 +356,160 @@ const People = () => {
     return ['Any', ...Array.from(found).sort()];
   }, [rows]);
 
-  /* Search and location already went to the server; this narrows the page
-     that came back by the three filters the server does not know about. */
+  /* Search and location went to the server. Groups, Presence and Status are
+     applied here — across the WHOLE roster, because `needsWholeRoster` had the
+     hook fetch every page as soon as one of them was picked. */
   const statusFilter = stateOfStatusFilter(status);
+  const matching = useMemo(() => {
+    const filtered = rows.filter((row) => {
+      if (department !== 'All' && row.department !== department) return false;
+      if (presence !== 'Any' && row.presence !== presence) return false;
+      if (statusFilter && row.state !== statusFilter) return false;
+      return true;
+    });
+    return sort ? [...filtered].sort(compareBy(sort.key, sort.desc)) : filtered;
+  }, [rows, department, presence, statusFilter, sort]);
+
+  /* When the whole roster is in hand the server's paging no longer applies, so
+     the page is cut here; otherwise the server already sent one page. */
   const visible = useMemo(
     () =>
-      rows.filter((row) => {
-        if (department !== 'All' && row.department !== department) return false;
-        if (presence !== 'Any' && row.presence !== presence) return false;
-        if (statusFilter && row.state !== statusFilter) return false;
-        return true;
-      }),
-    [rows, department, presence, statusFilter],
+      needsWholeRoster ? matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : matching,
+    [matching, needsWholeRoster, page],
   );
+
+  const shownTotal = needsWholeRoster ? matching.length : total;
+  const shownTotalPages = needsWholeRoster
+    ? Math.max(1, Math.ceil(matching.length / PAGE_SIZE))
+    : totalPages;
+
+  /* A filter or a sort can leave the current page past the end of the result. */
+  useEffect(() => {
+    if (page > shownTotalPages) setPage(shownTotalPages);
+  }, [page, shownTotalPages]);
+
+  const toggleSort = (key: SortKey) => {
+    setPage(1);
+    setSort((current) =>
+      current?.key === key ? (current.desc ? null : { key, desc: true }) : { key, desc: false },
+    );
+  };
+
+  /* ── working on several people at once ──────────────────────────────
+     Every bulk action is the single-person action repeated, because that is
+     what the API offers: there is no bulk endpoint, so the screen must not
+     pretend one call is happening. Each person is reported on, and a refusal
+     for one (the server will not let anybody suspend themselves, or remove the
+     last administrator) does not stop the rest. */
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const canBulk = canDelete || canEdit;
+  const selectedRows = useMemo(
+    () => visible.filter((row) => selected.has(row.uuid)),
+    [visible, selected],
+  );
+  const allOnPageSelected = visible.length > 0 && visible.every((row) => selected.has(row.uuid));
+  const togglePage = () =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allOnPageSelected) visible.forEach((row) => next.delete(row.uuid));
+      else visible.forEach((row) => next.add(row.uuid));
+      return next;
+    });
+  const toggleOne = (uuid: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(uuid)) next.delete(uuid);
+      else next.add(uuid);
+      return next;
+    });
+  /* A filter or a page change must not leave invisible people selected. */
+  useEffect(() => {
+    setSelected(new Set());
+  }, [department, presence, status, location, debouncedSearch, page]);
+
+  const [bulkAction, setBulkAction] = useState<'delete' | 'suspend' | 'role' | null>(null);
+  const [bulkRole, setBulkRole] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  /* Roles have a real bulk endpoint, so that one is a single call. Remove and
+     suspend do not, so they are the single-person call repeated. */
+  const { data: bulkRoleOptions = [] } = useQuery({
+    queryKey: ['useRolesList', false],
+    queryFn: () => getRoleList(),
+    select: (response: any) =>
+      (response?.data?.data?.result?.rows || []).map((role: any) => ({
+        label: roleDisplayName(role?.name),
+        value: String(role?.type || '').toLowerCase() === 'custom' ? role?.uuid : role?.role_uuid,
+      })),
+    enabled: bulkAction === 'role',
+  });
+
+  const runBulk = async () => {
+    if (!bulkAction || !selectedRows.length) return;
+    setBulkBusy(true);
+    let done = 0;
+    const failed: string[] = [];
+
+    if (bulkAction === 'role') {
+      if (!bulkRole) {
+        setBulkBusy(false);
+        return;
+      }
+      try {
+        await assignRoleBulkUsers({
+          role_uuid: bulkRole,
+          users: selectedRows.map((row) => row.uuid),
+        });
+        done = selectedRows.length;
+      } catch {
+        failed.push(...selectedRows.map((row) => row.name));
+      }
+    } else {
+      for (const row of selectedRows) {
+        try {
+          if (bulkAction === 'delete') await deleteMember(row.uuid);
+          else await suspendMember(row.uuid);
+          done += 1;
+        } catch {
+          failed.push(row.name);
+        }
+      }
+    }
+
+    setBulkBusy(false);
+    setBulkAction(null);
+    setBulkRole('');
+    setSelected(new Set());
+    queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
+    queryClient.invalidateQueries({ queryKey: ['directoryPersonStates'] });
+    queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+    invalidateGlobalUsersDirectory(queryClient);
+    handleAlert({
+      text: failed.length
+        ? `${done} done, ${failed.length} refused by the server: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? '…' : ''}`
+        : `${done} ${done === 1 ? 'person' : 'people'} updated`,
+      type: failed.length ? 'error' : 'success',
+    });
+  };
 
   const onQueue = rows.filter((row) => row.tone === 'good').length;
 
-  const pageFirst = total ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const pageLast = Math.min(page * PAGE_SIZE, total);
-  const pageIsEverybody = totalPages <= 1 && !debouncedSearch.trim() && location === 'All';
-  const exportIsEverybody = pageIsEverybody && visible.length === rows.length;
+  const pageFirst = shownTotal ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const pageLast = Math.min(page * PAGE_SIZE, shownTotal);
 
   /* Take the roster away as a spreadsheet.
    *
-   * The platform has no export of any kind for people, so this is built here
-   * out of the list already on screen. It exports exactly the rows on screen —
-   * this page, after the filters — and never claims more: a file labelled
-   * "everybody" that quietly holds one page of fifty is worse than no export.
-   * The button says how many rows are in it and what they are.
+   * The platform has no people export of its own, so this is built here. It
+   * used to hold whatever was on screen — one page of fifty — which is worse
+   * than no export for anyone with a real company. Now it walks every page of
+   * the list endpoint first, so "Export all" means all of them; the filters
+   * that are on still apply, and the button says which of the two it is.
    *
    * The file starts with a byte-order mark because otherwise a spreadsheet
    * opening it on Windows reads the accents in people's names as rubbish. */
-  const exportRoster = () => {
+  const writeCsv = (exportRows: PersonRow[]) => {
     const csv = buildRosterCsv(
-      visible.map((row) =>
+      exportRows.map((row) =>
         toExportRow(
           row.raw,
           row.department && row.department !== '—' ? row.department.split(', ') : [],
@@ -348,6 +527,23 @@ const People = () => {
     link.click();
     URL.revokeObjectURL(url);
   };
+
+  /* Export asks the hook for the whole company first, then writes what it
+     shaped — one row-shaping path, so the file carries the same groups,
+     numbers and roles the table does. */
+  const exportRoster = () => {
+    if (needsWholeRoster || shownTotalPages <= 1) {
+      writeCsv(matching);
+      return;
+    }
+    setExportAll(true);
+  };
+
+  useEffect(() => {
+    if (!exportAll || isFetching) return;
+    writeCsv(matching);
+    setExportAll(false);
+  }, [exportAll, isFetching, matching]);
 
   return (
     <>
@@ -370,18 +566,16 @@ const People = () => {
             <button
               type="button"
               className="btn ghost"
-              disabled={!visible.length}
+              disabled={!visible.length || exportAll}
               title={
-                exportIsEverybody
-                  ? `Download everybody (${visible.length}) as a spreadsheet`
-                  : `Downloads the ${visible.length} people shown on this page, not the whole company (${total})`
+                needsWholeRoster || shownTotalPages <= 1
+                  ? `Download all ${matching.length} matching people as a spreadsheet`
+                  : `Downloads every one of the ${shownTotal} people this filter matches`
               }
               onClick={exportRoster}
             >
               <Ic n="dl" />
-              {exportIsEverybody
-                ? `Export all ${visible.length}`
-                : `Export ${visible.length} on this page`}
+              {exportAll ? 'Preparing…' : `Export all ${shownTotal}`}
             </button>
             {canInvite ? (
               <button type="button" className="btn primary" onClick={() => setInviting(true)}>
@@ -470,30 +664,84 @@ const People = () => {
           </button>
         </div>
 
+        {/* What can be done to several people at once. It appears only when
+            something is selected, and it names the number so nobody acts on a
+            selection they have forgotten about. */}
+        {tab === 'people' && canBulk && selected.size ? (
+          <div className="mcm-bulkbar">
+            <span className="num" style={{ fontWeight: 800 }}>
+              {selected.size} selected
+            </span>
+            {canEdit ? (
+              <button type="button" className="mini" onClick={() => setBulkAction('role')}>
+                Change role
+              </button>
+            ) : null}
+            {canEdit ? (
+              <button type="button" className="mini" onClick={() => setBulkAction('suspend')}>
+                Suspend
+              </button>
+            ) : null}
+            {canDelete ? (
+              <button type="button" className="mini danger" onClick={() => setBulkAction('delete')}>
+                Remove
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="mini"
+              style={{ marginLeft: 'auto' }}
+              onClick={() => setSelected(new Set())}
+            >
+              Clear
+            </button>
+          </div>
+        ) : null}
+
         {tab === 'removed' ? (
           <RemovedPeople canRestore={canDelete} />
         ) : (
         <table>
           <thead>
             <tr>
-              <th>Person</th>
-              <th>Role</th>
-              <th>Status</th>
-              <th>Groups</th>
-              <th>Location</th>
+              {canBulk ? (
+                <th style={{ width: 34 }}>
+                  <input
+                    type="checkbox"
+                    aria-label={allOnPageSelected ? 'Clear selection' : 'Select everyone on this page'}
+                    checked={allOnPageSelected}
+                    onChange={togglePage}
+                  />
+                </th>
+              ) : null}
+              <SortHeader sortKey="name" label="Person" sort={sort} onSort={toggleSort} />
+              <SortHeader sortKey="roleLabel" label="Role" sort={sort} onSort={toggleSort} />
+              <SortHeader sortKey="state" label="Status" sort={sort} onSort={toggleSort} />
+              <SortHeader sortKey="department" label="Groups" sort={sort} onSort={toggleSort} />
+              <SortHeader sortKey="location" label="Location" sort={sort} onSort={toggleSort} />
               <th>Numbers</th>
               <th>Queues</th>
               <th>Skills</th>
-              <th>Presence</th>
+              <SortHeader sortKey="presence" label="Presence" sort={sort} onSort={toggleSort} />
               <th>Contact</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
-              <EmptyRow span={10} message="Loading the roster…" />
+              <EmptyRow span={canBulk ? 11 : 10} message="Loading the roster…" />
             ) : visible.length ? (
               visible.map((row: PersonRow) => (
                 <tr key={row.uuid}>
+                  {canBulk ? (
+                    <td onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${row.name}`}
+                        checked={selected.has(row.uuid)}
+                        onChange={() => toggleOne(row.uuid)}
+                      />
+                    </td>
+                  ) : null}
                   <td>
                     <span className="flex items-center gap-2.5">
                       <CustomAvatar name={row.name} image={row.image} size="30" />
@@ -776,10 +1024,12 @@ const People = () => {
               ))
             ) : (
               <EmptyRow
-                span={10}
+                span={canBulk ? 11 : 10}
                 message={
                   rows.length
-                    ? 'Nobody on this page matches those filters.'
+                    ? /* The filters now run over the whole company, so this
+                         really does mean nobody — not "nobody on this page". */
+                      'Nobody in the company matches those filters.'
                     : debouncedSearch.trim() || location !== 'All'
                       ? 'Nobody matches that search.'
                       : 'No people yet.'
@@ -975,6 +1225,65 @@ const People = () => {
           content={<AddUsers setDrawerState={() => setInviting(false)} />}
         />
       )}
+
+      {/* Several people at once. The dialog names every one of them: the
+          single-person removal shows what would break, and this cannot (it
+          would be one impact check per person), so the least it can do is make
+          the admin read the list before it acts. */}
+      <AlertConfirm
+        {...{
+          apiLoading: bulkBusy,
+          open: Boolean(bulkAction),
+          setOpen: (value: boolean) => !value && setBulkAction(null),
+          onConfirm: runBulk,
+          onCancel: () => setBulkAction(null),
+          onClose: () => setBulkAction(null),
+          confirmBtnText:
+            bulkAction === 'delete'
+              ? `Remove ${selectedRows.length}`
+              : bulkAction === 'suspend'
+                ? `Suspend ${selectedRows.length}`
+                : `Change ${selectedRows.length}`,
+          closeBtnText: 'Cancel',
+          confirmBtnDisabled: bulkAction === 'role' && !bulkRole,
+          className: 'w-full sm:w-2/3 md:w-1/2 lg:w-2/5 p-3',
+          descriptionTextComp: (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontWeight: 700 }}>
+                {bulkAction === 'delete'
+                  ? `Remove ${selectedRows.length} ${selectedRows.length === 1 ? 'person' : 'people'}?`
+                  : bulkAction === 'suspend'
+                    ? `Suspend ${selectedRows.length} ${selectedRows.length === 1 ? 'person' : 'people'}?`
+                    : `Give ${selectedRows.length} ${selectedRows.length === 1 ? 'person' : 'people'} a new role`}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5 }}>
+                {selectedRows.map((row) => row.name).join(', ')}
+              </div>
+              {bulkAction === 'role' ? (
+                <select
+                  className="mcm-input"
+                  value={bulkRole}
+                  onChange={(event) => setBulkRole(event.target.value)}
+                >
+                  <option value="">Choose a role…</option>
+                  {bulkRoleOptions.map((option: any) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              <div style={{ fontSize: 11.5, color: 'var(--ink-4)' }}>
+                {bulkAction === 'delete'
+                  ? 'Removed people can be restored from the Removed tab for 72 hours. The server still refuses anyone it protects — the last administrator, or yourself.'
+                  : bulkAction === 'suspend'
+                    ? 'Suspending blocks their login immediately; their phone stops once the switch update is applied. The server refuses to suspend you or the account owner.'
+                    : 'Roles cannot be changed for anyone who has not accepted their invite yet; the server refuses those.'}
+              </div>
+            </div>
+          ),
+        }}
+      />
 
       <AlertConfirm
         {...{

@@ -59,6 +59,16 @@ const CaptainScenarios = lazy(() => import('@/pages/admin-settings/captain/scena
 const CaptainActions = lazy(() => import('@/pages/admin-settings/captain/actions'));
 const CaptainInboxes = lazy(() => import('@/pages/admin-settings/captain/inboxes'));
 const CaptainSettings = lazy(() => import('@/pages/admin-settings/captain/settings'));
+const CaptainToolkitDetail = lazy(() => import('@/pages/admin-settings/captain/toolkit-detail'));
+const CaptainToolWizard = lazy(() => import('@/pages/admin-settings/captain/tool-wizard'));
+const CaptainWidgets = lazy(() => import('@/pages/admin-settings/captain/widgets'));
+const CaptainWidgetBuilder = lazy(() => import('@/pages/admin-settings/captain/widget-builder'));
+const CaptainSubmissions = lazy(() => import('@/pages/admin-settings/captain/submissions'));
+const CaptainInboxConversations = lazy(() => import('@/pages/admin-settings/captain/inbox-conversations'));
+const CaptainConversations = lazy(() => import('@/pages/admin-settings/captain/conversations'));
+const CaptainGuardrails = lazy(() => import('@/pages/admin-settings/captain/guardrails'));
+const CaptainResponseGuidelines = lazy(() => import('@/pages/admin-settings/captain/response-guidelines'));
+const CaptainVoiceCalls = lazy(() => import('@/pages/admin-settings/captain/voice-calls'));
 const CompanyLayout = lazy(() => import('@/pages/admin-settings/company/company-layout'));
 const CompanyPhoneRules = lazy(() => import('@/pages/admin-settings/company/page-phone-rules'));
 const CompanyGreetings = lazy(() => import('@/pages/admin-settings/company/page-greetings'));
@@ -105,6 +115,8 @@ const AllRecording = lazy(() => import('@/pages/video-meetings/recordings/all-re
 const MyRecording = lazy(() => import('@/pages/video-meetings/recordings/my-recording'));
 const CallQueues = lazy(() => import('@/pages/admin-settings/phone-systems/call-queue'));
 const SkillsPage = lazy(() => import('@/pages/admin-settings/phone-systems/skills'));
+const CoachingTeamsPage = lazy(() => import('@/pages/admin-settings/phone-systems/coaching-teams'));
+const CoachingPage = lazy(() => import('@/pages/coaching'));
 const GreetingDetailsPage = lazy(() => import('@/pages/greetings'));
 const GreetingContent = lazy(() => import('@/pages/greetings/greetings-content'));
 const Plan = lazy(loadBillingPlan);
@@ -138,6 +150,7 @@ const CallHandling = lazy(() => import('@/pages/admin-settings/templates/call-ha
 const Pricing = lazy(() => import('@/pages/pricing'));
 const SignUp = lazy(() => import('@/pages/signup'));
 const SignUpPayment = lazy(() => import('@/pages/signup/payment'));
+const GetStarted = lazy(() => import('@/pages/get-started'));
 const PaymentSuccess = lazy(() => import('@/pages/signup/payment-success'));
 const PhoneLines = lazy(() => import('@/pages/signup/phone-lines'));
 const AllCallMonitoring = lazy(() => import('@/pages/monitoring/all-calls'));
@@ -150,10 +163,8 @@ const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
 const CalendarPage = lazy(() => import('@/pages/video-meetings/Calender'));
 const SharedWithMe = lazy(() => import('@/pages/video-meetings/recordings/shared-wth-me'));
-const Zapier = lazy(() => import('@/pages/integration/data-reporting/zapier'));
 const GeneralSettings = lazy(() => import('@/pages/integration/data-reporting/general-settings'));
 const UserActivity = lazy(() => import('@/pages/activity/user-activity'));
-const ManageWebhook = lazy(() => import('@/pages/integration/data-reporting/manage-webhook'));
 const AutoDialer = lazy(() => import('@/pages/auto-dialer'));
 const CallScripts = lazy(() => import('@/pages/auto-dialer/call-scripts'));
 const DispositionsList = lazy(() => import('@/pages/auto-dialer/dispositions'));
@@ -236,7 +247,8 @@ const BILLING_ELEMENTS: Record<string, ReactElement> = {
 };
 /* Admin ▸ Users reuses the Directory screens rather than keeping a second,
    older implementation of the same lists. Same components, same actions. */
-const DirectoryPeople = lazy(() => import('@/pages/directory/people'));
+/* Admin › People is the single People screen (10 Sep 2026); Directory › People stays the lookup. */
+const AdminPeople = lazy(() => import('@/pages/admin-settings/people'));
 const DeskPhones = lazy(() => import('@/pages/admin-settings/people/desk-phones'));
 const DirectoryGroups = lazy(() => import('@/pages/directory/groups'));
 const DirectoryRoles = lazy(() => import('@/pages/directory/roles'));
@@ -273,7 +285,28 @@ const PlanPendingGuard = lazy(() => import('@/auth/plan-pending-guard'));
 const HubspotDialer = lazy(() => import('@/pages/hubspot-dialer'));
 const CrmWidget = lazy(() => import('@/pages/crm-widget/widget-shell'));
 
+/**
+ * Composio OAuth popup lands here after a successful connection. It only has to
+ * close itself, so it is a plain component rather than a lazy import.
+ */
+function OAuthSuccess() {
+  window.close();
+  return (
+    <p style={{ fontFamily: 'sans-serif', textAlign: 'center', marginTop: '40px', color: '#555' }}>
+      Connected! You can close this window.
+    </p>
+  );
+}
+
 export const router = createBrowserRouter([
+  {
+    // Composio OAuth popup lands here after a successful connection. Must be
+    // outside the auth wrapper so the popup can close itself without needing a
+    // logged-in session.
+    path: '/oauth-success',
+    element: <OAuthSuccess />,
+    id: 'oauth-success',
+  },
   {
     // No AuthProvider here on purpose -- see widget-shell.tsx. A redirect out of
     // this route lands somewhere the embedding CRM is not allowed to frame.
@@ -334,6 +367,13 @@ export const router = createBrowserRouter([
         path: 'sign-up',
         element: <SignUp />,
         id: 'sign-up',
+      },
+      {
+        /* The new sign-up, trial and purchase flow. Lives beside /sign-up until
+           the pricing page's switch sends people here. */
+        path: 'get-started',
+        element: <GetStarted />,
+        id: 'get-started',
       },
       {
         path: 'payment',
@@ -743,8 +783,6 @@ export const router = createBrowserRouter([
                 element: <Outlet />,
                 children: [
                   { index: true, element: <GeneralSettings /> },
-                  { path: 'zapier', element: <Zapier /> },
-                  { path: 'manage-webhook', element: <ManageWebhook /> },
                   { path: 'general-settings', element: <GeneralSettings /> },
                 ],
               },
@@ -869,9 +907,49 @@ export const router = createBrowserRouter([
             element: <CaptainActions />,
           },
           {
+            path: 'captain/actions/toolkit/:slug',
+            id: 'captain-toolkit-detail',
+            element: <CaptainToolkitDetail />,
+          },
+          {
+            path: 'captain/tools/new',
+            id: 'captain-tool-new',
+            element: <CaptainToolWizard />,
+          },
+          {
+            path: 'captain/tools/edit',
+            id: 'captain-tool-edit',
+            element: <CaptainToolWizard />,
+          },
+          {
+            path: 'captain/widgets',
+            id: 'captain-widgets',
+            element: <CaptainWidgets />,
+          },
+          {
+            path: 'captain/widgets/:widgetId',
+            id: 'captain-widget-builder',
+            element: <CaptainWidgetBuilder />,
+          },
+          {
+            path: 'captain/submissions',
+            id: 'captain-submissions',
+            element: <CaptainSubmissions />,
+          },
+          {
             path: 'captain/inboxes',
             id: 'captain-inboxes',
             element: <CaptainInboxes />,
+          },
+          {
+            path: 'captain/inboxes/:inboxId/conversations',
+            id: 'captain-inbox-conversations',
+            element: <CaptainInboxConversations />,
+          },
+          {
+            path: 'captain/inboxes/:inboxId/conversations/:conversationId',
+            id: 'captain-inbox-conversation-detail',
+            element: <CaptainInboxConversations />,
           },
           {
             path: 'captain/inboxes/:inboxId',
@@ -884,9 +962,39 @@ export const router = createBrowserRouter([
             element: <CaptainInboxes />,
           },
           {
-            path: 'captain/settings',
+            path: 'captain/conversations',
+            id: 'captain-conversations',
+            element: <CaptainConversations />,
+          },
+          {
+            path: 'captain/conversations/:conversationId',
+            id: 'captain-conversation-detail',
+            element: <CaptainConversations />,
+          },
+          {
+          path: 'captain/settings',
             id: 'captain-settings',
             element: <CaptainSettings />,
+          },
+          {
+            path: 'captain/settings/guardrails',
+            id: 'captain-guardrails',
+            element: <CaptainGuardrails />,
+          },
+          {
+            path: 'captain/settings/response-guidelines',
+            id: 'captain-response-guidelines',
+            element: <CaptainResponseGuidelines />,
+          },
+          {
+            path: 'captain/voice-calls',
+            id: 'captain-voice-calls',
+            element: <CaptainVoiceCalls />,
+          },
+          {
+            path: 'captain/voice-calls/:inboxId',
+            id: 'captain-voice-calls-detail',
+            element: <CaptainVoiceCalls />,
           },
           {
             /* People, not "users/extension". An extension is a number a person
@@ -895,7 +1003,7 @@ export const router = createBrowserRouter([
             id: 'people',
             element: (
               <ProtectedRoute
-                element={<DirectoryPeople />}
+                element={<AdminPeople />}
                 guard={{
                   permission: 'account_setting.access.USER.action.view',
                 }}
@@ -1216,6 +1324,22 @@ export const router = createBrowserRouter([
                     element={<CallQueues />}
                     guard={{
                       feature: 'phone_system_action.access.QUEUE',
+                      permission: 'phone_system_action.action.view',
+                    }}
+                  />
+                ),
+              },
+              {
+                /* Coaching teams are a kind of team, like groups, so they
+                   share the group permission rather than waiting on a key of
+                   their own. */
+                path: 'coaching-teams',
+                id: 'coaching-teams',
+                element: (
+                  <ProtectedRoute
+                    element={<CoachingTeamsPage />}
+                    guard={{
+                      feature: 'phone_system_action.access.DEPARTMENT',
                       permission: 'phone_system_action.action.view',
                     }}
                   />
@@ -1757,6 +1881,16 @@ export const router = createBrowserRouter([
               />
             ),
           },
+          {
+            /* "Campaign Workspace" in this same sidebar (campaignMenuItems)
+               links here rather than to the standalone `/my-campaigns` below,
+               so the sidebar it was clicked from stays on screen instead of
+               unmounting with the rest of this layout. Same component either
+               way - `/my-campaigns` stays for the other places that already
+               navigate straight to it (leaving a campaign, global search). */
+            path: 'my-campaigns',
+            element: <MyCampaignListStandalone />,
+          },
         ],
       },
 
@@ -1845,6 +1979,13 @@ export const router = createBrowserRouter([
           { path: 'type-prompt', element: <Navigate to="../prompts" replace /> },
           { path: 'type-voicemail', element: <Navigate to="../voicemail" replace /> },
         ],
+      },
+      {
+        /* The coach's own page. No plan or permission key: being named a
+           coach on a team is the permission, and the page says so when the
+           signed-in person coaches nobody. */
+        path: 'coaching',
+        element: <ProtectedRoute element={<CoachingPage />} />,
       },
       {
         path: 'monitoring',
@@ -2026,14 +2167,6 @@ export const router = createBrowserRouter([
           {
             path: 'data-reporting',
             children: [
-              {
-                path: 'zapier',
-                element: <Zapier />,
-              },
-              {
-                path: 'manage-webhook',
-                element: <ManageWebhook />,
-              },
               {
                 path: 'general-settings',
                 element: <GeneralSettings />,

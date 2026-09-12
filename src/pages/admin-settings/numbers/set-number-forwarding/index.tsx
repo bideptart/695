@@ -12,6 +12,7 @@ import { FC, useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { callForwardingSchema } from './schema';
+import { normaliseGeoRoutes, serialiseGeoRoutes } from '@/lib/geo-routes';
 import { callForwarding, upsertCallHandlingTemplate } from '@/services/api';
 import {
   getHolidaysFormVal,
@@ -243,6 +244,9 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
     const { welcome = {}, hold = {}, voicemail = {} } = media;
 
     const request = {
+      /* Caller-location rules (Route by caller location on the Call handling tab);
+         the switch reads them as geo_routes, longest prefix wins. */
+      geo_routes: serialiseGeoRoutes(watch('geoRoutes')),
       condition: {
         transcription: transcription,
         ai_call_monitoring: ai_call_monitoring,
@@ -475,6 +479,7 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
       ai_call_monitoring: condition?.ai_call_monitoring || false,
     });
 
+    setValue('geoRoutes', normaliseGeoRoutes(forwardActions?.geo_routes));
     setValue('callHandling', {
       businessHours: {
         // ai_forward_to: {

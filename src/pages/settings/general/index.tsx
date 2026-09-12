@@ -2,15 +2,12 @@
 import CommonSettingPermission from '@/components/common-settings';
 import { Button } from '@/components/ui/button';
 import { POLICY_FIELDS, useCompanyPolicy, type PolicyField } from '@/lib/company-policy';
-import { getHolidaysFormVal, getHolidaysPayload, handleAlert } from '@/lib/utils';
+import { getHolidaysFormVal, handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
-import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/pages/admin-settings/numbers/set-number-forwarding/constants';
-import {
-  FORWARDING_TAB_CONSTANT,
-  settingsInitialState,
-} from '@/pages/admin-settings/constants';
+import { FORWARDING_TAB_CONSTANT, settingsInitialState } from '@/pages/admin-settings/constants';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
 import { updateUserSettings } from '@/services/api';
+import { buildPreferencesPayload, parseSettings } from './preferences-payload';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -28,18 +25,6 @@ import {
 interface GeneralProps {
   heading?: string;
 }
-
-/* The record arrives parsed or as JSON text, depending on the caller. */
-const parseSettings = (value: unknown): Record<string, any> => {
-  if (!value) return {};
-  if (typeof value === 'object') return value as Record<string, any>;
-  try {
-    const parsed = JSON.parse(String(value));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-};
 
 /* Named for what the sidebar calls it. "General" was the old tab name and no
    longer matches the menu item that opens this page. */
@@ -93,83 +78,15 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
   });
 
   const onSubmit = () => {
-    const {
-      display_number: { masking = {}, incoming = {}, show_number_if_blocked = 'NO' } = {},
-      operational_hours = {},
-      ...restSettings
-    }: any = watch('settings');
-
-    /* The save endpoint replaces the whole `settings` column with what it is
-       sent, and this form only ever hydrates the keys it shows. So any key
-       another screen wrote to the person's record was deleted the first time
-       Submit was pressed here. The one that matters most is
-       `international_calling` - the admin's per-person rule on calling abroad,
-       and the only per-person key the switch actually reads. Starting from the
-       stored record and laying the form's keys over it keeps everything this
-       page does not know about, now and for keys added later. */
-    const storedSettings = parseSettings(userInfoData?.settings);
-    const tempSettings = {
-      ...storedSettings,
-      ...restSettings,
-      display_number: {
-        incoming,
-        masking: {
-          type: masking?.type?.value,
-          label: masking?.type?.label,
-          value: masking?.value,
-        },
-        show_number_if_blocked,
-      },
-
-      operational_hours: {
-        type: operational_hours?.type,
-        value: operational_hours?.value || CUSTOM_HOURS_SCHEDULE_OPTIONS,
-        holidays: operational_hours?.holidays?.length
-          ? getHolidaysPayload(operational_hours.holidays)
-          : [],
-        regional: {
-          country: operational_hours?.regional?.country,
-          timezone: operational_hours?.regional?.timezone,
-          time_format: operational_hours?.regional?.time_format,
-          country_code: operational_hours?.regional?.country_code,
-        },
-        closed_hour_action: {
-          type: operational_hours?.closed_hour_action?.type?.value,
-          value: operational_hours?.closed_hour_action?.value?.value,
-          enabled: operational_hours?.closed_hour_action?.enabled,
-          personal: operational_hours?.closed_hour_action?.personal,
-          type_label: operational_hours?.closed_hour_action?.type?.label,
-          value_label: operational_hours?.closed_hour_action?.value?.label,
-        },
-      },
-    };
-
+    /* The save endpoint replaces the whole `settings` column, so the body is
+       built from the stored record with the form's keys laid over it — see
+       preferences-payload.ts, where that rule is tested. */
     const payload = {
       key: 'settings',
-      value: removeOverride(tempSettings),
+      value: buildPreferencesPayload(parseSettings(userInfoData?.settings), watch('settings')),
     };
     mutateGeneralSettings(payload);
   };
-
-  /* Company rule flags describe what the company does to a person; they are not
-     part of that person's own settings. `override` was already stripped for that
-     reason, and `apply`/`locked` are the same flag split in two, so all three go.
-     Left in, this page would save the company's rule back onto the individual
-     record, and the lock would then be read from the wrong level. */
-  const RULE_FLAG_KEYS = ['override', 'apply', 'locked'];
-
-  function removeOverride<T>(obj: T): T {
-    if (Array.isArray(obj)) {
-      return obj.map(removeOverride) as unknown as T;
-    } else if (typeof obj === 'object' && obj !== null) {
-      return Object.fromEntries(
-        Object.entries(obj)
-          .filter(([key]) => !RULE_FLAG_KEYS.includes(key))
-          .map(([key, value]) => [key, removeOverride(value)]),
-      ) as unknown as T;
-    }
-    return obj;
-  }
 
   useEffect(() => {
     if (userInfoData) {
@@ -276,18 +193,14 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     not read. */}
                 <div className="mb-3 flex flex-col gap-2">
                   <LiveNote title="Business Hours: Active">
-                    Your own hours are followed. Outside them, a caller goes where your closed-hours
-                    setting says, or to your voicemail if you have not chosen anything.{' '}
-                    {DIRECT_CALLS_ONLY_WORDING}
+                    Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING}
                   </LiveNote>
                   <NotAppliedNote title={NOT_APPLIED_WORDING}>
-                    This covers Call Recording, Automatic Transcription, AI Call Monitoring and
-                    Display Number on this page. Recording in particular is decided by your
-                    company&rsquo;s rule under{' '}
+                    Covers Recording, Transcription, AI Monitoring and Display Number — set under{' '}
                     <Link to={COMPANY_RULES_PATH} className="font-semibold underline">
-                      Company → Company Rules
+                      Company Rules
                     </Link>
-                    , not by the switch here.
+                    .
                   </NotAppliedNote>
                 </div>
                 <CommonSettingPermission
@@ -308,19 +221,32 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                   // isShowVoicemail={true}
                   customClass="md:min-h-[calc(100vh_-_13rem)]"
                   selectedUserExt={userInfoData?.user_info?.extension}
+                  /* One bordered panel with a divider between rows, instead
+                     of each setting in its own separately-boxed card. Opted
+                     in only here - the five other screens sharing this
+                     editor keep the card layout they already had. */
+                  variant="panel"
                 />
-              </div>
-              <div className="flex justify-end mcm-stickyfoot">
                 {/* Saving before the company rule has arrived could write a value the
                     company does not allow, so the button waits for it. The query has
-                    no retry, so this is one request long either way. */}
-                <Button
-                  variant={'primary'}
-                  type="submit"
-                  disabled={PendingGeneralSettings || companyPolicy.isLoading}
-                >
-                  {PendingGeneralSettings ? 'Submiting...' : 'Save preferences'}
-                </Button>
+                    no retry, so this is one request long either way.
+
+                    Inside the scrolling content, not a sibling of it - a
+                    sibling sits outside this pane's own scroll and reads as
+                    pinned to the bottom of the screen regardless of how far
+                    down the settings actually run, which is the same
+                    floating-over-content problem `mcm-stickyfoot` had. This
+                    way the button is simply the last thing in the form, only
+                    reached by scrolling all the way down. */}
+                <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
+                  <Button
+                    variant={'primary'}
+                    type="submit"
+                    disabled={PendingGeneralSettings || companyPolicy.isLoading}
+                  >
+                    {PendingGeneralSettings ? 'Submiting...' : 'Save preferences'}
+                  </Button>
+                </div>
               </div>
             </form>
           </FormProvider>

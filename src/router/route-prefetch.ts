@@ -118,14 +118,6 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: monitoringBase,
   },
   {
-    prefix: '/integration/data-reporting/zapier',
-    importers: withIntegration(() => import('@/pages/integration/data-reporting/zapier')),
-  },
-  {
-    prefix: '/integration/data-reporting/manage-webhook',
-    importers: withIntegration(() => import('@/pages/integration/data-reporting/manage-webhook')),
-  },
-  {
     prefix: '/integration/data-reporting/general-settings',
     importers: withIntegration(() => import('@/pages/integration/data-reporting/general-settings')),
   },

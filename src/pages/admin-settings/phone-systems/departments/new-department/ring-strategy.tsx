@@ -1,4 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
+import { Switch } from '@/components/ui/switch';
 import { useFormContext } from 'react-hook-form';
 import { MEMBER_RING_STRATEGY_OPTIONS } from '../../../constants';
 import {
@@ -38,6 +39,27 @@ const RingStrategy = () => {
             {DEPARTMENT_RING_STRATEGY_DESC[watchRingStrategy?.value] || ''}
           </p>
         </div>
+      </div>
+      {/* Read by the switch when this group rings (10 Sep 2026): off, a member
+          who is already on a call is left out of the ring, so the call goes to
+          whoever is free - and to the group's fallback when nobody is. On, the
+          call rings every member, and someone on a call sees it as a second
+          call. */}
+      <div className="flex items-start justify-between gap-4 rounded-xl border border-gray-200 bg-white p-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-gray-900">Call waiting for members</p>
+          <p className="text-xs text-gray-600">
+            On — a member already on a call still gets this group&rsquo;s calls as a second call.
+            Off — members on a call are skipped, and the call goes to whoever is free (or to the
+            fallback when everyone is busy).
+          </p>
+        </div>
+        <Switch
+          className="cursor-pointer shrink-0"
+          checked={watch('call_waiting') !== false}
+          onCheckedChange={(checked: boolean) => setValue('call_waiting', checked)}
+          aria-label="Call waiting for members"
+        />
       </div>
       {/* <div className="flex flex-col gap-1">
         <p className="font-semibold text-gray-900 truncate text-md">Group manager</p>

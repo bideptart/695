@@ -160,6 +160,12 @@ interface SettingRowProps {
   /* The older flag, still honoured. It meant "stored and nothing acts on it",
      which is what 'coming-soon' now says out loud. */
   notActive?: boolean;
+  /* This row must be filled in before the form will save. Marked here rather
+     than by hand in each screen so every mandatory field on the platform wears
+     the same mark - and only ever set from the form's own validation schema,
+     because an asterisk on an optional field tells somebody to do work that is
+     not required, which is worse than no mark at all. */
+  required?: boolean;
 }
 
 export const SettingRow = ({
@@ -169,6 +175,7 @@ export const SettingRow = ({
   children,
   status,
   notActive,
+  required,
 }: SettingRowProps) => {
   const shown = resolveStatus(status, notActive === undefined ? undefined : !notActive);
 
@@ -177,6 +184,11 @@ export const SettingRow = ({
       <div className="mcm-setrow-t">
         <span className="mcm-setrow-label">
           {label}
+          {required ? (
+            <span aria-hidden="true" className="text-red-600">
+              *
+            </span>
+          ) : null}
           {/* A row that simply works needs no flag - the absence of one already
             says so, and a badge on every line would drown the ones that matter. */}
           {shown && shown !== 'active' ? (

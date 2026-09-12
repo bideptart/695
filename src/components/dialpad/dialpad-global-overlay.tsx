@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import Dialpad from '.';
+import ScreenCaptureController from './screen-capture-controller';
 import type { DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
 
 type DragPosition = {
@@ -349,6 +350,10 @@ const DialpadGlobalOverlay = () => {
   if (isDialpadRoute) return null;
 
   return (
+    <>
+      {/* Agent screen capture lives beside the dialpad, not inside it: its
+          pill must stay visible while the dialpad is closed. */}
+      <ScreenCaptureController />
     <div
       ref={overlayRef}
       aria-hidden={!isDialpadOpen}
@@ -372,6 +377,7 @@ const DialpadGlobalOverlay = () => {
         />
       </div>
     </div>
+    </>
   );
 };
 

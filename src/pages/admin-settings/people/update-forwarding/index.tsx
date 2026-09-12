@@ -1,4 +1,5 @@
 import { useEffect, useState, type FC } from 'react';
+import { buildBusyActionPayload, readBusyActionForm } from '@/lib/busy-action';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import SkillsTab from './skills-tab';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -405,6 +406,9 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
           personal: callRules?.failureAction?.personal,
         },
       },
+      /* When already on a call: call waiting (off) or send it somewhere (on).
+         Same shape as failure_action; the router reads it as rule 3.5. */
+      busy_action: buildBusyActionPayload(callRules?.busyAction, selectedUser),
       outgoing_calls: {
         enabled: callRules?.outgoingCall?.enabled,
         default_caller_id: callRules?.outgoingCall?.defaultCallerId?.value,
@@ -714,6 +718,11 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
             personal: action?.personal ?? true,
           });
         }
+
+        setValue(
+          'callRules.busyAction',
+          readBusyActionForm(callHandlingData?.busy_action, data?.extension || user_info?.extension || ''),
+        );
 
         setValue('templateName', data?.name || '');
 

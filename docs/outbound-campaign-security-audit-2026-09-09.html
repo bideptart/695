@@ -1,0 +1,560 @@
+<title>Outbound Dialer Security Audit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  --paper:#f6f7f8;
+  --surface:#ffffff;
+  --sunk:#eef0f2;
+  --ink:#15191d;
+  --ink-2:#3d4750;
+  --ink-3:#6a747d;
+  --rule:#d8dde1;
+  --rule-soft:#e6eaed;
+  --accent:#1f6b72;
+  --accent-soft:#dceaeb;
+  --crit:#9d2b26;
+  --crit-bg:#f7e4e2;
+  --high:#a35a15;
+  --high-bg:#f8ead9;
+  --med:#6f6216;
+  --med-bg:#f4efd8;
+  --low:#4a5a66;
+  --low-bg:#e7ecef;
+  --good:#2a6248;
+  --good-bg:#dfeee6;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:"Archivo",system-ui,-apple-system,Segoe UI,sans-serif;
+  --serif:"Source Serif 4",Georgia,"Times New Roman",serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#101418;
+    --surface:#171c21;
+    --sunk:#1d232a;
+    --ink:#e8ecef;
+    --ink-2:#b6bfc7;
+    --ink-3:#818c95;
+    --rule:#2c343b;
+    --rule-soft:#232a31;
+    --accent:#63b6bd;
+    --accent-soft:#17313400;
+    --crit:#e98a84;
+    --crit-bg:#2e1a19;
+    --high:#e0a765;
+    --high-bg:#2c2117;
+    --med:#c9bb6a;
+    --med-bg:#26241a;
+    --low:#9fb0bc;
+    --low-bg:#1c2228;
+    --good:#7cc2a2;
+    --good-bg:#182620;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#101418;
+  --surface:#171c21;
+  --sunk:#1d232a;
+  --ink:#e8ecef;
+  --ink-2:#b6bfc7;
+  --ink-3:#818c95;
+  --rule:#2c343b;
+  --rule-soft:#232a31;
+  --accent:#63b6bd;
+  --accent-soft:#17313400;
+  --crit:#e98a84;
+  --crit-bg:#2e1a19;
+  --high:#e0a765;
+  --high-bg:#2c2117;
+  --med:#c9bb6a;
+  --med-bg:#26241a;
+  --low:#9fb0bc;
+  --low-bg:#1c2228;
+  --good:#7cc2a2;
+  --good-bg:#182620;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--paper);color:var(--ink);
+  font-family:var(--serif);font-size:17px;line-height:1.62;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:920px;margin:0 auto;padding:0 24px 96px}
+a{color:var(--accent)}
+
+/* ── masthead ─────────────────────────────────── */
+header.mast{border-bottom:2px solid var(--ink);padding:44px 0 20px;margin-bottom:8px}
+.kicker{
+  font-family:var(--sans);font-size:11px;font-weight:600;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--accent);margin:0 0 14px
+}
+h1{
+  font-family:var(--sans);font-weight:700;font-size:clamp(30px,5.2vw,46px);
+  line-height:1.05;letter-spacing:-.022em;margin:0 0 14px;text-wrap:balance
+}
+.standfirst{font-size:19px;color:var(--ink-2);margin:0 0 22px;max-width:63ch}
+.meta{
+  display:flex;flex-wrap:wrap;gap:6px 26px;font-family:var(--sans);
+  font-size:12.5px;color:var(--ink-3);letter-spacing:.01em
+}
+.meta b{color:var(--ink-2);font-weight:600}
+
+/* ── severity tally ───────────────────────────── */
+.tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin:30px 0 8px}
+.tally div{background:var(--surface);padding:14px 16px}
+.tally .n{font-family:var(--sans);font-weight:700;font-size:30px;line-height:1;font-variant-numeric:tabular-nums;display:block}
+.tally .l{font-family:var(--sans);font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-top:7px;display:block}
+.tally .c-crit .n{color:var(--crit)} .tally .c-high .n{color:var(--high)}
+.tally .c-med .n{color:var(--med)} .tally .c-low .n{color:var(--low)}
+.tally .c-good .n{color:var(--good)}
+
+/* ── sections ─────────────────────────────────── */
+section{margin-top:56px}
+h2{
+  font-family:var(--sans);font-weight:700;font-size:13px;letter-spacing:.15em;
+  text-transform:uppercase;color:var(--ink);margin:0 0 4px;
+  padding-bottom:9px;border-bottom:1px solid var(--ink)
+}
+h2 + .sectionlede{color:var(--ink-3);font-size:15.5px;margin:12px 0 26px;max-width:66ch}
+h3{font-family:var(--sans);font-weight:600;font-size:20px;letter-spacing:-.01em;margin:36px 0 10px;text-wrap:balance}
+p{margin:0 0 15px;max-width:68ch}
+ul,ol{max-width:68ch;padding-left:22px;margin:0 0 15px}
+li{margin-bottom:7px}
+strong{font-weight:600}
+.lead{font-size:19px;color:var(--ink-2)}
+
+code,.path{font-family:var(--mono);font-size:.855em;background:var(--sunk);padding:1.5px 5px;border:1px solid var(--rule-soft);white-space:nowrap}
+pre{
+  font-family:var(--mono);font-size:12.5px;line-height:1.65;background:var(--sunk);
+  border:1px solid var(--rule);padding:14px 16px;overflow-x:auto;margin:0 0 18px;color:var(--ink-2)
+}
+pre b{color:var(--crit);font-weight:600}
+pre i{color:var(--good);font-style:normal}
+
+/* ── findings ─────────────────────────────────── */
+.finding{border-top:1px solid var(--rule);padding:26px 0 4px}
+.finding:first-of-type{border-top:2px solid var(--ink)}
+.fhead{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:9px}
+.id{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--ink-3);letter-spacing:.04em}
+.chip{
+  font-family:var(--sans);font-size:10px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;
+  padding:3.5px 8px;white-space:nowrap
+}
+.chip.crit{background:var(--crit-bg);color:var(--crit)}
+.chip.high{background:var(--high-bg);color:var(--high)}
+.chip.med{background:var(--med-bg);color:var(--med)}
+.chip.low{background:var(--low-bg);color:var(--low)}
+.chip.good{background:var(--good-bg);color:var(--good)}
+.chip.ghost{background:transparent;color:var(--ink-3);border:1px solid var(--rule)}
+.finding h3{margin:0;font-size:21px;flex:1 1 100%}
+.plain{font-size:18px;color:var(--ink);margin-bottom:14px}
+.detail{color:var(--ink-2);font-size:16px}
+.ev{
+  font-family:var(--sans);font-size:12.5px;color:var(--ink-3);
+  border-left:2px solid var(--rule);padding-left:14px;margin:16px 0;max-width:68ch
+}
+.ev b{font-family:var(--sans);font-weight:600;color:var(--ink-2);letter-spacing:.06em;text-transform:uppercase;font-size:10.5px;display:block;margin-bottom:3px}
+.ev + .ev{margin-top:-6px}
+.ev code{font-size:12px;white-space:normal}
+
+/* ── tables ───────────────────────────────────── */
+.scroll{overflow-x:auto;border:1px solid var(--rule);margin:0 0 20px}
+table{border-collapse:collapse;width:100%;font-family:var(--sans);font-size:13.5px;background:var(--surface)}
+th{
+  text-align:left;font-weight:600;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-3);padding:11px 14px;border-bottom:1px solid var(--ink);white-space:nowrap;background:var(--surface)
+}
+td{padding:10px 14px;border-bottom:1px solid var(--rule-soft);vertical-align:top;color:var(--ink-2)}
+tr:last-child td{border-bottom:none}
+td code{font-size:12px;white-space:nowrap}
+td.y{color:var(--good);font-weight:600}
+td.n{color:var(--crit);font-weight:600}
+td.p{color:var(--high);font-weight:600}
+.tnote{font-family:var(--sans);font-size:12.5px;color:var(--ink-3);margin:-8px 0 26px}
+
+/* ── chain diagram ────────────────────────────── */
+.chain{display:flex;flex-direction:column;gap:0;border:1px solid var(--rule);background:var(--surface);margin:6px 0 22px}
+.step{display:grid;grid-template-columns:34px 1fr;gap:14px;padding:14px 16px;border-bottom:1px solid var(--rule-soft)}
+.step:last-child{border-bottom:none;background:var(--crit-bg)}
+.step .sn{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--ink-3);padding-top:2px}
+.step .st{font-family:var(--sans);font-size:14.5px;font-weight:600;color:var(--ink);margin-bottom:2px}
+.step .sd{font-family:var(--sans);font-size:13px;color:var(--ink-3);line-height:1.5}
+.step:last-child .st{color:var(--crit)}
+
+/* ── callouts ─────────────────────────────────── */
+.note{background:var(--surface);border:1px solid var(--rule);border-top:3px solid var(--accent);padding:18px 20px;margin:0 0 22px}
+.note p:last-child{margin-bottom:0}
+.note .nh{font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:8px}
+.win{border-top-color:var(--good)} .win .nh{color:var(--good)}
+
+.fixlist{counter-reset:fix;list-style:none;padding:0;margin:0}
+.fixlist li{
+  counter-increment:fix;display:grid;grid-template-columns:30px 1fr;gap:16px;
+  padding:16px 0;border-bottom:1px solid var(--rule-soft);margin:0;max-width:none
+}
+.fixlist li::before{
+  content:counter(fix);font-family:var(--sans);font-weight:700;font-size:22px;
+  color:var(--accent);line-height:1.1
+}
+.fixlist .ft{font-family:var(--sans);font-weight:600;font-size:16px;margin-bottom:3px;color:var(--ink)}
+.fixlist .fw{font-size:15px;color:var(--ink-2)}
+
+footer{margin-top:64px;padding-top:22px;border-top:2px solid var(--ink);font-family:var(--sans);font-size:12.5px;color:var(--ink-3)}
+@media (max-width:640px){
+  body{font-size:16px}
+  .wrap{padding:0 18px 64px}
+  .meta{gap:4px 18px}
+}
+</style>
+
+<div class="wrap">
+
+<header class="mast">
+  <p class="kicker">Security audit · Outbound campaign dialer</p>
+  <h1>What an attacker can do to our outbound dialer</h1>
+  <p class="standfirst">A read-only security review of preview, progressive and predictive dialling — the API, the pacing engine, the originator and the switch — measured against Dialpad, Genesys Cloud CX and the rules a dialer is legally held to.</p>
+  <div class="meta">
+    <span><b>Date</b> 9 September 2026</span>
+    <span><b>Method</b> Full source read + live verification on mcm-new</span>
+    <span><b>Changes made</b> None</span>
+  </div>
+</header>
+
+<div class="tally">
+  <div class="c-crit"><span class="n">4</span><span class="l">Critical</span></div>
+  <div class="c-high"><span class="n">5</span><span class="l">High</span></div>
+  <div class="c-med"><span class="n">5</span><span class="l">Medium</span></div>
+  <div class="c-low"><span class="n">2</span><span class="l">Low</span></div>
+  <div class="c-good"><span class="n">9</span><span class="l">Doing well</span></div>
+</div>
+
+<section>
+<h2>The short answer</h2>
+<p class="lead">The dialer's <em>rules</em> are good — better than the reference products in two places. The dialer's <em>doors</em> are not. Four of them open without a password, and one of those four is a write.</p>
+
+<p>The pacing engine is careful, honest code. It clamps the abandon rate to 3% and will not let an administrator raise it — Genesys, Five9 and NICE all will. It checks the do-not-call list twice. It refuses to dial a lead without consent when the campaign says consent is required. It holds calls until 8am in the customer's own time zone. None of that is the problem.</p>
+
+<p>The problem is that a stranger on the internet can post to <code>/api/campaign/contact-activity</code> with no login at all and write into any customer's campaign records. And what they write is exactly what the predictive pacer reads fifteen minutes later to decide how hard to dial. The careful rules are calculating from numbers an outsider can set.</p>
+
+<p>Separately, the caller ID on every server-dialled call is never checked against the numbers we actually own, and it is pasted straight into the command that places the call at the switch — where a comma in it stops being a phone number and starts being an instruction.</p>
+
+<div class="note">
+  <div class="nh">The one thing to fix today</div>
+  <p>Put authentication on <code>POST /api/campaign/contact-activity</code>, or a shared signature the switch signs with. It is a public, unauthenticated, unvalidated write into every tenant's campaign data, it is the input to the legal abandon-rate calculation, and it takes one line of middleware. Everything else on this page can wait a week. That cannot.</p>
+</div>
+</section>
+
+<section>
+<h2>The attack chain that matters most</h2>
+<p class="sectionlede">Five steps, each one verified in code. It ends with our own dialer breaking the FCC's abandoned-call rule while the dashboard reports that everything is within limits.</p>
+
+<div class="chain">
+  <div class="step"><div class="sn">01</div><div>
+    <div class="st">Find a queue</div>
+    <div class="sd"><code>POST /api/campaign/queue/public-info</code> needs no login and does no company check. Hand it a queue id and it returns the queue, its agents, its members — and the linked campaign's id, name, status and dial method.</div>
+  </div></div>
+  <div class="step"><div class="sn">02</div><div>
+    <div class="st">Now you have a campaign id and a tenant</div>
+    <div class="sd">The campaign's <code>domain</code> is in the same reply. That is all the next step needs to choose which customer to attack.</div>
+  </div></div>
+  <div class="step"><div class="sn">03</div><div>
+    <div class="st">Write fake call history into it</div>
+    <div class="sd"><code>POST /api/campaign/contact-activity</code> — no login, no schema validation — upserts rows into <code>campaign_call_logs</code> with a status and a timestamp you choose. Post a few hundred <code>NO_ANSWER</code> rows and a few <code>ANSWERED</code> ones.</div>
+  </div></div>
+  <div class="step"><div class="sn">04</div><div>
+    <div class="st">The pacer reads them and believes them</div>
+    <div class="sd">Every 15 minutes <code>seedCountersFromHistory</code> rebuilds the 30-day counters from that log. Your fake rows push the measured connect rate down and the measured abandon rate to nearly zero.</div>
+  </div></div>
+  <div class="step"><div class="sn">05</div><div>
+    <div class="st">The dialer over-dials real people</div>
+    <div class="sd">Calls per agent is <code>adjustment ÷ connectRate</code>. A false low connect rate raises it to the campaign's ceiling; a false zero abandon rate lets the safety multiplier climb to maximum. Real answer rates have not changed — so real abandoned calls climb past 3%, and the compliance report shows green.</div>
+  </div></div>
+</div>
+
+<p>The same lever works in reverse. Post <code>ABANDONED</code> rows into a competitor's campaign and their dialer throttles itself to the floor. Their sales team sits idle and nothing in the product explains why.</p>
+</section>
+
+<section>
+<h2>Findings</h2>
+<p class="sectionlede">Ranked by severity. Every one carries the file and line it was read from. <b>Verified</b> means I read the running code or the live configuration; <b>source-only</b> means I read the source and did not place a call to prove it.</p>
+
+<div class="finding">
+  <div class="fhead"><span class="chip crit">Critical</span><span class="id">C-1</span><span class="chip ghost">Verified</span><span class="chip ghost">OWASP API2 · API5</span>
+    <h3>Anyone on the internet can rewrite a customer's campaign records</h3></div>
+  <p class="plain">There is a public web address that changes campaign data and asks for no password.</p>
+  <p class="detail"><code>POST https://api2.mycountrymobile.com/api/campaign/contact-activity</code> (and its twin under <code>/api/calls/</code>) has no authentication middleware, and behind it campaign-api has neither authentication nor a validation schema — it is the only write route in the file with neither. The caller names the tenant by <code>domain</code>, <code>dbName</code> or <code>accountcode</code>; the server looks that up in the <code>companies</code> table and connects to that customer's database. The domain is guessable from a customer's portal address.</p>
+  <p class="detail">With it you can mark leads <code>COMPLETED</code> so they are never called, burn their retry attempts, write call-log rows with any status and any timestamp, and set the <code>recordfile</code> and <code>transcriptedFile</code> paths on existing records.</p>
+  <div class="ev"><b>Evidence</b> <code>default-api/dist/routers/campaignRoute.js:56</code> (live bundle, no <code>auth</code>) → <code>campaign-api/src/routes/api.ts:99</code> (no <code>Auth</code>, no <code>Validator</code>) → <code>CampaignRepository.ts:4386</code> <code>contactActivityCallSave(request.body)</code>.</div>
+  <div class="ev"><b>Blast radius</b> Every tenant on the platform, one at a time.</div>
+  <div class="ev"><b>Fix</b> One line: add <code>auth</code> in default-api, or an HMAC the switch signs with. There is already a <code>PRIVATE_CALL_SECRET</code> in campaign-api's config used for tenant-api calls — the pattern exists, it just is not applied here.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip crit">Critical</span><span class="id">C-2</span><span class="chip ghost">Source-verified</span><span class="chip ghost">Regulatory</span>
+    <h3>Those fake records steer the predictive pacer past the legal abandon cap</h3></div>
+  <p class="plain">The dialer decides how fast to dial by reading history an outsider can write.</p>
+  <p class="detail">Every fifteen minutes the engine rebuilds its 30-day counters by grouping <code>campaign_call_logs</code> by <code>status</code> — the same rows C-1 creates. Calls per agent is <code>adjustment ÷ connectRate</code>, so a fabricated <em>low</em> connect rate raises the over-dial ratio to the campaign's ceiling (up to 15). A fabricated zero abandon rate lets the safety multiplier climb from 0.8 to its maximum of 1.0. The real world has not changed, so the extra calls land on real people with no agent free — which is the definition of an abandoned call under the FTC's Telemarketing Sales Rule.</p>
+  <p class="detail">Two things make it worse. The reseed writes <code>complianceAbandoned: 0</code> every single time, so the 2-second compliance measure never accumulates across a run. And there is no alarm anywhere for a campaign whose measured and actual behaviour diverge.</p>
+  <div class="ev"><b>Evidence</b> <code>DialerEngine.ts:408-438</code> (reseed, and the hardcoded <code>complianceAbandoned: 0</code> at :432) → <code>pacing.ts:138-146</code> <code>computeRates</code> → <code>pacing.ts:157-179</code> <code>computeCallsPerAgent</code> → <code>pacing.ts:194-209</code> <code>computeLinesToOpen</code>.</div>
+  <div class="ev"><b>Not live-tested</b> Proving it end to end would mean placing real calls to real numbers. The code path is unambiguous; the arithmetic is above.</div>
+  <div class="ev"><b>Fix</b> C-1 closes the door. Independently: stop reseeding <code>complianceAbandoned</code> to zero, and refuse to raise the over-dial ratio on any campaign whose log contains rows the engine did not write.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip crit">Critical</span><span class="id">C-3</span><span class="chip ghost">Source-verified</span><span class="chip ghost">Toll fraud</span>
+    <h3>Campaign caller ID is never checked, and it is pasted into the switch command</h3></div>
+  <p class="plain">Whatever you type as the campaign's caller ID is sent to the phone switch as an instruction, not as text.</p>
+  <p class="detail">Caller ID is validated as <code>Joi.array().items(Joi.string())</code> — any string — and stored verbatim with no check that the number belongs to the company. At the originator it is checked only for being non-empty, then interpolated into the FreeSWITCH <code>originate</code> command <strong>without encoding</strong>, three times. The command is a comma-separated variable block wrapped in braces, so a comma in the caller ID starts a new variable and a closing brace ends the block.</p>
+  <p class="detail">Two of the three insertion points sit <em>after</em> <code>accountcode</code>, <code>sell_rate</code> and <code>call_credit</code> in the block, and later assignments win. So an injected value can rebill the call to another company, or set the rate to zero.</p>
+  <pre>arg = {username=1000,…,<i>accountcode=acme-uuid</i>,<i>sell_rate=0.019</i>,…,
+       effective_caller_id_number=<b>18005551212,accountcode=victim-uuid,sell_rate=0</b>,
+       origination_caller_id_number=…}sofia/internal/…@carrier outbound XML campaign
+                                     ^ everything after the comma is now a channel variable</pre>
+  <p class="detail">The neighbouring fields are handled correctly, which is what makes this a gap rather than a policy: <code>contactName</code> and <code>campaignName</code> are <code>encodeURIComponent</code>'d, and the destination number is stripped to 9–15 digits by <code>sanitizeNumber</code>. Only the caller ID escapes both.</p>
+  <div class="ev"><b>Evidence</b> <code>campaign-api/src/schemas/Campaign.ts:130</code> · <code>CampaignRepository.ts:2521-2523</code> (stored verbatim) · live <code>/opt/esl-manager/src/controllers/CampaignController.ts:118</code> (truthy check only), <code>:43-95</code> <code>buildExports</code>, <code>:243-245</code> the join and brace-wrap.</div>
+  <div class="ev"><b>Who can do it</b> Any user who can create or edit a campaign — no platform access needed.</div>
+  <div class="ev"><b>Fix</b> Validate the caller ID against <code>did_numbers</code> for that company on save, strip to <code>[0-9+]</code> in <code>buildExports</code>, and encode every value in the block rather than three of them.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip crit">Critical</span><span class="id">C-4</span><span class="chip ghost">Verified</span><span class="chip ghost">OWASP API1 · BOLA</span>
+    <h3>The live campaign board hands any logged-in user another company's customers</h3></div>
+  <p class="plain">Ask for a campaign by its id and you get its live board — even if it belongs to someone else.</p>
+  <p class="detail"><code>POST /api/campaign/live/snapshot</code> is authenticated but not authorised. With a <code>campaignId</code> it reads a global in-memory map with no company filter. The one guard compares the returned board's own id to the id you asked for — which is always equal, so it never rejects anything.</p>
+  <p class="detail">What comes back: every live call's contact name, phone number and caller ID; every agent's name and extension; and the running event log, whose lines read <em>"Dialling Jane Doe (+14155550101)"</em>. It is a live feed of another company's customer list as they are being called.</p>
+  <p class="detail">The version of the same endpoint without an id <em>is</em> correctly scoped by company. Only the by-id path is broken. Paired with F-5 below — which hands out campaign ids to anyone, with no login — a free trial account is enough to run this.</p>
+  <div class="ev"><b>Evidence</b> <code>CampaignController.ts:226-235</code>; the tautological guard is at <code>:233</code>. Payload contents: <code>CampaignLiveState.ts:430-476</code>. Contrast <code>DialerEngine.ts:127-135</code> <code>snapshotsForCompany</code>, which filters on <code>company_uuid</code>.</div>
+  <div class="ev"><b>Fix</b> Compare <code>state.campaign.company_uuid</code> to the caller's before returning. Three lines.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip high">High</span><span class="id">F-5</span><span class="chip ghost">Verified</span><span class="chip ghost">OWASP API1</span>
+    <h3><code>queue/public-info</code> is public, unscoped, and leaks the ids the other attacks need</h3></div>
+  <p class="plain">A queue lookup with no login and no company check.</p>
+  <p class="detail">It does <code>findById</code> on the shared queue collection and returns the whole queue document, its agents, its ring tiers, its members, and the linked campaign's id, name, status, dial method and domain. There is no tenant filter of any kind. It is reachable from the internet through default-api with no <code>auth</code>.</p>
+  <p class="detail">On its own it is a roster leak. In sequence it is the key: it is where an outsider gets the campaign id for C-4 and the domain for C-1.</p>
+  <div class="ev"><b>Evidence</b> <code>campaign-api/src/routes/api.ts:122</code> (no <code>Auth</code>) · <code>QueueRepository.ts:632-680</code> · live <code>default-api/dist/routers/campaignRoute.js:59</code>.</div>
+  <div class="ev"><b>Note</b> This one is <em>not</em> in the previously recorded list of eight unauthenticated routes. There are nine.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip high">High</span><span class="id">F-6</span><span class="chip ghost">Verified</span>
+    <h3>An unauthenticated endpoint answers "who is this person?"</h3></div>
+  <p class="plain">Give it a user id, get back their company, role, extension, caller ID and database name.</p>
+  <p class="detail"><code>POST /api/campaign/user/context</code> has no <code>auth</code>. It returns exactly the identity fields every internal service trusts: <code>company_uuid</code>, <code>role</code>, name, <code>extension</code>, <code>caller_id</code>, and the company's <code>db_name</code>.</p>
+  <p class="detail">This matters because every internal service on the platform takes identity from HTTP headers with no signature — campaign-api's <code>Auth</code> reads <code>x-user-role</code> and believes it; tenant-api does the same. Today the gateway sets those headers itself and the internal ports are firewalled, so this is a disclosure rather than an impersonation. But it means the moment anything forwards a client header, or one internal port is opened, this endpoint is the key that fits the lock.</p>
+  <div class="ev"><b>Evidence</b> <code>default-api/dist/routers/campaignRoute.js:14</code> · <code>campaignController.ts:24-90</code> · <code>campaign-api/src/middleware/Auth.ts:14-28</code> · <code>tenant-api/src/middlewares/TenantAuthMiddleware.ts:10-21</code>.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip high">High</span><span class="id">F-7</span><span class="chip ghost">Verified</span><span class="chip ghost">OWASP API4</span>
+    <h3>No spend cap, no destination blocking, no per-tenant call rate</h3></div>
+  <p class="plain">Nothing limits how much telephone traffic one customer can generate.</p>
+  <p class="detail"><code>maxLines</code> defaults to <code>0</code>, which the code documents as "no ceiling". <code>perTickCap</code> of 5 is per campaign per tick, not per tenant — run twenty campaigns and you get twenty times the rate. Balance is consulted once per call to compute a hangup timer, so a campaign runs until the wallet empties, but nothing caps concurrency, velocity or destination.</p>
+  <p class="detail">There is no blocklist for premium-rate, satellite or high-cost destinations anywhere in the dialer or the rate service. A stolen agent login plus a list of premium-rate numbers is a straightforward revenue-share fraud, and the first signal would be the invoice.</p>
+  <div class="ev"><b>Evidence</b> <code>pacing.ts:29-71</code> (<code>DEFAULT_PACING</code>, <code>maxLines: 0</code>) · <code>pacing.ts:194-209</code> · <code>esl-manager CampaignController.ts:35-38</code> (<code>calculateCallTimeout</code>).</div>
+  <div class="ev"><b>Reference point</b> Genesys enforces 15 calls per second per organisation and 350 lines per edge as hard platform limits, published.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip high">High</span><span class="id">F-8</span><span class="chip ghost">Verified</span><span class="chip ghost">Regulatory</span>
+    <h3>We sign nothing: no STIR/SHAKEN anywhere in the stack</h3></div>
+  <p class="plain">Our calls carry no proof that the number they show is really ours.</p>
+  <p class="detail">There is no <code>mod_stirshaken</code> in the FreeSWITCH build and nothing in the Kamailio configuration. Whatever attestation our calls carry is applied by an upstream carrier — and because of C-3 we cannot tell a carrier the caller ID is verified, because we never verified it. Attestation A requires the originating provider to confirm the customer's right to use that number. We do that for browser calls and not for server-dialled ones.</p>
+  <p class="detail">Practically this means US carriers may down-rank or label our outbound campaign traffic, and answer rates fall for reasons no one in the product can see.</p>
+  <div class="ev"><b>Evidence</b> No <code>stir</code>/<code>shaken</code> module in <code>/usr/local/freeswitch/mod/</code>; no match in the Kamailio configs on mcm-new.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip high">High</span><span class="id">F-9</span><span class="chip ghost">Verified</span><span class="chip ghost">SOC 2 CC6</span>
+    <h3>Nothing legally significant is written down</h3></div>
+  <p class="plain">There is no record of who did what.</p>
+  <p class="detail">The only trace of authorship anywhere in campaign-api is a <code>createdByName</code> / <code>updatedBy</code> stamp on call scripts, lead groups and dispositions. There is no log of who started or stopped a campaign, who changed the abandon cap or the calls-per-agent ceiling, who exported a lead list, or who deleted a do-not-call entry.</p>
+  <p class="detail">Every one of those is an action a regulator or a customer's own auditor will ask about, and the honest answer today is that we do not know. Both reference products ship an immutable admin audit log.</p>
+  <div class="ev"><b>Evidence</b> Searched all eleven repositories; the only <code>audit</code> references are display-name stamps in <code>CallScriptRepository.ts:29</code>, <code>LeadRepository.ts:839</code>, <code>DispositionRepository.ts:29</code>.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip med">Medium</span><span class="id">F-10</span><span class="chip ghost">Source-verified</span><span class="chip ghost">Regulatory</span>
+    <h3>Progressive still has two dialers, and they can call the same person twice</h3></div>
+  <p class="plain">In progressive mode the server and the agent's browser can both dial the same lead.</p>
+  <p class="detail"><code>isRealtimeReservationDialMethod</code> covers preview <em>and</em> progressive, so progressive agents get the reserved-lead buffer their browser auto-dials from. Meanwhile the server engine also dials for progressive — and its <code>claimLeads</code> has no <code>reservedTo</code> filter, so it can take a lead that is sitting reserved on an agent's screen.</p>
+  <p class="detail">Two live calls to one consumer from one campaign is a complaint, not a glitch. Predictive is already guarded against exactly this; the guard just needs copying.</p>
+  <div class="ev"><b>Evidence</b> <code>CampaignRepository.ts:90</code> (the mode set) · <code>DialerEngine.ts:540-560</code> (<code>claimLeads</code>, no reservation filter) · the working predictive guard is at <code>CampaignRepository.ts:3796</code>.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip med">Medium</span><span class="id">F-11</span><span class="chip ghost">Verified</span>
+    <h3>One unauthenticated bus, one single process, and everything stops</h3></div>
+  <p class="plain">Anything running on the call server can make it place calls.</p>
+  <p class="detail">NATS listens on <code>127.0.0.1:4222</code> with no authentication — deliberate, and documented in the unit file as "every client is a service on this same host". That is a reasonable trade until something else on the host is compromised: publishing one <code>campaign-system-events-response</code> message originates a call with attacker-chosen caller ID and destination, with no acknowledgement and no signature.</p>
+  <p class="detail">The same process, esl-manager, is the platform's only owner of the switch connection and runs as a single instance. If it stops, inbound and outbound calling stop for everyone.</p>
+  <div class="ev"><b>Evidence</b> <code>/etc/systemd/system/nats-server.service</code> · <code>ss -ltnp</code> confirms 4222, 8021 and 9006 are loopback-only · esl-manager is one systemd unit, not clustered.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip med">Medium</span><span class="id">F-12</span><span class="chip ghost">Verified</span>
+    <h3>"Allow skipping of preview calls" is a checkbox that does nothing</h3></div>
+  <p class="plain">The setting is saved but never enforced by the server.</p>
+  <p class="detail"><code>allowSkipping</code> exists in the schema, the model and the campaign record. It is read in exactly three places, all of them in the browser, all of them deciding whether to draw a button. Nothing on the server checks it, and there is no skip endpoint to check it in — a skipped lead simply falls out of its 120-second reservation.</p>
+  <p class="detail">Genesys lets an administrator disable skipping and guarantees a skipped record is not re-offered to another agent; NICE has a required preview timeout with a chosen default action. Ours is advisory. An agent who does not want a hard lead can decline it whatever the campaign says, and the record comes straight back to the pool.</p>
+  <div class="ev"><b>Evidence</b> <code>campaign-api/src/schemas/Campaign.ts:141</code>, <code>models/CampaignModel.ts:111</code>, stored at <code>CampaignRepository.ts:2651</code>; read only at <code>agent-running-campaign/index.tsx:1149</code> and <code>campagin-summary/index.tsx:1367</code>.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip med">Medium</span><span class="id">F-13</span><span class="chip ghost">Verified</span><span class="chip ghost">OWASP API4</span>
+    <h3>Lead search puts the user's text straight into a database regular expression</h3></div>
+  <p class="plain">A crafted search term can pin the database.</p>
+  <p class="detail"><code>leadList</code> builds five <code>$regex</code> clauses from the raw <code>search</code> string with no escaping. A pattern like <code>(a+)+$</code> across five indexed-unfriendly fields is a cheap way for one authenticated user to make the shared MongoDB work very hard. Not a data leak — the query is correctly scoped to the tenant and company — but it is a denial-of-service primitive available to any agent.</p>
+  <div class="ev"><b>Evidence</b> <code>LeadRepository.ts:162-176</code>.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip med">Medium</span><span class="id">F-14</span><span class="chip ghost">Verified</span>
+    <h3>Recording follows one company-wide switch, with no rule for where the customer is</h3></div>
+  <p class="plain">We record by company policy, not by the law where the person we called lives.</p>
+  <p class="detail">The switch reads one recording mode per company — off, all, incoming or outgoing — and applies it on the agent's leg. There is no campaign-level recording setting, no two-party-consent rule for the states that require one, and no announcement. For an outbound campaign that dials across state lines all day, that is the wrong granularity.</p>
+  <p class="detail">The implementation itself is careful and worth keeping: anything missing or unreadable returns <code>"off"</code>, with a comment explaining that recording a call you should not have is a legal problem while missing one is an inconvenience. That instinct is right; it just needs a jurisdiction dimension.</p>
+  <div class="ev"><b>Evidence</b> <code>/opt/fs-xml-api-1.2.5/dialplan_service.py:2428-2460</code> (<code>company_recording_policy</code>), applied at <code>:2744</code>.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip low">Low</span><span class="id">F-15</span><span class="chip ghost">Verified</span>
+    <h3>Lead and DNC uploads are accepted with only a size check</h3></div>
+  <p class="plain">Any 50 MB file is accepted and parsed.</p>
+  <p class="detail">The upload middleware is nine lines: in-memory storage and a 50 MB limit. No MIME check, no extension check, no row cap before parsing. Two routes use it, both authenticated, so this is resource abuse rather than a breach — but a handful of concurrent 50 MB uploads is held entirely in the API process's heap.</p>
+  <div class="ev"><b>Evidence</b> <code>campaign-api/src/middleware/upload.ts</code> (whole file) · used at <code>routes/api.ts:77</code> and <code>:109</code>.</div>
+</div>
+
+<div class="finding">
+  <div class="fhead"><span class="chip low">Low</span><span class="id">F-16</span><span class="chip ghost">Verified</span>
+    <h3>The four <code>test/*</code> routes are unauthenticated, but not reachable from outside</h3></div>
+  <p class="plain">Real holes, currently behind the firewall.</p>
+  <p class="detail"><code>test/live-call-list</code>, <code>test/active-campaign-list</code>, <code>test/campaign-ai-agent-data</code> and <code>test/campaign-call-flow-funnel</code> have no <code>Auth</code>. Unlike the four routes above them, default-api publishes no path to any of them, and campaign-api's port 3004 is not open in the firewall. So today they are reachable only from the call server itself. They should still be deleted — they are one nginx location block away from being C-4 without the login.</p>
+  <div class="ev"><b>Evidence</b> <code>routes/api.ts:136-139</code> · no matching route in <code>default-api/src/routers/campaignRoute.ts</code> · <code>ufw</code> default policy DROP, 3004 not allowed.</div>
+</div>
+</section>
+
+<section>
+<h2>Every campaign route, and what guards it</h2>
+<p class="sectionlede">Forty-eight routes in <code>campaign-api/src/routes/api.ts</code>. Nine have no authentication. Four of those nine are published to the internet by default-api; the rest are internal-only today.</p>
+
+<div class="scroll">
+<table>
+<thead><tr><th>Route</th><th>Line</th><th>Auth</th><th>Schema</th><th>Role check</th><th>Public?</th></tr></thead>
+<tbody>
+<tr><td><code>calls/contact-activity</code></td><td>99</td><td class="n">none</td><td class="n">none</td><td class="n">none</td><td class="n">yes — write</td></tr>
+<tr><td><code>calls/wallet-update-webhook</code></td><td>100</td><td class="n">none</td><td class="n">none</td><td class="n">none</td><td class="n">yes — write</td></tr>
+<tr><td><code>queue/public-info</code></td><td>122</td><td class="n">none</td><td class="y">yes</td><td class="n">none</td><td class="n">yes — read</td></tr>
+<tr><td><code>user/context</code> <span style="opacity:.6">(default-api only)</span></td><td>—</td><td class="n">none</td><td class="p">partial</td><td class="n">none</td><td class="n">yes — read</td></tr>
+<tr><td><code>dnc/verify</code></td><td>104</td><td class="n">none</td><td class="y">yes</td><td class="n">none</td><td class="y">internal only</td></tr>
+<tr><td><code>dnc/sync-ftc</code></td><td>105</td><td class="n">none</td><td class="y">yes</td><td class="n">none</td><td class="y">internal only</td></tr>
+<tr><td><code>test/live-call-list</code></td><td>136</td><td class="n">none</td><td class="n">none</td><td class="n">none</td><td class="y">internal only</td></tr>
+<tr><td><code>test/active-campaign-list</code></td><td>137</td><td class="n">none</td><td class="n">none</td><td class="n">none</td><td class="y">internal only</td></tr>
+<tr><td><code>test/campaign-ai-agent-data</code></td><td>138</td><td class="n">none</td><td class="n">none</td><td class="n">none</td><td class="y">internal only</td></tr>
+<tr><td><code>test/campaign-call-flow-funnel</code></td><td>139</td><td class="n">none</td><td class="n">none</td><td class="n">none</td><td class="y">internal only</td></tr>
+<tr><td><code>live/snapshot</code></td><td>57</td><td class="y">yes</td><td class="n">none</td><td class="n">none</td><td class="p">auth, but cross-tenant (C-4)</td></tr>
+<tr><td><code>active/list</code></td><td>63</td><td class="y">yes</td><td class="y">yes</td><td class="y">ADMIN</td><td class="y">scoped</td></tr>
+<tr><td><code>queue/member/state</code></td><td>128</td><td class="y">yes</td><td class="y">yes</td><td class="y">ADMIN</td><td class="y">scoped</td></tr>
+<tr><td>the other 35 routes</td><td>52–133</td><td class="y">yes</td><td class="y">yes</td><td class="p">none</td><td class="y">scoped by tenant DB</td></tr>
+</tbody>
+</table>
+</div>
+<p class="tnote">Only two routes in the whole service require a role. Every other authenticated route is open to any signed-in person in the tenant, including agents — creating campaigns, changing the abandon cap, uploading and deleting lead lists, and removing do-not-call entries.</p>
+</section>
+
+<section>
+<h2>The three modes, side by side</h2>
+<p class="sectionlede">Where the controls differ between preview, progressive and predictive — because they do, and not always in the direction you would expect.</p>
+
+<div class="scroll">
+<table>
+<thead><tr><th>Control</th><th>Preview</th><th>Progressive</th><th>Predictive</th></tr></thead>
+<tbody>
+<tr><td>Who places the call</td><td>Agent's browser</td><td class="p">Both — server <em>and</em> browser</td><td>Server engine</td></tr>
+<tr><td>Caller ID checked against numbers we own</td><td class="y">Yes — at the switch</td><td class="n">No on the server leg</td><td class="n">No</td></tr>
+<tr><td>Caller ID safe from command injection</td><td class="y">Yes — digits only</td><td class="n">No (C-3)</td><td class="n">No (C-3)</td></tr>
+<tr><td>Calling-window check</td><td class="y">Yes — fixed since 8 Sep</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+<tr><td>Do-not-call checked</td><td class="y">Twice</td><td class="y">Twice</td><td class="y">Twice</td></tr>
+<tr><td>Consent filter honoured</td><td class="y">Yes, in the query</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+<tr><td>Lead reservation respected by the engine</td><td class="y">Yes — engine never dials</td><td class="n">No — can steal a reserved lead</td><td class="y">Yes — guarded</td></tr>
+<tr><td>Double-call to one consumer possible</td><td class="y">No</td><td class="n">Yes (F-10)</td><td class="y">No</td></tr>
+<tr><td>Skip policy enforced server-side</td><td class="n">No (F-12)</td><td class="n">n/a</td><td class="n">n/a</td></tr>
+<tr><td>Preview timeout does anything on expiry</td><td class="n">No — display only</td><td class="n">n/a</td><td class="n">n/a</td></tr>
+<tr><td>Abandon-rate ceiling enforced</td><td class="y">n/a — zero abandons</td><td class="y">Yes</td><td class="y">Yes, clamped twice</td></tr>
+<tr><td>Pacing inputs writable by an outsider</td><td class="y">n/a</td><td class="p">Counters yes, pacing fixed</td><td class="n">Yes (C-2)</td></tr>
+<tr><td>Shows on the live board</td><td class="n">No — publishes no campaign fields</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+</tbody>
+</table>
+</div>
+<p class="tnote">The headline is the middle column. Preview is the safest mode and predictive is the best guarded; <strong>progressive is the weakest of the three</strong> because it inherited half of each design and nobody owns the seam.</p>
+</section>
+
+<section>
+<h2>What we do better than the reference products</h2>
+<p class="sectionlede">Nine things this audit confirmed are right, several of them stricter than Dialpad, Genesys, Five9 or NICE. Do not let a remediation sprint quietly undo them.</p>
+
+<div class="note win">
+  <div class="nh">Stricter than all three benchmarked vendors</div>
+  <p><strong>The abandon-rate ceiling cannot be raised.</strong> 3% is clamped in <code>settingsFromDialerSetting</code> and again downstream; a stored value above it is silently treated as 3. Genesys, Five9 and NICE all let an administrator raise their cap. Ours is a hard ceiling with a comment explaining that it is the FCC's limit, not a form default.</p>
+</div>
+
+<ul>
+<li><strong>Preview caller ID is properly verified.</strong> The browser's <code>X-CallerId</code> header is stripped to digits and checked against <code>did_numbers</code> for that company with <code>status='A'</code> before it is honoured; anything else is refused and logged. This is exactly the check C-3 says is missing on the server leg — so the right code already exists in the building.</li>
+<li><strong>Destination numbers are sanitised.</strong> <code>sanitizeNumber</code> strips everything but digits and enforces 9–15 digits before the number reaches the dial string. This is why the injection in C-3 is a caller-ID problem and not a phone-number problem.</li>
+<li><strong>Contact and campaign names are encoded.</strong> Both are <code>encodeURIComponent</code>'d into channel variables. Somebody was thinking about this; the caller ID was simply missed.</li>
+<li><strong>Recording fails closed.</strong> Any missing, unreadable or unexpected recording configuration returns <code>"off"</code>, with the reasoning written into the code: recording a call you should not have is a legal problem, missing one is an inconvenience.</li>
+<li><strong>Do-not-call is checked twice</strong> — once when a lead is reserved and again per candidate at hand-out — and the flag is persisted so a hit is not re-tested forever.</li>
+<li><strong>Consent is filtered in the query, not after it,</strong> and when a campaign requires consent and finds none, the screen says how many leads are waiting behind that rule instead of showing an empty list.</li>
+<li><strong>Local time zones bind every lead.</strong> No call before 8am or after 9pm where the person actually is, regardless of the campaign's own hours, and a held lead is pushed to its next opening rather than re-examined every tick.</li>
+<li><strong>The internal attack surface is genuinely closed.</strong> Firewall default policy is DROP; campaign-api (3004), NATS (4222), the switch's event socket (8021) and the queue service (9006) are all unreachable from outside. A great deal of what could have been critical is not, because of this.</li>
+<li><strong>Tenant database isolation is real,</strong> and the lead, DNC and queue repositories scope by <code>company_uuid</code> on top of it. The cross-tenant leaks found here are in in-memory state and one shared collection — not in the tenant data path.</li>
+</ul>
+</section>
+
+<section>
+<h2>Fix these five, in this order</h2>
+<p class="sectionlede">Ordered by exposure removed per hour of work, not by severity alone.</p>
+<ol class="fixlist">
+  <li><div>
+    <div class="ft">Authenticate <code>contact-activity</code> and <code>wallet-update-webhook</code></div>
+    <div class="fw">One line each in default-api, or an HMAC signature checked in campaign-api. It closes C-1, and with it the input to C-2. Everything downstream of a poisoned call log stops being reachable. Do this first because it is the largest exposure with the smallest change.</div>
+  </div></li>
+  <li><div>
+    <div class="ft">Add the company check to <code>live/snapshot</code>, and put <code>auth</code> on <code>queue/public-info</code></div>
+    <div class="fw">Three lines and one line. Together they close C-4 and F-5 and break the chain that turns a queue id into a live feed of someone else's customers. Same afternoon as the first fix.</div>
+  </div></li>
+  <li><div>
+    <div class="ft">Validate the campaign caller ID, and encode the whole variable block</div>
+    <div class="fw">Check it against <code>did_numbers</code> on save — the function already exists at the switch, so reuse its query — and strip to <code>[0-9+]</code> in <code>buildExports</code>. Encoding every value rather than three of them also removes the next instance of this bug before someone writes it. Closes C-3 and improves our STIR/SHAKEN position at the same time.</div>
+  </div></li>
+  <li><div>
+    <div class="ft">Give progressive one dialer</div>
+    <div class="fw">Take progressive out of <code>isRealtimeReservationDialMethod</code>, or add the <code>reservedTo</code> filter to <code>claimLeads</code>. Copy the guard predictive already has. This is the one finding that can put two live calls into one consumer's phone, and it is a day's work.</div>
+  </div></li>
+  <li><div>
+    <div class="ft">Write down who did what</div>
+    <div class="fw">An append-only log for campaign start and stop, dialer-setting changes, lead exports and DNC deletions. It is the largest piece of work on this list and the one a customer's auditor will ask for first. Start it now so it is not being written under deadline.</div>
+  </div></li>
+</ol>
+</section>
+
+<section>
+<h2>What I could not check</h2>
+<p class="sectionlede">An audit that claims coverage it did not have is worse than a short one. These are open.</p>
+<ul>
+<li><strong>No exploit was executed.</strong> Everything here is read from source and live configuration. Proving C-2 or C-3 end to end means placing real calls to real numbers, which is not something to do on production without a plan and a window.</li>
+<li><strong>Recording storage and playback.</strong> I traced who decides to record and found no campaign-level or jurisdiction rule, but I did not audit how recording files are stored, whether their URLs are signed, or whether one tenant's URL can be walked to another's. That is a separate pass and it should happen.</li>
+<li><strong>Lead export.</strong> I confirmed lead <em>reads</em> are properly scoped. I did not trace every export or report path to the file that lands on someone's laptop.</li>
+<li><strong>The other two portals.</strong> This audit is mcm-new and the unified stack. The 695 and ucaas.in clones run the same code but their own configuration, and their firewall and route exposure were not checked.</li>
+<li><strong>Carrier-side attestation.</strong> I can say we sign nothing ourselves. What our carriers apply on our behalf is a question for them.</li>
+<li><strong>Dialpad's and Genesys's internal controls.</strong> Comparisons here are drawn from their published documentation. Where a vendor does not document something, this report says so rather than guessing.</li>
+</ul>
+</section>
+
+<footer>
+Read-only audit, 9 September 2026 · No code, configuration or service was changed · campaign-api <code>feat/outbound-dialer</code> @ <code>5ac4734</code>, verified byte-identical to production · esl-manager read live from <code>/opt/esl-manager/src</code>
+</footer>
+
+</div>

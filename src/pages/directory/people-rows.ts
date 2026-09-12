@@ -20,6 +20,7 @@ import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { getAgentLiveState } from '@/pages/performance/agent-rows';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { useMembersSkills } from '@/hooks/use-queue-skills';
+import { fetchAllPages } from '@/lib/fetch-all-pages';
 
 /**
  * The organisation roster, as the console's People page reads it.
@@ -164,6 +165,21 @@ export type PeopleQuery = {
   search?: string;
   /** A location name; the server matches the site's name. 'All' means no filter. */
   location?: string;
+  /**
+   * Load every page instead of one.
+   *
+   * Groups, Presence and Status cannot be filtered by the server: presence is
+   * live socket state that was never in the database, and neither groups nor
+   * the invited/suspended state are columns on the users table — the list
+   * endpoint turns any other filter key into `WHERE <key> LIKE %value%`, so
+   * asking it for them would be a SQL error rather than a filter.
+   *
+   * The honest way to make those filters mean the whole company is therefore
+   * to have the whole company in hand. The screen asks for that only when it
+   * needs it (a filter or a sort is on); the ordinary case still pages on the
+   * server.
+   */
+  loadAll?: boolean;
 };
 
 /** The most the whole-roster shape will ever fetch. */
@@ -219,14 +235,23 @@ export const usePeopleRows = (query?: PeopleQuery) => {
 
   const payload = useMemo(
     () => listPayload(query),
-    [query?.page, query?.limit, query?.search, query?.location, Boolean(query)],
+    [query?.page, query?.limit, query?.search, query?.location, query?.loadAll, Boolean(query)],
   );
+
+  const loadAll = Boolean(query?.loadAll);
 
   const { data: page, isPending: isRosterLoading, isFetching } = useQuery({
     /* 'directoryPeople' stays the first key so the existing invalidations
        (remove person, change role, caller ID) still refresh every page. */
-    queryKey: ['directoryPeople', payload],
-    queryFn: () => getUserList(payload),
+    queryKey: ['directoryPeople', payload, loadAll],
+    queryFn: async () => {
+      if (!loadAll) return getUserList(payload);
+      /* Every page, in the shape one page comes back in, so nothing
+         downstream has to know which of the two it is looking at. */
+      const { page: _page, limit: _limit, ...rest } = payload as any;
+      const rows = await fetchAllPages((params) => getUserList(params), rest);
+      return { data: { data: { result: { rows, total: rows.length, totalPages: 1 } } } };
+    },
     select: (res: any) => res?.data?.data?.result || {},
     refetchInterval: KPI_REFRESH_MS,
     /* Keep the last page on screen while the next one loads, so paging does

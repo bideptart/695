@@ -1,0 +1,219 @@
+<title>MCM Enterprise Readiness</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+:root{
+  --bg:#F5F6F7; --ink:#16191B; --muted:#586065; --faint:#8A9297; --line:#DCE1E3; --card:#FFFFFF; --card2:#F0F2F3;
+  --accent:#0E7C7B; --accent-ink:#FFFFFF;
+  --have:#2E7D32; --partial:#B07514; --gap:#C62828; --nd:#6D4C41; --provide:#6A4C9C;
+  --have-bg:#E7F2E8; --partial-bg:#FBF0DD; --gap-bg:#FBE7E7; --provide-bg:#EFEAF6;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#14181A; --ink:#EAEDEE; --muted:#9AA3A8; --faint:#6C757A; --line:#2B3236; --card:#1C2225; --card2:#232A2E;
+  --accent:#3FB8AE; --accent-ink:#08201F;
+  --have:#6FBF73; --partial:#E0A34A; --gap:#EF6461; --nd:#C1A99C; --provide:#B79BE0;
+  --have-bg:#1B2A1D; --partial-bg:#2E2717; --gap-bg:#301B1B; --provide-bg:#241C33;
+}}
+:root[data-theme="dark"]{
+  --bg:#14181A; --ink:#EAEDEE; --muted:#9AA3A8; --faint:#6C757A; --line:#2B3236; --card:#1C2225; --card2:#232A2E;
+  --accent:#3FB8AE; --accent-ink:#08201F;
+  --have:#6FBF73; --partial:#E0A34A; --gap:#EF6461; --nd:#C1A99C; --provide:#B79BE0;
+  --have-bg:#1B2A1D; --partial-bg:#2E2717; --gap-bg:#301B1B; --provide-bg:#241C33;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,sans-serif;font-size:15px;line-height:1.5}
+.wrap{max-width:1080px;margin:0 auto;padding:34px 22px 72px}
+.kicker{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 8px}
+h1{font-family:'Source Serif 4',Georgia,serif;font-weight:600;font-size:38px;line-height:1.1;margin:0 0 10px;text-wrap:balance}
+.lede{font-size:17px;color:var(--muted);max-width:64ch;margin:0 0 24px}
+h2{font-family:'Source Serif 4',Georgia,serif;font-weight:600;font-size:24px;margin:40px 0 4px}
+.sub{color:var(--muted);margin:0 0 18px;max-width:70ch;font-size:14px}
+.verdict{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 6px}
+.vcard{flex:1 1 200px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.vcard .n{font-family:'IBM Plex Mono',monospace;font-size:30px;font-weight:500;line-height:1}
+.vcard .l{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-top:6px}
+.vcard .d{font-size:13px;color:var(--muted);margin-top:4px}
+.stance{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:18px 20px;margin:16px 0 0}
+.scope-note{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:12px 0 0;color:var(--muted);font-size:14px}
+.scope-note b{color:var(--ink)}
+.stance p{margin:0 0 10px}.stance p:last-child{margin:0}
+.stance b{color:var(--ink)}
+table{width:100%;border-collapse:collapse;margin:6px 0;font-size:14px}
+.scroll{overflow-x:auto}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+td.mod{font-weight:600;white-space:nowrap}
+.bar{display:flex;height:16px;border-radius:5px;overflow:hidden;min-width:150px;background:var(--card2)}
+.bar span{display:block}
+.seg-have{background:var(--have)}.seg-part{background:var(--partial)}.seg-gap{background:var(--gap)}
+.mono{font-family:'IBM Plex Mono',monospace}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:6px 0 0}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:10px}
+.col{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.col h3{margin:0 0 4px;font-size:15px;display:flex;align-items:center;gap:8px}
+.col .cnt{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted)}
+.col ul{margin:10px 0 0;padding-left:0;list-style:none;font-size:13.5px}
+.col li{padding:6px 0;border-top:1px solid var(--line);color:var(--muted)}
+.col li b{color:var(--ink);font-weight:600}
+.crit{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:4px 0;margin-top:8px}
+.crit .row{display:flex;gap:14px;align-items:flex-start;padding:14px 18px;border-top:1px solid var(--line)}
+.crit .row:first-child{border-top:0}
+.crit .tag{flex:0 0 auto;font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:600;letter-spacing:.04em;padding:3px 8px;border-radius:999px;margin-top:2px;white-space:nowrap}
+.t-block{background:var(--gap-bg);color:var(--gap)}
+.t-risk{background:var(--partial-bg);color:var(--partial)}
+.crit .txt{min-width:0}
+.crit .txt b{display:block;font-size:14.5px}
+.crit .txt span{font-size:13px;color:var(--muted)}
+.provide{margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.pcard{background:var(--provide-bg);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.pcard h3{margin:0 0 2px;font-size:15px;color:var(--provide)}
+.pcard .why{font-size:12.5px;color:var(--muted);margin:0 0 10px}
+.pcard ul{margin:0;padding-left:18px;font-size:13.5px}
+.pcard li{padding:3px 0}
+.pcard li b{color:var(--ink)}
+.foot{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
+.foot a{color:var(--accent)}
+@media (max-width:600px){h1{font-size:30px}.wrap{padding:24px 16px 56px}}
+</style>
+<div class="wrap">
+  <p class="kicker">Cloud PBX · Readiness review · 10 Sep 2026</p>
+  <h1>How MCM compares to an enterprise-grade phone platform</h1>
+  <p class="lede">Benchmarked against the two enterprise reference platforms (a UCaaS leader and a contact-centre leader) across 138 features in twelve areas, plus five things MCM does that they do not. This is where MCM stands, what is still pending, and what only you can provide to close the rest.</p>
+
+  <div class="verdict">
+    <div class="vcard"><div class="n" style="color:var(--have)">50</div><div class="l">Have it</div><div class="d">Working or in place — the core phone system runs.</div></div>
+    <div class="vcard"><div class="n" style="color:var(--partial)">39</div><div class="l">Partial</div><div class="d">Works, but weaker than the enterprise bar.</div></div>
+    <div class="vcard"><div class="n" style="color:var(--gap)">51</div><div class="l">Gap</div><div class="d">Broken, saved-but-inert, or missing.</div></div>
+    <div class="vcard"><div class="n" style="color:var(--accent)">5</div><div class="l">Ahead</div><div class="d">MCM has it; the references don't.</div></div>
+  </div>
+
+  <div class="stance">
+    <p><b>The honest verdict: MCM is a capable phone system, but not yet an enterprise-grade one.</b> The things that make a platform <i>work</i> — calls route to people, groups, queues and menus; business hours and holidays; voicemail and recording; desk phones; an outbound dialer; an AI receptionist — are built and, in most cases, proven on real calls. On raw feature count MCM covers roughly two-thirds of the enterprise surface.</p>
+    <p>What separates "works" from "enterprise-grade" is a specific set of <b>trust, compliance and resilience controls</b>, and that is exactly where the gaps cluster: emergency calling, an audit trail, enforced single-sign-on and multi-factor, recording retention and encryption, platform redundancy, and tax-compliant billing. An enterprise or regulated buyer checks these first, and several are legal requirements rather than nice-to-haves. Until they are closed, MCM sells to small and mid-size teams well, but will not pass an enterprise security or procurement review.</p>
+  </div>
+
+  <div class="scope-note"><b>Scope note (10 Sep):</b> the owner has excluded four items from the current build cycle — SMS/MMS end-to-end proof, E911 registration, plan-tier pricing (managed in the super-admin portal, admin-unified.mycountrymobile.com), and recording retention/access window. They stay on this page as enterprise gaps but are not in the active build list.</div>
+
+  <h2>Readiness by area</h2>
+  <p class="sub">Each bar is one of the twelve benchmarked areas. Green is in place, amber is partial, red is a gap.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Area</th><th style="width:38%">Coverage</th><th class="mono">Have</th><th class="mono">Partial</th><th class="mono">Gap</th><th>Enterprise standing</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <div class="legend"><span><i style="background:var(--have)"></i>Have it</span><span><i style="background:var(--partial)"></i>Partial</span><span><i style="background:var(--gap)"></i>Gap</span></div>
+
+  <h2>The gaps that block an enterprise deal</h2>
+  <p class="sub">These are the controls an enterprise or regulated buyer requires. Two are legal obligations. Ranked by how hard they stop a sale.</p>
+  <div class="crit" id="crit"></div>
+
+  <h2>What is pending</h2>
+  <p class="sub">Everything not yet in place, split by where it stands. "Built" means written and verified this cycle but not yet deployed.</p>
+  <div class="grid3">
+    <div class="col"><h3>🟢 Built, awaiting deploy <span class="cnt">10</span></h3>
+      <ul>
+        <li><b>Number labels</b> — backend live, UI staged</li>
+        <li><b>Vanity search</b>, <b>voicemail assign/resolve</b></li>
+        <li><b>SMS STOP/HELP</b> opt-out (compliance)</li>
+        <li><b>Split hours</b>, <b>missed-call to number/queue/menu</b></li>
+        <li><b>Transfer-to-voicemail</b>, <b>geographic routing</b></li>
+        <li><b>External-transfer enforcement</b>, <b>per-user blocking</b></li>
+      </ul></div>
+    <div class="col"><h3>🟠 Still to build (ours) <span class="cnt">~20</span></h3>
+      <ul>
+        <li><b>Call centre:</b> in-queue callback, skills routing, working supervision, wrap-up modes</li>
+        <li><b>Calling:</b> call waiting, executive assistant, call flip</li>
+        <li><b>Routing:</b> advanced IVR workflows, queue priority</li>
+        <li><b>Analytics:</b> alerts, scheduled reports, QoS, a metric glossary</li>
+        <li><b>Voicemail:</b> group mailbox, transcription</li>
+        <li><b>Billing:</b> call metering + balance guard, dunning</li>
+      </ul></div>
+    <div class="col"><h3>🔵 Other team / excluded <span class="cnt">—</span></h3>
+      <ul>
+        <li><b>Admin &amp; RBAC</b> (audit log, SCIM, SSO/MFA, sites) — the parallel session owns and is building this</li>
+        <li><b>Skipped by you:</b> number porting, CNAM, emergency calling, device provisioning</li>
+        <li><b>Spam / STIR-SHAKEN</b> — needs the carrier signal turned on</li>
+      </ul></div>
+  </div>
+
+  <h2>What needs to come from you</h2>
+  <p class="sub">These items cannot be finished by engineering alone. They need an account, a contract, a decision, or an operations window that only you control. This is the shortest path to enterprise-grade.</p>
+  <div class="provide">
+    <div class="pcard"><h3>1 · Carrier &amp; vendor accounts</h3><p class="why">Features that need a third party we don't hold today.</p>
+      <ul>
+        <li><b>E911 address registration</b> with the carrier (46 Labs / Bandwidth) — legal, and the single biggest enterprise blocker</li>
+        <li><b>STIR/SHAKEN signing</b> on the outbound trunk — the carrier offers it free; it must be switched on (spam / caller-ID trust)</li>
+        <li><b>Number porting API</b> access and <b>toll-free</b> inventory with the number vendor</li>
+        <li><b>CNAM</b> (caller-name) provider</li>
+        <li><b>Desk-phone vendor accounts</b> (Yealink/Poly RPS/ZTP) for zero-touch and activation codes</li>
+        <li><b>Telecom tax engine</b> (Avalara / SureTax / CSI) and a fee schedule</li>
+      </ul></div>
+    <div class="pcard"><h3>2 · Decisions &amp; policy</h3><p class="why">Product/legal calls I should not make alone.</p>
+      <ul>
+        <li><b>Recording:</b> can a user switch off recording the company mandates? Retention period? Two-party-consent states?</li>
+        <li><b>Billing:</b> reconcile plan prices (a plan shows $42 but charges $2) and set a dunning policy for failed payments</li>
+        <li><b>Mobile app:</b> fix and ship it, or drop it? (login is broken since the captcha change)</li>
+        <li><b>Data retention</b> windows for recordings, voicemail and logs (needed for the audit story)</li>
+      </ul></div>
+    <div class="pcard"><h3>3 · Infrastructure &amp; ops</h3><p class="why">Actions on the live platform that carry risk or need a window.</p>
+      <ul>
+        <li><b>A switch maintenance window</b> to apply the six router patches and restart (deploys 6 built features)</li>
+        <li><b>A second server / redundancy plan</b> — everything runs on one 2-CPU box today; no failover</li>
+        <li><b>Encryption on:</b> TLS + SRTP for signalling and media, and TURN over TCP/TLS (fixes silent calls on strict networks)</li>
+        <li><b>Backend deploy approval</b> for the voicemail and SMS services (or hand to your runtime owner)</li>
+        <li><b>Rotate the database passwords</b> (outstanding security debt)</li>
+      </ul></div>
+    <div class="pcard"><h3>4 · Credentials &amp; access</h3><p class="why">Small unblocks that let us prove or ship things.</p>
+      <ul>
+        <li><b>Confirm the live Telnyx / number-vendor SMS keys</b> so texting can be proven end to end</li>
+        <li><b>A read path to the message store</b> (Mongo) — SMS/fax counts couldn't be verified from here</li>
+        <li><b>Google Workspace SSO client</b> if single-sign-on is wanted</li>
+      </ul></div>
+  </div>
+
+  <p class="foot">Sourced from the MCM gap audit (143 rows, evidence per row) at the same location as this page. The three legal / hard-blocker items — E911, an audit trail, and enforced SSO/MFA — are the ones to fund first; they gate every enterprise and regulated deal.</p>
+</div>
+<script>
+const M=[
+ ["01 Numbers & identity",3,5,6,"Mid — porting/CNAM/main-line missing"],
+ ["02 Inbound routing",7,4,6,"Good core; no workflows/geo depth"],
+ ["03 User calling",9,4,4,"Strong"],
+ ["04 Voicemail & recording",5,3,3,"Good; retention/transcription gaps"],
+ ["05 Emergency (E911)",0,0,6,"Blocker — none of it routes"],
+ ["06 Devices & endpoints",5,2,3,"Good; no zero-touch/BLF"],
+ ["07 Messaging & collab",3,2,4,"Partial; chat can't reach a human"],
+ ["08 Queue / contact centre",2,3,5,"Weak vs a CCaaS bar"],
+ ["09 Admin & structure",5,5,2,"Improving; SSO/audit/SCIM pending"],
+ ["10 Analytics & reporting",1,5,5,"Weak — data quality + no alerts"],
+ ["11 Integrations & API",4,2,2,"Decent; no published API/marketplace"],
+ ["12 Billing & cost",1,4,6,"Weak — metering, tax, dunning"],
+];
+const tb=document.getElementById('rows');
+M.forEach(([name,h,p,g,note])=>{
+ const tot=h+p+g||1;
+ const tr=document.createElement('tr');
+ tr.innerHTML=`<td class="mod">${name}</td>
+  <td><div class="bar">
+    <span class="seg-have" style="width:${h/tot*100}%"></span>
+    <span class="seg-part" style="width:${p/tot*100}%"></span>
+    <span class="seg-gap" style="width:${g/tot*100}%"></span></div></td>
+  <td class="mono" style="color:var(--have)">${h}</td>
+  <td class="mono" style="color:var(--partial)">${p}</td>
+  <td class="mono" style="color:var(--gap)">${g}</td>
+  <td style="font-size:13px;color:var(--muted)">${note}</td>`;
+ tb.appendChild(tr);
+});
+const C=[
+ ["BLOCKER","t-block","Emergency calling (E911)","Addresses are captured but never registered with a carrier or routed. A 911 call is treated like any other number. This is a legal requirement (Kari's Law, RAY BAUM'S Act) and the first thing an enterprise checks."],
+ ["BLOCKER","t-block","Tax &amp; regulatory billing","Not one invoice carries tax, e911, USF or state fees. A regulated buyer cannot be billed compliantly, and calls are largely not metered against balance."],
+ ["RISK","t-risk","Single sign-on &amp; enforced MFA","SAML fields and an MFA toggle exist but enforcement, an SSO-only mode and a universal logout do not. Enterprises require identity federation and a way to cut off access instantly."],
+ ["RISK","t-risk","Audit trail","A security-events log exists but only for one screen; there is no readable audit of who changed what or who listened to a recording. Required for SOC 2 / HIPAA."],
+ ["RISK","t-risk","Recording retention &amp; encryption","No retention policy or access window, and signalling and media are unencrypted (no TLS/SRTP). Both are standard enterprise and compliance expectations."],
+ ["RISK","t-risk","Resilience","The whole stack runs on one 2-CPU server with no failover. An enterprise expects redundancy and a tested failover path."],
+];
+const cw=document.getElementById('crit');
+C.forEach(([tag,cls,title,txt])=>{
+ const d=document.createElement('div');d.className='row';
+ d.innerHTML=`<span class="tag ${cls}">${tag}</span><div class="txt"><b>${title}</b><span>${txt}</span></div>`;
+ cw.appendChild(d);
+});
+</script>

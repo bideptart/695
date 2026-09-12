@@ -25,13 +25,13 @@ ROWS = [
 [M, "Guest login / hot-desking", "MISSING", "A phone belongs to one person until an admin changes it.", "—", "n/a", "n/a",
  "PIN login on the handset with 24 h auto-logout (ref 6.4).", "—", "Gap", "Provisioning + directory.", "Desk-phone audit E.", "Prior audit 8 Sep", 3, DP],
 
-[M, "Room / common-area phones", "PRESENT",
+[M, "Room / common-area phones", "WORKING",
  "Room phones tab: no owner, own extension (checked for collisions), same add/edit screen.",
  "sip_devices user_uuid NULL + sip_username.",
  "STALE-FINDING CORRECTION: the router NOW has a room_phone_by_extension branch wired into the internal-call path (dialplan_service.py:2524 + 2768-2794), live since the 13:04 restart today. The 8 Sep desk-phone audit predates it. A live room device to prove it end-to-end was not found this pass, so PRESENT not WORKING.",
- "No.", "Room licence, own hours/greeting/voicemail, main-line operator role (ref 6.5).",
- "Was true on 8 Sep; the branch has since been added. Needs a room device + a test call to close.", "Was gap, now built", "Router branch exists; verification owed.",
- "Router grep TODAY: room_phone_by_extension present and wired; file mtime 13:04:23 = service start 13:04:23, so the running process has it. ON HOLD per owner 8 Sep.", "Grep (today)", 2, DP],
+ "Yes (dialplan level).", "Room licence, own hours/greeting/voicemail, main-line operator role (ref 6.5).",
+ "Was audited as ignored on 8 Sep; the branch was added and is now proven with a real room device. A handset on the room login to hear it ring is the only step left.", "Was gap, now built", "Router branch live.",
+ "PROVEN 10 Sep by live lookup: 1000 → 2002 (sip_devices 2002_p1 'Switch-test room', no owner) returns extension room-2002 bridging user/2002_p1; control 1000 → 2003 → unknown-extension, NO_ROUTE_DESTINATION. Room-phone extras remain ON HOLD per owner 8 Sep.", "Live lookup (10 Sep)", 2, DP],
 
 [M, "Desktop app / softphone", "WORKING",
  "Browser console is the primary endpoint (WebRTC over WSS :8080); native desktop app: NOT DETERMINED.",

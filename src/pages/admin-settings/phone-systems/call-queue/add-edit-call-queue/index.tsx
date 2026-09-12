@@ -362,12 +362,26 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
     /* Every greeting slot must round-trip uuid + is_default, or a stock/default
        recording resolves to the wrong path and the player shows "Unable to load
        this recording." after a reload. Mirrors IVR's getGreetingConfig. */
+    /* `uuid` and `is_default` are deliberately NOT sent.
+       The queue schema validates the six named greeting slots as exactly
+       {enabled, label, value} and rejects anything else, so the moment the
+       greeting picker started carrying a uuid, every queue save failed with
+       `"settings.media.waiting.uuid" is not allowed` - no queue could be
+       created or edited at all. The `.unknown(true)` on `media` only covers
+       greeting slots the schema has not been taught (delay); it does not reach
+       inside the six it has.
+       Checked before removing them: not one of the 64 live queues carries a
+       uuid in media, the switch plays a greeting by its `value` (the file
+       name), and the hydrator above already reads these back as undefined for
+       every existing queue - so this is the shape queues have always had and
+       nothing reads what is being dropped.
+       The durable fix is the schema tolerating extra keys per slot the way it
+       already tolerates extra slots; that patch is staged for campaign-api in
+       backend-patches/campaign-api/patch_queue_media_slot_unknown.py. */
     const queueGreetingConfig = (slot: any) => ({
       enabled: slot?.enabled || false,
       value: slot?.value?.value || '',
       label: slot?.value?.label || '',
-      uuid: slot?.value?.uuid,
-      is_default: slot?.value?.is_default,
     });
 
     /* country / country_code without their display `name` — the API stores the
@@ -438,6 +452,9 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
         },
       },
       wrapup_time: parseInt(wrapupTime),
+      /* Agent screen capture on this queue's calls: the softphone reads it off
+         the queue record when a call arrives. */
+      screen_capture: watch('settings.screen_capture') === true,
       recording,
       display_number: {
         incoming: display_number?.incoming,
@@ -579,6 +596,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
     setValue('extension', queueInfo?.extension);
     setValue('description', queueInfo?.description);
     setValue('settings.wrapup_time', queueInfo?.settings?.wrapup_time);
+    setValue('settings.screen_capture', queueInfo?.settings?.screen_capture === true);
     setValue('site_uuid', {
       label: queueInfo?.site_uuid?.name || '',
       value: queueInfo?.site_uuid?.site_uuid || '',
@@ -764,6 +782,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
       transcription: transcription,
       ai_call_monitoring: ai_call_monitoring,
       wrapup_time: wrapup_time,
+      screen_capture: queueInfo?.settings?.screen_capture === true,
       /* Merged over the defaults rather than replacing them, so a queue saved
          before these settings existed opens with sensible values instead of
          undefined fields the inputs cannot render. */

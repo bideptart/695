@@ -41,8 +41,13 @@ import CallQueueContent from '@/pages/dashboard/call-dashboard/Call-queue-conten
  * used to hang off Home as a second tab strip, which put a "Home" tab inside
  * Home; they are performance surfaces, so they belong here, each still gated on
  * the plan feature that gated it before.
+ *
+ * Monitoring and Agent Activity are in PERFORMANCE_VIEWS too, for the rail,
+ * but they carry a `hrefKind` and send you to a page outside `?view=`
+ * entirely — this page has no tab body for them, so they are left out of the
+ * valid-key set rather than rendering blank if `?view=` ever names one.
  */
-const ALL_VIEW_KEYS = PERFORMANCE_VIEWS.map((view) => view.key);
+const ALL_VIEW_KEYS = PERFORMANCE_VIEWS.filter((view) => !view.hrefKind).map((view) => view.key);
 const DEFAULT_VIEW = PERFORMANCE_VIEWS[0].key;
 
 // The live queue KPI band is queue-centric — Waiting, Longest wait, Service
@@ -389,7 +394,7 @@ const Performance = () => {
             callbacksByQueueUuid={callbacksByQueueUuid}
           />
         )}
-        {activeTab === 'campaign-activity' && <CampaignActivityTab />}
+        {activeTab === 'campaign-activity' && <CampaignActivityTab selectedRange={selectedRange} />}
         {activeTab === 'agents' && (
           <AgentsTab
             agentRows={agentRows}

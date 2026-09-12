@@ -26,6 +26,18 @@ interface RequirementRowsProps {
   skills: SkillOption[];
   categories: SkillCategory[];
   loading?: boolean;
+  /* Two settings that live elsewhere on this screen decide whether parts of a
+     row do anything at all. A row cannot see them on its own, so they are
+     passed in rather than left to mislead:
+
+       order === 'fair'        the queue service never scores anybody, so the
+                               row weight changes nothing
+       escalationEnabled false the ring never widens, so a row set to follow it
+                               behaves exactly like "Hold for the whole wait"
+
+     Both were previously offered as live controls in either state. */
+  order?: string;
+  escalationEnabled?: boolean;
 }
 
 export const emptyRow = (category?: SkillCategory): RequirementRow => ({
@@ -38,7 +50,16 @@ export const emptyRow = (category?: SkillCategory): RequirementRow => ({
   relax: { after_seconds: 60, to: category?.kind === 'language' ? 'never' : 'one_star_then_drop' },
 });
 
-const RequirementRows = ({ rows, onChange, skills, categories, loading }: RequirementRowsProps) => {
+const RequirementRows = ({
+  rows,
+  onChange,
+  skills,
+  categories,
+  loading,
+  order,
+  escalationEnabled,
+}: RequirementRowsProps) => {
+  const rankingOff = order === 'fair';
   const used = new Set(rows.map((row) => row.category_id).filter(Boolean));
   const unused = categories.filter((category) => !used.has(category._id));
 
@@ -157,8 +178,9 @@ const RequirementRows = ({ rows, onChange, skills, categories, loading }: Requir
               </div>
               <div className="w-44">
                 <CustomSelect
-                  label="Counts"
+                  label="Importance when ranking"
                   options={ROW_WEIGHTS}
+                  isDisabled={rankingOff}
                   value={ROW_WEIGHTS.find((o) => o.value === row.weight) || ROW_WEIGHTS[0]}
                   handleChange={(picked: any) =>
                     update(index, { weight: Math.max(1, Math.min(5, Number(picked?.value) || 1)) })
@@ -203,11 +225,29 @@ const RequirementRows = ({ rows, onChange, skills, categories, loading }: Requir
                 </div>
               )}
             </div>
+            {/* The sentence only claims what is actually in force. It used to
+                read "counts 2x" even when the queue was set to Share the work
+                and nothing was ever scored. */}
             <p className="text-xs text-gray-500">
               {row.skill_ids.length === 0
                 ? 'Pick at least one skill, or this row is not saved.'
-                : `${row.category_name || 'This row'}: ${chosen.map((s) => s.label).join(row.match === 'ALL' ? ' and ' : ' or ')} at ${row.min_stars === 1 ? '1 star' : `${row.min_stars}+ stars`}${row.weight > 1 ? `, counts ${row.weight}×` : ''}. ${describeRelax(row)}`}
+                : `${row.category_name || 'This row'}: ${chosen.map((s) => s.label).join(row.match === 'ALL' ? ' and ' : ' or ')} at ${row.min_stars === 1 ? '1 star' : `${row.min_stars}+ stars`}${row.weight > 1 && !rankingOff ? `, counts ${row.weight}×` : ''}. ${describeRelax(row)}`}
             </p>
+            {/* Say plainly when a control on this row is doing nothing, and why,
+                rather than leaving it looking live. Both point at the setting
+                that would turn it back on. */}
+            {rankingOff && row.weight > 1 ? (
+              <p className="text-xs" style={{ color: 'var(--warn, #b26a00)' }}>
+                Importance is ignored while this queue shares the work evenly. Set
+                “Who rings first” to “Best rated first” for it to count.
+              </p>
+            ) : null}
+            {row.relax.to === 'ladder' && escalationEnabled === false ? (
+              <p className="text-xs" style={{ color: 'var(--warn, #b26a00)' }}>
+                This row follows the ring widening, which is switched off, so it holds
+                for the whole wait. Turn on “Widen the ring” for it to loosen.
+              </p>
+            ) : null}
           </div>
         );
       })}

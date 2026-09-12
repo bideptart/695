@@ -22,7 +22,7 @@ COLS = [("Module", 16), ("Feature", 30), ("Status", 15), ("What exists in MCM (s
 STATUSES = {
     "WORKING": "2E7D32", "PRESENT": "1565C0", "PARTIAL": "B07514",
     "STORED-ONLY": "8E24AA", "BROKEN": "C62828", "MISSING": "757575",
-    "NOT DETERMINED": "5D4037", "AHEAD": "00695C",
+    "NOT DETERMINED": "5D4037", "AHEAD": "00695C", "EXCLUDED": "455A64",
 }
 HDR_FILL = PatternFill("solid", fgColor="1F3864"); HDR_FONT = Font(color="FFFFFF", bold=True, size=10)
 CELL = Font(size=9); KEY = Font(size=9, bold=True)

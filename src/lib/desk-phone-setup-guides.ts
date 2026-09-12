@@ -289,3 +289,91 @@ export function setupGuideFor(vendor: unknown, model: unknown): SetupGuide {
   }
   return GRANDSTREAM;
 }
+
+/* ---------- the model list, organised ---------- */
+
+/* A vendor's catalogue runs to thirty-odd part numbers. Listed flat they are
+ * a wall of near-identical codes: nothing separates a desk phone from a
+ * conference phone, a cordless base or an analogue adapter until you already
+ * know the range. So the Add-a-phone list is grouped by product line - the
+ * same lines the vendors print on the box, and largely the same split as the
+ * setup families above, because the range a phone belongs to is what decides
+ * how it is set up.
+ *
+ * Order is deliberate: the range a company is most likely to be buying today
+ * comes first, the long tail last. Within a group the catalogue's own order
+ * is kept, which runs from the smallest model up. */
+
+const MODEL_GROUPS: Record<string, { title: string; match: (m: string) => boolean }[]> = {
+  yealink: [
+    { title: 'Desk phones (T series)', match: (m) => /^T\d/.test(m) },
+    { title: 'Conference phones (CP series)', match: (m) => /^CP\d/.test(m) },
+    { title: 'Cordless bases (W series)', match: (m) => /^W\d/.test(m) },
+  ],
+  poly: [
+    { title: 'VVX desk phones', match: (m) => /^VVX/.test(m) },
+    { title: 'Edge E desk phones', match: (m) => /^EDGE/.test(m) },
+    { title: 'CCX desk phones', match: (m) => /^CCX/.test(m) },
+    { title: 'Trio conference phones', match: (m) => /^TRIO/.test(m) },
+  ],
+  'poly-obi': [
+    { title: 'VVX desk phones, OBi Edition', match: (m) => /^VVX/.test(m) },
+    { title: 'OBi phones and adapters', match: (m) => /^OBI/.test(m) },
+  ],
+  cisco: [
+    { title: 'IP Phones, Multiplatform firmware', match: (m) => /^CP\d/.test(m) },
+    { title: 'SPA300 and SPA500 series', match: (m) => /^SPA[35]\d\d/.test(m) },
+    { title: 'SPA900 series (Linksys era, manual setup only)', match: (m) => /^SPA9\d\d/.test(m) },
+    { title: 'Analogue adapters', match: (m) => /^SPA1\d\d/.test(m) },
+  ],
+  grandstream: [
+    { title: 'GRP desk phones', match: (m) => /^GRP/.test(m) },
+    { title: 'GXP desk phones', match: (m) => /^GXP/.test(m) },
+  ],
+};
+
+export interface ModelGroup {
+  title: string;
+  models: string[];
+}
+
+/** The vendor's models split into named groups, in the order to show them.
+ *  Anything the groups do not claim is kept, under "Other models", so a
+ *  catalogue that gains a range never silently loses it from the list. */
+export function groupModels(vendor: unknown, models: string[]): ModelGroup[] {
+  const rules = MODEL_GROUPS[String(vendor ?? '').toLowerCase()];
+  if (!rules) return models.length ? [{ title: 'Models', models }] : [];
+  const claimed = new Set<string>();
+  const groups: ModelGroup[] = [];
+  for (const rule of rules) {
+    const hit = models.filter((m) => !claimed.has(m) && rule.match(norm(m)));
+    hit.forEach((m) => claimed.add(m));
+    if (hit.length) groups.push({ title: rule.title, models: hit });
+  }
+  const rest = models.filter((m) => !claimed.has(m));
+  if (rest.length) groups.push({ title: 'Other models', models: rest });
+  return groups;
+}
+
+/** The model as its maker prints it on the box, for reading. The stored value
+ *  is always the catalogue's own token ("EDGEE450"); this only adds the space
+ *  the vendor puts there ("Edge E450"), because a run-on code is hard to match
+ *  against a label by eye. Yealink and Grandstream print no space, so they are
+ *  left exactly as they are. */
+export function modelLabel(vendor: unknown, model: string): string {
+  const v = String(vendor ?? '').toLowerCase();
+  const m = norm(model);
+  if (v === 'poly' || v === 'poly-obi') {
+    const edge = m.match(/^EDGE ?E?(\w+)$/);
+    if (edge) return `Edge E${edge[1]}`;
+    const rest = m.match(/^(VVX|CCX|TRIO|OBI)(\w+)$/);
+    if (rest) return `${rest[1] === 'OBI' ? 'OBi' : rest[1] === 'TRIO' ? 'Trio' : rest[1]} ${rest[2]}`;
+  }
+  if (v === 'cisco') {
+    const spa = m.match(/^SPA(\w+)$/);
+    if (spa) return `SPA ${spa[1]}`;
+    const cp = m.match(/^CP(\w+)$/);
+    if (cp) return `CP-${cp[1]}`;
+  }
+  return model;
+}

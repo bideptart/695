@@ -22,7 +22,9 @@ export interface DeskPhoneOwner {
   email: string;
 }
 
-export type DeskPhoneState = 'unassigned' | 'ready' | 'registered' | 'offline';
+/** `unknown` means the switch could not be asked, not that the phone is bad.
+ *  It exists so the list never reports a phone as fine on a guess. */
+export type DeskPhoneState = 'unassigned' | 'ready' | 'registered' | 'offline' | 'unknown';
 /* "user": belongs to a person. "room": a shared phone with its own extension. */
 export type DeskPhoneKind = 'user' | 'room';
 
@@ -48,6 +50,9 @@ export interface DeskPhone {
   /** The extension that login belongs to, "1000". */
   extension: string | null;
   state: DeskPhoneState;
+  /** How long it has been out of touch, in words: "18 hours". Empty when it
+   *  has never been in touch, or when it is registered right now. */
+  away_for: string;
   status: string;
   last_seen_at: string | null;
   last_user_agent: string | null;
@@ -206,10 +211,16 @@ export const removeDeskPhone = async (uuid: string): Promise<void> => {
 
 /* Same columns the server's template.csv carries, built here so the download
    works without a round trip. */
+/* The columns the server reads, in its order (BULK_COLUMNS), with one row of
+   each kind: a phone named by its owner's email, one named by their
+   extension, and a room phone with an extension of its own. Keep in step with
+   BULK_TEMPLATE_CSV in the API - the same file is both the download and the
+   example shown in the box, so they cannot drift apart. */
 export const TEMPLATE_CSV =
-  'mac_address,vendor,model,serial_number,owner,label,site\n' +
-  '805ec0a1b2c3,yealink,T46U,,alice@example.com,Alice desk,Head office\n' +
-  '0004f2aa11bb,poly,VVX450,,1042,Reception,Head office\n';
+  'mac_address,vendor,model,serial_number,owner,label,site,room_extension\n' +
+  '805ec0a1b2c3,yealink,T46U,,alice@example.com,Alice desk,Head office,\n' +
+  '0004f2aa11bb,poly,VVX450,,1042,Bob desk,Head office,\n' +
+  '64167f001122,poly,VVX450,,,Reception,Head office,2001\n';
 
 /* What a failed call should say. The interceptor was told to stay quiet, so
    the screen carries the words itself. */

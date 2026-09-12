@@ -49,6 +49,8 @@ In plain words: **about a third of the reference surface works or exists, a thir
 
 ## The 17 priority-1 rows
 
+> **Update 10 Sep:** items 3 (recording storage/access — retention part), 4 (plan tiers), 8 (E911) and 10 (SMS) are EXCLUDED by the owner for now; see BUILD-PLAN.md.
+
 Security and money first, then the things a customer hits on day one.
 
 1. **Role-based access control** — the 29 Aug role-escalation guard is absent from source *and* from today's running build (`callerMayAssignRoles = 0` in both, control = 1). Any signed-in user can change roles. Production runs `PERMISSION_ENFORCE=enforce` with the new guard applied 19 times across 6 router files (identical in source); the other ~34 routers are auth-only.

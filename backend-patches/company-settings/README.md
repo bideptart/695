@@ -231,3 +231,16 @@ anchors on the `user/template/info/:uuid` block, which that patch did not move, 
 apply.sh made and removes the added files, then rebuild and restart. The two
 tables are left in place on purpose — they hold the change log and nothing else
 reads them — and can be dropped by hand.
+
+## 9 Sep 2026 — the handset admin password is admin-only to read
+
+`list`, `get`, `history` and `policy` are open to every signed-in person because
+the agent's own screens read the idle timeout, duty policy, break reasons and
+campaign timers from them. That also handed every agent
+`desk_phones.admin_password` — the password provisioned onto each handset's
+admin page. `CompanySettingsController.ts` now strips that one key for any
+caller whose role is not ADMIN and reports `admin_password_set: true|false`
+instead. Nothing else in any section is changed. Proof:
+`tests/redact-admin-password-test.cjs` (12 checks) run against the built dist.
+Deploy is one file: `dist/controllers/CompanySettingsController.js`, then
+`pm2 restart tenant-api`.

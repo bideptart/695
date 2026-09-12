@@ -14,12 +14,14 @@ import AddCoworkerModal from './add-coworker';
 import { useLocation } from 'react-router-dom';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { DEVICE_TYPE_NAME_CONST } from '../../../constants';
+import { describeBusyAction, readBusyActionForm } from '@/lib/busy-action';
 
 const collapseInitialState = {
   forwardCall: false,
   incomingCall: false,
   outgoingCall: false,
   failureAction: false,
+  busyAction: false,
 };
 
 const returnTrimValue = (val: string) => val?.trim();
@@ -214,20 +216,20 @@ const CallRules: FC<CallRulesProps> = ({
      admin has chosen is still worth reading back to them.
      Restore the "what a caller gets" wording when the rules are honoured. */
   const savedIntent = dndOn
-    ? `Do Not Disturb is on, and your fallback is set to ${describeTarget(summaryRules?.failureAction)}.`
+    ? `Do Not Disturb is on; falls back to ${describeTarget(summaryRules?.failureAction)}.`
     : forwardingAll
-      ? `Every call is set to go to ${describeTarget(summaryRules?.forwardCall)}.`
+      ? `All calls forward to ${describeTarget(summaryRules?.forwardCall)}.`
       : activeDevices
-        ? `${activeDevices} ${activeDevices === 1 ? 'device is' : 'devices are'} switched on, with ${describeTarget(summaryRules?.failureAction)} as the fallback.`
-        : `No device is switched on, and your fallback is ${describeTarget(summaryRules?.failureAction)}.`;
+        ? `${activeDevices} ${activeDevices === 1 ? 'device rings' : 'devices ring'}; fallback ${describeTarget(summaryRules?.failureAction)}.`
+        : `No device rings; fallback ${describeTarget(summaryRules?.failureAction)}.`;
 
   /* Since 8 September 2026 the switch reads the device list on calls straight
      to this person: each switch, the drag order, "in order" versus "all at
      once" and each ring time. Mobile and outside-number rows are still saved
      only; the switch dials the desktop app and the desk phones. */
-  const summary = `${savedIntent} These switches, their order and ring times are live for calls straight to you.${
-    outsideNumberOn ? ' Your outside number rings too, and connects after you press 1.' : ''
-  }`;
+  const summary = `${savedIntent} Order and ring times are live.${
+    outsideNumberOn ? ' Outside number rings too (press 1).' : ''
+  } On a call: ${describeBusyAction(summaryRules?.busyAction)}.`;
 
   const summaryTone = dndOn || forwardingAll || !activeDevices ? 'warn' : 'ok';
 
@@ -340,6 +342,68 @@ const CallRules: FC<CallRulesProps> = ({
             </div>
           </span>
         </div> */}
+        {/* Call waiting (10 Sep 2026). Off: a second call rings this person's
+            devices as a second call, the way every device here always did. On:
+            the switch checks its live channels when a call reaches this person
+            and, if they are already talking on any device, sends it to the
+            chosen destination instead (rule 3.5 in person_call_plan). Do not
+            disturb and Forward All Calls are judged before it; the after-ring
+            rule below is not involved, because the call never rings. */}
+        <div className="mcm-rule">
+          <span className="block">
+            <div className="mcm-rule-h">
+              <div className="mcm-rule-t">
+                <span className="mcm-dot acc" />
+                <label htmlFor="busyAction" className="cursor-pointer truncate">
+                  When Already On A Call
+                </label>
+                <span className="mcm-rule-rank">
+                  {watch('callRules.busyAction.enabled') ? 'Second calls sent away' : 'Call waiting'}
+                </span>
+                {(errors.callRules as any)?.busyAction?.value?.value?.message && (
+                  <ErrorTooltip
+                    text={(errors.callRules as any)?.busyAction?.value?.value?.message}
+                  />
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <Switch
+                  id="busyAction"
+                  className="cursor-pointer"
+                  onCheckedChange={(checked) => {
+                    setValue(
+                      'callRules.busyAction',
+                      { ...readBusyActionForm(undefined, user_extension), enabled: checked },
+                      { shouldValidate: true },
+                    );
+                  }}
+                  checked={Boolean(watch('callRules.busyAction.enabled'))}
+                />
+              </div>
+            </div>
+          </span>
+          {watch('callRules.busyAction.enabled') ? (
+            <div className="mcm-rule-b">
+              <ForwardingActions
+                setValue={setValue}
+                watch={watch}
+                errors={errors}
+                forwardState="callRules.busyAction"
+                description="Where a call goes when it reaches you while you are already talking on any of your devices. Switch this off to get call waiting instead: the second call rings you, and answering it puts the first on hold."
+                unsupportedTypes={['DEPARTMENT', 'MESSAGE']}
+                isUser={true}
+                SITE_UUID={watch('basic.site.value')}
+                selectedUserExt={watch('basic.extension')}
+              />
+            </div>
+          ) : (
+            <p className="px-3 pb-3 text-xs text-gray-600">
+              Call waiting is on: a call that reaches you while you are on another rings you as a
+              second call. Answering it puts your current call on hold; you can switch between
+              the two.
+            </p>
+          )}
+        </div>
         <div className="mcm-rule">
           <span className="block">
             <div
@@ -665,7 +729,15 @@ const CallRules: FC<CallRulesProps> = ({
                       errors={errors}
                       forwardState="callRules.failureAction"
                       label="If Busy / Unanswered / Unreachable"
-                      description="The last stop for a call: you rejected it, nobody picked up, or your devices were offline. Leave this on voicemail — if it is unset the switch simply ends the call and the caller hears silence."
+                      description="The last stop for a call: you rejected it, nobody picked up, or your devices were offline. Leave this on voicemail — if it is unset the switch simply ends the call and the caller hears silence. An outside number, a queue or a menu can be chosen before the ring (Forward All Calls) but is not followed after one."
+                      /* Verified in the call switch: only voicemail, an extension
+                         and hang-up can run once the ring has already failed. A
+                         queue or a menu needs an answer-and-script sequence of its
+                         own and an outside number needs a carrier lookup, neither
+                         of which can start from inside the extension that has just
+                         finished ringing. The other three saved perfectly and did
+                         nothing, with nothing on this screen saying so. */
+                      unsupportedTypes={['PHONE', 'QUEUE', 'IVR', 'DEPARTMENT', 'MESSAGE']}
                       isUser={true}
                       SITE_UUID={watch('basic.site.value')}
                       selectedUserExt={watch('basic.extension')}

@@ -250,8 +250,8 @@ const SettingPermission: FC<any> = ({ data, intro, footer, containerClass, hideN
           <>
             <SettingCard
               title="Transcription"
-              status="coming-soon"
-              note="Saved, and nothing writes calls out as text yet."
+              status="active"
+              note="Live. When a recorded call ends, its recording is written out as text with who said what, and a Transcript opens on that call under Call logs and Phone. Applies to calls this rule reaches: everyone when it is given to everyone, otherwise each person's own setting."
               description="Writing calls out as text so they can be read and searched rather than listened to."
             >
               <SettingRow
@@ -274,8 +274,8 @@ const SettingPermission: FC<any> = ({ data, intro, footer, containerClass, hideN
 
             <SettingCard
               title="Call monitoring"
-              status="coming-soon"
-              note="Saved, and no transcript is being looked through yet."
+              status="active"
+              note="Live. Every transcribed call is read through once: a recap (summary, follow-ups, topics) is stored on the call and its sentiment is marked positive, neutral or negative, so a supervisor can find the calls worth a listen from the call log."
               description="Reading the transcripts to flag calls worth a supervisor's attention."
             >
               <SettingRow
@@ -298,8 +298,8 @@ const SettingPermission: FC<any> = ({ data, intro, footer, containerClass, hideN
 
         <SettingCard
           title="The number people see"
-          status="coming-soon"
-          note="Saved, and not used on calls yet. The switch takes the outgoing number from each person's own record under People, and never reads this rule. Checked against the running call switch on 3 Sep 2026."
+          status="active"
+          note="Live on the switch. On every outgoing call the number shown is taken from this rule: a replacement must be one of your own numbers, a prefix or suffix is added to the person's number, and a strip removes leading digits. A location with its own caller ID rule still wins for its people."
           description="What shows on the other person's phone when somebody here calls out."
           aside={
             <Button type="button" variant="outline" className="cs-btn-soft" onClick={() => openModal('displayNumberModal')}>

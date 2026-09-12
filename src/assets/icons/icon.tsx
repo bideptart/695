@@ -293,7 +293,6 @@ export const iconMap: Record<IconType, (typeof Icons)[keyof typeof Icons]> = {
   InstagramLineIcon: Icons.InstagramLineIcon,
   WhatsappLineIcon: Icons.WhatsappLineIcon,
   WebhookIcon: Icons.WebhookIcon,
-  ZapierIcon: Icons.ZapierIcon,
   PhoneForwardingIcon: Icons.PhoneForwardingIcon,
   ActivityIcon: Icons.ActivityIcon,
   PredictiveDialerIcon: Icons.PredictiveDialerIcon,

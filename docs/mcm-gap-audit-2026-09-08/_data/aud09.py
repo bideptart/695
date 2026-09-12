@@ -42,14 +42,14 @@ ROWS = [
  "People drawer: international service, recording access, analytics, scorecards-style toggles; Company > Policies 'International calling' (app-only), 'Who may listen to recordings' (app-only).",
  "users.settings.international_calling — the ONE per-person key the router reads (international_refusal).", "international_refusal 2 in router today.", "International yes; others app-only.",
  "Filter users by permission; proxy login (ref 9.5).",
- "P7: Preferences Submit rewrites users.settings from a fixed list that lacks international_calling — a person's first save DELETES the one key that works.", "Defect", "settings/general hydration list — one line.",
+ "P7 WAS STALE: commit d1a47f5 (5 Sep) already made the Preferences save start from the stored record, so international_calling survives a save. 10 Sep: the payload builder is now a pure module (settings/general/preferences-payload.ts) with 5 passing unit cases pinning that rule; the page output is unchanged.", "Defect", "settings/general hydration list — one line.",
  "personal-settings-stored-only memory 3 Sep; grep today.", "Prior audit + grep today", 2, PR + "; memory personal-settings-stored-only"],
 
 [M, "Templates & global group settings", "PRESENT",
  "User settings templates (with override flags); Company Default template row; company bulk settings (coming-soon); holiday bulk apply page; call-handling templates.",
  "tenant-api user/template/upsert; company_settings per section with history (3 Sep).", "Company lock ENFORCED server-side (COMPANY_POLICY_LOCK=enforce, material-value compare).", "Lock yes; role→template link no.",
  "Picking a role applies its template; per-site / per-person policy scopes with inwards precedence (ref 9.6; roles-templates doc).",
- "Lock leaks on two user screens (settings/phone, settings/greetings never call useCompanyPolicy) — the user's path is the one the lock exists for.", "Defect", "Two screens, one hook (roles-templates doc §A).",
+ "10 Sep: settings/greetings now honours the company lock (locked greeting slots are read-only with the same 'Set by your company' note; Save waits for the rule). settings/phone still does not call useCompanyPolicy — that file is in another session's working tree, untouched.", "Defect", "settings/phone only (greetings done 10 Sep) — roles-templates doc §A.",
  "roles-templates-and-locks 1 Sep; enforce flag read today.", "Prior audit + env (today)", 2, "docs/roles-templates-and-locks.md; memory company-settings-table-built"],
 
 [M, "Bulk provisioning & bulk user actions", "PARTIAL",
@@ -75,13 +75,13 @@ ROWS = [
  "CSV/API audit of config changes and recording access (ref 9.10).", "Per structure-audit session (8 Sep): models/CompanySecurityAuditLog.ts exists and is the right shape but is written for SECURITY decisions only and read only by company-security.tsx. Work = widen what writes to it + build a reader, not build the log. Their lane. Compliance plan §1.2 = SOC2/HIPAA requirement.", "Gap",
  "Read screen over company_settings_history + a generic write hook.", "Grep today; compliance plan.", "Code (today)", 2, "docs/compliance-plan.md; memory company-settings-table-built"],
 
-[M, "Dial-plan / international-dialling controls (class of service)", "PRESENT",
+[M, "Dial-plan / international-dialling controls (class of service)", "WORKING",
  "Company > Calling: allowed-country list (badge says 'no call is stopped by it yet'); per-user 'Enable international service'; Calling rates > destinations.",
  "get_calling_rules + international_refusal in the router (called before the provider is chosen; refusal = call_blocked=international + CALL_REJECTED).",
- "international_refusal 2 today. Tracker D1: WIRED, BLOCKING UNPROVEN — four probes all bridged; a barred destination has never been seen refused.",
- "Wired; refusal unproven.", "Per-site pattern classification (national / toll-free / international / premium) (ref 9.11).",
- "Badge on the country list says nothing is stopped — now stale in the other direction if D1 proves out. Needs a company with a barred country + a control.", "Label + proof owed",
- "One DB write + two probes.", "Tracker D1 (1 Sep); grep today.", "Grep today + prior", 2, "docs/admin-audit-tracker.md D1"],
+ "D1 PROVEN 10 Sep on a canary copy of the live router (company rule stubbed to restricted, countries=[US]): +44 and +91 → call_blocked=international, CALL_REJECTED, log 'this country is not on the company's allowed list'; +1 on the same tenant and +44 on an unrestricted tenant → bridged. Live calls are never refused today only because 0 of 12 companies have a restriction configured.",
+ "Yes — refusal proven.", "Per-site pattern classification (national / toll-free / international / premium) (ref 9.11).",
+ "LABEL NOW WRONG: the badge on the country list says 'no call is stopped by it yet' — it is; remove the badge (company-sections.ts is in another session's tree, not touched).", "Label stale",
+ "Badge fix only.", "10 Sep canary: refused +44/+91, bridged +1 and unrestricted tenant; canary pid verified and killed. Tracker D1 (1 Sep).", "Canary (10 Sep)", 2, "docs/admin-audit-tracker.md D1"],
 
 [M, "Account / authorization codes", "MISSING", "Not built (neither reference has it either).", "—", "n/a", "n/a", "Chargeback / forced auth codes (ref 9.12).", "—", "Gap (industry-wide)", "—", "No reference in repo.", "Code (today)", 3, "—"],
 ]

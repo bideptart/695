@@ -14,6 +14,7 @@ import CustomTooltip from '@/components/custom/custom-tooltip';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import ContactNumber from '@/components/custom/contact-number';
 import AudioModal from '@/pages/phone/audio-dialog';
+import VoicemailTranscriptDialog from '@/components/custom/voicemail-transcript-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { dropdownCallInitialVal } from '@/components/custom/date-dropdown/constant';
@@ -55,6 +56,12 @@ const Voicemail = () => {
   const [rowData, setRowData] = useState({});
   const [recordingUrl, serRecordingUrl] = useState<any>('');
   const [modalState, setModalState] = useState<any>(false);
+  /* The transcript viewer: which message's document to read, and who left it. */
+  const [transcriptState, setTranscriptState] = useState<{
+    url: string;
+    from: string;
+    when: string;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const { features } = useCompanyFeatures();
   const [selectedFilters, setSelectedFilters] = useState<any>({});
@@ -371,6 +378,15 @@ const Voicemail = () => {
         const recordingSrcUrl = data?.recording_file
           ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`
           : '';
+        /* Same column and URL shape the call log's Transcript action uses
+           (call-history/index.tsx): the uploader stores the document next to
+           the recording and the row names it. Empty means nothing was written
+           out - the mailbox has voicemail-to-text off, or the message had no
+           speech. */
+        const transcriptFile = String(data?.transcript_file ?? '').trim();
+        const transcriptSrcUrl = transcriptFile
+          ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${transcriptFile}`
+          : '';
 
         return (
           <span className="flex text-center gap-2 items-center">
@@ -388,6 +404,31 @@ const Voicemail = () => {
                   }}
                 >
                   <Icon name="PlayLine" className="w-4.5 h-4.5" />
+                </div>
+              </CustomTooltip>
+            )}
+            {callLogActionAccess?.call_recording_listen && canPlayRecording(data).allowed && (
+              <CustomTooltip
+                text={transcriptSrcUrl ? 'Read the transcript' : 'No transcript for this message'}
+                side="top"
+              >
+                <div
+                  className={`${
+                    transcriptSrcUrl
+                      ? 'bg-primary/20 text-primary hover:bg-primary hover:text-white cursor-pointer'
+                      : 'cursor-not-allowed bg-gray-200 border-transparent'
+                  } flex items-center justify-center rounded-full w-8 h-8`}
+                  aria-label="Read the transcript"
+                  onClick={() => {
+                    if (!transcriptSrcUrl) return;
+                    setTranscriptState({
+                      url: transcriptSrcUrl,
+                      from: String(data?.contact_name || number || '').trim(),
+                      when: String(data?.start_stamp || '').trim(),
+                    });
+                  }}
+                >
+                  <Icon name="TranscriptLineIcon" className="w-4 h-4" />
                 </div>
               </CustomTooltip>
             )}
@@ -500,6 +541,15 @@ const Voicemail = () => {
             filterRef,
             handleFilterSelect,
           }}
+        />
+        <VoicemailTranscriptDialog
+          open={Boolean(transcriptState)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setTranscriptState(null);
+          }}
+          url={transcriptState?.url || ''}
+          from={transcriptState?.from}
+          when={transcriptState?.when}
         />
         <AudioModal
           modalState={modalState}

@@ -12,17 +12,17 @@ sc = collections.Counter(r["status"] for r in rows); pc = collections.Counter(r[
 mods = []
 for r in rows:
     if r["sheet"] not in mods: mods.append(r["sheet"])
-ORDER = ["WORKING","PRESENT","PARTIAL","STORED-ONLY","BROKEN","MISSING","NOT DETERMINED","AHEAD"]
+ORDER = ["WORKING","PRESENT","PARTIAL","STORED-ONLY","BROKEN","MISSING","NOT DETERMINED","AHEAD","EXCLUDED"]
 
 PAGE = r"""<title>MCM Gap Audit</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 :root{--bg:#F7F6F2;--ink:#1B1F1E;--muted:#5C6462;--line:#D9D6CE;--card:#FFFFFF;--accent:#0F7C74;--accent-ink:#FFFFFF;
- --working:#2E7D32;--present:#1565C0;--partial:#B07514;--stored:#8E24AA;--broken:#C62828;--missing:#6B6F6E;--nd:#6D4C41;--ahead:#00695C;--chipbg:#ECEAE3}
+ --working:#2E7D32;--present:#1565C0;--partial:#B07514;--stored:#8E24AA;--broken:#C62828;--missing:#6B6F6E;--nd:#6D4C41;--ahead:#00695C;--excluded:#455A64;--chipbg:#ECEAE3}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#15181A;--ink:#ECEAE3;--muted:#A3ABA8;--line:#2E3436;--card:#1D2224;--accent:#3FB8AE;--accent-ink:#0B1414;
- --working:#66BB6A;--present:#64B5F6;--partial:#FFB74D;--stored:#CE93D8;--broken:#EF5350;--missing:#A3ABA8;--nd:#BCAAA4;--ahead:#4DB6AC;--chipbg:#262C2E}}
+ --working:#66BB6A;--present:#64B5F6;--partial:#FFB74D;--stored:#CE93D8;--broken:#EF5350;--missing:#A3ABA8;--nd:#BCAAA4;--ahead:#4DB6AC;--excluded:#90A4AE;--chipbg:#262C2E}}
 :root[data-theme="dark"]{--bg:#15181A;--ink:#ECEAE3;--muted:#A3ABA8;--line:#2E3436;--card:#1D2224;--accent:#3FB8AE;--accent-ink:#0B1414;
- --working:#66BB6A;--present:#64B5F6;--partial:#FFB74D;--stored:#CE93D8;--broken:#EF5350;--missing:#A3ABA8;--nd:#BCAAA4;--ahead:#4DB6AC;--chipbg:#262C2E}
+ --working:#66BB6A;--present:#64B5F6;--partial:#FFB74D;--stored:#CE93D8;--broken:#EF5350;--missing:#A3ABA8;--nd:#BCAAA4;--ahead:#4DB6AC;--excluded:#90A4AE;--chipbg:#262C2E}
 body{background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,sans-serif;font-size:14px;line-height:1.45}
 .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
 h1{font-family:'Source Serif 4',Georgia,serif;font-weight:600;font-size:32px;margin:0 0 4px;text-wrap:balance}
@@ -71,8 +71,8 @@ h1{font-family:'Source Serif 4',Georgia,serif;font-weight:600;font-size:32px;mar
 </div>
 <script>
 const ROWS=__DATA__;
-const COL={"WORKING":"var(--working)","PRESENT":"var(--present)","PARTIAL":"var(--partial)","STORED-ONLY":"var(--stored)","BROKEN":"var(--broken)","MISSING":"var(--missing)","NOT DETERMINED":"var(--nd)","AHEAD":"var(--ahead)"};
-const DESC={"WORKING":"proven by a live test","PRESENT":"exists, not exercised end to end","PARTIAL":"works, materially weaker","STORED-ONLY":"saves; nothing acts on it","BROKEN":"exists and is defective","MISSING":"searched with a control; absent","NOT DETERMINED":"could not establish this pass","AHEAD":"MCM has it; references do not"};
+const COL={"WORKING":"var(--working)","PRESENT":"var(--present)","PARTIAL":"var(--partial)","STORED-ONLY":"var(--stored)","BROKEN":"var(--broken)","MISSING":"var(--missing)","NOT DETERMINED":"var(--nd)","AHEAD":"var(--ahead)","EXCLUDED":"var(--excluded)"};
+const DESC={"WORKING":"proven by a live test","PRESENT":"exists, not exercised end to end","PARTIAL":"works, materially weaker","STORED-ONLY":"saves; nothing acts on it","BROKEN":"exists and is defective","MISSING":"searched with a control; absent","NOT DETERMINED":"could not establish this pass","AHEAD":"MCM has it; references do not","EXCLUDED":"owner: out of scope for now"};
 const ORDER=__ORDER__, COUNTS=__COUNTS__;
 let status=new Set(), issues=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));

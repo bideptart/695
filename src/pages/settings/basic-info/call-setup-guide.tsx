@@ -48,7 +48,6 @@ const asObject = (value: unknown): any => {
 const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
   const info = userInfo?.user_info || {};
   const extension = String(info?.extension || '').trim();
-  const fullName = `${info?.first_name || ''} ${info?.last_name || ''}`.trim();
 
   /* No argument: this screen is always the signed-in user's own profile, so the
      "own numbers" call is correct and shares one cache entry with
@@ -91,8 +90,7 @@ const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
       title: 'Your extension',
       status: extension ? `Colleagues reach you on ${extension}` : 'No extension assigned yet',
       ok: Boolean(extension),
-      explain:
-        'Your internal number. Anyone inside the company can dial it directly, and outside numbers are pointed at it.',
+      explain: 'Dialled directly by anyone inside the company.',
       action: extension ? undefined : { label: 'Ask an admin', to: '/admin-settings/people' },
     },
     {
@@ -105,8 +103,7 @@ const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
             .join(', ') + (numbers.length > 3 ? ` and ${numbers.length - 3} more` : '')
         : 'No outside number points here yet',
       ok: numbers.length > 0,
-      explain:
-        'The public numbers people outside the company dial to reach you. Without one, only colleagues can call you.',
+      explain: 'Public numbers outside callers dial to reach you.',
       action: { label: 'Numbers', to: '/admin-settings/numbers/in-use' },
     },
     /* Both of these are followed by the switch for a call straight to the
@@ -119,8 +116,7 @@ const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
       status: fallbackStatus,
       ok: fallbackFollowed,
       soon: !fallbackFollowed,
-      explain:
-        'Covers a call you miss, a call you reject, and a call that arrives while you are offline. This is for calls straight to you; a call through a queue or a menu follows that queue’s or menu’s own rules.',
+      explain: 'For a missed, rejected, or offline call straight to you.',
       action: { label: 'My Phone', to: '/admin-settings/account/phone' },
     },
     {
@@ -129,9 +125,7 @@ const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
         ? `Callers hear: ${voicemailGreeting?.label || 'your greeting'}.`
         : 'No greeting of your own is saved yet.',
       ok: greetingSet,
-      explain: fullName
-        ? `A greeting that names you — "You have reached the voicemail of ${fullName}" — tells callers they reached the right person. It plays before they leave a message.`
-        : 'A greeting that names you tells callers they reached the right person. It plays before they leave a message.',
+      explain: 'Plays before a caller leaves you a voicemail.',
       action: { label: 'Greetings', to: '/admin-settings/account/greetings' },
     },
   ];
@@ -147,8 +141,8 @@ const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
           <h2>How your calls reach you</h2>
           <p>
             {outstanding
-              ? `${outstanding} of these ${outstanding === 1 ? 'is' : 'are'} not set up yet. Until they are, some callers will not get through, or will not know they reached you.`
-              : 'Your extension, numbers, voicemail and greeting are set up, so calls straight to you reach you.'}
+              ? `${outstanding} not set up yet — some callers may not get through.`
+              : 'Everything is set up. Calls reach you.'}
           </p>
         </div>
         <span className={`mcm-setupguide-pill${outstanding ? ' warn' : ''}`}>
@@ -176,13 +170,15 @@ const CallSetupGuide = ({ userInfo }: { userInfo: any }) => {
               <p className="mcm-setupguide-status">{step.status}</p>
               <p className="mcm-setupguide-explain">{step.explain}</p>
             </div>
+            {/* No third grid column to fill now that the action link sits
+                below the text instead of beside it, so a step with nothing
+                to link to renders nothing - previously an empty spacer span
+                held its place in that column. */}
             {step.action ? (
               <Link className="mcm-setupguide-action" to={step.action.to}>
                 {step.action.label}
               </Link>
-            ) : (
-              <span />
-            )}
+            ) : null}
           </li>
         ))}
       </ol>

@@ -77,3 +77,4 @@ Verify: text STOP to a company number → a later send to that number is blocked
 - Per-user recording override (4.8) and two-party-consent (4.9): need a policy decision (a user must not be able to switch off company-mandated recording).
 - Call waiting, executive assistant, advanced IVR workflows, omni queue: large multi-part builds, one at a time next.
 - Module 9 (admin/RBAC/audit/SCIM/sites): the parallel session owns and is building it; 9.12 authorization codes is mine, not yet built.
+- Owner-excluded 10 Sep: SMS end-to-end proof, E911 registration, plan-tier pricing (super-admin portal), recording retention/access window.

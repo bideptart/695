@@ -763,7 +763,9 @@ const AddUserInfo = ({
 
                 <div className="flex w-full flex-col gap-1.5">
                   <div className="flex items-center justify-between">
-                    <Label>Phone</Label>
+                    <Label>
+                      Phone <span className="text-[10.5px] font-normal text-gray-400">optional</span>
+                    </Label>
                     <div className="flex items-start">
                       {phoneProblem(index) ? <ErrorTooltip text={phoneProblem(index)} /> : null}
                     </div>
@@ -775,7 +777,11 @@ const AddUserInfo = ({
                       setValue(`users.[${index}].phone`, value, {
                         shouldValidate: true,
                       });
-                      handleValidateUser({ value, type: 'phone' }, index);
+                      /* An empty box is a valid answer now, and must not be
+                         sent to be checked for duplicates: every blank row
+                         would clash with every other blank row. */
+                      if (String(value || '').replace(/\D/g, '').length >= 9)
+                        handleValidateUser({ value, type: 'phone' }, index);
                     }}
                     containerClass={`w-full ${phoneProblem(index) ? 'phone-error' : ''}`}
                     enableSearch={true}

@@ -21,10 +21,19 @@
 
 import CommonGreetingNotification from '@/components/common-greetings';
 import { useGetGreetings } from '@/hooks/common';
+import { COMPANY_LOCK_WORDING, type GreetingSlot } from '@/lib/company-policy';
 import { greetingOptionsForSlots } from '@/lib/greeting-slots';
 import { LiveFlag } from '../not-applied-note';
 
-const PersonalGreetings = ({ customClass }: { customClass?: string }) => {
+const PersonalGreetings = ({
+  customClass,
+  /* Which slots the company rule has locked for this person; the page reads
+     the rule once and passes the answer down. */
+  isSlotLocked = () => false,
+}: {
+  customClass?: string;
+  isSlotLocked?: (slot: GreetingSlot) => boolean;
+}) => {
   const { allGreetings } = useGetGreetings();
 
   const optionsData = greetingOptionsForSlots(allGreetings, [
@@ -63,7 +72,10 @@ const PersonalGreetings = ({ customClass }: { customClass?: string }) => {
       icon: 'RingtoneIcon',
       iconClass: 'h-4 w-4 text-purple-500',
     },
-  ];
+  ].map((option) => ({
+    ...option,
+    lockNote: isSlotLocked(option.name as GreetingSlot) ? COMPANY_LOCK_WORDING : undefined,
+  }));
 
   return (
     <section className="mcm-fsec">

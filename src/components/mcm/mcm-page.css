@@ -24,7 +24,13 @@
      - @keyframes are prefixed `mcmp-`.
    ============================================================ */
 
-.mcm-page {
+/* `.mcm-dialog` is the same design system for content that leaves the page:
+   a Radix dialog renders into a portal on <body>, outside `.mcm-page`, so
+   without this every `.btn` inside one falls back to unstyled browser text
+   (found in the desk-phone Credentials dialog, 9 Sep 2026). It takes the
+   tokens and the controls, NOT the page background - a dialog paints its own. */
+.mcm-page,
+.mcm-dialog {
   --ground: #eef1f8;
   --surface: #ffffff;
   --surface-2: #f6f8fc;
@@ -464,7 +470,8 @@
 }
 
 /* ---- buttons ---- */
-.mcm-page .btn {
+.mcm-page .btn,
+.mcm-dialog .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -479,56 +486,69 @@
   border: 1px solid transparent;
   white-space: nowrap;
 }
-.mcm-page .btn .ic {
+.mcm-page .btn .ic,
+.mcm-dialog .btn .ic {
   width: 17px;
   height: 17px;
 }
-.mcm-page .btn.primary {
+.mcm-page .btn.primary,
+.mcm-dialog .btn.primary {
   background: var(--accent);
   color: #fff;
   box-shadow: var(--shadow-sm);
 }
-.mcm-page .btn.primary:hover {
+.mcm-page .btn.primary:hover,
+.mcm-dialog .btn.primary:hover {
   background: var(--accent-ink);
 }
-.mcm-page .btn.answer {
+.mcm-page .btn.answer,
+.mcm-dialog .btn.answer {
   background: var(--live);
   color: #fff;
 }
-.mcm-page .btn.danger {
+.mcm-page .btn.danger,
+.mcm-dialog .btn.danger {
   background: var(--crit);
   color: #fff;
 }
-.mcm-page .btn.danger:hover {
+.mcm-page .btn.danger:hover,
+.mcm-dialog .btn.danger:hover {
   filter: brightness(0.92);
 }
-.mcm-page .btn.ghost {
+.mcm-page .btn.ghost,
+.mcm-dialog .btn.ghost {
   background: var(--surface-2);
   border-color: var(--line);
   color: var(--ink-2);
 }
-.mcm-page .btn.ghost:hover {
+.mcm-page .btn.ghost:hover,
+.mcm-dialog .btn.ghost:hover {
   border-color: var(--accent-edge);
   color: var(--accent-ink);
 }
-.mcm-page .btn.ai {
+.mcm-page .btn.ai,
+.mcm-dialog .btn.ai {
   background: var(--ai);
   color: #fff;
 }
-.mcm-page .btn.ai:hover {
+.mcm-page .btn.ai:hover,
+.mcm-dialog .btn.ai:hover {
   background: var(--ai-ink);
 }
-.mcm-page .btn.sm {
+.mcm-page .btn.sm,
+.mcm-dialog .btn.sm {
   height: 30px;
   padding: 0 11px;
   font-size: 12px;
   border-radius: 8px;
 }
-.mcm-page .btn.sm .ic {
+.mcm-page .btn.sm .ic,
+.mcm-dialog .btn.sm .ic {
   width: 14px;
   height: 14px;
 }
-.mcm-page .btn:disabled {
+.mcm-page .btn:disabled,
+.mcm-dialog .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -550,6 +570,59 @@
   border-color: var(--ai-edge);
   color: var(--ai-ink);
 }
+/* ── sortable column headings ─────────────────────────────── */
+.mcm-page th .mcm-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.mcm-page th .mcm-sort:hover {
+  color: var(--ink);
+}
+.mcm-page th .mcm-sort-mark {
+  font-size: 9px;
+  color: var(--ink-4);
+}
+.mcm-page th .mcm-sort:hover .mcm-sort-mark,
+.mcm-page th[aria-sort='ascending'] .mcm-sort-mark,
+.mcm-page th[aria-sort='descending'] .mcm-sort-mark {
+  color: var(--accent);
+}
+
+/* ── acting on several rows at once ───────────────────────── */
+.mcm-page .mcm-bulkbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-wash, var(--surface-2));
+}
+.mcm-page .mini.danger {
+  border-color: var(--crit);
+  color: var(--crit);
+}
+.mcm-page .mini.danger:hover {
+  background: var(--crit);
+  border-color: var(--crit);
+  color: #fff;
+}
+.mcm-page .mcm-input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  width: 100%;
+}
+
 .mcm-page .mini.solid {
   background: var(--ai);
   border-color: var(--ai);
@@ -2746,6 +2819,20 @@
 }
 
 .mcm-page .mcm-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+/* `.mcm-field` is also a bare-input utility class elsewhere in this
+   stylesheet (further down, giving a native <input>/<select> its own
+   border and padding) - fields that already wrap a styled `Input`
+   component in a label+control div use this name instead, so the wrapper
+   never accidentally picks up that bare-input border and stacks it on
+   top of the Input's own, which is what made the Profile page's fields
+   read as double-boxed. Same layout as `.mcm-field` above, a different
+   name to keep the two meanings from colliding. */
+.mcm-page .mcm-fitem {
   display: flex;
   min-width: 0;
   flex-direction: column;

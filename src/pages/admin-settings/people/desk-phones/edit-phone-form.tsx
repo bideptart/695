@@ -72,8 +72,12 @@ const EditPhoneForm = ({ phone, onDone }: { phone: DeskPhone; onDone: () => void
     });
   };
 
+  /* Takes the height the drawer gives it and scrolls its own middle: the
+     drawer hides overflow above `md`, so a form longer than the window was
+     cut off with Save out of reach. Same shape as the add form. */
   return (
-    <form className="flex flex-col gap-4 p-4" onSubmit={submit}>
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
         <div className="font-medium">
           {VENDOR_NAME[phone.vendor] ?? phone.vendor} {phone.model}
@@ -162,7 +166,9 @@ const EditPhoneForm = ({ phone, onDone }: { phone: DeskPhone; onDone: () => void
         </div>
       ) : null}
 
-      <div className="flex justify-end gap-2 pt-2">
+      </div>
+
+      <div className="flex shrink-0 justify-end gap-2 border-t border-gray-200 px-4 py-3">
         <button type="button" className="btn" onClick={onDone} disabled={isPending}>
           Cancel
         </button>

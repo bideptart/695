@@ -213,8 +213,23 @@ export const getDialpadSessionState = (session: DialpadSession | null): DialpadS
        know. Only 180 earns the word. */
     if (session.hasAlerting) return { label: 'Ringing', tone: 'progress' };
     if (session.hadEarlyMedia) {
+      /* 183 with early media says the carrier is sending us audio, usually
+         ringback. Strictly it is not proof the far end is alerting - only 180 is
+         - and this branch used to say "Connecting" for that reason.
+
+         Product decision (Pablo, 9 Sep): say "Ringing". The agent is hearing
+         ringback in their ear at this point, and a screen that disagrees with
+         what they can hear reads as broken rather than as precise. Every
+         commercial dialler labels audible ringback "Ringing".
+
+         What it costs, kept here so nobody has to rediscover it: on a route that
+         plays a tone for a call that will never ring - the India/46 Labs case,
+         where the carrier answers with a codec-less SDP - the agent now sees
+         "Ringing" for a call that is not ringing anywhere. The `detail` below is
+         deliberately unchanged and still tells the truth, so any surface showing
+         detail keeps the distinction. Only the one-word label was relaxed. */
       return {
-        label: 'Connecting',
+        label: 'Ringing',
         tone: 'progress',
         detail: 'The carrier is playing a tone. Their phone may not be ringing yet.',
       };

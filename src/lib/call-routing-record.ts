@@ -153,8 +153,15 @@ export const describeCallRouting = (record: CallRoutingRecord | null): string =>
     parts.push(`${record.skills.join(', ')}${bar}`);
   }
   if (record.caller.length) parts.push(`${record.caller.join(', ')} (caller's choice)`);
+  /* Name the category that gave way, however many rows there are.
+     This used to require rows.length > 1, on the reasoning that with a single
+     requirement the scalar `dropped`/`waived` below already said it. That was
+     wrong twice over: "Language dropped" tells the reader WHICH requirement
+     gave way and "skill requirement dropped" does not, and in practice every
+     queue on the platform that asks for skills asks for exactly one category -
+     so the per-row wording could never appear at all. */
   const gaveWay = record.rows.filter((row) => row.state === 'relaxed' || row.state === 'dropped' || row.state === 'waived');
-  if (gaveWay.length && record.rows.length > 1) {
+  if (gaveWay.length) {
     parts.push(
       gaveWay
         .map((row) => `${row.category || row.skills.join('/')} ${row.state === 'relaxed' ? 'relaxed to 1 star' : row.state === 'dropped' ? 'dropped' : 'set aside'}`)

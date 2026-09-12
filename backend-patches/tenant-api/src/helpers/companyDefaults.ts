@@ -41,6 +41,7 @@
 
 import { QueryTypes } from "sequelize";
 import getSequelizeInstance from "@/config/database";
+import { SectionRow, foldSectionsIntoTemplate } from "@/helpers/companySettingsSections";
 
 /** The reserved row name. The website uses this exact string. */
 export const COMPANY_DEFAULT_TEMPLATE_NAME = "Company Default";
@@ -148,7 +149,54 @@ export const mergeCompanyDefaultRows = (rows: any[]): CompanyDefaults | null => 
  * caller cannot tell the two apart on purpose, because both mean the same thing
  * to it: carry on exactly as before.
  */
-export const fetchCompanyDefaults = async (
+/* The per-section store, folded into the same shape as the template row.
+ *
+ * Since 3 Sep 2026 the website writes company settings one row per section into
+ * `company_settings` (see CompanySettingsRepository), and only falls back to the
+ * template row on a server without that table. Until 9 Sep this helper read the
+ * template row alone, so RecordingAccessFilter judged "who may listen" on a
+ * record that could be months stale - Policies saved through the new store never
+ * reached the gate. Sections win when any exist; a missing table or an empty one
+ * means "read the old place", exactly as the switch's company_section() does.
+ *
+ * Returned with an empty uuid on purpose: there is no template row to send a
+ * save back to, and withCompanyDefaultRow reads that as "nothing to inject". */
+const fetchFromSections = async (
+    sequelize: ReturnType<typeof getSequelizeInstance>,
+    tenantDbName: string,
+): Promise<CompanyDefaults | null> => {
+    let rows: any[];
+    try {
+        rows = (await sequelize.query(
+            "SELECT section, settings, version, updated_by, updated_at FROM company_settings",
+            { type: QueryTypes.SELECT },
+        )) as any[];
+    } catch (error) {
+        const message = String((error as any)?.message || error);
+        if (/doesn't exist|ER_NO_SUCH_TABLE|no such table/i.test(message)) return null;
+        throw error;
+    }
+    if (!Array.isArray(rows) || !rows.length) return null;
+
+    const folded = foldSectionsIntoTemplate(rows as SectionRow[]);
+    const ordered = rows.slice().sort(byUpdatedAtAscending);
+    const newest = ordered[ordered.length - 1];
+    void tenantDbName;
+    return {
+        uuid: "",
+        name: COMPANY_DEFAULT_TEMPLATE_NAME,
+        settings: folded.settings,
+        greetings: folded.greetings,
+        created_by: newest?.updated_by ? String(newest.updated_by) : null,
+        updated_at: newest?.updated_at || null,
+        sourceRowCount: rows.length,
+    };
+};
+
+/* The old store only: the folded "Company Default" template row(s). This is
+   what the template list injects, because that list is the old store's door
+   and a record with no row to save back to has no business in it. */
+export const fetchCompanyTemplateRow = async (
     tenantDbName: string,
 ): Promise<CompanyDefaults | null> => {
     if (!tenantDbName) return null;
@@ -170,6 +218,27 @@ export const fetchCompanyDefaults = async (
         )) as any[];
 
         return mergeCompanyDefaultRows(rows);
+    } catch (error) {
+        console.error(
+            `companyDefaults: could not read the company template row for ${tenantDbName}.`,
+            (error as any)?.message || error,
+        );
+        return null;
+    }
+};
+
+export const fetchCompanyDefaults = async (
+    tenantDbName: string,
+): Promise<CompanyDefaults | null> => {
+    if (!tenantDbName) return null;
+
+    try {
+        const sequelize = getSequelizeInstance(tenantDbName);
+
+        const fromSections = await fetchFromSections(sequelize, tenantDbName);
+        if (fromSections) return fromSections;
+
+        return await fetchCompanyTemplateRow(tenantDbName);
     } catch (error) {
         /* Logged, never raised. A company whose rules cannot be read is treated
            as a company that has not set any, which is today's behaviour. */
@@ -252,7 +321,7 @@ export const withCompanyDefaultRow = async (
             return { rows: safeRows, added: 0 };
         }
 
-        const merged = await fetchCompanyDefaults(tenantDbName);
+        const merged = await fetchCompanyTemplateRow(tenantDbName);
         if (!merged || !merged.uuid) return { rows: safeRows, added: 0 };
 
         /* If this admin's own copy is already in the list, swap it for the folded

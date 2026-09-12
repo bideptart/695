@@ -5,14 +5,14 @@ SRC = "docs/numbers-and-identity-audit-2026-09-08.md §6; docs/desk-phone-audit-
 GREP = "Live router today: emergency 0, 911 0 (control EXTENSION 18); default-api source: no e911 handler (control assignNumber in 4 files)."
 
 ROWS = [
-[M, "E911 registration (office / company address)", "STORED-ONLY",
+[M, "E911 registration (office / company address)", 'EXCLUDED',
  "Company Rules > Emergency address: validates (rejects PO boxes, per-country postcodes), warns it does not route, requires a tick to confirm, then writes routed:false.",
  "Stored as JSON on the reserved 'Company Default' user_template row. Location readiness list already names 'Emergency address (E911)' and 'Main line number' as platform gaps.",
  "911 is routed like any other number; nothing registers the address with a carrier.",
  "No — 'ALWAYS false - nothing consumes this yet'.",
  "Per-site address registered with the carrier; validation in US/CA/FR/AU; apply-to-users choice (ref 5.1).",
- "REGULATORY EXPOSURE (Kari's Law, RAY BAUM'S Act). The screen is honest — the right pattern.", "Gap",
- "Router + carrier (DIDWW/46 Labs emergency address API) + per-site model.", GREP, "Grep (today) + prior audit", 1, SRC],
+ "EXCLUDED BY OWNER 10 Sep 2026 — emergency calling parked by owner. Previous status: STORED-ONLY, previous priority: 1. REGULATORY EXPOSURE (Kari's Law, RAY BAUM'S Act). The screen is honest — the right pattern.", "Gap",
+ "Router + carrier (DIDWW/46 Labs emergency address API) + per-site model.", GREP, "Grep (today) + prior audit", 3, SRC],
 
 [M, "Personal working locations (nomadic E911)", "STORED-ONLY",
  "Person address recorded in call rules; nothing reads it.", "users.call_forwarding blob.", "Nothing.", "No.",

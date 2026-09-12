@@ -235,6 +235,49 @@ export const updateContactTag = (data: { contact_uuid: string[]; tag: string }) 
   });
 };
 
+/* The block list: numbers, prefixes and anonymous callers a company or a
+   person has stopped hearing from. See src/lib/contact-blocking.ts. */
+export const listBlockedNumbers = (data: { search?: string; line?: 'company' | 'personal' | 'all'; page?: number; limit?: number }) =>
+  apiClient({ method: routes.BLOCKED_LIST.METHOD, url: routes.BLOCKED_LIST.URL, data });
+
+export const addBlockedNumbers = (data: {
+  numbers?: string[];
+  kind?: 'number' | 'prefix' | 'anonymous';
+  scope?: 'calls' | 'messages' | 'both';
+  treatment?: 'reject' | 'voicemail' | 'spam';
+  line?: 'company' | 'personal' | 'shared';
+  dids?: string[];
+  label?: string;
+  reason?: string;
+  note?: string;
+  source?: string;
+  country?: string;
+}) => apiClient({ method: routes.BLOCKED_ADD.METHOD, url: routes.BLOCKED_ADD.URL, data });
+
+/* Sign-up provisioning, read with the token the sign-up handed back. */
+/* Both are shown in-card by the get-started screen, so the client's own error
+   toast is off; a 401 here is the sign-up token, not a session. */
+export const getSignupStatus = (token: string) =>
+  apiClient({ method: routes.SIGNUP_STATUS.METHOD, url: routes.SIGNUP_STATUS.URL, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
+export const retrySignupProvision = (token: string) =>
+  apiClient({ method: routes.SIGNUP_PROVISION_RETRY.METHOD, url: routes.SIGNUP_PROVISION_RETRY.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
+
+/* Which numbers the signed-in person may block a caller on. */
+export const getBlockReach = () =>
+  apiClient({ method: routes.BLOCKED_REACH.METHOD, url: routes.BLOCKED_REACH.URL, data: {} });
+
+export const updateBlockedNumber = (data: {
+  id: string;
+  scope?: 'calls' | 'messages' | 'both';
+  treatment?: 'reject' | 'voicemail' | 'spam';
+  label?: string;
+  reason?: string;
+  note?: string;
+}) => apiClient({ method: routes.BLOCKED_UPDATE.METHOD, url: routes.BLOCKED_UPDATE.URL, data });
+
+export const removeBlockedNumbers = (data: { ids: string[] }) =>
+  apiClient({ method: routes.BLOCKED_REMOVE.METHOD, url: routes.BLOCKED_REMOVE.URL, data });
+
 export const mediaUploadUrl = (data: any) => {
   return apiClient({
     method: routes.MEDIA_UPLOAD_URL.METHOD,
@@ -571,6 +614,24 @@ export const getAvailableDid = (data: any, config?: CustomAxiosRequestConfig) =>
     data,
   });
 };
+/* Numbers from our own stock. `source` comes back "inventory" or "empty"; an
+   empty shelf is not an error, it is the signal to fall back to the carrier. */
+export const getInventoryAvailable = (data: any, config?: CustomAxiosRequestConfig) =>
+  apiClient({ ...config, method: routes.DID_INVENTORY_AVAILABLE.METHOD, url: routes.DID_INVENTORY_AVAILABLE.URL, data });
+
+export const getInventoryOptions = (params: any, config?: CustomAxiosRequestConfig) =>
+  apiClient({ ...config, method: routes.DID_INVENTORY_OPTIONS.METHOD, url: routes.DID_INVENTORY_OPTIONS.URL, params });
+
+/* Reserve the one number the customer picked, for the length of the checkout. */
+export const holdInventoryNumber = (data: any) =>
+  apiClient({ method: routes.DID_INVENTORY_HOLD.METHOD, url: routes.DID_INVENTORY_HOLD.URL, data });
+
+export const releaseInventoryHold = (data: any) =>
+  apiClient({ method: routes.DID_INVENTORY_RELEASE.METHOD, url: routes.DID_INVENTORY_RELEASE.URL, data });
+
+export const claimInventoryNumber = (data: any) =>
+  apiClient({ method: routes.DID_INVENTORY_CLAIM.METHOD, url: routes.DID_INVENTORY_CLAIM.URL, data });
+
 export const getFaxDidCountryList = (data: any) => {
   return apiClient({
     method: routes.FAX_DID_COUNTRY_LIST.METHOD,
@@ -1943,6 +2004,16 @@ export const validateAccount = (data: any) => {
   });
 };
 
+/* The get-started flow shows every failure inside its card, so these ask the
+   client not to toast. The plain versions above keep their one-argument shape
+   because react-query hands them a context as a second argument. */
+const quiet = (call: { METHOD: string; URL: string }) => (data: any) =>
+  apiClient({ method: call.METHOD, url: call.URL, data, hideToastOnError: true } as CustomAxiosRequestConfig);
+export const validateAccountQuiet = quiet(routes.ACCOUNT);
+export const sendOtpForSignUPQuiet = quiet(routes.SEND_OTP_FOR_SIGNUP);
+export const verifyOtpQuiet = quiet(routes.VERIFY_OTP);
+export const getTaxesAndFeesQuiet = quiet(routes.GET_TAXES_AND_FEES);
+
 export const callRateDetail = (params: any) => {
   return apiClient({
     method: routes.CALL_RATE_DETAIL.METHOD,
@@ -2183,6 +2254,48 @@ export const deleteReposition = (data: any) => {
     method: routes.DISPOSITION_DELETE.METHOD,
     url: routes.DISPOSITION_DELETE.URL,
     data,
+  });
+};
+/* Agent screen recordings */
+export const saveScreenRecording = (data: any) => {
+  return apiClient({
+    method: routes.SCREEN_RECORDING_SAVE.METHOD,
+    url: routes.SCREEN_RECORDING_SAVE.URL,
+    data,
+  });
+};
+export const listScreenRecordings = (data: { call_uuids: string[]; extension?: string; from?: string; to?: string }) => {
+  return apiClient({
+    method: routes.SCREEN_RECORDING_LIST.METHOD,
+    url: routes.SCREEN_RECORDING_LIST.URL,
+    data,
+  });
+};
+/* Coaching teams */
+export const listCoachingTeams = (data: { search?: string; page?: number; limit?: number }) => {
+  return apiClient({
+    method: routes.COACHING_TEAM_LIST.METHOD,
+    url: routes.COACHING_TEAM_LIST.URL,
+    data,
+  });
+};
+export const myCoachingTeams = () => {
+  return apiClient({
+    method: routes.COACHING_TEAM_MINE.METHOD,
+    url: routes.COACHING_TEAM_MINE.URL,
+  });
+};
+export const saveCoachingTeam = (data: any) => {
+  return apiClient({
+    method: routes.COACHING_TEAM_SAVE.METHOD,
+    url: routes.COACHING_TEAM_SAVE.URL,
+    data,
+  });
+};
+export const deleteCoachingTeam = (uuid: string) => {
+  return apiClient({
+    method: routes.COACHING_TEAM_DELETE.METHOD,
+    url: `${routes.COACHING_TEAM_DELETE.URL}/${uuid}`,
   });
 };
 export const getSkills = (data: any) => {

@@ -25,6 +25,7 @@ import {
     CleanDeviceRow,
     checkBulkRows,
     classifyOwner,
+    awayFor,
     deviceKind,
     DeviceKind,
     deviceState,
@@ -43,7 +44,7 @@ import {
     deviceLogin,
     extensionOfLogin,
 } from "@/lib/sipDeviceLogic";
-import { phoneTransport, provisioningUrl } from "@/lib/provisioningTemplates";
+import { phoneTransport, phoneTransportFor, provisioningUrl } from "@/lib/provisioningTemplates";
 
 /* Mirrors migrations/20260907160000-create-sip-devices-table.js. */
 const CREATE_TABLE_SQL = `
@@ -118,6 +119,7 @@ export interface DeviceView {
     /** The extension the login belongs to: "1000" for "1000_p2". */
     extension: string | null;
     state: string;
+    away_for: string;
     status: string;
     last_seen_at: Date | null;
     last_user_agent: string | null;
@@ -228,8 +230,8 @@ export default class SipDeviceService {
                 password: row.sip_password,
                 realm,
                 outbound_proxy: proxy,
-                transport: phoneTransport().transport,
-                port: phoneTransport().port,
+                transport: phoneTransportFor(row.vendor, row.model).transport,
+                port: phoneTransportFor(row.vendor, row.model).port,
                 fallback_port: 5060,
                 display_name: owners.get(row.user_uuid ?? "")?.name ?? row.label ?? "",
             },
@@ -334,6 +336,26 @@ export default class SipDeviceService {
                 rejected.push({ row: item.row, field: "site", message: `No location called "${item.value.site}" in this company.` });
                 continue;
             }
+            /* A room phone's extension is claimed here, before the row is
+               saved, exactly as the single-add form claims it. Without this a
+               spreadsheet of reception phones arrived with no extension at
+               all: they appeared in the list and could never ring, and there
+               was no column to give them one. The check refuses one row, not
+               the upload - the rest of the delivery still goes in. */
+            let roomLogin: string | null = null;
+            if (!user && item.value.room_extension) {
+                try {
+                    await SipDeviceService.assertExtensionFree(company_uuid, item.value.room_extension, null);
+                    roomLogin = await SipDeviceService.nextLogin(company_uuid, item.value.room_extension);
+                } catch (error: any) {
+                    rejected.push({
+                        row: item.row,
+                        field: "room_extension",
+                        message: error?.message || `Extension ${item.value.room_extension} cannot be used.`,
+                    });
+                    continue;
+                }
+            }
             try {
                 const row = await SipDevice.create({
                     company_uuid,
@@ -344,11 +366,11 @@ export default class SipDeviceService {
                     vendor: item.value.vendor,
                     model: item.value.model,
                     label: item.value.label ?? (user ? `${user.first_name} ${user.last_name}`.trim() : null),
-                    sip_username: user ? await SipDeviceService.nextLogin(company_uuid, String(user.extension)) : null,
+                    sip_username: user ? await SipDeviceService.nextLogin(company_uuid, String(user.extension)) : roomLogin,
                     sip_password: generateSipPassword(),
                     prov_username: item.value.mac_address,
                     prov_password: generateProvisioningSecret(),
-                    status: user ? "ready" : "unassigned",
+                    status: user || roomLogin ? "ready" : "unassigned",
                     created_by: actor_uuid,
                 });
                 added.push(row);
@@ -608,6 +630,10 @@ export default class SipDeviceService {
             sip_username: row.sip_username,
             extension: row.sip_username ? extensionOfLogin(row.sip_username) : null,
             state: deviceState(row, new Date(), live ? live.get(row.uuid) ?? false : undefined),
+            /* How long it has been out of touch, in words, so the list can say
+               "Offline, 18 hours" rather than leaving the reader to work it
+               out from a date. Only meaningful when it is not registered. */
+            away_for: awayFor(row.last_seen_at),
             status: row.status,
             last_seen_at: row.last_seen_at,
             last_user_agent: row.last_user_agent,

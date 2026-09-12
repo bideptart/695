@@ -8,6 +8,7 @@ import AgentRunningCampignOuter from '@/components/running-campaign-outer';
 import DialpadGlobalOverlay from '@/components/dialpad/dialpad-global-overlay';
 import { useAvCall } from '@/hooks/use-av-call';
 import { useCampaign } from '@/hooks/use-campaign';
+import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { CAMPAIGN_STATUS_CONST } from '@/pages/auto-dialer/campaign/const';
 import MeetRinging from '@/pages/messenger/chat/meet-ringing';
@@ -84,9 +85,15 @@ const AuthLayout = () => {
   }, [allChats, meetInitiateModalData]);
   /* The popup when a campaign is stopped by its calling hours - by the dialer
      engine (campaign-state-update, pausedBy HOURS) or because this browser
-     refused a preview call outside them. Shown on every page: an agent on
-     the dialpad and a supervisor on the campaign list both need to know why
-     the campaign went quiet. */
+     refused a preview call outside them.
+     It used to appear for EVERYONE signed in, on every page. campaign-state-update
+     is broadcast to the whole company, so an agent working a different campaign -
+     or no campaign at all - got a modal thrown over their screen about somebody
+     else's. A modal is an interruption and has to be earned.
+     It is now shown to the people it is actually about: whoever has joined that
+     campaign, and whoever just acted on it in this browser (the local event
+     below, which the campaign list raises for the person who pressed Start). */
+  const { joinedCampaignId } = useDialpad();
   const [hoursNotice, setHoursNotice] = useState<HoursNotice | null>(null);
   useEffect(() => {
     const onLocal = (event: Event) => {
@@ -101,12 +108,17 @@ const AuthLayout = () => {
     if (!socketEventsManager) return;
     const handler = (data: any) => {
       if (data && data?._id) {
+        const isMine =
+          String(joinedCampaignId || '').trim() === String(data?._id || '').trim() &&
+          Boolean(String(joinedCampaignId || '').trim());
         if (
+          isMine &&
           data?.campaignStatus === CAMPAIGN_STATUS_CONST.PAUSE &&
           String(data?.pausedBy || '').toUpperCase() === 'HOURS'
         ) {
           setHoursNotice(hoursStopNotice(data));
         } else if (
+          isMine &&
           data?.campaignStatus === CAMPAIGN_STATUS_CONST.PROCESSING &&
           String(data?.resumedBy || '').toUpperCase() === 'HOURS'
         ) {
@@ -135,7 +147,7 @@ const AuthLayout = () => {
     return () => {
       socketEventsManager.off('campaign-state-update', handler);
     };
-  }, [socketEventsManager, selectedCampaign?.value]);
+  }, [socketEventsManager, selectedCampaign?.value, joinedCampaignId]);
 
   useEffect(() => {
     if ('Notification' in window) {

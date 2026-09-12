@@ -13,6 +13,7 @@ import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SocketEvents } from '@/context/socket-events-context';
 import { campaignAnalytics, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { capitalizeFirstLetter, convertDateFormateApis, handleAlert } from '@/lib/utils';
+import { normalizeCallNumber } from '@/lib/call-number';
 import {
   CALL_STATUS_LABEL,
   HEALTH_LABEL,
@@ -100,6 +101,16 @@ const DIAL_LOG_LABEL: Record<string, string> = {
   RINGING: 'Ringing',
   ANSWERED: 'Answered',
   OFFERING: 'Offering',
+  /* The event kinds themselves, for rows the engine recorded before the call
+     had an outcome. */
+  DIAL: 'Dialling',
+  RING: 'Ringing',
+  ANSWER: 'Answered',
+  OFFER: 'Offering',
+  BRIDGE: 'Connected',
+  END: 'Ended',
+  ABANDON: 'Abandoned',
+  SKIP: 'Skipped',
 };
 const DIAL_LOG_TONE: Record<string, string> = {
   CONNECTED: 'pos',
@@ -116,7 +127,29 @@ const DIAL_LOG_TONE: Record<string, string> = {
   RINGING: 'warn',
   ANSWERED: 'warn',
   OFFERING: 'warn',
+  DIAL: 'neu',
+  RING: 'warn',
+  ANSWER: 'warn',
+  OFFER: 'warn',
+  BRIDGE: 'pos',
+  END: 'neu',
+  ABANDON: 'crit',
+  SKIP: 'warn',
 };
+/* Event kinds that are about one call rather than about the campaign. */
+const CALL_EVENT_KINDS = ['dial', 'ring', 'answer', 'offer', 'bridge', 'end', 'abandon', 'skip'];
+
+/** What a dial-log row is called, whether it has an outcome yet or not. */
+const logLabel = (row: any) =>
+  DIAL_LOG_LABEL[String(row?.outcome || '').toUpperCase()] ||
+  DIAL_LOG_LABEL[String(row?.kind || '').toUpperCase()] ||
+  String(row?.outcome || row?.kind || '');
+
+const logTone = (row: any) =>
+  DIAL_LOG_TONE[String(row?.outcome || '').toUpperCase()] ||
+  DIAL_LOG_TONE[String(row?.kind || '').toUpperCase()] ||
+  'neu';
+
 const secondsSince = (ts?: number | null) =>
   ts ? Math.max(0, Math.floor((Date.now() - ts) / 1000)) : 0;
 const mmss = (seconds: number) =>
@@ -359,7 +392,13 @@ const CampaignRecord = () => {
   /* One row per placed call or skipped lead, newest first, plus the calls
      still up (so a ringing contact shows before its outcome exists). */
   const dialLog: any[] = useMemo(() => {
-    const ended = events.filter((e) => e?.phone || e?.contactName);
+    /* Every event that concerns a call, not only the ones that carry a contact
+       name. The old filter kept `phone || contactName`, and the engine only
+       attaches those to a bridge, an end and a skip - so a call that was
+       ringing, or answered and waiting for an agent, was recorded and then
+       hidden. The log is meant to be the account of the run; if the engine
+       said something happened to a call, it belongs here. */
+    const ended = events.filter((e) => CALL_EVENT_KINDS.includes(String(e?.kind || '')));
     const inFlight = liveCalls
       .filter((c) => c?.status !== 'ended')
       .map((c) => ({
@@ -784,19 +823,6 @@ const CampaignRecord = () => {
                  with a single grey box on it. The campaign's own record is
                  still here: what its leads did, and every call it placed. */
               <>
-                <div className="panel-card" style={{ marginBottom: 14 }}>
-                  <div className="pc-head">
-                    <h3>{isRunning ? 'Waiting for the dialer' : 'Not dialling right now'}</h3>
-                    <span className="src pc-right">nothing live to show</span>
-                  </div>
-                  <div className="pc-body">
-                    <div className="src">
-                      {isRunning
-                        ? 'The dialer engine has not reported this campaign in the last half minute. Calls in flight and agent state appear the moment it does. Everything below is read from the campaign record and is up to date.'
-                        : 'Calls in flight, agent duty and pacing need a running campaign. Everything below is the campaign\u2019s own record and does not.'}
-                    </div>
-                  </div>
-                </div>
                 <div className="grid2">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     <CampaignWindowSummary
@@ -841,15 +867,23 @@ const CampaignRecord = () => {
                             <tr key={`${row.ts}-${index}`}>
                               <td className="num">{timeOf(row.ts)}</td>
                               <td>
-                                <strong>{row.contactName || 'Unknown'}</strong>
+                                {/* The engine names the contact in the event
+                                    text when it has no separate name field, so
+                                    a row is never just "Unknown". */}
+                                <strong>{row.contactName || row.text || 'Unknown'}</strong>
                               </td>
-                              <td className="num">{row.phone || '—'}</td>
+                              <td className="num">
+                                {/* The switch logs the number as it left for the
+                                    carrier - routing prefix and all - so it is
+                                    undone before anyone reads it. */}
+                                {normalizeCallNumber(row.phone) || '—'}
+                              </td>
                               <td>
-                                <span className={`tag ${DIAL_LOG_TONE[row.outcome] || 'neu'}`}>
-                                  {DIAL_LOG_LABEL[row.outcome] || row.outcome || row.kind}
-                                </span>
+                                <span className={`tag ${logTone(row)}`}>{logLabel(row)}</span>
                               </td>
-                              <td style={{ color: 'var(--ink-3)' }}>{row.detail || row.text}</td>
+                              <td style={{ color: 'var(--ink-3)' }}>
+                                {row.detail || (row.contactName ? row.text : '')}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -860,10 +894,18 @@ const CampaignRecord = () => {
                       <Ic n="phone" />
                       <b>Nothing dialled yet this run</b>
                       <p>
-                        Every call appears here as it is placed: who, which number, how it ended.
+                        {paced
+                          ? 'Every call the dialer places appears here as it is placed: who, which number, how it ended.'
+                          : 'Calls agents place from their own screens appear here as the switch reports them.'}
                       </p>
                     </div>
                   )}
+                  {!paced ? (
+                    <div className="pc-foot">
+                      This campaign is dialled by its agents, so every row here comes from what the
+                      switch reports about their calls.
+                    </div>
+                  ) : null}
                 </div>
                 <div className="grid2">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -895,7 +937,7 @@ const CampaignRecord = () => {
                                       className="num"
                                       style={{ color: 'var(--ink-3)', fontSize: 11.5 }}
                                     >
-                                      {call.phone}
+                                      {normalizeCallNumber(call.phone)}
                                       {call.origin === 'agent' ? ' · agent dialled' : ''}
                                     </div>
                                   </td>
@@ -941,7 +983,7 @@ const CampaignRecord = () => {
                           Just finished:{' '}
                           {recentEnded.slice(-4).map((call) => (
                             <span className="tag neu" key={call.key}>
-                              {call.contactName || call.phone} ·{' '}
+                              {call.contactName || normalizeCallNumber(call.phone)} ·{' '}
                               {OUTCOME_LABEL[call.outcome] || call.outcome}
                               {call.talkSec ? ` ${mmss(call.talkSec)}` : ''}
                             </span>

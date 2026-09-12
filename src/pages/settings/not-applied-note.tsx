@@ -42,7 +42,7 @@ export const NOT_APPLIED_WORDING =
    switch for calls dialled straight to the person. Queue and menu calls are
    the exception every time, so the sentence carries it. */
 export const DIRECT_CALLS_ONLY_WORDING =
-  "Applies to calls straight to you. Calls through a queue or a menu follow that queue's or menu's own hours.";
+  "Queue and menu calls follow their own hours instead.";
 
 export const NotAppliedNote = ({ title, children }: { title: ReactNode; children?: ReactNode }) => (
   <div className="mcm-notsaved" role="status">

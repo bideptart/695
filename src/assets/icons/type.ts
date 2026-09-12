@@ -326,7 +326,6 @@ export type IconType =
   | 'InstagramLineIcon'
   | 'WhatsappLineIcon'
   | 'WebhookIcon'
-  | 'ZapierIcon'
   | 'PhoneForwardingIcon'
   | 'ActivityIcon'
   | 'PredictiveDialerIcon'

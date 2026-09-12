@@ -41,7 +41,11 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
         { title: 'FAQs', icon: 'QuestionIcon', path: '/admin-settings/captain/faqs' },
         { title: 'Scenarios', icon: 'PlayDottedCircle', path: '/admin-settings/captain/scenarios' },
         { title: 'Actions', icon: 'WebhookIcon', path: '/admin-settings/captain/actions' },
+        { title: 'Widgets', icon: 'Grid', path: '/admin-settings/captain/widgets' },
+        { title: 'Activity', icon: 'AnalyticsIcon', path: '/admin-settings/captain/submissions' },
         { title: 'Inboxes', icon: 'InboxIcon', path: '/admin-settings/captain/inboxes' },
+        { title: 'AI Voice Calls', icon: 'Mic', path: '/admin-settings/captain/voice-calls' },
+        { title: 'Conversations', icon: 'MessageLine', path: '/admin-settings/captain/conversations' },
         { title: 'Settings', icon: 'SettingsIcon', path: '/admin-settings/captain/settings' },
       ],
     },
@@ -95,11 +99,19 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       enabled: true,
       children: [
         { title: 'Profile', icon: 'ExtensionIcon', path: '/admin-settings/account/profile' },
-        { title: 'Preferences', icon: 'SettingIcon', path: '/admin-settings/account/preferences' },
+        /* These three named icons that were never registered anywhere in
+           @/assets/icons - `Icon` renders nothing at all for a name it does
+           not recognise, so the tab just showed no icon. Swapped for real,
+           already-registered icons with the closest matching shape. */
+        {
+          title: 'Preferences',
+          icon: 'SettingsIcon',
+          path: '/admin-settings/account/preferences',
+        },
         { title: 'My Phone', icon: 'PhoneIcon', path: '/admin-settings/account/phone' },
         {
           title: 'Notifications',
-          icon: 'NotificationIcon',
+          icon: 'NotificationLine2',
           path: '/admin-settings/account/notifications',
         },
         {
@@ -113,7 +125,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
            still redirects there. */
         {
           title: 'Security & Privacy',
-          icon: 'ShieldIcon',
+          icon: 'SecurityCheckLine',
           path: '/admin-settings/account/security',
         },
       ].filter(Boolean),
@@ -264,6 +276,15 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
         },
         {
+          /* The third kind of team: coaches and trainees. Routes nothing, so
+             it sits beside Groups and shares their permission. */
+          title: 'Coaching Teams',
+          path: '/admin-settings/phone/coaching-teams',
+          icon: 'UsersIcon',
+          enabled: Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
+          visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
+        },
+        {
           title: 'IVR Menus',
           path: '/admin-settings/phone/ivr',
           icon: 'PhoneCallingLine',
@@ -348,26 +369,14 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       icon: 'IntegrationIcon',
       visible: Boolean(features?.plan_features?.integration?.action?.view),
       enabled: Boolean(features?.plan_features?.integration?.IS_SHOW),
-      /* All four screens listed flat. The original nav nested Zapier, General
-         Settings and Manage Webhook one level deeper under "Data & Reporting",
-         but this nav is two levels only — collapsing them to a single link left
-         Zapier and Manage Webhook with no way in. */
+      /* Listed flat: this nav is two levels deep only, so nesting General
+         Settings under "Data & Reporting" would leave it with no way in. */
       children: [
         { title: 'CRM', icon: 'IntegrationIcon', path: '/admin-settings/integration/crm' },
         {
           title: 'General Settings',
-          icon: 'SettingIcon',
+          icon: 'SettingsIcon',
           path: '/admin-settings/integration/data-reporting/general-settings',
-        },
-        {
-          title: 'Zapier',
-          icon: 'IntegrationIcon',
-          path: '/admin-settings/integration/data-reporting/zapier',
-        },
-        {
-          title: 'Manage Webhook',
-          icon: 'AnalyticsIcon',
-          path: '/admin-settings/integration/data-reporting/manage-webhook',
         },
       ],
     },

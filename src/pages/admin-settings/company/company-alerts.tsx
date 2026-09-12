@@ -94,8 +94,13 @@ const CompanyAlerts = () => {
   const history: QueueAlertEvent[] = useMemo(() => unwrap(historyQuery.data)?.rows || [], [historyQuery.data]);
   const queueNames = useMemo(() => {
     const map: Record<string, string> = {};
+    /* The queue list is Mongo documents keyed by `_id`, and `_id` is also the id
+       the alert server scopes a rule by (QueueAlertService loads queues by
+       `_id`). Keying on `uuid` here left the picker empty on every tenant and
+       said "No queues found" over three live queues. */
     (queueRows as any[]).forEach((row) => {
-      if (row?.uuid) map[String(row.uuid)] = String(row?.name || 'Untitled queue');
+      const id = row?._id ?? row?.uuid;
+      if (id) map[String(id)] = String(row?.name || 'Untitled queue');
     });
     return map;
   }, [queueRows]);

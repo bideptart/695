@@ -10,12 +10,19 @@
  * record, namespaced under `settings.desk_phones`, the rest of the blob merged
  * back untouched on save.
  *
- * READ THIS BEFORE YOU TRUST THIS PAGE. Nothing reads `settings.desk_phones.*`
- * yet. The handset admin password is what the provisioning server will print
- * into every phone's config file, and that server is the next build step; the
- * self-setup switch is recorded here but the API still requires an
- * administrator to add a phone. Both cards say so. When a reader appears,
- * change that card's status and its note together.
+ * WHO READS `settings.desk_phones.*` (checked on the live API, 9 Sep 2026):
+ *
+ *   admin_password    default-api services/ProvisioningService.js
+ *                     (adminPasswordFor) reads it on every provisioning fetch
+ *                     and lib/provisioningTemplates.js prints it into the
+ *                     Yealink, Poly, Cisco and Grandstream files. Proven by
+ *                     running the live templates with a password set.
+ *   allow_self_setup  default-api controllers/SipDeviceController.js:
+ *                     `mine` reports it and `mineAdd` (POST /api/desk-phones/
+ *                     mine/add) refuses with 403 while it is off. My Phone
+ *                     offers "Add a desk phone" only when the server says yes.
+ *
+ * Keep each card's status and note in step with what the server does.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -144,8 +151,8 @@ const CompanyDeskPhones = () => {
       <SettingCard
         title="Handset admin password"
         description="The password for the admin login on every phone's own web page and menu. One for the whole company, applied to each handset when it is set up."
-        status="coming-soon"
-        note="Recorded now. It reaches the handsets once automatic provisioning is switched on, which is the next build step. Until then each phone keeps its factory admin password."
+        status="active"
+        note="Active. Every phone that fetches its settings from us is given this password for its admin login, at its next check-in (within an hour) or when it is set up. Remove it and each phone goes back to its factory admin password at the next check-in."
       >
         <SettingRow label="Password" description="Eight digits so it can be typed on a handset keypad.">
           {form.admin_password ? (
@@ -159,6 +166,20 @@ const CompanyDeskPhones = () => {
               <button type="button" className="btn ghost" onClick={copyPassword}>
                 Copy
               </button>
+              {/* Without this, a generated password could never be taken back: the
+                  only control was Generate, and it disappeared once a password
+                  existed. Clearing it and saving returns every handset to its
+                  factory admin password at its next provisioning fetch. */}
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setShown(false);
+                  setForm((f) => ({ ...f, admin_password: '' }));
+                }}
+              >
+                Remove password
+              </button>
             </div>
           ) : (
             <button type="button" className="btn" onClick={() => setForm((f) => ({ ...f, admin_password: newAdminPassword() }))}>
@@ -171,8 +192,8 @@ const CompanyDeskPhones = () => {
       <SettingCard
         title="Self setup"
         description="Whether people may add a desk phone for themselves from My Phone, instead of waiting for an administrator."
-        status="coming-soon"
-        note="Recorded now. Adding a phone still needs an administrator until the server honours this switch."
+        status="active"
+        note="Active. When this is on, My Phone shows an Add a desk phone button and the server accepts a phone the person adds for themselves; the phone is always theirs and never a shared room phone. When it is off, the server refuses the add and only an administrator can add phones."
       >
         <SettingRow
           label="People may set up their own desk phone"

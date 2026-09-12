@@ -1608,8 +1608,8 @@
 .mcm-areanav-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 20px;
+  gap: 6px;
+  padding: 9px 12px;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -1644,7 +1644,7 @@
   }
   /* icon-only at this width, so the tint needs to sit evenly around it */
   .mcm-areanav-btn {
-    padding: 9px 13px;
+    padding: 9px 11px;
   }
 }
 
@@ -1655,15 +1655,16 @@
 .mcm-brandbar {
   flex: none;
   height: 100%;
-  padding-right: 14px;
+  padding-right: 10px;
   border-right: 1px solid #e2e8f0;
   margin-right: 2px;
 }
 
+/* Mark only, no wordmark - the area tabs, the search box and the account
+   cluster all need their share of the bar's width more than the brand does. */
 .mcm-brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
   text-decoration: none;
   color: inherit;
   white-space: nowrap;
@@ -1685,38 +1686,6 @@
   height: 100%;
   object-fit: contain;
   padding: 4px;
-}
-
-.mcm-brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.05;
-  min-width: 0;
-}
-
-.mcm-brand-name {
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: #0f172a;
-}
-
-.mcm-brand-sub {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #94a3b8;
-  margin-top: 1px;
-}
-
-/* Below the widest breakpoint the wordmark goes and the mark carries it. */
-@media (max-width: 1279px) {
-  .mcm-brand-text {
-    display: none;
-  }
-  .mcm-brandbar {
-    padding-right: 10px;
-  }
 }
 
 /* Your own availability on the Admin People table. That page is not scoped to
@@ -1835,11 +1804,13 @@
 
 /* ── "How your calls reach you" on Basic Info ─────────────────────────────
    A checklist that reports the person's real configuration, so an unfinished
-   step is visible here rather than discovered by a caller hearing silence. */
+   step is visible here rather than discovered by a caller hearing silence.
+   Lives in its own card beside the profile form now, not stacked underneath
+   it, so there is no divider to draw above it and the whole list runs
+   narrower - the row layout below stacks the action link under the text
+   unconditionally instead of only below 640px, which is what a three-column
+   row needs to still read comfortably at this width. */
 .mcm-setupguide {
-  margin-top: 26px;
-  padding-top: 22px;
-  border-top: 1px solid #e6e9f0;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1887,8 +1858,8 @@
 }
 .mcm-setupguide li {
   display: grid;
-  grid-template-columns: 26px 1fr auto;
-  gap: 12px;
+  grid-template-columns: 26px 1fr;
+  gap: 4px 12px;
   align-items: start;
   padding: 14px 0;
   border-bottom: 1px solid #f0f2f6;
@@ -1936,8 +1907,10 @@
   max-width: 68ch;
 }
 .mcm-setupguide-action {
+  grid-column: 2;
+  justify-self: start;
   flex: none;
-  align-self: center;
+  margin-top: 8px;
   padding: 6px 12px;
   border: 1px solid #d5dae5;
   border-radius: 8px;
@@ -1950,16 +1923,6 @@
 .mcm-setupguide-action:hover {
   background: #eef3ff;
   border-color: #c3d6ff;
-}
-@media (max-width: 640px) {
-  .mcm-setupguide li {
-    grid-template-columns: 26px 1fr;
-  }
-  .mcm-setupguide-action {
-    grid-column: 2;
-    justify-self: start;
-    margin-top: 8px;
-  }
 }
 
 /* ---------------------------------------------------------------------------

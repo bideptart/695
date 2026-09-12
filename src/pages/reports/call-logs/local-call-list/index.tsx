@@ -26,6 +26,7 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useUser } from '@/hooks/use-user';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
+import { formatCallWaitTime } from '@/hooks/use-call-stats';
 import { useNavigate } from 'react-router-dom';
 
 const LocalCallList = () => {
@@ -293,13 +294,7 @@ const LocalCallList = () => {
         const routed = describeCallRouting(parseCallRoutingRecord(data?.call_flow));
         return (
           <div className="flex flex-col">
-            <span>
-              {data?.waitsec ? (
-                formatSecondsToMMSS(Number(data?.waitsec || 0))
-              ) : (
-                <span>{data?.billsec?.slice(3)}</span>
-              )}
-            </span>
+            <span>{formatCallWaitTime(data)}</span>
             {routed && (
               <small className="text-gray-500 italic" title={routed}>
                 {routed}

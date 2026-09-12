@@ -16,6 +16,13 @@ export interface NavItem {
   icon?: string;
   enabled?: boolean;
   visible?: boolean;
+  /**
+   * Set only when `link` carries a `?view=` query of its own (Tasks and
+   * Calendar both point at `/calendar`, distinguished only by this). It
+   * tells the rail's active-item check to compare the query instead of
+   * just the path, the same way an area's own AREA_VIEWS items do.
+   */
+  viewKey?: string;
 }
 
 export const navList = (features: any, IS_ADMIN: boolean): NavItem[] =>
@@ -104,6 +111,23 @@ export const navList = (features: any, IS_ADMIN: boolean): NavItem[] =>
       enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
       visible: Boolean(features?.plan_features?.campaign?.action?.view),
     },
+    /* Tasks and Calendar used to live behind the header's "+" quick menu.
+       Both belong to the agent's own work the same way Phone/Chat/Campaign
+       do, so they move here rather than getting an area of their own. */
+    {
+      id: 15,
+      name: 'Tasks',
+      link: '/calendar?view=task-list',
+      icon: 'TaskIcon',
+      viewKey: 'task-list',
+    },
+    {
+      id: 16,
+      name: 'Calendar',
+      link: '/calendar?view=calendar',
+      icon: 'CalendarIcon',
+      viewKey: 'calendar',
+    },
     {
       id: 10,
       name: 'Reports',
@@ -144,7 +168,8 @@ export const navListBottom = (features: any, IS_ADMIN: boolean): NavItem[] => {
 const Sidebar = () => {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { groupChatUnreadCount, directMessageUnreadCount, aiChatRequests } = useSocketEvents();
+  const { groupChatUnreadCount, directMessageUnreadCount, aiChatRequests, unreadTaskCount = 0 } =
+    useSocketEvents();
   const totalUnreadCount = (groupChatUnreadCount || 0) + (directMessageUnreadCount || 0);
   const pendingAiChatCount = Array.isArray(aiChatRequests)
     ? aiChatRequests.filter((r: any) => r?.status === 'pending').length
@@ -235,7 +260,11 @@ const Sidebar = () => {
                 const { id, link, icon, name, enabled, viewKey, sep } = navItem;
                 // A view item shares its path with every sibling, so the `?view=`
                 // value decides which is lit — path alone would light them all.
-                const activeLink = viewKey
+                // A `hrefKind` item (Monitoring, Agent Activity) carries a
+                // `viewKey` too, for the URL query it can't read - one look at
+                // `link` tells them apart, and it goes back to a plain path
+                // match, since nothing else shares that path with it.
+                const activeLink = viewKey && link.includes('?')
                   ? pathname?.startsWith(link.split('?')[0]) && currentView === viewKey
                   : pathname?.startsWith(link);
                 const isEnabled = enabled !== false;
@@ -301,6 +330,11 @@ const Sidebar = () => {
                       {isEnabled && navItem?.name === 'Agent Chat' && pendingAiChatCount > 0 && (
                         <span className="bg-primary absolute text-white font-normal me-2  rounded-full -top-[2px] left-[20px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
                           {pendingAiChatCount > 9 ? '9+' : pendingAiChatCount}
+                        </span>
+                      )}
+                      {isEnabled && navItem?.name === 'Tasks' && unreadTaskCount > 0 && (
+                        <span className="bg-primary absolute text-white font-normal me-2  rounded-full -top-[2px] left-[20px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
+                          {unreadTaskCount > 9 ? '9+' : unreadTaskCount}
                         </span>
                       )}
                       {!isEnabled && (

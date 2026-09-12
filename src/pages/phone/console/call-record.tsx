@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { listScreenRecordings } from '@/services/api';
 import { createPortal } from 'react-dom';
 import { QuickContactDrawer } from '@/components/custom/contact-number';
 import { useContactForNumber } from '@/hooks/use-contact-suggestions';
 import moment from 'moment';
-import { AuthenticatedAudio } from '@/components/custom/authenticated-media';
+import { AuthenticatedAudio, AuthenticatedVideo } from '@/components/custom/authenticated-media';
 import { handleDownloadFile, isExtensionNumber, MEDIA_URL } from '@/lib/utils';
 import { useGetExtensions } from '@/hooks/common';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -159,6 +161,40 @@ const CallRecord = ({
     });
   }, [row, extensionList, companyUuid]);
 
+  /* Agent screen recordings (10 Sep 2026): stored in their own table keyed by
+     the call id the agent's browser had (the switch's X-cid, which is the
+     row's sipcall_id), so every id a leg carries is asked for. Empty means
+     nothing was captured for these legs. */
+  const legCallIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          legs.flatMap((leg) =>
+            [leg.raw?.sipcall_id, leg.raw?.xml_cdr_uuid, leg.raw?.uuid, leg.raw?.b_leg_uuid]
+              .map((v) => String(v || '').trim())
+              .filter(Boolean),
+          ),
+        ),
+      ),
+    [legs],
+  );
+  const screenQuery = useQuery({
+    queryKey: ['screenRecordings', legCallIds],
+    queryFn: () => listScreenRecordings({ call_uuids: legCallIds }),
+    enabled: legCallIds.length > 0,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const screenByCallId: Record<string, any[]> = screenQuery.data?.data?.data?.result || {};
+  const screenFor = (leg: RecordLeg) => {
+    for (const id of [leg.raw?.sipcall_id, leg.raw?.xml_cdr_uuid, leg.raw?.uuid, leg.raw?.b_leg_uuid]) {
+      const hit = screenByCallId[String(id || '').trim()];
+      if (Array.isArray(hit) && hit.length) return hit[0];
+    }
+    return null;
+  };
+  const [screenOpenId, setScreenOpenId] = useState<string | null>(null);
+
   return (
     <>
       {/* ---- one header ---- */}
@@ -288,10 +324,32 @@ const CallRecord = ({
                       <span className="tag acc">Recorded</span>
                     ) : null}
                     {leg.transcriptUrl ? <span className="tag ai">Transcript</span> : null}
+                    {screenFor(leg) ? <span className="tag acc">Screen</span> : null}
                   </div>
                 </div>
 
                 <div className="leg-acts">
+                  {screenFor(leg) && companyUuid ? (
+                    <button
+                      type="button"
+                      className={`legbtn play ${screenOpenId === leg.id ? 'on' : ''}`}
+                      title={
+                        !canListen
+                          ? 'You do not have access to recordings'
+                          : screenOpenId === leg.id
+                            ? 'Hide screen recording'
+                            : 'Watch the screen recording'
+                      }
+                      disabled={!canListen}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setScreenOpenId(screenOpenId === leg.id ? null : leg.id);
+                      }}
+                    >
+                      <Ic n="play" size={14} />
+                      <span style={{ marginLeft: 4, fontSize: 11 }}>Screen</span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className={`legbtn play ${playing ? 'on' : ''}`}
@@ -372,6 +430,23 @@ const CallRecord = ({
               {playing && leg.recordingUrl ? (
                 <div className="leg-audio">
                   <AuthenticatedAudio src={leg.recordingUrl} controls autoPlay preload="metadata" />
+                </div>
+              ) : null}
+
+              {screenOpenId === leg.id && screenFor(leg) && companyUuid ? (
+                <div className="leg-audio">
+                  <AuthenticatedVideo
+                    src={`${MEDIA_URL}/${companyUuid}/recording/${screenFor(leg).file_name}`}
+                    controls
+                    autoPlay
+                    preload="metadata"
+                    style={{ width: '100%', maxHeight: 360, background: '#000', borderRadius: 8 }}
+                  />
+                  <p style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>
+                    Screen of extension {screenFor(leg).extension || '—'} ·{' '}
+                    {Math.round(Number(screenFor(leg).duration_seconds) || 0)} s ·{' '}
+                    {screenFor(leg).source === 'coaching' ? 'coaching team' : 'queue'} rule
+                  </p>
                 </div>
               ) : null}
 

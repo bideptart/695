@@ -46,6 +46,19 @@ export const POLICY_FIELDS = {
 
 export type PolicyField = keyof typeof POLICY_FIELDS;
 
+/* The four recordings on the company's greetings record. Their lock flags sit
+   on the greeting's own node (`greetings.voicemail.override` and friends), not
+   in the settings blob POLICY_FIELDS indexes, so they are read separately. The
+   bare name `voicemail` is already a settings rule pointing at `voicemail_pin`,
+   which is why these are never folded into POLICY_FIELDS. */
+export const GREETING_SLOTS = ['welcome_greeting', 'on_hold_music', 'voicemail', 'ring_tone'] as const;
+
+export type GreetingSlot = (typeof GREETING_SLOTS)[number];
+
+/* Said at a control the company rule has greyed out, so a disabled control is
+   not mistaken for a broken one. One sentence, used word for word. */
+export const COMPANY_LOCK_WORDING = 'Set by your company, so you cannot change it here.';
+
 export interface CompanyPolicy {
   /* True once a company record exists and its flags are governing this page. */
   isActive: boolean;
@@ -54,6 +67,8 @@ export interface CompanyPolicy {
   allows: (field: PolicyField) => boolean;
   /* Whether the company value should be copied onto a person. */
   applies: (field: PolicyField) => boolean;
+  /* Whether the person may change this recording on their own Greetings page. */
+  allowsGreeting: (slot: GreetingSlot) => boolean;
 }
 
 export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPolicy => {
@@ -89,6 +104,12 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
     applies: (field: PolicyField) => {
       if (!isActive) return false;
       return readRuleFlags(settings, field).apply;
+    },
+    /* Same rules as `allows`, read off the greetings record. The path carries
+       the trailing `.override` for the reason given at GREETING_SLOTS. */
+    allowsGreeting: (slot: GreetingSlot) => {
+      if (!isActive) return true;
+      return !readRuleFlags(data?.greetings, `${slot}.override`).locked;
     },
   };
 };

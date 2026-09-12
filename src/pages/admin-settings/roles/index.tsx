@@ -182,9 +182,15 @@ const UserRoles = () => {
               : `Duplicate ${data?.name}`,
             cb: () => {
               setRoleData({
-                name: `${data?.name} (copy)`,
+                /* "copy", not "(copy)": the name rule allows no brackets, so the
+                   old name could not be saved without retyping it. */
+                name: `${data?.name} copy`,
                 description: data?.description,
                 permission: data?.permission,
+                /* The parent the copy is saved under. A built-in role's own id,
+                   or a company role's parent - either way the built-in the
+                   server needs. */
+                role_uuid: data?.role_uuid,
               });
               /* Cleared explicitly. Viewing a built-in role sets read-only, and
                  without this a copy started straight after a view would open

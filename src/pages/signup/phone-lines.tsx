@@ -15,6 +15,7 @@ import {
   getPlanInfo,
   reserveDid,
   reserveDidQuantity,
+  getInventoryOptions
 } from '@/services/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -29,6 +30,7 @@ import { featuresLookUp, featuresObj } from '../admin-settings/numbers/all-numbe
 import TableManager from '@/components/custom/table-manager';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { getPlanDidCountries, normalizeDidCountries } from '@/lib/did-countries';
+import { isSellableNumberType, lookupInventory } from '@/lib/did-inventory';
 
 const PURCHASE_WINDOW_SECONDS = 2 * 60;
 
@@ -233,7 +235,10 @@ const PhoneLines = () => {
   const didTypeOptions = useMemo(
     () =>
       dataDIDTypeList
-        .filter((item: any) => ['local', 'mobile'].includes(String(item?.name).toLowerCase()))
+        /* Was local + mobile. Mobile does not exist in the US - the carrier
+           returns zero mobile groups for it - so that filter offered one real
+           choice and one that could never be filled. */
+        .filter(isSellableNumberType)
         .map((item: any) => ({
           label: item?.name,
           value: item?.id,
@@ -273,11 +278,40 @@ const PhoneLines = () => {
       selectedCountryIso,
       watchDIDType?.value,
       watchRegion?.value,
+      watchRegion?.label,
       watchCity?.value,
       watchGroupId?.value,
     ],
-    queryFn: () =>
-      getAvailableDid(
+    /* Our own stock first, the carrier only when a state has run dry.
+       This is the sign-up path, so it is the one that matters most: a number
+       we already own is handed over immediately, where asking DIDWW means a
+       search and then an order placed inside the customer's first payment -
+       the slowest and most fragile moment we have. */
+    queryFn: async () => {
+      /* Country and number type only. Sign-up is the worst place to ask a
+         question we can answer ourselves, and we stock a handful of states, so
+         the five come back spread across those. A region is still honoured if
+         one was chosen, which the carrier fallback below needs. */
+      const stock = await lookupInventory({
+        countryIso: selectedCountryIso,
+        numberType: watchDIDType,
+        /* No region, for the same reason as the Add Number screen: scoping
+           to a stale selection emptied the result and fell through to the
+           carrier. */
+        regionName: null,
+        config: onboardingRequestConfig,
+      });
+      if (stock.source === 'inventory') {
+        /* Shaped like the carrier's reply so `select` and everything below it
+           stay unchanged - a row is a row whichever shelf it came from. */
+        return { data: { data: { result: { rows: stock.rows } } } };
+      }
+      /* Nothing in stock. The carrier search is keyed on an area code, so
+         without one there is nothing to ask for yet. */
+      if (!watchGroupId?.value) {
+        return { data: { data: { result: { rows: [] } } } };
+      }
+      return getAvailableDid(
         {
           country_iso: selectedCountryIso,
           region_id: watchRegion?.value,
@@ -285,10 +319,42 @@ const PhoneLines = () => {
           group_id: watchGroupId?.value,
         },
         onboardingRequestConfig,
-      ),
+      );
+    },
     select: (data: any) => data?.data?.data?.result?.rows || [],
-    enabled: Boolean(watchGroupId?.value),
+    /* Stock is held per state, not per area code, so this can now answer before
+       an area code is picked. Toll-free has no state at all. */
+    /* Country + type is enough to ask the shelf; only the carrier fallback
+       needs a region and an area code. */
+    enabled: Boolean(selectedCountryIso && watchDIDType?.value),
   });
+  /* Numbers that came off our own shelf need no narrowing, so the region and
+     area-code pickers are not shown at all - they exist only to scope a carrier
+     search. If the shelf is empty they come back and the old flow applies. */
+  /* We stock the United States and nothing else, so the country picker is a
+     question with a single answer. Asked once on mount: with stock, the United
+     States is chosen for the customer and the picker is not shown. No stock and
+     it comes straight back, because the carrier does sell other countries. */
+  const { data: inventoryOptions } = useQuery({
+    queryKey: ['didInventoryOptions', 'US'],
+    queryFn: () => getInventoryOptions({ country_iso: 'US' }, onboardingRequestConfig),
+    select: (res: any) => res?.data?.data?.result ?? res?.data?.result ?? null,
+    staleTime: 60000,
+  });
+  const hasUsStock = Boolean(
+    (inventoryOptions?.types || []).some((t: any) => Number(t?.total || 0) > 0),
+  );
+  const usCountryOption = useMemo(
+    () => (locationOptions || []).find((o: any) => o?.value === 'US'),
+    [locationOptions],
+  );
+  useEffect(() => {
+    if (!hasUsStock || !usCountryOption || watchLocation?.value) return;
+    setValue('location', usCountryOption, { shouldValidate: true });
+  }, [hasUsStock, usCountryOption, watchLocation?.value, setValue]);
+  const hideCountryPicker = hasUsStock && watchLocation?.value === 'US';
+
+  const servedFromStock = Boolean((didAvailableData || [])[0]?.from_inventory);
   const hasAvailableDidNumbers = Boolean(didAvailableData?.length);
   const [purchaseSecondsRemaining, setPurchaseSecondsRemaining] = useState(PURCHASE_WINDOW_SECONDS);
 
@@ -523,6 +589,7 @@ const PhoneLines = () => {
             <h3 className="text-2xl font-semibold">Choose a main number for your account</h3>
             <div className={`flex flex-col border border-gray-200 bg-white rounded-xl p-3 gap-2`}>
               <div className="flex flex-col gap-4 py-4">
+                {!hideCountryPicker && (
                 <CustomSelect
                   label="Country"
                   placeholder="Select Country"
@@ -539,6 +606,7 @@ const PhoneLines = () => {
                   value={watchLocation}
                   isLoading={isPlanInfoLoading || isFallbackCountryListLoading}
                 />
+                )}
 
                 <CustomSelect
                   label="DID Type"
@@ -558,6 +626,8 @@ const PhoneLines = () => {
                   isDisabled={!selectedCountryIso}
                 />
 
+                {!servedFromStock && (
+                <>
                 <CustomSelect
                   label="Region"
                   placeholder="Select Region"
@@ -600,6 +670,8 @@ const PhoneLines = () => {
                     value={watchCity}
                     isLoading={cityListLoading}
                   />
+                )}
+                </>
                 )}
               </div>
             </div>
@@ -651,10 +723,14 @@ const PhoneLines = () => {
               ) : null}
 
               <div className="w-full">
-                {watchGroupId?.value && (
+                {/* Stock has no area-code group to pick, so the list cannot wait
+                    for one. Both of these gates were written for the carrier
+                    flow, where a group and a region are how a number is found;
+                    from our own shelf the numbers are already in hand. */}
+                {(watchGroupId?.value || servedFromStock) && (
                   <>
                     <div className="flex flex-wrap mx-auto w-full gap-5">
-                      {watchCity?.value && watchRegion?.value ? (
+                      {servedFromStock || (watchCity?.value && watchRegion?.value) ? (
                         isPendingAvailableDID || isFetchingAvailableDID ? (
                           <div className="w-full flex justify-center">
                             <Loader variant="blue" />

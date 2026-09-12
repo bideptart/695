@@ -120,6 +120,72 @@ test("yealink file: account, proxy, resync and admin password, one key per line"
   assert.ok(!m.buildYealinkConfig({ ...CTX, label: "bad\nline" }).includes("bad\nline"), "newline stripped");
 });
 
+test("the message waiting light: every phone is told to ask about its mailbox", () => {
+  /* The switch can only answer a phone that subscribes. Proved live 9 Sep
+     2026: with no subscription the mailbox NOTIFY goes nowhere and the lamp
+     stays dark no matter how many messages are waiting. */
+  const y = m.buildYealinkConfig(CTX);
+  assert.ok(y.includes("account.1.subscribe_mwi = 1\n"), "yealink must subscribe");
+  assert.ok(y.includes("account.1.subscribe_mwi_to_vm = 0\n"), "for its own account, not a voicemail number");
+
+  /* Poly sends the request only when this carries a contact; NULL means it
+     never asks. The contact is the handset's own address. */
+  const p = m.buildPolyPhoneConfig(CTX);
+  assert.ok(p.includes('msg.mwi.1.subscribe="sip:1000@1785851118409.mycountrymobile.com"'), "poly must subscribe");
+
+  /* Cisco asks once it has a voicemail server, and the server has to be the
+     person's own domain: a subscription filed under the proxy's name would
+     never match the mailbox the switch publishes. */
+  const c = m.buildCiscoConfig(CTX);
+  assert.ok(c.includes("<Voice_Mail_Server_1_>1785851118409.mycountrymobile.com</Voice_Mail_Server_1_>"));
+  assert.ok(c.includes("<Mailbox_ID_1_>1000</Mailbox_ID_1_>"));
+  assert.ok(c.includes("<Voice_Mail_Enable_1_>Yes</Voice_Mail_Enable_1_>"));
+  /* The lamp's own state is kept in the phone's long-term memory. Writing it
+     on every resync would pin the light on for good, so it is never sent. */
+  assert.ok(!c.includes("Message_Waiting_1_"), "never provision the lamp state itself");
+  /* missed-call-summary is answered "489 Bad Event" by most switches. */
+  assert.ok(!c.includes("CFWD_Notify_Serv"), "do not ask for missed-call summaries");
+
+  /* Grandstream ships the subscription off on every model. */
+  const g = m.buildGrandstreamConfig(CTX);
+  assert.ok(g.includes("<P99>1</P99>"), "grandstream must be switched on");
+});
+
+test("encryption is required, never merely offered", () => {
+  /* "Optional" puts the crypto keys in a plain RTP/AVP line, which the
+     standard forbids. The switch then either refuses the call outright or
+     answers with media switched off, and the handset rings off a third of a
+     second later. Both look like "call rejected" to the person holding it.
+     Measured live 11 Sep 2026. */
+  const tls = { ...CTX, transport: "tls", port: 5061 };
+  assert.ok(m.buildYealinkConfig(tls).includes("account.1.srtp_encryption = 2\n"), "2 = compulsory");
+  assert.ok(m.buildPolyPhoneConfig(tls).includes('sec.srtp.require="1"'));
+  assert.ok(m.buildCiscoConfig(tls).includes("<Secure_Call_Option_1_>Required</Secure_Call_Option_1_>"));
+  assert.ok(m.buildGrandstreamConfig(tls).includes("<P183>2</P183>"), "2 = forced");
+
+  /* Over plain transport a crypto offer would only be a key sent in the
+     clear, so encryption stays off and nothing is required. */
+  const udp = { ...CTX, transport: "udp", port: 5060 };
+  assert.ok(m.buildYealinkConfig(udp).includes("account.1.srtp_encryption = 0\n"));
+  assert.ok(m.buildPolyPhoneConfig(udp).includes('sec.srtp.require="0"'));
+  assert.ok(m.buildCiscoConfig(udp).includes("<Secure_Call_Option_1_>Disabled</Secure_Call_Option_1_>"));
+  assert.ok(m.buildGrandstreamConfig(udp).includes("<P183>0</P183>"));
+});
+
+test("the Message key reaches the person's own messages, on every make", () => {
+  /* A lit lamp a person cannot act on from the phone is half a feature. The
+     switch answers this code by playing that extension's unread voicemail. */
+  assert.equal(m.VOICEMAIL_CODE, "*97");
+  assert.ok(m.buildYealinkConfig(CTX).includes(`voice_mail.number.1 = ${m.VOICEMAIL_CODE}\n`));
+
+  const p = m.buildPolyPhoneConfig(CTX);
+  assert.ok(p.includes('msg.mwi.1.callBackMode="contact"'), "otherwise it calls the line back");
+  assert.ok(p.includes(`msg.mwi.1.callBack="${m.VOICEMAIL_CODE}"`));
+
+  assert.ok(m.buildCiscoConfig(CTX).includes(`<Voice_Mail_Number>${m.VOICEMAIL_CODE}</Voice_Mail_Number>`));
+  assert.ok(m.buildGrandstreamConfig(CTX).includes(`<P33>${m.VOICEMAIL_CODE}</P33>`));
+});
+
 test("yealink common file carries no secret", () => {
   const cfg = m.buildYealinkCommon(CTX.prov_url, 60);
   assert.ok(cfg.includes("static.auto_provision.server.url = https://api2.mycountrymobile.com/prov/\n"));
@@ -190,4 +256,22 @@ test("show registrations CSV: rows parsed, header and total skipped", () => {
   assert.equal(rows[0].agent, "");
   assert.equal(esl.eslConfigured({}), false);
   assert.equal(esl.eslConfigured({ FS_ESL_HOST: "127.0.0.1", FS_ESL_PORT: "8021", FS_ESL_PASSWORD: "x" }), true);
+});
+
+test("a registration the switch has already expired is not Registered", () => {
+  /* `show registrations` keeps printing a row past its expiry until the
+     switch's own cleanup comes round. Counting those made an unplugged phone
+     report Registered for minutes - seen live 11 Sep 2026 on a row whose
+     expiry had passed eleven seconds earlier. */
+  const esl = require(`${process.env.BUILD_DIR}/eslRegistrations.js`);
+  const now = 1789110957000;
+  assert.equal(esl.isCurrent({ expires: 1789111286 }, now), true, "expiry in the future");
+  assert.equal(esl.isCurrent({ expires: 1789110946 }, now), false, "expiry eleven seconds ago");
+  assert.equal(esl.isCurrent({ expires: 1789110957 }, now), false, "expiring exactly now");
+
+  /* No usable expiry means the switch has not said when it lapses. Keep it:
+     discarding it would invent an outage the switch never reported. */
+  assert.equal(esl.isCurrent({ expires: 0 }, now), true);
+  assert.equal(esl.isCurrent({ expires: NaN }, now), true);
+  assert.equal(esl.isCurrent({}, now), true);
 });

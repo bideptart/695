@@ -150,6 +150,14 @@ export function generateProvisioningSecret(): string {
     return randomToken(PROVISIONING_SECRET_LENGTH);
 }
 
+/** A room phone's own extension: 3 to 6 digits, null when not given, and
+ *  "invalid" for anything else. */
+export function normaliseRoomExtension(raw: unknown): string | null | "invalid" {
+    const s = String(raw ?? "").trim();
+    if (!s) return null;
+    return /^\d{3,6}$/.test(s) ? s : "invalid";
+}
+
 /* ---------- one row of input, from the form or from a spreadsheet ---------- */
 
 export interface DeviceRowInput {
@@ -160,6 +168,7 @@ export interface DeviceRowInput {
     owner?: unknown;
     label?: unknown;
     site?: unknown;
+    room_extension?: unknown;
 }
 
 export interface CleanDeviceRow {
@@ -171,6 +180,8 @@ export interface CleanDeviceRow {
     owner: string | null;
     label: string | null;
     site: string | null;
+    /** A room phone's own extension. Always null when the row has an owner. */
+    room_extension: string | null;
 }
 
 export interface RowProblem {
@@ -219,6 +230,22 @@ export function validateDeviceRow(input: DeviceRowInput, row: number = 1): RowCh
         problems.push({ row, field: "serial_number", message: "Serial number is required for Grandstream phones. It is on the label next to the MAC." });
     }
 
+    /* A phone belongs to a person or to a room, never to both: the owner
+       decides which extension it registers as, so two answers is a question
+       with no correct reading. Checked here rather than silently preferring
+       one, which would put a reception phone on somebody's desk. */
+    const owner = text(input.owner, 190);
+    const roomExtension = normaliseRoomExtension(input.room_extension);
+    if (roomExtension === "invalid") {
+        problems.push({ row, field: "room_extension", message: "Room extension must be 3 to 6 digits." });
+    } else if (roomExtension && owner) {
+        problems.push({
+            row,
+            field: "room_extension",
+            message: "A phone has an owner or a room extension, not both. Clear one of them.",
+        });
+    }
+
     if (problems.length || !mac || !vendor) {
         return { ok: false, row, problems };
     }
@@ -232,21 +259,23 @@ export function validateDeviceRow(input: DeviceRowInput, row: number = 1): RowCh
             model,
             model_known: isKnownModel(vendor, model),
             serial_number: text(input.serial_number, 64),
-            owner: text(input.owner, 190),
+            owner,
             label: text(input.label, 100),
             site: text(input.site, 100),
+            room_extension: roomExtension === "invalid" ? null : roomExtension,
         },
     };
 }
 
 /* ---------- a whole spreadsheet pasted or uploaded as text ---------- */
 
-export const BULK_COLUMNS = ["mac_address", "vendor", "model", "serial_number", "owner", "label", "site"] as const;
+export const BULK_COLUMNS = ["mac_address", "vendor", "model", "serial_number", "owner", "label", "site", "room_extension"] as const;
 
 export const BULK_TEMPLATE_CSV =
     BULK_COLUMNS.join(",") +
-    "\n805ec0a1b2c3,yealink,T46U,,alice@example.com,Alice desk,Head office" +
-    "\n0004f2aa11bb,poly,VVX450,,1042,Reception,Head office\n";
+    "\n805ec0a1b2c3,yealink,T46U,,alice@example.com,Alice desk,Head office," +
+    "\n0004f2aa11bb,poly,VVX450,,1042,Bob desk,Head office," +
+    "\n64167f001122,poly,VVX450,,,Reception,Head office,2001\n";
 
 const HEADER_ALIASES: Record<string, (typeof BULK_COLUMNS)[number]> = {
     mac: "mac_address",
@@ -273,6 +302,12 @@ const HEADER_ALIASES: Record<string, (typeof BULK_COLUMNS)[number]> = {
     site: "site",
     location: "site",
     office: "site",
+    /* Not "extension": that already means the owner, who may be named by
+       theirs. A room phone's own extension needs a word of its own. */
+    room: "room_extension",
+    room_ext: "room_extension",
+    room_extension: "room_extension",
+    roomextension: "room_extension",
 };
 
 function splitCsvLine(line: string): string[] {
@@ -349,12 +384,31 @@ export function parseBulkText(textIn: unknown): ParsedBulk {
     return { rows, lines: lineNos, hadHeader };
 }
 
-/** Validate every row and report the MACs that repeat inside the file. */
+/** Validate every row and report the MACs, and the room extensions, that
+ *  repeat inside the file. Two phones cannot share either one, and catching
+ *  it here names both line numbers - the database can only say "already
+ *  taken", which is no help when the clash is three lines further down. */
 export function checkBulkRows(parsed: ParsedBulk): RowCheck[] {
     const checks = parsed.rows.map((row, i) => validateDeviceRow(row, parsed.lines[i]));
+    const seenRoom = new Map<string, number>();
     const seen = new Map<string, number>();
     return checks.map((check) => {
         if (!check.ok) return check;
+        if (check.value.room_extension) {
+            const firstRoom = seenRoom.get(check.value.room_extension);
+            if (firstRoom !== undefined) {
+                return {
+                    ok: false,
+                    row: check.row,
+                    problems: [{
+                        row: check.row,
+                        field: "room_extension",
+                        message: `Same room extension as line ${firstRoom} in this file.`,
+                    }],
+                };
+            }
+            seenRoom.set(check.value.room_extension, check.row);
+        }
         const first = seen.get(check.value.mac_address);
         if (first !== undefined) {
             return {
@@ -390,13 +444,21 @@ export function realmFromDbName(db_name: unknown, suffix: unknown): string {
     return base.replace("mcm_", "").concat(String(suffix ?? "")).replace("@", ".");
 }
 
-export type DeviceState = "unassigned" | "ready" | "registered" | "offline";
+export type DeviceState = "unassigned" | "ready" | "registered" | "offline" | "unknown";
 
-/** One word for the list. `registered` only ever comes from the switch. */
-/** One word for the list.
- *  `live` is the switch's answer right now (true = registered, false = not),
- *  or undefined when the switch could not be asked, in which case the last
- *  time it was seen decides. */
+/** One word for the list. `registered` only ever comes from the switch.
+ *
+ * `live` is the switch's answer right now - true registered, false not - or
+ * undefined when the switch could not be asked at all.
+ *
+ * That last case used to be answered by guessing: a phone seen within the
+ * past two hours was reported "Registered". A phone that is unplugged, or
+ * whose broadband has dropped, goes on looking perfectly healthy for those
+ * two hours, which is the one moment this column exists to be useful. It says
+ * "unknown" now. A column that admits it cannot tell is worth more than one
+ * that is confidently wrong, and the two cases need different actions: chase
+ * the phone, or chase the switch.
+ */
 export function deviceState(
     row: { user_uuid?: string | null; sip_username?: string | null; last_seen_at?: Date | string | null; provisioned_at?: Date | string | null },
     now: Date = new Date(),
@@ -405,10 +467,40 @@ export function deviceState(
     if (!row.user_uuid && !row.sip_username) return "unassigned";
     if (live === true) return "registered";
     if (live === false) return row.last_seen_at || row.provisioned_at ? "offline" : "ready";
-    if (!row.last_seen_at) return "ready";
-    const seen = new Date(row.last_seen_at).getTime();
-    if (Number.isNaN(seen)) return "ready";
-    return now.getTime() - seen < 2 * 3600 * 1000 ? "registered" : "offline";
+    /* The switch could not be asked. A handset that has never once been in
+       touch is still simply waiting to be plugged in; for any other we have
+       no idea, and say so. */
+    if (!row.last_seen_at && !row.provisioned_at) return "ready";
+    return "unknown";
+}
+
+/** How long a phone has been out of touch, in words: "4 minutes", "18 hours",
+ *  "3 days". Empty when it has never been in touch at all, or when the clock
+ *  says it was last seen in the future, which is a clock problem rather than
+ *  something to report as an outage.
+ *
+ *  This is what turns "Offline" into something a person can act on. Offline
+ *  for six minutes is a phone being moved between desks; offline since
+ *  yesterday evening is someone who has been unreachable all morning. */
+export function awayFor(last_seen_at: Date | string | null | undefined, now: Date = new Date()): string {
+    if (!last_seen_at) return "";
+    const seen = new Date(last_seen_at).getTime();
+    if (!Number.isFinite(seen)) return "";
+    const seconds = Math.floor((now.getTime() - seen) / 1000);
+    if (seconds < 0) return "";
+    if (seconds < 120) return "moments";
+    const units: Array<[number, string]> = [
+        [86400, "day"],
+        [3600, "hour"],
+        [60, "minute"],
+    ];
+    for (const [size, name] of units) {
+        if (seconds >= size) {
+            const n = Math.floor(seconds / size);
+            return `${n} ${name}${n === 1 ? "" : "s"}`;
+        }
+    }
+    return "moments";
 }
 
 /** An owner typed as "1042" is an extension; anything with @ is an email. */
@@ -423,12 +515,6 @@ export function classifyOwner(owner: unknown): { kind: "extension"; value: strin
 
 /** A room phone has no person, so it registers as its own extension. 3 to 6
  *  digits, like a person's. Null when blank; "invalid" when not digits. */
-export function normaliseRoomExtension(raw: unknown): string | null | "invalid" {
-    const s = String(raw ?? "").trim();
-    if (!s) return null;
-    return /^\d{3,6}$/.test(s) ? s : "invalid";
-}
-
 export type DeviceKind = "user" | "room";
 
 /* Every handset has a SIP login of its own: the extension plus "_p" and a

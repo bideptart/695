@@ -33,7 +33,7 @@ ROWS = [
 
 [M, "Call-control API", "BROKEN",
  "Internal only: esl-manager originates, transfers, parks; socket-api transfer-call; no customer-facing call control.",
- "esl-manager :5555 — registrationsAuthorised() returns TRUE when ESL_MANAGER_API_TOKEN is unset, and on production it is unset (fails open; only ufw protects it).",
+ "esl-manager :5555 — registrationsAuthorised() fails OPEN when ESL_MANAGER_API_TOKEN is unset (it is unset on prod). WORSE (confirmed 10 Sep): /transfer-uuid, /start-trans, /testing have NO auth at all — anyone reaching :5555 (bound on * , only ufw in front) can transfer or hang up any call. Token fix is staged; the unauthenticated endpoints need a shared-secret guard the callers (socket-api, campaign-api, queue-agent-service) also send.",
  "esl-manager talks to the FreeSWITCH event socket.", "Internal yes.",
  "Initiate / transfer / add-participant / hang-up with per-user rate limits (ref 11.6).", "SECURITY: a missing setting must fail closed (same class as the captcha default).", "Defect (security) + gap",
  "esl-manager app.ts — one line + set the token.", "esl-manager-auth memory 4 Sep (code read + port test); not re-checked today.", "Prior audit (code)", 2, "memory esl-manager-auth-fails-open"],

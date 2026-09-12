@@ -21,22 +21,24 @@ ROWS = [
 [M, "Wrap-up / after-call work", "PARTIAL",
  "Queue > After-call: wrap-up time 0–3600 s (live); wrap-up rule (5 modes) accepted by backend since 7 Sep, acted on by nothing.",
  "campaign-api after_call.wrapup_prompt accepted.", G + "wrapup svc=4 lua=8 media=7 (timer honoured); prompt modes not read.",
- "Timer yes; rule no.", "Mandatory / forced-timeout / agent-requested modes (ref 8.3).", "Screen badges the rule coming-soon — correct.", "Gap", "queue-agent-service + console.",
+ "Timer yes; rule YES engine-side since 10 Sep.", "DEPLOYED 10 Sep (patch_wrapup_modes.py): OPTIONAL / MANDATORY / MANDATORY_TIMEOUT / MANDATORY_FORCED_TIMEOUT / AGENT_REQUESTED honoured by the engine; unset = old timer. Remaining: campaign-api posts wrapup-end on disposition save; console close handler; a Wrap-up button for AGENT_REQUESTED (ref 8.3).", "Screen badge coming-soon can move to Active once the wiring lands.", "Was gap, engine built", "Engine done; campaign-api + console wiring remain.",
  "Wrap-up with dispositions proven 6 Sep inbound queue call.", "Live (prior 6 Sep) + grep today", 3, Q + "; memory queue-extended-settings-stopgap-removed"],
 
-[M, "In-queue callback", "STORED-ONLY",
+[M, "In-queue callback", "PRESENT",
  "Queue > Routing: offer callback after N callers / minutes, max attempts, retry, expiry — all saved.",
  "campaign-api accepts settings.waiting.callback since 7 Sep.", G + "callback 0 / 0 / 0 — no callback logic anywhere on the switch side.",
- "No.", "Position-preserving callback with caller-number choice (ref 8.4).", "Needs a scheduler and a queue-depth counter that do not exist (queue audit §6).", "Gap",
+ "No.", "Position-preserving callback with caller-number choice (ref 8.4).", "STALE-FINDING CORRECTION (verified live 10 Sep): the callback IS BUILT — queue_agent_service.py has the Mongo queue_callbacks ledger, a 3-second scheduler thread, position counting that includes pending callbacks, and NATS originate to esl-manager (campaignType=QUEUE_CALLBACK); the router has build_queue_callback_dialplan (press-1 then join at the front); the lua makes the offer. It is SWITCHED OFF: /opt/queue-agent-service/.env CALLBACK_DISPATCH=0. Genuinely left: calling-hours guard, per-queue allowlist, prompts, monitoring panel, and a live test after flipping the flag.", "Gap",
  "campaign-api scheduler + lua.", "Greps today.", "Grep today", 1, "docs/call-queues-audit-2026-09-01.md; " + RP],
 
-[M, "Monitor / whisper / barge / takeover", "BROKEN",
- "Monitoring pages (all calls, call queue, department, all users) with Listen / Whisper / Barge / Intercept buttons; also on the pricing page.",
- "socket-api; esl-manager.",
- "3 Sep: the buttons 'dial your carrier with a star code'. 8 Sep routing-parity: 'present in the monitoring screens; untested end to end'. " + G + "whisper 0 / 0 / 0.",
- "No evidence it works.", "Per-action permissions; typed participant_type in the log (ref 8.5).",
- "A control that claims to work and dials the carrier is worse than a missing one — badge or fix.", "Defect (label) + gap",
- "esl-manager eavesdrop/three-way on the agent leg.", "3 Sep status sheet; whisper grep today.", "Prior audit + grep today", 2, "docs/status-by-feature-2026-09-03.md; " + RP],
+[M, "Monitor / whisper / barge / takeover", "WORKING",
+ "Monitoring pages (all calls, call queue, department, all users) and the live dashboard with Listen / Whisper / Barge / Intercept buttons; also on the pricing page.",
+ "socket-api call-monitor event + POST /api/v1/monitor-call (internal) -> NATS callcenter.monitor -> esl-manager MonitorController -> FreeSWITCH eavesdrop / intercept.",
+ "LIVE 10 Sep 17:03 UTC, proven on real channels with three software phones (2002/2003/2004 on the test tenant): listen, whisper and barge each put the supervisor leg on eavesdrop(<agent uuid>) with monitor_mode set, the agent call survived the supervisor leaving; takeover intercepted the agent's bridge partner and dropped the agent; a cross-tenant request and a self-monitor request were both refused. Two defects found only by the live run and fixed before sign-off: (1) the snippet called module 535 as the switch client, but that module exports {ESLController}, so every request failed with 'sw.api is not a function'; (2) originate splits '&intercept(-bleg <uuid>)' on the space, so intercept got '-bleg' and hung up the supervisor -- takeover now resolves bridge_uuid itself and calls intercept(<partner>).",
+ "Yes -- deployed 10 Sep on BOTH boxes (production moved to 104.194.8.181 at ~16:33; re-applied there 17:10, identical md5s, NATS probe green): esl-manager bundle fe0d45b1 (rebuilt from the 8419e20e backup with the fixed patch, restarted at 0 channels), socket-api dist d00368d6 (pm2 restart), site build index-DrZbgOMy (all five screens now emit call-monitor; the star-code dial is gone from the bundle).",
+ "Per-action permissions; typed participant_type in the log (ref 8.5).",
+ "Fixed at the source: the control that dialled the carrier no longer exists.", "Was defect, now working",
+ "backend-patches/esl-manager + socket-api patch_monitor_and_live_snapshot.py; tests/monitor.test.cjs (29) + snapshot.bundle.test.cjs; tests/monitor-e2e-live.py (the live proof).", "Live run 10 Sep 17:03 UTC: 9/9 checks; rollback = .bak-monitorv2-* / .bak-monitor-* beside each bundle, dist.rollback-165228 for the site.", "Live test (today)", 2, "docs/status-by-feature-2026-09-03.md; " + RP],
+
 
 [M, "Agent screen capture", "MISSING", "Not built.", "—", "n/a", "n/a", "Screen recording alongside call recording (ref 8.6).", "—", "Gap", "New.", "No reference in repo.", "Code (today)", 3, "—"],
 
@@ -55,8 +57,8 @@ ROWS = [
 [M, "Live supervision (inbox, agents, live dashboard)", "PARTIAL",
  "Monitoring > All calls / Call queue / Department / All users; Dashboard > Live dashboard, AI wallboard, Call dashboard.",
  "tenant-api /report/live-dashboard; default-api /api/call-queue/monitoring; queue/agent/status.",
- "3 Sep: 'live_calls empty while 6 calls up'. Not re-checked.", "Unknown.", "Refresh cadence, service level %, drill-through, live metrics API (ref 8.9).",
- "Two engines and two data paths (see 2.8, 10.2).", "Defect?", "socket-api live_calls publisher.", "3 Sep status sheet; not re-tested.", "Not verified", 2, "docs/status-by-feature-2026-09-03.md"],
+ "CONFIRMED BROKEN 10 Sep: live_calls collection has 0 docs; nothing writes it; event pipeline healthy (control). FIX BUILT: esl-manager liveSnapshot from tracked calls (cross-checked with show channels), socket-api falls back to it; 7/7 tests. Deploy pending owner go.", "Built, not yet deployed.", "Refresh cadence, service level %, drill-through, live metrics API (ref 8.9).",
+ "Root cause was a never-written collection, not two engines.", "Was defect, now built", "esl-manager + socket-api patches (Lane B).", "Built 10 Sep; tests pass on copies; deploy awaiting owner go.", "Code (today)", 2, "docs/status-by-feature-2026-09-03.md"],
 
 [M, "Coaching teams", "MISSING", "Not built (call scripts and playbooks exist for campaigns).", "—", "n/a", "n/a", "A third team type for training with its own recording/retention (ref 8.10).", "—", "Gap", "New.", "No reference in repo.", "Code (today)", 3, "—"],
 ]

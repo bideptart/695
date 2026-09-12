@@ -184,12 +184,46 @@ test("owner text: digits are an extension, anything else an email, blank is nobo
   assert.deepEqual(m.classifyOwner("  "), { kind: "none" });
 });
 
-test("state: unassigned, ready, registered within two hours, then offline", () => {
+test("state: the switch decides, and when it cannot be asked we say so", () => {
   const now = new Date("2026-09-07T12:00:00Z");
   assert.equal(m.deviceState({ user_uuid: null }, now), "unassigned");
+
+  /* The switch answered. This is the only way a phone is ever Registered. */
+  assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: "2026-09-07T11:59:00Z" }, now, true), "registered");
+  assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: "2026-09-07T11:59:00Z" }, now, false), "offline");
+  /* Unplugged one minute ago is Offline, not "probably fine". */
+  assert.equal(m.deviceState({ user_uuid: "u", provisioned_at: "2026-09-01T09:00:00Z", last_seen_at: null }, now, false), "offline");
+  /* Never once in touch, and the switch agrees: still just waiting. */
+  assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: null }, now, false), "ready");
+
+  /* The switch could NOT be asked. It used to answer "registered" for
+     anything seen in the last two hours, so a phone that had been unplugged
+     went on looking healthy for exactly the two hours somebody needed to
+     know. Admitting we cannot tell beats being confidently wrong: the two
+     cases need different actions, chase the phone or chase the switch. */
+  assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: "2026-09-07T11:30:00Z" }, now), "unknown");
+  assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: "2026-09-07T08:00:00Z" }, now), "unknown");
+  assert.equal(m.deviceState({ user_uuid: "u", provisioned_at: "2026-09-01T09:00:00Z" }, now), "unknown");
+  /* except a phone that has never been in touch at all, which is honestly
+     still just waiting to be plugged in. */
   assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: null }, now), "ready");
-  assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: "2026-09-07T11:30:00Z" }, now), "registered");
-  assert.equal(m.deviceState({ user_uuid: "u", last_seen_at: "2026-09-07T08:00:00Z" }, now), "offline");
+});
+
+test("how long a phone has been out of touch, in words", () => {
+  const now = new Date("2026-09-11T12:00:00Z");
+  const away = (t) => m.awayFor(t, now);
+  assert.equal(away("2026-09-11T11:59:10Z"), "moments");
+  assert.equal(away("2026-09-11T11:52:00Z"), "8 minutes");
+  assert.equal(away("2026-09-11T11:59:00Z"), "moments", "under two minutes is not worth a number");
+  assert.equal(away("2026-09-11T10:59:00Z"), "1 hour", "singular, not 1 hours");
+  assert.equal(away("2026-09-10T18:00:00Z"), "18 hours");
+  assert.equal(away("2026-09-08T12:00:00Z"), "3 days");
+
+  /* Nothing to say rather than something wrong. */
+  assert.equal(away(null), "");
+  assert.equal(away(undefined), "");
+  assert.equal(away("not a date"), "");
+  assert.equal(away("2026-09-11T12:05:00Z"), "", "a clock ahead of ours is not an outage");
 });
 
 test("room extension: 3 to 6 digits, blank is none, anything else is invalid", () => {

@@ -1,10 +1,6 @@
 import {
-  ActivityIcon,
   Bell,
-  CalendarIcon,
   // CloseIcon,
-  Headphones,
-  Monitor,
   // PauseCircle,
 } from '@/assets/icons';
 import { useUser } from '@/hooks/use-user';
@@ -13,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CustomAvatar from '../custom-avatar';
 import CompanyLogoMark from '../company-logo-mark';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import SideDrawer from '../side-drawer';
 import ChangePassword from '@/pages/change-password';
@@ -28,7 +24,7 @@ import AreaNav from '@/components/custom/area-nav';
 import ThemeToggle from '@/components/custom/theme-toggle';
 import { useOrganization } from '@/hooks/use-organisation';
 import PendingChatRequestsDrawer from './PendingChatRequestsDrawer';
-import { List, Menu, Plus, Wallet, X } from 'lucide-react';
+import { Menu, Wallet, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getEnv, SESSION_NAME } from '@/lib/utils';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
@@ -43,13 +39,6 @@ const Header = () => {
   // block reads rather than widening the shared context type.
   const siteBrand = (mainSiteInfo || {}) as { site_name?: string; company_name?: string };
   const queryClient = useQueryClient();
-  const ACTIVE_PATH = {
-    CALENDAR: 'calendar',
-    RUNNING_CAMPAIGN: 'running-campaign',
-    ACTIVITY: user?.user_info?.uuid,
-    ALL_CALLS: 'all-calls',
-    BASIC_INFO: 'basic-info',
-  };
   const {
     activeCampaign,
     setActiveCampaign,
@@ -60,7 +49,6 @@ const Header = () => {
   } = useDialpad();
   const {
     unreadCount = 0,
-    unreadTaskCount = 0,
     userLogoutData,
     disconnectSocket,
     socketEventsManager,
@@ -73,13 +61,9 @@ const Header = () => {
     'profile' | 'changePassword' | 'notification' | null
   >(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
   const [walletUpdatedAmount, setWalletUpdatedAmount] = useState<number | null>(null);
   const navigate = useNavigate();
   const { pathname = '' } = useLocation();
-  const [searchParams] = useSearchParams();
-  const activePath = pathname?.split('/')?.pop();
-  const currentView = searchParams.get('view') || 'calendar';
   const companyAmount = user?.company_info?.amount;
   const totalFunds =
     companyAmount !== null && companyAmount !== undefined ? `$${companyAmount}` : '00.00';
@@ -87,11 +71,6 @@ const Header = () => {
     walletUpdatedAmount !== null && walletUpdatedAmount !== undefined
       ? `$${walletUpdatedAmount}`
       : totalFunds;
-  const role =
-    user?.user_info?.custom_role_data?.name ||
-    user?.user_info?.role_data?.name ||
-    user?.user_info?.role ||
-    'User';
   const hasActiveCampaign = Boolean(activeCampaign && Object.keys(activeCampaign).length);
   const activeCampaignName = String(activeCampaign?.name || '').trim() || 'Campaign Running';
   const isCampaignClearing = campaignClearingSecondsLeft > 0;
@@ -107,16 +86,6 @@ const Header = () => {
   const hasAnyActiveDialpadSessionRef = useRef(hasAnyActiveDialpadSession);
 
   const { features } = useCompanyFeatures();
-  const monitoringAccess = features?.plan_features?.monitoring?.action || {};
-  const campaignAccess = features?.plan_features?.campaign?.IS_SHOW;
-  const taskRoute = '/calendar?view=task-list';
-  const calendarRoute = '/calendar?view=calendar';
-  const myCampaignsRoute = '/my-campaigns';
-  const activityRoute = user?.user_info?.uuid ? `/activity/${user.user_info.uuid}` : undefined;
-  const monitoringRoute =
-    role !== 'ADMIN' || !monitoringAccess?.view
-      ? '/monitoring/department'
-      : '/monitoring/all-calls';
   const addFundsRoute = '/admin-settings/billing/purchase';
   // const { isCampaignCall, isStartCampaign, selectedCampaign, setIsStopCampaign, isStopCampaign } =
   //   useCampaign();
@@ -153,30 +122,7 @@ const Header = () => {
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
-    setIsQuickMenuOpen(false);
   }, [pathname]);
-
-  // A fan-out that stays open once the pointer leaves it feels stuck, and it
-  // overlays the page, so dismiss on outside click and on Escape.
-  useEffect(() => {
-    if (!isQuickMenuOpen) return;
-
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && target.closest('.hdr-quick-wrap')) return;
-      setIsQuickMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsQuickMenuOpen(false);
-    };
-
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isQuickMenuOpen]);
 
   useEffect(() => {
     const logoutUuid = userLogoutData?.uuid;
@@ -364,8 +310,14 @@ const Header = () => {
               >
                 {/* The customer's own mark. When they have not uploaded one we
                     show their initial rather than falling back to the vendor's
-                    logo — this bar belongs to whoever is running the console. */}
-                <span className="mcm-brand-mark">
+                    logo — this bar belongs to whoever is running the console.
+                    No wordmark beside it: the mark alone is what this bar can
+                    afford to spend on identity once the area tabs, the search
+                    box and the account cluster all need their share of it. */}
+                <span
+                  className="mcm-brand-mark"
+                  title={siteBrand.site_name || siteBrand.company_name || undefined}
+                >
                   {mainSiteInfo?.small_logo ? (
                     <img src={`${getEnv().VITE_API_BASE_URL}/${mainSiteInfo?.small_logo}`} alt="" />
                   ) : (
@@ -376,16 +328,6 @@ const Header = () => {
                         .toUpperCase()}
                     </span>
                   )}
-                </span>
-                <span className="mcm-brand-text">
-                  <span className="mcm-brand-name">{siteBrand.site_name || 'Console'}</span>
-                  {/* Only rendered when the customer has set one — no vendor
-                      name is hardcoded here. */}
-                  {siteBrand.company_name ? (
-                    <span className="mcm-brand-sub">
-                      {String(siteBrand.company_name).toUpperCase()}
-                    </span>
-                  ) : null}
                 </span>
               </a>
               <AreaNav />
@@ -481,141 +423,13 @@ const Header = () => {
                  They now hold their size and the search gives way instead. */
               className={`${isMobileMenuOpen ? 'flex' : 'hidden'} w-full flex-wrap gap-3 items-center border-t border-gray-200 pt-3 md:order-3 md:flex md:w-auto md:shrink-0 md:flex-nowrap md:border-t-0 md:pt-0`}
             >
-              {/* On desktop these five destinations collapse behind the
-                  "more" toggle and fan out along an arc. On narrow screens the
-                  header menu already reveals them, so they stay in flow. */}
-              <style>{`
-                /* Narrow screens keep the original row: the wrappers dissolve
-                   so the icons stay direct children of the header flex line. */
-                .hdr-quick-wrap, .hdr-quick { display: contents; }
-                .hdr-quick-toggle { display: none; }
-
-                @media (min-width: 768px) {
-                  .hdr-quick-wrap {
-                    display: inline-flex; align-items: center;
-                    position: relative; width: 36px; height: 36px; flex: none;
-                  }
-                  .hdr-quick-toggle {
-                    display: inline-flex; align-items: center; justify-content: center;
-                    width: 36px; height: 36px; border-radius: 10px;
-                    background: #f3f4f6; color: #374151; cursor: pointer;
-                    transition: transform .3s cubic-bezier(.34,1.56,.64,1),
-                                background .15s ease, color .15s ease;
-                  }
-                  .hdr-quick-toggle:hover { background: #e0e7ff; color: #2563eb; }
-                  .hdr-quick-toggle.on {
-                    transform: rotate(135deg); background: #2563eb; color: #fff;
-                  }
-
-                  .hdr-quick {
-                    display: block; position: absolute; top: 0; right: 0;
-                    width: 36px; height: 36px; z-index: 60;
-                    /* This box overlays the toggle exactly, so it has to let
-                       clicks through or it swallows them and the menu never
-                       opens. Only the fanned-out items take pointer events. */
-                    pointer-events: none;
-                  }
-                  .hdr-quick > * {
-                    position: absolute; top: 0; left: 0;
-                    opacity: 0; pointer-events: none;
-                    transform: translate(0, 0) scale(.4);
-                    transition: transform .34s cubic-bezier(.34,1.56,.64,1),
-                                opacity .2s ease;
-                  }
-                  .hdr-quick.open > * { opacity: 1; pointer-events: auto; }
-
-                  /* a quarter arc sweeping left then down, clear of the edge */
-                  .hdr-quick.open > *:nth-child(1) { transform: translate(-152px,   0px) scale(1); transition-delay: .02s; }
-                  .hdr-quick.open > *:nth-child(2) { transform: translate(-140px,  58px) scale(1); transition-delay: .06s; }
-                  .hdr-quick.open > *:nth-child(3) { transform: translate(-107px, 107px) scale(1); transition-delay: .10s; }
-                  .hdr-quick.open > *:nth-child(4) { transform: translate( -58px, 140px) scale(1); transition-delay: .14s; }
-                  .hdr-quick.open > *:nth-child(5) { transform: translate(   0px, 152px) scale(1); transition-delay: .18s; }
-                }
-
-                @media (prefers-reduced-motion: reduce) {
-                  .hdr-quick-toggle, .hdr-quick > * { transition-duration: .01ms; }
-                }
-              `}</style>
-
-              <div className="hdr-quick-wrap">
-                <button
-                  type="button"
-                  className={`hdr-quick-toggle ${isQuickMenuOpen ? 'on' : ''}`}
-                  onClick={() => setIsQuickMenuOpen((prev) => !prev)}
-                  aria-expanded={isQuickMenuOpen}
-                  aria-label={isQuickMenuOpen ? 'Hide quick links' : 'Show quick links'}
-                >
-                  <Plus className="w-4.5 h-4.5" />
-                </button>
-
-                <div
-                  className={`hdr-quick ${isQuickMenuOpen ? 'open' : ''}`}
-                  aria-hidden={!isQuickMenuOpen}
-                >
-                  <div className="inline-flex items-center justify-center font-medium">
-                    <CustomTooltip text={'Tasks'} side="bottom">
-                      <span
-                        className={`cursor-pointer relative flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg transition-all ${activePath === ACTIVE_PATH.CALENDAR && currentView === 'task-list' ? 'bg-ucass-primary-200 text-primary' : 'bg-gray-100 text-gray-700 hover:bg-ucass-primary-200 hover:text-primary'}`}
-                        {...getHeaderRouteHandlers(taskRoute)}
-                      >
-                        {unreadTaskCount > 0 ? (
-                          <span className="bg-primary absolute text-white font-normal rounded-full -top-1 -right-1 border-white border-2 text-[10px] min-w-[20px] h-5 flex items-center justify-center shadow-sm z-10">
-                            {unreadTaskCount > 9 ? '9+' : unreadTaskCount}
-                          </span>
-                        ) : null}
-                        <List className="w-4.5 h-4.5" />
-                      </span>
-                    </CustomTooltip>
-                  </div>
-
-                  <CustomTooltip text={'Calendar'} side="bottom">
-                    <span
-                      className={`cursor-pointer ${ACTIVE_PATH?.CALENDAR === activePath && currentView === 'calendar' ? 'bg-ucass-primary-200 text-primary hover:text-primary' : 'bg-gray-100 text-gray-700'} flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg hover:bg-ucass-primary-200 hover:text-primary`}
-                      {...getHeaderRouteHandlers(calendarRoute)}
-                    >
-                      <CalendarIcon className="w-4.5 h-4.5" />
-                    </span>
-                  </CustomTooltip>
-                  {campaignAccess && (
-                    <CustomTooltip text={'My Campaigns'} side="bottom">
-                      <span
-                        className={`cursor-pointer ${ACTIVE_PATH?.RUNNING_CAMPAIGN === activePath ? 'bg-ucass-primary-200 text-primary hover:text-primary' : 'bg-gray-100 text-gray-700'} flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg hover:bg-ucass-primary-200 hover:text-primary`}
-                        {...getHeaderRouteHandlers(myCampaignsRoute)}
-                      >
-                        <Headphones className="w-4.5 h-4.5" />
-                      </span>
-                    </CustomTooltip>
-                  )}
-                  {/* <CustomTooltip text={'Running Campaigns'} side="bottom">
-              <span
-                className={`cursor-pointer ${ACTIVE_PATH?.RUNNING_CAMPAIGN === activePath ? 'bg-ucass-primary-200 text-primary hover:text-primary' : 'bg-white text-gray-700'} flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg hover:bg-ucass-primary-200 hover:text-primary`}
-                onClick={() => openPowerCampaign()}
-              >
-                <CallForwardLine className="w-4.5 h-4.5" />
-              </span>
-            </CustomTooltip> */}
-                  <CustomTooltip text={'Activity'} side="bottom">
-                    <span
-                      className={`cursor-pointer ${ACTIVE_PATH?.ACTIVITY === activePath ? 'bg-ucass-primary-200 text-primary hover:text-primary' : 'bg-gray-100 text-gray-700'} flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg hover:bg-ucass-primary-200 hover:text-primary`}
-                      {...getHeaderRouteHandlers(activityRoute)}
-                    >
-                      <ActivityIcon className="w-4.5 h-4.5" />
-                    </span>
-                  </CustomTooltip>
-                  {monitoringAccess?.view && (
-                    <div className="inline-flex items-center justify-center font-medium">
-                      <CustomTooltip text={'Monitoring'} side="bottom">
-                        <span
-                          className={`cursor-pointer ${ACTIVE_PATH?.ALL_CALLS === activePath ? 'bg-ucass-primary-200 text-primary hover:text-primary' : 'bg-gray-100 text-gray-700'} flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg hover:bg-ucass-primary-200 hover:text-primary`}
-                          {...getHeaderRouteHandlers(monitoringRoute)}
-                        >
-                          <Monitor className="w-4.5 h-4.5" />
-                        </span>
-                      </CustomTooltip>
-                    </div>
-                  )}
-                </div>
-              </div>
+              {/* The header's "+" quick menu (Tasks, Calendar, My Campaigns,
+                  Activity, Monitoring) is gone. Monitoring now lives in the
+                  Performance rail, Activity is there too as "Agent Activity",
+                  and My Campaigns is "Campaign Workspace" in the Campaign
+                  sidebar. See AREA_VIEWS in nav-areas.ts and campaignMenuItems
+                  in pages/auto-dialer/sidebar. Tasks and Calendar have no new
+                  home yet - still reachable at /calendar and /calendar?view=task-list. */}
 
               {/* The WebRTC and presence chips lived here. Registration state is
                   already on the dialer button beside this, and presence is on the
@@ -708,13 +522,22 @@ const Header = () => {
                   campaigns. Presence stays on the avatar menu. */}
               <DutyControl />
 
-              {/* User Profile */}
-              <div className="flex items-center  bg-gray-100 rounded-xl ">
+              {/* User Profile — just the avatar now, not the name/role
+                  beside it. Who you are and what your role is are both one
+                  click away in the panel this opens (AvatarContent), so the
+                  chip only needs to be a recognisable trigger for that, not
+                  a second place the same two facts are printed. The avatar
+                  itself is a little larger to still read clearly at a glance
+                  now that it is the whole chip. */}
+              <div className="flex items-center bg-gray-100 rounded-full">
                 <Popover
                   open={profileState === 'profile'}
                   onOpenChange={(val) => setProfileState(val ? 'profile' : null)}
                 >
-                  <PopoverTrigger className="cursor-pointer flex items-center gap-4 h-9 p-1 pr-2 rounded-xl border border-transparent hover:bg-ucass-primary-200">
+                  <PopoverTrigger
+                    className="cursor-pointer flex items-center justify-center p-1 rounded-full border border-transparent hover:bg-ucass-primary-200"
+                    aria-label={`${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'Your profile'}
+                  >
                     <CompanyLogoMark />
                     <CustomAvatar
                       name={`${user?.user_info?.first_name} ${user?.user_info?.last_name || ''}`}
@@ -722,16 +545,8 @@ const Header = () => {
                       extension={user?.user_info?.extension}
                       image={user?.user_info?.profile}
                       isActivityInfo={false}
-                      size="32"
+                      size="36"
                     />
-                    <div className="flex flex-col items-start text-left min-w-[120px]">
-                      <h4 className="text-[12px] font-bold text-gray-900 leading-tight">
-                        {`Hi, ${user?.user_info?.first_name} ${user?.user_info?.last_name || ''}`}
-                      </h4>
-                      <div className="text-[10px] text-gray-500 font-semibold uppercase tracking-widest">
-                        {role}
-                      </div>
-                    </div>
                   </PopoverTrigger>
                   <PopoverContent className="w-72 p-3 mt-2 mr-2 shadow-xl ring-1 ring-black/5">
                     <AvatarContent setProfileState={setProfileState} />

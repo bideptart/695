@@ -4,14 +4,14 @@ M = "7. Messaging & collaboration"
 S3 = "docs/status-by-feature-2026-09-03.md"
 
 ROWS = [
-[M, "SMS / MMS business texting", "NOT DETERMINED",
+[M, "SMS / MMS business texting", 'EXCLUDED',
  "Inbox with send-SMS modal; Company > Messaging: inbound/outbound SMS/MMS switch (app-only), unregistered-sending warning (active), HELP message (coming-soon); SMS logs report; bulk messaging.",
  "sms-api (47 endpoints: send-telnyx, send-didww, webhooks inbound telnyx/didww, omni). default-api smsV1Route 73.",
  "n/a", "Unknown today.",
  "Per-licence rates, 250 included, segment billing, opt-out list check (ref 7.1).",
- "3 Sep: '0 messages ever logged; Telnyx credentials blank'. Today: TELNYX_SEND_SMS_API_KEY / DIDWW_SMS_* variable NAMES are present in sms-api .env (values not read); message store is Mongo and the sms-api .env carries no MONGO_URI under the usual names, so I could not count messages this pass.",
+ "EXCLUDED BY OWNER 10 Sep 2026 — will be proven separately, not in this build. Previous status: NOT DETERMINED, previous priority: 1. 3 Sep: '0 messages ever logged; Telnyx credentials blank'. Today: TELNYX_SEND_SMS_API_KEY / DIDWW_SMS_* variable NAMES are present in sms-api .env (values not read); message store is Mongo and the sms-api .env carries no MONGO_URI under the usual names, so I could not count messages this pass.",
  "Unknown", "Needs one real send + one inbound.",
- "3 Sep audit count = 0; env var names checked today; Mongo count not obtained (ECONNREFUSED on local 27017 — data is elsewhere).", "Not verified", 1, S3],
+ "3 Sep audit count = 0; env var names checked today; Mongo count not obtained (ECONNREFUSED on local 27017 — data is elsewhere).", "Not verified", 3, S3],
 
 [M, "A2P 10DLC registration", "PARTIAL",
  "Compliance > 10DLC brands, campaigns, reseller screens; Number Management-style registration status: not present.",

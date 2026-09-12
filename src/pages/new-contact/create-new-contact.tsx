@@ -16,7 +16,11 @@ import { mediaUploadUrl, addContact, upsertContact } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { Icon } from '@/assets/icons/icon';
 import CustomSelect from '@/components/custom/custom-select';
-import { ContactFormValues, CreateNewContactProps } from '@/interfaces/contact-interface';
+import {
+  ContactFormValues,
+  ContactPrefill,
+  CreateNewContactProps,
+} from '@/interfaces/contact-interface';
 import PhoneInput from 'react-phone-input-2';
 import countryList from '@/lib/countries.json';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -44,6 +48,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
   handleClose = () => {},
   isLead = false,
   prefillPhone = '',
+  prefill,
   hideCancelButton = false,
 }) => {
   const { user } = useUser();
@@ -222,6 +227,9 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
     !!contactData?._id && !!existingProfilePic && !hasSelectedNewImage;
   const today = new Date().toISOString().split('T')[0];
   const normalizedPrefillPhone = typeof prefillPhone === 'string' ? prefillPhone.trim() : '';
+  // Serialised so the reset effect re-runs when the pre-fill VALUES change, not
+  // every time a parent re-renders with a fresh object literal.
+  const prefillKey = JSON.stringify(prefill || {});
   const isEditMode = Boolean(contactData?._id);
   const isSystemGenerated =
     contactData &&
@@ -428,6 +436,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
 
     reset({
       ...contactsInitialValues,
+      ...(JSON.parse(prefillKey) as ContactPrefill),
       phone: normalizedPrefillPhone,
     });
     setValue('avatar', null);
@@ -436,6 +445,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
     getValues,
     keepFormDataAfterSave,
     normalizedPrefillPhone,
+    prefillKey,
     reset,
     setValue,
     user?.company_info?.uuid,

@@ -33,7 +33,7 @@ import {
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { featuresLookUp, featuresObj } from '../all-numbers/constants';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { canEditLabel, labelOf } from '@/lib/number-labels';
+import { canEditLabel, isRouted, labelOf } from '@/lib/number-labels';
 import EditNumberLabel from '../edit-label';
 import NumbersByLine from '../by-line';
 
@@ -350,6 +350,20 @@ const NumberList = () => {
                   FAX
                 </span>
               )}
+              {/* A number with no call handling at all reaches the switch, finds
+                  no destination and the caller gets nothing. Eight of the
+                  thirty-six numbers on this platform were in that state and
+                  nothing said so until somebody rang one. `isRouted` already
+                  existed for the label rules; this is the same test, said out
+                  loud where the numbers are listed. */}
+              {!isRouted(data) ? (
+                <span
+                  title="This number has no call handling set, so calls to it are not answered. Open it and choose where its calls should go."
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+                >
+                  Not routed
+                </span>
+              ) : null}
             </div>
           );
         },

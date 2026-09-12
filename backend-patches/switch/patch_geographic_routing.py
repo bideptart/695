@@ -73,10 +73,10 @@ HELPER_NEW = '''def geographic_route(forward_actions, caller_number):
 
 def build_inbound_dialplan(params, did_row, domain, transfer=False):'''
 
-CALL_ANCHOR = '''            return build_internal_xml(params.get("Caller-Context", "public"), "blocked-caller", blocked_caller_actions())
+CALL_ANCHOR = '''                blocked_caller_actions(block_rule, company_uuid, domain, route_type, route_value, did_row))
 
-    # How many calls this customer may have up at once:'''
-CALL_NEW = '''            return build_internal_xml(params.get("Caller-Context", "public"), "blocked-caller", blocked_caller_actions())
+    # How many calls this customer may have up at once: one channel per number'''
+CALL_NEW = '''                blocked_caller_actions(block_rule, company_uuid, domain, route_type, route_value, did_row))
 
     # Geographic routing: a caller whose number matches a configured prefix on
     # this number is sent to that prefix's target, overriding the normal route.
@@ -91,7 +91,7 @@ CALL_NEW = '''            return build_internal_xml(params.get("Caller-Context",
         except Exception as e:
             log("error", "geographic route check failed, routing as today: %s" % e, did=dest)
 
-    # How many calls this customer may have up at once:'''
+    # How many calls this customer may have up at once: one channel per number'''
 
 APPLIED_MARKER = "def geographic_route(forward_actions, caller_number):"
 

@@ -2,8 +2,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
-import { Loader2, PhoneCall, SkipForward, X } from 'lucide-react';
-import { useState } from 'react';
+import { Loader2, PhoneCall, SkipForward } from 'lucide-react';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 
 export type CampaignContactCard = {
@@ -47,10 +46,18 @@ type DialpadCampaignContactCardProps = {
   onCall: () => void;
   onSkip: (
     status?: CampaignSkipStatus,
-    options?: { isManual?: boolean; dispositionId?: string; dispositionName?: string },
+    options?: {
+      isManual?: boolean;
+      dispositionId?: string;
+      dispositionName?: string;
+      /* Free text the agent typed alongside the reason. */
+      note?: string;
+    },
   ) => void;
   /* Reasons the campaign asks for on a skip. Empty means skip straight away. */
   skipReasons?: SkipReason[];
+  /* Every disposition the campaign switched on, offered on the skip panel. */
+  agentDispositions?: SkipReason[];
   /* True while another call has the agent's attention; the clock stands still. */
   pauseTimer?: boolean;
   canCall: boolean;
@@ -78,10 +85,10 @@ const DialpadCampaignContactCard = ({
   timerKey,
   onTimerValueChange,
   skipReasons = [],
+  agentDispositions = [],
   pauseTimer = false,
 }: DialpadCampaignContactCardProps) => {
-  const [askingSkipReason, setAskingSkipReason] = useState(false);
-  const { sessions, activeSessionId, activeCampaign } = useDialpad();
+  const { sessions, activeSessionId, activeCampaign, setCampaignSkipRequest } = useDialpad();
   const currentSession = activeSessionId ? sessions?.[activeSessionId] : null;
   console.log('DialpadCampaignContactCard currentSession:', currentSession);
   const dialMethodValue =
@@ -196,11 +203,32 @@ const DialpadCampaignContactCard = ({
               type="button"
               onClick={() => {
                 /* When the campaign wants a reason, ask before letting go of the lead. */
-                if (skipReasons.length) {
-                  setAskingSkipReason(true);
-                  return;
-                }
-                onSkip('SKIPPED', { isManual: true });
+                /* Ask on the right, where there is room for a sentence. The
+                   card only raises the question; the panel decides what the
+                   agent picked and hands it straight back to onSkip. */
+                setCampaignSkipRequest({
+                  campaignNumberId: String(firstCampaignCard?._id || '').trim(),
+                  contactName,
+                  contactNumber,
+                  contactId: String(firstCampaignCard?.contactId || '').trim() || undefined,
+                  campaignId: String(
+                    activeCampaign?._id || firstCampaignCard?.campaignId || '',
+                  ).trim(),
+                  campaignName: String(
+                    activeCampaign?.name ||
+                      firstCampaignCard?.campaignDetail?.campaignName ||
+                      '',
+                  ).trim(),
+                  campaignType: normalizedDialMethod,
+                  reasons: skipReasons,
+                  dispositions: agentDispositions,
+                  onConfirm: ({ dispositionId, dispositionName, note }) =>
+                    onSkip('SKIPPED', {
+                      isManual: true,
+                      ...(dispositionId ? { dispositionId, dispositionName } : {}),
+                      ...(note ? { note } : {}),
+                    }),
+                });
               }}
               disabled={!canSkip || isSkipLoading}
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#cbdcff] bg-white px-3 text-[12px] font-semibold text-[#23456f] transition hover:bg-[#f3f7ff] disabled:cursor-not-allowed disabled:opacity-60"
@@ -213,42 +241,6 @@ const DialpadCampaignContactCard = ({
               {isSkipLoading ? 'Skipping' : 'Skip'}
             </button>
           ) : null}
-        </div>
-      ) : null}
-
-      {askingSkipReason && skipReasons.length ? (
-        <div className="mt-2 rounded-lg border border-[#e3e8f2] bg-[#f8fafd] p-2">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#23456f]">Why are you skipping?</span>
-            <button
-              type="button"
-              aria-label="Cancel skip"
-              className="rounded p-0.5 text-[#6b7a90] hover:bg-white"
-              onClick={() => setAskingSkipReason(false)}
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {skipReasons.map((reason) => (
-              <button
-                key={reason._id}
-                type="button"
-                disabled={!canSkip || isSkipLoading}
-                className="rounded-md border border-[#cbdcff] bg-white px-2 py-1 text-[11px] font-medium text-[#23456f] hover:bg-[#eef4ff] disabled:opacity-60"
-                onClick={() => {
-                  setAskingSkipReason(false);
-                  onSkip('SKIPPED', {
-                    isManual: true,
-                    dispositionId: reason._id,
-                    dispositionName: reason.name,
-                  });
-                }}
-              >
-                {reason.name}
-              </button>
-            ))}
-          </div>
         </div>
       ) : null}
     </div>

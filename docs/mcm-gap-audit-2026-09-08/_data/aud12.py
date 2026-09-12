@@ -5,13 +5,13 @@ S3 = "docs/status-by-feature-2026-09-03.md §10"
 DB = "Production DB today: 111 of 1,756 call rows since 1 Sep carry cost>0 (so the 2 Sep 'every call rated at zero' finding is STALE in part — which path rates them is NOT DETERMINED); router credit 0 / balance 0 (control call_blocked 5) — no balance check on the call path."
 
 ROWS = [
-[M, "Plan tiers & per-seat price", "BROKEN",
+[M, "Plan tiers & per-seat price", 'EXCLUDED',
  "Billing > Plan / comparison / purchase; three plans settled 2 Sep (Starter / Growth / Scale, allowances specified).",
  "plans table prices checkout (correct); src/lib/plan-catalogue.ts is a hardcoded second copy feeding the comparison table, usage overage rates and add-ons.",
  "n/a", "Checkout yes; display disagrees.",
  "Published per-seat list in six currencies, seat minimums, office caps (ref 12.1).",
- "Ultimate $2 in the DB vs $42 shown (14 companies); plan price edits leave no audit trail.", "Defect", "Delete the hardcoded catalogue; read /plan/list.",
- "billing-two-price-sources memory 3 Sep (DB read); not re-read today.", "Prior live (3 Sep)", 1, "memory billing-two-price-sources-and-no-tax; docs/billing-plan-spec.md"],
+ 'EXCLUDED BY OWNER 10 Sep 2026 — pricing is handled by the super-admin portal (admin-unified.mycountrymobile.com), not this PBX build. Previous status: BROKEN, previous priority: 1. Ultimate $2 in the DB vs $42 shown (14 companies); plan price edits leave no audit trail.', "Defect", "Delete the hardcoded catalogue; read /plan/list.",
+ "billing-two-price-sources memory 3 Sep (DB read); not re-read today.", "Prior live (3 Sep)", 3, "memory billing-two-price-sources-and-no-tax; docs/billing-plan-spec.md"],
 
 [M, "Licence management", "WORKING",
  "Seats: buy, remove at cycle end, restore, idle warning; Licenses page; storage sync/purchase; company licence list.",

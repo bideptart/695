@@ -3,12 +3,17 @@ import * as LabelPrimitive from '@radix-ui/react-label';
 
 import { cn } from '@/lib/utils';
 
+/* `required` lives on the shared Label so every form marks a mandatory field
+   the same way. Putting the asterisk in each form by hand is how you end up with
+   three different marks and a dozen fields that carry none. */
 function Label({
   className,
   htmlFor,
   ref,
+  required,
+  children,
   ...props
-}: React.ComponentProps<typeof LabelPrimitive.Root>) {
+}: React.ComponentProps<typeof LabelPrimitive.Root> & { required?: boolean }) {
   const labelRef = React.useRef<HTMLLabelElement | null>(null);
   const generatedControlId = `control-${React.useId().replace(/:/g, '')}`;
   const [automaticHtmlFor, setAutomaticHtmlFor] = React.useState<string>();
@@ -56,7 +61,14 @@ function Label({
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      {required ? (
+        <span aria-hidden="true" className="text-red-600">
+          *
+        </span>
+      ) : null}
+    </LabelPrimitive.Root>
   );
 }
 

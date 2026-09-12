@@ -200,6 +200,37 @@
 .cmp tr.rowlink {
   cursor: pointer;
 }
+/* A row that opens something should look like it does before it is clicked. */
+.cmp tr.rowlink:hover {
+  background: var(--surface-2);
+}
+
+
+/* ── the monitor's tab strip ───────────────────────────────────
+   The shared strip styles the button but not what is inside it, so the icon,
+   the label and the count ran together: the Agents tab read "Agents2". */
+.cmp .ptabstrip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cmp .ptabstrip .cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.cmp .ptabstrip button.on .cnt {
+  background: var(--accent);
+  color: #fff;
+}
 
 /* ── panel footer: legends, caveats, counts ────────────────── */
 .cmp .pc-foot {

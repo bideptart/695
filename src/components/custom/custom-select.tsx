@@ -81,7 +81,8 @@ const CustomSelect = ({
   menuPortalTarget,
   onMenuScrollToBottom,
   onInputChange,
-}: CustomSelectType & { label?: any }) => {
+  required,
+}: CustomSelectType & { label?: any; required?: boolean }) => {
   const normalizedOptions = useMemo(
     () =>
       toOptionsArray(options)
@@ -303,7 +304,7 @@ const CustomSelect = ({
     <div className={cn('flex flex-col gap-1.5 w-full', className)}>
       {label || error ? (
         <div className="flex items-center justify-between">
-          {label && <Label>{label}</Label>}
+          {label && <Label required={required}>{label}</Label>}
           <div className="flex items-start">{error && <ErrorTooltip text={error} />}</div>
         </div>
       ) : null}

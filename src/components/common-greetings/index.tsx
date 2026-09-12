@@ -107,7 +107,11 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
     <div className={`w-full ${customClass} overflow-y-auto`}>
       <div className="flex flex-col gap-4 p-4 rounded-xl bg-white border border-gray-200 ">
         <div className="w-full">
-          {visibleMediaOptions.map(({ name, label, icon, iconClass, disabled }, index) => (
+          {/* `lockNote` marks a row the company rule has frozen on a person's
+              own Greetings page: the switch and the picker are greyed out and
+              the sentence says why, so a disabled control is not mistaken for
+              a broken one. Admin screens never pass it. */}
+          {visibleMediaOptions.map(({ name, label, icon, iconClass, disabled, lockNote }, index) => (
             <div
               key={`${name}-${index}`}
               className="flex flex-col gap-4 w-full py-2 first:pt-0 last:pb-0"
@@ -124,12 +128,16 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
                     checked={watchMedia?.[name]?.enabled ?? false}
                     onCheckedChange={(checked) => onChangeMedia(name, checked)}
                     className="cursor-pointer"
-                    disabled={disabled}
+                    disabled={disabled || Boolean(lockNote)}
                   />
                 )}
               </div>
+              {lockNote ? <p className="text-xs text-gray-500">{lockNote}</p> : null}
               <div className="flex flex-col gap-2 w-1/2 template-greeting-control-wrap">
-                <div className="w-80 template-greeting-control">
+                <div
+                  className={`w-80 template-greeting-control${lockNote ? ' pointer-events-none opacity-60' : ''}`}
+                  aria-disabled={lockNote ? true : undefined}
+                >
                   {watchMedia?.[name]?.enabled && (
                     <>
                       <SelectGreeting

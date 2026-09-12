@@ -32,7 +32,7 @@ import {
 export const JOB_TITLE_MAX = 30;
 
 const ReadOnly = ({ label, value, note }: { label: string; value?: string; note?: string }) => (
-  <div className="mcm-field">
+  <div className="mcm-fitem">
     <div className="mcm-field-h">
       <Label>{label}</Label>
       <span className="mcm-lock">Read only</span>
@@ -70,7 +70,7 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
           </div>
         </div>
         <div className="mcm-fgrid">
-          <div className="mcm-field">
+          <div className="mcm-fitem">
             <Input
               label="First Name"
               placeholder="Enter first name"
@@ -79,7 +79,7 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
               maxLength={50}
             />
           </div>
-          <div className="mcm-field">
+          <div className="mcm-fitem">
             <Input
               label="Last Name"
               placeholder="Enter last name"
@@ -88,7 +88,7 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
               maxLength={50}
             />
           </div>
-          <div className="mcm-field wide">
+          <div className="mcm-fitem wide">
             <Input
               label="Job Title"
               placeholder="e.g. Support Team Lead"
@@ -119,7 +119,7 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
           </span>
         ) : null}
         <div className="mcm-fgrid">
-          <div className="mcm-field">
+          <div className="mcm-fitem">
             <Input
               label="Pronouns"
               placeholder={PRONOUNS_PLACEHOLDER}
@@ -133,7 +133,7 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
               {PRONOUNS_MAX} characters
             </span>
           </div>
-          <div className="mcm-field">
+          <div className="mcm-fitem">
             <div className="mcm-field-h">
               <Label>Interface language</Label>
               {HAS_TRANSLATIONS ? null : <NotAppliedFlag>Coming soon</NotAppliedFlag>}
