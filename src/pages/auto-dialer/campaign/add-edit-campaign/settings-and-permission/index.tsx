@@ -9,6 +9,11 @@ import { Input } from '@/components/ui/input';
 import { getTodayInTimezone } from '@/lib/utils';
 import { describeWindow } from '@/lib/campaign-dates';
 import { chooseCampaignTimezone, isZoneKept, readBrowserZone } from '@/lib/campaign-timezone';
+import { effectiveCampaignCountry } from '@/lib/campaign-country';
+import { hoursCompliance } from '@/lib/campaign-compliance';
+import { getCountryName } from '@/lib/company-default-country';
+import { getCallingRules } from '@/services/api';
+import { useQuery } from '@tanstack/react-query';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import ErrorTooltip from '@/components/custom/error-tooltip';
@@ -138,6 +143,36 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
      grid lets the campaign call on. The chip used to show only the second,
      labelled "Days", so a one-month window read "22 Days". */
   const windowChip = describeWindow(_start_date, _end_date, selectedDays);
+
+  /* The grid against the CALLED country's rule. The dialer only calls a lead
+     inside that country's window, in the lead's own time, whatever this grid
+     says; so a day switched on that the rule skips, or hours that run past
+     its limit, are said here as soon as the switch is flipped. Nothing is
+     blocked and no day is disabled - the person may still want Saturday for
+     the other countries in the lead list. Same country rule and query key as
+     the Calling rules and Review steps, so the three share one fetch. */
+  const complianceCountry = effectiveCampaignCountry(
+    watch('country'),
+    watchRegionalSettings?.country_code,
+  );
+  const { data: callingRules } = useQuery({
+    queryKey: ['campaign-calling-rules', complianceCountry.iso2],
+    queryFn: async () => {
+      const response: any = await getCallingRules(complianceCountry.iso2);
+      return response?.data?.data?.result || null;
+    },
+    staleTime: 60 * 60 * 1000,
+  });
+  /* Not memoised on purpose: the form mutates the day objects in place when a
+     time is typed, so a memo keyed on the grid object would go stale. Seven
+     rows, nothing to save. */
+  const complianceWarnings = hoursCompliance(
+    callingRules,
+    selectedDays,
+    getCountryName(complianceCountry.iso2),
+  );
+  const complianceWarnLines = complianceWarnings.filter((w) => w.level === 'warn');
+  const complianceInfoLines = complianceWarnings.filter((w) => w.level === 'info');
 
   const isDayWithinRange = (day: string) => {
     if (!startDate || !endDate) return true;
@@ -339,6 +374,31 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
             )}
           </div>
         </div>
+        {/* What the dialer will do differently from the grid above, for the
+            country being called. Amber for a day it will skip or an hour it
+            will cut; grey for a weekend day it will call, with the country's
+            note. Saving is never blocked by either. */}
+        {complianceWarnLines.length ? (
+          <div
+            className="flex flex-col gap-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-700"
+            role="status"
+            data-testid="hours-compliance-warn"
+          >
+            {complianceWarnLines.map((line) => (
+              <p key={`${line.day}-${line.text}`}>{line.text}</p>
+            ))}
+          </div>
+        ) : null}
+        {complianceInfoLines.length ? (
+          <div
+            className="flex flex-col gap-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-snug text-gray-600"
+            data-testid="hours-compliance-info"
+          >
+            {complianceInfoLines.map((line) => (
+              <p key={`${line.day}-${line.text}`}>{line.text}</p>
+            ))}
+          </div>
+        ) : null}
         <div className="p-3 rounded-lg gap-3 flex flex-col px-0">
           <div className="flex flex-col items-start gap-3">
             <div className="flex w-full flex-col gap-1.5 md:w-2/4">

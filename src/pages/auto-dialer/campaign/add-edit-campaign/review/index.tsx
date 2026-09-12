@@ -1,9 +1,10 @@
-import { FC, useMemo } from 'react';
+import { FC, ReactNode, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { DIALER_TYPE } from '../consts';
 import { getCountryName } from '@/lib/company-default-country';
 import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
+import { hoursCompliance } from '@/lib/campaign-compliance';
 import { getCallingRules } from '@/services/api';
 
 /**
@@ -78,7 +79,24 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
   const inbound = v?.inbound || {};
   const greetings = v?.greetings || {};
 
-  const blocks = useMemo(
+  /* The hours grid against the called country's rule, said once more here:
+     a day the dialer will skip or hours it will cut (amber), and a weekend
+     day it will call (plain). Same helper as the Hours & recording step. */
+  const hoursComplianceLines: ReactNode[] = hoursCompliance(
+    callingRules,
+    hours,
+    getCountryName(countryChoice.iso2),
+  ).map((line) =>
+    line.level === 'warn' ? (
+      <span key={`${line.day}-${line.text}`} className="text-amber-700">
+        {line.text}
+      </span>
+    ) : (
+      line.text
+    ),
+  );
+
+  const blocks = useMemo<{ title: string; lines: ReactNode[] }[]>(
     () => [
       {
         title: 'Campaign',
@@ -167,6 +185,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         lines: [
           `${v?.startDate || ''} to ${v?.endDate || ''}${v?.settings?.operational_hours?.regional?.timezone?.value ? ` · ${v.settings.operational_hours.regional.timezone.value}` : ''}.`,
           openDays.length ? `Open ${openDays.join(', ')}.` : 'Open all day, every day.',
+          ...(isInbound ? [] : hoursComplianceLines),
           recording ? 'Calls are recorded.' : 'Calls are not recorded.',
         ],
       },
