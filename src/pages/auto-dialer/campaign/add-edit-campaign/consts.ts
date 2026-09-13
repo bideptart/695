@@ -163,13 +163,16 @@ export const DEFAULT_RETRY_PERIOD_TYPE = [
   },
 ];
 
-/* A running campaign cannot be edited (pause it first). A paused or
-   not-yet-started one can, except for its leads and number once any call
-   has been placed: those are locked from the first start. */
+/* A running campaign cannot be edited (pause it first), and neither can a
+   finished one. A paused or not-yet-started campaign can be changed in every
+   way, INCLUDING its leads and its outgoing number: pausing is the product's
+   own answer to "I want to change this", so it has to mean something.
+   The leads rule and the sentence each locked state shows now live in
+   src/lib/campaign-edit-locks.ts, where they are tested. */
 export const isCampaignLocked = (status?: string, dialMethod?: string) =>
   String(dialMethod || '').toUpperCase() !== 'INBOUND' &&
   ['PROCESSING', 'COMPLETED'].includes(String(status || '').toUpperCase());
-export const areLeadsLocked = (status?: string) => Boolean(status) && String(status).toUpperCase() !== 'NEW';
+export { areLeadsLocked, leadEditLock } from '@/lib/campaign-edit-locks';
 
 /* What to do when the preview countdown runs out. Returning the lead is the
    default because it is the only answer that is safe everywhere: the person,

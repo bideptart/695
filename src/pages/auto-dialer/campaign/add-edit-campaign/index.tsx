@@ -8,13 +8,12 @@ import AgentsList from './agents-list';
 import { FormProvider, useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { CAMPAIGN_SCEHAM } from './schema';
-import { CAMPAIGN_TYPE_LIST, DIALER_TYPE, PREVIW_INITIALS } from './consts';
+import { CAMPAIGN_TYPE_LIST, DIALER_TYPE, PREVIW_INITIALS, leadEditLock } from './consts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { allNumbersList, createCampaign, getCallScript, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
 import { useGetGroupList, useGetSite } from '@/hooks/common';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import DispositionModal from '../../dispositions/add-edit-dispositions';
 import SettingsAndPermission from './settings-and-permission';
 import { useUser } from '@/hooks/use-user';
@@ -28,7 +27,8 @@ import { readBrowserZone } from '@/lib/campaign-timezone';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { planCampaignTimerSeed } from '@/lib/campaign-timers';
 import { firstTabForPaths, tabsWithErrors, type CampaignTabKey } from '@/lib/campaign-wizard-tabs';
-import { dialModeLabel, knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
+import { knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
+import CustomSelect from '@/components/custom/custom-select';
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -54,6 +54,19 @@ const collectFormErrorMessages = (errorNode: any): string[] => {
     return [...directMessage, ...nestedMessages];
   }
   return [];
+};
+
+/* Each mode keeps the one-line description the cards used to show: in the
+   open list it sits under the name, and the chosen one is repeated under the
+   field so it is readable with the list closed. */
+const DialModeOption = ({ option, context }: any) => {
+  if (context !== 'menu') return <span className="truncate">{option?.label}</span>;
+  return (
+    <div className="flex flex-col gap-0.5 py-0.5">
+      <span className="text-[13px] font-medium text-gray-900">{option?.label}</span>
+      <span className="text-xs font-normal text-gray-500">{option?.description}</span>
+    </div>
+  );
 };
 
 const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
@@ -541,68 +554,42 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         }
       >
         <div className="flex h-full w-full flex-col gap-4 justify-between">
-          {/* Editing cannot change the mode, so the four cards were drawn
-              locked and half-faded - and at half opacity the chosen one
-              (grey on white) was indistinguishable from the other three. The
-              owner read the first card, Preview, as the campaign's mode on
-              every campaign they opened. An existing campaign now shows its
-              own mode, once, at full strength, and says why it cannot be
-              changed. */}
-          {isEditMode ? (
-            <div
-              className="flex w-full items-start justify-between gap-3 rounded-xl border border-gray-300 bg-gray-50 px-4 py-3"
-              data-testid="campaign-mode-locked"
-            >
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-md font-semibold text-gray-900">
-                    {dialModeLabel(dialMethod) || 'Reading the campaign…'}
-                  </h3>
-                  <span className="rounded-full border border-gray-300 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-gray-600">
-                    Dialler
-                  </span>
-                </div>
-                <p className="text-sm font-normal text-gray-500">
-                  {CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod)?.description ||
-                    'Opening the campaign to read which dialler it uses.'}
-                </p>
-              </div>
-              <span className="whitespace-nowrap pt-1 text-xs text-gray-500">
-                Set when the campaign was created
-              </span>
-            </div>
-          ) : (
-            <RadioGroup
-              value={dialMethod}
-              onValueChange={(val) => {
-                setDialMethod(val);
-                setValue('dialMethod', val);
+          {/* One labelled field, like every other field in this wizard.
+              It used to be four large cards across the top, which had two
+              faults: in edit mode they were drawn locked at half opacity, so
+              the selected one (grey on white) looked exactly like the other
+              three and the first card, Preview, read as the campaign's mode
+              on every campaign the owner opened; and with nothing selected
+              the same first card still read as chosen. A select shows one
+              value or an honest placeholder, and it is keyboard-usable. */}
+          <div className="flex w-full flex-col gap-1 md:max-w-md">
+            <CustomSelect
+              label="Dialling mode"
+              placeholder={
+                isEditMode ? 'Reading the campaign\u2026' : 'Choose how this campaign places calls'
+              }
+              isDisabled={isEditMode}
+              options={CAMPAIGN_TYPE_LIST}
+              FormatOptionLabel={DialModeOption}
+              value={CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod) || null}
+              handleChange={(option: any) => {
+                if (!option?.value) return;
+                setDialMethod(option.value);
+                setValue('dialMethod', option.value);
                 setValue('script', { label: '', value: '' });
               }}
-              className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 xl:grid-cols-4"
-            >
-              {CAMPAIGN_TYPE_LIST.map((item, index) => {
-                const id = `dial-option-${index}`;
-                return (
-                  <label
-                    key={index}
-                    htmlFor={id}
-                    className={`w-full flex items-start justify-between gap-2 px-4 py-3 border rounded-xl cursor-pointer ${
-                      dialMethod === item?.value
-                        ? 'border-primary bg-primary/5'
-                        : 'border-gray-200 bg-white'
-                    }`}
-                  >
-                    <div className="flex flex-col gap-1">
-                      <h3 className="text-gray-900 font-semibold text-md">{item.label}</h3>
-                      <p className="text-gray-500 font-normal text-sm">{item.description}</p>
-                    </div>
-                    <RadioGroupItem id={id} value={item.value} className="peer cursor-pointer" />
-                  </label>
-                );
-              })}
-            </RadioGroup>
-          )}
+              menuPlacement="auto"
+            />
+            <p className="text-xs text-gray-500">
+              {CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod)?.description ||
+                (isEditMode
+                  ? 'Opening the campaign to read which dialler it uses.'
+                  : 'Preview lets agents dial each lead themselves; the other modes have the system place the calls.')}
+              {isEditMode
+                ? ' The mode is set when a campaign is created and cannot be changed afterwards.'
+                : ''}
+            </p>
+          </div>
 
           {campaignStatus === 'PROCESSING' && dialMethod !== DIALER_TYPE.INBOUND ? (
             <div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -611,8 +598,19 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                 {isPausing ? 'Pausing…' : 'Pause and edit'}
               </Button>
             </div>
+          ) : leadEditLock(campaignStatus, dialMethod).locked ? (
+            /* Completed: say what it keeps rather than leaving dead
+               controls unexplained. */
+            <p className="text-xs text-gray-500">{leadEditLock(campaignStatus, dialMethod).reason}</p>
           ) : campaignStatus && campaignStatus !== 'NEW' ? (
-            <p className="text-xs text-gray-500">The number and the lead list are fixed once a campaign has started; everything else can change.</p>
+            /* Paused. It used to say the number and the lead list were fixed
+               for good once a campaign had started, which was both the old
+               behaviour and the owner's complaint: a paused campaign can now
+               change everything, which is the point of pausing it. */
+            <p className="text-xs text-gray-500">
+              The campaign is paused, so everything can be changed, including its leads and its
+              outgoing number. Start it again when you are done.
+            </p>
           ) : null}
           <Tabs value={activeTab} onValueChange={handleTabChange} className="flex w-full">
             <div className="w-full overflow-x-auto border-b border-gray-200">

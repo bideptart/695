@@ -1,6 +1,6 @@
 import CustomSelect from '@/components/custom/custom-select';
 import UploadContacts from '@/pages/leads/upload-contacts.tsx';
-import { DIALER_TYPE, areLeadsLocked, isCampaignLocked } from '../consts';
+import { DIALER_TYPE, isCampaignLocked, leadEditLock } from '../consts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -40,6 +40,12 @@ const BasicInformation: FC<any> = ({
   const rotateCallerId = Boolean(watch('rotateCallerId'));
   const [uploadOpen, setUploadOpen] = useState(false);
   const isInbound = watch('dialMethod') === DIALER_TYPE.INBOUND;
+  /* Whether this campaign's leads and outgoing number can still be changed,
+     and the sentence to show when they cannot. A paused campaign is open: it
+     used to be locked the moment a campaign had ever started, which left the
+     owner looking at a dead Leads box with no explanation.
+     src/lib/campaign-edit-locks.ts */
+  const leadLock = leadEditLock(campaignStatus, watch('dialMethod'));
   const callerIdOptions = useMemo(
     () =>
       (inventoryNumberList || []).map(
@@ -151,7 +157,7 @@ const BasicInformation: FC<any> = ({
           <CustomSelect
             placeholder="Select Option"
             label={isInbound ? 'Number customers call' : rotateCallerId ? 'Outgoing numbers (local presence pool)' : 'Outgoing number'}
-            isDisabled={areLeadsLocked(campaignStatus)}
+            isDisabled={leadLock.locked}
             options={callerIdOptions}
             handleChange={(e: any) => {
               const next = Array.isArray(e) ? e : e ? [e] : [];
@@ -165,7 +171,7 @@ const BasicInformation: FC<any> = ({
           />
           <div className="flex items-center gap-2 pt-1">
             <Switch
-              disabled={areLeadsLocked(campaignStatus)}
+              disabled={leadLock.locked}
               checked={rotateCallerId}
               onCheckedChange={(checked) => {
                 setValue('rotateCallerId', checked, { shouldDirty: true });
@@ -180,6 +186,13 @@ const BasicInformation: FC<any> = ({
               code is used when there is one)
             </p>
           </div>
+          {/* An inbound campaign has no leads column, so its locked number
+              gets the explanation here instead of nowhere. */}
+          {leadLock.locked && isInbound ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800">
+              {leadLock.reason}
+            </p>
+          ) : null}
         </div>
         {isInbound ? (
           <div className="flex flex-col gap-1.5 w-full justify-center">
@@ -197,7 +210,7 @@ const BasicInformation: FC<any> = ({
           <CustomSelect
             placeholder="Select Option"
             label={'Leads'}
-            isDisabled={areLeadsLocked(campaignStatus)}
+            isDisabled={leadLock.locked}
             options={leadGroupOptions}
             handleChange={(e: ISELECTVALUE | null) => {
               setValue('groupId', e, { shouldValidate: true });
@@ -209,6 +222,15 @@ const BasicInformation: FC<any> = ({
             menuPlacement="auto"
             FormatOptionLabel={LeadGroupOptionView}
           />
+          {/* A dead control has to say why it is dead. */}
+          {leadLock.locked ? (
+            <p
+              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
+              data-testid="lead-edit-locked"
+            >
+              {leadLock.reason}
+            </p>
+          ) : null}
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-gray-500">No list yet? Upload a file with a phone column and it becomes a list here.</p>
             <Button
@@ -216,7 +238,7 @@ const BasicInformation: FC<any> = ({
               variant="secondary"
               size="sm"
               className="shadow-none whitespace-nowrap"
-              disabled={areLeadsLocked(campaignStatus)}
+              disabled={leadLock.locked}
               onClick={() => setUploadOpen(true)}
             >
               Upload a list

@@ -648,7 +648,18 @@ const CampaignRecord = () => {
             />
             <h1>{capitalizeFirstLetter(campaign?.name) || 'Campaign'}</h1>
             <p>
-              {mode ? <span className="tag neu">{mode}</span> : null}{' '}
+              {/* Which dialler this campaign is, beside its name and above
+                  the fold. The Targeting card says it too, but that is a
+                  scroll away. */}
+              {mode ? (
+                <span className="tag neu" title="Dialling mode">
+                  {mode}
+                </span>
+              ) : (
+                <span className="tag neu" title="Dialling mode">
+                  Dialler not set
+                </span>
+              )}{' '}
               {windowText || 'No campaign window set'}
               {campaign?.description ? ` · ${campaign.description}` : ''}
             </p>
