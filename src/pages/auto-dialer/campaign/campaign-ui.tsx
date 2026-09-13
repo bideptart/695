@@ -69,10 +69,15 @@ export const statusOf = (status?: string) =>
     cls: 'away' as const,
   };
 
+/* Every mode the product has. Inbound was missing, so an inbound campaign's
+   row carried no dialler tag at all and its record page said "—" against
+   Dialing mode - part of why the owner could not tell, from a list of
+   campaigns, which dialler any of them used. */
 export const DIAL_METHOD_LABEL: Record<string, string> = {
   [DIALER_TYPE.NORMAL]: 'Progressive',
   [DIALER_TYPE.PREVIEW]: 'Preview',
   [DIALER_TYPE.PREDICTIVE]: 'Predictive',
+  [DIALER_TYPE.INBOUND]: 'Inbound',
 };
 
 /** Status pill; running campaigns get a live dot. `pauseTitle` is the
