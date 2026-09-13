@@ -12,8 +12,18 @@ import {
   // queueDisposition,
 } from '@/services/api';
 import { WRAPUP_NOTE_MAX_LENGTH, buildWrapupNotePayload } from '@/lib/wrapup-note';
+import { mayAdvanceWithoutWrapup, wrapupClockNote } from '@/lib/wrapup-presence';
 import moment from 'moment';
-import { CalendarClock, Clock3, NotebookPen, Phone, PhoneOff, Trash2 } from 'lucide-react';
+import {
+  CalendarClock,
+  Clock3,
+  History,
+  NotebookPen,
+  Phone,
+  PhoneOff,
+  Trash2,
+  User,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { holdsForLabel, systemOutcomeOnTimeout, wrapupVerdict } from '@/lib/wrapup-rule';
@@ -42,6 +52,12 @@ type DialpadEndedScreenProps = {
   onAddNotes: () => void;
   onCallAgain: () => void;
   onClose: () => void;
+  /* Reach back to the side panel while wrapping up. Wrap-up is exactly when
+     an agent wants the contact's details and their last few calls - to write
+     the note, to book the callback, to decide the outcome - and until now the
+     only way back was "Add Notes", which opens one tab of six. Optional: the
+     phone console mounts this screen with no side panel to open. */
+  onOpenPanelTab?: (tab: 'contact-info' | 'call-history') => void;
 };
 
 /* The wait before the next lead is no longer a constant here. Leaving
@@ -85,6 +101,7 @@ const DialpadEndedScreen = ({
   onAddNotes,
   onCallAgain,
   onClose,
+  onOpenPanelTab,
 }: DialpadEndedScreenProps) => {
   const {
     clearAllSessions,
@@ -805,9 +822,24 @@ const DialpadEndedScreen = ({
     if (!isCampaignCallFromSession) return;
     if (isOutgoingNoAnswerCampaignCall) return;
     if (isRejectedCause) return;
-    if (shouldShowWrapupTimer) return;
     if (!['ended', 'failed'].includes(String(session?.status || '').toLowerCase())) return;
     if (endedCampaignWithoutWrapupHandledSessionRef.current === sessionId) return;
+    /* A campaign with no wrap-up SECONDS is not a campaign that wants no
+       wrap-up. Until 13 Sep this branch cleared the session the instant the
+       call ended, so on every campaign whose wrap-up time is zero or unset the
+       panel appeared and vanished in the same frame: no outcome could be
+       pressed and there was nowhere to type. It now moves straight on only
+       when the agent genuinely has nothing to do here. */
+    if (
+      !mayAdvanceWithoutWrapup({
+        hasWrapupTimer: shouldShowWrapupTimer,
+        outcomeCount: wrapupDispositions.length,
+        holdsForLabel: holdsForLabel(wrapupMode),
+        hasUnsavedNote: Boolean(wrapupNoteRef.current.trim()),
+      })
+    ) {
+      return;
+    }
 
     endedCampaignWithoutWrapupHandledSessionRef.current = sessionId;
     clearSession(sessionId);
@@ -822,6 +854,8 @@ const DialpadEndedScreen = ({
     session?.id,
     session?.status,
     shouldShowWrapupTimer,
+    wrapupDispositions.length,
+    wrapupMode,
   ]);
 
   /* Which clock the booked time should be read in: the campaign's, else the
@@ -1208,7 +1242,14 @@ const DialpadEndedScreen = ({
                     size="compact"
                   />
                 </div>
-              ) : null}
+              ) : (
+                /* No countdown is a decision the campaign made, not a missing
+                   part of the screen. Saying so stops an agent waiting for a
+                   clock that is never going to appear. */
+                <span className="shrink-0 text-[11px] font-medium text-[#5a7396]">
+                  {wrapupClockNote(false, wrapupRule.mayLeave)}
+                </span>
+              )}
             </div>
 
             {/* Notes first, and focused: the agent can start typing the
@@ -1393,14 +1434,46 @@ const DialpadEndedScreen = ({
               ) : null}
 
               {!isExtensionCallSession ? (
-                <button
-                  type="button"
-                  onClick={onAddNotes}
-                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition max-[380px]:h-8 max-[380px]:text-[11px] sm:h-10 sm:gap-2 sm:text-sm"
+                /* While the panel is up these three are one row of quiet
+                   links, not three stacked buttons competing with "Save and
+                   take the next call". Three across at 480px is 150px each,
+                   which holds every label below without wrapping. */
+                <div
+                  className={
+                    shouldShowWrapupPanel && onOpenPanelTab
+                      ? 'grid grid-cols-3 gap-1.5 sm:gap-2'
+                      : ''
+                  }
                 >
-                  <NotebookPen className="h-3.5 w-3.5 max-[380px]:h-3 max-[380px]:w-3 sm:h-4 sm:w-4" />
-                  {shouldShowWrapupPanel ? 'Earlier notes' : 'Add Notes'}
-                </button>
+                  {shouldShowWrapupPanel && onOpenPanelTab ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onOpenPanelTab('contact-info')}
+                        className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition hover:bg-[#f7fbff] max-[380px]:h-8 max-[380px]:text-[11px] sm:h-10 sm:text-sm"
+                      >
+                        <User className="h-3.5 w-3.5 max-[380px]:h-3 max-[380px]:w-3 sm:h-4 sm:w-4" />
+                        Contact
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenPanelTab('call-history')}
+                        className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition hover:bg-[#f7fbff] max-[380px]:h-8 max-[380px]:text-[11px] sm:h-10 sm:text-sm"
+                      >
+                        <History className="h-3.5 w-3.5 max-[380px]:h-3 max-[380px]:w-3 sm:h-4 sm:w-4" />
+                        History
+                      </button>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={onAddNotes}
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition hover:bg-[#f7fbff] max-[380px]:h-8 max-[380px]:text-[11px] sm:h-10 sm:gap-2 sm:text-sm"
+                  >
+                    <NotebookPen className="h-3.5 w-3.5 max-[380px]:h-3 max-[380px]:w-3 sm:h-4 sm:w-4" />
+                    {shouldShowWrapupPanel ? 'Earlier' : 'Add Notes'}
+                  </button>
+                </div>
               ) : null}
 
               {shouldShowCallAgainButton && session?.direction === 'outgoing' ? (

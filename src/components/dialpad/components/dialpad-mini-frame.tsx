@@ -12,6 +12,7 @@ import DialpadConnectedScreen from './dialpad-connected-screen';
 import DialpadCampaignOverview from './dialpad-campaign-overview';
 import DialpadContactLink from './dialpad-contact-link';
 import DialpadEndedScreen from './dialpad-ended-screen';
+import DialpadWorkList from './dialpad-work-list';
 import DialpadKeypad from './dialpad-keypad';
 import DialpadNumberDisplay from './dialpad-number-display';
 import DialpadRingingScreen from './dialpad-ringing-screen';
@@ -245,6 +246,7 @@ const DialpadMiniFrame = ({
           <DialpadEndedScreen
             session={activeSession}
             onAddNotes={onAddNotes}
+            onOpenPanelTab={onOpenMaxiTab}
             onCallAgain={onCallAgain}
             onClose={onCloseEndedSession}
           />
@@ -271,6 +273,11 @@ const DialpadMiniFrame = ({
           they must not be squeezed by it either — without shrink-0 a long lead
           card is compressed instead of the call area giving up its room. */}
       <div className="shrink-0">
+        {/* Every call that is waiting for this agent right now - one ringing
+            here, one they put on hold, a queue caller, a campaign customer who
+            answered. Above the campaign card because it is the thing to act on;
+            renders nothing at all when there is nothing waiting. */}
+        <DialpadWorkList />
         <DialpadCampaignOverview
           campaignContactCards={campaignContactCards}
           dialpadScreen={dialpadScreen}

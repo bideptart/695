@@ -16,6 +16,7 @@ import { useUser } from '@/hooks/use-user';
 import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
+import { attributeCampaignCall, attributionNote } from '@/lib/campaign-call-identity';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import { queueIdFromHeaders } from '@/lib/queue-session';
 import JsSIP from 'jssip';
@@ -846,6 +847,17 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const [campaignSkipRequest, setCampaignSkipRequest] = useState<CampaignSkipRequest | null>(null);
   const [joinedCampaignId, setJoinedCampaignId] = useState<string | null>(null);
   const [activeCampaign, setActiveCampaign] = useState<any | null>(null);
+  /* The incoming-call handler is memoised on the SIP stack, not on the
+     campaign, so it cannot read either of the two above through a closure.
+     These refs carry the join across to it: a server-dialled campaign leg
+     arrives without a campaign id and has to be attributed to the campaign
+     this tab joined (see src/lib/campaign-call-identity.ts). */
+  const joinedCampaignIdRef = useRef<string | null>(null);
+  joinedCampaignIdRef.current = joinedCampaignId;
+  const joinedCampaignDialMethodRef = useRef<string>('');
+  joinedCampaignDialMethodRef.current = String(
+    activeCampaign?.dialMethod || activeCampaign?.campaignType || '',
+  );
   const [campaignClearingSecondsLeft, setCampaignClearingSecondsLeft] = useState(0);
   const [activeQueueData, setActiveQueueData] = useState<any | null>(null);
   const [sessions, setSessions] = useState<Record<string, DialpadSession>>({});
@@ -2267,7 +2279,24 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
                 response: null,
               }
             : null;
-          const campaignIdFromHeader = getHeaderValueFromHeaders(sessionHeaders, 'x-campaignuuid');
+          /* `X-CampaignUuid` when the switch names the campaign (a preview call
+             this browser placed). A PROGRESSIVE or PREDICTIVE leg arrives with
+             `X-ForwardType: CAMPAIGN` and no id at all, which used to leave the
+             session with no campaign and no queue - and therefore no outcome
+             chips, no wrap-up panel and no lead to write a note against. */
+          const campaignAttribution = attributeCampaignCall({
+            headers: sessionHeaders,
+            campaignIdFromHeader: getHeaderValueFromHeaders(sessionHeaders, 'x-campaignuuid'),
+            joinedCampaignId: joinedCampaignIdRef.current,
+            joinedCampaignDialMethod: joinedCampaignDialMethodRef.current,
+            isServerDialed,
+          });
+          const campaignIdFromHeader = campaignAttribution.campaignId;
+          const attributionLine = attributionNote(
+            campaignAttribution,
+            getHeaderValueFromHeaders(sessionHeaders, 'x-forwardvalue'),
+          );
+          if (attributionLine) console.log(attributionLine);
           const campaignMetaData = campaignIdFromHeader
             ? {
                 id: campaignIdFromHeader,

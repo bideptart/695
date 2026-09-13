@@ -41,6 +41,7 @@ import useDebounce from '@/hooks/use-debounce';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
+import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { CAMPAIGN_STATUS_CONST, CAMPAIGN_TYPE_NAME } from '@/pages/auto-dialer/campaign/const';
@@ -1222,7 +1223,12 @@ const MyCampaignListStandalone = () => {
         </div>
 
         <div className="p-3 w-full h-full gap-2 flex flex-col">
-          <div className="bg-white w-full rounded-2xl border border-gray-200/90 h-[calc(100vh-11rem)] overflow-hidden flex flex-col">
+          {/* What the agent is meant to look at while waiting. Every call that
+              is waiting for them right now, with who it is, which queue or
+              campaign, and how long it has been waiting - and, on the rows this
+              browser can act on, the button that takes it. */}
+          <DialpadWorkList framed />
+          <div className="bg-white w-full rounded-2xl border border-gray-200/90 flex-1 min-h-0 overflow-hidden flex flex-col">
             <div className="border-b border-gray-200 bg-gradient-to-r from-slate-50 via-white to-slate-50 w-full">
               <div className="sm:px-3 sm:pt-3 sm:pb-2 flex-col sm:flex items-center justify-between gap-3 w-full ">
                 <div className="inline-flex items-center sm:rounded-xl bg-gray-100 p-1 gap-1 w-full">

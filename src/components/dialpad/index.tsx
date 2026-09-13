@@ -21,6 +21,7 @@ import { useLocation } from 'react-router-dom';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getDialpadSessionDisplayInfo, getHeaderFirstValue } from './session-display';
 import { autoAnswerDelayMs } from '@/lib/campaign-timers';
+import { pickDialpadScreen } from '@/lib/dialpad-screen';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 type DialpadRenderMode = 'route' | 'overlay';
@@ -622,24 +623,13 @@ const Dialpad = ({
     }
   }, [activeSession?.id, allSessions.length, clearSession, closeDialpad, resolvedModalSize]);
 
+  /* One rule, tested in src/lib/dialpad-screen.ts. The change it carries: a
+     SECOND call arriving no longer replaces a live conversation with a
+     full-screen Accept/Reject - the agent keeps Hold, Mute and Hang up, and
+     takes the waiting call from the work list underneath when they are ready.
+     A first call behaves exactly as before. */
   useEffect(() => {
-    if (!activeSession) {
-      setDialpadScreen('idle');
-      return;
-    }
-
-    const endedStatuses = new Set(['ended', 'failed']);
-    if (endedStatuses.has(activeSession.status)) {
-      setDialpadScreen('ended');
-      return;
-    }
-
-    if (ringingSession) {
-      setDialpadScreen('ringing');
-      return;
-    }
-
-    setDialpadScreen('connected');
+    setDialpadScreen(pickDialpadScreen({ activeSession, ringingSession }));
   }, [activeSession, ringingSession]);
 
   useEffect(() => {
