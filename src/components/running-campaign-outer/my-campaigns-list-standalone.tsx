@@ -307,6 +307,15 @@ const MyCampaignListStandalone = () => {
     queryKey: ['getRunningCampaignsList'],
     queryFn: () => getRunningCampaigns(),
     select: (data) => data?.data?.data?.result?.rows || [],
+    /* Read again on a timer. Without this the list was fetched once on mount,
+       so a campaign paused or finished by a supervisor went on showing
+       "Processing" on the agent's screen until they reloaded the page - and a
+       campaign started while they were looking never appeared at all. The
+       agent's view of a campaign has to be the campaign's actual state, not
+       its state when the tab was opened. A campaign that stops running also
+       drops out of this list, which is what releases the agent from it. */
+    refetchInterval: 20 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   /* The campaigns this person is assigned to that are NOT running.
@@ -934,9 +943,12 @@ const MyCampaignListStandalone = () => {
     }
   };
 
-  const handleJoinCampaign = async (campaign: any) => {
+  const handleJoinCampaign = async (campaign: any, options: { replacing?: boolean } = {}) => {
     if (joinedCampaignId === campaign?._id || campaignActionPendingId) return;
-    if (joinedCampaignId && joinedCampaignId !== campaign?._id) return;
+    /* A switch has already left the other campaign; the state that says so has
+       not re-rendered yet, so this guard would refuse the join that the agent
+       explicitly asked for. */
+    if (!options.replacing && joinedCampaignId && joinedCampaignId !== campaign?._id) return;
 
     /* Pressing Join withdraws an earlier Leave, and the campaign is theirs by
        hand from here on - the card stops saying it joined them. */
@@ -1049,6 +1061,38 @@ const MyCampaignListStandalone = () => {
       clearCampaignRingContact();
       setRingRecordVersion((version) => version + 1);
     }
+  };
+
+  /**
+   * Move the ring from whatever campaign holds this person onto this one.
+   *
+   * Before this, a card for a campaign the agent was not on rendered NO button
+   * at all - just the sentence "You are working another campaign. Leave it
+   * first to join this one." The owner hit it on three cards at once while off
+   * duty and working none of them, because a single claim on a fourth campaign
+   * silences every other card. Leaving and joining are the same two calls the
+   * agent would have made by hand; doing them in one press is the whole fix.
+   */
+  const handleSwitchCampaign = async (campaign: any) => {
+    if (!campaign?._id || campaignActionPendingId) return;
+
+    const heldId = String(joinedCampaignId || browserRing.campaignId || '').trim();
+    const held = campaignList.find((row: any) => String(row?._id || '').trim() === heldId);
+
+    if (held) {
+      await handleLeaveCampaign(held);
+    } else if (heldId) {
+      /* The campaign holding the ring is not one this agent can see any more -
+         a deleted or finished one. There is nothing to leave on the server, so
+         drop the local claim rather than refusing the switch. */
+      setJoinedCampaignId(null);
+      setRosterCampaignId(null);
+      setActiveCampaign(null);
+      clearCampaignRingContact();
+      setRingRecordVersion((version) => version + 1);
+    }
+
+    await handleJoinCampaign(campaign, { replacing: true });
   };
 
   /* ── joining by itself ───────────────────────────────────────────────────
@@ -1288,6 +1332,11 @@ const MyCampaignListStandalone = () => {
                           lastJoinedContact: readCampaignRingContact(campaign?._id),
                           myContact: sipContact,
                           isPending: isActionPending,
+                          otherCampaignName: campaignList.find(
+                            (row: any) =>
+                              String(row?._id || '').trim() ===
+                              String(joinedCampaignId || browserRing.campaignId || '').trim(),
+                          )?.name,
                         });
                         const isJoined = join.isJoined;
                         const hasJoinedAnotherCampaign = join.state === 'joined_other_campaign';
@@ -1441,7 +1490,25 @@ const MyCampaignListStandalone = () => {
                                     </button>
                                   ) : null}
                                   <button
-                                    onClick={() => openDialpad('maxi')}
+                                    onClick={() => {
+                                      /* Opening the dialer has to say WHICH campaign.
+                                         This button only opened the window, so the
+                                         dialer came up with no campaign in hand: it
+                                         showed a manual keypad instead of the contact
+                                         card and never asked the server for a lead.
+                                         "Joined" on this card can come from the roster
+                                         while this tab's own campaign state is empty -
+                                         after a reload, or a second window - so the
+                                         session is restored here from the card's own
+                                         campaign, exactly as joining does. */
+                                      const id = String(campaign?._id || '').trim();
+                                      if (id) setJoinedCampaignId(id);
+                                      setActiveCampaign({
+                                        ...campaign,
+                                        selectedCallerId: getRandomCallerId(campaign),
+                                      });
+                                      openDialpad('maxi');
+                                    }}
                                     className="cursor-pointer whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
                                   >
                                     Open dialer
@@ -1454,7 +1521,15 @@ const MyCampaignListStandalone = () => {
                                     {isActionPending ? 'Leaving...' : 'Leave'}
                                   </button>
                                 </div>
-                              ) : hasJoinedAnotherCampaign ? null : (
+                              ) : hasJoinedAnotherCampaign ? (
+                                <button
+                                  onClick={() => handleSwitchCampaign(campaign)}
+                                  disabled={hasActionPending}
+                                  className="w-fit whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {isActionPending ? 'Switching...' : join.buttonLabel}
+                                </button>
+                              ) : (
                                 <button
                                   onClick={() => handleJoinCampaign(campaign)}
                                   disabled={hasActionPending || join.action !== 'join'}
