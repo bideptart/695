@@ -354,7 +354,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         <BasicInformation {...{ dataSiteList, groupList, inventoryNumberList, campaignStatus }} />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING_PERMISSION]: (
-        <SettingsAndPermission campaignStatus={campaignStatus} />
+        <SettingsAndPermission campaignStatus={campaignStatus} dialMethod={dialMethod} />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING]: (
         <Settings

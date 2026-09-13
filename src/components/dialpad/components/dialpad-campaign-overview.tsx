@@ -13,6 +13,7 @@ import {
 } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { campaignWindow, explainEmptyOffer } from '@/lib/campaign-window';
+import { describeCampaignActivity } from '@/lib/campaign-live-activity';
 import { resolveCampaignDispositions, resolveSkipReasons } from '@/lib/campaign-skip-reasons';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useDialpad } from '@/hooks/use-dialpad';
@@ -301,13 +302,27 @@ const DialpadCampaignOverview = ({
     firstCampaignCard?.campaignDetail?.campaignType?.trim() ||
     'UNKNOWN';
   const normalizedCampaignType = campaignTypeValue.toUpperCase();
-  /* Server-dialled modes (predictive, and progressive once the dialer service
-     places its calls) share one runtime: go available, wait for the call.
-     "Progressive" below then only means the browser-dialled variant. */
+  /* Server-dialled modes (predictive, and progressive since SERVER_DIALS_
+     PROGRESSIVE was turned on) share one runtime: go available, wait for the
+     call. The agent-dialled modes hand the agent a record to dial themselves.
+
+     These two used to be called isProgressiveDialMethod and
+     isPredictiveDialMethod, and both names lied: "predictive" was true for
+     progressive campaigns too, and "progressive" was permanently FALSE,
+     because SERVER_DIALS_PROGRESSIVE makes `serverDialed` true for
+     PROGRESSIVE. Anything keyed on the old names therefore read as the
+     opposite of what it did - which is how the Skip gate and the agent's
+     screen came to be wired to the wrong modes. Renamed 13 Sep 2026; the
+     values are unchanged, so behaviour is identical. */
   const serverDialed = isServerDialed(normalizedCampaignType);
-  const isProgressiveDialMethod = normalizedCampaignType === 'PROGRESSIVE' && !serverDialed;
+  /* Progressive dialled from the BROWSER: a mode that no longer exists while
+     SERVER_DIALS_PROGRESSIVE is true, kept so flipping that switch back
+     restores the old screen exactly. */
+  const isBrowserDialedProgressive = normalizedCampaignType === 'PROGRESSIVE' && !serverDialed;
   const isPreviewDialMethod = normalizedCampaignType === 'PREVIEW';
-  const isPredictiveDialMethod = serverDialed;
+  const isServerDialedCampaign = serverDialed;
+  /** The agent dials: preview, and browser-dialled progressive. */
+  const isAgentDialedCampaign = !serverDialed;
   const campaignType = formatCampaignType(campaignTypeValue);
   const normalizedContactNumber = firstCampaignCard?.contactNumber?.trim() || '';
   const campaignId = activeCampaignId || firstCampaignCard?.campaignId?.trim() || '';
@@ -370,8 +385,34 @@ const DialpadCampaignOverview = ({
     },
     [campaignName, currentUserUuid, resolvedCampaignId, socketEventsManager, userDetailsPayload],
   );
+  /* The campaign's own document: hours, zone, consent rule, retry period - and
+     allowSkipping. The list the agent joined from may not carry all of them.
+     It used to be fetched only while the card was EMPTY, which is precisely
+     when there is no record to skip; with a record on screen the only sources
+     left were the lead row (which has no allowSkipping) and the list row, so a
+     campaign whose Configuration tab plainly said "Agents may skip records:
+     yes" could still show no Skip button. Cached for a minute, so this is one
+     request per campaign, not a poll. */
+  const { data: campaignDetailForWait } = useQuery({
+    queryKey: ['campaignDetailForWait', resolvedCampaignId],
+    queryFn: () => getCampaignDetail({ campaignId: String(resolvedCampaignId) }),
+    select: (data: any) => data?.data?.data?.result,
+    enabled: Boolean(resolvedCampaignId) && !isServerDialedCampaign,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  /* Every place the answer can honestly come from, most specific first. The
+     campaign document is the one that decides; `false` is only reached when
+     nothing at all has been loaded yet, and then there is no card to skip. */
   const allowSkipping = isCampaignSkippingAllowed({
-    allowSkipping: firstCampaignCard?.allowSkipping ?? activeCampaign?.allowSkipping ?? false,
+    allowSkipping:
+      firstCampaignCard?.allowSkipping ??
+      firstCampaignCard?.campaign_detail?.allowSkipping ??
+      (firstCampaignCard?.campaignDetail as any)?.allowSkipping ??
+      activeCampaign?.allowSkipping ??
+      campaignDetailForWait?.allowSkipping ??
+      false,
   });
   const configuredPreviewTimeSeconds = Number(
     activeCampaign?.dialerSetting?.preview_time ??
@@ -412,7 +453,7 @@ const DialpadCampaignOverview = ({
     campaignId ||
     firstCampaignCard?.contactName?.trim() ||
     'predictive-default';
-  const accordionBehaviorKey = `${isPredictiveDialMethod ? 'predictive' : 'standard'}:${predictiveAutoCollapseKey}`;
+  const accordionBehaviorKey = `${isServerDialedCampaign ? 'predictive' : 'standard'}:${predictiveAutoCollapseKey}`;
   const canCall = Boolean(normalizedContactNumber && isRegistered);
   /* The row the agent joined from comes off /api/campaign/member-based, whose
      $project names a fixed set of fields - and declineDispositions is not one
@@ -514,18 +555,6 @@ const DialpadCampaignOverview = ({
    * spinning and no idea it will never produce a call - contacts scheduled for
    * later being the one that looks most like a fault.
    */
-  /* The campaign's hours, zone, consent rule and retry period. The list the
-     agent joined from may not carry all of them, so while the card is empty
-     the full document is fetched once and kept for a minute. */
-  const { data: campaignDetailForWait } = useQuery({
-    queryKey: ['campaignDetailForWait', resolvedCampaignId],
-    queryFn: () => getCampaignDetail({ campaignId: String(resolvedCampaignId) }),
-    select: (data: any) => data?.data?.data?.result,
-    enabled: Boolean(resolvedCampaignId) && totalContacts === 0 && !isPredictiveDialMethod,
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
-  });
-
   /**
    * The reason the engine gave for holding the leads this agent cannot see, and
    * when it releases them.
@@ -672,6 +701,23 @@ const DialpadCampaignOverview = ({
   const waitReason = wait.message;
   const isWaitTerminal = wait.terminal;
 
+  /* What the campaign is doing THIS SECOND, from the board the card already
+     receives. The supervisor had a live dial log; the agent had "Standing by /
+     Waiting for call" and nothing else, so on 13 Sep the owner watched the
+     dialer place, ring and connect calls while the agent screen said only
+     that it was waiting. Nothing extra is fetched or polled for this.
+     boardClock is read so the board's age is re-judged as time passes. */
+  const campaignActivity = useMemo(
+    () =>
+      describeCampaignActivity({
+        live: liveStats,
+        campaignId: resolvedCampaignId,
+        myExtension: userDetailsPayload.extension,
+        idleReason: waitReason,
+      }),
+    [liveStats, resolvedCampaignId, userDetailsPayload.extension, waitReason, boardClock],
+  );
+
   useEffect(() => {
     if (!Array.isArray(campaignContactCards) || campaignContactCards.length === 0) return;
 
@@ -762,7 +808,7 @@ const DialpadCampaignOverview = ({
     hasCampaignSessionForCurrentCampaign,
     activeCampaign?.companyId,
     campaignName,
-    isPredictiveDialMethod,
+    isServerDialedCampaign,
     isManualStopStatus,
     manualCampaignStatus,
     setActiveCampaign,
@@ -790,8 +836,8 @@ const DialpadCampaignOverview = ({
   }, [previewTimeSeconds, previewTimerKey, totalContacts]);
 
   useEffect(() => {
-    setAccordionValue(isPredictiveDialMethod ? '' : CAMPAIGN_OVERVIEW_ACCORDION_VALUE);
-  }, [accordionBehaviorKey, isPredictiveDialMethod]);
+    setAccordionValue(isServerDialedCampaign ? '' : CAMPAIGN_OVERVIEW_ACCORDION_VALUE);
+  }, [accordionBehaviorKey, isServerDialedCampaign]);
 
   useEffect(() => {
     if (dialpadScreen === 'ended') {
@@ -958,7 +1004,7 @@ const DialpadCampaignOverview = ({
   ]);
 
   useEffect(() => {
-    if (!isProgressiveDialMethod) return;
+    if (!isBrowserDialedProgressive) return;
     if (!canCall) return;
     // An ended/failed campaign session remains present during wrap-up. Treat it as
     // active workflow state so changing dialpad views cannot re-dial its lead.
@@ -986,7 +1032,7 @@ const DialpadCampaignOverview = ({
     hasCampaignSessionForCurrentCampaign,
     hasLiveDialpadSession,
     handleCall,
-    isProgressiveDialMethod,
+    isBrowserDialedProgressive,
     normalizedContactNumber,
     progressiveAutoDialContactKey,
     setActiveCampaign,
@@ -1084,7 +1130,7 @@ const DialpadCampaignOverview = ({
          skip after five seconds of a thirty-second preview was recorded as
          twenty-five, and a lead that timed out was recorded as zero. */
       const durationSnapshot =
-        !isProgressiveDialMethod && previewTimeSeconds > 0
+        !isBrowserDialedProgressive && previewTimeSeconds > 0
           ? Math.max(
               0,
               Math.floor(previewTimeSeconds) - Math.max(0, Math.floor(previewTimerSnapshotRef.current)),
@@ -1139,7 +1185,7 @@ const DialpadCampaignOverview = ({
           },
         );
 
-        if (isPredictiveDialMethod) {
+        if (isServerDialedCampaign) {
           void triggerPredictiveCampaignFlow().finally(() => {
             if (!isDialpadOpen) {
               openDialpad('maxi');
@@ -1177,9 +1223,9 @@ const DialpadCampaignOverview = ({
       currentUserUuid,
       firstCampaignCard,
       isDialpadOpen,
-      isProgressiveDialMethod,
+      isBrowserDialedProgressive,
       isPreviewDialMethod,
-      isPredictiveDialMethod,
+      isServerDialedCampaign,
       isSkipLoading,
       emitPreviewEvent,
       openDialpad,
@@ -1221,7 +1267,7 @@ const DialpadCampaignOverview = ({
 
     isTryFetchingContactsPendingRef.current = true;
     try {
-      if (isPredictiveDialMethod) {
+      if (isServerDialedCampaign) {
         void triggerPredictiveCampaignFlow().finally(() => {
           if (!isDialpadOpen) {
             openDialpad('maxi');
@@ -1323,7 +1369,7 @@ const DialpadCampaignOverview = ({
     currentUserUuid,
     firstCampaignCard,
     isDialpadOpen,
-    isPredictiveDialMethod,
+    isServerDialedCampaign,
     openDialpad,
     deferredNextActionFromCampaign,
     previewTimeSeconds,
@@ -1426,7 +1472,7 @@ const DialpadCampaignOverview = ({
     hasCampaignSessionForCurrentCampaign,
     clearAllSessions,
     closeDialpad,
-    isPredictiveDialMethod,
+    isServerDialedCampaign,
     resolvedCampaignId,
     setActiveCampaign,
     startCampaignClearingTimer,
@@ -1468,7 +1514,7 @@ const DialpadCampaignOverview = ({
      names a different lead, the card is rebuilt from what the call itself
      carries, so the agent is looking at the person they are talking to. */
   useEffect(() => {
-    if (!isProgressiveDialMethod && !isPredictiveDialMethod) return;
+    if (!isBrowserDialedProgressive && !isServerDialedCampaign) return;
     const live = Object.values(sessions || {}).find((sessionItem: any) => {
       const st = String(sessionItem?.status || '').toLowerCase();
       if (!st || ['ended', 'failed'].includes(st)) return false;
@@ -1506,8 +1552,8 @@ const DialpadCampaignOverview = ({
   }, [
     sessions,
     resolvedCampaignId,
-    isProgressiveDialMethod,
-    isPredictiveDialMethod,
+    isBrowserDialedProgressive,
+    isServerDialedCampaign,
     firstCampaignCard?._id,
     firstCampaignCard?.campaignDetail?.campaignName,
     firstCampaignCard?.campaignDetail?.campaignType,
@@ -1633,7 +1679,7 @@ const DialpadCampaignOverview = ({
      back to (the gateway's /api/campaign/join/upsert reaches nothing), so it
      is best effort - the sweep is the backstop. */
   useEffect(() => {
-    if (!resolvedCampaignId || !isPredictiveDialMethod) return;
+    if (!resolvedCampaignId || !isServerDialedCampaign) return;
 
     let didRunUnloadCleanup = false;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -1668,13 +1714,13 @@ const DialpadCampaignOverview = ({
   }, [
     activeCampaign?.companyId,
     campaignName,
-    isPredictiveDialMethod,
+    isServerDialedCampaign,
     resolvedCampaignId,
     socketEventsManager,
     userDetailsPayload,
   ]);
 
-  if (isPredictiveDialMethod && dialpadScreen === 'idle' && !hasAnyDialpadSession) {
+  if (isServerDialedCampaign && dialpadScreen === 'idle' && !hasAnyDialpadSession) {
     return (
       <div className="relative mb-2 mt-1">
         <div className="rounded-xl border border-ucass-active-bg bg-gradient-to-r from-[#f8fbff] to-[#f1f7ff] p-3">
@@ -1687,11 +1733,16 @@ const DialpadCampaignOverview = ({
             </div>
 
             <div className="min-w-0 flex-1 text-left">
+              {/* The campaign's own state, in the agent's words: "Calling
+                  <contact>…", "Ringing…", "Offering you a call". When the
+                  engine's board is not there to say, this falls back to the
+                  wording that was always here rather than inventing one. */}
               <p className="text-[12px] font-semibold text-[#183960] sm:text-sm">
-                Waiting for call
+                {campaignActivity.headline || 'Waiting for call'}
               </p>
-              <p className="mt-0.5 truncate text-[10px] text-[#6a7f9e] sm:text-xs">
-                Connecting you to the next campaign contact.
+              <p className="mt-0.5 text-[10px] leading-snug text-[#6a7f9e] sm:text-xs">
+                {campaignActivity.detail ||
+                  (campaignActivity.headline ? '' : 'Connecting you to the next campaign contact.')}
               </p>
               <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
                 <span className="truncate text-[10px] font-medium text-[#5a7396]">
@@ -1719,7 +1770,7 @@ const DialpadCampaignOverview = ({
     );
   }
 
-  if (isPredictiveDialMethod) {
+  if (isServerDialedCampaign) {
     return null;
   }
 
@@ -1811,12 +1862,18 @@ const DialpadCampaignOverview = ({
               onSkip={handleSkip}
               canCall={canCall}
               canSkip={canSkip}
-              showCallButton={!isProgressiveDialMethod || Boolean((firstCampaignCard as any)?.previewOnly)}
+              /* The agent dials only in the agent-dialled modes; a
+                 server-dialled campaign has nothing here to dial or to skip.
+                 These three used to be keyed on isProgressiveDialMethod,
+                 which was permanently false - see the rename note above. */
+              showCallButton={
+                isAgentDialedCampaign || Boolean((firstCampaignCard as any)?.previewOnly)
+              }
               isSkipLoading={isSkipLoading}
-              allowSkipping={!isProgressiveDialMethod && allowSkipping}
-              previewTimeSeconds={isProgressiveDialMethod ? 0 : previewTimeSeconds}
+              allowSkipping={isAgentDialedCampaign && allowSkipping}
+              previewTimeSeconds={isAgentDialedCampaign ? previewTimeSeconds : 0}
               timerReferenceTimestampMs={
-                isProgressiveDialMethod ? undefined : previewTimerReferenceTimestampMs
+                isAgentDialedCampaign ? previewTimerReferenceTimestampMs : undefined
               }
               timerKey={previewTimerKey}
               onTimerValueChange={handlePreviewTimerValueChange}

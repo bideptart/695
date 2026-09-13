@@ -6,9 +6,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { callQueueInfo, getCampaignDetail, getContactInfoV1 } from '@/services/api';
+import {
+  callQueueInfo,
+  getCampaignDetail,
+  getContactInfoV1,
+  makeCallQueueAvailable,
+} from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
+import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import { queueIdFromHeaders } from '@/lib/queue-session';
 import JsSIP from 'jssip';
@@ -905,6 +912,84 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       });
     }, 1000);
   }, [clearCampaignClearingTimer]);
+
+  /**
+   * Keep the campaign's stored ring target alive across re-registrations.
+   *
+   * Every navigation restarts the phone, and the switch stores a new contact
+   * for the new registration. The join, though, was written once: the agent's
+   * row still names the contact that existed when they pressed Join, so the
+   * queue script rings an address that no longer answers and the customer -
+   * who has already been made to say hello - is dropped. That is the condition
+   * behind the 12 Sep blocker, and on 13 Sep the picker was still holding
+   * `sip:iqljqp0cd3@…` while the live registrations were three other tokens.
+   *
+   * So: while joined to a server-dialled campaign, watch this tab's contact
+   * and re-send it the moment it changes. Nothing else about the join is
+   * touched, and the resend is skipped while a call is up, because the status
+   * it carries (Available / Waiting) is not true of an agent mid-call; the
+   * change is remembered and sent when the line is clear.
+   */
+  const joinedRingContactRef = useRef<string>('');
+  const pendingRingRefreshRef = useRef(false);
+  useEffect(() => {
+    const campaignId = String(joinedCampaignId || '').trim();
+    if (!campaignId) {
+      joinedRingContactRef.current = '';
+      pendingRingRefreshRef.current = false;
+      return;
+    }
+    /* Only the server-dialled modes are rung through the campaign queue; a
+       preview agent dials from this tab and has no stored ring target. */
+    if (!isServerDialed(activeCampaign?.dialMethod)) return;
+    if (!isRegistered || !sipContact) return;
+
+    if (!joinedRingContactRef.current) {
+      /* First sight of the contact for this join: it is what the join sent. */
+      joinedRingContactRef.current = sipContact;
+      return;
+    }
+    if (sameSipContact(joinedRingContactRef.current, sipContact)) {
+      if (!pendingRingRefreshRef.current) return;
+    }
+
+    const hasLiveCall = Object.values(sessions || {}).some(
+      (session: any) =>
+        Boolean(session?.status) &&
+        !['ended', 'failed'].includes(String(session.status).toLowerCase()),
+    );
+    if (hasLiveCall) {
+      /* Remembered, not dropped: sent as soon as the call is over. */
+      pendingRingRefreshRef.current = true;
+      return;
+    }
+
+    const previousContact = joinedRingContactRef.current;
+    joinedRingContactRef.current = sipContact;
+    pendingRingRefreshRef.current = false;
+    /* One line per change, not per tick. */
+    console.log(
+      sameSipContact(previousContact, sipContact)
+        ? `[campaign] re-sending the campaign ring contact ${sipContact} now the line is clear`
+        : `[campaign] softphone re-registered; moving the campaign ring from ${previousContact} to ${sipContact}`,
+    );
+    void makeCallQueueAvailable({
+      campaign_uuid: campaignId,
+      status: 'Available',
+      state: 'Waiting',
+      sip_contact: sipContact,
+    })
+      .then(() => {
+        writeCampaignRingContact(campaignId, sipContact);
+      })
+      .catch((error: any) => {
+        /* Put it back so the next tick tries again rather than believing a
+           refresh that never landed. */
+        joinedRingContactRef.current = previousContact;
+        pendingRingRefreshRef.current = true;
+        console.error('[campaign] could not refresh the campaign ring contact', error);
+      });
+  }, [activeCampaign?.dialMethod, isRegistered, joinedCampaignId, sessions, sipContact]);
 
   const sipCredentials = useMemo<SipCredentials | null>(() => {
     const credentials = user?.sip_credentials;

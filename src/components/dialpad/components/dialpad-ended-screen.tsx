@@ -5,18 +5,26 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 // import { handleAlert } from '@/lib/utils';
 import {
-  // addDispositionInLeadContatc,
+  addDispositionInLeadContatc,
   createEventAndTask,
   makeCallQueueAvailable,
   saveNoteInLeadContact,
   // queueDisposition,
 } from '@/services/api';
+import { WRAPUP_NOTE_MAX_LENGTH, buildWrapupNotePayload } from '@/lib/wrapup-note';
 import moment from 'moment';
 import { CalendarClock, Clock3, NotebookPen, Phone, PhoneOff, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { holdsForLabel, systemOutcomeOnTimeout, wrapupVerdict } from '@/lib/wrapup-rule';
-import { tickedDisposition, useDispositionSave } from '@/hooks/use-disposition-save';
+import {
+  sessionDispositions,
+  tickedDisposition,
+  useDispositionSave,
+  type DispositionItem,
+} from '@/hooks/use-disposition-save';
+import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
+import { pickableReasons } from '@/lib/break-reasons';
 import DialpadScheduleCallback from './dialpad-schedule-callback';
 import {
   callbackRequirement,
@@ -87,7 +95,14 @@ const DialpadEndedScreen = ({
     patchSession,
     sipContact,
   } = useDialpad();
-  const { save: saveDisposition } = useDispositionSave();
+  const {
+    save: saveDisposition,
+    isSaving: isSavingDisposition,
+    answerProblems,
+    callbackProblem,
+  } = useDispositionSave();
+  const { setDuty, canChangeOwn: canChangeOwnDuty } = useAgentDuty();
+  const { reasons: breakReasons } = useBreakReasons();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const userDetailsPayload = useMemo(
@@ -105,6 +120,28 @@ const DialpadEndedScreen = ({
     [user],
   );
   const wrapupAvailabilityCallRef = useRef<string | null>(null);
+  /* What the agent is typing about this call during wrap-up.
+     Wrap-up shipped with outcome buttons and an "Add Notes" button that jumps
+     to another tab of the maxi dialer, so from the floating dialer there was
+     nowhere to type at all. The field below lives in the wrap-up panel itself
+     and saves against the same lead and the same call the disposition does. */
+  const [wrapupNote, setWrapupNote] = useState('');
+  const [isSavingWrapupNote, setIsSavingWrapupNote] = useState(false);
+  const [wrapupNoteSavedAt, setWrapupNoteSavedAt] = useState(0);
+  const [wrapupNoteError, setWrapupNoteError] = useState('');
+  /* The timer callback is memoised on other things, so the text it saves has
+     to be reachable through a ref rather than a closure. */
+  const wrapupNoteRef = useRef('');
+  wrapupNoteRef.current = wrapupNote;
+  const savedWrapupNoteRef = useRef('');
+  const saveWrapupNoteRef = useRef<(() => Promise<boolean>) | null>(null);
+  const wrapupNoteInputRef = useRef<HTMLTextAreaElement | null>(null);
+  /* The outcome the agent has chosen in this panel. Mirrored onto the session
+     the moment it is picked, so the Dispositions tab, the script beside it and
+     the wrap-up timer all see the same choice. */
+  const [selectedDispositionId, setSelectedDispositionId] = useState('');
+  const [showAllDispositions, setShowAllDispositions] = useState(false);
+  const [isFinishingWrapup, setIsFinishingWrapup] = useState(false);
   const [isScheduleCallbackOpen, setIsScheduleCallbackOpen] = useState(false);
   const [noAnswerCountdown, setNoAnswerCountdown] = useState<number | null>(null);
   const [isScheduling, setIsScheduling] = useState(false);
@@ -244,6 +281,56 @@ const DialpadEndedScreen = ({
   const shouldShowCloseButton = shouldShowMonitoringCloseButton || !shouldHideCloseButton;
 
   const shouldShowCallAgainButton = !isQueueCallFromSession && !isCampaignCallFromSession;
+  /* Every campaign and queue call gets the notes field, in every dialling
+     mode - a server-dialled call is wrapped up exactly like a preview one.
+     An extension call and a monitoring leg have no lead to write against. */
+  const shouldShowWrapupPanel =
+    (isQueueCallFromSession || isCampaignCallFromSession) &&
+    !isExtensionCallSession &&
+    !isMonitoringCall;
+  const wrapupNoteFieldId = `wrapup-note-${String(session?.id || 'call')}`;
+
+  /* Who was spoken to, and on whose behalf: the header line of the panel. */
+  const wrapupContactName =
+    String(
+      session?.liveCallData?.contact_name ||
+        `${session?.contactInfo?.name?.first || ''} ${session?.contactInfo?.name?.last || ''}`.trim() ||
+        session?.remoteName ||
+        '',
+    ).trim() || 'This contact';
+  const wrapupContactNumber = String(
+    getHeaderFirstValueFromSessionHeaders(session?.headers, 'x-originalnumber') ||
+      session?.remoteNumber ||
+      session?.liveCallData?.called_number ||
+      '',
+  ).trim();
+  const wrapupServiceName = String(
+    (shouldForceCampaignFromHeader || !isQueueCallFromSession
+      ? session?.campaignMetaData?.response?.name || session?.liveCallData?.campaign_name
+      : session?.queueMetaData?.response?.name) || '',
+  ).trim();
+
+  /* The campaign's (or queue's) own rule, hoisted so the panel can say what it
+     needs rather than refusing a button without explanation. */
+  const wrapupMode =
+    session?.queueMetaData?.response?.settings?.after_call?.wrapup_prompt ||
+    session?.campaignMetaData?.response?.dialerSetting?.wrapup_mode;
+  const wrapupDispositions: DispositionItem[] = useMemo(
+    () => sessionDispositions(session),
+    [session],
+  );
+  /* Six on the row, the rest behind "More": enough for the common outcomes
+     without turning the panel into a wall of chips. */
+  const VISIBLE_DISPOSITION_COUNT = 6;
+  const visibleDispositions =
+    showAllDispositions || wrapupDispositions.length <= VISIBLE_DISPOSITION_COUNT
+      ? wrapupDispositions
+      : wrapupDispositions.slice(0, VISIBLE_DISPOSITION_COUNT);
+  const hiddenDispositionCount = wrapupDispositions.length - visibleDispositions.length;
+  const outcomeIsRequired =
+    wrapupDispositions.length > 0 && !hasDispositionForRule && holdsForLabel(wrapupMode);
+  const finishButtonLabel = wrapupRule.mayLeave ? 'Save' : 'Save and take the next call';
+  const canGoOnBreak = Boolean(canChangeOwnDuty) && pickableReasons(breakReasons).length > 0;
   const callDurationSeconds = useMemo(() => {
     const callStartTimeMs = Number(session?.connectedAt || session?.startedAt || 0);
     const callEndTimeMs = Number(session?.endedAt || Date.now());
@@ -502,6 +589,10 @@ const DialpadEndedScreen = ({
   }, [clearSession, fetchCampaignPreviewContacts, patchSession, saveDisposition, session]);
 
   const handleWrapupTimeEnds = useCallback(() => {
+    /* Whatever was typed goes with the call, even if the clock beat the agent
+       to the Save button. The wrap-up rules themselves are untouched: this
+       posts the note and lets the same handlers run exactly as before. */
+    void saveWrapupNoteRef.current?.();
     if (wrapupTimerSource === 'queue') {
       void handleQueueWrapupTimeEnds();
       return;
@@ -511,6 +602,152 @@ const DialpadEndedScreen = ({
       void handleCampaignWrapupTimeEnds();
     }
   }, [handleCampaignWrapupTimeEnds, handleQueueWrapupTimeEnds, wrapupTimerSource]);
+
+  /**
+   * Post the wrap-up note against this call.
+   *
+   * Same endpoint, same payload shape and same lead the Notes tab already
+   * writes to, so nothing new is stored and nothing else changes. Returns
+   * false when there is nothing to save or the post failed; the wrap-up
+   * itself never waits on it.
+   */
+  const saveWrapupNote = useCallback(async (): Promise<boolean> => {
+    const text = wrapupNoteRef.current.trim();
+    if (!text) return false;
+    if (text === savedWrapupNoteRef.current) return true;
+
+    const payload = buildWrapupNotePayload({ session, user, text });
+    if (!payload) {
+      setWrapupNoteError('This call has nowhere to save a note against.');
+      return false;
+    }
+
+    setIsSavingWrapupNote(true);
+    setWrapupNoteError('');
+    try {
+      await addDispositionInLeadContatc(payload);
+      savedWrapupNoteRef.current = text;
+      setWrapupNoteSavedAt(Date.now());
+      return true;
+    } catch (error: any) {
+      setWrapupNoteError(
+        error?.response?.data?.error?.message || error?.message || 'The note could not be saved.',
+      );
+      return false;
+    } finally {
+      setIsSavingWrapupNote(false);
+    }
+  }, [session, user]);
+  saveWrapupNoteRef.current = saveWrapupNote;
+
+  /* A new call starts a fresh note and a fresh outcome. The draft survives a
+     re-render because it lives in state keyed on the call, not on the panel. */
+  const wrapupNoteSessionRef = useRef('');
+  useEffect(() => {
+    const sessionId = String(session?.id || '').trim();
+    if (wrapupNoteSessionRef.current === sessionId) return;
+    wrapupNoteSessionRef.current = sessionId;
+    savedWrapupNoteRef.current = '';
+    setWrapupNote('');
+    setWrapupNoteSavedAt(0);
+    setWrapupNoteError('');
+    setShowAllDispositions(false);
+    setSelectedDispositionId(String(session?.dispositionId || ''));
+  }, [session?.id, session?.dispositionId]);
+
+  /* Saved as the agent pauses, so a wrap-up clock that runs out mid-sentence
+     cannot take the text with it. */
+  useEffect(() => {
+    const text = wrapupNote.trim();
+    if (!text || text === savedWrapupNoteRef.current) return;
+    const timer = setTimeout(() => {
+      void saveWrapupNoteRef.current?.();
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [wrapupNote]);
+
+  /* The agent can start typing the moment the call ends, without clicking. */
+  useEffect(() => {
+    if (!shouldShowWrapupPanel) return;
+    const field = wrapupNoteInputRef.current;
+    if (!field) return;
+    const active = document.activeElement;
+    /* Never steal focus from something the agent is already using. */
+    if (active && active !== document.body && active !== field) return;
+    field.focus({ preventScroll: true });
+    // Only when the panel first appears for this call.
+  }, [shouldShowWrapupPanel, session?.id]);
+
+  const handlePickDisposition = useCallback(
+    (item: DispositionItem, index: number) => {
+      const dispositionId = String(item?._id || `disposition-${index}`);
+      setSelectedDispositionId(dispositionId);
+      const sessionId = String(session?.id || '').trim();
+      if (!sessionId) return;
+      patchSession(sessionId, {
+        dispositionName: item?.disposition?.name || '',
+        dispositionId: String(item?._id || ''),
+      });
+    },
+    [patchSession, session?.id],
+  );
+
+  /**
+   * Finish wrap-up: the one button.
+   *
+   * Notes always go first, so nothing the agent wrote is ever at the mercy of
+   * what happens next. Then the chosen outcome is saved exactly as the
+   * Dispositions tab's Save always did - same hook, same request, same next
+   * contact - and only if the campaign's rule does not demand one does the
+   * screen simply close.
+   */
+  const finishWrapup = useCallback(
+    async (thenBreak: boolean) => {
+      if (!session || isFinishingWrapup) return;
+      setIsFinishingWrapup(true);
+      try {
+        await saveWrapupNoteRef.current?.();
+
+        const chosen =
+          wrapupDispositions.find(
+            (item, index) => String(item?._id || `disposition-${index}`) === selectedDispositionId,
+          ) || null;
+
+        if (chosen) {
+          const saved = await saveDisposition(session, chosen);
+          /* The hook reports why it refused (script, callback, request) and
+             holds the screen; nothing here should paper over that. */
+          if (!saved) return;
+        } else if (outcomeIsRequired) {
+          /* Said inline beside the outcome row rather than refused silently. */
+          return;
+        } else {
+          onClose();
+        }
+
+        if (thenBreak) {
+          const reason = pickableReasons(breakReasons)[0];
+          setDuty({
+            action: 'break',
+            ...(reason ? { reason_id: reason.id, reason: reason.name } : {}),
+          } as any);
+        }
+      } finally {
+        setIsFinishingWrapup(false);
+      }
+    },
+    [
+      breakReasons,
+      isFinishingWrapup,
+      onClose,
+      outcomeIsRequired,
+      saveDisposition,
+      selectedDispositionId,
+      session,
+      setDuty,
+      wrapupDispositions,
+    ],
+  );
 
   useEffect(() => {
     if (!isExtensionCallSession) return;
@@ -932,22 +1169,198 @@ const DialpadEndedScreen = ({
           </div>
         ) : null}
 
-        {shouldShowWrapupTimer ? (
-          <div className="mt-3 flex w-full flex-col items-center justify-center gap-1.5 sm:mt-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396] max-[380px]:text-[10px] sm:text-xs">
-              {wrapupTimerSource === 'queue' ? 'Queue Wrap-up Time' : 'Campaign Wrap-up Time'}
-            </p>
-            <DialpadCountdownRingTimer
-              currentTimeSeconds={wrapupTimeSeconds}
-              referenceTimestampMs={wrapupReferenceTimestampMs}
-              onTimeEnds={handleWrapupTimeEnds}
-            />
-            {isHeldForLabel ? (
-              <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-[12px] font-medium text-amber-900">
-                Pick an outcome for this call and save it. The next contact waits until you do.
-              </p>
+        {/* ── wrap-up ──────────────────────────────────────────────────
+            One panel with everything in it: who was spoken to, how long for,
+            the wrap-up clock as information, a notes box the agent can type
+            into straight away, the outcomes as one row of chips, the callback
+            in the same place, and one clear thing to press.
+
+            What it replaced: outcome buttons in a side tab that had to be
+            clicked before anything else, notes another click behind a second
+            tab, and no sign on the ended screen that notes existed at all.
+            None of this changes what the server stores - only how the agent
+            reaches it - and the 12 Sep wrap-up timer rules are untouched. */}
+        {shouldShowWrapupPanel ? (
+          <section className="mt-3 rounded-2xl border border-[#d9e5f6] bg-white p-3 text-left">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-semibold text-[#17385e] sm:text-sm">
+                  {wrapupContactName}
+                </p>
+                <p className="truncate text-[11px] text-[#5a7396]">
+                  {[
+                    wrapupContactNumber,
+                    `talked ${formatDialpadDuration(callDurationSeconds)}`,
+                    wrapupServiceName,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+
+              {shouldShowWrapupTimer ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-[11px] font-medium text-[#5a7396]">Wrap-up</span>
+                  <DialpadCountdownRingTimer
+                    currentTimeSeconds={wrapupTimeSeconds}
+                    referenceTimestampMs={wrapupReferenceTimestampMs}
+                    onTimeEnds={handleWrapupTimeEnds}
+                    size="compact"
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* Notes first, and focused: the agent can start typing the
+                moment the call ends without clicking anything. Saved as they
+                pause, so an expiring clock can never take the text away. */}
+            <div className="mt-3">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={wrapupNoteFieldId}
+                  className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396] sm:text-xs"
+                >
+                  Notes
+                </label>
+                <span className="text-[10px] font-semibold text-[#6c809e]">
+                  {isSavingWrapupNote
+                    ? 'Saving…'
+                    : wrapupNoteSavedAt && wrapupNote.trim() === savedWrapupNoteRef.current
+                      ? 'Saved'
+                      : ''}
+                </span>
+              </div>
+              <textarea
+                id={wrapupNoteFieldId}
+                ref={wrapupNoteInputRef}
+                value={wrapupNote}
+                maxLength={WRAPUP_NOTE_MAX_LENGTH}
+                onChange={(event) => {
+                  setWrapupNote(event.target.value);
+                  if (wrapupNoteError) setWrapupNoteError('');
+                }}
+                onBlur={() => {
+                  void saveWrapupNote();
+                }}
+                rows={3}
+                placeholder="What happened on this call?"
+                className="mt-1 w-full resize-y rounded-xl border border-[#d4e1f6] bg-white px-3 py-2 text-[12px] text-[#23456f] outline-none placeholder:text-[#9bb0cd] focus:border-primary sm:text-sm"
+              />
+              {wrapupNoteError ? (
+                <p className="mt-1 text-[10px] font-medium text-red-600">{wrapupNoteError}</p>
+              ) : null}
+            </div>
+
+            {/* The outcome, in plain sight rather than in front of everything
+                else. More than six and the rest go behind "More", so the row
+                never becomes a wall. */}
+            {wrapupDispositions.length ? (
+              <div className="mt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396] sm:text-xs">
+                    Outcome
+                  </p>
+                  {outcomeIsRequired && !selectedDispositionId ? (
+                    <span className="text-[11px] font-medium text-amber-700">
+                      Pick an outcome to finish
+                    </span>
+                  ) : null}
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {visibleDispositions.map((item, index) => {
+                    const dispositionId = String(item?._id || `disposition-${index}`);
+                    const dispositionName = item?.disposition?.name || 'Unnamed outcome';
+                    const isSelected = selectedDispositionId === dispositionId;
+                    return (
+                      <button
+                        key={dispositionId}
+                        type="button"
+                        onClick={() => handlePickDisposition(item, index)}
+                        aria-pressed={isSelected}
+                        className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold transition ${
+                          isSelected
+                            ? 'border-primary bg-primary text-white'
+                            : 'border-[#d4e1f6] bg-white text-[#2f4f79] hover:border-[#9fc3ff] hover:bg-[#f3f7ff]'
+                        }`}
+                      >
+                        {dispositionName}
+                      </button>
+                    );
+                  })}
+                  {hiddenDispositionCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllDispositions(true)}
+                      className="rounded-full border border-dashed border-[#d4e1f6] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#5a7396] hover:bg-[#f7fbff]"
+                    >
+                      More ({hiddenDispositionCount})
+                    </button>
+                  ) : null}
+                </div>
+                {callbackProblem ? (
+                  <p className="mt-1.5 text-[11px] font-medium text-amber-700">{callbackProblem}</p>
+                ) : null}
+                {answerProblems.length ? (
+                  <p className="mt-1.5 text-[11px] font-medium text-amber-700">
+                    {`Finish the script first: ${answerProblems
+                      .map((problem) => problem.label || problem.message)
+                      .filter(Boolean)
+                      .join(', ')}`}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
-          </div>
+
+            {/* The callback lives here too, collapsed until it is wanted. */}
+            {!isExtensionCallSession ? (
+              <div className="mt-3">
+                {isScheduleCallbackOpen ? (
+                  <DialpadScheduleCallback
+                    onSave={handleSaveScheduleCallback}
+                    isLoading={isScheduling}
+                    zone={callbackTimeZone}
+                    requiredNote={pendingCallback.satisfied ? '' : pendingCallback.message}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsScheduleCallbackOpen(true)}
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#d4e1f6] bg-ucass-active-bg text-[12px] font-semibold text-[#2f4f79] transition"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    {session?.callbackScheduledAt ? 'Change the callback' : 'Schedule a callback'}
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {/* One clear thing to press, and a quieter second. Both save the
+                notes before anything else happens. */}
+            <div className="mt-3 flex flex-col gap-1.5">
+              <button
+                type="button"
+                disabled={isFinishingWrapup || isSavingDisposition}
+                onClick={() => {
+                  void finishWrapup(false);
+                }}
+                className="flex h-10 items-center justify-center gap-2 rounded-xl bg-primary text-[13px] font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isFinishingWrapup || isSavingDisposition ? 'Saving…' : finishButtonLabel}
+              </button>
+              {canGoOnBreak ? (
+                <button
+                  type="button"
+                  disabled={isFinishingWrapup || isSavingDisposition}
+                  onClick={() => {
+                    void finishWrapup(true);
+                  }}
+                  className="flex h-9 items-center justify-center gap-2 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Save and go on break
+                </button>
+              ) : null}
+            </div>
+          </section>
         ) : null}
       </div>
 
@@ -955,7 +1368,11 @@ const DialpadEndedScreen = ({
         <div className="mt-auto grid grid-cols-1 gap-1.5 sm:gap-2">
           {shouldShowBottomActionButtons ? (
             <>
-              {!isExtensionCallSession ? (
+              {/* The callback and the notes now live in the wrap-up panel
+                  above, where the agent is already looking. They stay here
+                  for the calls that have no wrap-up panel - an ordinary
+                  outside call - so nothing is lost. */}
+              {!isExtensionCallSession && !shouldShowWrapupPanel ? (
                 isScheduleCallbackOpen ? (
                   <DialpadScheduleCallback
                     onSave={handleSaveScheduleCallback}
@@ -979,10 +1396,10 @@ const DialpadEndedScreen = ({
                 <button
                   type="button"
                   onClick={onAddNotes}
-                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#d4e1f6] bg-ucass-active-bg text-[12px] font-semibold text-[#2f4f79] transition max-[380px]:h-8 max-[380px]:text-[11px] sm:h-10 sm:gap-2 sm:text-sm"
+                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition max-[380px]:h-8 max-[380px]:text-[11px] sm:h-10 sm:gap-2 sm:text-sm"
                 >
                   <NotebookPen className="h-3.5 w-3.5 max-[380px]:h-3 max-[380px]:w-3 sm:h-4 sm:w-4" />
-                  Add Notes
+                  {shouldShowWrapupPanel ? 'Earlier notes' : 'Add Notes'}
                 </button>
               ) : null}
 

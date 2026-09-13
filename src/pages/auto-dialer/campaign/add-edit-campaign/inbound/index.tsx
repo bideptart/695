@@ -24,6 +24,13 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
   const { watch, setValue } = useFormContext<any>();
   const { greetingList } = useGetGreetings();
   const locked = isCampaignLocked(campaignStatus, watch('dialMethod'));
+  /* An INBOUND campaign's greeting and hold music belong here, where its whole
+     call handling lives. An OUTBOUND campaign's audio is decided on the Hours
+     & recording step, which now carries all three slots (welcome, hold and the
+     abandoned-call message) - so the same two controls are not offered twice
+     over the same form keys. */
+  const isInboundCampaign =
+    String(watch('dialMethod') || '').trim().toUpperCase() === 'INBOUND';
 
   const callerIds: string[] = (watch('callerId') || []).map((c: any) => c?.value || c);
   const members: any[] = watch('members') || [];
@@ -129,14 +136,24 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
-        <p className="text-gray-900 font-medium text-sm">What callers hear</p>
-        <CommonGreetingNotification
-          mediaOptionsGreetingNotifications={slots}
-          optionsData={optionsData}
-          customClass="h-auto"
-        />
-      </section>
+      {isInboundCampaign ? (
+        <section className="flex flex-col gap-2">
+          <p className="text-gray-900 font-medium text-sm">What callers hear</p>
+          <CommonGreetingNotification
+            mediaOptionsGreetingNotifications={slots}
+            optionsData={optionsData}
+            customClass="h-auto"
+          />
+        </section>
+      ) : (
+        <section className="flex flex-col gap-2">
+          <p className="text-gray-900 font-medium text-sm">What callers hear</p>
+          <p className="text-xs text-gray-500">
+            Set on the Hours &amp; recording step, together with the message played when nobody is
+            free to take an answered call.
+          </p>
+        </section>
+      )}
 
       <section className="flex flex-col gap-2">
         <p className="text-gray-900 font-medium text-sm">How the team is rung</p>

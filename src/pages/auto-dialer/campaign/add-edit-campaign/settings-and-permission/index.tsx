@@ -20,8 +20,24 @@ import ErrorTooltip from '@/components/custom/error-tooltip';
 import moment from 'moment';
 import { Switch } from '@/components/ui/switch';
 import { X } from 'lucide-react';
+import CampaignGreetings from '../greetings';
 
-const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) => {
+/* A short chip for a switch that saves a preference the product does not act
+   on yet. The design system's own SettingFlag is scoped to `.mcm-page`, which
+   this wizard is not inside, so the same idea is drawn locally. */
+const ComingSoonChip = () => (
+  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-amber-700">
+    Coming soon
+  </span>
+);
+
+const SettingsAndPermission = ({
+  campaignStatus,
+  dialMethod,
+}: {
+  campaignStatus: string;
+  dialMethod?: string;
+}) => {
   const {
     watch,
     setValue,
@@ -36,6 +52,14 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
   const isAutomaticRecordingEnabled = watch('settings.recording.automatic.enabled');
   const isAiCallMonitoringEnabled = watch('settings.ai_call_monitoring.enabled');
   const isTranscriptionEnabled = watch('settings.transcription.enabled');
+  /* Every control on this side is frozen while the campaign is running. It
+     used to fail silently - the owner clicked switches on a PROCESSING
+     campaign and nothing happened, with nothing on screen to say why. */
+  const isLockedWhileRunning = campaignStatus === 'PROCESSING';
+  /* Outbound campaigns place the calls, so they are the ones that decide what
+     the person who answers hears. An inbound campaign's greeting and hold
+     music stay on the Inbound & callbacks step. */
+  const isOutboundCampaign = String(dialMethod || '').trim().toUpperCase() !== 'INBOUND';
 
   const parsedNumber = useMemo(() => {
     if (user_info?.phone || user_info?.phone) {
@@ -436,7 +460,7 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
               <div className="w-full flex flex-col">
                 <Input
                   type="date"
-                  disabled={campaignStatus == 'PROCESSING'}
+                  disabled={isLockedWhileRunning}
                   onChange={(e) => {
                     const _val = e.target.value;
                     const _selectedVal = moment(_val).format('YYYY-MM-DD');
@@ -482,9 +506,38 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
             ) : null}
           </div>
         </div>
+
+        {/* What the person who answers actually hears.
+            These three slots (settings.media.welcome / hold /
+            no_agent_available) have always been saved and read back by
+            campaign-mappers.ts, and the dialer and the switch already look for
+            them - but no wizard tab mounted the control, so every outbound
+            campaign shipped with them empty and the switch fell through to its
+            own stock prompts. On 13 Sep a live test played "to wait, stay on
+            the line", then "please return our call at" with the caller ID read
+            out digit by digit. An inbound campaign keeps its welcome and hold
+            on the Inbound & callbacks step, which is where they have always
+            been. */}
+        {isOutboundCampaign ? (
+          <section className="flex flex-col gap-2">
+            <div>
+              <p className="text-sm font-medium text-gray-900">What callers hear</p>
+              <p className="text-xs text-gray-500">
+                Played to the person who answers this campaign's calls. Leave a slot off and the
+                phone system uses its own stock recording.
+              </p>
+            </div>
+            <CampaignGreetings customClass="h-auto" />
+          </section>
+        ) : null}
       </div>
 
       <div className="w-full rounded-xl border border-gray-200 bg-gray-50 xl:w-[30%] h-full">
+        {isLockedWhileRunning ? (
+          <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+            Pause the campaign to change recording, monitoring or transcription.
+          </div>
+        ) : null}
         <div
           className={`flex justify-between p-3 cursor-pointer ${isAutomaticRecordingEnabled ? 'items-start' : 'items-center'}`}
         >
@@ -493,7 +546,7 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
               <div className="flex gap-2">
                 <Label>Call Recording</Label>
                 <Switch
-                  disabled={campaignStatus == 'PROCESSING'}
+                  disabled={isLockedWhileRunning}
                   onCheckedChange={(checked) => {
                     setValue(
                       'settings.recording.automatic',
@@ -523,10 +576,11 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
         >
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-4">
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <Label>Call Monitoring</Label>
+                <ComingSoonChip />
                 <Switch
-                  disabled={campaignStatus == 'PROCESSING'}
+                  disabled={isLockedWhileRunning}
                   onCheckedChange={(checked) => {
                     setValue(
                       'settings.ai_call_monitoring',
@@ -549,9 +603,13 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
                 />
               </div>
             </div>
+            {/* The old sentence promised the monitoring would be "accessible
+                in your campaign call logs". Checked on the server 13 Sep 2026:
+                nothing reads this flag - no monitoring or recap is produced
+                from it. The preference is saved; say only that. */}
             <p className="text-gray-900 text-sm">
-              Turn on this feature to automatically monitor this campaign call. The monitoring will
-              be accessible in your campaign call logs.{' '}
+              Saved with the campaign, ready for automatic monitoring. Nothing is monitored from
+              this switch yet. Supervisors can still listen in live from Monitoring.
             </p>
           </div>
         </div>
@@ -562,10 +620,10 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
         >
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-4">
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <Label>Transcription</Label>
                 <Switch
-                  disabled={campaignStatus == 'PROCESSING'}
+                  disabled={isLockedWhileRunning}
                   onCheckedChange={(checked) => {
                     setValue(
                       'settings.transcription',
@@ -588,9 +646,16 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
                 />
               </div>
             </div>
+            {/* What this actually does today (checked on the server 13 Sep
+                2026): it starts the LIVE transcript in the agent's own app,
+                OR-ed with that person's own setting, so the campaign switch
+                can turn it on but never off. No stored transcript is produced
+                from it - the post-call transcription policy reads company and
+                personal settings only. */}
             <p className="text-gray-900 text-sm">
-              Turn on this feature to automatically transcribe this campaign call. The transcript
-              will be accessible in your campaign call logs.{' '}
+              Starts the live transcript in the agent's app for this campaign's calls. A person who
+              has transcription on for themselves keeps it either way. No stored transcript is
+              produced from this switch.
             </p>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { allNumbersList } from '@/services/api';
@@ -14,6 +14,7 @@ import { SocketEvents } from '@/context/socket-events-context';
 import { campaignAnalytics, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import { normalizeCallNumber } from '@/lib/call-number';
+import { mergeDialLogRows, type DialLogRow } from '@/lib/campaign-dial-log';
 import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
 import { dayWords, storedDay } from '@/lib/campaign-dates';
 import {
@@ -88,69 +89,12 @@ const RETRY_UNIT_LABEL: Record<string, string> = {
 
 type TabId = 'live' | 'overview' | 'agents' | 'preview' | 'config';
 
-const DIAL_LOG_LABEL: Record<string, string> = {
-  CONNECTED: 'Connected',
-  ABANDONED: 'Abandoned',
-  MACHINE: 'Machine',
-  NO_ANSWER: 'No answer',
-  BUSY: 'Busy',
-  FAILED: 'Failed',
-  CANCEL: 'Cancelled',
-  DNC_SKIP: 'DNC skip',
-  NO_CONSENT: 'No consent',
-  HELD: 'Held',
-  DIALING: 'Dialling',
-  RINGING: 'Ringing',
-  ANSWERED: 'Answered',
-  OFFERING: 'Offering',
-  /* The event kinds themselves, for rows the engine recorded before the call
-     had an outcome. */
-  DIAL: 'Dialling',
-  RING: 'Ringing',
-  ANSWER: 'Answered',
-  OFFER: 'Offering',
-  BRIDGE: 'Connected',
-  END: 'Ended',
-  ABANDON: 'Abandoned',
-  SKIP: 'Skipped',
-};
-const DIAL_LOG_TONE: Record<string, string> = {
-  CONNECTED: 'pos',
-  ABANDONED: 'crit',
-  MACHINE: 'warn',
-  NO_ANSWER: 'neu',
-  BUSY: 'neu',
-  FAILED: 'crit',
-  CANCEL: 'neu',
-  DNC_SKIP: 'crit',
-  NO_CONSENT: 'warn',
-  HELD: 'neu',
-  DIALING: 'neu',
-  RINGING: 'warn',
-  ANSWERED: 'warn',
-  OFFERING: 'warn',
-  DIAL: 'neu',
-  RING: 'warn',
-  ANSWER: 'warn',
-  OFFER: 'warn',
-  BRIDGE: 'pos',
-  END: 'neu',
-  ABANDON: 'crit',
-  SKIP: 'warn',
-};
-/* Event kinds that are about one call rather than about the campaign. */
-const CALL_EVENT_KINDS = ['dial', 'ring', 'answer', 'offer', 'bridge', 'end', 'abandon', 'skip'];
-
-/** What a dial-log row is called, whether it has an outcome yet or not. */
-const logLabel = (row: any) =>
-  DIAL_LOG_LABEL[String(row?.outcome || '').toUpperCase()] ||
-  DIAL_LOG_LABEL[String(row?.kind || '').toUpperCase()] ||
-  String(row?.outcome || row?.kind || '');
-
-const logTone = (row: any) =>
-  DIAL_LOG_TONE[String(row?.outcome || '').toUpperCase()] ||
-  DIAL_LOG_TONE[String(row?.kind || '').toUpperCase()] ||
-  'neu';
+/* What each dial-log row is called, and how loudly, now lives with the row
+   builder in src/lib/campaign-dial-log.ts - because a row is a CALL, not an
+   event, and its wording depends on the whole call (its outcome, its cause,
+   how long it rang, how long they talked) rather than on one line of the
+   engine's feed. The two lookup maps that used to sit here were only ever
+   read by this log. */
 
 const secondsSince = (ts?: number | null) =>
   ts ? Math.max(0, Math.floor((Date.now() - ts) / 1000)) : 0;
@@ -180,7 +124,7 @@ const CampaignRecord = () => {
   const [analytics, setAnalytics] = useState<any>(campaignDetails?.campaignAnalytics || {});
   const [live, setLive] = useState<any>(null);
   const [liveReceivedAt, setLiveReceivedAt] = useState<number>(0);
-  const [, setClock] = useState(0);
+  const [clockTick, setClock] = useState(0);
 
   const { data: detail, isLoading: isLoadingDetail } = useQuery({
     queryKey: ['campaignDetail', resolvedCampaignId],
@@ -391,33 +335,34 @@ const CampaignRecord = () => {
   const recentEnded = liveCalls.filter((c) => c?.status === 'ended');
   const liveAgents: any[] = Array.isArray(live?.agents?.rows) ? live.agents.rows : [];
   const events: any[] = Array.isArray(live?.events) ? live.events : [];
-  /* One row per placed call or skipped lead, newest first, plus the calls
-     still up (so a ringing contact shows before its outcome exists). */
-  const dialLog: any[] = useMemo(() => {
-    /* Every event that concerns a call, not only the ones that carry a contact
-       name. The old filter kept `phone || contactName`, and the engine only
-       attaches those to a bridge, an end and a skip - so a call that was
-       ringing, or answered and waiting for an agent, was recorded and then
-       hidden. The log is meant to be the account of the run; if the engine
-       said something happened to a call, it belongs here. */
-    const ended = events.filter((e) => CALL_EVENT_KINDS.includes(String(e?.kind || '')));
-    const inFlight = liveCalls
-      .filter((c) => c?.status !== 'ended')
-      .map((c) => ({
-        ts: c.dialedAt,
-        kind: c.status,
-        contactName: c.contactName,
-        phone: c.phone,
-        outcome: c.status === 'talking' ? 'CONNECTED' : String(c.status || '').toUpperCase(),
-        detail:
-          c.status === 'talking'
-            ? `with ${c.agentName || c.agentExtension || 'an agent'}`
-            : c.attempt
-              ? `attempt ${c.attempt}${c.maxAttempts ? '/' + c.maxAttempts : ''}`
-              : '',
-      }));
-    return [...inFlight, ...ended].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
-  }, [events, liveCalls]);
+  /* ONE ROW PER CALL ATTEMPT, updated in place through its lifecycle.
+
+     It used to be an append-only event feed: "Dialling X", then "Ringing X",
+     then "Offering X to an agent", then "X - Abandoned" as four separate
+     rows, newest first. So a row still said "Ringing" three minutes after
+     that call was over, and there was no way to see what became of any one
+     contact without reading the feed backwards.
+
+     The grouping is done on `live.calls.rows` - the engine's own call
+     objects, each keyed and each carrying the whole story. The event feed
+     carries no call id at all, so it cannot be grouped; it is used only for
+     skipped leads and for calls that finished before this page was looking.
+     The merge keeps finished rows, because the engine drops an ended call
+     from its board about twenty seconds after it ends. See
+     src/lib/campaign-dial-log.ts. */
+  const dialLogRef = useRef<DialLogRow[]>([]);
+  const dialLog: DialLogRow[] = useMemo(() => {
+    const rows = mergeDialLogRows({
+      calls: liveCalls,
+      events,
+      previous: dialLogRef.current,
+      liveFresh: liveIsFresh,
+    });
+    dialLogRef.current = rows;
+    return rows;
+    /* The 1s clock ticks the elapsed times on rows still in progress; it
+       adds no request of any kind. */
+  }, [events, liveCalls, liveIsFresh, clockTick]);
   const run = live?.run || {};
   const leads = live?.leads || null;
   const targetAbandon = Number(dialer?.target_abandon_rate ?? 3);
@@ -906,14 +851,11 @@ const CampaignRecord = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {dialLog.map((row, index) => (
-                            <tr key={`${row.ts}-${index}`}>
+                          {dialLog.map((row) => (
+                            <tr key={row.key}>
                               <td className="num">{timeOf(row.ts)}</td>
                               <td>
-                                {/* The engine names the contact in the event
-                                    text when it has no separate name field, so
-                                    a row is never just "Unknown". */}
-                                <strong>{row.contactName || row.text || 'Unknown'}</strong>
+                                <strong>{row.contactName || 'Unknown'}</strong>
                               </td>
                               <td className="num">
                                 {/* The switch logs the number as it left for the
@@ -922,11 +864,17 @@ const CampaignRecord = () => {
                                 {normalizeCallNumber(row.phone) || '—'}
                               </td>
                               <td>
-                                <span className={`tag ${logTone(row)}`}>{logLabel(row)}</span>
+                                <span className={`tag ${row.tone}`}>{row.label}</span>
+                                {/* A row still in progress ticks, so "live"
+                                    is obviously live rather than a state that
+                                    might have been abandoned minutes ago. */}
+                                {row.elapsedSec !== null ? (
+                                  <span className="num" style={{ marginLeft: 6, color: 'var(--ink-3)' }}>
+                                    {mmss(row.elapsedSec)}
+                                  </span>
+                                ) : null}
                               </td>
-                              <td style={{ color: 'var(--ink-3)' }}>
-                                {row.detail || (row.contactName ? row.text : '')}
-                              </td>
+                              <td style={{ color: 'var(--ink-3)' }}>{row.detail}</td>
                             </tr>
                           ))}
                         </tbody>

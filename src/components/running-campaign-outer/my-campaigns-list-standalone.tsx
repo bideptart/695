@@ -1,5 +1,13 @@
 import { SearchLine } from '@/assets/icons';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import {
+  CAMPAIGN_RING_STORAGE_KEY,
+  clearCampaignRingContact,
+  describeCampaignJoin,
+  readCampaignRingContact,
+  writeCampaignRingContact,
+} from '@/lib/campaign-join-state';
+import { describeCampaignActivity } from '@/lib/campaign-live-activity';
 import { emitWithAck } from '@/lib/socket-ack';
 import { Icon } from '@/assets/icons/icon';
 import Loader from '@/components/custom/loader';
@@ -143,8 +151,48 @@ const MyCampaignListStandalone = () => {
     'prompt' | 'granted' | 'denied' | 'unsupported'
   >('prompt');
   const [micPermissionMessage, setMicPermissionMessage] = useState('');
+  /* The campaign the SERVER's roster puts this person on, which is not the
+     same question as "did this tab press Join". */
+  const [rosterCampaignId, setRosterCampaignId] = useState<string | null>(null);
+  /* Bumped whenever the browser's record of which tab holds the ring changes -
+     here, or in another tab (the `storage` event fires in the OTHER tabs). It
+     is what makes a second window stop offering Join the moment the first one
+     takes the ring. */
+  const [ringRecordVersion, setRingRecordVersion] = useState(0);
+  /* The engine's board, so a joined agent can see what the campaign is doing
+     without opening the dialer. Pushed on the socket that is already open; no
+     new request and no polling. */
+  const [liveStats, setLiveStats] = useState<any>(null);
 
   const debouncedQueueSearch = useDebounce(queueSearch, 1000);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key && event.key !== CAMPAIGN_RING_STORAGE_KEY) return;
+      setRingRecordVersion((version) => version + 1);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useEffect(() => {
+    if (!socketEventsManager) return;
+    const onStats = (payload: any) => {
+      if (!payload || typeof payload !== 'object') return;
+      setLiveStats({ ...payload, receivedAt: Date.now() });
+    };
+    socketEventsManager.on('campaign-live-stats', onStats);
+    return () => {
+      socketEventsManager.off('campaign-live-stats', onStats);
+    };
+  }, [socketEventsManager]);
+
+  /* Re-judges the board's age and the in-flight timers; nothing is fetched. */
+  const [boardClock, setBoardClock] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setBoardClock((clock) => clock + 1), 5000);
+    return () => clearInterval(id);
+  }, []);
 
   const { data: campaignList = [], isLoading: isCampaignListLoading } = useQuery({
     queryKey: ['getRunningCampaignsList'],
@@ -219,6 +267,10 @@ const MyCampaignListStandalone = () => {
             (row: any) => String(row?._id || '').trim() === rosterCampaignId,
           );
           if (!campaign) return;
+          /* Kept whether or not this tab is the one being rung: the card needs
+             to know "joined" and "rung here" separately, because they came
+             apart every time a second window pressed Join. */
+          setRosterCampaignId(rosterCampaignId);
           setJoinedCampaignId(rosterCampaignId);
           setActiveCampaign({ ...campaign, selectedCallerId: getRandomCallerId(campaign) });
         },
@@ -242,7 +294,10 @@ const MyCampaignListStandalone = () => {
     );
     if (!isJoinedCampaignAvailable) {
       setJoinedCampaignId(null);
+      setRosterCampaignId(null);
       setActiveCampaign(null);
+      clearCampaignRingContact();
+      setRingRecordVersion((version) => version + 1);
     }
   }, [
     campaignList,
@@ -407,11 +462,26 @@ const MyCampaignListStandalone = () => {
   const rollBackJoin = useCallback(
     (message: string) => {
       setJoinedCampaignId(null);
+      setRosterCampaignId(null);
       setActiveCampaign(null);
       setCampaignContactCards(null);
+      /* The ring was never moved, so the browser must not claim it was. */
+      clearCampaignRingContact();
+      setRingRecordVersion((version) => version + 1);
       handleAlert({ text: message, type: 'error' });
     },
     [setActiveCampaign, setCampaignContactCards, setJoinedCampaignId],
+  );
+
+  /* Remember that THIS tab's contact is the one the campaign now rings, so a
+     second window can say "you are joined in another tab" instead of offering
+     a Join that quietly steals the call. */
+  const recordRingHere = useCallback(
+    (campaignId: string) => {
+      writeCampaignRingContact(campaignId, sipContact);
+      setRingRecordVersion((version) => version + 1);
+    },
+    [sipContact],
   );
 
   const launchCampaign = async (campaign: any) => {
@@ -435,6 +505,7 @@ const MyCampaignListStandalone = () => {
       selectedCallerId: getRandomCallerId(campaign),
     });
     setJoinedCampaignId(_id);
+    setRosterCampaignId(_id);
     socketEventsManager?.emit('campaign-event-logs', {
       campaignDetail: {
         campaignName: campaign?.name,
@@ -470,6 +541,7 @@ const MyCampaignListStandalone = () => {
           sip_contact: sipContact,
         });
         console.log('makeCallQueueAvailable response:', availabilityResponse);
+        recordRingHere(_id);
         openDialpad('maxi');
       } catch (error: any) {
         /* This write is what makes the agent callable. It used to be swallowed
@@ -553,6 +625,9 @@ const MyCampaignListStandalone = () => {
             setActiveCampaign((prev: any) => ({ ...prev, manualStatus: campaignStatus }));
             const rows = getCampaignRows(res);
             setCampaignContactCards(rows);
+            /* A preview campaign hands records to this tab, so this tab is the
+               one working it; the other windows must say so. */
+            recordRingHere(_id);
             openDialpad('maxi');
             setCampaignActionPendingId(null);
           },
@@ -582,6 +657,60 @@ const MyCampaignListStandalone = () => {
     await launchCampaign(pendingCampaign);
     setPendingCampaign(null);
   }, [ensureMicrophonePermission, getMicrophonePermissionState, launchCampaign, pendingCampaign]);
+
+  /**
+   * Move the ring to this tab, deliberately.
+   *
+   * Joining is per browser tab: the join writes this tab's SIP contact onto
+   * the agent's row and the queue script rings that contact only. So a second
+   * tab pressing "Join" does not add itself, it takes the call away from the
+   * first tab, which then waits for a call that rings somewhere else - the
+   * condition behind the 12 Sep dropped-customer blocker. The card therefore
+   * never offers a bare Join to somebody who is already joined; it offers
+   * this, and says what it does.
+   */
+  const handleRingThisTab = async (campaign: any) => {
+    const { _id } = campaign || {};
+    if (!_id || campaignActionPendingId) return;
+    if (!isRegistered || !sipContact) {
+      handleAlert({
+        text: 'This window is not registered for calls yet. Wait for the phone to connect, then try again.',
+        type: 'warning',
+      });
+      return;
+    }
+
+    setCampaignActionPendingId(_id);
+    try {
+      if (isServerDialed(campaign?.dialMethod)) {
+        await makeCallQueueAvailable({
+          campaign_uuid: _id,
+          status: 'Available',
+          state: 'Waiting',
+          sip_contact: sipContact,
+        });
+      }
+      recordRingHere(_id);
+      setJoinedCampaignId(_id);
+      setRosterCampaignId(_id);
+      setActiveCampaign((prev: any) =>
+        String(prev?._id || '') === String(_id)
+          ? prev
+          : { ...campaign, selectedCallerId: getRandomCallerId(campaign) },
+      );
+      handleAlert({ text: 'Campaign calls now ring this window.', type: 'success' });
+      openDialpad('maxi');
+    } catch (error: any) {
+      handleAlert({
+        text: `Could not move the ring to this window: ${
+          error?.response?.data?.error?.message || error?.message || 'the server refused'
+        }.`,
+        type: 'error',
+      });
+    } finally {
+      setCampaignActionPendingId(null);
+    }
+  };
 
   const handleJoinCampaign = async (campaign: any) => {
     if (joinedCampaignId === campaign?._id || campaignActionPendingId) return;
@@ -678,9 +807,12 @@ const MyCampaignListStandalone = () => {
     } finally {
       startCampaignClearingTimer();
       setJoinedCampaignId(null);
+      setRosterCampaignId(null);
       setActiveCampaign(null);
       setCampaignContactCards(null);
       setCampaignActionPendingId(null);
+      clearCampaignRingContact();
+      setRingRecordVersion((version) => version + 1);
     }
   };
 
@@ -742,12 +874,33 @@ const MyCampaignListStandalone = () => {
                   ) : campaignList?.length ? (
                     <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                       {campaignList.map((campaign: any) => {
-                        const isJoined = joinedCampaignId === campaign?._id;
                         const isRefreshingAnalytics = !!refreshingCampaignIds[campaign?._id];
-                        const hasJoinedAnotherCampaign =
-                          Boolean(joinedCampaignId) && joinedCampaignId !== campaign?._id;
                         const isActionPending = campaignActionPendingId === campaign?._id;
                         const hasActionPending = Boolean(campaignActionPendingId);
+                        /* ringRecordVersion is read so the card re-renders when
+                           another tab takes the ring; its value is not used. */
+                        void ringRecordVersion;
+                        const join = describeCampaignJoin({
+                          campaignId: campaign?._id,
+                          joinedCampaignId,
+                          rosterCampaignId,
+                          lastJoinedContact: readCampaignRingContact(campaign?._id),
+                          myContact: sipContact,
+                          isPending: isActionPending,
+                        });
+                        const isJoined = join.isJoined;
+                        const hasJoinedAnotherCampaign = join.state === 'joined_other_campaign';
+                        /* What the campaign is doing this second, for the
+                           campaign this person is actually on. boardClock is
+                           read only to re-judge the board's age. */
+                        void boardClock;
+                        const activity = isJoined
+                          ? describeCampaignActivity({
+                              live: liveStats,
+                              campaignId: campaign?._id,
+                              myExtension: userDetailsPayload.extension,
+                            })
+                          : null;
                         const hasAnalytics = Boolean(campaignAnalyticsMap[campaign?._id]);
                         const analytics = getCampaignMemberAnalytics(campaign);
                         const assignedLeads = toNumber(analytics?.assignedLeads ?? 0);
@@ -794,8 +947,14 @@ const MyCampaignListStandalone = () => {
                                     {statusBadge.label}
                                   </div>
                                   {isJoined && (
-                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border bg-ucass-active-bg text-ucass-active border-ucass-active-bg">
-                                      Joined
+                                    <span
+                                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                                        join.ringsHere
+                                          ? 'bg-ucass-active-bg text-ucass-active border-ucass-active-bg'
+                                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                                      }`}
+                                    >
+                                      {join.ringsHere ? 'Joined' : 'Joined elsewhere'}
                                     </span>
                                   )}
                                 </div>
@@ -805,6 +964,42 @@ const MyCampaignListStandalone = () => {
                                     campaign?.dialMethod ||
                                     'Preview'}
                                 </p>
+
+                                {/* Joining is per tab and the button never used
+                                    to say so, so the same person joined from
+                                    three windows and only the last one was
+                                    rung. Say which window holds the call. */}
+                                {join.note ? (
+                                  <p className="mt-1 text-[11px] font-medium text-amber-700">
+                                    {join.note}
+                                  </p>
+                                ) : null}
+
+                                {/* What the campaign is doing right now, the
+                                    same states the supervisor's dial log
+                                    shows. Without it a joined agent saw only
+                                    "waiting" while calls were being placed. */}
+                                {activity && activity.headline ? (
+                                  <p
+                                    className={`mt-1 flex items-center gap-1.5 text-[11px] font-semibold ${
+                                      activity.tone === 'live'
+                                        ? 'text-emerald-700'
+                                        : activity.tone === 'warn'
+                                          ? 'text-amber-700'
+                                          : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {activity.tone === 'idle' ? null : (
+                                      <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-current" />
+                                    )}
+                                    <span className="truncate">{activity.headline}</span>
+                                  </p>
+                                ) : null}
+                                {activity && activity.detail ? (
+                                  <p className="text-[11px] leading-snug text-slate-500">
+                                    {activity.detail}
+                                  </p>
+                                ) : null}
                               </div>
 
                               {isJoined ? (
@@ -815,6 +1010,15 @@ const MyCampaignListStandalone = () => {
                                       back to it from here - the only button on
                                       a joined campaign was the one that quits
                                       it. */}
+                                  {join.action === 'ring_here' ? (
+                                    <button
+                                      onClick={() => handleRingThisTab(campaign)}
+                                      disabled={hasActionPending}
+                                      className="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {isActionPending ? 'Moving the ring...' : 'Ring this tab instead'}
+                                    </button>
+                                  ) : null}
                                   <button
                                     onClick={() => openDialpad('maxi')}
                                     className="shrink-0 cursor-pointer rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
@@ -832,10 +1036,10 @@ const MyCampaignListStandalone = () => {
                               ) : hasJoinedAnotherCampaign ? null : (
                                 <button
                                   onClick={() => handleJoinCampaign(campaign)}
-                                  disabled={hasActionPending}
+                                  disabled={hasActionPending || join.action !== 'join'}
                                   className="shrink-0 px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-emerald-600 text-white border-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed"
                                 >
-                                  {isActionPending ? 'Joining...' : 'Join Campaign'}
+                                  {join.buttonLabel}
                                 </button>
                               )}
                             </div>

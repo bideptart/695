@@ -88,7 +88,8 @@ const DialpadCampaignContactCard = ({
   agentDispositions = [],
   pauseTimer = false,
 }: DialpadCampaignContactCardProps) => {
-  const { sessions, activeSessionId, activeCampaign, setCampaignSkipRequest } = useDialpad();
+  const { sessions, activeSessionId, activeCampaign, setCampaignSkipRequest, openDialpad } =
+    useDialpad();
   const currentSession = activeSessionId ? sessions?.[activeSessionId] : null;
   console.log('DialpadCampaignContactCard currentSession:', currentSession);
   const dialMethodValue =
@@ -96,7 +97,7 @@ const DialpadCampaignContactCard = ({
     firstCampaignCard?.campaignDetail?.campaignType?.trim() ||
     '';
   const normalizedDialMethod = dialMethodValue.toUpperCase();
-  const isPredictiveDialMethod = isServerDialed(normalizedDialMethod);
+  const isServerDialedCampaign = isServerDialed(normalizedDialMethod);
 
   const sessionStatus = `${currentSession?.status || ''}`.trim();
   const hasSessionStatus = Boolean(sessionStatus);
@@ -136,7 +137,7 @@ const DialpadCampaignContactCard = ({
   const hasAnyAction = hasCallAction || hasSkipAction;
   const shouldUseTwoColumns = hasCallAction && hasSkipAction;
 
-  if (isPredictiveDialMethod) {
+  if (isServerDialedCampaign) {
     return (
       <div className="overflow-hidden rounded-2xl border border-[#d6e5ff] bg-gradient-to-br from-[#f7fbff] via-white to-[#f3f8ff] p-3 shadow-[0_12px_24px_rgba(14,67,145,0.14)]">
         <div className="flex items-center justify-center rounded-xl border border-dashed border-[#c6d9fb] bg-white/70 px-3 py-5 text-center">
@@ -205,7 +206,15 @@ const DialpadCampaignContactCard = ({
                 /* When the campaign wants a reason, ask before letting go of the lead. */
                 /* Ask on the right, where there is room for a sentence. The
                    card only raises the question; the panel decides what the
-                   agent picked and hands it straight back to onSkip. */
+                   agent picked and hands it straight back to onSkip.
+
+                   That panel only exists in the MAXI dialer, and nothing used
+                   to open it: pressed from the floating dialer, Skip set the
+                   request and then nothing appeared at all, which is why the
+                   owner could not skip a record on 13 Sep even though the
+                   campaign's Configuration tab said skipping was allowed.
+                   Open the side the question is asked on before asking it. */
+                openDialpad('maxi');
                 setCampaignSkipRequest({
                   campaignNumberId: String(firstCampaignCard?._id || '').trim(),
                   contactName,

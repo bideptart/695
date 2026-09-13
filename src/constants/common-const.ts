@@ -64,6 +64,17 @@ export const CAMPAIGN_SETTINGS_CONST = {
         recording_on: 'ad98d65d-fcf8-4d4d-bc77-ee1426c34333.mp3',
       },
     },
+    /* Both of these had no default, while Call Recording did - and that one
+       structural difference is why their switches mounted UNCONTROLLED
+       (`checked={undefined}`) and appeared to accept a click while
+       aria-checked stayed false. Declared here so they are controlled from
+       the first render; the mapper already writes and reads both keys. */
+    ai_call_monitoring: {
+      enabled: false,
+    },
+    transcription: {
+      enabled: false,
+    },
     display_number: {
       incoming: {
         label: 'Yes',
