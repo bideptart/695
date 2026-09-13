@@ -16,7 +16,7 @@ import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-q
 import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, getCountryName } from '@/lib/company-default-country';
 import { effectiveCampaignCountry } from '@/lib/campaign-country';
-import { leadCountryMismatch } from '@/lib/campaign-lead-countries';
+import { leadCountryMismatch, leadsWithoutCountryCode } from '@/lib/campaign-lead-countries';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import {
   CUSTOMER_WAIT_RANGE,
@@ -86,6 +86,13 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
        sample this small is still worth saying something about when they all
        agree, which the share test below insists on. */
     minReadable: 3,
+  });
+  /* Separate from the mismatch above, and the more serious of the two: a lead
+     with no country code is the ONLY case where this country box changes which
+     law applies. Every other lead is judged by its own number. */
+  const leadNoCountry = leadsWithoutCountryCode({
+    tally: leadTally,
+    callingIso2: selectedCountry,
   });
 
   const { data: dispositionsList = [] } = useQuery({
@@ -693,6 +700,16 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               </div>
             ) : null}
 
+            {leadNoCountry ? (
+              <div
+                className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
+                role="status"
+                data-testid="lead-no-country-code"
+              >
+                <p>{leadNoCountry.text}</p>
+              </div>
+            ) : null}
+
             <div className="flex w-full flex-col gap-1 border-t border-gray-100 pt-3">
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Only call leads with consent on file</p>
@@ -753,9 +770,6 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div className="w-full flex items-start gap-2 flex-col">
               <div className="flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Answering Machine Detection</p>
-                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700" title="Detection runs on the switch. Where the switch has the detection module this choice is applied on every campaign call; where it does not, the choice is stored and calls reach agents unscreened.">
-                  applied where the switch supports it
-                </span>
                 <span
                   className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
                   title="The switch listens for about three seconds after the call is answered. A short greeting followed by silence is a person; a greeting that keeps going is a machine. When unsure it treats the call as a person."
@@ -792,7 +806,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                         <div className="flex items-center gap-2 cursor-pointer">
                           <RadioGroupItem value="VOICEMAIL" id="VOICEMAIL" />
                           <Label htmlFor="VOICEMAIL" className="cursor-pointer">
-                            Voicemail Message
+                            Leave a message
                           </Label>
                         </div>
                       </RadioGroup>
@@ -808,7 +822,13 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                                     label: item?.name,
                                     value: item?.uuid,
                                   }))
-                                : [{ label: 'No record found!', value: '', disabled: true }]
+                                : [
+                                    {
+                                      label: 'Record one first in Settings \u203a Recordings',
+                                      value: '',
+                                      disabled: true,
+                                    },
+                                  ]
                             }
                             handleChange={(e: ISELECTVALUE | null) => {
                               setValue('dialerSetting.answering_detection_machine.value', e, {

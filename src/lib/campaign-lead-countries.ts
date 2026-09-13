@@ -29,9 +29,23 @@ export type LeadCountryTally = {
   topCount: number;
   /** topCount / readable, 0 when nothing was readable. */
   topShare: number;
+  /**
+   * How many carried no country of their own - a bare national number, or
+   * something that is not a phone number at all. These are the risky ones:
+   * the dialer reads them using the campaign's chosen country as a hint, so
+   * the label on the campaign really does decide which law applies to them.
+   */
+  withoutCountryCode: number;
 };
 
-const EMPTY: LeadCountryTally = { sampled: 0, readable: 0, topIso2: '', topCount: 0, topShare: 0 };
+const EMPTY: LeadCountryTally = {
+  sampled: 0,
+  readable: 0,
+  topIso2: '',
+  topCount: 0,
+  topShare: 0,
+  withoutCountryCode: 0,
+};
 
 /**
  * Count the countries in a list of lead numbers.
@@ -56,7 +70,8 @@ export const tallyLeadCountries = (numbers: unknown[]): LeadCountryTally => {
     counts.set(iso2, (counts.get(iso2) || 0) + 1);
   }
 
-  if (!readable) return { ...EMPTY, sampled };
+  const withoutCountryCode = Math.max(0, sampled - readable);
+  if (!readable) return { ...EMPTY, sampled, withoutCountryCode };
 
   let topIso2 = '';
   let topCount = 0;
@@ -67,7 +82,7 @@ export const tallyLeadCountries = (numbers: unknown[]): LeadCountryTally => {
     }
   }
 
-  return { sampled, readable, topIso2, topCount, topShare: topCount / readable };
+  return { sampled, readable, topIso2, topCount, topShare: topCount / readable, withoutCountryCode };
 };
 
 export type LeadCountryWarning = {
@@ -115,5 +130,55 @@ export const leadCountryMismatch = (input: {
     suggestIso2: tally.topIso2,
     suggestName: leadCountry,
     text: `${share}% of the lead numbers we looked at are ${leadCountry} numbers, but this campaign is set to call ${callingCountry}. The dialer holds every lead to the ${callingCountry} calling window in the lead's own local time, and it cannot work that out for a ${leadCountry} number - so those leads are skipped, not called.`,
+  };
+};
+
+export type LeadNoCountryWarning = {
+  /** How many leads carry no country of their own. */
+  count: number;
+  /** The country those leads will be read as, ISO alpha-2. */
+  assumedIso2: string;
+  text: string;
+};
+
+/**
+ * The sentence to show when some leads carry no country code.
+ *
+ * This is the one case where the label on the campaign really does change the
+ * law applied. Every other lead is judged by its own number: a +91 lead in a
+ * campaign marked Saudi is called under India's rules, whatever the campaign
+ * says. But a lead stored as bare digits has no country in it, so the dialer
+ * reads it using the campaign's chosen country as a hint - and if those digits
+ * happen to be valid there, it is treated as a local number and called under
+ * that country's hours.
+ *
+ * So: say how many, say which country they will be taken to be, and let the
+ * person fix the list rather than discovering it from a held lead later.
+ * Silent when every lead carries its own country, which is the normal case.
+ */
+export const leadsWithoutCountryCode = (input: {
+  tally: LeadCountryTally;
+  /** The country the campaign says it is calling, ISO alpha-2. */
+  callingIso2: string;
+}): LeadNoCountryWarning | null => {
+  const count = Number(input?.tally?.withoutCountryCode) || 0;
+  if (count < 1) return null;
+  const calling = String(input.callingIso2 || '')
+    .trim()
+    .toUpperCase();
+  const one = count === 1;
+  const subject = one ? '1 lead has' : `${count} leads have`;
+  if (!calling) {
+    return {
+      count,
+      assumedIso2: '',
+      text: `${subject} no country code, so the dialer cannot tell which country ${one ? 'it is' : 'they are'} in. Pick the country this campaign calls, or store the numbers in full international form (+country code), or ${one ? 'it will be held' : 'they will be held'} rather than called.`,
+    };
+  }
+  const callingCountry = getCountryName(calling) || calling;
+  return {
+    count,
+    assumedIso2: calling,
+    text: `${subject} no country code, so ${one ? 'it will be read as a' : 'they will be read as'} ${callingCountry} number${one ? '' : 's'} and called under ${callingCountry} hours. If ${one ? 'it is' : 'they are'} somewhere else, store ${one ? 'it' : 'them'} in full international form (+country code) - this is the only case where the campaign's country decides the rule instead of the number itself.`,
   };
 };

@@ -5,7 +5,7 @@ import { DIALER_TYPE } from '../consts';
 import { getCountryName } from '@/lib/company-default-country';
 import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
 import { hoursCompliance, zoneCountryMismatch } from '@/lib/campaign-compliance';
-import { leadCountryMismatch } from '@/lib/campaign-lead-countries';
+import { leadCountryMismatch, leadsWithoutCountryCode } from '@/lib/campaign-lead-countries';
 import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import countriesData from '@/assets/json/countries.json';
 import { getCallingRules } from '@/services/api';
@@ -51,6 +51,12 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
     tally: leadTally,
     callingIso2: countryChoice.iso2,
     minReadable: 3,
+  });
+  /* The more serious of the two: a lead with no country code is the only case
+     where the campaign's country changes which law applies to it. */
+  const leadNoCountry = leadsWithoutCountryCode({
+    tally: leadTally,
+    callingIso2: countryChoice.iso2,
   });
 
   const countrySentence =
@@ -160,6 +166,13 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
                       </span>,
                     ]
                   : []),
+                ...(leadNoCountry
+                  ? [
+                      <span key="lead-no-country" className="text-amber-700">
+                        {leadNoCountry.text}
+                      </span>,
+                    ]
+                  : []),
               ]),
         ],
       },
@@ -263,7 +276,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         ],
       },
     ],
-    [v, dialMethod, groupList, callingRules, countrySentence, leadMismatch],
+    [v, dialMethod, groupList, callingRules, countrySentence, leadMismatch, leadNoCountry],
   );
 
   return (

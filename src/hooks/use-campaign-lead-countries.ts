@@ -37,6 +37,7 @@ const EMPTY_TALLY: LeadCountryTally = {
   topIso2: '',
   topCount: 0,
   topShare: 0,
+  withoutCountryCode: 0,
 };
 
 export const useCampaignLeadCountries = (
