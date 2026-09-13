@@ -1069,6 +1069,10 @@ const DialpadEndedScreen = ({
                 }
               : {}),
             callback_scheduled_date: callbackScheduledDate,
+            /* "Call me back" books the lead to this agent (its ownerExtension);
+               "anyone on the team" leaves it to whoever is free next. The
+               server has honoured this since the 13 Sep campaign-api install. */
+            callback_owner: isOwnCallback ? 'ME' : 'ANYONE',
           });
           handleAlert({
             text: `Callback booked for ${moment(selectedDateTime).format('D MMM, h:mm a')}${
