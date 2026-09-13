@@ -11,6 +11,7 @@ import {
 import {
   CAMPAIGN_TABS_STORAGE_KEY,
   autoJoinDecision,
+  checkHeldRingRecord,
   clearCampaignLeftMarks,
   dropRingTab,
   electRingOwner,
@@ -22,7 +23,9 @@ import {
   publishRingTab,
   readRingTabs,
   rememberCampaignLeft,
+  shouldDropHeldRing,
   splitAssignedCampaigns,
+  withoutCampaignIds,
 } from '@/lib/campaign-auto-join';
 import { describeCampaignActivity } from '@/lib/campaign-live-activity';
 import { emitWithAck } from '@/lib/socket-ack';
@@ -51,7 +54,7 @@ import {
   getRunningCampaigns,
   makeCallQueueAvailable,
 } from '@/services/api';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Info, Loader2, Mic, RefreshCcw, X } from 'lucide-react';
 
@@ -144,6 +147,7 @@ const MyCampaignListStandalone = () => {
     sipContact,
   } = useDialpad();
   const { user } = useUser();
+  const queryClient = useQueryClient();
   /* Duty, not presence: the header's chip and this screen read the same row,
      so "on duty" can never mean two things. The query is the one the header
      already runs - react-query shares it by key, so this adds no polling. */
@@ -292,7 +296,13 @@ const MyCampaignListStandalone = () => {
     return electRingOwner(readRingTabs()) === tabIdRef.current;
   }, [tabsVersion, boardClock]);
 
-  const { data: campaignList = [], isLoading: isCampaignListLoading } = useQuery({
+  const {
+    data: campaignList = [],
+    isLoading: isCampaignListLoading,
+    /* A failed read is not an empty list, and must never be treated as proof
+       that a campaign has gone away. */
+    isSuccess: isCampaignListLoaded,
+  } = useQuery({
     queryKey: ['getRunningCampaignsList'],
     queryFn: () => getRunningCampaigns(),
     select: (data) => data?.data?.data?.result?.rows || [],
@@ -320,16 +330,32 @@ const MyCampaignListStandalone = () => {
       rows: data?.data?.data?.result?.rows || [],
       total: Number(data?.data?.data?.result?.total) || 0,
     }),
-    staleTime: 60 * 1000,
+    staleTime: 30 * 1000,
     refetchOnWindowFocus: false,
   });
+
+  /* The ids this person can work right now, straight from the member-scoped
+     list. Used twice: to keep a campaign out of the "not running" section
+     when the running list already has it, and to judge the ring record this
+     browser is holding. */
+  const workableCampaignIds = useMemo(
+    () =>
+      (campaignList as any[])
+        .map((row: any) => String(row?._id || '').trim())
+        .filter(Boolean),
+    [campaignList],
+  );
 
   const assignedNotRunning = useMemo(() => {
     const mine = (companyCampaigns.rows || []).filter((row: any) =>
       isCampaignMember(row, userDetailsPayload.user_uuid),
     );
-    return splitAssignedCampaigns(mine).notRunning;
-  }, [companyCampaigns, userDetailsPayload.user_uuid]);
+    /* The two lists are read at two moments and disagree the instant a
+       campaign is started: the owner saw "1234sk · Processing" on a card and
+       "1234sk · Not started" below it at the same time. The running list is
+       the authority for anything it names. */
+    return splitAssignedCampaigns(withoutCampaignIds(mine, workableCampaignIds)).notRunning;
+  }, [companyCampaigns, userDetailsPayload.user_uuid, workableCampaignIds]);
 
   /* Said plainly rather than silently truncated: the company list is read one
      page deep, so a very large company could have assigned campaigns this
@@ -449,6 +475,62 @@ const MyCampaignListStandalone = () => {
     setJoinedCampaignId(null);
     setActiveCampaign(null);
   }, [activeCampaign, setActiveCampaign, setJoinedCampaignId]);
+
+  /* ── the ring record has to earn the right to block a join ───────────────
+     On 13 Sep the owner made a fresh campaign, was a member of it, and the
+     workspace answered "You are working another campaign. Leave it first to
+     join this one." The browser was holding a ring record for campaign
+     6aa68597…, which had since been DELETED - and nothing had ever checked
+     that record against the server, so it refused every campaign he tried
+     until his storage was cleared by hand. A held campaign now has to still
+     be one he is assigned to AND still running; anything else is rubbish and
+     goes, quietly, with the join allowed through. */
+  useEffect(() => {
+    const verdict = checkHeldRingRecord({
+      record: browserRing,
+      workableCampaignIds,
+      /* Judged only against a list that actually arrived: a failed or
+         still-running read must never look like "the campaign is gone". */
+      listIsKnown: isCampaignListLoaded && !isCampaignListLoading,
+    });
+    if (!shouldDropHeldRing(verdict)) return;
+    console.log(
+      `[campaign] dropping the held ring record for ${browserRing.campaignId}: ${
+        verdict === 'expired' ? 'it is older than a shift' : 'that campaign is no longer yours to work'
+      }`,
+    );
+    clearCampaignRingContact();
+    if (joinedCampaignId && joinedCampaignId === browserRing.campaignId) {
+      setJoinedCampaignId(null);
+      setRosterCampaignId(null);
+      setActiveCampaign(null);
+    }
+    setRingRecordVersion((version) => version + 1);
+  }, [
+    browserRing,
+    isCampaignListLoaded,
+    isCampaignListLoading,
+    joinedCampaignId,
+    setActiveCampaign,
+    setJoinedCampaignId,
+    workableCampaignIds,
+  ]);
+
+  /* When the running list changes - a campaign started, finished or was
+     paused - the company-wide read behind the "not running" section is out of
+     date by definition. Re-read it once, rather than leaving a paused
+     campaign invisible in both lists until the page is reloaded. */
+  const runningIdsKey = workableCampaignIds.join(',');
+  const lastRunningIdsKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isCampaignListLoaded || isCampaignListLoading) return;
+    if (lastRunningIdsKeyRef.current === runningIdsKey) return;
+    const isFirstSight = lastRunningIdsKeyRef.current === null;
+    lastRunningIdsKeyRef.current = runningIdsKey;
+    /* The first load already fetched both lists. */
+    if (isFirstSight) return;
+    queryClient.invalidateQueries({ queryKey: ['assignedCampaignsNotRunning'] });
+  }, [isCampaignListLoaded, isCampaignListLoading, queryClient, runningIdsKey]);
 
   const toNumber = (value: any) => {
     const parsed = Number(value);
@@ -1248,20 +1330,29 @@ const MyCampaignListStandalone = () => {
                             key={campaign?._id}
                             className="flex flex-col justify-between min-h-32 group rounded-xl border border-slate-200 bg-white px-4 py-3 hover:border-slate-300"
                           >
-                            <div className="gap-3  items-start justify-between sm:gap-3 xs:flex-col sm:flex-row flex">
-                              <div className="min-w-0 flex-1 sm:mb-0 mb-2">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <p className="text-base font-semibold text-slate-900 truncate">
+                            {/* One column, always. The old row put up to three
+                                buttons beside the name with shrink-0, and the
+                                cards are only ~480px wide at two and three
+                                columns: the name was squeezed under the
+                                badges until it could not be read and the
+                                "joined in another tab" sentence came out one
+                                word per line. The name and the message get
+                                the full width of the card; the actions wrap
+                                underneath. */}
+                            <div className="flex flex-col gap-2">
+                              <div className="min-w-0">
+                                <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <p className="min-w-0 max-w-full truncate text-base font-semibold text-slate-900">
                                     {campaign?.name || 'Untitled Campaign'}
                                   </p>
                                   <div
-                                    className={`px-3 py-1 w-fit whitespace-nowrap  text-center rounded-md text-xs font-medium ${statusBadge.className}`}
+                                    className={`shrink-0 px-3 py-1 w-fit whitespace-nowrap text-center rounded-md text-xs font-medium ${statusBadge.className}`}
                                   >
                                     {statusBadge.label}
                                   </div>
                                   {isJoined && (
                                     <span
-                                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                                      className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
                                         join.ringsHere
                                           ? 'bg-ucass-active-bg text-ucass-active border-ucass-active-bg'
                                           : 'bg-amber-50 text-amber-700 border-amber-200'
@@ -1283,7 +1374,7 @@ const MyCampaignListStandalone = () => {
                                     three windows and only the last one was
                                     rung. Say which window holds the call. */}
                                 {join.note ? (
-                                  <p className="mt-1 text-[11px] font-medium text-amber-700">
+                                  <p className="mt-1 text-[11px] font-medium text-amber-700 break-words">
                                     {join.note}
                                   </p>
                                 ) : null}
@@ -1294,7 +1385,7 @@ const MyCampaignListStandalone = () => {
                                     but not a dialog and not a toast for every
                                     campaign at the start of a shift. */}
                                 {autoJoinedCampaignId === campaign?._id && join.ringsHere ? (
-                                  <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                                  <p className="mt-1 text-[11px] font-medium text-emerald-700 break-words">
                                     Joined automatically — you are on duty
                                   </p>
                                 ) : null}
@@ -1327,7 +1418,7 @@ const MyCampaignListStandalone = () => {
                               </div>
 
                               {isJoined ? (
-                                <div className="flex shrink-0 items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   {/* Leaving is not the only thing you might
                                       want to do to a campaign you are in. An
                                       agent who closed the dialer had no way
@@ -1338,21 +1429,21 @@ const MyCampaignListStandalone = () => {
                                     <button
                                       onClick={() => handleRingThisTab(campaign)}
                                       disabled={hasActionPending}
-                                      className="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                      className="cursor-pointer whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                       {isActionPending ? 'Moving the ring...' : 'Ring this tab instead'}
                                     </button>
                                   ) : null}
                                   <button
                                     onClick={() => openDialpad('maxi')}
-                                    className="shrink-0 cursor-pointer rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+                                    className="cursor-pointer whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
                                   >
                                     Open dialer
                                   </button>
                                   <button
                                     onClick={() => handleLeaveCampaign(campaign)}
                                     disabled={hasActionPending}
-                                    className="shrink-0 px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
+                                    className="whitespace-nowrap px-3 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
                                   >
                                     {isActionPending ? 'Leaving...' : 'Leave'}
                                   </button>
@@ -1361,7 +1452,7 @@ const MyCampaignListStandalone = () => {
                                 <button
                                   onClick={() => handleJoinCampaign(campaign)}
                                   disabled={hasActionPending || join.action !== 'join'}
-                                  className="shrink-0 px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-emerald-600 text-white border-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed"
+                                  className="w-fit whitespace-nowrap px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-emerald-600 text-white border-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed"
                                 >
                                   {join.buttonLabel}
                                 </button>

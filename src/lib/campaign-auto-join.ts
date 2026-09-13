@@ -102,6 +102,26 @@ export const splitAssignedCampaigns = <T,>(
   return { running, notRunning };
 };
 
+/**
+ * Drop rows whose id is in `ids`.
+ *
+ * The running list and the company list are two reads taken at two moments,
+ * and they disagree the instant an administrator starts a campaign: on 13 Sep
+ * the owner saw "1234sk · Processing" on a running card and "1234sk · Not
+ * started" in the assigned list underneath it, at the same time. The running
+ * list is member-scoped and answers the only question that matters here -
+ * which campaigns can be worked now - so it wins, and anything it names is
+ * removed from the other list rather than shown twice with two states.
+ */
+export const withoutCampaignIds = <T,>(rows: T[], ids: Iterable<unknown>): T[] => {
+  const drop = new Set<string>();
+  for (const id of ids || []) {
+    const value = String(id ?? '').trim();
+    if (value) drop.add(value);
+  }
+  return (Array.isArray(rows) ? rows : []).filter((row) => !drop.has(idOf(row)));
+};
+
 /** Merge two lists of campaign rows, keeping the first row seen for each id. */
 export const mergeCampaignRows = <T,>(...lists: Array<T[] | undefined | null>): T[] => {
   const seen = new Set<string>();
@@ -250,6 +270,19 @@ export type RingTab = {
 export const TAB_STALE_MS = 20000;
 
 /**
+ * A heartbeat is fresh when it is recent AND not from the future. The future
+ * half matters: a record written by a machine whose clock was ahead - or one
+ * left behind by a clock change - would otherwise win the election for ever
+ * and no tab could take the ring back.
+ */
+export const isFreshStamp = (stamp: number, now: number, windowMs: number): boolean => {
+  const value = Number(stamp) || 0;
+  if (value <= 0) return false;
+  const age = now - value;
+  return age <= windowMs && age >= -windowMs;
+};
+
+/**
  * Exactly one winner, decided the same way in every tab so they cannot
  * disagree: a tab the agent is looking at beats one they are not, the more
  * recently active of two equals wins, and a dead heat is broken on the tab id
@@ -261,7 +294,7 @@ export const electRingOwner = (
   staleMs: number = TAB_STALE_MS,
 ): string => {
   const live = (Array.isArray(tabs) ? tabs : []).filter(
-    (tab) => tab && String(tab.tabId || '') && now - Number(tab.lastSeen || 0) <= staleMs,
+    (tab) => tab && String(tab.tabId || '') && isFreshStamp(Number(tab.lastSeen || 0), now, staleMs),
   );
   if (!live.length) return '';
   const best = live.reduce((winner, tab) => {
@@ -340,7 +373,7 @@ export const publishRingTab = (
       const lastSeen = Number(value?.lastSeen) || 0;
       /* Prune as we go: a tab that was closed without a pagehide would
          otherwise keep the ring for ever. */
-      if (key !== id && now - lastSeen <= staleMs) {
+      if (key !== id && isFreshStamp(lastSeen, now, staleMs)) {
         next[key] = { visible: Boolean(value?.visible), lastSeen };
       }
     });
@@ -363,7 +396,7 @@ export const readRingTabs = (
       visible: Boolean(value?.visible),
       lastSeen: Number(value?.lastSeen) || 0,
     }))
-    .filter((tab) => now - tab.lastSeen <= staleMs);
+    .filter((tab) => isFreshStamp(tab.lastSeen, now, staleMs));
 };
 
 export const dropRingTab = (tabId: unknown, store?: MinimalStorage | null): void => {
@@ -424,6 +457,65 @@ export const forgetCampaignLeft = (campaignId: unknown, store?: MinimalStorage |
   delete next[id];
   writeJson(target, CAMPAIGN_LEFT_STORAGE_KEY, next);
 };
+
+/* ── is the ring record this browser is holding still worth anything? ────── */
+
+/** A ring record older than a shift is not evidence of anything. */
+export const RING_RECORD_TTL_MS = 12 * 60 * 60 * 1000;
+
+export type HeldRingVerdict =
+  /** Nothing is held. */
+  | 'empty'
+  /** The running list has not arrived, so nothing can be judged yet. */
+  | 'unknown'
+  /** Held, and the campaign is one this person can work right now. */
+  | 'valid'
+  /** Written too long ago to mean anything. */
+  | 'expired'
+  /** Deleted, completed, paused, or this person is no longer a member. */
+  | 'campaign_gone';
+
+/**
+ * The 13 Sep lock-out.
+ *
+ * `mcm_campaign_ring` held `{campaignId: 6aa68597…}` for a campaign that had
+ * since been DELETED. Nothing ever checked it against the server, so the
+ * "you are working another campaign" guard fired on every campaign the owner
+ * tried afterwards - including a brand-new one he was a member of - and the
+ * only way out was clearing the browser's storage by hand. A record that
+ * names a campaign the person cannot work is not a reason to refuse them; it
+ * is rubbish, and it is dropped.
+ *
+ * Judged only once the workable list is known, so a page that is still
+ * loading never throws away a good record.
+ */
+export const checkHeldRingRecord = (input: {
+  record: { campaignId?: unknown; at?: unknown } | null | undefined;
+  /** Ids of the campaigns this person is assigned to and could work now. */
+  workableCampaignIds: Iterable<unknown>;
+  /** False while that list has not arrived. */
+  listIsKnown: boolean;
+  now?: number;
+  ttlMs?: number;
+}): HeldRingVerdict => {
+  const held = String(input.record?.campaignId ?? '').trim();
+  if (!held) return 'empty';
+
+  const now = Number(input.now) || Date.now();
+  const ttl = Number(input.ttlMs) || RING_RECORD_TTL_MS;
+  if (!isFreshStamp(Number(input.record?.at) || 0, now, ttl)) return 'expired';
+
+  if (!input.listIsKnown) return 'unknown';
+
+  for (const id of input.workableCampaignIds || []) {
+    if (String(id ?? '').trim() === held) return 'valid';
+  }
+  return 'campaign_gone';
+};
+
+/** The verdicts that mean the record must be thrown away. */
+export const shouldDropHeldRing = (verdict: HeldRingVerdict): boolean =>
+  verdict === 'expired' || verdict === 'campaign_gone';
 
 /** Going off duty and coming back is a fresh start, which is what the agent
  *  means by it. */

@@ -7,6 +7,7 @@ import {
   TAB_STALE_MS,
   autoJoinDecision,
   campaignRunState,
+  checkHeldRingRecord,
   clearCampaignLeftMarks,
   dropRingTab,
   electRingOwner,
@@ -18,7 +19,9 @@ import {
   publishRingTab,
   readRingTabs,
   rememberCampaignLeft,
+  shouldDropHeldRing,
   splitAssignedCampaigns,
+  withoutCampaignIds,
 } from './campaign-auto-join';
 
 const memoryStore = () => {
@@ -319,4 +322,110 @@ test('storage that throws never stops the screen', () => {
   assert.deepEqual(readRingTabs(angry, now), []);
   assert.equal(hasCampaignLeft('c1', now, angry), false);
   assert.doesNotThrow(() => clearCampaignLeftMarks(angry));
+});
+
+/* ── the held ring record has to earn the right to block a join ──────────── */
+
+const HELD = {
+  record: { campaignId: 'held', at: now },
+  workableCampaignIds: ['held', 'other'],
+  listIsKnown: true,
+  now,
+};
+
+test('a held campaign that is still assigned and still running is valid', () => {
+  const verdict = checkHeldRingRecord(HELD);
+  assert.equal(verdict, 'valid');
+  assert.equal(shouldDropHeldRing(verdict), false);
+});
+
+test('a held campaign that has been deleted no longer blocks anything', () => {
+  /* 13 Sep: mcm_campaign_ring held 6aa68597…, the campaign was deleted, and
+     every later join was refused with "you are working another campaign". */
+  const verdict = checkHeldRingRecord({ ...HELD, workableCampaignIds: ['1234sk'] });
+  assert.equal(verdict, 'campaign_gone');
+  assert.equal(shouldDropHeldRing(verdict), true);
+});
+
+test('a held campaign that completed or paused is dropped the same way', () => {
+  /* Completed and paused campaigns are simply not in the workable list. */
+  assert.equal(checkHeldRingRecord({ ...HELD, workableCampaignIds: [] }), 'campaign_gone');
+});
+
+test('a held campaign this person is no longer a member of is dropped', () => {
+  assert.equal(
+    checkHeldRingRecord({ ...HELD, workableCampaignIds: ['somebody-elses-campaign'] }),
+    'campaign_gone',
+  );
+});
+
+test('a record older than a shift is not evidence of anything', () => {
+  assert.equal(
+    checkHeldRingRecord({ ...HELD, now: now + 13 * 60 * 60 * 1000 }),
+    'expired',
+  );
+  assert.equal(checkHeldRingRecord({ ...HELD, record: { campaignId: 'held' } }), 'expired');
+  assert.equal(
+    checkHeldRingRecord({ ...HELD, record: { campaignId: 'held', at: 0 } }),
+    'expired',
+  );
+  /* Still inside the shift, still valid. */
+  assert.equal(checkHeldRingRecord({ ...HELD, now: now + 11 * 60 * 60 * 1000 }), 'valid');
+});
+
+test('nothing is judged while the list has not arrived', () => {
+  const verdict = checkHeldRingRecord({ ...HELD, listIsKnown: false, workableCampaignIds: [] });
+  assert.equal(verdict, 'unknown');
+  assert.equal(shouldDropHeldRing(verdict), false);
+});
+
+test('an empty record is empty, not a problem to fix', () => {
+  assert.equal(checkHeldRingRecord({ ...HELD, record: null }), 'empty');
+  assert.equal(checkHeldRingRecord({ ...HELD, record: { campaignId: '  ' } }), 'empty');
+  assert.equal(shouldDropHeldRing('empty'), false);
+});
+
+test('a dropped record lets the very join it was blocking through', () => {
+  /* The whole point: the guard reads the held campaign, so once the record is
+     gone the decision is taken on the campaign in front of the agent. */
+  const blocked = autoJoinDecision(ready({ joinedCampaignId: 'a-deleted-campaign' }));
+  assert.equal(blocked.block, 'other_campaign');
+  const afterDrop = autoJoinDecision(ready({ joinedCampaignId: '' }));
+  assert.equal(afterDrop.join, true);
+});
+
+/* ── one campaign, one place ─────────────────────────────────────────────── */
+
+test('a campaign on a running card is never also in the assigned list', () => {
+  /* The owner saw "1234sk · Processing" and "1234sk · Not started" at once,
+     because the company read was taken before the campaign was started. */
+  const companyRows = [
+    campaign({ _id: '1234sk', campaignStatus: 'NEW' }),
+    campaign({ _id: 'other', campaignStatus: 'PAUSE' }),
+  ];
+  const { notRunning } = splitAssignedCampaigns(withoutCampaignIds(companyRows, ['1234sk']));
+  assert.deepEqual(
+    notRunning.map((row: any) => row.campaign._id),
+    ['other'],
+  );
+});
+
+test('dropping ids ignores blanks and leaves everything else alone', () => {
+  const rows = [campaign({ _id: 'a' }), campaign({ _id: 'b' })];
+  assert.equal(withoutCampaignIds(rows, []).length, 2);
+  assert.equal(withoutCampaignIds(rows, ['', null, undefined]).length, 2);
+  assert.equal(withoutCampaignIds(rows, ['a']).length, 1);
+});
+
+/* ── a clock that runs ahead must not keep the ring for ever ─────────────── */
+
+test('a heartbeat from the future is not fresh', () => {
+  const owner = electRingOwner(
+    [
+      { tabId: 'future', visible: true, lastSeen: now + TAB_STALE_MS * 3 },
+      { tabId: 'here', visible: false, lastSeen: now },
+    ],
+    now,
+  );
+  assert.equal(owner, 'here');
 });

@@ -222,17 +222,24 @@ export const readCampaignRingContact = (
  */
 export const readCampaignRingRecord = (
   store?: MinimalStorage | null,
-): { campaignId: string; contact: string } => {
+): { campaignId: string; contact: string; at: number } => {
+  const empty = { campaignId: '', contact: '', at: 0 };
   const target = storage(store);
-  if (!target) return { campaignId: '', contact: '' };
+  if (!target) return empty;
   try {
     const parsed = JSON.parse(
       target.getItem(CAMPAIGN_RING_STORAGE_KEY) || 'null',
     ) as RingRecord | null;
-    if (!parsed) return { campaignId: '', contact: '' };
-    return { campaignId: clean(parsed.campaignId), contact: clean(parsed.contact) };
+    if (!parsed) return empty;
+    return {
+      campaignId: clean(parsed.campaignId),
+      contact: clean(parsed.contact),
+      /* When it was written. A record with no timestamp, or one from another
+         day, is not evidence of anything - see checkHeldRingRecord. */
+      at: Number(parsed.at) || 0,
+    };
   } catch {
-    return { campaignId: '', contact: '' };
+    return empty;
   }
 };
 
