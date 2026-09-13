@@ -6,6 +6,7 @@ import {
   attemptsText,
   contactCsvRow,
   contactFilterCount,
+  contactHold,
   contactLastResult,
   contactStatus,
   leadLocalZone,
@@ -152,4 +153,37 @@ test('the export row carries what is on screen, in the same words', () => {
       '2026-09-13T10:00:00.000Z',
     ],
   );
+});
+
+/* ── a held contact says why and until when ─────────────────────────── */
+
+test('contactHold: a lead the legal window pushed to later carries its sentence and the due time', () => {
+  const now = new Date('2026-09-13T16:00:00.000Z');
+  const hold = contactHold(
+    { requestStatus: 'SCHEDULED', startExecutionDate: '2026-09-15T03:30:00.000Z', dialerHeldReason: 'It is 9:30 pm for this number; calls resume at 9 am there.' },
+    now,
+  );
+  assert.deepEqual(hold, { reason: 'It is 9:30 pm for this number; calls resume at 9 am there.', until: new Date('2026-09-15T03:30:00.000Z') });
+});
+
+test('contactHold: once the due time has passed the old reason is history', () => {
+  const now = new Date('2026-09-13T16:00:00.000Z');
+  assert.equal(contactHold({ requestStatus: 'SCHEDULED', startExecutionDate: '2026-09-13T15:00:00.000Z', dialerHeldReason: 'stale' }, now), null);
+});
+
+test('contactHold: a callback booked for later is a hold with its own words; a due-now lead is not held', () => {
+  const now = new Date('2026-09-13T16:00:00.000Z');
+  assert.deepEqual(contactHold({ requestStatus: 'CALLBACK_SCHEDULED', startExecutionDate: '2026-09-14T09:00:00.000Z' }, now), {
+    reason: 'Callback booked',
+    until: new Date('2026-09-14T09:00:00.000Z'),
+  });
+  assert.equal(contactHold({ requestStatus: 'SCHEDULED', startExecutionDate: null }, now), null);
+});
+
+test('contactHold: finished, in-progress and do-not-call leads are never "held"', () => {
+  const now = new Date('2026-09-13T16:00:00.000Z');
+  assert.equal(contactHold({ requestStatus: 'COMPLETED', startExecutionDate: '2026-09-20T00:00:00.000Z', dialerHeldReason: 'x' }, now), null);
+  assert.equal(contactHold({ requestStatus: 'IN_PROCESS', startExecutionDate: '2026-09-20T00:00:00.000Z' }, now), null);
+  assert.equal(contactHold({ requestStatus: 'SCHEDULED', isDnc: true, startExecutionDate: '2026-09-20T00:00:00.000Z', dialerHeldReason: 'x' }, now), null);
+  assert.equal(contactHold(null, now), null);
 });

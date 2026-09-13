@@ -7,14 +7,24 @@ const ACTIVE_MONITORING_STATUSES = [
   'waiting',
 ] as const;
 
+/* The board's rows come from `dash-live-calls-response` (the server's live_calls
+   collection, refreshed while a monitoring screen is open). `live-calls-response`
+   is emitted by no service any more, so it is only a fallback, never preferred. */
 export const getMonitoringLiveCalls = (liveCalls?: any[], eventLiveCallsData?: any[]) => {
-  if (Array.isArray(liveCalls) && liveCalls.length > 0) return liveCalls;
-  return Array.isArray(eventLiveCallsData) ? eventLiveCallsData : [];
+  if (Array.isArray(eventLiveCallsData) && eventLiveCallsData.length > 0) return eventLiveCallsData;
+  return Array.isArray(liveCalls) ? liveCalls : [];
 };
 
-export const isActiveMonitoringCall = (call: any) =>
-  ACTIVE_MONITORING_STATUSES.includes(String(call?.status || '') as any) ||
-  call?.call_type === 'conference';
+/* A call whose first event arrived before the switch named a status (call-start
+   with status null) is live until something ends it; hiding it made a new call
+   invisible for its first seconds. */
+export const isActiveMonitoringCall = (call: any) => {
+  if (!call) return false;
+  if (call?.call_type === 'conference') return true;
+  const status = String(call?.status || '').trim();
+  if (!status) return !call?.ended_at && !call?.hangup_cause;
+  return ACTIVE_MONITORING_STATUSES.includes(status as any);
+};
 
 const normalizeMonitoringValue = (value: unknown) =>
   String(value ?? '')

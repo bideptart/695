@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import moment from 'moment';
 
 import { Ic } from '@/components/mcm/icons';
 import { downloadCsv } from '@/lib/csv-download';
@@ -11,6 +10,7 @@ import {
   attemptsText,
   contactCsvRow,
   contactFilterCount,
+  contactHold,
   contactLastResult,
   contactStatus,
   leadLocalZone,
@@ -18,6 +18,8 @@ import {
   type CampaignContactRow,
 } from '@/lib/campaign-contact-words';
 import useDebounce from '@/hooks/use-debounce';
+import { usePlatformClock } from '@/hooks/use-platform-clock';
+import { timeAgoText } from '@/lib/platform-clock';
 import { LEAD_TABS_CONST } from '@/pages/leads/const';
 import { fmt, num } from '../campaign-ui';
 import { useCampaignLeads } from '../campaign-report-data';
@@ -53,6 +55,8 @@ const ContactsTab = ({
   isRunning: boolean;
 }) => {
   const navigate = useNavigate();
+  /* Row times are written in the header clock's zone, with how long ago. */
+  const { now, timeZone: clockZone } = usePlatformClock(15000);
   const [filterId, setFilterId] = useState('all');
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -106,7 +110,13 @@ const ContactsTab = ({
 
       <div
         className="pc-body"
-        style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingBottom: 0 }}
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 6,
+          alignItems: 'center',
+          paddingBottom: 0,
+        }}
       >
         {CONTACT_FILTERS.map((item) => {
           const count = contactFilterCount(item.id, states);
@@ -190,6 +200,18 @@ const ContactsTab = ({
                 const [first, last] = splitContactName(row?.contactName);
                 const status = contactStatus(row);
                 const zone = leadLocalZone(row?.contactNumber);
+                /* Which gate is holding this lead, and until when - the
+                   dialer already records both; nothing showed them. */
+                const hold = contactHold(row, now);
+                const holdUntil = hold?.until
+                  ? new Intl.DateTimeFormat(undefined, {
+                      timeZone: clockZone || undefined,
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }).format(hold.until)
+                  : '';
                 return (
                   <tr key={`${row?.contactNumber || 'row'}-${index}`}>
                     <td>
@@ -204,13 +226,17 @@ const ContactsTab = ({
                     ) : null}
                     {anyZone ? (
                       <td style={{ color: 'var(--ink-3)' }}>
-                        {zone.zone || zone.iso2 || (
-                          <span style={{ color: 'var(--ink-4)' }}>—</span>
-                        )}
+                        {zone.zone || zone.iso2 || <span style={{ color: 'var(--ink-4)' }}>—</span>}
                       </td>
                     ) : null}
                     <td>
                       <span className={`tag ${status.tone}`}>{status.label}</span>
+                      {hold ? (
+                        <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 2, maxWidth: 260 }}>
+                          Held: {hold.reason}
+                          {holdUntil ? ` · until ${holdUntil}` : ''}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="num">
                       {attemptsText(row?.totalCallAttempts, maxAttemptsPerRecord)}
@@ -226,9 +252,9 @@ const ContactsTab = ({
                     </td>
                     <td className="num" style={{ color: 'var(--ink-3)' }}>
                       {row?.callEndTime
-                        ? moment(row.callEndTime).format('DD MMM HH:mm')
+                        ? timeAgoText(row.callEndTime, now, clockZone)
                         : row?.createdAt
-                          ? moment(row.createdAt).format('DD MMM HH:mm')
+                          ? timeAgoText(row.createdAt, now, clockZone)
                           : '—'}
                     </td>
                   </tr>

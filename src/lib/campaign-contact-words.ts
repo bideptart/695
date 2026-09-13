@@ -43,6 +43,33 @@ export type CampaignContactRow = {
   duration?: number | string | null;
   campaignDetail?: Record<string, unknown> | null;
   sipcallDetail?: Array<{ sipcallId?: string | null; callId?: string | null }> | null;
+  /* A lead the dialer is holding: why, and until when it is next due. */
+  startExecutionDate?: string | Date | null;
+  dialerHeldReason?: string | null;
+};
+
+export type ContactHold = { reason: string; until: Date | null };
+
+/**
+ * Is the dialer holding this contact back, and why?
+ *
+ * Two gates decide when a lead may be rung: the campaign's own hours and the
+ * legal window of the contact's own number, and the second is stricter and
+ * silent. A lead it refuses stays SCHEDULED with a future startExecutionDate
+ * and the sentence in dialerHeldReason - which nothing showed, so "no leads
+ * after joining" read as a broken dialer. A hold is only a hold while the due
+ * time is still ahead; once it has passed the reason is history.
+ */
+export const contactHold = (row?: CampaignContactRow | null, now: Date = new Date()): ContactHold | null => {
+  if (!row || row.isDnc) return null;
+  const status = upper(row.requestStatus);
+  if (status !== 'SCHEDULED' && status !== 'CALLBACK_SCHEDULED') return null;
+  const reason = String(row.dialerHeldReason ?? '').trim();
+  const due = row.startExecutionDate ? new Date(row.startExecutionDate) : null;
+  const until = due && !Number.isNaN(due.getTime()) ? due : null;
+  if (!reason && !(until && until.getTime() > now.getTime())) return null;
+  if (until && until.getTime() <= now.getTime()) return null;
+  return { reason: reason || (status === 'CALLBACK_SCHEDULED' ? 'Callback booked' : 'Due later'), until };
 };
 
 export type ContactStatusWords = {

@@ -584,6 +584,8 @@ interface SocketEventsType {
   getAttachmentsByChatId: (payload: any, callback?: (response: any) => void) => void;
   liveCalls: Array<any>;
   setLiveCalls: any;
+  /** Ask the server for the live calls now; false when the socket or domain is not ready. */
+  refreshLiveCalls?: () => boolean;
   eventLiveCallsData: any;
   setEventLiveCallsData: any;
   callHistoryLiveUpdate: { payload: any; receivedAt: number } | null;
@@ -1990,6 +1992,28 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
 
         getSocketConnection.on(chatEvents.CALL_WAITING, (data) => {
           upsertCallCenterCall(data);
+        });
+        /* The answer and the agent of a queue call arrive on these six; they
+           were declared and never listened for, so a call never turned
+           "answered" on the board. A bridge is a lifecycle event (upsert); an
+           offer, a queue start or an update only refine a row that exists. */
+        getSocketConnection.on(chatEvents.CALL_BRIDGE, (data) => {
+          upsertCallCenterCall(data);
+        });
+        getSocketConnection.on(chatEvents.QUEUE_CALL_BRIDGE, (data) => {
+          upsertCallCenterCall(data);
+        });
+        getSocketConnection.on(chatEvents.MEMBER_BRIDGE, (data) => {
+          upsertCallCenterCall(data);
+        });
+        getSocketConnection.on(chatEvents.MEMBER_OFFERED, (data) => {
+          updateExistingCallCenterCall(data);
+        });
+        getSocketConnection.on(chatEvents.MEMBER_QUEUE_START, (data) => {
+          updateExistingCallCenterCall(data);
+        });
+        getSocketConnection.on(chatEvents.CALL_UPDATE, (data) => {
+          updateExistingCallCenterCall(data);
         });
 
         const removeEndedCallCenterCall = (data: any) => {
@@ -4658,6 +4682,17 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   const extension = user?.user_info?.extension;
   const isMeOnCall = usersOnlineStatus?.find((user: any) => user?.userId == extension)?.onCall;
 
+  /* Ask the server for the calls that are live right now. The board used to
+     ask exactly once, in the connect handler, and then only listen - a
+     monitoring screen opened mid-call showed nothing until a reload. The
+     monitoring layout calls this on an interval while it is mounted. */
+  const refreshLiveCalls = useCallback(() => {
+    const domain = user?.sip_credentials?.domain || '';
+    if (!socketEventsManager || !domain) return false;
+    socketEventsManager.emit('campaign-live-calls', { domain });
+    return true;
+  }, [socketEventsManager, user?.sip_credentials?.domain]);
+
   const handleAdminNotificationRefresh = () => {
     if (
       isRefreshingForUpdate ||
@@ -4826,6 +4861,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
         getAttachmentsByChatId,
         liveCalls,
         setLiveCalls,
+        refreshLiveCalls,
         eventLiveCallsData,
         setEventLiveCallsData,
         callHistoryLiveUpdate,
