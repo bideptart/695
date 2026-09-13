@@ -5,8 +5,25 @@ import {
   clearCampaignRingContact,
   describeCampaignJoin,
   readCampaignRingContact,
+  readCampaignRingRecord,
   writeCampaignRingContact,
 } from '@/lib/campaign-join-state';
+import {
+  CAMPAIGN_TABS_STORAGE_KEY,
+  autoJoinDecision,
+  clearCampaignLeftMarks,
+  dropRingTab,
+  electRingOwner,
+  forgetCampaignLeft,
+  hasCampaignLeft,
+  isCampaignMember,
+  makeTabId,
+  pickAutoJoinCampaign,
+  publishRingTab,
+  readRingTabs,
+  rememberCampaignLeft,
+  splitAssignedCampaigns,
+} from '@/lib/campaign-auto-join';
 import { describeCampaignActivity } from '@/lib/campaign-live-activity';
 import { emitWithAck } from '@/lib/socket-ack';
 import { Icon } from '@/assets/icons/icon';
@@ -20,6 +37,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import useDebounce from '@/hooks/use-debounce';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { CAMPAIGN_STATUS_CONST, CAMPAIGN_TYPE_NAME } from '@/pages/auto-dialer/campaign/const';
@@ -27,13 +45,15 @@ import CallQueueCard from '@/pages/dashboard/call-dashboard/Call-queue-content/c
 import NotFound from '@/assets/images/not-found-img.svg';
 import {
   campaignAnalytics,
+  /* Aliased: `campaignList` is already the name of this screen's running list. */
+  campaignList as fetchCompanyCampaigns,
   getCallQueueInvolvements,
   getRunningCampaigns,
   makeCallQueueAvailable,
 } from '@/services/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Info, Loader2, Mic, RefreshCcw, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Info, Loader2, Mic, RefreshCcw, X } from 'lucide-react';
 
 type TabKey = 'running-campaign' | 'assigned-queues';
 
@@ -124,6 +144,10 @@ const MyCampaignListStandalone = () => {
     sipContact,
   } = useDialpad();
   const { user } = useUser();
+  /* Duty, not presence: the header's chip and this screen read the same row,
+     so "on duty" can never mean two things. The query is the one the header
+     already runs - react-query shares it by key, so this adds no polling. */
+  const { mine: myDuty } = useAgentDuty();
 
   const userDetailsPayload = useMemo(
     () => ({
@@ -159,6 +183,24 @@ const MyCampaignListStandalone = () => {
      is what makes a second window stop offering Join the moment the first one
      takes the ring. */
   const [ringRecordVersion, setRingRecordVersion] = useState(0);
+  /* This window's name in the election below. One per tab, for as long as the
+     tab lives; it is never sent anywhere. */
+  const tabIdRef = useRef<string>('');
+  if (!tabIdRef.current) tabIdRef.current = makeTabId();
+  /* Bumped when any tab checks in or leaves, so the election is re-run. */
+  const [tabsVersion, setTabsVersion] = useState(0);
+  /* Whether the browser has already been given the microphone. An auto-join
+     cannot ask for it - there is no gesture to ask on - and ringing an agent
+     whose microphone is blocked is worse than not ringing them. */
+  const [microphoneGranted, setMicrophoneGranted] = useState(false);
+  /* The campaign this tab joined by itself, so the card can say so quietly. */
+  const [autoJoinedCampaignId, setAutoJoinedCampaignId] = useState<string | null>(null);
+  /* One auto-join per campaign per session: the join endpoint is idempotent
+     (a plain $set of status, state and ring_contact), but there is no reason
+     to re-assert it on every render, and dialpad-context already re-sends the
+     contact when the softphone re-registers. */
+  const autoJoinAttemptedRef = useRef<Set<string>>(new Set());
+  const [showNotRunning, setShowNotRunning] = useState(false);
   /* The engine's board, so a joined agent can see what the campaign is doing
      without opening the dialer. Pushed on the socket that is already open; no
      new request and no polling. */
@@ -168,6 +210,10 @@ const MyCampaignListStandalone = () => {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
+      if (event.key === CAMPAIGN_TABS_STORAGE_KEY) {
+        setTabsVersion((version) => version + 1);
+        return;
+      }
       if (event.key && event.key !== CAMPAIGN_RING_STORAGE_KEY) return;
       setRingRecordVersion((version) => version + 1);
     };
@@ -187,18 +233,109 @@ const MyCampaignListStandalone = () => {
     };
   }, [socketEventsManager]);
 
-  /* Re-judges the board's age and the in-flight timers; nothing is fetched. */
+  /* ── which window owns the ring ──────────────────────────────────────────
+     Joining names a tab: the agent's row keeps one `ring_contact` and the
+     queue script rings that one contact. Auto-joining from every open tab
+     would therefore hand the ring to whichever tab happened to run last and
+     leave the agent staring at a window that never rings - the 12 Sep fault.
+     So each tab says it is alive here, and every tab elects the same winner
+     from the same record: the one on screen, the more recently active of two
+     equals, the lower id in a dead heat. Only the winner auto-joins. */
+  const heartbeatRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const tabId = tabIdRef.current;
+    const beat = () => {
+      publishRingTab(tabId, document.visibilityState === 'visible', Date.now());
+      setTabsVersion((version) => version + 1);
+    };
+    heartbeatRef.current = beat;
+    beat();
+    const leave = () => dropRingTab(tabId);
+    document.addEventListener('visibilitychange', beat);
+    window.addEventListener('focus', beat);
+    window.addEventListener('blur', beat);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', beat);
+      window.removeEventListener('focus', beat);
+      window.removeEventListener('blur', beat);
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, []);
+
+  /* Re-judges the board's age and the in-flight timers; nothing is fetched.
+     The tab heartbeat rides the same tick rather than adding a timer. */
   const [boardClock, setBoardClock] = useState(0);
   useEffect(() => {
-    const id = setInterval(() => setBoardClock((clock) => clock + 1), 5000);
+    const id = setInterval(() => {
+      setBoardClock((clock) => clock + 1);
+      heartbeatRef.current();
+    }, 5000);
     return () => clearInterval(id);
   }, []);
+
+  /* What this BROWSER last pointed a ring at, whichever tab did it. A tab
+     that never pressed Join has no other way to know another one is already
+     joined, and without it this tab would offer a bare Join and take the call
+     away from the window the agent is watching. */
+  const browserRing = useMemo(() => {
+    void ringRecordVersion;
+    return readCampaignRingRecord();
+  }, [ringRecordVersion]);
+
+  const ownsRing = useMemo(() => {
+    /* tabsVersion and boardClock are read so the election is re-run when a
+       tab checks in, goes away, or simply goes stale. */
+    void tabsVersion;
+    void boardClock;
+    return electRingOwner(readRingTabs()) === tabIdRef.current;
+  }, [tabsVersion, boardClock]);
 
   const { data: campaignList = [], isLoading: isCampaignListLoading } = useQuery({
     queryKey: ['getRunningCampaignsList'],
     queryFn: () => getRunningCampaigns(),
     select: (data) => data?.data?.data?.result?.rows || [],
   });
+
+  /* The campaigns this person is assigned to that are NOT running.
+     `member-based` above answers one question - which running campaigns am I
+     on - and the workspace showed only that, so the owner assigned himself to
+     a campaign that had not been started and saw an empty screen. He read it
+     as a bug, and he was right to: the screen was hiding work he had been
+     given. The company list is the only route that carries the other states,
+     so it is read once and filtered here to the campaigns whose member list
+     names this person. Completed ones are dropped; nothing can be done with
+     them. */
+  const { data: companyCampaigns = { rows: [], total: 0 } } = useQuery({
+    queryKey: ['assignedCampaignsNotRunning'],
+    queryFn: () =>
+      fetchCompanyCampaigns({
+        page: 1,
+        limit: 200,
+        filters: [],
+        sort: { key: 'createdAt', desc: true },
+      }),
+    select: (data: any) => ({
+      rows: data?.data?.data?.result?.rows || [],
+      total: Number(data?.data?.data?.result?.total) || 0,
+    }),
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const assignedNotRunning = useMemo(() => {
+    const mine = (companyCampaigns.rows || []).filter((row: any) =>
+      isCampaignMember(row, userDetailsPayload.user_uuid),
+    );
+    return splitAssignedCampaigns(mine).notRunning;
+  }, [companyCampaigns, userDetailsPayload.user_uuid]);
+
+  /* Said plainly rather than silently truncated: the company list is read one
+     page deep, so a very large company could have assigned campaigns this
+     screen has not seen. */
+  const assignedListIsPartial =
+    (companyCampaigns.total || 0) > (companyCampaigns.rows?.length || 0);
 
   const {
     data: callQueueData = [],
@@ -681,6 +818,8 @@ const MyCampaignListStandalone = () => {
     }
 
     setCampaignActionPendingId(_id);
+    forgetCampaignLeft(_id);
+    setAutoJoinedCampaignId(null);
     try {
       if (isServerDialed(campaign?.dialMethod)) {
         await makeCallQueueAvailable({
@@ -715,6 +854,12 @@ const MyCampaignListStandalone = () => {
   const handleJoinCampaign = async (campaign: any) => {
     if (joinedCampaignId === campaign?._id || campaignActionPendingId) return;
     if (joinedCampaignId && joinedCampaignId !== campaign?._id) return;
+
+    /* Pressing Join withdraws an earlier Leave, and the campaign is theirs by
+       hand from here on - the card stops saying it joined them. */
+    forgetCampaignLeft(campaign?._id);
+    autoJoinAttemptedRef.current.delete(String(campaign?._id || ''));
+    setAutoJoinedCampaignId(null);
 
     if (!isRegistered) {
       handleAlert({
@@ -777,6 +922,13 @@ const MyCampaignListStandalone = () => {
     }
 
     setCampaignActionPendingId(_id);
+    /* Leaving is a decision, and it has to survive the next render: without
+       this the screen would join the agent straight back, which is the worst
+       possible answer to somebody pressing Leave. It is forgotten when they
+       press Join, or when they go off duty and come back. */
+    rememberCampaignLeft(_id);
+    setAutoJoinedCampaignId((current) => (current === _id ? null : current));
+    autoJoinAttemptedRef.current.add(_id);
     socketEventsManager?.emit('campaign-event-logs', {
       campaignDetail: {
         campaignName: campaign?.name,
@@ -816,6 +968,164 @@ const MyCampaignListStandalone = () => {
     }
   };
 
+  /* ── joining by itself ───────────────────────────────────────────────────
+     Membership plus being on duty is what makes an agent available; there is
+     no separate join step to wait for. The owner put it plainly: "we assigned
+     the agent, so as soon as the campaign is signed he should automatically
+     join if he is signed in; if he doesn't sign in that is a loss for
+     business." The rules live in lib/campaign-auto-join.ts so they can be
+     read and tested without a browser. */
+
+  /* The microphone cannot be asked for without a gesture, so an auto-join
+     only happens when it has already been granted; otherwise the card keeps
+     its Join button, which can ask. */
+  useEffect(() => {
+    let cancelled = false;
+    void getMicrophonePermissionState().then((state) => {
+      if (!cancelled) setMicrophoneGranted(state === 'granted');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [getMicrophonePermissionState, micPermissionState, myDuty?.duty]);
+
+  /* Quieter than launchCampaign: no microphone dialog (there is no gesture to
+     hang one on), no dialer thrown open over whatever the agent is doing, and
+     no red alert if the write fails - the agent did not ask for this, so a
+     failure puts the card back and says so in the console only. */
+  const runAutoJoin = useCallback(
+    async (campaign: any) => {
+      const campaignId = String(campaign?._id || '').trim();
+      if (!campaignId) return;
+      autoJoinAttemptedRef.current.add(campaignId);
+      setCampaignActionPendingId(campaignId);
+      setActiveCampaign({ ...campaign, selectedCallerId: getRandomCallerId(campaign) });
+      setJoinedCampaignId(campaignId);
+      setRosterCampaignId(campaignId);
+      try {
+        await makeCallQueueAvailable({
+          campaign_uuid: campaignId,
+          status: 'Available',
+          state: 'Waiting',
+          /* This tab's SIP identity: the elected window, and only it. */
+          sip_contact: sipContact,
+        });
+        recordRingHere(campaignId);
+        setAutoJoinedCampaignId(campaignId);
+        /* Told after the write, not before: the roster is what the supervisor
+           board reads, and it must not show an agent the dialer cannot ring. */
+        socketEventsManager?.emit('campaign-event-logs', {
+          campaignDetail: {
+            campaignName: campaign?.name,
+            campaignId,
+            companyId: campaign?.companyId,
+          },
+          eventType: 'INSERT',
+          userDetail: { ...userDetailsPayload, caller_id: campaign?.callerId },
+        });
+      } catch (error) {
+        console.error('[campaign] could not join automatically', error);
+        setJoinedCampaignId(null);
+        setRosterCampaignId(null);
+        setActiveCampaign(null);
+        setAutoJoinedCampaignId(null);
+        clearCampaignRingContact();
+        setRingRecordVersion((version) => version + 1);
+      } finally {
+        setCampaignActionPendingId(null);
+      }
+    },
+    [
+      recordRingHere,
+      setActiveCampaign,
+      setJoinedCampaignId,
+      sipContact,
+      socketEventsManager,
+      userDetailsPayload,
+    ],
+  );
+
+  useEffect(() => {
+    if (!ownsRing) return;
+    if (isCampaignListLoading || campaignActionPendingId) return;
+    /* A call, or the wrap-up panel that outlives it, both leave a session on
+       the dialpad; neither is a moment to promise the picker a free agent. */
+    const isBusy = Object.keys(sessions || {}).length > 0;
+    const picked = pickAutoJoinCampaign(campaignList as any[], (campaign: any) =>
+      autoJoinDecision({
+        campaign,
+        userUuid: userDetailsPayload.user_uuid,
+        isServerDialled: isServerDialed(campaign?.dialMethod),
+        duty: (myDuty?.duty as any) || '',
+        /* Any tab of this browser being joined counts: the ring is one
+           value, and a tab that became visible must not steal it from the
+           tab that is actually working the campaign. Moving it is a
+           deliberate act ("Ring this tab instead"), never an automatic one. */
+        joinedCampaignId: joinedCampaignId || browserRing.campaignId,
+        isBusy,
+        isRegistered,
+        hasSipContact: Boolean(sipContact),
+        microphoneGranted,
+        leftByHand: hasCampaignLeft(campaign?._id),
+        ownsRing,
+      }),
+    );
+    if (!picked) return;
+    const campaignId = String((picked.campaign as any)?._id || '');
+    if (!campaignId || autoJoinAttemptedRef.current.has(campaignId)) return;
+    void runAutoJoin(picked.campaign);
+  }, [
+    browserRing.campaignId,
+    campaignActionPendingId,
+    campaignList,
+    isCampaignListLoading,
+    isRegistered,
+    joinedCampaignId,
+    microphoneGranted,
+    myDuty?.duty,
+    ownsRing,
+    runAutoJoin,
+    sessions,
+    sipContact,
+    userDetailsPayload.user_uuid,
+  ]);
+
+  /* Going off duty leaves; coming back on duty re-joins - including a
+     campaign the agent had deliberately left, because ending a shift is how
+     a person says "start again tomorrow". Only what this screen joined by
+     itself is dropped: a campaign the agent chose to join is theirs, and duty
+     already stops the picker offering calls either way. */
+  const previousDutyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const duty = String(myDuty?.duty || '');
+    if (!duty || previousDutyRef.current === duty) return;
+    const previous = previousDutyRef.current;
+    previousDutyRef.current = duty;
+    /* First sight of the row is not a change: a reload must not wipe a Leave
+       the agent made a minute ago. */
+    if (previous === null) return;
+
+    if (duty === 'on_duty') {
+      clearCampaignLeftMarks();
+      autoJoinAttemptedRef.current.clear();
+      setRingRecordVersion((version) => version + 1);
+      return;
+    }
+
+    if (!autoJoinedCampaignId || joinedCampaignId !== autoJoinedCampaignId) return;
+    if (Object.keys(sessions || {}).length) return;
+    const campaign =
+      (campaignList as any[]).find(
+        (row: any) => String(row?._id || '') === autoJoinedCampaignId,
+      ) || activeCampaign;
+    if (!campaign) return;
+    setAutoJoinedCampaignId(null);
+    void handleLeaveCampaign(campaign);
+    /* handleLeaveCampaign and the campaign list are re-created on every
+       render, so they are deliberately not dependencies: this effect is about
+       one thing changing, the duty. */
+  }, [myDuty?.duty]);
+
   return (
     <>
       <section className="w-full bg-[#F7F9FC] flex flex-col overflow-x-auto overflow-y-hidden h-full">
@@ -823,7 +1133,8 @@ const MyCampaignListStandalone = () => {
           <div className="flex flex-col">
             <p className="text-gray-900 font-semibold text-lg leading-tight">Campaign Workspace</p>
             <p className="text-xs text-gray-500">
-              Running campaigns with quick join and assigned queues.
+              The campaigns you are assigned to, and your queues. You are joined to a
+              running campaign automatically while you are on duty.
             </p>
           </div>
         </div>
@@ -871,7 +1182,9 @@ const MyCampaignListStandalone = () => {
                     <div className="w-full h-full flex items-center justify-center">
                       <Loader variant="blue" />
                     </div>
-                  ) : campaignList?.length ? (
+                  ) : (
+                    <>
+                    {campaignList?.length ? (
                     <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                       {campaignList.map((campaign: any) => {
                         const isRefreshingAnalytics = !!refreshingCampaignIds[campaign?._id];
@@ -883,7 +1196,7 @@ const MyCampaignListStandalone = () => {
                         const join = describeCampaignJoin({
                           campaignId: campaign?._id,
                           joinedCampaignId,
-                          rosterCampaignId,
+                          rosterCampaignId: rosterCampaignId || browserRing.campaignId,
                           lastJoinedContact: readCampaignRingContact(campaign?._id),
                           myContact: sipContact,
                           isPending: isActionPending,
@@ -972,6 +1285,17 @@ const MyCampaignListStandalone = () => {
                                 {join.note ? (
                                   <p className="mt-1 text-[11px] font-medium text-amber-700">
                                     {join.note}
+                                  </p>
+                                ) : null}
+
+                                {/* Said once, quietly, with Leave beside it.
+                                    An agent who is put on a campaign without
+                                    touching anything is owed an explanation,
+                                    but not a dialog and not a toast for every
+                                    campaign at the start of a shift. */}
+                                {autoJoinedCampaignId === campaign?._id && join.ringsHere ? (
+                                  <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                                    Joined automatically — you are on duty
                                   </p>
                                 ) : null}
 
@@ -1221,6 +1545,19 @@ const MyCampaignListStandalone = () => {
                         );
                       })}
                     </div>
+                  ) : assignedNotRunning.length ? (
+                    /* Not "no campaigns found": this person has campaigns,
+                       none of them are running, and saying so is the whole
+                       point of the section below. */
+                    <div className="w-full rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center">
+                      <p className="text-sm font-semibold text-slate-700">
+                        Nothing is running for you right now
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        The campaigns you are assigned to are listed below, with the state each
+                        one is in.
+                      </p>
+                    </div>
                   ) : (
                     <div className="w-full h-full flex justify-center flex-col gap-2 items-center py-10 text-gray-500">
                       <img src={NotFound} alt="BusyImage" className="min-w-36 max-w-36" />
@@ -1228,6 +1565,76 @@ const MyCampaignListStandalone = () => {
                         No campaigns found
                       </p>
                     </div>
+                  )}
+
+                  {/* Assigned, but not something the agent can work yet.
+                      These were hidden entirely - the list asked the server
+                      only for PROCESSING campaigns - so an owner who assigned
+                      himself to a campaign he had not started saw an empty
+                      workspace and reported it as a bug. They are shown
+                      plainly, with no Join button to mislead anybody, and
+                      collapsed when there are enough of them to bury the
+                      running ones. */}
+                  {assignedNotRunning.length ? (
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60">
+                      <button
+                        type="button"
+                        onClick={() => setShowNotRunning((open) => !open)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left"
+                      >
+                        <span className="text-sm font-semibold text-slate-700">
+                          Assigned, not running ({assignedNotRunning.length})
+                        </span>
+                        <ChevronDown
+                          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${
+                            showNotRunning || assignedNotRunning.length <= 4 ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {showNotRunning || assignedNotRunning.length <= 4 ? (
+                        <ul className="border-t border-slate-200 divide-y divide-slate-200">
+                          {assignedNotRunning.map((row) => {
+                            const assigned: any = row.campaign;
+                            return (
+                              <li
+                                key={assigned?._id}
+                                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-medium text-slate-800">
+                                    {assigned?.name || 'Untitled Campaign'}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500">
+                                    {CAMPAIGN_TYPE_NAME[assigned?.dialMethod] ||
+                                      assigned?.dialMethod ||
+                                      'Preview'}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                                    row.state === 'paused'
+                                      ? 'border-rose-200 bg-rose-50 text-rose-600'
+                                      : 'border-sky-200 bg-sky-50 text-sky-600'
+                                  }`}
+                                >
+                                  {row.label}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
+
+                      {assignedListIsPartial ? (
+                        <p className="border-t border-slate-200 px-4 py-2 text-[11px] text-slate-500">
+                          This company has more campaigns than one page holds, so an older
+                          assignment may not be listed here.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                    </>
                   )}
                 </div>
               ) : (

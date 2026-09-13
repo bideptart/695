@@ -213,6 +213,29 @@ export const readCampaignRingContact = (
   }
 };
 
+/**
+ * The whole record: which campaign this browser last pointed a ring at, and
+ * where. A tab that did not press Join itself has no other way to know that
+ * another tab of the same browser is already joined - it would otherwise
+ * offer a bare Join and take the call away from the window the agent is
+ * actually watching, which is the fault commit 7acc277 set out to end.
+ */
+export const readCampaignRingRecord = (
+  store?: MinimalStorage | null,
+): { campaignId: string; contact: string } => {
+  const target = storage(store);
+  if (!target) return { campaignId: '', contact: '' };
+  try {
+    const parsed = JSON.parse(
+      target.getItem(CAMPAIGN_RING_STORAGE_KEY) || 'null',
+    ) as RingRecord | null;
+    if (!parsed) return { campaignId: '', contact: '' };
+    return { campaignId: clean(parsed.campaignId), contact: clean(parsed.contact) };
+  } catch {
+    return { campaignId: '', contact: '' };
+  }
+};
+
 /** Record that this browser has pointed `campaignId`'s ring at `contact`. */
 export const writeCampaignRingContact = (
   campaignId: unknown,
