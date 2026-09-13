@@ -13,6 +13,7 @@ import {
 } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { campaignWindow, explainEmptyOffer } from '@/lib/campaign-window';
+import { hasReach, type SystemRole } from '@/lib/admin-scope';
 import { describeCampaignActivity } from '@/lib/campaign-live-activity';
 import { resolveCampaignDispositions, resolveSkipReasons } from '@/lib/campaign-skip-reasons';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
@@ -700,6 +701,17 @@ const DialpadCampaignOverview = ({
   }, [statsReason, offerReason, campaignDetailForWait, activeCampaign, totalContacts, myDuty]);
   const waitReason = wait.message;
   const isWaitTerminal = wait.terminal;
+  /* When one campaign switch explains the whole empty screen, say which switch
+     and what to do about it. An agent cannot change a campaign, so they are
+     told who can; a supervisor or administrator is told where it lives. */
+  const waitSetting = (wait as any).setting as
+    | { name: string; step: string; fix: string; askAdmin: string }
+    | undefined;
+  const waitSettingHint = waitSetting
+    ? hasReach((userDetailsPayload.role || null) as SystemRole)
+      ? waitSetting.fix
+      : waitSetting.askAdmin
+    : '';
 
   /* What the campaign is doing THIS SECOND, from the board the card already
      receives. The supervisor had a live dial log; the agent had "Standing by /
@@ -1821,6 +1833,11 @@ const DialpadCampaignOverview = ({
             </p>
             {waitReason ? (
               <p className="text-[11px] leading-snug text-[#43648f] sm:text-xs">{waitReason}</p>
+            ) : null}
+            {waitSettingHint ? (
+              <p className="text-[11px] font-medium leading-snug text-[#183960] sm:text-xs">
+                {waitSettingHint}
+              </p>
             ) : null}
           </div>
 

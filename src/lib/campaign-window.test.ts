@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { campaignWindow, explainEmptyOffer, retryPeriodMs } from './campaign-window';
+import {
+  CONSENT_SETTING_NAME,
+  CONSENT_SETTING_STEP,
+  campaignWindow,
+  explainEmptyOffer,
+  retryPeriodMs,
+} from './campaign-window';
 
 /* Fixtures are the live campaigns from the 9 Sep 2026 test, trimmed. */
 const adakCampaign = {
@@ -118,6 +124,38 @@ test('a consent-only campaign says so, and stops the countdown', () => {
   if (!e) throw new Error('expected an explanation');
   assert.equal(e.terminal, true);
   assert.match(e.message, /consent on file/);
+});
+
+/* 13 Sep: the owner left the consent switch alone, his contacts had no consent
+   recorded, and the screen explained the idea of consent without once saying
+   that HIS campaign had the switch on or where to turn it off. He read the
+   dialler as broken. The message must name the switch and offer the way out. */
+test('the consent message names the switch that is on, not the idea of consent', () => {
+  const e = explainEmptyOffer({ campaign: kolkataCampaign, now: new Date('2026-09-09T06:15:00Z') });
+  if (!e) throw new Error('expected an explanation');
+  assert.match(e.message, /switched on/);
+  assert.match(e.message, new RegExp(CONSENT_SETTING_NAME));
+  assert.match(e.message, /never offered/);
+});
+
+test('and it points at the setting, differently for somebody who cannot change it', () => {
+  const e = explainEmptyOffer({ campaign: kolkataCampaign, now: new Date('2026-09-09T06:15:00Z') });
+  if (!e?.setting) throw new Error('expected the setting to be named');
+  assert.equal(e.setting.name, CONSENT_SETTING_NAME);
+  assert.equal(e.setting.step, CONSENT_SETTING_STEP);
+  assert.match(e.setting.fix, /Turn it off on Calling rules/);
+  assert.match(e.setting.askAdmin, /Ask an administrator/);
+  /* Both routes end at the same two ways out, so the screens cannot disagree. */
+  for (const line of [e.setting.fix, e.setting.askAdmin]) {
+    assert.match(line, /Calling rules/);
+    assert.match(line, /upload contacts with consent/);
+  }
+});
+
+test('a campaign without the switch carries no setting to point at', () => {
+  const c = { ...kolkataCampaign, require_consent: false };
+  const e = explainEmptyOffer({ campaign: c, now: new Date('2026-09-09T06:15:00Z') });
+  assert.equal(e?.setting, undefined);
 });
 
 test('a fresh skip explains the wait and keeps the countdown going', () => {

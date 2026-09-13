@@ -1,8 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
 import { pickableReasons } from '@/lib/break-reasons';
 import {
+  MISSED_CALL_ACTION,
   clock,
   describeDuty,
   describePending,
@@ -32,11 +41,36 @@ const DutyControl = () => {
   const { mine, setDuty, isSaving, isLoading, canChangeOwn, ownRefusal } = useAgentDuty();
   const { reasons } = useBreakReasons();
   const [open, setOpen] = useState(false);
+  const [announce, setAnnounce] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  const missed = missedCallNotice(mine);
+
+  /* The announcement, said ONCE when the person enters the state - not on a
+     timer and not on every render. The engine has stopped offering this
+     person calls and nothing else on the screen would say so; a strip in the
+     header squeezed the bar and read like an error on every page, so it is a
+     dialog that has to be answered instead. `announced` is what makes it once:
+     it is raised the first time the notice appears and lowered only when the
+     state clears, so a refresh of the same state re-renders nothing new. The
+     chip and its popover carry the state permanently; this is only the
+     announcement. */
+  const announced = useRef(false);
+  useEffect(() => {
+    if (isLoading) return;
+    if (!missed) {
+      announced.current = false;
+      setAnnounce(false);
+      return;
+    }
+    if (announced.current) return;
+    announced.current = true;
+    setAnnounce(true);
+  }, [isLoading, missed]);
 
   /* Not on any queue: nothing to be on duty for, so no chip. */
   if (!isLoading && !mine) return null;
@@ -49,6 +83,7 @@ const DutyControl = () => {
   const act = (action: 'start' | 'break' | 'end' | 'ready', r?: { id: string; name: string }) => {
     setDuty({ action, ...(r ? { reason_id: r.id, reason: r.name } : {}) });
     setOpen(false);
+    setAnnounce(false);
   };
 
   const chipBody = (
@@ -65,47 +100,68 @@ const DutyControl = () => {
     </>
   );
 
+  /* `.mcm-dialog` on the panel: a dialog renders in a portal outside
+     `.mcm-page`, so without it the design system's buttons never reach here.
+     A click outside does not close it either - this is not something to lose
+     by brushing past it - but Escape and "Not now" both do, because a person
+     who has read it and cannot act yet still has to get to their screen. */
+  const announcement = missed ? (
+    <Dialog open={announce} onOpenChange={setAnnounce}>
+      <DialogContent
+        className="mcm-dialog w-full gap-3 sm:max-w-[26rem]"
+        showCloseButton={false}
+        onPointerDownOutside={(e) => e.preventDefault()}
+      >
+        <DialogHeader className="gap-1">
+          <DialogTitle className="text-base">Calls are not being offered to you</DialogTitle>
+          <DialogDescription className="text-sm">{missed}</DialogDescription>
+        </DialogHeader>
+        <p className="text-sm text-gray-600">
+          {canChangeOwn
+            ? `${MISSED_CALL_ACTION} Until then the queues pass your calls to someone else.`
+            : ownRefusal || 'Your supervisor sets your status.'}
+        </p>
+        <DialogFooter className="sm:flex-row sm:justify-end">
+          <button type="button" className="btn ghost" onClick={() => setAnnounce(false)}>
+            {canChangeOwn ? 'Not now' : 'Close'}
+          </button>
+          {canChangeOwn ? (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={isSaving}
+              onClick={() => act('ready')}
+            >
+              Ready again
+            </button>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  ) : null;
+
   /* Under the company lock (Company › Duty policy) an agent's chip is a
      read-out: the state, the clock, and the sentence saying who sets it.
      The server refuses the change too; this only stops the menu from
      offering what would be refused. */
   if (!canChangeOwn) {
     return (
-      <div
-        className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${TONE_CLASS[tone]}`}
-        title={ownRefusal || 'Your supervisor sets your status'}
-        aria-disabled="true"
-      >
-        {chipBody}
-        <span className="font-normal opacity-80">· {ownRefusal || 'Your supervisor sets your status'}</span>
-      </div>
+      <>
+        <div
+          className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${TONE_CLASS[tone]}`}
+          title={ownRefusal || 'Your supervisor sets your status'}
+          aria-disabled="true"
+        >
+          {chipBody}
+          <span className="font-normal opacity-80">· {ownRefusal || 'Your supervisor sets your status'}</span>
+        </div>
+        {announcement}
+      </>
     );
   }
-  const missed = missedCallNotice(mine);
 
   return (
-    <div className="flex shrink-0 items-center gap-2">
-      {/* Said in the open, not behind the chip: the engine has stopped
-          offering this person calls and nothing else on the screen says so.
-          One press puts them back. */}
-      {missed ? (
-        <div
-          className="inline-flex max-w-[360px] items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5"
-          role="status"
-        >
-          <span className="truncate text-xs font-medium text-red-700" title={missed}>
-            {missed}
-          </span>
-          <button
-            type="button"
-            className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100 disabled:opacity-60"
-            disabled={isSaving}
-            onClick={() => act('ready')}
-          >
-            Ready again
-          </button>
-        </div>
-      ) : null}
+    <>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${TONE_CLASS[tone]}`}
@@ -127,10 +183,9 @@ const DutyControl = () => {
             You are over by {over} min.
           </div>
         ) : null}
-        {mine?.missed_too_many ? (
+        {missed ? (
           <div className="text-xs text-red-700">
-            You missed {mine.no_answer_count} queue calls in a row, so calls are not being offered to
-            you. Press Ready again when you are back.
+            {missed} {MISSED_CALL_ACTION}
           </div>
         ) : null}
         <div className="flex flex-col gap-1 pt-1 border-t border-gray-100">
@@ -192,7 +247,8 @@ const DutyControl = () => {
         </p>
       </PopoverContent>
     </Popover>
-    </div>
+    {announcement}
+    </>
   );
 };
 

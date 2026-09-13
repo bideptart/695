@@ -9,6 +9,7 @@ import { useGetGroupList, useGetSite } from '@/hooks/common';
 import { RETRY_PERIOD_TYPE } from '../add-edit-campaign/consts';
 import { DIAL_METHOD_LABEL, fmt, num } from '../campaign-ui';
 import CampaignSkillCoverageCard from './skill-coverage-card';
+import { CONSENT_SETTING_STEP } from '@/lib/campaign-window';
 
 /**
  * What this campaign is set to do, in two readable cards: how it dials, and
@@ -323,6 +324,17 @@ const SettingsTab = ({
                 <span className="tag neu">off</span>
               )}
             </Row>
+            {/* What the switch costs when it is on and nothing carries consent:
+                agents are offered nothing at all, which on 13 Sep read to the
+                owner as a broken dialler. Said here as well as on the agent
+                screen, in the same words. */}
+            {campaign?.require_consent ? (
+              <p style={{ fontSize: 11.5, color: 'var(--ink-3)', lineHeight: 1.45, margin: '2px 0 0' }}>
+                A contact with no consent recorded is never offered. If none of this campaign's
+                contacts has it, agents are offered nothing. Turn it off on {CONSENT_SETTING_STEP},
+                or upload contacts with consent recorded.
+              </p>
+            ) : null}
           </div>
           {leadGroups.length ? (
             <div className="pc-foot">

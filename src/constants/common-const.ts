@@ -1,9 +1,19 @@
+import { CUSTOMER_WAIT_RANGE } from '@/lib/campaign-customer-wait';
+
 export const COMMN_CONST = {
   ACTIVE_CALL_TAB: 'Active Call Tab',
 };
 
 export const CAMPAIGN_SETTINGS_CONST = {
   settings: {
+    /* How long an answered campaign customer is kept on the line, hearing
+       hold music, while the queue looks for a free agent. It lives under
+       `settings` rather than `dialerSetting` because `dialerSetting` is a
+       strict subdocument on the server: a key it does not name is dropped
+       on save without an error, and `settings` is a free-form object that
+       is also copied verbatim onto the campaign's queue - which is where
+       the switch router reads it from. src/lib/campaign-customer-wait.ts. */
+    customer_wait_seconds: CUSTOMER_WAIT_RANGE.default,
     operational_hours: {
       value: {
         monday: {

@@ -9,6 +9,7 @@ import { leadCountryMismatch } from '@/lib/campaign-lead-countries';
 import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import countriesData from '@/assets/json/countries.json';
 import { getCallingRules } from '@/services/api';
+import { CONSENT_SETTING_NAME } from '@/lib/campaign-window';
 
 /**
  * Everything the person chose, in plain words, before the campaign is saved.
@@ -147,7 +148,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
             : [
                 `Calls ${leadGroups.length ? leadGroups.join(', ') : 'no lead group chosen'}.`,
                 v?.require_consent
-                  ? 'Only leads with consent on file are offered. Check the lead group was uploaded with a consent column, or agents will see nothing to call.'
+                  ? `"${CONSENT_SETTING_NAME}" is on, so a contact with no consent recorded is never offered. Check the lead group was uploaded with a consent column, or agents will be offered nothing at all.`
                   : 'Consent is not required.',
                 callingRules
                   ? `${countrySentence} Leads are called ${callingRules.hoursLabel}, ${callingRules.daysLabel.toLowerCase()}, in each lead\u2019s own local time, and no more than ${callingRules.abandonCapPercent}% of answered calls may be abandoned.`

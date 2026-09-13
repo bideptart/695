@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AgentDuty,
+  MISSED_CALL_ACTION,
   clock,
   describeDuty,
   describePending,
@@ -115,4 +116,16 @@ test('missedCallNotice: only when the engine stopped offering calls, with the co
   assert.equal(missedCallNotice(duty({ no_answer_count: 2, max_no_answer: 3 })), null, 'under the limit says nothing');
   assert.equal(missedCallNotice(duty({ missed_too_many: true, no_answer_count: 3 })), 'You missed 3 queue calls in a row, so calls are not being offered to you.');
   assert.equal(missedCallNotice(duty({ missed_too_many: true, no_answer_count: 1 })), 'You missed 1 queue call in a row, so calls are not being offered to you.');
+});
+
+test('the announcement is the notice plus the one act that undoes it', () => {
+  /* The header dialog and the chip popover both print these two sentences,
+     so they are checked together: what happened, then what to press. */
+  assert.equal(MISSED_CALL_ACTION, 'Press Ready again when you are back.');
+  const said = `${missedCallNotice(duty({ missed_too_many: true, no_answer_count: 3 }))} ${MISSED_CALL_ACTION}`;
+  assert.equal(
+    said,
+    'You missed 3 queue calls in a row, so calls are not being offered to you. Press Ready again when you are back.',
+  );
+  assert.ok(!said.includes('!'), 'the product does not shout at the person it just stopped sending calls to');
 });

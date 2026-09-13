@@ -97,6 +97,11 @@ export const missedCallNotice = (duty: AgentDuty | null | undefined): string | n
   return `You missed ${n} queue call${n === 1 ? '' : 's'} in a row, so calls are not being offered to you.`;
 };
 
+/* The one press that undoes it. Kept beside the sentence above so every
+   place that says what happened - the header's announcement dialog and the
+   duty chip's popover - offers the same words for the same act. */
+export const MISSED_CALL_ACTION = 'Press Ready again when you are back.';
+
 /* Fired on window by the dialpad when an incoming call ends without being
    answered - the very moment the engine counts a miss - so the duty list is
    re-read straight away instead of at the next timed refresh. */

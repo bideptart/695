@@ -8,7 +8,6 @@ import {
   AgentDuty,
   INCOMING_UNANSWERED_EVENT,
   MISSED_REFETCH_DELAY_MS,
-  missedCallNotice,
 } from '@/lib/agent-duty';
 import { BREAK_REASONS_SECTION, BreakReasonsSettings, normaliseBreakReasons } from '@/lib/break-reasons';
 import { handleAlert } from '@/lib/utils';
@@ -118,15 +117,13 @@ export const useAgentDuty = () => {
     };
   }, [queryClient]);
 
-  /* Said once, when the engine stops offering calls - not on every refresh. */
-  const wasMissedTooMany = useRef(false);
-  useEffect(() => {
-    const now = !!mine?.missed_too_many;
-    if (now && !wasMissedTooMany.current) {
-      handleAlert({ type: 'warning', text: `${missedCallNotice(mine)} Press Ready again when you are back.` });
-    }
-    wasMissedTooMany.current = now;
-  }, [mine]);
+  /* The moment the engine stops offering calls is announced ONCE, by the
+     header's duty control (components/custom/header/duty-control.tsx), as a
+     dialog the person has to answer - a toast from here was said by every
+     mounted copy of this hook (the header and a supervisor's agents list at
+     the same time) and was far too easy to miss for a state that silently
+     takes an agent off the queues. This hook still carries the state itself:
+     `mine.missed_too_many` and the count. */
 
   const mutation = useMutation({
     mutationFn: setAgentDuty,

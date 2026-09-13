@@ -1,5 +1,6 @@
 import * as yup from 'yup';
 import { TIMER_RANGES } from '@/lib/campaign-timers';
+import { CUSTOMER_WAIT_RANGE } from '@/lib/campaign-customer-wait';
 import { CAMPAIGN_UPSERT_TAB_CONSTANT } from '../const';
 import { requiredString } from '@/lib/schema';
 
@@ -57,6 +58,23 @@ export const CAMPAIGN_SCEHAM: any = {
   }),
 
   [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING]: yup.object().shape({
+    /* Under `settings`, not `dialerSetting`: the server's dialerSetting
+       subdocument is strict and silently drops a key it does not name, while
+       `settings` is free-form and is copied onto the campaign's queue, which
+       is where the switch reads it. */
+    settings: yup.object().shape({
+      customer_wait_seconds: yup
+        .number()
+        .transform((value, originalValue) =>
+          originalValue === '' || originalValue === null
+            ? CUSTOMER_WAIT_RANGE.default
+            : value,
+        )
+        .integer('The wait must be whole seconds')
+        .min(CUSTOMER_WAIT_RANGE.min, `The wait must be at least ${CUSTOMER_WAIT_RANGE.min} seconds`)
+        .max(CUSTOMER_WAIT_RANGE.max, `The wait can be at most ${CUSTOMER_WAIT_RANGE.max} seconds`)
+        .optional(),
+    }),
     dialerSetting: yup.object().shape({
       /* The same ranges the server refuses outside of (campaign-api Joi);
          both read src/lib/campaign-timers.ts on this side. A blank field is

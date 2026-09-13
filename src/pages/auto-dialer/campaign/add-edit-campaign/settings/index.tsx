@@ -17,6 +17,12 @@ import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, getCountryName } from '@/lib/company-default-country';
 import { effectiveCampaignCountry } from '@/lib/campaign-country';
 import { leadCountryMismatch } from '@/lib/campaign-lead-countries';
+import { isServerDialed } from '@/lib/campaign-dial-mode';
+import {
+  CUSTOMER_WAIT_RANGE,
+  customerWaitFacts,
+  describeSeconds,
+} from '@/lib/campaign-customer-wait';
 import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
@@ -490,6 +496,93 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   </div>
                 </>
               ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Only the modes where the SERVER places the call. In preview the
+            agent is already on the line before the customer is dialled, so
+            nobody is ever held waiting for one. */}
+        {isServerDialed(dialMethod) ? (
+          <div className="w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
+            <div className="flex flex-col gap-0.5">
+              <p className="text-sm font-semibold text-gray-900">Waiting for an agent</p>
+              <p className="text-xs text-gray-500">
+                The customer has already answered. This is how long they are kept on the line,
+                hearing your hold music, while the campaign looks for somebody free.
+              </p>
+            </div>
+
+            <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2">
+              <Input
+                label="How long an answered customer waits for an agent (seconds)"
+                type="number"
+                min={CUSTOMER_WAIT_RANGE.min}
+                max={CUSTOMER_WAIT_RANGE.max}
+                disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                {...register('settings.customer_wait_seconds')}
+                error={(errors?.settings as any)?.customer_wait_seconds?.message}
+              />
+              {/* The arithmetic, done for the person rather than explained at
+                  them. Both numbers come from this campaign's own settings —
+                  the abandon line beside it, and the cap for the country it
+                  calls — so nobody has to hold two figures in their head. */}
+              {(() => {
+                const facts = customerWaitFacts(
+                  watch('settings.customer_wait_seconds'),
+                  watch('dialerSetting.compliance_abandon_seconds'),
+                );
+                return (
+                  <div className="flex flex-col gap-1.5 text-xs text-gray-600">
+                    <p>
+                      A customer nobody picks up hears hold music for up to{' '}
+                      <span className="font-medium text-gray-900">
+                        {describeSeconds(facts.waitSeconds)}
+                      </span>
+                      , then the campaign gives up on the call.
+                    </p>
+                    <p>
+                      {facts.counts ? (
+                        <>
+                          Your abandon line is {facts.complianceSeconds} seconds, so{' '}
+                          <span className="font-medium text-gray-900">
+                            {facts.countedSeconds} seconds
+                          </span>{' '}
+                          of that wait counts toward your abandon rate
+                          {callingRules
+                            ? `, against your cap of ${callingRules.abandonCapPercent}% ${
+                                callingRules.abandonWindowHours === 24
+                                  ? 'each day'
+                                  : `over ${Math.round(callingRules.abandonWindowHours / 24)} days`
+                              }`
+                            : ''}
+                          .
+                        </>
+                      ) : (
+                        <>
+                          This wait is inside your {facts.complianceSeconds}-second abandon line, so
+                          none of it counts toward your abandon rate.
+                        </>
+                      )}
+                    </p>
+                    <p>
+                      The hold time is billable carrier time. Every answered call that never
+                      reaches an agent is charged for the whole wait — about{' '}
+                      <span className="font-medium text-gray-900">
+                        {facts.billableMinutesPerHundred} minutes
+                      </span>{' '}
+                      of carrier time for every 100 such calls at this setting.
+                    </p>
+                    {facts.caution ? (
+                      <p className="text-amber-700">
+                        Over a minute is a long time to hold somebody who answered their phone.
+                        It is allowed, and some teams want it — just know the call is running
+                        and being paid for the whole time.
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         ) : null}

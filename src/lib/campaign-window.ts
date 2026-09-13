@@ -192,7 +192,28 @@ export type EmptyOfferExplanation = {
   message: string;
   /** True when no contact can arrive on its own - the countdown should stop. */
   terminal: boolean;
+  /* The campaign setting behind this, when one switch explains the whole
+     thing. The owner hit exactly this on 13 Sep: he left the consent switch
+     alone, his three contacts had no consent recorded, the agent screen said
+     only that consent was needed, and he read the dialler as broken. Naming
+     the switch and saying where it lives is the difference between an
+     explanation and a dead end. */
+  setting?: {
+    /** The switch's own label, word for word as it reads on the campaign. */
+    name: string;
+    /** The wizard step it sits on. */
+    step: string;
+    /** What to do, for somebody who can change the campaign. */
+    fix: string;
+    /** What to do, for an agent who cannot. */
+    askAdmin: string;
+  };
 };
+
+/** The consent switch's label on Calling rules, kept in one place so the
+    empty-state text and the campaign's own screens cannot drift apart. */
+export const CONSENT_SETTING_NAME = 'Only call leads with consent on file';
+export const CONSENT_SETTING_STEP = 'Calling rules';
 
 export type EmptyOfferInput = {
   campaign: any;
@@ -227,9 +248,16 @@ export const explainEmptyOffer = ({
 
   if (campaign?.require_consent === true) {
     return {
-      message:
-        'This campaign only offers contacts with consent on file. If none of the uploaded contacts has consent, nothing will be offered.',
+      /* Says the switch is ON, not that consent is a general policy. The old
+         wording explained the idea and left the person with nowhere to go. */
+      message: `This campaign has "${CONSENT_SETTING_NAME}" switched on, so a contact with no consent recorded is never offered.`,
       terminal: true,
+      setting: {
+        name: CONSENT_SETTING_NAME,
+        step: CONSENT_SETTING_STEP,
+        fix: `Turn it off on ${CONSENT_SETTING_STEP}, or upload contacts with consent recorded.`,
+        askAdmin: `Ask an administrator to turn it off on ${CONSENT_SETTING_STEP}, or to upload contacts with consent recorded.`,
+      },
     };
   }
 

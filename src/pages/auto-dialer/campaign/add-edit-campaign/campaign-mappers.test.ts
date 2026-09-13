@@ -53,3 +53,38 @@ test('an edit on a predictive campaign still saves it as predictive', () => {
 test('an edit with no mode in hand writes no mode at all', () => {
   assert.equal(savedDialMethodForUpsert({ isEdit: true }), '');
 });
+
+/* W7, 13 Sep: how long an answered customer waits for an agent.
+ *
+ * The value rides under `settings`, NOT under `dialerSetting`. That is not a
+ * style choice: campaign-api's dialerSetting is a strict mongoose subdocument
+ * and drops a key it does not name, silently, with a 200 back to the browser -
+ * so a field put there would look saved and never be. `settings` is free-form
+ * on both the campaign and the queue, and campaign-api copies it verbatim onto
+ * the campaign's own queue, which is the record the switch router reads its
+ * campaign timings from.
+ *
+ * Asserted against the source for the same reason as the test above: the
+ * mapper's import chain reaches import.meta.env, which a plain Node test
+ * runner does not have. The behaviour of the numbers themselves is proven in
+ * src/lib/campaign-customer-wait.test.ts. */
+
+test('the wait is sent under settings, where the server will actually keep it', () => {
+  assert.match(
+    mapperSource,
+    /customer_wait_seconds: clampCustomerWait\(\s*formValues\?\.settings\?\.customer_wait_seconds,\s*\)/,
+  );
+  /* And not under dialerSetting, where it would be dropped on save. */
+  assert.doesNotMatch(mapperSource, /dialerSetting\?\.customer_wait_seconds/);
+});
+
+test('and it is read back from settings, defaulting only when nothing was saved', () => {
+  assert.match(
+    mapperSource,
+    /customer_wait_seconds:\s*readCustomerWait\(settings\?\.customer_wait_seconds\) \?\? CUSTOMER_WAIT_RANGE\.default/,
+  );
+});
+
+test('the wait is always clamped on the way out, so a stale value cannot reach the switch', () => {
+  assert.match(mapperSource, /customer_wait_seconds: clampCustomerWait\(/);
+});

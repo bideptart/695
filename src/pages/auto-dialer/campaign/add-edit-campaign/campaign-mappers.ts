@@ -9,6 +9,7 @@ import { currentBusinessHoursRule, findDidRow } from '../inbound-routing';
 import { readRouting } from '@/hooks/use-queue-skills';
 import { legacyFromRows, normaliseRows } from '@/lib/queue-requirements';
 import { savedDialMethodForUpsert } from '@/lib/campaign-dial-mode';
+import { CUSTOMER_WAIT_RANGE, clampCustomerWait, readCustomerWait } from '@/lib/campaign-customer-wait';
 
 type Option = { label: string; value: string };
 type CampaignMember = {
@@ -188,6 +189,17 @@ const buildSettingsPayload = (
       label: inbound?.ring_strategy?.label || 'Ring All',
       value: inbound?.ring_strategy?.value || 'ring-all',
     },
+    /* How long an answered customer is held, hearing hold music, while the
+       queue looks for a free agent. Sent under `settings` and not under
+       `dialerSetting`, because the server's dialerSetting subdocument is
+       strict: a key it does not name is dropped on save without an error.
+       `settings` is a free-form object, and campaign-api copies it verbatim
+       onto the campaign's own queue - which is the record the switch router
+       reads its campaign timings from. Always sent and always inside the
+       range, so a stale out-of-range value cannot reach the switch. */
+    customer_wait_seconds: clampCustomerWait(
+      formValues?.settings?.customer_wait_seconds,
+    ),
     media: {
       welcome: {
         enabled: toBoolean(welcome?.enabled, false),
@@ -581,6 +593,11 @@ export const mapCampaignToFormDefaults = ({
     endDate: storedDay(selectedCampaign?.endDate, savedZone),
     settings: {
       ...settings,
+      /* Nothing saved means a campaign from before this setting existed: it
+         opens on the default rather than on a blank the form would then send
+         as zero. An out-of-range value already stored is pulled in. */
+      customer_wait_seconds:
+        readCustomerWait(settings?.customer_wait_seconds) ?? CUSTOMER_WAIT_RANGE.default,
       ai_call_monitoring: {
         enabled: toBoolean(
           typeof settings?.ai_call_monitoring === 'boolean'
