@@ -7,7 +7,9 @@ import {
   getCampaignActivtyLogs,
   getCampaignComplianceReport,
   getCampaignLiveSnapshot,
+  getCampaignRetryCallLogs,
 } from '@/services/api';
+import type { CampaignCallLogRow } from '@/lib/campaign-outcome-words';
 
 /**
  * Where the campaign monitor gets its numbers.
@@ -180,6 +182,121 @@ export const useCampaignLeads = ({
     }),
     enabled: Boolean(campaignId) && enabled,
     staleTime: 30 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+/* ── every dial attempt ───────────────────────────────────────────────── */
+
+export type CampaignAttemptRow = CampaignCallLogRow & {
+  /** Stable key: the switch's own call id. */
+  key: string;
+  /** The contact this call was placed to, from the lead the call belongs to. */
+  contactName: string;
+  /** Which try of this contact's allowance the call was, or null. */
+  attempt: number | null;
+};
+
+export type CampaignAttemptPage = {
+  rows: CampaignAttemptRow[];
+  /** How many contacts the page covers, and how many contacts have been dialled at all. */
+  contactsOnPage: number;
+  contactsDialled: number;
+};
+
+/**
+ * The dial attempts of one page of contacts, newest call first.
+ *
+ * THERE IS NO CAMPAIGN-WIDE ATTEMPT LIST. `campaign_call_logs` holds one row
+ * per call and campaign-api can reach them by campaign - the compliance
+ * report does exactly that - but the only endpoint that returns the ROWS
+ * (`/api/campaign/retry/call-log`) is addressed by a list of switch call ids,
+ * not by a campaign. So this reads a page of contacts (25 at a time, newest
+ * activity first), takes the call ids those contacts carry, and asks for
+ * those calls. Two bounded requests per page; nothing is counted in the
+ * browser and no list is fetched whole.
+ *
+ * The handover names the one route that would make this a plain paged list.
+ */
+export const useCampaignAttempts = ({
+  campaignId,
+  page = 1,
+  limit = 25,
+  enabled = true,
+  refreshEverySeconds = 0,
+}: {
+  campaignId: string;
+  page?: number;
+  limit?: number;
+  enabled?: boolean;
+  refreshEverySeconds?: number;
+}) =>
+  useQuery({
+    queryKey: ['campaignAttempts', campaignId, page, limit],
+    queryFn: async (): Promise<CampaignAttemptPage> => {
+      const leadResponse: any = await getCampaignActivtyLogs({
+        page,
+        limit,
+        sort: { key: 'callEndTime', desc: true },
+        filters: [
+          { key: 'campaign_uuid', value: campaignId },
+          /* Contacts with an outcome. A contact nobody has rung has no call
+             to show, so asking for it would waste most of the page. */
+          { key: 'DialedCall', value: true },
+        ],
+      });
+      const leadResult = leadResponse?.data?.data?.result || {};
+      const leads: any[] = leadResult?.rows || [];
+
+      /* Every call id these contacts carry, with the contact and the try it
+         was. `sipcallDetail` is appended to in order, so its index is the
+         attempt number. */
+      const context = new Map<string, { contactName: string; attempt: number }>();
+      const ids: string[] = [];
+      for (const lead of leads) {
+        const details: any[] = Array.isArray(lead?.sipcallDetail) ? lead.sipcallDetail : [];
+        details.forEach((entry, index) => {
+          const id = String(entry?.sipcallId || '').trim();
+          if (!id || context.has(id)) return;
+          context.set(id, {
+            contactName: String(lead?.contactName || '').trim(),
+            attempt: index + 1,
+          });
+          ids.push(id);
+        });
+      }
+
+      const shell = {
+        contactsOnPage: leads.length,
+        contactsDialled: asNumber(leadResult?.total),
+      };
+      if (!ids.length) return { rows: [], ...shell };
+
+      /* The endpoint caps a request at 200 ids and rejects any key it does
+         not know, so only the four it declares are sent. */
+      const logResponse: any = await getCampaignRetryCallLogs({
+        page: 1,
+        limit: Math.min(200, ids.length),
+        sort: { key: 'time', desc: true },
+        sipcallIds: ids.slice(0, 200),
+      });
+      const logs: any[] = logResponse?.data?.data?.result?.rows || [];
+
+      const rows: CampaignAttemptRow[] = logs.map((log: any, index: number) => {
+        const id = String(log?.sipcallID || '').trim();
+        const known = context.get(id);
+        return {
+          ...log,
+          key: id || String(log?.callID || `attempt-${index}`),
+          contactName: known?.contactName || String(log?.name || '').trim(),
+          attempt: known?.attempt ?? null,
+        };
+      });
+      rows.sort((a, b) => new Date(b?.time || 0).getTime() - new Date(a?.time || 0).getTime());
+      return { rows, ...shell };
+    },
+    enabled: Boolean(campaignId) && enabled,
+    staleTime: 30 * 1000,
+    refetchInterval: refreshEverySeconds > 0 ? refreshEverySeconds * 1000 : false,
     refetchOnWindowFocus: false,
   });
 

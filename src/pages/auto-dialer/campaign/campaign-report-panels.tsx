@@ -18,7 +18,7 @@ import {
  * watching: the call log for the window, the lead list by outcome, the
  * disposition mix, and per-agent call figures.
  *
- * They are separate from the page so the Live tab can use the same panels
+ * They are separate from the page so the Overview tab can use the same panels
  * when the dialer engine is not holding the campaign - which is most of the
  * time, and used to leave that tab with nothing on it at all.
  */

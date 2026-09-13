@@ -1,5 +1,5 @@
 import { campaignWindow } from '@/lib/campaign-window';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -8,7 +8,7 @@ import SideDrawer from '@/components/custom/side-drawer';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
-import { capitalizeFirstLetter, convertDateFormateApis, handleAlert } from '@/lib/utils';
+import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import {
   allNumbersList,
   campaignAnalytics,
@@ -20,6 +20,7 @@ import {
 } from '@/services/api';
 import { findDidRow, numberRoutedToCampaign, restoreNumberRouting } from './inbound-routing';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import { useGetGroupList, useGetSite } from '@/hooks/common';
 import useDebounce from '@/hooks/use-debounce';
 import { SocketEvents } from '@/context/socket-events-context';
 import { HEALTH_LABEL, dialModeLabel } from '@/lib/campaign-dial-mode';
@@ -117,10 +118,15 @@ const analyticsFromStates = (states: any): CampaignAnalytics | null => {
   };
 };
 
-/** The outcome bar on a row, drawn from the live counts once they arrive. */
-const OutcomeCell = ({ campaign }: { campaign: any }) => {
-  const { data: states } = useCampaignOutcomeStates(String(campaign?._id || ''));
-  return <OutcomeBar analytics={analyticsFromStates(states) || campaign?.campaignAnalytics} />;
+/** The campaign's members, however the row spelled them, without duplicates. */
+const membersOf = (raw: unknown): any[] => {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(new Map(parsed.map((item: any) => [item?.user_uuid, item])).values());
+  } catch {
+    return [];
+  }
 };
 
 /**
@@ -174,6 +180,79 @@ const AnsweredCount = ({
   );
 };
 
+/**
+ * Contacts the campaign has rung at least once.
+ *
+ * The same reading the Connected count uses: the leads themselves, counted by
+ * the server at the moment of asking, rather than the analytics snapshot -
+ * which is only as fresh as the last time somebody pressed refresh.
+ */
+const AttemptedCount = ({
+  campaign,
+  onOpen,
+}: {
+  campaign: any;
+  onOpen: (campaign: any) => void;
+}) => {
+  const campaignId = String(campaign?._id || '');
+  const cached = num(campaign?.campaignAnalytics?.dialedLeads);
+  const { data: states } = useCampaignOutcomeStates(campaignId);
+  const attempted = states ? num(states.DialedCall) : cached;
+
+  if (!attempted) {
+    return (
+      <span className="num" style={{ fontWeight: 800, fontSize: 13, color: 'var(--ink-4)' }}>
+        0
+      </span>
+    );
+  }
+
+  return (
+    <CustomTooltip text="Contacts dialled at least once — open them" side="top">
+      <button
+        type="button"
+        className="lnk num"
+        style={{ fontWeight: 800, fontSize: 13 }}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen(campaign);
+        }}
+      >
+        {fmt(attempted)}
+      </button>
+    </CustomTooltip>
+  );
+};
+
+/**
+ * The list this campaign is working through.
+ *
+ * Which lead group it was built from and how many contacts the dialer still
+ * has to ring - the two things that answer "is there anything left to do?".
+ * "Still to call" is the server's own PendingCall, the same test that keeps a
+ * campaign running, so it agrees with the record page and the agent's screen.
+ */
+const LeadsCell = ({ campaign, groupNames }: { campaign: any; groupNames: string }) => {
+  const { data: states } = useCampaignOutcomeStates(String(campaign?._id || ''));
+  const analytics = analyticsFromStates(states) || campaign?.campaignAnalytics;
+  const assigned = num(analytics?.assignedLeads);
+  const pending = num(analytics?.pendingLeads);
+
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div className="cname" title={groupNames || 'No lead group'}>
+        {groupNames || <span style={{ color: 'var(--ink-4)' }}>No lead group</span>}
+      </div>
+      <div className="cmeta">
+        <span className="num">
+          {fmt(pending)} of {fmt(assigned)} still to call
+        </span>
+      </div>
+      <OutcomeBar analytics={analytics} showFoot={false} />
+    </div>
+  );
+};
+
 export interface ModalState {
   open: boolean;
   data: any[];
@@ -212,6 +291,33 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [modeFilter, setModeFilter] = useState<string>('ALL');
   const debouncedSearch = useDebounce(search, 1000);
+
+  /* Names for the two ids a campaign row carries. Both lists are small and
+     cached by their own hooks, so this costs one request each for the whole
+     page rather than one per row. */
+  const { data: siteRows = [] } = useGetSite();
+  const { data: groupRows = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
+  const siteNameOf = useCallback(
+    (siteId: unknown) =>
+      (siteRows as any[]).find((site: any) => site?.uuid === siteId)?.name || '',
+    [siteRows],
+  );
+  const groupNamesOf = useCallback(
+    (groupIds: unknown) => {
+      const ids = (Array.isArray(groupIds) ? groupIds : []).map((group: any) =>
+        String(group?.value ?? group ?? ''),
+      );
+      const names = ids
+        .map(
+          (id) =>
+            (groupRows as any[]).find((group: any) => String(group?._id) === id)?.groupName || '',
+        )
+        .filter(Boolean);
+      if (!names.length) return ids.length ? `${ids.length} group${ids.length === 1 ? '' : 's'}` : '';
+      return names.length > 2 ? `${names[0]} +${names.length - 1} more` : names.join(', ');
+    },
+    [groupRows],
+  );
 
   const [modalState, setModalState] = useState<ModalState>({ open: false, type: null, data: [] });
   const [drawerState, setDrawerState] = useState<{ isModalOpen: boolean; selectedCampaign: any }>({
@@ -449,6 +555,153 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   /* ── columns ──────────────────────────────────────────────────────── */
   const columns: any = [
     {
+      /* The name, the site it belongs to and the days it runs — the three
+         things that tell one campaign from another at a glance. The agent
+         count sits here too, as a chip, rather than taking a column of its
+         own. */
+      header: 'Campaign',
+      accessorKey: 'name',
+      cell: ({ row }: any) => {
+        const data = row?.original || {};
+        const days = campaignWindowDays(data);
+        const members = membersOf(data?.members);
+        return (
+          <div style={{ minWidth: 0 }}>
+            <div className="cname" title={capitalizeFirstLetter(data?.name)}>
+              {capitalizeFirstLetter(data?.name)}
+            </div>
+            <div className="cmeta">
+              <span title="Site">{siteNameOf(data?.siteId) || 'No site'}</span>
+              {days.windowText ? (
+                <>
+                  <span className="sl">•</span>
+                  <span className="num">{days.windowText}</span>
+                </>
+              ) : null}
+              {members.length ? (
+                <>
+                  <span className="sl">•</span>
+                  <button
+                    type="button"
+                    className="lnk num"
+                    title="The agents assigned to this campaign"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setModalState({ open: true, type: 'members', data: members });
+                    }}
+                  >
+                    {members.length} agent{members.length === 1 ? '' : 's'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="sl">•</span>
+                  <span style={{ color: 'var(--ink-4)' }}>Unassigned</span>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      /* Which dialler this campaign is. It used to be a chip under the name,
+         where a reader scanning a column of campaigns could not compare it. */
+      header: 'Mode',
+      accessorKey: 'dialMethod',
+      cell: ({ row }: any) => {
+        const mode = DIAL_METHOD_LABEL[row?.original?.dialMethod];
+        return mode ? (
+          <span className="tag neu">{mode}</span>
+        ) : (
+          <span style={{ color: 'var(--ink-4)' }}>Not set</span>
+        );
+      },
+    },
+    {
+      /* Where an answered call lands. A campaign with no queue cannot hand a
+         call to anybody, which is worth seeing from the list. */
+      header: 'Queue',
+      accessorKey: 'queue',
+      cell: ({ row }: any) => {
+        const data = row?.original || {};
+        if (!data?.queue) return <span className="tag warn">No queue</span>;
+        return (
+          <div style={{ minWidth: 0 }}>
+            <div className="cname" title={String(data.queue)}>
+              {data.queue}
+            </div>
+            {data?.queue_extension ? (
+              <div className="cmeta num">{data.queue_extension}</div>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      /* The list this campaign is working through: which group it came from,
+         how many of them the dialer still has to ring, and the outcome bar. */
+      header: 'Leads',
+      accessorKey: 'totalCount',
+      enableSorting: false,
+      cell: ({ row }: any) => {
+        const data = row?.original || {};
+        const campaignId = data?._id;
+        const isRefreshing = !!refreshingCampaignIds[campaignId];
+        return (
+          <div className="outcomecell">
+            <div style={{ flex: 1, minWidth: 130 }}>
+              <LeadsCell campaign={data} groupNames={groupNamesOf(data?.groupId)} />
+            </div>
+            <CustomTooltip text="Refresh these figures" side="top">
+              <button
+                type="button"
+                className="mini ic refreshbtn"
+                disabled={isRefreshing || !campaignId}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (!campaignId || isRefreshing) return;
+                  setRefreshingCampaignIds((prev) => ({ ...prev, [campaignId]: true }));
+                  mutateCampaignAnalytics({ campaignId });
+                  /* The bar and the counts read the live figures, not the
+                     snapshot this mutation rewrites, so they have to be asked
+                     again as well. */
+                  queryClient.invalidateQueries({
+                    queryKey: ['campaignOutcomeStates', campaignId],
+                  });
+                }}
+              >
+                <Ic n="refresh" size={12} className={isRefreshing ? 'pulsing' : ''} />
+              </button>
+            </CustomTooltip>
+          </div>
+        );
+      },
+    },
+    {
+      /* Contacts the campaign has rung at least once. */
+      header: 'Attempted',
+      accessorKey: 'dialedLeads',
+      enableSorting: false,
+      cell: ({ row }: any) => (
+        <AttemptedCount
+          campaign={row?.original}
+          onOpen={(campaign: any) => handleNavigateToCallLogs('ALL', campaign)}
+        />
+      ),
+    },
+    {
+      header: 'Connected',
+      accessorKey: 'answeredLeads',
+      enableSorting: false,
+      cell: ({ row }: any) => (
+        <AnsweredCount
+          campaign={row?.original}
+          onOpen={(campaign) => handleNavigateToCallLogs('ANSWERED', campaign)}
+        />
+      ),
+    },
+    {
       header: 'Status',
       accessorKey: 'campaignStatus',
       cell: ({ row }: any) => {
@@ -537,173 +790,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
               up · {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
             </span>
           </div>
-        );
-      },
-    },
-    {
-      header: 'Campaign',
-      accessorKey: 'name',
-      cell: ({ row }: any) => {
-        const data = row?.original || {};
-        const mode = DIAL_METHOD_LABEL[data?.dialMethod];
-        return (
-          <div style={{ minWidth: 0 }}>
-            <div className="cname" title={capitalizeFirstLetter(data?.name)}>
-              {capitalizeFirstLetter(data?.name)}
-            </div>
-            <div className="cmeta">
-              {mode ? <span className="tag neu">{mode}</span> : null}
-              {data?.createdAt ? (
-                <>
-                  <span className="sl">•</span>
-                  <span>created {convertDateFormateApis(data.createdAt, 'DD MMM YYYY')}</span>
-                </>
-              ) : null}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      header: 'Window',
-      accessorKey: 'startDate',
-      cell: ({ row }: any) => {
-        const data = row?.original || {};
-        if (!data?.startDate && !data?.endDate) {
-          return <span style={{ color: 'var(--ink-4)' }}>—</span>;
-        }
-        return (
-          <div className="num" style={{ fontWeight: 700 }}>
-            {convertDateFormateApis(data?.startDate, 'DD MMM')} –{' '}
-            {convertDateFormateApis(data?.endDate, 'DD MMM')}
-          </div>
-        );
-      },
-    },
-    {
-      header: 'Leads',
-      accessorKey: 'totalCount',
-      cell: ({ row }: any) => {
-        const count = num(row?.original?.campaignAnalytics?.assignedLeads);
-        if (!count) return <span style={{ color: 'var(--ink-4)' }}>—</span>;
-        return (
-          <button
-            type="button"
-            className="lnk num"
-            style={{ fontWeight: 800 }}
-            onClick={(event) => {
-              event.stopPropagation();
-              handleNavigateToCallLogs('ALL', row?.original);
-            }}
-          >
-            {fmt(count)}
-          </button>
-        );
-      },
-    },
-    {
-      header: 'Contact outcomes',
-      accessorKey: 'campaignAnalytics',
-      enableSorting: false,
-      cell: ({ row }: any) => {
-        const data = row?.original || {};
-        const campaignId = data?._id;
-        const isRefreshing = !!refreshingCampaignIds[campaignId];
-        return (
-          <div className="outcomecell">
-            <div style={{ flex: 1, minWidth: 100 }}>
-              <OutcomeCell campaign={data} />
-            </div>
-            {/* Sits with the bar it refreshes, at the same weight as the row's
-                other icon buttons. It was a lone full-strength circle floating
-                between two columns, which read as a control belonging to
-                neither. */}
-            <CustomTooltip text="Refresh these figures" side="top">
-              <button
-                type="button"
-                className="mini ic refreshbtn"
-                disabled={isRefreshing || !campaignId}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (!campaignId || isRefreshing) return;
-                  setRefreshingCampaignIds((prev) => ({ ...prev, [campaignId]: true }));
-                  mutateCampaignAnalytics({ campaignId });
-                  /* The bar and the Answered count read the live counts, not
-                     the snapshot this mutation rewrites, so they have to be
-                     asked again as well. */
-                  queryClient.invalidateQueries({
-                    queryKey: ['campaignOutcomeStates', campaignId],
-                  });
-                }}
-              >
-                <Ic n="refresh" size={12} className={isRefreshing ? 'pulsing' : ''} />
-              </button>
-            </CustomTooltip>
-          </div>
-        );
-      },
-    },
-    {
-      header: 'Answered',
-      accessorKey: 'answeredLeads',
-      enableSorting: false,
-      cell: ({ row }: any) => (
-        <AnsweredCount
-          campaign={row?.original}
-          onOpen={(campaign) => handleNavigateToCallLogs('ANSWERED', campaign)}
-        />
-      ),
-    },
-    {
-      header: 'Agents',
-      accessorKey: 'members',
-      cell: ({ getValue }: any) => {
-        let members: any[] = [];
-        try {
-          const raw = getValue();
-          const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
-          members = Array.isArray(parsed)
-            ? Array.from(new Map(parsed.map((item: any) => [item?.user_uuid, item])).values())
-            : [];
-        } catch {
-          members = [];
-        }
-
-        if (!members.length) return <span style={{ color: 'var(--ink-4)' }}>Unassigned</span>;
-
-        return (
-          <CustomTooltip
-            side="top"
-            className="max-w-xs"
-            text={
-              <div className="flex flex-col gap-1 max-w-xs">
-                <div className="font-semibold text-sm mb-1">
-                  {members.length} {members.length === 1 ? 'member' : 'members'}
-                </div>
-                <div className="text-xs max-h-40 overflow-y-auto">
-                  {members.map((item: any, index: number) => (
-                    <div key={index} className="py-1 border-b border-gray-300 last:border-0">
-                      {item?.label ||
-                        `${item?.first_name || ''} ${item?.last_name || ''}`.trim() ||
-                        'Unknown'}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            }
-          >
-            <button
-              type="button"
-              className="lnk num"
-              style={{ fontWeight: 800 }}
-              onClick={(event) => {
-                event.stopPropagation();
-                setModalState({ open: true, type: 'members', data: members });
-              }}
-            >
-              {members.length}
-            </button>
-          </CustomTooltip>
         );
       },
     },
@@ -824,7 +910,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       },
     },
   ];
-
   const KPI_CARDS = [
     {
       key: 'live',

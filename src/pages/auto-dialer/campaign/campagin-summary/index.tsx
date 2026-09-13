@@ -21,6 +21,7 @@ import {
   CALL_STATUS_LABEL,
   HEALTH_LABEL,
   agentDutyLabel,
+  dialModeLabel,
   OUTCOME_LABEL,
   hasPacingControls,
 } from '@/lib/campaign-dial-mode';
@@ -38,8 +39,6 @@ import {
   pct,
   readOutcomes,
 } from '../campaign-ui';
-import { RETRY_PERIOD_TYPE } from '../add-edit-campaign/consts';
-import { getCountryName } from '@/lib/company-default-country';
 import {
   rate,
   reportWindow,
@@ -50,14 +49,19 @@ import {
 import {
   CampaignAgentPerformance,
   CampaignContactBreakdown,
-  CampaignDailyTable,
   CampaignDispositionMix,
-  CampaignLeadTable,
   CampaignNumberTable,
   CampaignWindowSummary,
 } from '../campaign-report-panels';
 import CampaignPreviewTab from './campaign-preview-tab';
-import CampaignSkillCoverageCard from './skill-coverage-card';
+import SideDrawer from '@/components/custom/side-drawer';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import AddEditCampaign from '../add-edit-campaign';
+import { isCampaignLocked } from '../add-edit-campaign/consts';
+import ContactsTab from './tab-contacts';
+import AttemptsTab from './tab-attempts';
+import SettingsTab from './tab-settings';
+import HistoryTab from './tab-history';
 import '@/components/mcm/mcm-page.css';
 import '../campaign.css';
 
@@ -82,13 +86,7 @@ import '../campaign.css';
  * is not deployed yet) the live panels say so instead of showing zeros.
  */
 
-const RETRY_UNIT_LABEL: Record<string, string> = {
-  [RETRY_PERIOD_TYPE.MIN]: 'minutes',
-  [RETRY_PERIOD_TYPE.HOUR]: 'hours',
-  [RETRY_PERIOD_TYPE.DAY]: 'days',
-};
-
-type TabId = 'live' | 'overview' | 'agents' | 'preview' | 'config';
+type TabId = 'overview' | 'contacts' | 'attempts' | 'settings' | 'history';
 
 /* What each dial-log row is called, and how loudly, now lives with the row
    builder in src/lib/campaign-dial-log.ts - because a row is a CALL, not an
@@ -121,7 +119,12 @@ const CampaignRecord = () => {
   const resolvedCampaignId =
     campaignId || campaignDetails?._id || searchParams.get('campaignId') || '';
 
-  const [tab, setTab] = useState<TabId>('live');
+  const [tab, setTab] = useState<TabId>('overview');
+  /* The campaign wizard, opened from the header's Settings button and from
+     the Edit button on the Settings tab. Same drawer the campaign list uses. */
+  const [isEditOpen, setEditOpen] = useState(false);
+  /* Stopping is not pausing: it ends the campaign for good, so it asks. */
+  const [isStopOpen, setStopOpen] = useState(false);
   const [analytics, setAnalytics] = useState<any>(campaignDetails?.campaignAnalytics || {});
   const [live, setLive] = useState<any>(null);
   const [liveReceivedAt, setLiveReceivedAt] = useState<number>(0);
@@ -266,7 +269,7 @@ const CampaignRecord = () => {
   /* The engine's board asked for directly, not waited for.
      The socket push is the fast path, but it only arrives every few seconds
      and only while this browser is in the tenant's room - a page opened in
-     between, or with the room never joined, showed an empty Live tab for a
+     between, or with the room never joined, showed an empty Overview tab for a
      running campaign. A 404 means the engine is not holding this campaign,
      which is an answer: the board simply stops refreshing and the page falls
      back to what was stored. */
@@ -318,7 +321,6 @@ const CampaignRecord = () => {
       ),
     [dispositions],
   );
-  const callerIds: string[] = Array.isArray(campaign?.callerId) ? campaign.callerId : [];
   const dialer = campaign?.dialerSetting || {};
   const isRunning = String(campaign?.campaignStatus).toUpperCase() === 'PROCESSING';
   const mode = DIAL_METHOD_LABEL[campaign?.dialMethod];
@@ -540,7 +542,7 @@ const CampaignRecord = () => {
           sub: `contacts still to call · ${pct(leadWorked, leadTotal)}% done`,
         },
         /* One reading: the tiles count LEADS, the same counts the contact
-           list and the Outcomes bar draw, and the call-log figures sit in
+           list and the outcome bar draw, and the call-log figures sit in
            the sub-line as calls. Connected used to be a call count next to an
            Attempted lead count, so a completed campaign said "Attempted 3 /
            Connected 2" over a contact list of one lead (row #12, 9 Sep). */
@@ -598,12 +600,17 @@ const CampaignRecord = () => {
       ];
 
   const isPreviewCampaign = String(campaign?.campaignType || campaign?.dialMethod || '').toUpperCase() === 'PREVIEW';
+  /* Five tabs, in the order the questions get asked: what is happening, who
+     are we calling, what has been dialled, how is it set up, what has
+     happened to it. Live, Outcomes, Agents, Preview and Configuration were
+     five answers to overlapping questions; nothing they held has gone, it has
+     moved to whichever of these five it belongs under. */
   const TABS: Array<[TabId, string, any, number | null]> = [
-    ['live', 'Live', 'bolt', activeCalls.length || null],
-    ['overview', 'Outcomes', 'chart', null],
-    ['agents', 'Agents', 'users', liveIsFresh ? liveAgents.length : members.length],
-    ...(isPreviewCampaign ? ([['preview', 'Preview', 'clock', null]] as Array<[TabId, string, any, number | null]>) : []),
-    ['config', 'Configuration', 'sliders', null],
+    ['overview', 'Overview', 'bolt', activeCalls.length || null],
+    ['contacts', 'Contacts', 'users', states ? num(states.totalCall) : null],
+    ['attempts', 'Attempts', 'phone', null],
+    ['settings', 'Settings', 'sliders', null],
+    ['history', 'History', 'book', null],
   ];
 
   /* Who stopped this campaign and why. HOURS was the only case with words on
@@ -622,6 +629,37 @@ const CampaignRecord = () => {
     if (!start) return '';
     return `${dayWords(start)} – ${dayWords(end) || '—'}${campaign?.timezone ? ` (${campaign.timezone})` : ''}`;
   }, [campaign?.startDate, campaign?.endDate, campaign?.timezone]);
+
+  /* "Progressive · Sales team · CLI +12135103420" - the dialler, where the
+     answered call lands and what the person sees ringing. Each part is only
+     printed when the campaign actually has it, so a half-built campaign says
+     less rather than saying something untrue. */
+  const headerSubLine = useMemo(() => {
+    const parts: string[] = [];
+    if (mode) parts.push(mode);
+    if (campaign?.queue) parts.push(String(campaign.queue));
+    const first = (Array.isArray(campaign?.callerId) ? campaign.callerId : [])[0];
+    if (first) {
+      const shown = String(first).startsWith('+') ? String(first) : `+${first}`;
+      const more = (campaign?.callerId || []).length - 1;
+      parts.push(`CLI ${shown}${more > 0 ? ` +${more} more` : ''}`);
+    }
+    return parts.join(' · ');
+  }, [mode, campaign?.queue, campaign?.callerId]);
+
+  /* The same rule the campaign list uses for its Edit button: a running
+     campaign must be paused first, because the server rebuilds its lead
+     assignments on save; a finished one keeps what it called. An inbound line
+     is exempt - it is created already running and has no lead list. */
+  const editLocked = isCampaignLocked(campaign?.campaignStatus, campaign?.dialMethod);
+  const canEditCampaign = Boolean(campaignAccess?.edit) && !editLocked;
+  const editBlockedReason = !campaignAccess?.edit
+    ? 'You do not have permission to change this campaign.'
+    : String(campaign?.campaignStatus).toUpperCase() === 'PROCESSING'
+      ? 'Pause the campaign first, then change its settings.'
+      : String(campaign?.campaignStatus).toUpperCase() === 'COMPLETED'
+        ? 'This campaign has finished, so it keeps the settings it ran with. Create a new one to change them.'
+        : '';
 
   const healthTone =
     health?.tone === 'good'
@@ -698,19 +736,112 @@ const CampaignRecord = () => {
               </p>
             ) : null}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {liveIsFresh && health ? (
-              <span className={`tag ${healthTone}`} title={live?.health?.reason || ''}>
-                {health.tone === 'good' ? <span className="dot green" /> : null}
-                {health.label}
-              </span>
-            ) : (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              gap: 6,
+              minWidth: 0,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                justifyContent: 'flex-end',
+              }}
+            >
+              {/* The state and the word for it, on every tab. The live board's
+                  health used to REPLACE this, so a supervisor watching a
+                  running campaign could not see the word "Running" anywhere -
+                  only "Waiting for agents", which is a different question. Both
+                  now, state first. */}
               <StatusPill
                 status={campaign?.campaignStatus}
                 dialMethod={campaign?.dialMethod}
                 pauseTitle={pauseNotice ? `${pauseNotice.title}. ${pauseNotice.text}` : ''}
               />
-            )}
+              {liveIsFresh && health ? (
+                <span className={`tag ${healthTone}`} title={live?.health?.reason || ''}>
+                  {health.tone === 'good' ? <span className="dot green" /> : null}
+                  {health.label}
+                </span>
+              ) : null}
+              {campaignAccess?.pause && String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' && (
+                <button
+                  type="button"
+                  className={`btn ${isRunning ? 'ghost' : 'primary'} sm`}
+                  disabled={isTogglingStatus}
+                  onClick={() =>
+                    mutateStatus({
+                      campaignId: resolvedCampaignId,
+                      campaignStatus: isRunning ? 'PAUSE' : 'PROCESSING',
+                    })
+                  }
+                >
+                  <Ic n={isRunning ? 'pause' : 'play'} size={13} />
+                  {isTogglingStatus ? 'Working…' : isRunning ? 'Pause' : 'Start campaign'}
+                </button>
+              )}
+              {/* Stop ends the campaign: the server's COMPLETED state, which
+                  takes it off the dialer for good and recomputes its figures.
+                  It is not offered on a campaign that has already finished,
+                  and it always asks first. */}
+              {campaignAccess?.pause &&
+              String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' &&
+              String(campaign?.campaignStatus).toUpperCase() !== 'COMPLETED' ? (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={isTogglingStatus}
+                  onClick={() => setStopOpen(true)}
+                  title="End this campaign. It keeps what it has called and cannot be started again."
+                >
+                  <Ic n="x" size={13} />
+                  Stop
+                </button>
+              ) : null}
+              {campaignAccess?.edit ? (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  style={canEditCampaign ? undefined : { opacity: 0.45 }}
+                  onClick={() =>
+                    canEditCampaign
+                      ? setEditOpen(true)
+                      : handleAlert({ text: editBlockedReason, type: 'warning' })
+                  }
+                  title={canEditCampaign ? 'Open the campaign wizard' : editBlockedReason}
+                >
+                  <Ic n="sliders" size={13} />
+                  Settings
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={isRefreshing || !resolvedCampaignId}
+                onClick={() =>
+                  resolvedCampaignId && refreshAnalytics({ campaignId: resolvedCampaignId })
+                }
+              >
+                <Ic n="refresh" size={13} className={isRefreshing ? 'pulsing' : ''} />
+                Refresh
+              </button>
+            </div>
+
+            {/* How this campaign dials, where its calls land and what the
+                person sees ringing - the three settings a supervisor checks
+                first, on every tab instead of two clicks away. */}
+            {headerSubLine ? (
+              <div className="src" style={{ textAlign: 'right' }} title="Dialler · queue · outgoing number">
+                {headerSubLine}
+              </div>
+            ) : null}
+
             {pauseNotice ? (
               <span
                 className={`text-xs ${
@@ -720,38 +851,12 @@ const CampaignRecord = () => {
                       ? 'text-amber-700'
                       : 'text-gray-600'
                 }`}
+                style={{ textAlign: 'right', maxWidth: 380 }}
                 title={campaign?.pausedReason || ''}
               >
                 {pauseNotice.title}. {pauseNotice.text}
               </span>
             ) : null}
-            {campaignAccess?.pause && String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' && (
-              <button
-                type="button"
-                className={`btn ${isRunning ? 'ghost' : 'primary'} sm`}
-                disabled={isTogglingStatus}
-                onClick={() =>
-                  mutateStatus({
-                    campaignId: resolvedCampaignId,
-                    campaignStatus: isRunning ? 'PAUSE' : 'PROCESSING',
-                  })
-                }
-              >
-                <Ic n={isRunning ? 'pause' : 'play'} size={13} />
-                {isTogglingStatus ? 'Working…' : isRunning ? 'Pause' : 'Start campaign'}
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={isRefreshing || !resolvedCampaignId}
-              onClick={() =>
-                resolvedCampaignId && refreshAnalytics({ campaignId: resolvedCampaignId })
-              }
-            >
-              <Ic n="refresh" size={13} className={isRefreshing ? 'pulsing' : ''} />
-              Refresh
-            </button>
           </div>
         </div>
 
@@ -814,8 +919,8 @@ const CampaignRecord = () => {
           ))}
         </div>
 
-        {/* ── live ─────────────────────────────────────────────────── */}
-        {tab === 'live' && (
+        {/* ── overview: what is happening, and who is on it ────────── */}
+        {tab === 'overview' && (
           <>
             {!liveIsFresh ? (
               /* No engine board. That is the normal state for a campaign that
@@ -833,11 +938,60 @@ const CampaignRecord = () => {
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     <CampaignContactBreakdown states={states} />
-                    <CampaignNumberTable history={history} />
+                    {/* The contact list and the call list are tabs of their
+                        own now, so this does not carry a second, thinner copy
+                        of either. */}
+                    <div className="panel-card">
+                      <div className="pc-head">
+                        <h3>Where to look next</h3>
+                      </div>
+                      <div className="pc-body tight">
+                        <div className="kv">
+                          <span className="k">Who is on the list and where each one got to</span>
+                          <span className="v">
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              onClick={() => setTab('contacts')}
+                            >
+                              <Ic n="users" size={13} />
+                              Contacts
+                            </button>
+                          </span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">Every call this campaign placed</span>
+                          <span className="v">
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              onClick={() => setTab('attempts')}
+                            >
+                              <Ic n="phone" size={13} />
+                              Attempts
+                            </button>
+                          </span>
+                        </div>
+                        <div className="kv">
+                          <span className="k">What has happened to the campaign itself</span>
+                          <span className="v">
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              onClick={() => setTab('history')}
+                            >
+                              <Ic n="book" size={13} />
+                              History
+                            </button>
+                          </span>
+                        </div>
+                      </div>
+                      <div className="pc-foot">
+                        Nothing is dialling this second, so there is no live board. Everything the
+                        campaign has done is still recorded and is on the tabs above.
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div style={{ marginTop: 14 }}>
-                  <CampaignLeadTable campaignId={resolvedCampaignId} />
                 </div>
               </>
             ) : (
@@ -1138,173 +1292,109 @@ const CampaignRecord = () => {
           </>
         )}
 
-        {/* ── outcomes ─────────────────────────────────────────────── */}
-        {tab === 'overview' && (
-          <div className="grid2">
-            <div className="panel-card">
-              <div className="pc-head">
-                <h3>Contact outcomes</h3>
-                <span className="src pc-right">
-                  {isRefreshing ? 'refreshing…' : 'updates after every call'}
-                </span>
-              </div>
-              <div
-                className="pc-body"
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}
-              >
-                {leadTotal ? (
-                  <>
-                    <OutcomeDonut analytics={outcomeAnalytics} />
-                    <div style={{ textAlign: 'center' }}>
-                      <div className="num" style={{ fontSize: 15, fontWeight: 800 }}>
-                        {fmt(leadDialed)}{' '}
-                        <span style={{ color: 'var(--ink-4)', fontWeight: 600 }}>
-                          of {fmt(leadTotal)}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontWeight: 600 }}>
-                        {fmt(leadRemaining)} records still callable
-                      </div>
-                    </div>
-                    <div style={{ width: '100%' }}>
-                      <BreakdownRow
-                        label="Answered"
-                        value={leadAnswered}
-                        total={leadTotal}
-                        colour="var(--live)"
-                      />
-                      <BreakdownRow
-                        label="No answer"
-                        value={leadNoAnswer}
-                        total={leadTotal}
-                        colour="var(--warn)"
-                      />
-                      <BreakdownRow
-                        label="DNC / blocked"
-                        value={leadDnc}
-                        total={leadTotal}
-                        colour="var(--crit)"
-                      />
-                      <BreakdownRow
-                        label="Pending"
-                        value={leadRemaining}
-                        total={leadTotal}
-                        colour="var(--surface-3)"
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <div className="empty">
-                    <Ic n="mega" />
-                    <b>Nothing dialled yet</b>
-                    <p>
-                      This campaign has no lead outcomes to show. Once it starts dialling, the
-                      breakdown appears here.
-                    </p>
-                  </div>
-                )}
-              </div>
-              <div className="pc-foot">
-                <OutcomeLegend />
-              </div>
-            </div>
+        {/* ── contacts ─────────────────────────────────────────────── */}
+        {tab === 'contacts' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <ContactsTab
+              campaignId={resolvedCampaignId}
+              campaignName={campaign?.name || ''}
+              maxAttemptsPerRecord={num(dialer?.max_attempt_per_record)}
+              leadGroupCount={Array.isArray(campaign?.groupId) ? campaign.groupId.length : 0}
+              states={states}
+              isRunning={isRunning}
+            />
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="grid2">
               <div className="panel-card">
                 <div className="pc-head">
-                  <h3>Dialling policy</h3>
+                  <h3>Contact outcomes</h3>
+                  <span className="src pc-right">
+                    {isRefreshing ? 'refreshing…' : 'updates after every call'}
+                  </span>
                 </div>
-                <div className="pc-body tight">
-                  <div className="kv">
-                    <span className="k">Max attempts per record</span>
-                    <span className="v num">{num(dialer?.max_attempt_per_record) || '—'}</span>
-                  </div>
-                  <div className="kv">
-                    <span className="k">Retry period</span>
-                    <span className="v num">
-                      {dialer?.default_retry_period
-                        ? `${dialer.default_retry_period} ${RETRY_UNIT_LABEL[dialer?.default_retry_period_type] || ''}`
-                        : '—'}
-                    </span>
-                  </div>
-                  <div className="kv">
-                    <span className="k">Wrap-up time</span>
-                    <span className="v num">
-                      {dialer?.wrapup_time ? `${dialer.wrapup_time}s` : '—'}
-                    </span>
-                  </div>
-                  {paced ? (
+                <div
+                  className="pc-body"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 14,
+                  }}
+                >
+                  {leadTotal ? (
                     <>
-                      <div className="kv">
-                        <span className="k">Line ceiling</span>
-                        <span className="v num">{num(dialer?.max_lines) || 'none'}</span>
+                      <OutcomeDonut analytics={outcomeAnalytics} />
+                      <div style={{ textAlign: 'center' }}>
+                        <div className="num" style={{ fontSize: 15, fontWeight: 800 }}>
+                          {fmt(leadDialed)}{' '}
+                          <span style={{ color: 'var(--ink-4)', fontWeight: 600 }}>
+                            of {fmt(leadTotal)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontWeight: 600 }}>
+                          {fmt(leadRemaining)} contacts still callable
+                        </div>
                       </div>
-                      {String(campaign?.dialMethod).toUpperCase() === 'PREDICTIVE' ? (
-                        <>
-                          <div className="kv">
-                            <span className="k">Max calls per agent</span>
-                            <span className="v num">{num(dialer?.max_calls_per_agent) || 3}</span>
-                          </div>
-                          <div className="kv">
-                            <span className="k">Abandon rate cap</span>
-                            <span className="v num">{targetAbandon}%</span>
-                          </div>
-                        </>
-                      ) : null}
+                      <div style={{ width: '100%' }}>
+                        <BreakdownRow
+                          label="Answered"
+                          value={leadAnswered}
+                          total={leadTotal}
+                          colour="var(--live)"
+                        />
+                        <BreakdownRow
+                          label="No answer"
+                          value={leadNoAnswer}
+                          total={leadTotal}
+                          colour="var(--warn)"
+                        />
+                        <BreakdownRow
+                          label="DNC / blocked"
+                          value={leadDnc}
+                          total={leadTotal}
+                          colour="var(--crit)"
+                        />
+                        <BreakdownRow
+                          label="Pending"
+                          value={leadRemaining}
+                          total={leadTotal}
+                          colour="var(--surface-3)"
+                        />
+                      </div>
                     </>
-                  ) : null}
-                  <div className="kv">
-                    <span className="k">Answering machine detection</span>
-                    <span className="v">
-                      {dialer?.answering_detection_machine?.enabled ||
-                      dialer?.answering_detection_machine?.enable ? (
-                        <span className="tag warn">set, not enforced yet</span>
-                      ) : (
-                        <span className="tag neu">off</span>
-                      )}
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="empty">
+                      <Ic n="mega" />
+                      <b>Nothing dialled yet</b>
+                      <p>
+                        This campaign has no contact outcomes to show. Once it starts dialling, the
+                        breakdown appears here.
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <div className="pc-foot">
+                  <OutcomeLegend />
                 </div>
               </div>
 
-              {!paced ? (
-                <div className="aicard">
-                  <div className="ac-head">
-                    <span className="ac-kind">
-                      <Ic n="user" size={12} />
-                      Preview campaign
-                    </span>
-                  </div>
-                  <div className="ac-body">
-                    Agents see each record first and place the call themselves, so there is no
-                    pacing to tune and no risk of abandoned calls. The live tab still shows their
-                    calls as they happen.
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            {/* Everything below is the campaign's own record: the calls it
-                placed, day by day and number by number, what agents coded
-                them as, and the leads themselves. None of it needs the
-                campaign to be running. */}
-            <CampaignWindowSummary
-              history={history}
-              isLoading={isHistoryLoading}
-              cap={targetAbandon}
-            />
-            <CampaignDailyTable history={history} cap={targetAbandon} />
-            <CampaignDispositionMix campaignId={resolvedCampaignId} names={dispositionNames} />
-            <CampaignNumberTable history={history} />
-            <div style={{ gridColumn: '1 / -1' }}>
-              <CampaignLeadTable campaignId={resolvedCampaignId} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <CampaignContactBreakdown states={states} />
+                <CampaignDispositionMix
+                  campaignId={resolvedCampaignId}
+                  names={dispositionNames}
+                />
+              </div>
             </div>
           </div>
         )}
 
-        {/* ── agents ───────────────────────────────────────────────── */}
-        {tab === 'agents' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Agents sit under Overview: who is free, who is on a call, and
+            how the team's calls went. It used to be a tab of its own. */}
+        {tab === 'overview' && (
+          <div
+            style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}
+          >
           {liveIsFresh ? (
             <div className="kpis">
               {[
@@ -1427,251 +1517,55 @@ const CampaignRecord = () => {
           </div>
         )}
 
-        {/* ── configuration ────────────────────────────────────────── */}
-        {tab === 'preview' && <CampaignPreviewTab campaignId={resolvedCampaignId} />}
-
-        {tab === 'config' && (
-          <div className="grid2">
-            <CampaignSkillCoverageCard campaignId={resolvedCampaignId} />
-            <div className="panel-card">
-              <div className="pc-head">
-                <h3>Targeting</h3>
-              </div>
-              <div className="pc-body tight">
-                <div className="kv">
-                  <span className="k">Dialing mode</span>
-                  <span className="v">{mode || '—'}</span>
-                </div>
-                <div className="kv">
-                  <span className="k">Lead groups</span>
-                  <span className="v num">
-                    {Array.isArray(campaign?.groupId) ? campaign.groupId.length : 0}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">Caller IDs</span>
-                  <span className="v num">{callerIds.length}</span>
-                </div>
-                <div className="kv">
-                  <span className="k">Agent scripting</span>
-                  <span className="v">
-                    {campaign?.agentScripting ? (
-                      <span className="tag pos">on</span>
-                    ) : (
-                      <span className="tag neu">off</span>
-                    )}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">Agents may skip records</span>
-                  <span className="v">
-                    {campaign?.allowSkipping ? (
-                      <span className="tag pos">yes</span>
-                    ) : (
-                      <span className="tag neu">no</span>
-                    )}
-                  </span>
-                </div>
-                {liveIsFresh && live?.window ? (
-                  <div className="kv">
-                    <span className="k">Calling hours now</span>
-                    <span className="v">
-                      <span className={`tag ${live.window.open ? 'pos' : 'warn'}`}>
-                        {live.window.open ? 'open' : 'closed'}
-                      </span>{' '}
-                      <span className="src">
-                        {live.window.reason} ({live.window.timezone})
-                      </span>
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-              {callerIds.length ? (
-                <div className="pc-foot">
-                  {callerIds.slice(0, 6).map((did) => (
-                    <span className="tag acc num" key={did}>
-                      {String(did).startsWith('+') ? did : `+${did}`}
-                    </span>
-                  ))}
-                  {callerIds.length > 6 ? (
-                    <span className="src">+{callerIds.length - 6} more</span>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="panel-card">
-              <div className="pc-head">
-                <h3>Schedule and retries</h3>
-              </div>
-              <div className="pc-body tight">
-                <div className="kv">
-                  <span className="k">Runs between</span>
-                  <span className="v num">
-                    {/* The campaign's own days, like the header above. */}
-                    {dayWords(storedDay(campaign?.startDate, campaign?.timezone)) || '—'}
-                    {' – '}
-                    {dayWords(storedDay(campaign?.endDate, campaign?.timezone)) || '—'}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">Timezone</span>
-                  <span className="v">{campaign?.timezone || '—'}</span>
-                </div>
-                <div className="kv">
-                  <span className="k">Attempts per record</span>
-                  <span className="v num">{num(dialer?.max_attempt_per_record) || '—'}</span>
-                </div>
-                <div className="kv">
-                  <span className="k">Wait between attempts</span>
-                  <span className="v num">
-                    {dialer?.default_retry_period
-                      ? `${dialer.default_retry_period} ${RETRY_UNIT_LABEL[dialer?.default_retry_period_type] || ''}`
-                      : '—'}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">Ring the contact for</span>
-                  <span className="v num">
-                    {num(dialer?.max_ring_time) ? `${num(dialer.max_ring_time)}s` : '—'}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">Ring the agent for</span>
-                  <span className="v num">
-                    {num(dialer?.ringing_agent_time) ? `${num(dialer.ringing_agent_time)}s` : '—'}
-                  </span>
-                </div>
-                {String(campaign?.dialMethod).toUpperCase() === 'PREVIEW' ? (
-                  <div className="kv">
-                    <span className="k">Preview time</span>
-                    <span className="v num">
-                      {num(dialer?.preview_time) ? `${num(dialer.preview_time)}s` : 'no limit'}
-                    </span>
-                  </div>
-                ) : null}
-                <div className="kv">
-                  <span className="k">Wrap-up</span>
-                  <span className="v num">
-                    {num(dialer?.wrapup_time) ? `${num(dialer.wrapup_time)}s` : '—'}{' '}
-                    <span className="src">
-                      {String(dialer?.wrapup_mode || '')
-                        .replace(/_/g, ' ')
-                        .toLowerCase()}
-                    </span>
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">Leads held per agent</span>
-                  <span className="v num">{num(dialer?.agent_contact_limit) || '—'}</span>
-                </div>
-              </div>
-              {/* The team's hours are only half of when a lead may be called.
-                  A campaign set to every day, all day, still held its leads
-                  back, because the country being called has its own legal
-                  window and the dialer applies both (13 Sep). */}
-              {String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' ? (
-                <div className="pc-foot">
-                  A lead is dialled only when two windows are open: the calling hours set on this
-                  campaign, in {campaign?.timezone || 'its own timezone'}, and the hours{' '}
-                  {getCountryName(campaign?.country) || 'the country being called'} allows, measured
-                  in that lead&rsquo;s own local time.
-                </div>
-              ) : null}
-            </div>
-
-            <div className="panel-card">
-              <div className="pc-head">
-                <h3>Compliance</h3>
-              </div>
-              <div className="pc-body tight">
-                <div className="kv">
-                  <span className="k">Only dial contacts with consent</span>
-                  <span className="v">
-                    {campaign?.require_consent ? (
-                      <span className="tag pos">on</span>
-                    ) : (
-                      <span className="tag neu">off</span>
-                    )}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">Rotate caller ID</span>
-                  <span className="v">
-                    {campaign?.rotateCallerId ? (
-                      <span className="tag pos">on</span>
-                    ) : (
-                      <span className="tag neu">off</span>
-                    )}
-                  </span>
-                </div>
-                <div className="kv">
-                  <span className="k">On the do-not-call list</span>
-                  <span className="v num">{fmt(leadDnc)}</span>
-                </div>
-                {paced ? (
-                  <>
-                    <div className="kv">
-                      <span className="k">Abandon cap</span>
-                      <span className="v num">{targetAbandon}%</span>
-                    </div>
-                    <div className="kv">
-                      <span className="k">Counts as abandoned after</span>
-                      <span className="v num">
-                        {num(dialer?.compliance_abandon_seconds ?? 2)}s waiting
-                      </span>
-                    </div>
-                    <div className="kv">
-                      <span className="k">Days over the cap in this window</span>
-                      <span className={`v num${num(history?.daysOverCap) ? ' warnv' : ''}`}>
-                        {fmt(history?.daysOverCap)}
-                      </span>
-                    </div>
-                  </>
-                ) : null}
-                <div className="kv">
-                  <span className="k">Call recording announcement</span>
-                  <span className="v">
-                    <span className="src">set on the queue, not the campaign</span>
-                  </span>
-                </div>
-              </div>
-              <div className="pc-foot">
-                The abandon figures are the campaign call log for {reportRange.from} to {reportRange.to},
-                measured the way the rule measures it: abandoned over calls a person answered.
-              </div>
-            </div>
-
-            <div className="panel-card">
-              <div className="pc-head">
-                <h3>Dispositions</h3>
-                <span className="tag neu num">{dispositions.length}</span>
-              </div>
-              {dispositions.length ? (
-                <div className="pc-body tight">
-                  {dispositions.map((item: any, index: number) => (
-                    <div className="kv" key={item?._id || index}>
-                      <span className="k">
-                        {item?.disposition?.name || item?.name || 'Unnamed'}
-                      </span>
-                      <span className="v" style={{ color: 'var(--ink-3)', fontWeight: 600 }}>
-                        {item?.disposition?.description || ''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="empty">
-                  <Ic n="list" />
-                  <b>No dispositions configured</b>
-                  <p>Agents need at least one outcome code before the campaign can run.</p>
-                </div>
-              )}
-              <div className="pc-foot">
-                How often each one was used is on the Outcomes tab.
-              </div>
-            </div>
+        {/* Preview campaigns only: how agents spent their preview and
+            wrap-up time. It used to be a tab of its own. */}
+        {tab === 'overview' && isPreviewCampaign ? (
+          <div style={{ marginTop: 14 }}>
+            <CampaignPreviewTab campaignId={resolvedCampaignId} />
           </div>
+        ) : null}
+
+        {/* ── attempts ─────────────────────────────────────────────── */}
+        {tab === 'attempts' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <AttemptsTab
+              campaignId={resolvedCampaignId}
+              campaignName={campaign?.name || ''}
+              queueName={campaign?.queue || ''}
+              maxAttemptsPerRecord={num(dialer?.max_attempt_per_record)}
+              history={history}
+              isRunning={isRunning}
+            />
+            {/* Calls per outgoing number, from the same call log the attempts
+                above come from: the regulator's question about one number. */}
+            <CampaignNumberTable history={history} />
+          </div>
+        )}
+
+        {/* ── settings ─────────────────────────────────────────────── */}
+        {tab === 'settings' && (
+          <SettingsTab
+            campaign={campaign}
+            campaignId={resolvedCampaignId}
+            inventoryRows={inventoryRows}
+            onEdit={() => (canEditCampaign ? setEditOpen(true) : handleAlert({ text: editBlockedReason, type: 'warning' }))}
+            canEdit={canEditCampaign}
+            editBlockedReason={editBlockedReason}
+            history={history}
+            leadDnc={leadDnc}
+          />
+        )}
+
+        {/* ── history ──────────────────────────────────────────────── */}
+        {tab === 'history' && (
+          <HistoryTab
+            campaign={campaign}
+            pauseNotice={pauseNotice}
+            history={history}
+            isHistoryLoading={isHistoryLoading}
+            abandonCap={targetAbandon}
+            timezone={timezone}
+          />
         )}
 
         {isLoadingDetail && !detail ? (
@@ -1680,6 +1574,82 @@ const CampaignRecord = () => {
           </div>
         ) : null}
       </div>
+
+      {/* The campaign wizard, in the same drawer the campaign list opens it
+          in, so a change made here behaves exactly like one made there. */}
+      {isEditOpen ? (
+        <SideDrawer
+          isOpen={isEditOpen}
+          title={`Update (${campaign?.name || 'campaign'}${
+            dialModeLabel(campaign?.dialMethod) ? ` · ${dialModeLabel(campaign.dialMethod)}` : ''
+          })`}
+          isTab={false}
+          enableResponsive
+          headerClassName="min-h-8 px-4 sm:px-5"
+          handleClose={() => setEditOpen(false)}
+          content={
+            <div className="h-full">
+              <div className="h-full sm:min-w-[640px] md:min-w-0">
+                <AddEditCampaign
+                  drawerState={isEditOpen}
+                  setDrawerState={() => {
+                    setEditOpen(false);
+                    queryClient.invalidateQueries({
+                      queryKey: ['campaignDetail', resolvedCampaignId],
+                    });
+                  }}
+                  selectedCampaign={campaign}
+                />
+              </div>
+            </div>
+          }
+        />
+      ) : null}
+
+      {/* Stopping is the server's COMPLETED state. It is not a pause, and it
+          cannot be undone from here, so it says exactly that first. */}
+      {isStopOpen ? (
+        <AlertConfirm
+          open={isStopOpen}
+          setOpen={setStopOpen}
+          apiLoading={isTogglingStatus}
+          headerText="Stop this campaign?"
+          confirmBtnText="Stop the campaign"
+          closeBtnText="Keep it running"
+          descriptionTextComp={
+            <div className="text-md">
+              <p>
+                Stopping ends <strong>{campaign?.name || 'this campaign'}</strong>. The dialer
+                stops placing calls and the campaign keeps the contacts it has already called.
+              </p>
+              <p className="mt-2">
+                {fmt(leadRemaining)} contact{leadRemaining === 1 ? '' : 's'} still to call will not
+                be rung. A stopped campaign cannot be started again — make a new one to call the
+                rest.
+              </p>
+            </div>
+          }
+          onConfirm={() => {
+            mutateStatus(
+              { campaignId: resolvedCampaignId, campaignStatus: 'COMPLETED' },
+              {
+                onSuccess: () => {
+                  setStopOpen(false);
+                  handleAlert({ text: 'The campaign has been stopped.', type: 'success' });
+                },
+                onError: (error: any) =>
+                  handleAlert({
+                    text:
+                      error?.response?.data?.error?.message ||
+                      error?.message ||
+                      'The campaign could not be stopped',
+                    type: 'error',
+                  }),
+              },
+            );
+          }}
+        />
+      ) : null}
     </div>
   );
 };
