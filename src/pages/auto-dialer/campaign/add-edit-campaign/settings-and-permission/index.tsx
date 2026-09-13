@@ -11,7 +11,10 @@ import { describeWindow } from '@/lib/campaign-dates';
 import { chooseCampaignTimezone, isZoneKept, readBrowserZone } from '@/lib/campaign-timezone';
 import { effectiveCampaignCountry } from '@/lib/campaign-country';
 import { hoursCompliance, zoneCountryMismatch } from '@/lib/campaign-compliance';
-import { getCountryName } from '@/lib/company-default-country';
+import { getCountryName, resolveCompanyDefaultCountry } from '@/lib/company-default-country';
+import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
+import { useHomeCountry } from '@/lib/home-country';
+import { useGetSite } from '@/hooks/common';
 import { getCallingRules } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { Label } from '@/components/ui/label';
@@ -73,10 +76,41 @@ const SettingsAndPermission = ({
     return getTodayInTimezone(selectedTimezone);
   }, [selectedTimezone]);
 
+  /* Which country a campaign that has not been told one should open on.
+   *
+   * This line used to end in `|| 'US'`. A campaign created without touching
+   * the field was therefore stored country US, timezone America/New_York -
+   * and the dialer then held every lead to the United States window in the
+   * lead's own local time, which it cannot work out for a +91 number. On
+   * 13 Sep a campaign with three Indian leads sat still all day, telling its
+   * owner the numbers were not valid US numbers. Nobody had chosen the
+   * United States; the form had.
+   *
+   * The order below only ever uses something the account actually told us:
+   * the company's own default country (Admin > Company > Policies, else the
+   * main location), then the signed-in person's country, then the country of
+   * their own phone number. If the account has said none of those, the field
+   * stays empty and asks - which is honest, and is what the required-field
+   * rule is for. */
+  const { data: companyDefaults } = useQuery({
+    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
+    queryFn: fetchCompanyDefaults,
+    staleTime: 5 * 60 * 1000,
+  });
+  const { data: siteListData } = useGetSite();
+  const { homeCountry } = useHomeCountry();
+  const seededCountry =
+    resolveCompanyDefaultCountry({ companySettings: companyDefaults?.settings, sites: siteListData })
+      ?.iso2 ||
+    homeCountry ||
+    parsedNumber?.country ||
+    '';
+
   useEffect(() => {
     const countryCode = watchRegionalSettings?.country_code?.value
       ? watchRegionalSettings?.country_code?.value
-      : parsedNumber?.country || 'US';
+      : seededCountry;
+    if (!countryCode) return;
     const index = countriesData?.findIndex((item) => item?.isoCode === countryCode);
     if (index !== -1) {
       const countryData = countriesData[index];
@@ -97,7 +131,10 @@ const SettingsAndPermission = ({
         { shouldValidate: true },
       );
     }
-  }, [parsedNumber]);
+    /* The company default arrives after the first render, so the seed is part
+       of the dependency list; a country already in the form is left alone by
+       the check at the top, whoever put it there. */
+  }, [parsedNumber, seededCountry]);
   const onCountryChange = (value: ISELECTVALUE | null) => {
     const index = countriesData?.findIndex((item: any) => item?.isoCode === value?.value);
 
@@ -335,6 +372,18 @@ const SettingsAndPermission = ({
             Dates are in {selectedTimezone}, where today is {today}.
           </p>
         ) : null}
+        {/* The hours below are the team's, and they are only half the answer.
+            The owner set every day to 00:00-23:59 and was still told the
+            campaign could not call, because the country being called has its
+            own legal window and the dialer applies both. Said plainly here,
+            once, before the grid. */}
+        <p className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-snug text-gray-600">
+          A lead is dialled only when two windows are open: the hours your team
+          works, below, in {selectedTimezone || 'the campaign’s timezone'}, and the calling
+          hours {getCountryName(complianceCountry.iso2) || 'the country you are calling'} allows,
+          measured in that lead&rsquo;s own local time. Opening every day here does not open the
+          second one.
+        </p>
         <div className="w-full">
           <div
             className={`flex flex-col gap-2 ${

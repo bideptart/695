@@ -8,6 +8,7 @@ import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE } from './consts';
 import { currentBusinessHoursRule, findDidRow } from '../inbound-routing';
 import { readRouting } from '@/hooks/use-queue-skills';
 import { legacyFromRows, normaliseRows } from '@/lib/queue-requirements';
+import { savedDialMethodForUpsert } from '@/lib/campaign-dial-mode';
 
 type Option = { label: string; value: string };
 type CampaignMember = {
@@ -328,6 +329,7 @@ export const buildCampaignUpsertPayload = ({
   fallbackDomain = '',
   inventoryNumberList = [],
   existingSettings = null,
+  existingDialMethod,
 }: {
   formValues: any;
   dialMethod?: string;
@@ -336,6 +338,8 @@ export const buildCampaignUpsertPayload = ({
   fallbackDomain?: string;
   inventoryNumberList?: any[];
   existingSettings?: any;
+  /** The mode the campaign is already saved with. It wins on every edit. */
+  existingDialMethod?: string;
 }) => {
   const scriptValue = formValues?.script;
   const normalizedMembers = (formValues?.members || []).map((member: any) =>
@@ -388,7 +392,19 @@ export const buildCampaignUpsertPayload = ({
     agentScripting: formValues?.agentScripting ?? false,
     script: typeof scriptValue === 'string' ? scriptValue : scriptValue?.value || '',
     settings: settingsPayload,
-    dialMethod: dialMethod || formValues?.dialMethod || DIALER_TYPE.PREVIEW,
+    /* A campaign's mode cannot be changed by editing it - the cards are
+       locked once it exists - so an edit writes back the mode it is already
+       saved with, never the one the form happens to be holding. This line
+       used to end in `|| DIALER_TYPE.PREVIEW`, which meant any edit made
+       before the campaign's own record had arrived would have converted a
+       predictive campaign into a preview one on save, silently. The rule is
+       src/lib/campaign-dial-mode.ts (savedDialMethodForUpsert). */
+    dialMethod: savedDialMethodForUpsert({
+      isEdit: Boolean(selectedCampaignId),
+      savedDialMethod: existingDialMethod,
+      chosenDialMethod: dialMethod,
+      formDialMethod: formValues?.dialMethod,
+    }),
     timezone,
     ...(selectedCampaignId ? { campaignId: selectedCampaignId } : {}),
   };

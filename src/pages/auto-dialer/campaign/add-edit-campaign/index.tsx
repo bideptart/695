@@ -28,6 +28,7 @@ import { readBrowserZone } from '@/lib/campaign-timezone';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { planCampaignTimerSeed } from '@/lib/campaign-timers';
 import { firstTabForPaths, tabsWithErrors, type CampaignTabKey } from '@/lib/campaign-wizard-tabs';
+import { dialModeLabel, knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -404,6 +405,8 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       fallbackDomain: user?.sip_credentials?.domain || '',
       inventoryNumberList,
       existingSettings: campaignData?.settings || null,
+      /* The mode the campaign already has. An edit may never change it. */
+      existingDialMethod: savedDialMethod,
     });
     mutateAddCampaign(payload);
   };
@@ -414,12 +417,21 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     }
   }, [scriptList, campaignData, setValue]);
 
+  /* Which mode the wizard opens on.
+   *
+   * This used to read `campaignData?.dialMethod || PREVIEW`, and the row the
+   * drawer is handed does not always carry dialMethod - so a predictive
+   * campaign opened on the Preview card and stayed there if its own record
+   * was slow, missing or refused. Preview is never assumed for an existing
+   * campaign now: until its real mode is known the cards show nothing, which
+   * is the truth, and the save refuses rather than converting it
+   * (src/lib/campaign-dial-mode.ts). */
+  const savedDialMethod = knownDialMode(campaignData?.dialMethod);
   useEffect(() => {
     setIsFormInitialized(false);
-    if (!isEditMode) {
-      setDialMethod(DIALER_TYPE.PREVIEW);
-    } else setDialMethod(campaignData?.dialMethod || DIALER_TYPE.PREVIEW);
-  }, [selectedCampaign?._id, isEditMode, campaignData?.dialMethod]);
+    const opening = openingDialMethod({ isEditMode, campaignDialMethod: savedDialMethod });
+    setDialMethod(opening || undefined);
+  }, [selectedCampaign?._id, isEditMode, savedDialMethod]);
 
   useEffect(() => {
     if (
@@ -529,37 +541,68 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         }
       >
         <div className="flex h-full w-full flex-col gap-4 justify-between">
-          <RadioGroup
-            value={dialMethod}
-            disabled={isEditMode}
-            onValueChange={(val) => {
-              setDialMethod(val);
-              setValue('dialMethod', val);
-              setValue('script', { label: '', value: '' });
-            }}
-            className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 xl:grid-cols-4"
-          >
-            {CAMPAIGN_TYPE_LIST.map((item, index) => {
-              const id = `dial-option-${index}`;
-              return (
-                <label
-                  key={index}
-                  htmlFor={id}
-                  className={`w-full flex items-start justify-between gap-2 px-4 py-3 border rounded-xl ${isEditMode ? 'pointer-events-none opacity-50' : 'cursor-pointer'} ${
-                    dialMethod === item?.value
-                      ? 'border-gray-200 bg-gray-100'
-                      : 'border-gray-200 bg-white'
-                  }`}
-                >
-                  <div className="flex flex-col gap-1">
-                    <h3 className="text-gray-900 font-semibold text-md">{item.label}</h3>
-                    <p className="text-gray-500 font-normal text-sm">{item.description}</p>
-                  </div>
-                  <RadioGroupItem id={id} value={item.value} className="peer cursor-pointer" />
-                </label>
-              );
-            })}
-          </RadioGroup>
+          {/* Editing cannot change the mode, so the four cards were drawn
+              locked and half-faded - and at half opacity the chosen one
+              (grey on white) was indistinguishable from the other three. The
+              owner read the first card, Preview, as the campaign's mode on
+              every campaign they opened. An existing campaign now shows its
+              own mode, once, at full strength, and says why it cannot be
+              changed. */}
+          {isEditMode ? (
+            <div
+              className="flex w-full items-start justify-between gap-3 rounded-xl border border-gray-300 bg-gray-50 px-4 py-3"
+              data-testid="campaign-mode-locked"
+            >
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-md font-semibold text-gray-900">
+                    {dialModeLabel(dialMethod) || 'Reading the campaign…'}
+                  </h3>
+                  <span className="rounded-full border border-gray-300 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-gray-600">
+                    Dialler
+                  </span>
+                </div>
+                <p className="text-sm font-normal text-gray-500">
+                  {CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod)?.description ||
+                    'Opening the campaign to read which dialler it uses.'}
+                </p>
+              </div>
+              <span className="whitespace-nowrap pt-1 text-xs text-gray-500">
+                Set when the campaign was created
+              </span>
+            </div>
+          ) : (
+            <RadioGroup
+              value={dialMethod}
+              onValueChange={(val) => {
+                setDialMethod(val);
+                setValue('dialMethod', val);
+                setValue('script', { label: '', value: '' });
+              }}
+              className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 xl:grid-cols-4"
+            >
+              {CAMPAIGN_TYPE_LIST.map((item, index) => {
+                const id = `dial-option-${index}`;
+                return (
+                  <label
+                    key={index}
+                    htmlFor={id}
+                    className={`w-full flex items-start justify-between gap-2 px-4 py-3 border rounded-xl cursor-pointer ${
+                      dialMethod === item?.value
+                        ? 'border-primary bg-primary/5'
+                        : 'border-gray-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-1">
+                      <h3 className="text-gray-900 font-semibold text-md">{item.label}</h3>
+                      <p className="text-gray-500 font-normal text-sm">{item.description}</p>
+                    </div>
+                    <RadioGroupItem id={id} value={item.value} className="peer cursor-pointer" />
+                  </label>
+                );
+              })}
+            </RadioGroup>
+          )}
 
           {campaignStatus === 'PROCESSING' && dialMethod !== DIALER_TYPE.INBOUND ? (
             <div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">

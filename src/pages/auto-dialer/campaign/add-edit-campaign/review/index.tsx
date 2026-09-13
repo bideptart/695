@@ -5,6 +5,8 @@ import { DIALER_TYPE } from '../consts';
 import { getCountryName } from '@/lib/company-default-country';
 import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
 import { hoursCompliance, zoneCountryMismatch } from '@/lib/campaign-compliance';
+import { leadCountryMismatch } from '@/lib/campaign-lead-countries';
+import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import countriesData from '@/assets/json/countries.json';
 import { getCallingRules } from '@/services/api';
 
@@ -37,6 +39,19 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
     },
     staleTime: 60 * 60 * 1000,
   });
+  /* The leads this campaign is pointed at, against the country it says it
+     calls. Same sample and same words as the Calling rules step; the two
+     share one query, so the review costs no extra request. */
+  const { tally: leadTally } = useCampaignLeadCountries(
+    (v?.groupId || []).map((group: any) => String(group?.value ?? group ?? '')),
+    dialMethod !== DIALER_TYPE.INBOUND,
+  );
+  const leadMismatch = leadCountryMismatch({
+    tally: leadTally,
+    callingIso2: countryChoice.iso2,
+    minReadable: 3,
+  });
+
   const countrySentence =
     countryChoice.source === 'chosen'
       ? `Calling ${getCountryName(countryChoice.iso2)}.`
@@ -137,6 +152,13 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
                 callingRules
                   ? `${countrySentence} Leads are called ${callingRules.hoursLabel}, ${callingRules.daysLabel.toLowerCase()}, in each lead\u2019s own local time, and no more than ${callingRules.abandonCapPercent}% of answered calls may be abandoned.`
                   : `${countrySentence} Calling hours and the abandoned-call limit are applied in each lead\u2019s own local time.`,
+                ...(leadMismatch
+                  ? [
+                      <span key="lead-country" className="text-amber-700">
+                        {leadMismatch.text} Change it on the Calling rules step.
+                      </span>,
+                    ]
+                  : []),
               ]),
         ],
       },
@@ -214,6 +236,14 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
               ? `Open ${openDays.join(', ')}.`
               : 'Open all day on the days that are switched on.',
           ...(zoneMismatchLine ? [zoneMismatchLine] : []),
+          /* The owner set every day to 00:00-23:59 and was still told the
+             campaign could not call: the team's hours are only half of the
+             answer. Say both halves, here and on the Hours step. */
+          ...(isInbound
+            ? []
+            : [
+                `Two windows have to be open before a lead is dialled: these working hours, in the campaign\u2019s own timezone, and the calling hours ${getCountryName(countryChoice.iso2) || 'the country being called'} allows, measured in that lead\u2019s own local time.`,
+              ]),
           ...(isInbound ? [] : hoursComplianceLines),
           recording ? 'Calls are recorded.' : 'Calls are not recorded.',
         ],
@@ -232,7 +262,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
         ],
       },
     ],
-    [v, dialMethod, groupList, callingRules, countrySentence],
+    [v, dialMethod, groupList, callingRules, countrySentence, leadMismatch],
   );
 
   return (

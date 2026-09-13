@@ -101,3 +101,71 @@ export const AGENT_PHASE_LABEL: Record<string, string> = {
 
 export const agentDutyLabel = (agent: { duty?: string; phase?: string | null; status?: string } | null | undefined): string =>
   (agent?.phase && AGENT_PHASE_LABEL[agent.phase]) || DUTY_LABEL[agent?.duty || ''] || agent?.status || '—';
+
+/* ------------------------------------------------------------------ *
+ * Which mode a campaign IS, as opposed to what it does.
+ *
+ * The wizard used to answer this with `campaign.dialMethod || 'PREVIEW'`
+ * in two places: once to decide which card to light up when the drawer
+ * opens, and once more to decide what to write back on save. Both reads
+ * happen before the campaign's own record has arrived - the list row the
+ * drawer is handed does not always carry the field - so a predictive
+ * campaign opened on the Preview card, and a save made from that state
+ * would have written PREVIEW over PREDICTIVE without a word.
+ *
+ * The rules below never invent a mode. Unknown stays unknown, which the
+ * screen can show honestly ("still loading") and the save can refuse.
+ * ------------------------------------------------------------------ */
+
+export const DIAL_MODE_LABEL: Record<string, string> = {
+  PREVIEW: 'Preview',
+  PROGRESSIVE: 'Progressive',
+  PREDICTIVE: 'Predictive',
+  INBOUND: 'Inbound',
+};
+
+/** The mode as one of the four the product has, or '' when it is anything else. */
+export const knownDialMode = (value: unknown): string => {
+  const mode = normalizeDialMode(value);
+  return mode in DIAL_MODE_LABEL ? mode : '';
+};
+
+/** 'Predictive' for PREDICTIVE; '' when the mode is not known yet. */
+export const dialModeLabel = (value: unknown): string => DIAL_MODE_LABEL[knownDialMode(value)] || '';
+
+/**
+ * Which card the wizard opens on.
+ *
+ * A new campaign starts on Preview, the mode most teams want first. An
+ * existing one opens on the mode it was saved with - and on NOTHING at all
+ * until that mode is known, because guessing here is what put a predictive
+ * campaign on the Preview card.
+ */
+export const openingDialMethod = (input: {
+  isEditMode: boolean;
+  campaignDialMethod?: unknown;
+}): string => (input.isEditMode ? knownDialMode(input.campaignDialMethod) : 'PREVIEW');
+
+/**
+ * Which mode a save is allowed to write.
+ *
+ * Editing cannot change a campaign's mode - the cards are locked once it
+ * exists - so the saved mode wins over anything the form is holding. When
+ * the campaign's own mode has not arrived, the form's value stands in, and
+ * if that is unknown too the answer is '' : the save is refused by the
+ * server rather than quietly converting the campaign to Preview.
+ *
+ * Creating has no saved mode to protect, so it may fall back to Preview.
+ */
+export const savedDialMethodForUpsert = (input: {
+  isEdit: boolean;
+  savedDialMethod?: unknown;
+  chosenDialMethod?: unknown;
+  formDialMethod?: unknown;
+}): string => {
+  const saved = knownDialMode(input.savedDialMethod);
+  const chosen = knownDialMode(input.chosenDialMethod);
+  const form = knownDialMode(input.formDialMethod);
+  if (input.isEdit) return saved || chosen || form || '';
+  return chosen || form || 'PREVIEW';
+};

@@ -39,6 +39,7 @@ import {
   readOutcomes,
 } from '../campaign-ui';
 import { RETRY_PERIOD_TYPE } from '../add-edit-campaign/consts';
+import { getCountryName } from '@/lib/company-default-country';
 import {
   rate,
   reportWindow,
@@ -1554,6 +1555,18 @@ const CampaignRecord = () => {
                   <span className="v num">{num(dialer?.agent_contact_limit) || '—'}</span>
                 </div>
               </div>
+              {/* The team's hours are only half of when a lead may be called.
+                  A campaign set to every day, all day, still held its leads
+                  back, because the country being called has its own legal
+                  window and the dialer applies both (13 Sep). */}
+              {String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' ? (
+                <div className="pc-foot">
+                  A lead is dialled only when two windows are open: the calling hours set on this
+                  campaign, in {campaign?.timezone || 'its own timezone'}, and the hours{' '}
+                  {getCountryName(campaign?.country) || 'the country being called'} allows, measured
+                  in that lead&rsquo;s own local time.
+                </div>
+              ) : null}
             </div>
 
             <div className="panel-card">

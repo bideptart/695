@@ -22,7 +22,7 @@ import { findDidRow, numberRoutedToCampaign, restoreNumberRouting } from './inbo
 import { useCompanyFeatures } from '@/hooks/rbac';
 import useDebounce from '@/hooks/use-debounce';
 import { SocketEvents } from '@/context/socket-events-context';
-import { HEALTH_LABEL } from '@/lib/campaign-dial-mode';
+import { HEALTH_LABEL, dialModeLabel } from '@/lib/campaign-dial-mode';
 import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
 import { campaignWindowDays } from '@/lib/campaign-dates';
 import type { IAutoDialer } from '../power-predictive/campaign-list';
@@ -1017,7 +1017,15 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           isOpen={drawerState?.isModalOpen}
           title={
             drawerState?.selectedCampaign
-              ? `Update (${drawerState?.selectedCampaign?.name})`
+              ? /* The mode belongs in the title: the owner opened campaign
+                   after campaign without being told which dialler each one
+                   used. Only added when the row actually carries it - the
+                   drawer says it again, from the campaign's own record. */
+                `Update (${drawerState?.selectedCampaign?.name}${
+                  dialModeLabel(drawerState?.selectedCampaign?.dialMethod)
+                    ? ` · ${dialModeLabel(drawerState?.selectedCampaign?.dialMethod)}`
+                    : ''
+                })`
               : 'Add Campaign'
           }
           isTab={false}

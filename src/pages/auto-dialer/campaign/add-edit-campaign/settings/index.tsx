@@ -16,6 +16,8 @@ import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-q
 import { Label } from '@/components/ui/label';
 import { COUNTRY_OPTIONS, getCountryName } from '@/lib/company-default-country';
 import { effectiveCampaignCountry } from '@/lib/campaign-country';
+import { leadCountryMismatch } from '@/lib/campaign-lead-countries';
+import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
@@ -59,6 +61,25 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
       return response?.data?.data?.result || null;
     },
     staleTime: 60 * 60 * 1000,
+  });
+
+  /* Where this campaign's leads actually are, sampled from the lead groups it
+     was given (src/hooks/use-campaign-lead-countries.ts). Only asked for on an
+     outbound campaign that has groups: an inbound campaign dials nobody. */
+  const leadGroupIds: string[] = (watch('groupId') || []).map((group: any) =>
+    String(group?.value ?? group ?? ''),
+  );
+  const { tally: leadTally } = useCampaignLeadCountries(
+    leadGroupIds,
+    dialMethod !== DIALER_TYPE.INBOUND,
+  );
+  const leadMismatch = leadCountryMismatch({
+    tally: leadTally,
+    callingIso2: selectedCountry,
+    /* Three leads was the whole list on the campaign that prompted this. A
+       sample this small is still worth saying something about when they all
+       agree, which the share test below insists on. */
+    minReadable: 3,
   });
 
   const { data: dispositionsList = [] } = useQuery({
@@ -551,6 +572,33 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 )}
               </div>
             </div>
+
+            {/* The country above against the leads this campaign is pointed
+                at. Nothing is changed here and nothing is blocked: the button
+                offers the swap and the person decides. */}
+            {leadMismatch ? (
+              <div
+                className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
+                role="status"
+                data-testid="lead-country-mismatch"
+              >
+                <p>{leadMismatch.text}</p>
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 shadow-none"
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    onClick={() =>
+                      setValue('country', leadMismatch.suggestIso2, { shouldDirty: true })
+                    }
+                  >
+                    Use {leadMismatch.suggestName} instead
+                  </Button>
+                </div>
+              </div>
+            ) : null}
 
             <div className="flex w-full flex-col gap-1 border-t border-gray-100 pt-3">
               <div className="flex items-center gap-2">
