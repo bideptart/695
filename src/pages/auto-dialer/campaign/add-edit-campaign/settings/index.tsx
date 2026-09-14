@@ -10,7 +10,7 @@ import { getCallingRules, getDispositions, getGreetings } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { FC } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, PREVIEW_TIMEOUT_ACTIONS, RETRY_OUTCOMES, isCampaignLocked } from '../consts';
+import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, RETRY_OUTCOMES, isCampaignLocked } from '../consts';
 import { TIMER_LABELS, TIMER_RANGES } from '@/lib/campaign-timers';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { Label } from '@/components/ui/label';
@@ -166,29 +166,14 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               {...register('dialerSetting.preview_time')}
               error={(errors as any)?.dialerSetting?.preview_time?.message}
             />
-            {/* Without this the countdown just stops and the lead stays on the
-                agent's screen with nothing to do. Returning the lead is the
-                default: it is the only answer that is safe in every market,
-                because a person still decides to place each call. */}
-            <CustomSelect
-              isDisabled={isCampaignLocked(campaignStatus, dialMethod)}
-              label={'When the preview time runs out'}
-              placeholder="Select Option"
-              options={PREVIEW_TIMEOUT_ACTIONS}
-              handleChange={(e: ISELECTVALUE | null) => {
-                setValue(`dialerSetting.preview_timeout_action`, e?.value || 'RETURN_TO_POOL', {
-                  shouldDirty: true,
-                });
-              }}
-              value={
-                PREVIEW_TIMEOUT_ACTIONS.find(
-                  (action) =>
-                    action.value ===
-                    (watch('dialerSetting.preview_timeout_action') || 'RETURN_TO_POOL'),
-                ) || PREVIEW_TIMEOUT_ACTIONS[0]
-              }
-              menuPlacement="auto"
-            />
+            {/* No choice here since 14 Sep 2026: when the preview time runs out
+                the lead goes back to be offered again. A preview campaign never
+                dials for the agent - the option that did rang people nobody had
+                chosen to ring. The stored value stays RETURN_TO_POOL. */}
+            <p className="text-xs text-gray-500" data-testid="preview-timeout-note">
+              When the preview time runs out, the lead goes back to be offered again. A preview
+              campaign never dials for the agent.
+            </p>
             </>
           ) : null}
           {/* Both of these now reach the switch: the customer ring time becomes the

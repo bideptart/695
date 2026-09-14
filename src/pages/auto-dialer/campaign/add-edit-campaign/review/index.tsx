@@ -229,11 +229,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
           }`,
           ...(dialMethod === DIALER_TYPE.PREVIEW
             ? [
-                `Agents get ${ds?.preview_time ?? 30} s to look at a lead. ${
-                  String(ds?.preview_timeout_action || 'RETURN_TO_POOL').toUpperCase() === 'DIAL'
-                    ? 'If they have not dialled by then, the number is dialled for them.'
-                    : 'If they have not dialled by then, the lead goes back to be offered again.'
-                }`,
+                `Agents get ${ds?.preview_time ?? 30} s to look at a lead. If they have not dialled by then, the lead goes back to be offered again - a preview campaign never dials for the agent.`,
               ]
             : []),
           ...(isInbound ? [] : [amd?.enabled ? `Answering machines: ${amd?.type === 'VOICEMAIL' ? `leave the message "${amd?.value?.label || ''}"` : 'hang up'}.` : 'Answering machines: not detected (calls go to the team as answered).']),

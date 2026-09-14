@@ -184,7 +184,9 @@ export const RETRY_OUTCOMES = [
   { value: 'ABANDONED', label: 'Abandoned (answered, no agent free)' },
 ];
 
+/* One answer only since 14 Sep 2026: a preview campaign never dials for the
+   agent. "Dial the number automatically" rang people nobody had chosen to
+   ring; the dialer now returns the lead whatever an older campaign stores. */
 export const PREVIEW_TIMEOUT_ACTIONS = [
   { value: 'RETURN_TO_POOL', label: 'Give the lead back and offer the next one' },
-  { value: 'DIAL', label: 'Dial the number automatically' },
 ];

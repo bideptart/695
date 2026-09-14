@@ -1,4 +1,6 @@
 import { useDialpad } from '@/hooks/use-dialpad';
+
+import { contactLocalTime, isAwkwardHourForContact } from '@/lib/contact-local-time';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
@@ -123,10 +125,12 @@ const DialpadCampaignContactCard = ({
      actually be placed - otherwise we fall back to returning the lead rather
      than silently doing nothing. */
   const handleTimerEnds = () => {
-    if (previewTimeoutAction === 'DIAL' && canCall) {
-      onCall();
-      return;
-    }
+    /* Preview means the PERSON places every call. Dialling on their behalf
+       when the countdown ran out - a per-campaign option until 14 Sep 2026 -
+       rang real numbers nobody had chosen to ring ("even I didn't call this
+       guy, the call still went through"). The countdown running out now
+       always returns the lead, whatever an older campaign still stores. */
+    void previewTimeoutAction;
     onSkip('NOT_DIALED');
   };
 
@@ -163,7 +167,29 @@ const DialpadCampaignContactCard = ({
         <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-[13px] font-semibold text-[#17385e]">{contactName}</p>
-            <p className="truncate text-[12px] text-[#49668f]">{contactNumber}</p>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+              <p className="truncate text-[12px] text-[#49668f]">{contactNumber}</p>
+              {/* The agent has no other way to know it is six in the morning
+                  where this person is. Shown only when the number itself fixes
+                  the zone - a clock that is confidently an hour out is worse
+                  than no clock, so a number we cannot place says nothing. */}
+              {contactLocalTime(contactNumber) ? (
+                <span
+                  className={`shrink-0 text-[11px] font-medium tabular-nums ${
+                    isAwkwardHourForContact(contactNumber)
+                      ? 'text-amber-700'
+                      : 'text-[#8098bb]'
+                  }`}
+                  title={
+                    isAwkwardHourForContact(contactNumber)
+                      ? 'Outside 09:00-21:00 where this contact is'
+                      : 'Local time where this contact is'
+                  }
+                >
+                  {contactLocalTime(contactNumber)} their time
+                </span>
+              ) : null}
+            </div>
           </div>
 
           {hasSessionStatus ? (
