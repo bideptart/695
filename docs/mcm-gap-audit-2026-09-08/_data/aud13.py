@@ -15,7 +15,7 @@ ROWS = [
  "queue-vs-genesys sheet 2 Sep; performance research.", "Prior audit", 3, "docs/queue-vs-genesys-sheet.md"],
 
 [M, "Outbound dialer with TCPA controls", "AHEAD",
- "Campaigns: preview / progressive (proven 6 Sep) / predictive / manual; abandon cap hard-clamped 3%, persistent counters, per-lead calling window by area code, consent gating, DNC lists, AMD (mod_avmd loaded).",
+ "14 Sep: campaign change history LIVE - every save writes a field-level CHANGE row (who/when/from->to) and the History tab lists them above the standing state (campaign-api f010300d + gateway route). Campaigns: preview / progressive (proven 6 Sep) / predictive / manual; abandon cap hard-clamped 3%, persistent counters, per-lead calling window by area code, consent gating, DNC lists, AMD (mod_avmd loaded).",
  "campaign-api (67) on branch feat/outbound-dialer, byte-identical to production 7 Sep.", "esl-manager originates; DialerEngine paces.",
  "Yes (progressive proven).", "Dialpad's dialer is progressive-only with no abandon cap at all.",
  "Progressive dials with nobody joined ('joined' is frontend-only; /join/upsert route exists in default-api but campaign join is not checked by the engine — campaign-join memory). Two campaign stacks ship; legacy is the default landing for bare /campaign (7 Sep) — ledger says fixed 9d3bb62.",

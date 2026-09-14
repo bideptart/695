@@ -1,0 +1,97 @@
+<title>Least-Privilege Access Setup</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+:root{--bg:#F6F5F1;--paper:#fff;--ink:#1D2129;--muted:#5C6470;--line:#DDD9D0;--accent:#0E6F6A;--code:#EEF0EA;--warn:#8A5A00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171B;--paper:#1D2026;--ink:#E7E4DC;--muted:#A3A8B1;--line:#33373F;--accent:#3FB8B0;--code:#22262D;--warn:#E0B060}}
+:root[data-theme="dark"]{--bg:#15171B;--paper:#1D2026;--ink:#E7E4DC;--muted:#A3A8B1;--line:#33373F;--accent:#3FB8B0;--code:#22262D;--warn:#E0B060}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+header.top{padding:28px 40px 8px;max-width:1060px}h1{font:600 30px/1.15 "Source Serif 4",Georgia,serif;margin:0 0 6px}
+.lede{color:var(--muted);max-width:82ch;margin:0 0 10px}
+main{padding:0 40px 80px;max-width:1060px}
+h2{font:600 22px/1.2 "Source Serif 4",Georgia,serif;margin:30px 0 4px;padding-bottom:6px;border-bottom:2px solid var(--accent)}
+h3{font-size:16px;margin:20px 0 4px}h4{margin:14px 0 5px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+dl{margin:10px 0}dt{font-weight:600;margin-top:12px}dd{margin:2px 0 0;max-width:88ch}
+.blk{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:6px 20px 16px;margin:0 0 14px}
+pre{background:var(--code);border-radius:8px;padding:12px 14px;overflow-x:auto;margin:0}
+code{font:12.5px/1.55 "IBM Plex Mono",monospace}
+.tw{overflow-x:auto;background:var(--paper);border:1px solid var(--line);border-radius:10px;margin:12px 0}
+table{border-collapse:collapse;width:100%;min-width:860px}
+th{text-align:left;font:600 11px "IBM Plex Sans",sans-serif;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:9px 11px;border-bottom:1px solid var(--line)}
+td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13px}tr:last-child td{border-bottom:0}
+.warn{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:0 10px 10px 0;padding:11px 15px;margin:10px 0;max-width:92ch}
+@media print{pre{white-space:pre-wrap}.tw{overflow:visible}table{min-width:0}}
+</style>
+<header class="top"><h1>Least-Privilege Access Setup</h1><p class="lede">How to give each section exactly what it needs and nothing more, with the commands to do it. Written for whoever administers the servers. The commands are templates: replace the names and generate real passwords.</p></header>
+<main>
+<h2>The model, in six sentences</h2>
+<dl><dt>The real boundary is who owns the folder, not who has sudo</dt><dd>A service is reloaded by running the code in its own directory as root. So anyone who can write to /var/www/prod/&lt;service&gt; and reload it has root on that box, whatever the sudo rules say. Give each section write access to its own services&#x27; directories and to no others. Sudo rules on top of that are useful; sudo rules on their own are decoration.</dd><dt>One Linux group per section</dt><dd>Six groups. A person belongs to exactly one. Directory ownership, sudo rules and who may log in are all expressed against the group, so adding or removing a person is one command and never a review of six files.</dd><dt>Named keys, never a shared password</dt><dd>One SSH key per person, with their name on it. Password logins off. Without this you cannot answer &#x27;who changed this&#x27;, which is the question you will ask on day 8.</dd><dt>Nobody gets production</dt><dd>Not read-write, not read-only shell. Production access is three named integrators. Everyone else who needs to see a production symptom gets a log-reader account that can run two commands and nothing else.</dd><dt>Separate database users, scoped to the databases they own</dt><dd>One database user per section, granted on the main database and on that section&#x27;s own tenant databases. No section holds the credentials of another section&#x27;s data, and nobody holds production&#x27;s.</dd><dt>Staging secrets are not production secrets</dt><dd>Generate fresh signing and encryption keys for staging. Production currently shares one signing secret with two other portals; that secret must not be handed to thirty people. Rotate production&#x27;s after the ten days, as its own task.</dd></dl>
+<h2>Who gets what</h2>
+<div class="tw"><table><thead><tr><th>Section</th><th>Area</th><th>Group</th><th>Repositories</th><th>Folders they own</th><th>Database user</th><th>Servers</th></tr></thead><tbody><tr><td>1</td><td>Company, people, roles, locations</td><td>team1</td><td>default-api, tenant-api, mycountrymobile-web</td><td>staging: /var/www/prod/{default-api,tenant-api}</td><td>mysql team1: main + mcm_team1_*</td><td>Staging only</td></tr><tr><td>2</td><td>Phone system</td><td>team2</td><td>esl-manager, default-api, tenant-api, mycountrymobile-web</td><td>lab: /opt/fs-xml-api-1.2.5, /etc/freeswitch, /etc/kamailio, /opt/esl-manager</td><td>lab mysql + mongo; staging mcm_team2_*</td><td>Lab root-equivalent, staging deploy</td></tr><tr><td>3</td><td>Contact centre, campaigns</td><td>team3</td><td>campaign-api, esl-manager, mycountrymobile-web</td><td>lab: /opt/queue-agent-service, /var/www/prod/campaign-api</td><td>lab mongo rw; staging mcm_team3_*</td><td>Lab queue services, staging deploy</td></tr><tr><td>4</td><td>Messaging: SMS, fax, chat, video</td><td>team4</td><td>sms-api, chat-api, video-api, media-api, mycountrymobile-web</td><td>staging: those four service folders</td><td>mysql team4: main + mcm_team4_*</td><td>Staging only</td></tr><tr><td>5</td><td>CRM, integrations, API</td><td>team5</td><td>crm-integration-api, contact-api, default-api, mycountrymobile-web</td><td>staging: those service folders</td><td>mysql team5: main + mcm_team5_*</td><td>Staging only</td></tr><tr><td>6</td><td>AI and chatbot</td><td>team6</td><td>their own repositories</td><td>none on ours</td><td>read-only on staging</td><td>Staging read-only</td></tr></tbody></table></div>
+<h2>The commands</h2>
+<section class="blk"><h3>A. On both staging and the lab, once</h3><h4>Create the six groups</h4><pre><code>for n in 1 2 3 4 5 6; do groupadd -f team$n; done
+groupadd -f deployers</code></pre><h4>Add a person, with their own key</h4><pre><code>useradd -m -s /bin/bash -G team2 asha
+install -d -m 700 -o asha -g asha /home/asha/.ssh
+printf &#x27;%s\n&#x27; &#x27;ssh-ed25519 AAAA... asha@laptop&#x27; &gt; /home/asha/.ssh/authorized_keys
+chown asha:asha /home/asha/.ssh/authorized_keys; chmod 600 /home/asha/.ssh/authorized_keys</code></pre><h4>Only these people may log in, and only with a key</h4><pre><code># /etc/ssh/sshd_config.d/10-teams.conf
+PasswordAuthentication no
+PermitRootLogin prohibit-password
+AllowGroups root deployers team1 team2 team3 team4 team5 team6
+# then: sshd -t &amp;&amp; systemctl reload ssh</code></pre><h4>Record what everyone does</h4><pre><code># /etc/sudoers.d/00-logging
+Defaults log_input, log_output
+Defaults iolog_dir=/var/log/sudo-io/%{user}
+# visudo -cf /etc/sudoers.d/00-logging before saving</code></pre></section><section class="blk"><h3>B. Per-section service ownership (the part that actually contains people)</h3><h4>Give each section its own services, on staging</h4><pre><code># section 4 owns the messaging services
+for s in sms-api chat-api video-api media-api; do
+  chgrp -R team4 /var/www/prod/$s
+  chmod -R g+rwX /var/www/prod/$s
+  chmod g+s /var/www/prod/$s          # new files keep the group
+done
+# everything else stays root-only
+chmod o-rwx /var/www/prod/*</code></pre><h4>Keep the environment files out of reach</h4><pre><code>chown root:root /var/www/prod/*/.env
+chmod 600 /var/www/prod/*/.env
+# a service reads its own .env as root at start; a developer never needs to open it</code></pre><h4>Let them reload only their own services</h4><pre><code># /etc/sudoers.d/20-team4
+Cmnd_Alias T4_RELOAD = /usr/bin/pm2 reload sms-api, /usr/bin/pm2 reload chat-api, \
+                       /usr/bin/pm2 reload video-api, /usr/bin/pm2 reload media-api, \
+                       /usr/bin/pm2 logs sms-api --nostream *, /usr/bin/pm2 logs chat-api --nostream *
+%team4 ALL=(root) NOPASSWD: T4_RELOAD
+# visudo -cf /etc/sudoers.d/20-team4</code></pre><h4>Sections 2 and 3 on the lab, where they restart switch services</h4><pre><code># /etc/sudoers.d/20-team2  (router and the switch)
+Cmnd_Alias T2_SWITCH = /usr/bin/systemctl restart fs-xml-api, /usr/bin/systemctl status fs-xml-api, \
+                       /usr/bin/systemctl restart esl-manager, /usr/bin/systemctl status esl-manager, \
+                       /usr/bin/docker exec mcm-freeswitch fs_cli -x *
+%team2 ALL=(root) NOPASSWD: T2_SWITCH
+
+# /etc/sudoers.d/20-team3  (queue engine only)
+Cmnd_Alias T3_QUEUE = /usr/bin/systemctl restart queue-agent-service, /usr/bin/systemctl status queue-agent-service, \
+                      /usr/bin/pm2 reload campaign-api
+%team3 ALL=(root) NOPASSWD: T3_QUEUE</code></pre></section><section class="blk"><h3>C. Databases</h3><h4>One MySQL user per section, scoped to its own data</h4><pre><code>-- section 1: main database plus its own tenant
+CREATE USER &#x27;team1&#x27;@&#x27;%&#x27; IDENTIFIED BY &#x27;&lt;long random&gt;&#x27;;
+GRANT SELECT, INSERT, UPDATE, DELETE ON mycountrymobile_db.* TO &#x27;team1&#x27;@&#x27;%&#x27;;
+GRANT ALL PRIVILEGES ON `mcm_team1_%`.* TO &#x27;team1&#x27;@&#x27;%&#x27;;
+FLUSH PRIVILEGES;
+-- no GRANT OPTION, no CREATE USER, no access to other tenants</code></pre><h4>One MongoDB user per section</h4><pre><code>use admin
+db.createUser({user:&#x27;team3&#x27;, pwd:&#x27;&lt;long random&gt;&#x27;, roles:[
+  {role:&#x27;readWrite&#x27;, db:&#x27;mcm_team3&#x27;},
+  {role:&#x27;read&#x27;, db:&#x27;mycountrymobile_db&#x27;}
+]})
+// queues and agents live in Mongo, which is why section 3 needs this one</code></pre><h4>Prove the fence works</h4><pre><code>mysql -uteam1 -p -e &quot;SELECT COUNT(*) FROM mcm_team2_data.users;&quot;   # must fail
+mysql -uteam1 -p -e &quot;SELECT COUNT(*) FROM mcm_team1_data.users;&quot;   # must succeed
+# a grant nobody has tested is a grant you do not have</code></pre></section><section class="blk"><h3>D. Reading production without touching it</h3><h4>A log-reader account, two commands, nothing else</h4><pre><code>useradd -m -s /bin/bash -G logreaders shreya   # on production only
+
+# /etc/sudoers.d/30-logreaders
+Cmnd_Alias LOGS = /usr/bin/journalctl -u fs-xml-api *, /usr/bin/journalctl -u esl-manager *, \
+                  /usr/bin/journalctl -u queue-agent-service *, /usr/bin/pm2 logs * --nostream *
+%logreaders ALL=(root) NOPASSWD: LOGS
+# no editors, no shell as root, no write anywhere</code></pre><h4>Say no to the rest in the sshd config</h4><pre><code># production /etc/ssh/sshd_config.d/10-teams.conf
+AllowGroups root integrators logreaders
+# the six team groups are simply absent from production</code></pre></section><section class="blk"><h3>E. Code and secrets</h3><h4>Branch rules instead of trust</h4><pre><code># Bitbucket and GitHub, per repository:
+#  - write access only for the sections that own it (see the table)
+#  - the default branch is protected: no direct pushes
+#  - a merge needs one approval from another section member
+#  - CODEOWNERS so the router, call manager and campaign service changes
+#    require the named integrator&#x27;s approval</code></pre><h4>Secrets never travel in the repository</h4><pre><code># each section gets, in a password manager, only:
+#  - their staging database user and password
+#  - their own sandbox third-party keys
+# nobody receives: production .env, the production database password,
+# the carrier credentials, the payment keys, the signing secret</code></pre></section>
+<h2>Five things that catch people out</h2>
+<div class="warn"><b>Two sections share the lab box.</b> Sections 2 and 3 both work on 695. Give each its own service directories and its own sudo rules, as above, so neither can restart the other&#x27;s service by accident. Both must check the live call count before any restart.</div><div class="warn"><b>default-api is touched by three sections.</b> Sections 1, 2 and 5 all have rows in it. Do not give three groups write access to one folder. Pick one owner (section 1), and the other two send changes as pull requests that section 1 merges and deploys.</div><div class="warn"><b>Reloading is code execution.</b> Any rule that lets someone reload a service they can also write to is, by design, letting them run code as root on that box. That is acceptable for their own services on staging and the lab. It is exactly why none of it exists on production.</div><div class="warn"><b>Test the fences on day 0.</b> Log in as one member of each section and try to do the thing they should not: write another section&#x27;s folder, read another tenant&#x27;s data, restart a service they do not own, ssh to production. Four commands, five minutes, and it is the only proof the setup works.</div>
+</main>

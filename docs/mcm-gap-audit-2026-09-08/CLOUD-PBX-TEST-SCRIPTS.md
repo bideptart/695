@@ -179,6 +179,11 @@ Evidence: screenshots of the badge; the mobile's display in 2-4; router lines; `
 FROM <tenant>.company_settings WHERE section='numbers'`.
 
 ## 1.2 DID assignment (direct number per user) — WORKING
+Swap (built 14 Sep): Numbers › In use → a person's number → row action `Swap Number` → pick a
+spare → `Swap`: the person now holds the new number (People drawer / All numbers) and the old one
+is in `Unused`. Cap (server half staged): a person holding 30 numbers is refused the 31st with
+`… already has 30 numbers …` and nothing changes.
+
 Setup: one unassigned number in `Unused numbers`; Agent 2 in the console; outside mobile.
 Steps
 1. Numbers → `Unused numbers` → on the row press `Assign Number` (tooltip). Dialog:
@@ -298,6 +303,13 @@ Expected: no control, card or badge offers branded calling; nothing promises it.
 Evidence: a note of the screens opened; `grep -ri branded src/` → 0 hits (run on the repo).
 
 ## 1.11 Number assignment target (user / dept / queue / room / main line) — PARTIAL
+Owner columns (built 14 Sep; staged as patch_number_owner.py + backfill): after the restart and
+`node /root/patches-staged/backfill_number_owner.js`, `SELECT did_number, owner_type, owner_uuid
+FROM did_numbers` shows every row settled (person for an assigned number, queue/menu/group for a
+forwarded one, none for a spare). Point a spare number at a queue → its row reads owner_type=queue,
+owner_uuid=<queue id>; assign it to a person → person/<user uuid>; remove the assignment → none.
+Numbers › By line groups it from those columns.
+
 Setup: one free number N; a queue "QA queue" with Agent 1; a group with Agent 2; a room
 phone "Reception" at extension 2001 (`/admin-settings/desk-phones` → `Room phones`);
 outside mobile.
@@ -322,6 +334,12 @@ Evidence: five router excerpts; five call-history rows (two with a failed/short 
 screenshot of the by-line banner; `forward_call_actions.call_handling.business_hours` JSON.
 
 ## 1.12 Reserved / unassigned number pool — PARTIAL
+Cooling-off (built 14 Sep; server half staged as patch_number_pool.py): Numbers › All → a spare
+number → `Release` → confirm. It vanishes from All/Unused; Numbers › `Released` shows it under
+`Leaving the account soon` with `Goes back on <date> (30 days left)` → `Bring back` → it is back in
+`Unused`, unassigned, no forwarding. `SELECT deleted_at FROM did_numbers WHERE did_number=…` shows
+the timestamp while pending and NULL after Bring back.
+
 Setup: a cheap TEST number you are willing to lose; carrier portal login for the DIDWW
 account; a person (User X) who owns a number and is about to be removed.
 Steps
@@ -468,6 +486,12 @@ Evidence: three router excerpts; three call-history rows (one to voicemail); the
 `forward_call_actions.settings.operational_hours` for N.
 
 ## 2.5 Holiday hours routing — WORKING
+Reduced-hours holiday (built 14 Sep; router half staged as patch_holiday_hours.py): Company ›
+Holidays → Add holiday "Eve" today → `Open with reduced hours` on, Opens 09:00, Closes 13:00 →
+save → Holiday apply → tick a number → apply. Call the number at 10:00 local: rings; at 14:00:
+the closed-hours destination. Company › Locations › management: the location's `Right now`
+reads "Open until 13:00 … reduced hours for Eve" / "Closed — Eve, open 09:00–13:00 only".
+
 Setup: as 2.4 with N on `Weekly` hours that are OPEN now, closed action = voicemail.
 Steps
 1. Company → Company Rules → `Holidays` → `New holiday`: `Name` "QA day", `First day` =
@@ -1686,6 +1710,12 @@ Evidence: router log line for the call showing the chosen caller ID; `POST /api/
 response; screenshots of the card and the table row; the mobile's screen.
 
 ## 9.2 Centralized site management — PARTIAL
+Per-location hours (built 14 Sep; router half staged as patch_site_hours.py): Company › Locations ›
+management → the location's `Hours` cell (`Company hours`) → set Mon–Fri 09:00–12:00 + 13:00–17:00 →
+`Save hours` → the cell reads `Own hours` and `Right now` follows it on the location's clock. Point a
+number at that location (People/Numbers › location) and call it at 12:30 local: closed-hours
+destination once `patch_site_hours.py` is live; `Use company hours instead` clears it.
+
 Setup: a TEST company with at least three locations (make them with 9.1).
 Steps
 1. `Company & Locations` → `Manage all locations` (`Location management`).
@@ -1725,6 +1755,14 @@ Evidence: the two HTTP codes; `pm2 logs default-api | grep -i "scope"` for the r
 screenshot of the greyed row; `POST /api/person/scope` payload.
 
 ## 9.4 Role-based access control — PARTIAL
+Shadow guards (built 14 Sep; staged as patch_permissions_shadow.py after patch_number_pool.py): as
+an AGENT whose role tree has virtual_numbers…assign_number = false, assign a number from Numbers ›
+Unused → it still succeeds (shadow mode) and `/root/.pm2/logs/default-api-out.log` gains
+`permissionGuard: report mode, would have refused` with key
+`virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number`, the role and the route. As ADMIN
+nothing is logged. Same for a location save (SITE.add/edit), a contact save (contact.action.*)
+and a queue save (QUEUE.add/edit).
+
 Setup: as 9.3; Agent 2 signed in with their own token `$A`; the Owner's token `$O`.
 Steps
 1. Agent 2 opens `Roles`, `Admin scope`, `People` — the sidebar hides them or the page refuses.
@@ -1781,8 +1819,11 @@ Expected: (2) both rows are greyed with `Set by your company, so you cannot chan
 (5) the holiday appears in both lines' hours dialogs.
 Expected today: (3) `My Phone` shows no company-governed control at all (it carries devices,
 forwarding, ring order, after-ring, busy and caller ID — none of them lockable), so there is
-nothing to grey out; record 'not applicable'. Picking a role does not apply a template (no
-role→template link — that is the remaining defect).
+nothing to grey out; record 'not applicable'. Role→template: Admin › People › Default permissions → card `Which settings template a role
+starts with` → pick "QA locked" for Agent → `Save templates`; then People → Add people with
+role Agent: the row says `Starts with the "QA locked" template.` and, after Submit, the new
+person's Preferences show the template's recording rule (all template fields once
+`patch_seed_explicit_settings.py` is live on 104; the governed rules alone before it).
 Control: untick `Lock it` → Agent 1's row is editable and the save sticks.
 Evidence: screenshots of (2) and (3); the (4) response body; `GET
 /api/tenant/user/company-settings/history` showing the lock edit; the two lines' hours after (5).
@@ -1853,9 +1894,11 @@ Steps
 Expected: (2) Company Rules › `Change log` lists the Policies edit as one line per changed field
 with before/after and your name, and the allowlist entry from Security; `Export CSV` downloads
 the same rows; (3) returns the Policies edit as a history row; (4) lists the IP-allowlist
-decision. Expected today (the remaining defect): recording access, role changes and number
-edits are written nowhere, so they are absent from the screen and it says so at the top. Row
-stays PARTIAL until the write hook exists.
+decision. Once `patch_audit_trail.py` is live on 104: edit a person's Job Title, change a role,
+label a number and play a recording — each appears in the Change log under People / Roles /
+Numbers / Recordings with your name, the entity and the new value (before reads `not recorded`
+for these rows); `GET /api/audit/log` with the token returns the same rows. Before the patch the
+screen says those edits are not on this server build.
 Control: an edit to a person's Job Title produces no row anywhere — that is the gap, not noise.
 Evidence: the (3) JSON; `SELECT section, changed_at FROM company_settings_history ORDER BY id
 DESC LIMIT 3`; screenshot of (4).

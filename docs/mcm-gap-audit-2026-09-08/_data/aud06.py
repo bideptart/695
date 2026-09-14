@@ -16,7 +16,7 @@ ROWS = [
 
 [M, "BYOD vs vendor-supplied handsets", "PRESENT",
  "Every phone is treated as brought by the customer; no byod flag; no purchase flow.", "—", "—", "n/a",
- "Purchase-from-us path and a per-device flag (ref 6.2).", "—", "Gap", "BYOD FLAG BUILT 14 Sep: sip_devices.supplied_by ('customer' = they brought it, default; 'us' = we supplied it) — source (lib/model/service/controller/migration) + dist patch backend-patches/default-api/patch_sip_device_supplied_by.py (staged on 104, --check ok, 7/7 unit on the patched validator; column added on first use); screen: Supplied by select on Add/Edit, 'Supplied by us' in the list, supplied_by CSV column. Self-setup refusal is already server-side (selfSetupAllowed). Waiting for pm2 restart default-api. Purchase-from-us stays out (procurement).", "Desk-phone audit A.", "Prior audit 8 Sep", 3, DP],
+ "Purchase-from-us path and a per-device flag (ref 6.2).", "—", "Gap", "BYOD FLAG BUILT 14 Sep: sip_devices.supplied_by ('customer' = they brought it, default; 'us' = we supplied it) — source (lib/model/service/controller/migration) + dist patch backend-patches/default-api/patch_sip_device_supplied_by.py (staged on 104, --check ok, 7/7 unit on the patched validator; column added on first use); screen: Supplied by select on Add/Edit, 'Supplied by us' in the list, supplied_by CSV column. Self-setup refusal is already server-side (selfSetupAllowed). LIVE 14 Sep 14:10 (owner applied, restart verified). Purchase-from-us stays out (procurement).", "Desk-phone audit A.", "Prior audit 8 Sep", 3, DP],
 
 [M, "Line keys, BLF & sidecars", "MISSING",
  "Nothing pushed; a phone shows one line and whatever its own web page holds.", "No line-key model in sip_devices.", "n/a", "n/a",
@@ -61,8 +61,8 @@ ROWS = [
 [M, "Device administration & credentials", "PARTIAL",
  "Per-device secret shown once, rotate, remove/reassign, last-seen, provisioning fetch log; company handset admin password pushed.",
  "sipDeviceRoute rotate-secret, remove, update.",
- "TCP transport company-wide; TLS implemented in templates but never switched on → no SRTP. No reboot/resync button (switch resync did not act); no registration alerts.",
- "Partly.", "Reboot from portal, firmware control, alerts, per-site update windows (ref 6.10).",
- "Calls to handsets are unencrypted (TCP signalling, RTP in the clear).", "Gap (security)", "Templates + coturn/FS TLS profile — config.",
- "Desk-phone audit C/I/J (8 Sep).", "Prior audit 8 Sep", 2, DP],
+ "TCP transport company-wide (SIP_PHONE_TRANSPORT default tcp; templates can do tls/5061 but the env is not set); SRTP: see srtp-optional-breaks-every-call before touching. RESYNC BUILT 14 Sep: POST /api/sip-device/resync sends SIP NOTIFY check-sync over the API's existing ESL link (lib/eslRegistrations.eslApi, proven live: 'show registrations' 4,214 bytes) after confirming the phone is registered on the internal profile; phones re-fetch config, some models restart. No registration alerts yet.",
+ "Partly. Resync from the portal: built and staged (not installed).", "Reboot from portal, firmware control, alerts, per-site update windows (ref 6.10).",
+ "Calls to handsets are unencrypted (TCP signalling, RTP in the clear) - a config decision with a known trap (SRTP-optional 488s). 14 Sep: 'switch resync did not act' resolved - there was no resync path at all; sofia check_sync per registration works (note: the bare 'sofia profile internal check_sync' syncs EVERY registration - never run it without a user@realm).", "Gap (security)", "Backend: bash /root/patches-staged/deskphone-resync/install.sh (3 md5-guarded edits + lib/checkSync.js, unit 10/10, pm2 reload). Website: 'Resync' button on Company > Desk phones for registered rows - DEPLOYED 14 Sep 14:06 (bundle index-D3dEu7Ha); the button appears once the backend install is done and a phone is registered. Still open: firmware floor/push (template line), registration alerts (needs the last_seen sweep to notify), per-site update windows, TLS/SRTP (config + call test).",
+ "14 Sep: live dist read (sipDeviceRoute/Controller/Service, lib/eslRegistrations, lib/provisioningTemplates), fs_cli sofia status (27 registrations on internal), API ESL round-trip, patch --check on live md5s f18f0ce8/7c306cc2/ee38b8e7. Earlier: Desk-phone audit C/I/J (8 Sep).", "Prior audit 8 Sep", 2, DP],
 ]

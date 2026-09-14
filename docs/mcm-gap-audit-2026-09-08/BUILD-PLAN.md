@@ -353,3 +353,6 @@ Nothing else was touched. Rows 2, 3, 5 (after-ring, transfer-to-voicemail, exter
 - 6.2 supplied_by built (source + dist patch staged + screen deployed 11:16).
 - 1.7 source absorbed everything dist-only on 104 (DID v3 migration, inventory, entitlement, Cron renewal) — default-api a2d5252.
 - NOT on 104: patch_did_renewal_never_deletes_included and patch_did_order_by_reservation (anchors unpatched). Staged; one `pm2 restart default-api` applies both plus supplied_by.
+
+## 14 Sep 14:15 — Section 1 work order: ALL 15 ITEMS LIVE
+- Owner applied the staged patches at 14:10 UTC (esl-manager route guard; 8 default-api patches + restart; router holiday-hours + site-hours + restart). Verified markers, restarts, 401s, no new errors. Owner-column backfill run (47 numbers). Remaining: live test-script proofs; enforce the shadow permission guards after a quiet week; master OTP decision.

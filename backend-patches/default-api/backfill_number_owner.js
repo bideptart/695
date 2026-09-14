@@ -12,7 +12,7 @@
  * number brought back inside its cooling-off is right too. */
 const path = require("path");
 const { sequelize } = require(path.join(process.cwd(), "dist/config/database"));
-const { QueryTypes } = require("sequelize");
+const { QueryTypes } = require(path.join(process.cwd(), "node_modules/sequelize"));
 
 const BY_ROUTE = { EXTENSION: "person", DEPARTMENT: "group", QUEUE: "queue", IVR: "menu", AI: "ai", PHONE: "outside", VOICEMAIL: "voicemail" };
 const parse = (raw) => { if (!raw) return null; if (typeof raw === "object") return raw; try { return JSON.parse(String(raw)); } catch { return null; } };
@@ -30,8 +30,18 @@ const ownerFromRouting = (fca, user_uuid) => {
 (async () => {
     const dry = process.argv.includes("--dry-run");
     const [cols] = await sequelize.query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'did_numbers' AND COLUMN_NAME = 'owner_type'");
-    if (!Number(cols[0].n)) { console.error("owner_type column is missing - apply patch_number_owner.py and restart default-api first"); process.exit(2); }
-    const rows = await sequelize.query("SELECT id, user_uuid, forward_call_actions, owner_type, owner_uuid FROM did_numbers", { type: QueryTypes.SELECT });
+    if (!Number(cols[0].n)) {
+        /* The model adds the columns on its first write after the restart; until
+           something writes, they are not there. Same idempotent statement as the
+           model, so running this first is safe. */
+        if (dry) { console.log("owner_type column is missing; a real run adds it (same ALTER the model uses), then backfills"); }
+        else {
+            await sequelize.query("ALTER TABLE `did_numbers` ADD COLUMN `owner_type` VARCHAR(16) NULL, ADD COLUMN `owner_uuid` VARCHAR(36) NULL");
+            console.log("added did_numbers.owner_type / owner_uuid");
+        }
+    }
+    const hasCols = Number(cols[0].n) > 0 || !dry;
+    const rows = await sequelize.query(hasCols ? "SELECT id, user_uuid, forward_call_actions, owner_type, owner_uuid FROM did_numbers" : "SELECT id, user_uuid, forward_call_actions, NULL AS owner_type, NULL AS owner_uuid FROM did_numbers", { type: QueryTypes.SELECT });
     const counts = {}; let changed = 0;
     for (const row of rows) {
         const owner = ownerFromRouting(row.forward_call_actions, row.user_uuid);

@@ -1,0 +1,63 @@
+<title>Section 4: Messaging: SMS, fax, chat &amp; video</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+:root{--bg:#F6F5F1;--paper:#fff;--ink:#1D2129;--muted:#5C6470;--line:#DDD9D0;--accent:#0E6F6A;--code:#EEF0EA;--warn:#8A5A00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171B;--paper:#1D2026;--ink:#E7E4DC;--muted:#A3A8B1;--line:#33373F;--accent:#3FB8B0;--code:#262A31;--warn:#E0B060}}
+:root[data-theme="dark"]{--bg:#15171B;--paper:#1D2026;--ink:#E7E4DC;--muted:#A3A8B1;--line:#33373F;--accent:#3FB8B0;--code:#262A31;--warn:#E0B060}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+header{padding:28px 40px 10px;max-width:1180px}h1{font:600 30px/1.15 "Source Serif 4",Georgia,serif;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--muted);max-width:80ch;margin:0 0 12px}
+nav{display:flex;flex-wrap:wrap;gap:8px;padding:0 40px 14px}nav a{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);text-decoration:none;font-size:13.5px}
+.snum{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--accent);color:#fff;font:600 12px "IBM Plex Mono",monospace}
+main{padding:0 40px 80px;max-width:1180px}
+.days{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:0 0 26px}.days h2{border:0;margin:0 0 8px;font-size:18px}.days ul{margin:0;padding-left:18px}.days li{margin:4px 0;max-width:90ch}
+section{margin:0 0 34px}h2{display:flex;align-items:center;gap:10px;font:600 22px/1.2 "Source Serif 4",Georgia,serif;margin:0 0 4px;padding-bottom:6px;border-bottom:2px solid var(--accent)}
+.count{margin-left:auto;font:500 12px "IBM Plex Mono",monospace;color:var(--muted)}.desc{color:var(--muted);margin:6px 0 14px;max-width:80ch}
+.div{background:var(--paper);border:1px solid var(--line);border-radius:10px;margin:0 0 14px;padding:0 0 10px;overflow:hidden}
+.div header{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line)}.dnum{font:500 13px "IBM Plex Mono",monospace;color:var(--accent)}.div h3{margin:0;font-size:16.5px;font-weight:600}
+.person{margin-left:auto;font:500 11px "IBM Plex Mono",monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 8px}
+.goal{margin:10px 18px 6px;max-width:80ch}h4{margin:12px 18px 4px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.div ul{margin:0 18px 6px;padding-left:18px;max-width:85ch}.div li{margin:3px 0}.after li{color:var(--warn)}
+.tw{overflow-x:auto;margin:8px 18px 4px;border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;min-width:640px}
+th{text-align:left;font:600 11px "IBM Plex Sans",sans-serif;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:7px 9px;border-bottom:1px solid var(--line)}
+td{padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13.5px}tr:last-child td{border-bottom:0}.id{font:500 12px "IBM Plex Mono",monospace;color:var(--accent);white-space:nowrap}
+.chip{--c:#777;font:500 10px/1 "IBM Plex Mono",monospace;letter-spacing:.04em;padding:4px 6px;border-radius:999px;color:#fff;background:var(--c);white-space:nowrap}
+.rules{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:0 0 20px}.rules h2{border:0;font-size:18px;margin:0 0 6px}.rules p{max-width:85ch;margin:6px 0}
+@media print{nav{display:none}.div{break-inside:avoid}}
+</style>
+<header><h1>Section 4. Messaging: SMS, fax, chat &amp; video</h1><p class="sub">Everything that is not a voice call. Five divisions, all running at the same time. Done for every row means its test script passes on production. Part of the Cloud PBX 10-Day Plan.</p></header>
+<main>
+<div class="days"><h2>The ten days, for every division</h2><ul><li><b>Day 1</b> Prove. Run every test script for your rows; record pass/fail; agree hand-offs with the divisions named in your list.</li><li><b>Days 2–6</b> Build. Smallest item first; one patch per change with anchors, backup and a test; daily merge in the shared services (router, call manager, campaign-api).</li><li><b>Day 7</b> Ship what is ready to production with the zero-call gate; re-run your test scripts on production.</li><li><b>Days 8–9</b> Regression. Run the whole module&#x27;s scripts, not only your rows; fix what broke; update the audit row and its badge in the same change.</li><li><b>Day 10</b> Hand over. Every row you own is WORKING with a passed script, or is on the after-day-10 list with a one-line reason.</li></ul></div>
+<section id="s4"><h2><span class="snum">4</span>Messaging: SMS, fax, chat &amp; video<span class="count">5 divisions</span></h2><p class="desc">Everything that is not a voice call.</p><article class="div"><header><span class="dnum">4.1</span><h3>SMS</h3></header>
+<p class="goal">Texting is compliant and provable end to end.</p>
+<div class="tw"><table><thead><tr><th>Id</th><th>Feature</th><th>Today</th><th>What to do</th></tr></thead><tbody><tr><td class="id">7.2</td><td><b>A2P 10DLC registration</b></td><td><span class="chip" style="--c:#B07514">PARTIAL</span></td><td>BUILT 8 Sep (staged, sms-api): SmsOptoutModel + helpers/optout.ts; both inbound webhooks (DIDWW+Telnyx) record STOP/START/HELP; both send paths block opted-out numbers (fail-closed on lookup error);… STOP/HELP keyword handling, per-number registration status column, published fee table (ref 7.2).</td></tr></tbody></table></div>
+<h4>Also build / prove</h4><ul><li>Release STOP / HELP handling (built in sms-api, needs the build + reload)</li><li>Prove one inbound and one outbound SMS end to end with a delivery receipt</li><li>Usage line for messages (the wallet deducts without a ledger row)</li></ul>
+
+<h4>Hand-offs</h4><ul class="hand"><li>10DLC status comes from the registry — hours to days, start day 1</li></ul>
+</article><article class="div"><header><span class="dnum">4.2</span><h3>Fax</h3></header>
+<p class="goal">Send, receive, and bill a fax.</p>
+<div class="tw"><table><thead><tr><th>Id</th><th>Feature</th><th>Today</th><th>What to do</th></tr></thead><tbody><tr><td class="id">7.5</td><td><b>Fax / eFax</b></td><td><span class="chip" style="--c:#1565C0">PRESENT</span></td><td>Run test 7.5. Local page allowance, per-page overage, fax line licence (ref 7.5).</td></tr><tr><td class="id">6.9</td><td><b>ATA / analogue adapters</b></td><td><span class="chip" style="--c:#B07514">PARTIAL</span></td><td>Tested ATA recipes, fax over ATA (ref 6.9).</td></tr></tbody></table></div>
+<h4>Also build / prove</h4><ul><li>Prove send + receive with a real fax line</li><li>Fax over an ATA (T.38 / pass-through)</li><li>Usage line for fax pages; page allowance</li></ul>
+
+<h4>Hand-offs</h4><ul class="hand"><li>Needs a physical fax or a fax test service</li></ul>
+</article><article class="div"><header><span class="dnum">4.3</span><h3>Team chat</h3></header>
+<p class="goal">Channels behave like a modern team messenger.</p>
+<div class="tw"><table><thead><tr><th>Id</th><th>Feature</th><th>Today</th><th>What to do</th></tr></thead><tbody><tr><td class="id">7.3</td><td><b>Team messaging (chat / channels)</b></td><td><span class="chip" style="--c:#1565C0">PRESENT</span></td><td>Run test 7.3. Public/private channels with irreversible privacy, unified SMS+chat composer (ref 7.3).</td></tr></tbody></table></div>
+<h4>Also build / prove</h4><ul><li>Public/private channels with irreversible privacy</li><li>Unified SMS + chat composer</li><li>Prove two-user messaging and a third user&#x27;s exclusion</li></ul>
+
+
+</article><article class="div"><header><span class="dnum">4.4</span><h3>Video meetings</h3></header>
+<p class="goal">Meetings work for guests and phones, not only two browsers.</p>
+<div class="tw"><table><thead><tr><th>Id</th><th>Feature</th><th>Today</th><th>What to do</th></tr></thead><tbody><tr><td class="id">7.4</td><td><b>Video meetings</b></td><td><span class="chip" style="--c:#1565C0">PRESENT</span></td><td>Run test 7.4. 150 participants / 5 h caps, PSTN dial-in, waiting room, guest join (ref 7.4).</td></tr></tbody></table></div>
+<h4>Also build / prove</h4><ul><li>Prove schedule → join → recording from two browsers</li><li>Guest join, waiting room, participant caps</li><li>Phone dial-in (needs a number and the bridge)</li></ul>
+<h4>After day 10</h4><ul class="after"><li><b>dial-in</b>: PSTN dial-in: after day 10 unless the bridge exists</li></ul>
+
+</article><article class="div"><header><span class="dnum">4.5</span><h3>Presence, paging &amp; lamps</h3></header>
+<p class="goal">People can see who is free and reach a room without dialling.</p>
+<div class="tw"><table><thead><tr><th>Id</th><th>Feature</th><th>Today</th><th>What to do</th></tr></thead><tbody><tr><td class="id">7.8</td><td><b>Paging / intercom</b></td><td><span class="chip" style="--c:#757575">MISSING</span></td><td>Multicast or server-mediated paging groups (ref 7.8).</td></tr><tr><td class="id">3.17</td><td><b>Presence &amp; custom status</b></td><td><span class="chip" style="--c:#B07514">PARTIAL</span></td><td>RESOLVED 14 Sep: the 3 Sep &#x27;2,063 online vs 11 registered&#x27; compared the availability ENUM default to registrations; 52 never-logged-in users read &#x27;online&#x27; in that column because it cannot hold anythi… Custom free-text status with timer; yellow &#x27;in a meeting&#x27; from calendar; Auto-DND (ref 3.17).</td></tr></tbody></table></div>
+<h4>Also build / prove</h4><ul><li>Paging / intercom groups (multicast or server-mediated)</li><li>Presence feed the desk phones can subscribe to (for BLF in 2.4)</li><li>Custom status with timer; calendar-driven busy</li></ul>
+
+<h4>Hand-offs</h4><ul class="hand"><li>BLF format agreed with 2.4 on day 2</li></ul>
+</article></section>
+<div class="rules"><h2>Working alongside the other sections</h2><p>One integrator per shared service: the router is division 2.1, the call-manager bundle is 1.4 and 3.3 in agreed order, campaign-api is 3.1. Hand changes to the integrator as a patch script with anchors and a test. Every change updates its audit row and its screen badge in the same commit. Nothing is done without its test script passing on production; tests that need a phone, a fax line or an account are booked on day 1.</p></div>
+</main>

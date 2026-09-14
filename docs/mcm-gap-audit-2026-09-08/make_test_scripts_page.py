@@ -76,7 +76,17 @@ MOD_RE = re.compile(r"^# (\d\d)\s+(.+?)\s*$")
 def parse():
     modules, conventions, cur_mod, cur_sec = [], [], None, None
     for path in SRC:
+        cur_mod, cur_sec = None, None          # a new file never continues the previous file's section
         for line in path.read_text(encoding="utf-8").splitlines():
+            if cur_sec is not None and (line.startswith("### ") or (line.startswith("# ") and not MOD_RE.match(line))):
+                cur_sec = None                  # appendix / supplement: ends the section, kept as module extras
+            if cur_sec is None and cur_mod is not None and (line.startswith("### ") or (line.startswith("# ") and not MOD_RE.match(line)) or cur_mod.get("in_extras")):
+                if HEAD_RE.match(line) or MOD_RE.match(line):
+                    cur_mod["in_extras"] = False
+                else:
+                    cur_mod["in_extras"] = True
+                    cur_mod.setdefault("extras", []).append(line)
+                    continue
             m = MOD_RE.match(line)
             if m:
                 cur_mod = {"num": m.group(1), "name": m.group(2), "sections": []}
@@ -151,6 +161,9 @@ def render(modules, conventions):
                 f'<button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div>'
                 f'</header><div class="body">{inner}</div>'
                 f'<label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article>')
+        if m.get("extras") and "".join(m["extras"]).strip():
+            body.append('<article class="test extras"><header><span class="tid">+</span><h3>Additional checks for this module</h3></header>'
+                        f'<div class="body">{md.reset().convert(normalise(m["extras"]))}</div></article>')
         body.append("</section>")
     conv_html = md.reset().convert(conventions) if conventions else ""
     legend = "".join(f'<span class="chip" style="--c:{c}">{k}</span>' for k, c in STATUS_COLOR.items() if k != "HOLD")
@@ -213,7 +226,7 @@ main{{padding:28px 40px 80px;max-width:1080px}}
 </div>
 </nav>
 <main>
-<div class="intro"><h2>How to use this</h2><p class="env"><b>Where things run today (10 Sep, 17:25 UTC).</b> The API, SIP and socket hosts moved to the new backend (104.194.8.181) this afternoon; the website is served from 215. Live on the new backend: the router fixes (geographic routing, after-ring toll-fraud check, transfer-to-voicemail, international sub-switch, worker pool), blocked callers, the number-label route, and the supervisor monitor build. Not yet on it: wrap-up modes, queue member ring time and the queue leg timeout (staged, waiting for a zero-call restart). Sections that depend on one of those start with a grep to run first.</p>{conv_html}
+<div class="intro"><h2>How to use this</h2><p class="env"><b>Where things run today (10 Sep, 17:25 UTC).</b> The API, SIP and socket hosts moved to the new backend (104.194.8.181) this afternoon; the website is served from 215. Live on it (verified 14 Sep 01:41 UTC): every router fix (geographic routing, after-ring toll-fraud check, transfer-to-voicemail, international sub-switch, worker pool, queue member ring time, menu-key outside-number guard), the queue leg timeout, wrap-up modes, blocked callers, the number-label route, the outside-number save rule and the supervisor monitor build. Sections that depend on a specific build still start with a grep so a later rollback is caught.</p>{conv_html}
 <p>Mark each test <b>Pass</b>, <b>Fail</b> or <b>Skip</b> and add a note. Results stay in your own browser; use <i>Copy results as text</i> to send them back.</p>
 <div class="legend">{legend}</div></div>
 {"".join(body)}
