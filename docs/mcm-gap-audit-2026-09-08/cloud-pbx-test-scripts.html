@@ -476,7 +476,12 @@ know the number's timezone (Set Forwarding → Condition → regional <code>Time
 Note: split days (two open periods in one day) are a STAGED router patch with no editor —
 do not test them here.</p>
 <p><strong>Evidence.</strong> three router excerpts; three call-history rows (one to voicemail); the JSON
-<code>forward_call_actions.settings.operational_hours</code> for N.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t2-5" data-mod="02" data-status="WORKING"><header><span class="tid">2.5</span><h3>Holiday hours routing</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 2.5"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> as 2.4 with N on <code>Weekly</code> hours that are OPEN now, closed action = voicemail.</p>
+<code>forward_call_actions.settings.operational_hours</code> for N.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t2-5" data-mod="02" data-status="WORKING"><header><span class="tid">2.5</span><h3>Holiday hours routing</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 2.5"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Reduced-hours holiday (built 14 Sep; router half staged as patch_holiday_hours.py): Company ›
+Holidays → Add holiday "Eve" today → <code>Open with reduced hours</code> on, Opens 09:00, Closes 13:00 →
+save → Holiday apply → tick a number → apply. Call the number at 10:00 local: rings; at 14:00:
+the closed-hours destination. Company › Locations › management: the location's <code>Right now</code>
+reads "Open until 13:00 … reduced hours for Eve" / "Closed — Eve, open 09:00–13:00 only".</p>
+<p><strong>Setup.</strong> as 2.4 with N on <code>Weekly</code> hours that are OPEN now, closed action = voicemail.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Company → Company Rules → <code>Holidays</code> → <code>New holiday</code>: <code>Name</code> "QA day", <code>First day</code> =

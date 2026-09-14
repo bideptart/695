@@ -1509,6 +1509,10 @@ export const getHolidaysPayload = (holidays = []) => {
     name: item?.value?.name || '',
     value: item?.value?.value || '',
     personal: item?.personal || '',
+    /* Reduced opening hours on the holiday (audit row 2.5). Empty = shut all
+       day, which is what every holiday written before 14 Sep 2026 means. */
+    open_from: item?.open_from || '',
+    open_until: item?.open_until || '',
   }));
 };
 
@@ -1527,6 +1531,8 @@ export const getHolidaysFormVal = (holidays = []) => {
       name: item?.name || '',
     },
     personal: item?.personal || false,
+    open_from: item?.open_from || '',
+    open_until: item?.open_until || '',
   }));
 };
 

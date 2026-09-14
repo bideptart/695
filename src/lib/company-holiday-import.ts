@@ -28,6 +28,9 @@ export interface ImportableCompanyHoliday {
      repeating therefore stops at the company list until the holiday record
      itself can hold the flag. */
   repeats_yearly?: boolean;
+  /* Reduced opening hours ('HH:MM'); both empty = shut all day. */
+  open_from?: string;
+  open_until?: string;
 }
 
 export interface HolidayAction {
@@ -159,8 +162,10 @@ export const buildHolidayImport = ({
       type: { ...action.type },
       value: { ...action.value },
       personal: action.personal,
-      /* Deliberately not copied — see the note on the type above. Writing it
-         here would be discarded on save and read as working. */
+      open_from: holiday.open_from || '',
+      open_until: holiday.open_until || '',
+      /* repeats_yearly deliberately not copied — see the note on the type
+         above. Writing it here would be discarded on save and read as working. */
     });
   }
 
@@ -181,5 +186,7 @@ export const readCompanyHolidays = (settings: any): ImportableCompanyHoliday[] =
       from: `${item.from}`,
       to: `${item.to || item.from}`,
       repeats_yearly: Boolean(item.repeats_yearly),
+      open_from: item.open_from ? `${item.open_from}` : '',
+      open_until: item.open_until ? `${item.open_until}` : '',
     }));
 };

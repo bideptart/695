@@ -266,5 +266,24 @@ t('a week whose days differ says the hours vary',
   const problems = checkWeeklyHours(readWeeklyHours({ type: 'weekly', value: { monday: overlap } }));
   t('overlapping periods are reported once for the day', problems.filter(p => p.field === 'monday.overlap').length === 1);
 }
+
+/* ---- reduced-hours holidays (14 Sep 2026) ---- */
+{
+  const { holidayHours, readLineHolidays } = require('./location-hours.build.cjs');
+  t('a holiday without hours has none', holidayHours({ title: 'x', from: '2026-12-24', to: '2026-12-24' }) === null);
+  t('a holiday with hours reports them', JSON.stringify(holidayHours({ title: 'x', from: '2026-12-24', to: '2026-12-24', openFrom: '09:00', openUntil: '13:00' })) === '{"start":"09:00","end":"13:00"}');
+  t('half-typed or equal hours mean shut', holidayHours({ title: 'x', from: 'd', to: 'd', openFrom: '09:00' }) === null && holidayHours({ title: 'x', from: 'd', to: 'd', openFrom: '09:00', openUntil: '09:00' }) === null);
+  const line = readLineHolidays({ holidays: [{ title: 'Eve', from: '2026-12-24', to: '2026-12-24', open_from: '09:00', open_until: '13:00' }, { title: 'Day', from: '2026-12-25', to: '2026-12-25' }] });
+  t('line holidays read the stored hours', line[0].openFrom === '09:00' && line[0].openUntil === '13:00' && line[1].openFrom === undefined);
+  const hol = [{ title: 'Eve', from: '2026-12-24', to: '2026-12-24', openFrom: '09:00', openUntil: '13:00' }];
+  const at = (h, m) => new Date(Date.UTC(2026, 11, 24, h, m));
+  const open24 = { alwaysOpen: true, days: {} };
+  const r1 = resolveOpenState({ at: at(10, 30), timezone: 'UTC', hours: open24, holidays: hol });
+  t('reduced holiday: open inside its hours', r1.state === 'open' && r1.reason.includes('reduced hours'));
+  const r2 = resolveOpenState({ at: at(13, 0), timezone: 'UTC', hours: open24, holidays: hol });
+  t('reduced holiday: closed outside them, and says the hours', r2.state === 'holiday' && r2.reason.includes('09:00–13:00'));
+  const r3 = resolveOpenState({ at: at(10, 30), timezone: 'UTC', hours: open24, holidays: [{ title: 'Eve', from: '2026-12-24', to: '2026-12-24' }] });
+  t('a holiday without hours still closes the day', r3.state === 'holiday' && r3.reason === 'Closed for Eve.');
+}
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

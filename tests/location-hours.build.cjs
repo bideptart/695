@@ -27,6 +27,7 @@ __export(location_hours_exports, {
   describeWeeklyHours: () => describeWeeklyHours,
   findHoliday: () => findHoliday,
   fromMinutes: () => fromMinutes,
+  holidayHours: () => holidayHours,
   localMomentAt: () => localMomentAt,
   readDayPeriods: () => readDayPeriods,
   readLineHolidays: () => readLineHolidays,
@@ -53,6 +54,12 @@ var DAY_LABELS = {
   friday: "Friday",
   saturday: "Saturday",
   sunday: "Sunday"
+};
+var holidayHours = (holiday) => {
+  const start = `${holiday?.openFrom ?? ""}`.trim();
+  const end = `${holiday?.openUntil ?? ""}`.trim();
+  if (toMinutes(start) === null || toMinutes(end) === null || start === end) return null;
+  return { start, end };
 };
 var pad = (value) => `${value}`.padStart(2, "0");
 var toMinutes = (value) => {
@@ -126,6 +133,8 @@ var readLineHolidays = (operationalHours) => {
     from: toDayKey(row.from),
     to: toDayKey(row.to || row.from),
     repeatsYearly: Boolean(row.repeats_yearly ?? row.repeatsYearly),
+    openFrom: `${row?.open_from ?? ""}`.trim() || void 0,
+    openUntil: `${row?.open_until ?? ""}`.trim() || void 0,
     source: "location"
   }));
 };
@@ -320,11 +329,18 @@ var resolveOpenState = ({
   const moment = localMomentAt(at, timezone);
   const holiday = findHoliday(moment.dayKey, holidays);
   if (holiday) {
-    return {
-      state: "holiday",
-      reason: `Closed for ${holiday.title}.`,
-      holiday
-    };
+    const reduced = holidayHours(holiday);
+    if (!reduced) {
+      return {
+        state: "holiday",
+        reason: `Closed for ${holiday.title}.`,
+        holiday
+      };
+    }
+    const start = toMinutes(reduced.start);
+    const end = toMinutes(reduced.end);
+    const inside = start < end ? moment.minutes >= start && moment.minutes < end : moment.minutes >= start || moment.minutes < end;
+    return inside ? { state: "open", reason: `Open until ${reduced.end} local time \u2014 reduced hours for ${holiday.title}.`, holiday, period: reduced } : { state: "holiday", reason: `Closed \u2014 ${holiday.title}, open ${reduced.start}\u2013${reduced.end} only.`, holiday, period: reduced };
   }
   if (hours.alwaysOpen) {
     return { state: "open", reason: "Open \u2014 this location takes calls at any hour." };
@@ -393,6 +409,7 @@ var describeWeeklyHours = (hours) => {
   describeWeeklyHours,
   findHoliday,
   fromMinutes,
+  holidayHours,
   localMomentAt,
   readDayPeriods,
   readLineHolidays,

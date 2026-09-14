@@ -81,7 +81,22 @@ export interface HolidayEntry {
   repeatsYearly?: boolean;
   /* Where the holiday was declared. Used to break a tie on the same date. */
   source?: 'location' | 'company';
+  /* Reduced opening hours on the day ('HH:MM'). Both set = open only between
+     them; otherwise the holiday shuts the whole day, as every holiday written
+     before 14 Sep 2026 does. */
+  openFrom?: string;
+  openUntil?: string;
 }
+
+/* The reduced hours a holiday carries, or null when it shuts the whole day.
+   Equal or unparseable times mean "shut": a half-typed time never opens a
+   phone by accident (the router applies the same rule). */
+export const holidayHours = (holiday: HolidayEntry | null | undefined): HoursPeriod | null => {
+  const start = `${holiday?.openFrom ?? ''}`.trim();
+  const end = `${holiday?.openUntil ?? ''}`.trim();
+  if (toMinutes(start) === null || toMinutes(end) === null || start === end) return null;
+  return { start, end };
+};
 
 export interface HoursProblem {
   /* Which part of the form the admin should look at. */
@@ -210,6 +225,8 @@ export const readLineHolidays = (operationalHours: any): HolidayEntry[] => {
       from: toDayKey(row.from),
       to: toDayKey(row.to || row.from),
       repeatsYearly: Boolean(row.repeats_yearly ?? row.repeatsYearly),
+      openFrom: `${row?.open_from ?? ''}`.trim() || undefined,
+      openUntil: `${row?.open_until ?? ''}`.trim() || undefined,
       source: 'location' as const,
     }));
 };
@@ -520,11 +537,25 @@ export const resolveOpenState = ({
   const holiday = findHoliday(moment.dayKey, holidays);
 
   if (holiday) {
-    return {
-      state: 'holiday',
-      reason: `Closed for ${holiday.title}.`,
-      holiday,
-    };
+    const reduced = holidayHours(holiday);
+    if (!reduced) {
+      return {
+        state: 'holiday',
+        reason: `Closed for ${holiday.title}.`,
+        holiday,
+      };
+    }
+    /* A holiday with reduced hours: open inside them, shut outside, and the
+       weekly timetable does not apply that day. Overnight spans (22:00-02:00)
+       are judged the way weekly ones are. */
+    const start = toMinutes(reduced.start)!;
+    const end = toMinutes(reduced.end)!;
+    const inside = start < end
+      ? moment.minutes >= start && moment.minutes < end
+      : moment.minutes >= start || moment.minutes < end;
+    return inside
+      ? { state: 'open', reason: `Open until ${reduced.end} local time — reduced hours for ${holiday.title}.`, holiday, period: reduced }
+      : { state: 'holiday', reason: `Closed — ${holiday.title}, open ${reduced.start}–${reduced.end} only.`, holiday, period: reduced };
   }
 
   if (hours.alwaysOpen) {

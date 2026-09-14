@@ -79,6 +79,11 @@ export interface CompanyHoliday {
   source: 'preset' | 'manual';
   country?: string;
   note?: string;
+  /* Reduced opening hours on the day ('HH:MM'). Both empty = shut all day,
+     which is what every holiday written before 14 Sep 2026 means. The router
+     honours them (patch_holiday_hours) and so does the Right now column. */
+  open_from?: string;
+  open_until?: string;
 }
 
 export interface CompanyHolidayCalendar {
@@ -105,6 +110,8 @@ const readCalendar = (settings: any): CompanyHoliday[] => {
       source: item.source === 'preset' ? 'preset' : 'manual',
       country: item.country ? `${item.country}` : undefined,
       note: item.note ? `${item.note}` : undefined,
+      open_from: item.open_from ? `${item.open_from}` : '',
+      open_until: item.open_until ? `${item.open_until}` : '',
     }))
     .filter((item: CompanyHoliday) => item.title && item.from);
 };
@@ -156,9 +163,13 @@ interface Draft {
   from: string;
   to: string;
   repeats_yearly: boolean;
+  /* Open with reduced hours instead of shut all day. */
+  reduced: boolean;
+  open_from: string;
+  open_until: string;
 }
 
-const EMPTY_DRAFT: Draft = { id: null, title: '', from: '', to: '', repeats_yearly: true };
+const EMPTY_DRAFT: Draft = { id: null, title: '', from: '', to: '', repeats_yearly: true, reduced: false, open_from: '09:00', open_until: '13:00' };
 
 const YEAR_OPTIONS = (() => {
   const current = new Date().getFullYear();
@@ -291,6 +302,9 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
       from: item.from,
       to: item.to,
       repeats_yearly: item.repeats_yearly,
+      reduced: Boolean(item.open_from && item.open_until),
+      open_from: item.open_from || '09:00',
+      open_until: item.open_until || '13:00',
     });
     setIsAdding(true);
     setDraftOpenedAt((count) => count + 1);
@@ -316,12 +330,18 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
       handleAlert({ text: 'The last day cannot be before the first day.', type: 'error' });
       return;
     }
+    if (draft.reduced && (!draft.open_from || !draft.open_until || draft.open_from === draft.open_until)) {
+      handleAlert({ text: 'Give the reduced hours an opening and a closing time.', type: 'error' });
+      return;
+    }
+    const open_from = draft.reduced ? draft.open_from : '';
+    const open_until = draft.reduced ? draft.open_until : '';
 
     setItems((previous) => {
       if (draft.id) {
         return previous.map((item) =>
           item.id === draft.id
-            ? { ...item, title, from: draft.from, to, repeats_yearly: draft.repeats_yearly }
+            ? { ...item, title, from: draft.from, to, repeats_yearly: draft.repeats_yearly, open_from, open_until }
             : item,
         );
       }
@@ -332,6 +352,8 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
           title,
           from: draft.from,
           to,
+          open_from,
+          open_until,
           repeats_yearly: draft.repeats_yearly,
           source: 'manual' as const,
         },
@@ -522,6 +544,7 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
                     />
                     <span className="text-xs text-gray-600">
                       {item.repeats_yearly ? 'Every year' : 'This year only'}
+                      {item.open_from && item.open_until ? ` · Open ${item.open_from}–${item.open_until}` : ' · Shut all day'}
                     </span>
                   </label>
                   <Button
@@ -616,6 +639,33 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
               />
               <span className="text-xs text-gray-600">Repeats every year</span>
             </label>
+            <label className="flex h-10 cursor-pointer items-center gap-2">
+              <Switch
+                checked={draft.reduced}
+                onCheckedChange={(checked) => setDraft({ ...draft, reduced: !!checked })}
+              />
+              <span className="text-xs text-gray-600">Open with reduced hours</span>
+            </label>
+            {draft.reduced ? (
+              <>
+                <div className="w-full sm:w-32">
+                  <Input
+                    label="Opens"
+                    type="time"
+                    value={draft.open_from}
+                    onChange={(event) => setDraft({ ...draft, open_from: event.target.value })}
+                  />
+                </div>
+                <div className="w-full sm:w-32">
+                  <Input
+                    label="Closes"
+                    type="time"
+                    value={draft.open_until}
+                    onChange={(event) => setDraft({ ...draft, open_until: event.target.value })}
+                  />
+                </div>
+              </>
+            ) : null}
             <Button type="button" variant="primary" onClick={commitDraft}>
               {draft.id ? 'Update' : 'Add'}
             </Button>
