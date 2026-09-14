@@ -49,7 +49,7 @@ export const DAY_KEYS: DayKey[] = [
   'sunday',
 ];
 
-const DAY_LABELS: Record<DayKey, string> = {
+export const DAY_LABELS: Record<DayKey, string> = {
   monday: 'Monday',
   tuesday: 'Tuesday',
   wednesday: 'Wednesday',

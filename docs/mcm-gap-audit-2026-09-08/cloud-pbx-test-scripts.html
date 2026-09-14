@@ -1598,7 +1598,12 @@ card ("opening hours set per location"). There is no "move person to another sit
 beyond editing <code>Location</code>; per-site billing does not exist (gap vs ref 9.1).</p>
 <p><strong>Control.</strong> move Agent 1 back to the first location, wait 60 s, dial again — caller ID follows.</p>
 <p><strong>Evidence.</strong> router log line for the call showing the chosen caller ID; <code>POST /api/site/upsert</code>
-response; screenshots of the card and the table row; the mobile's screen.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-2" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.2</span><h3>Centralized site management</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.2"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> a TEST company with at least three locations (make them with 9.1).</p>
+response; screenshots of the card and the table row; the mobile's screen.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-2" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.2</span><h3>Centralized site management</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.2"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Per-location hours (built 14 Sep; router half staged as patch_site_hours.py): Company › Locations ›
+management → the location's <code>Hours</code> cell (<code>Company hours</code>) → set Mon–Fri 09:00–12:00 + 13:00–17:00 →
+<code>Save hours</code> → the cell reads <code>Own hours</code> and <code>Right now</code> follows it on the location's clock. Point a
+number at that location (People/Numbers › location) and call it at 12:30 local: closed-hours
+destination once <code>patch_site_hours.py</code> is live; <code>Use company hours instead</code> clears it.</p>
+<p><strong>Setup.</strong> a TEST company with at least three locations (make them with 9.1).</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li><code>Company &amp; Locations</code> → <code>Manage all locations</code> (<code>Location management</code>).</li>

@@ -64,8 +64,11 @@ import {
   COMPANY_DEFAULTS_QUERY_KEY,
   fetchCompanyDefaults,
   type CompanyDefaultTemplate,
+  saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { readCompanyHolidays } from '@/lib/company-holiday-import';
+import { SITE_HOURS_KEY, readSiteHours, setSiteHours, siteHoursFor, type OperationalHoursBlock } from '@/lib/site-hours';
+import LocationHoursDialog from './location-hours-dialog';
 import {
   describeWeeklyHours,
   readLineHolidays,
@@ -144,6 +147,36 @@ const LocationManagement = () => {
     [companyDefaults],
   );
 
+  /* Opening hours a location keeps for itself (audit row 9.2). One section on
+     the company record, keyed by site; the router reads the same section
+     (patch_site_hours). A location without an entry follows the company hours. */
+  const siteHours = useMemo(
+    () => readSiteHours((companyDefaults as any)?.settings?.[SITE_HOURS_KEY]),
+    [companyDefaults],
+  );
+  const [hoursFor, setHoursFor] = useState<any | null>(null);
+  const { mutate: saveSiteHours, isPending: savingSiteHours } = useMutation({
+    mutationFn: (next: { uuid: string; block: OperationalHoursBlock | null }) =>
+      saveCompanyDefaults({
+        uuid: (companyDefaults as any)?.uuid,
+        settings: {
+          ...((companyDefaults as any)?.settings || {}),
+          [SITE_HOURS_KEY]: setSiteHours(siteHours, next.uuid, next.block),
+        },
+        greetings: (companyDefaults as any)?.greetings || {},
+        only: [SITE_HOURS_KEY],
+      }),
+    onSuccess: (_res: any, next) => {
+      handleAlert({
+        text: next.block ? 'Opening hours saved for this location.' : 'This location follows the company hours again.',
+        type: 'success',
+      });
+      queryClient.invalidateQueries({ queryKey: COMPANY_DEFAULTS_QUERY_KEY });
+      setHoursFor(null);
+    },
+    onError: () => handleAlert({ text: 'Could not save the opening hours. Nothing was changed.', type: 'error' }),
+  });
+
   /* Two lists, both marked with where they came from so the precedence rule in
      `findHoliday` can apply: a holiday declared on a line beats a company one on
      the same date. */
@@ -177,10 +210,11 @@ const LocationManagement = () => {
     return sites.map((site: any) => {
       const uuid = `${site?.uuid || ''}`;
       const readiness = evaluateLocation(site);
+      const ownHours = siteHoursFor(siteHours, uuid);
       const open = resolveOpenState({
         at: now,
         timezone: `${site?.timezone || ''}`.trim() || undefined,
-        hours: companyHours,
+        hours: ownHours ? readWeeklyHours(ownHours) : companyHours,
         holidays: companyHolidays,
       });
       return {
@@ -188,11 +222,12 @@ const LocationManagement = () => {
         uuid,
         readiness,
         open,
+        ownHours,
         people: counts[uuid],
         numbers: (bySite[uuid] || []).length,
       };
     });
-  }, [sites, companyHours, companyHolidays, counts, bySite, now]);
+  }, [sites, companyHours, companyHolidays, siteHours, counts, bySite, now]);
 
   const countries = useMemo(() => {
     const found = new Set<string>();
@@ -419,14 +454,13 @@ const LocationManagement = () => {
           title="What this table is telling you"
           description="Two of these columns are worked out rather than stored, so it is worth knowing where the numbers come from."
           icon={<Globe2 className="h-4 w-4" />}
-          status="coming-soon"
           note={
             <>
-              Coming soon: opening hours set per location. Until then, “Right now” applies your
-              company opening hours ({describeWeeklyHours(companyHours)}) and your company holidays,
-              read on each location&rsquo;s own clock. Individual queues, menus, people and numbers
-              each keep their own hours, and those are what actually answer a call — so a line at a
-              location shown as closed may still be taking calls.
+              &ldquo;Right now&rdquo; uses a location&rsquo;s own opening hours when it has them
+              (the Hours column), otherwise your company opening hours (
+              {describeWeeklyHours(companyHours)}), plus your company holidays, all read on that
+              location&rsquo;s own clock. A call to a number at a closed location is sent where that
+              number, queue or menu sends closed-hours calls once the router update is live.
             </>
           }
         >
@@ -504,6 +538,7 @@ const LocationManagement = () => {
                   <th>Location</th>
                   <th>Where</th>
                   <th>Timezone</th>
+                  <th>Hours</th>
                   <th>Right now</th>
                   <th>People</th>
                   <th>Numbers</th>
@@ -513,7 +548,7 @@ const LocationManagement = () => {
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={canEdit ? 8 : 7}>
+                    <td colSpan={canEdit ? 9 : 8}>
                       <div className="flex justify-center p-6">
                         <Loader variant="blue" size="md" />
                       </div>
@@ -521,7 +556,7 @@ const LocationManagement = () => {
                   </tr>
                 ) : !visible.length ? (
                   <tr>
-                    <td colSpan={canEdit ? 8 : 7}>
+                    <td colSpan={canEdit ? 9 : 8}>
                       <div className="p-6 text-center text-sm text-gray-600">
                         {rows.length
                           ? 'No locations match those filters.'
@@ -564,6 +599,17 @@ const LocationManagement = () => {
                         <span className="mono">{orDash(row.site?.timezone)}</span>
                       </td>
                       <td>
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-primary hover:underline disabled:cursor-default disabled:text-gray-600 disabled:no-underline"
+                          onClick={() => setHoursFor(row.site)}
+                          disabled={!canEdit}
+                          title={row.ownHours ? describeWeeklyHours(readWeeklyHours(row.ownHours)) : 'Follows the company hours'}
+                        >
+                          {row.ownHours ? 'Own hours' : 'Company hours'}
+                        </button>
+                      </td>
+                      <td>
                         <span
                           className={`text-xs font-semibold ${STATE_STYLE[row.open.state]}`}
                           title={row.open.reason}
@@ -600,7 +646,16 @@ const LocationManagement = () => {
           </table>
         </div>
       </div>
-    </AdminPage>
+          <LocationHoursDialog
+        open={Boolean(hoursFor)}
+        siteName={`${hoursFor?.name || ''}`}
+        timezone={`${hoursFor?.timezone || ''}`.trim() || undefined}
+        block={hoursFor ? siteHoursFor(siteHours, `${hoursFor?.uuid || ''}`) : null}
+        saving={savingSiteHours}
+        onSave={(block) => hoursFor && saveSiteHours({ uuid: `${hoursFor.uuid}`, block })}
+        onClose={() => setHoursFor(null)}
+      />
+</AdminPage>
   );
 };
 

@@ -20,6 +20,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var location_hours_exports = {};
 __export(location_hours_exports, {
   DAY_KEYS: () => DAY_KEYS,
+  DAY_LABELS: () => DAY_LABELS,
   MAX_PERIODS_PER_DAY: () => MAX_PERIODS_PER_DAY,
   buildDayEntry: () => buildDayEntry,
   checkHolidayList: () => checkHolidayList,
@@ -402,6 +403,7 @@ var describeWeeklyHours = (hours) => {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   DAY_KEYS,
+  DAY_LABELS,
   MAX_PERIODS_PER_DAY,
   buildDayEntry,
   checkHolidayList,
