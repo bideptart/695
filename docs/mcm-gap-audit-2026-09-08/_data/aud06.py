@@ -16,7 +16,7 @@ ROWS = [
 
 [M, "BYOD vs vendor-supplied handsets", "PRESENT",
  "Every phone is treated as brought by the customer; no byod flag; no purchase flow.", "—", "—", "n/a",
- "Purchase-from-us path and a per-device flag (ref 6.2).", "—", "Gap", "Model field + procurement.", "Desk-phone audit A.", "Prior audit 8 Sep", 3, DP],
+ "Purchase-from-us path and a per-device flag (ref 6.2).", "—", "Gap", "Model field (supplied_by on sip_devices) + procurement. Self-setup refusal is already server-side (SipDeviceController.selfSetupAllowed, 14 Sep source read).", "Desk-phone audit A.", "Prior audit 8 Sep", 3, DP],
 
 [M, "Line keys, BLF & sidecars", "MISSING",
  "Nothing pushed; a phone shows one line and whatever its own web page holds.", "No line-key model in sip_devices.", "n/a", "n/a",

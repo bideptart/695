@@ -55,6 +55,8 @@ export const COMPANY_SECTIONS: CompanySection[] = [
   /* Queue metric alerts: who is told when a queue is in trouble. */
   { path: 'alerts', label: 'Alerts' },
   { path: 'security', label: 'Security' },
+  /* Who changed which rule, and what it was before (audit row 9.10). */
+  { path: 'change-log', label: 'Change log' },
   /* Company-wide handset rules (admin password, self setup). The list of
      handsets is a separate screen, Company › Desk phones. */
   { path: 'desk-phone-settings', label: 'Desk phones' },

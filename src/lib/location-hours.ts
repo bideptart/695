@@ -168,6 +168,35 @@ export const readWeeklyHours = (operationalHours: any): WeeklyHours => {
   return { alwaysOpen: false, days };
 };
 
+/* One stored weekday, as the editor sees it. The record has always carried a
+   single `start`/`end`; a day with a break carries the whole list in `periods`
+   (the router has read that list since 10 Sep 2026 and falls back to
+   start/end when it is absent). `start`/`end` always mirror the first period
+   so every older reader keeps working. */
+export const readDayPeriods = (entry: any): HoursPeriod[] => {
+  if (!entry || entry?.open === false) return [];
+  const raw: any[] = Array.isArray(entry?.periods) && entry.periods.length
+    ? entry.periods
+    : [{ start: entry?.start, end: entry?.end }];
+  return raw.map((period) => ({
+    start: `${period?.start ?? ''}`.trim(),
+    end: `${period?.end ?? ''}`.trim(),
+  }));
+};
+
+/* The same weekday written back. One period is stored the old way, with no
+   `periods` key at all, so a day that never had a break looks exactly as it
+   always did; two or more are stored in full, with start/end mirroring the
+   first. */
+export const buildDayEntry = (entry: any, periods: HoursPeriod[]): any => {
+  const { periods: _dropped, ...rest } = entry || {};
+  void _dropped;
+  const first = periods[0] || { start: '', end: '' };
+  const next: any = { ...rest, open: true, start: first.start, end: first.end };
+  if (periods.length > 1) next.periods = periods.map((p) => ({ start: p.start, end: p.end }));
+  return next;
+};
+
 /* Holidays as stored on a line's own hours (`operational_hours.holidays`).
    Rows without a name or a date are dropped: a holiday that cannot be named
    cannot be explained to the admin when it closes their phones. */

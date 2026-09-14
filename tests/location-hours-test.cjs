@@ -246,5 +246,25 @@ t('a week whose days differ says the hours vary',
     value: { monday: weekday, tuesday: { open: true, start: '10:00', end: '16:00' } },
   }))));
 
+/* ---- split days: readDayPeriods / buildDayEntry (14 Sep 2026) ---- */
+{
+  const { readDayPeriods, buildDayEntry } = require('./location-hours.build.cjs');
+  const single = { open: true, start: '09:00', end: '17:00', is_checked: false };
+  t('single day reads as one period from start/end', JSON.stringify(readDayPeriods(single)) === JSON.stringify([{ start: '09:00', end: '17:00' }]));
+  t('closed day reads as no periods', readDayPeriods({ open: false, start: '', end: '' }).length === 0);
+  const split = { open: true, start: '09:00', end: '12:00', periods: [{ start: '09:00', end: '12:00' }, { start: '13:00', end: '17:00' }] };
+  t('split day reads every period', readDayPeriods(split).length === 2 && readDayPeriods(split)[1].start === '13:00');
+  const built = buildDayEntry(single, [{ start: '09:00', end: '12:00' }, { start: '13:00', end: '17:00' }]);
+  t('two periods are stored in full', Array.isArray(built.periods) && built.periods.length === 2);
+  t('start/end mirror the first period', built.start === '09:00' && built.end === '12:00');
+  t('other keys survive', built.is_checked === false && built.open === true);
+  const back = buildDayEntry(built, [{ start: '09:00', end: '12:00' }]);
+  t('one period drops the periods key entirely', !('periods' in back) && back.start === '09:00' && back.end === '12:00');
+  const week = readWeeklyHours({ type: 'weekly', value: { monday: built } });
+  t('router-shape reader sees both periods', week.days.monday.length === 2);
+  const overlap = buildDayEntry(single, [{ start: '09:00', end: '13:00' }, { start: '12:00', end: '17:00' }]);
+  const problems = checkWeeklyHours(readWeeklyHours({ type: 'weekly', value: { monday: overlap } }));
+  t('overlapping periods are reported once for the day', problems.filter(p => p.field === 'monday.overlap').length === 1);
+}
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

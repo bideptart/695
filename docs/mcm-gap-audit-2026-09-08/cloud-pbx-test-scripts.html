@@ -57,7 +57,7 @@ main{padding:28px 40px 80px;max-width:1080px}
 </div>
 </nav>
 <main>
-<div class="intro"><h2>How to use this</h2><p class="env"><b>Where things run today (10 Sep, 17:25 UTC).</b> The API, SIP and socket hosts moved to the new backend (104.194.8.181) this afternoon; the website is served from 215. Live on the new backend: the router fixes (geographic routing, after-ring toll-fraud check, transfer-to-voicemail, international sub-switch, worker pool), blocked callers, the number-label route, and the supervisor monitor build. Not yet on it: wrap-up modes, queue member ring time and the queue leg timeout (staged, waiting for a zero-call restart). Sections that depend on one of those start with a grep to run first.</p><p>Written 10 Sep 2026 from <code>_data/aud01.py</code> and <code>_data/aud02.py</code>. One section per audit row, in
+<div class="intro"><h2>How to use this</h2><p class="env"><b>Where things run today (10 Sep, 17:25 UTC).</b> The API, SIP and socket hosts moved to the new backend (104.194.8.181) this afternoon; the website is served from 215. Live on it (verified 14 Sep 01:41 UTC): every router fix (geographic routing, after-ring toll-fraud check, transfer-to-voicemail, international sub-switch, worker pool, queue member ring time, menu-key outside-number guard), the queue leg timeout, wrap-up modes, blocked callers, the number-label route, the outside-number save rule and the supervisor monitor build. Sections that depend on a specific build still start with a grep so a later rollback is caught.</p><p>Written 10 Sep 2026 from <code>_data/aud01.py</code> and <code>_data/aud02.py</code>. One section per audit row, in
 file order. Conventions are those of <code>../PRESENT-TO-WORKING-TESTS.md</code> and are repeated here so
 this file stands on its own. Move a row only when the Expected AND the Control both came out
 as written; anything else is NOT WORKING with the evidence attached, not a retry.</p>
@@ -96,21 +96,128 @@ as written; anything else is NOT WORKING with the evidence attached, not a retry
 - DB checks are on the platform MySQL: <code>did_numbers</code> (<code>forward_call_actions</code> JSON,
   <code>user_uuid</code>, <code>did_name</code>, <code>is_deleted</code>), <code>users.caller_id</code>. Single-quote every literal.</p>
 <hr />
+<p>Written 10 Sep 2026 from <code>_data/aud03.py</code> (17 rows) and <code>_data/aud04.py</code> (11 rows). One section
+per row, numbered by the row's position in the file. Sections 3.4, 3.7, 3.9, 3.12, 3.13 and 4.8
+are copied verbatim from PRESENT-TO-WORKING-TESTS.md. The Conventions block there applies here
+unchanged (Console <code>/phone</code> three columns; control row <code>Mute · Hold · Transfer · Add · Merge ·
+Keypad · Record · Park · Speaker · Script · Members · End call</code>; My Phone =
+<code>/admin-settings/account/phone</code>; Queue tabs <code>general | settings | after-call | members | routing |
+audio</code>; router <code>journalctl -u fs-xml-api -f</code> with a 60 s rule cache; call rows via
+<code>journalctl -u cdr-ingest.service</code> on a 10 s timer; Agent 1 = ext 1000 browser, Agent 2 = ext 1001
+browser or desk phone, one outside mobile; safe refusal number <code>+44 20 7946 0958</code>).</p>
+<p>Two extra conventions for these modules
+- Voicemail pipeline journals: <code>journalctl -u recording-upload.service</code> (the 60 s
+  <code>recording-upload.timer</code> ships <code>msg_*.wav</code> and links the row) and FreeSWITCH log lines from
+  <code>save-voicemail.lua</code>. The message file lands under
+  <code>/opt/call-recordings/storage/voicemail/default/&lt;company_uuid&gt;/msg_&lt;uuid&gt;.wav</code>.
+- BEFORE ANY ROUTER-DEPENDENT SECTION (3.5, 3.6, 3.11, 3.15, 4.1, 4.8, B): production moved to
+  104.194.8.181 on 10 Sep and a stale router overwrite was found the same afternoon. Check the
+  marker on the box that actually serves the call, e.g.
+  <code>grep -c "transfer to voicemail" /opt/fs-xml-api-1.2.5/dialplan_service.py</code> (0 = the patch is
+  not there; stop and record "router not patched", do not run the calls).</p>
+<p>How to read a section
+- WORKING: a re-proof; PRESENT: the run that moves it to WORKING; PARTIAL / BROKEN /
+  STORED-ONLY: what works plus the known failure, marked "Expected today: … (this is the
+  defect)" — recognise it, record it, do not retry; MISSING: confirm honestly absent;
+  EXCLUDED / HOLD: not tested.</p>
+<hr />
+<p>Written 10 Sep 2026 from <code>_data/aud05.py</code> … <code>aud08.py</code> (35 rows). Same rules as
+<code>PRESENT-TO-WORKING-TESTS.md</code>: run the section, keep the evidence, and change the audit
+row only when the Expected AND the Control both came out as written. Anything else is a
+NOT WORKING with the evidence attached — not a retry. Sections that already exist in that
+file (6.5, 7.3, 7.4, 7.5, 8.4) are copied here verbatim.</p>
+<p>Conventions
+- "Console" = the phone console at <code>/phone</code> (three columns: call list, stage, side panel).
+  Transfer/park/merge live on the stage's control row: <code>Mute · Hold · Transfer · Add · Merge ·
+  Keypad · Record · Park · Speaker · Script · Members · End call</code>.
+- "My Phone" = <code>/admin-settings/account/phone</code> (<code>/settings/phone</code> redirects there).
+- "Queue" = <code>/admin-settings/phone/queues/&lt;id&gt;/&lt;tab&gt;</code>, tabs <code>general | settings | after-call |
+  members | routing | audio</code>. The list page button is <code>New queue</code>; the wizard saves on <code>Submit</code>.
+- "Desk phones" = <code>/admin-settings/desk-phones</code> (tabs <code>User phones</code> / <code>Room phones</code>; buttons
+  <code>Add user phone</code> / <code>Add room phone</code> / <code>Add many desk phones</code>). Company-wide handset settings
+  = <code>/admin-settings/company/desk-phone-settings</code> (Company › Desk phones).
+- Router decisions: <code>journalctl -u fs-xml-api -f</code> on the switch box. The router caches a
+  person's rules and company hours for 60 s — wait a minute after saving a rule.
+- Queue engine: <code>journalctl -u queue-agent-service -f</code>. Phone registrations:
+  <code>docker exec mcm-freeswitch fs_cli -x "show registrations"</code>. Park: <code>fs_cli -x "valet_info"</code>.
+- Call rows: <code>/reports/call-history</code> (columns Date · From · DID · To · Status · Duration) and
+  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
+  <code>/opt/cdr-ingest.py</code> on a 10 s timer; <code>journalctl -u cdr-ingest.service</code> shows the write.
+- Two test people are assumed throughout: <strong>Agent 1</strong> (ext 1000, browser) and <strong>Agent 2</strong>
+  (ext 1001, browser or desk phone), plus one <strong>outside mobile</strong> whose number you know.
+  Module 08 adds a <strong>Supervisor</strong> browser (a role with <code>monitoring.action.view</code>).
+- Use test destinations that cannot reach a real person: UK <code>+44 20 7946 0958</code> (Ofcom
+  reserved drama range) for a call that should be refused; a number you own for anything
+  that should connect.
+- ⚠️ 10 Sep 17:08: production api2/sip2/socket2 moved to 104.194.8.181 (the website is still served
+  from 215). As of 14 Sep 01:41 the live host carries every build named in these scripts: the
+  monitor + live-snapshot build (esl-manager <code>fe0d45b1…</code>, socket-api <code>d00368d6…</code>), wrap-up modes,
+  the queue member ring time and the queue leg timeout (ported 10 Sep 17:30), the outside-number
+  save rule (13 Sep) and the menu-key guard (14 Sep). Each dependent section still says what to grep
+  first, so a later rollback is caught rather than mis-scored.</p>
+<hr />
+<p>Written 10 Sep 2026 from <code>_data/aud09.py</code> … <code>aud13.py</code> (48 rows). One section per audit row,
+numbered by the row's position in its file. Every label below was grepped from <code>src/</code> today;
+anything that could not be found says so. Run the section, keep the evidence, and move the row
+only when Expected AND Control both came out as written. Anything else is NOT WORKING with the
+evidence attached — not a retry.</p>
+<p>Conventions
+- "Console" = the phone console at <code>/phone</code> (three columns: call list, stage, side panel).
+  Transfer/park/merge live on the stage's control row: <code>Mute · Hold · Transfer · Add · Merge ·
+  Keypad · Record · Park · Speaker · Script · Members · End call</code>.
+- "My Phone" = <code>/admin-settings/account/phone</code> (<code>/settings/phone</code> redirects there).
+- "Queue" = <code>/admin-settings/phone/queues/&lt;id&gt;/&lt;tab&gt;</code>, tabs <code>general | settings | after-call |
+  members | routing | audio</code>.
+- Router decisions: <code>journalctl -u fs-xml-api -f</code> on the switch box. The router caches a
+  person's rules and company hours for 60 s — wait a minute after saving a rule.
+- Call rows: <code>/reports/call-history</code> (columns Date · From · DID · To · Status · Duration) and
+  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
+  <code>/opt/cdr-ingest.py</code> on a 10 s timer; <code>journalctl -u cdr-ingest.service</code> shows the write.
+- Two test people are assumed throughout: <strong>Agent 1</strong> (ext 1000, browser) and <strong>Agent 2</strong>
+  (ext 1001, browser or desk phone), plus one <strong>outside mobile</strong> whose number you know.
+- Use test destinations that cannot reach a real person: UK <code>+44 20 7946 0958</code> (Ofcom
+  reserved drama range) for a call that should be refused; a number you own for anything
+  that should connect.
+- Added for these modules:
+  - "Admin" = <code>/admin-settings/...</code>; "Company Rules" = <code>/admin-settings/company/&lt;section&gt;</code>
+    (sections: Phone rules · Greetings · Emergency address · Holidays · Messaging · Policies ·
+    Break reasons · Duty policy · Campaign timers · Alerts · Security · Desk phones; <code>calling</code>
+    and <code>voicemail</code> open only when typed).
+  - "Billing" = <code>/admin-settings/billing/&lt;section&gt;</code> (Summary · Usage · Plan · Licences &amp;
+    resources · Credit &amp; payment · Invoices · Statement · Modules &amp; access · Add-ons · Cost centres).
+  - "Performance" = <code>/performance</code>, tabs <code>dashboards · campaign-activity · agents · interactions
+    · flows · callbacks · reports</code>; "Reports" = <code>/reports/&lt;page&gt;</code>.
+  - API calls: sign in through the site, DevTools → Application → Local Storage → key
+    <code>ucaas-public-token</code> is the bearer token. Use the api2 host name only
+    (<code>https://api2.mycountrymobile.com</code>). Never paste the token into a ticket.
+  - Server commands run on whichever box api2 resolves to TODAY — it moved on 10 Sep
+    (<code>dig +short api2.mycountrymobile.com</code> first; a change made on the old box is not live).
+  - DB reads are read-only <code>SELECT</code>s on the tenant database; single-quote every literal
+    (the server runs with ANSI_QUOTES).
+  - A "TEST company" means a tenant with no customer traffic; billing tests that could
+    charge a card are marked and need the owner's explicit yes.</p>
+<hr />
 <p>Mark each test <b>Pass</b>, <b>Fail</b> or <b>Skip</b> and add a note. Results stay in your own browser; use <i>Copy results as text</i> to send them back.</p>
 <div class="legend"><span class="chip" style="--c:#2E7D32">WORKING</span><span class="chip" style="--c:#1565C0">PRESENT</span><span class="chip" style="--c:#B07514">PARTIAL</span><span class="chip" style="--c:#8E24AA">STORED-ONLY</span><span class="chip" style="--c:#C62828">BROKEN</span><span class="chip" style="--c:#757575">MISSING</span><span class="chip" style="--c:#5D4037">NOT DETERMINED</span><span class="chip" style="--c:#00695C">AHEAD</span><span class="chip" style="--c:#455A64">EXCLUDED</span></div></div>
-<section class="module" id="m01"><h2><span class="mod-num">01</span>Numbers &amp; identity<span class="mod-progress" data-mod="01"></span></h2><article class="test" id="t1-1" data-mod="01" data-status="MISSING"><header><span class="tid">1.1</span><h3>Company main number (Main Line)</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 1.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent.</p>
-<p><strong>Setup.</strong> an admin; Numbers → <code>All numbers</code>; a fresh signup tab at <code>/signup</code> (do not pay).</p>
+<section class="module" id="m01"><h2><span class="mod-num">01</span>Numbers &amp; identity<span class="mod-progress" data-mod="01"></span></h2><article class="test" id="t1-1" data-mod="01" data-status="PRESENT"><header><span class="tid">1.1</span><h3>Company main number (Main Line)</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 1.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>PRECONDITION: site build after 14 Sep (the numbers list shows a <code>Make main number</code> action) and
+<code>grep -c "def company_main_number" /opt/fs-xml-api-1.2.5/dialplan_service.py</code> = 1 on the live host.</p>
+<p><strong>Setup.</strong> an admin of a company with two or more numbers (N1 older, N2 newer); Agent 1 with an
+outside-number row (3.12) switched on with the outside mobile's number; N2 forwarded to Agent 1.</p>
 <p><strong>Steps.</strong></p>
 <ol>
-<li>Numbers → <code>All numbers</code>: look for any column, filter or badge that names a number as the
-   company's main line. There is none (columns are Number · Label · Assigned to · …).</li>
-<li>Signup → phone-lines step: the heading <code>Choose a main number for your account</code> appears.</li>
-<li><code>SELECT COUNT(*) FROM information_schema.columns WHERE table_name='did_numbers' AND
-   column_name IN ('is_main_line','owner_type');</code> → 0.</li>
+<li>Numbers → <code>All numbers</code>: no row carries the <code>MAIN</code> badge yet. Press the star action
+   <code>Make main number</code> on N2. Toast <code>&lt;N2&gt; is now the main number.</code>; N2 shows <code>MAIN</code>.</li>
+<li>Wait 60 s (rule cache). From another phone call N2; let it ring through to the mobile.</li>
+<li>Press <code>Make main number</code> on N1; wait 60 s; call N2 again.</li>
+<li>Release N1 (or re-assign it away) and call N2 once more.</li>
 </ol>
-<p><strong>Expected.</strong> nothing on any screen claims a main line exists; the signup heading is the only
-mention and it is wording, not a setting. Anything else is a screen promise — record it.</p>
-<p><strong>Evidence.</strong> screenshot of the numbers list header; the signup heading; the SQL result.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-2" data-mod="01" data-status="WORKING"><header><span class="tid">1.2</span><h3>DID assignment (direct number per user)</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 1.2"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> one unassigned number in <code>Unused numbers</code>; Agent 2 in the console; outside mobile.</p>
+<p><strong>Expected.</strong> (2) the outside mobile's display shows N2 as the caller (router line
+<code>origination_caller_id_number=&lt;N2&gt;</code>); (3) it shows N1; (4) N1 is no longer owned, so the
+switch falls back to the oldest active number — the call still rings, nothing breaks.</p>
+<p><strong>Control.</strong> a company that never chose a main number: the mobile shows the company's oldest
+number, exactly as before 14 Sep.</p>
+<p><strong>Evidence.</strong> screenshots of the badge; the mobile's display in 2-4; router lines; <code>SELECT settings
+FROM &lt;tenant&gt;.company_settings WHERE section='numbers'</code>.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-2" data-mod="01" data-status="WORKING"><header><span class="tid">1.2</span><h3>DID assignment (direct number per user)</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 1.2"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> one unassigned number in <code>Unused numbers</code>; Agent 2 in the console; outside mobile.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Numbers → <code>Unused numbers</code> → on the row press <code>Assign Number</code> (tooltip). Dialog:
@@ -171,22 +278,25 @@ from NOT DETERMINED to WORKING or PARTIAL (per-minute toll-free billing is NOT c
 <li>Numbers → <code>All numbers</code> → <code>Add Number</code> → <code>Location</code> = a non-US country that needs an
    identity (e.g. Germany); <code>Number Type</code> = Local; <code>State/Province</code>; <code>Area Code</code> list — count
    its entries (must exceed 100 for a large country: the old cap was lifted to 200).</li>
-<li>Pick an area code; confirm the <code>Available DID Number</code> list is for THAT prefix.</li>
+<li>Pick an area code; the prefix table appears. Read the <code>Monthly price</code> column and the
+   sentence above the table ("Each number costs $X a month. For the N days left in this
+   billing period you pay $Y per number…").</li>
 <li>Tick 3 numbers (the old 2-per-order cap must not fire) → <code>Next</code> → <code>Create Identity</code>
    (<code>Type</code>, <code>First Name</code>, <code>Last Name</code>, <code>Contact Email</code>, <code>Country of Residence</code>, document
-   upload) → <code>Create Address</code> → <code>Checkout</code> → pay.</li>
+   upload) → <code>Create Address</code> → <code>Checkout</code>: <code>Monthly DID Cost</code> and <code>Prorated Charge for a
+   DID</code> must match $X and $Y from step 2 → pay.</li>
 <li>Numbers → <code>Identities &amp; addresses</code> → tabs identities / addresses / verifications: the new
    identity is listed with its carrier status.</li>
 </ol>
-<p><strong>Expected.</strong> purchase completes; three rows appear in <code>All numbers</code>; identity row exists.</p>
-<p><strong>Expected today.</strong> the available list shows NO per-number price (the <code>Monthly Price</code> column is
-commented out in step-one.tsx) — only the checkout total (this is the defect); and the five
-DID patches live in the api2 dist only, so after any default-api rebuild this test must be
-re-run before the row is trusted.</p>
+<p><strong>Expected.</strong> (2) a real price per number, the same one the checkout charges in (3) — never <code>$0</code>;
+if the price is unknown the column reads <code>Not available yet</code> and the sentence is absent.
+Purchase completes; three rows appear in <code>All numbers</code>; identity row exists.</p>
+<p><strong>Expected today.</strong> the five DID patches live in the production dist only, so after any
+default-api rebuild this test must be re-run before the row is trusted.</p>
 <p><strong>Control.</strong> a country whose carrier requires an address you do not supply — the flow stops at
 <code>Create Address</code> with a field error, not a 422 after payment.</p>
-<p><strong>Evidence.</strong> screenshots of the area-code list length, the 3 ticked numbers, the identity tab;
-<code>pm2 logs default-api</code> for the order call; the three <code>did_numbers</code> rows.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-8" data-mod="01" data-status="WORKING"><header><span class="tid">1.8</span><h3>Caller ID number (outbound CID)</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 1.8"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 with two numbers assigned (N1, N2); outside mobile; a location with a site
+<p><strong>Evidence.</strong> screenshots of the price column and the checkout summary; the area-code list length;
+the identity tab; <code>pm2 logs default-api</code> for the order call; the three <code>did_numbers</code> rows.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-8" data-mod="01" data-status="WORKING"><header><span class="tid">1.8</span><h3>Caller ID number (outbound CID)</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 1.8"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 with two numbers assigned (N1, N2); outside mobile; a location with a site
 caller-ID rule (Company → <code>Company &amp; Locations</code> → the location → caller-ID rule
 MAIN / CUSTOM / BLANK).</p>
 <p><strong>Steps.</strong></p>
@@ -323,21 +433,31 @@ configuration ivr.conf"</code> showing the menu's keys; screenshot of the <code>
 </ol>
 <p><strong>Expected.</strong> no control or badge promises a flow builder; the sidebar has no "Workflows" entry.</p>
 <p><strong>Evidence.</strong> screenshot of the <code>keys</code> tab; the sidebar <code>Phone System</code> group
-(<code>Call Queues · Skills · Groups · IVR Menus · Media Files</code>).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t2-3" data-mod="02" data-status="MISSING"><header><span class="tid">2.3</span><h3>IVR forwarding to an external number</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 2.3"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent — with one check, because the source now carries a gate.</p>
-<p><strong>Setup.</strong> an admin; a menu from 2.1.</p>
+(<code>Call Queues · Skills · Groups · IVR Menus · Media Files</code>).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t2-3" data-mod="02" data-status="PRESENT"><header><span class="tid">2.3</span><h3>IVR forwarding to an external number</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 2.3"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>PRECONDITION: the switch-side guard must be live — on the live host
+<code>grep -c menu_key_outside_refusal /opt/fs-xml-api-1.2.5/dialplan_service.py</code> = 1 AND the router
+was restarted after it (file mtime older than <code>systemctl show -p ActiveEnterTimestamp fs-xml-api</code>).
+Without it, steps 1-3 still pass (the path itself has been live for weeks) but 4-5 will bridge.</p>
+<p><strong>Setup.</strong> an admin; a menu from 2.1 pointed at by a number; the outside mobile; a UK test number
+(<code>+44 20 7946 0958</code>, reserved, never answers).</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Type <code>/admin-settings/company/calling</code> → card <code>Sending a caller out of a phone menu</code> →
-   switch <code>Let a menu key forward to an outside number</code>. Note its state and badge.</li>
-<li>Menu → <code>keys</code> → a key's <code>Then</code> list: with the switch OFF, <code>Forward to External Number</code>
-   must be absent. Turn the switch ON, save, reopen: if the type now appears, set it with a
-   number you own, save, call the menu and press the key.</li>
+   <code>Let a menu key forward to an outside number</code> ON, <code>Only to numbers in your own country</code> OFF. Save.</li>
+<li>Menu → <code>keys</code> → key 3 → <code>Then</code> = <code>Forward to External Number</code>, value = the outside mobile. Save.</li>
+<li>Call the menu from another phone, press 3.</li>
+<li>Turn <code>Only to numbers in your own country</code> ON, save; set key 4 to the UK number; wait 60 s
+   (rule cache); call the menu, press 4.</li>
+<li>Turn <code>Let a menu key forward to an outside number</code> OFF, save; wait 60 s; call, press 3.</li>
 </ol>
-<p><strong>Expected.</strong> with the switch off, the type is hidden; nothing else promises the feature. If the
-type appears with the switch on AND the outside phone rings, this row is newer than the
-8 Sep audit — record it as WORKING with the router line; if it appears and the call drops,
-record it as a screen promise (defect).</p>
-<p><strong>Evidence.</strong> screenshots of the switch and the <code>Then</code> list in both states; router line if called.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t2-4" data-mod="02" data-status="WORKING"><header><span class="tid">2.4</span><h3>Business hours routing</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 2.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> number N forwarded to Agent 1; Agent 1's mailbox greeting known; outside mobile;
+<p><strong>Expected.</strong> (3) the mobile rings and connects; router log <code>menu key transfer … route_type=PHONE</code>
+then a <code>forward-&lt;number&gt;</code> extension. (4) the caller hears "I'm sorry… cannot be completed as
+dialed" and the call ends; router <code>menu key to an outside number refused … reason="…own
+country"</code>; call row Status rejected with <code>call_blocked=menu-external-abroad</code>. (5) same
+treatment for key 3, reason "does not let a menu key reach an outside number".</p>
+<p><strong>Control.</strong> with both switches back at step 1's state, key 3 connects again. A key pointing at an
+extension is never affected by either switch.</p>
+<p><strong>Evidence.</strong> the three router lines; the call-history rows for 3, 4, 5; screenshots of the two
+switches with their notes ("the call switch refuses it").</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t2-4" data-mod="02" data-status="WORKING"><header><span class="tid">2.4</span><h3>Business hours routing</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 2.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> number N forwarded to Agent 1; Agent 1's mailbox greeting known; outside mobile;
 know the number's timezone (Set Forwarding → Condition → regional <code>Timezone</code>).</p>
 <p><strong>Steps.</strong></p>
 <ol>
@@ -555,41 +675,7 @@ closed/after-ring fallbacks exist (tested in 2.4 and 2.13).</p></div><label clas
 customer URL (<code>grep -c http /opt/fs-xml-api/*.py</code> shows only the platform's own hosts).</p>
 <p><strong>Evidence.</strong> screenshot of the destination list and the webhook form.</p>
 <hr />
-<p>Rows covered: 32 / full scripts: 19 / honesty checks: 8 / holds: 5.</p>
-<h1>Test scripts — 03 User calling features · 04 Voicemail &amp; recording</h1>
-<p>Written 10 Sep 2026 from <code>_data/aud03.py</code> (17 rows) and <code>_data/aud04.py</code> (11 rows). One section
-per row, numbered by the row's position in the file. Sections 3.4, 3.7, 3.9, 3.12, 3.13 and 4.8
-are copied verbatim from PRESENT-TO-WORKING-TESTS.md. The Conventions block there applies here
-unchanged (Console <code>/phone</code> three columns; control row <code>Mute · Hold · Transfer · Add · Merge ·
-Keypad · Record · Park · Speaker · Script · Members · End call</code>; My Phone =
-<code>/admin-settings/account/phone</code>; Queue tabs <code>general | settings | after-call | members | routing |
-audio</code>; router <code>journalctl -u fs-xml-api -f</code> with a 60 s rule cache; call rows via
-<code>journalctl -u cdr-ingest.service</code> on a 10 s timer; Agent 1 = ext 1000 browser, Agent 2 = ext 1001
-browser or desk phone, one outside mobile; safe refusal number <code>+44 20 7946 0958</code>).</p>
-<p>Two extra conventions for these modules</p>
-<ul>
-<li>
-<p>Voicemail pipeline journals: <code>journalctl -u recording-upload.service</code> (the 60 s
-  <code>recording-upload.timer</code> ships <code>msg_*.wav</code> and links the row) and FreeSWITCH log lines from
-  <code>save-voicemail.lua</code>. The message file lands under
-  <code>/opt/call-recordings/storage/voicemail/default/&lt;company_uuid&gt;/msg_&lt;uuid&gt;.wav</code>.</p>
-</li>
-<li>
-<p>BEFORE ANY ROUTER-DEPENDENT SECTION (3.5, 3.6, 3.11, 3.15, 4.1, 4.8, B): production moved to
-  104.194.8.181 on 10 Sep and a stale router overwrite was found the same afternoon. Check the
-  marker on the box that actually serves the call, e.g.
-  <code>grep -c "transfer to voicemail" /opt/fs-xml-api-1.2.5/dialplan_service.py</code> (0 = the patch is
-  not there; stop and record "router not patched", do not run the calls).</p>
-</li>
-</ul>
-<p>How to read a section</p>
-<ul>
-<li>WORKING: a re-proof; PRESENT: the run that moves it to WORKING; PARTIAL / BROKEN /
-  STORED-ONLY: what works plus the known failure, marked "Expected today: … (this is the
-  defect)" — recognise it, record it, do not retry; MISSING: confirm honestly absent;
-  EXCLUDED / HOLD: not tested.</li>
-</ul>
-<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m03"><h2><span class="mod-num">03</span>User calling features<span class="mod-progress" data-mod="03"></span></h2><article class="test" id="t3-1" data-mod="03" data-status="WORKING"><header><span class="tid">3.1</span><h3>Extension dialing</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 and Agent 2 in the console; know one menu extension and one group extension
+<p>Rows covered: 32 / full scripts: 19 / honesty checks: 8 / holds: 5.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m03"><h2><span class="mod-num">03</span>User calling features<span class="mod-progress" data-mod="03"></span></h2><article class="test" id="t3-1" data-mod="03" data-status="WORKING"><header><span class="tid">3.1</span><h3>Extension dialing</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 and Agent 2 in the console; know one menu extension and one group extension
 from <code>/admin-settings/phone/ivr</code> and <code>/admin-settings/phone/departments</code>; a spare unused
 extension (e.g. 1999) confirmed absent from Directory → <code>People</code> (<code>Extension</code> column).</p>
 <p><strong>Steps.</strong></p>
@@ -636,7 +722,7 @@ dropped (<code>transfer fallback → VOICEMAIL &lt;ext&gt;</code> in the router)
 (that path is 3.4).</p>
 <p><strong>Evidence.</strong> router lines <code>transfer</code> context + the fallback line for the offline case;
 <code>journalctl -u kamailio | grep "dropping unauthorized"</code> shows nothing new; call-history rows
-(two legs for step 1; a <code>Voicemail</code>-tagged row for step 4); screenshot of the transfer sheet.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-4" data-mod="03" data-status="PRESENT"><header><span class="tid">3.4</span><h3>Warm (attended) transfer — consult, complete; consult, cancel</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 3.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 and Agent 2 signed in to the console; the outside mobile.</p>
+(two legs for step 1; a <code>Voicemail</code>-tagged row for step 4); screenshot of the transfer sheet.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-4" data-mod="03" data-status="WORKING"><header><span class="tid">3.4</span><h3>Warm (attended) transfer — consult, complete; consult, cancel (SIP path proven 14 Sep with three software phones; this is the console click-through)</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 and Agent 2 signed in to the console; the outside mobile.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Mobile dials Agent 1's number; Agent 1 answers in the console.</li>
@@ -692,25 +778,23 @@ rings. Expected today: (5) goes through to the carrier — the international sub
 read by the router yet (this is the defect; hang up on ringback).</p>
 <p><strong>Control.</strong> an internal transfer (to 1001) works in every state of the switches.</p>
 <p><strong>Evidence.</strong> router line <code>external transfer refused by company policy</code> for (3) and none for (4);
-call-history rows with different Status; screenshot of the two switches; the app alert text.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-7" data-mod="03" data-status="PRESENT"><header><span class="tid">3.7</span><h3>Call park &amp; pickup — on a REAL outside call</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 3.7"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 in the console; Agent 2 on any phone in the same company; outside mobile.</p>
+call-history rows with different Status; screenshot of the two switches; the app alert text.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-7" data-mod="03" data-status="WORKING"><header><span class="tid">3.7</span><h3>Call park &amp; pickup — proven with three software phones 14 Sep; a human re-run with the console</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.7"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> two web consoles A and B in one tenant; an outside phone.</p>
 <p><strong>Steps.</strong></p>
 <ol>
-<li>Mobile calls Agent 1's number; Agent 1 answers.</li>
-<li>Agent 1 presses <code>Park</code>. Toast: <code>Parking. Listen for the slot number, then a colleague
-   dials *7 and that number to pick up.</code> Agent 1 hears the slot number (first free is 71),
-   then their leg ends.</li>
-<li>Wait 20 s. Listen on the mobile.</li>
-<li>Agent 2 dials <code>*71</code>.</li>
-<li>Desk-phone variant: with the call live, transfer it to <code>*70</code> — the router parks it in
-   the first free slot 71–79 and reads the slot back.</li>
+<li>Outside → the tenant's number; A answers; A presses <code>Park</code>. Toast: "Parking. The slot shows in
+   the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for
+   example *71)."</li>
+<li>Within 5 s, B's console (and A's) shows the amber <code>Parked call · 71 · &lt;caller&gt; · 0:0N · Pick up</code>.</li>
+<li>B presses <code>Pick up</code>.</li>
+<li>Park a second call from A; on B dial the slot the bar shows (e.g. <code>*72</code>) by hand.</li>
 </ol>
-<p><strong>Expected.</strong> (3) mobile hears hold music the whole time; (4) mobile and Agent 2 are talking
-and the slot is empty again.</p>
-<p><strong>Control.</strong> Agent 2 dials an EMPTY slot (<code>*72</code>) — that PARKS Agent 2 there instead of picking
-anything up (that is how valet parking works; note it, do not count it as a failure).</p>
-<p><strong>Evidence.</strong> <code>fs_cli -x "valet_info"</code> while parked (slot 71, <code>valet_hold_music=local_stream://moh</code>);
-router log lines for <code>*70</code>/<code>*71</code>; call-history rows; a phone photo showing the mobile still
-in-call during the hold.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-8" data-mod="03" data-status="MISSING"><header><span class="tid">3.8</span><h3>Call flip / switch between devices</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.8"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent. Agent 1 on a live call in the console with a desk phone also
+<p><strong>Expected.</strong> (1) the caller hears hold music; (2) the strip names the caller's number (or "Number
+withheld") and the wait time climbs each second; (3) B is talking to the caller, the strip
+disappears within 5 s; <code>docker exec mcm-freeswitch fs_cli -x valet_info</code> showed the slot while
+parked and is empty after. (4) manual pick-up works too.</p>
+<p><strong>Control.</strong> with nothing parked the strip is absent (no empty bar). Dialling a slot that is EMPTY
+parks YOU in it (switch design, verified 14 Sep) — so only dial a slot the bar shows.</p>
+<p><strong>Evidence.</strong> screenshots of the strip on both consoles; <code>valet_info</code> before/after; call-history rows.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-8" data-mod="03" data-status="MISSING"><header><span class="tid">3.8</span><h3>Call flip / switch between devices</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.8"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent. Agent 1 on a live call in the console with a desk phone also
 registered to 1000. Look at the control row and the <code>⋯</code>/panel tabs (<code>Copilot · Summary ·
 Transcript · Notes · History · Contact</code>): there must be no "flip", "move to my desk phone"
 or "switch device" control, and nothing on My Phone promises one. Dialling <code>*</code> codes for a
@@ -730,13 +814,24 @@ stopped at the merge. Hanging up Agent 2 leaves mobile + Agent 1 talking.</p>
 agents (that is the pre-merge state, not the conference).</p>
 <p><strong>Evidence.</strong> <code>pm2 logs esl-manager</code> shows <code>addCallToConf</code> with two non-empty ids — a line
 <code>__createConferenceFromBridgedCalls missing UUIDs</code> means the 5 Sep fix has regressed;
-<code>fs_cli -x "conference list"</code> during the call; the Members panel screenshot.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-10" data-mod="03" data-status="MISSING"><header><span class="tid">3.10</span><h3>Call waiting</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.10"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent. Agent 1 on a call in the console; Mobile B calls Agent 1. Note what
-happens (today: the browser shows a second incoming card or the caller falls to the after-ring
-rule — record which). Open My Phone → <code>Call Rules</code>: there must be no "call waiting" /
-"second call" choice, and no group-level "call waiting for members" switch under
-<code>/admin-settings/phone/departments</code>. Evidence: screenshot of Call Rules; the second call's
-call-history row. Note: <code>backend-patches/switch/call_waiting.py</code> is a staged, unapplied module
-— its presence in the repo does not change this row.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-11" data-mod="03" data-status="WORKING"><header><span class="tid">3.11</span><h3>Do Not Disturb</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.11"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 (browser, <code>Available</code>) and Agent 2; the outside mobile; a queue with Agent 1 as
+<code>fs_cli -x "conference list"</code> during the call; the Members panel screenshot.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-10" data-mod="03" data-status="WORKING"><header><span class="tid">3.10</span><h3>Call waiting — proven 14 Sep with software phones; this is the console click-through</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.10"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>PRECONDITION: on the live host <code>grep -c "def busy_action_route" /opt/fs-xml-api-1.2.5/dialplan_service.py</code> = 1
+(present since 10 Sep 18:01).</p>
+<p><strong>Setup.</strong> Agent 1 in the console; the outside mobile and Mobile B; Agent 1's number.</p>
+<p><strong>Steps.</strong></p>
+<ol>
+<li>My Phone → <code>Call Rules</code> → <code>When Already On A Call</code> switched OFF (reads "Call waiting"). Save.</li>
+<li>Mobile calls Agent 1; Agent 1 answers. Mobile B calls Agent 1's number.</li>
+<li>Agent 1 answers the second card; then switches back; then ends both.</li>
+<li>Switch <code>When Already On A Call</code> ON ("Second calls sent away"), destination = Agent 1's
+   voicemail. Save; wait 60 s. Repeat step 2.</li>
+</ol>
+<p><strong>Expected.</strong> (2) a second incoming card appears in the console while the first call is up, with
+its own caller name; (3) the first call is held while the second is taken, both end cleanly,
+two rows in call history. (4) Mobile B never rings the console: it hears Agent 1's voicemail
+greeting; router log <code>busy rule applied</code> (person_on_call over <code>show channels</code>), call row tagged.</p>
+<p><strong>Control.</strong> with Agent 1 NOT on a call, the rule in (4) does nothing — Mobile B rings normally.</p>
+<p><strong>Evidence.</strong> screenshots of the second card and of the Call Rules switch in both states; the two
+router lines; the four call-history rows.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-11" data-mod="03" data-status="WORKING"><header><span class="tid">3.11</span><h3>Do Not Disturb</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.11"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 (browser, <code>Available</code>) and Agent 2; the outside mobile; a queue with Agent 1 as
 a member and Agent 1 on duty.</p>
 <p><strong>Steps.</strong></p>
 <ol>
@@ -755,7 +850,8 @@ queue call DOES ring Agent 1 (by design); (4) the mobile rings Agent 1, Agent 2 
 <code>call_forwarding.status</code>/<code>dnd</code>, or the 60 s cache has not expired.</p>
 <p><strong>Evidence.</strong> router lines naming the rule (<code>dnd</code> / <code>busy</code> → voicemail) for each call in (2)
 and (4); DB <code>call_forwarding.status</code> = <code>dnd</code> then <code>busy</code> then <code>online</code> for Agent 1;
-call-history rows tagged <code>Voicemail</code>; screenshot of the chip in each state.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-12" data-mod="03" data-status="PRESENT"><header><span class="tid">3.12</span><h3>Call forwarding &amp; simultaneous ring — outside number rings in parallel, with the press-1 guard</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 3.12"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 in the console; Agent 1's own mobile as the outside number.</p>
+call-history rows tagged <code>Voicemail</code>; screenshot of the chip in each state.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-12" data-mod="03" data-status="PRESENT"><header><span class="tid">3.12</span><h3>Call forwarding &amp; simultaneous ring — outside number rings in parallel, with the press-1 guard</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 3.12"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>PRECONDITION (13 Sep): the API save rule must be live — <code>grep -c normaliseForwardingRows /var/www/prod/default-api/dist/controllers/AuthController.js</code> on the live host = 1. Extra control: save the outside-number row switched ON with the number field EMPTY → after reload the row shows OFF (the server switched it off); save it with <code>+1 (415) 555-0100</code> → the stored number is <code>14155550100</code>.</p>
+<p><strong>Setup.</strong> Agent 1 in the console; Agent 1's own mobile as the outside number.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>My Phone → <code>Call Rules</code> → <code>Incoming Calls</code> → ring mode <code>Ring all at once</code> → add a row,
@@ -788,30 +884,32 @@ rows; <code>Ring For</code> values.</p></div><label class="note-wrap">Note <inpu
 Rules</code>, <code>Greetings</code>, skills): no "assistant", "answer on behalf", "shared line" or
 "delegate" control; Directory → <code>People</code> row details show <code>Extension</code> and <code>Status</code> only.
 The console <code>Transfer</code>/<code>Add</code> sheets offer no "answer for" option. Evidence: screenshots of the
-person editor steps. (No matching label exists in source — expected.)</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-15" data-mod="03" data-status="PARTIAL"><header><span class="tid">3.15</span><h3>Call blocking</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 3.15"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 in the console; the outside mobile (the number to block); Agent 2 with a
-second outside number (Mobile B). Router markers: <code>caller_is_blocked</code> (company) and <code>caller
-blocked by user</code> (per-user).</p>
+person editor steps. (No matching label exists in source — expected.)</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-15" data-mod="03" data-status="PRESENT"><header><span class="tid">3.15</span><h3>Call blocking</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 3.15"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 in the console; the outside mobile (the number to block); Mobile B; a phone
+that can withhold its number (dial <code>*67</code> / "Show my caller ID" off). Router lines:
+<code>blocked caller</code> with <code>call_blocked=&lt;treatment&gt;-&lt;kind&gt;</code>.</p>
 <p><strong>Steps.</strong></p>
 <ol>
-<li>Directory → <code>Blocked</code> (<code>/directory?view=blocked</code>) → card <code>Block a number</code> → <code>Who to block</code>
-   = <code>A number</code>, <code>Number</code> = the mobile, <code>What to stop</code> = <code>Calls and faxes</code>, <code>What the caller
+<li>Directory → <code>Blocked</code> (<code>/directory?view=blocked</code>) → <code>Block a number</code> → <code>Who to block</code> =
+   <code>A number</code>, <code>Number</code> = the mobile, <code>What to stop</code> = <code>Calls and faxes</code>, <code>What the caller
    gets</code> = <code>Send to voicemail</code>, <code>Whose numbers</code> = <code>My numbers</code>, <code>Reason</code> = <code>Telemarketing</code> →
-   <code>Block this number</code>. Toast <code>Blocked.</code>; the row appears (<code>Blocked · Stops · Caller gets ·
-   Applies to · Reason · Blocked by · Stopped</code>). Wait 60 s.</li>
-<li>Mobile calls Agent 1's number. Mobile B calls Agent 1's number.</li>
-<li>Change <code>What the caller gets</code> to <code>Block everything</code> on a new entry; call again.</li>
-<li>Open <code>/admin-settings/people</code> → Agent 1 → look for a personal block list.</li>
+   <code>Block this number</code>. Toast <code>Blocked.</code>; the row appears. Wait 60 s.</li>
+<li>Mobile calls Agent 1's number. Mobile B calls Agent 1's number. Mobile calls Agent 2's number.</li>
+<li>New entry for Mobile B with <code>What the caller gets</code> = <code>Block everything</code>, <code>Whose numbers</code> =
+   <code>Every number the company owns</code>. Wait 60 s. Mobile B calls Agent 1, then Agent 2.</li>
+<li>New entry <code>Who to block</code> = <code>Anonymous callers</code>, treatment <code>Block everything</code>. Wait 60 s.
+   Call Agent 1 with the number withheld.</li>
+<li>New entry <code>Who to block</code> = <code>A prefix</code> (the mobile's first 4 digits), <code>What to stop</code> =
+   <code>Texts</code>. Call from the mobile.</li>
 </ol>
-<p><strong>Expected.</strong> (2) the mobile never rings Agent 1 and lands in voicemail; Mobile B rings normally;
-the row's <code>Stopped</code> count goes up. Expected today: (3) the caller STILL reaches voicemail, not
-out-of-service tones, and the anonymous-caller choice does nothing on the switch (this is the
-defect); (4) there is no per-user block-list editor in the person screen — the router rule
-reads <code>users.settings.blocked_numbers</code> but nothing writes it (label not found in source; this
-is the defect).</p>
-<p><strong>Control.</strong> <code>Unblock</code> the row (toast <code>Unblocked.</code>), wait 60 s, call — it rings.</p>
-<p><strong>Evidence.</strong> router line <code>caller_is_blocked</code> (company) for (2) — and <code>caller blocked by user</code>
-only if <code>settings.blocked_numbers</code> was seeded by hand in the DB; call-history rows; screenshot
-of the block row with <code>Stopped</code> incremented.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-16" data-mod="03" data-status="MISSING"><header><span class="tid">3.16</span><h3>Spam filtering</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.16"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent. Mobile calls Agent 1 from a number in no contact list and not on the
+<p><strong>Expected.</strong> (2) the mobile never rings Agent 1 and lands in voicemail (row <code>call_blocked=
+voicemail-number</code>), the row's <code>Stopped</code> count goes up; Mobile B rings; the mobile still
+rings Agent 2 (My numbers = Agent 1's line only). (3) Mobile B hears three rising tones and
+the call drops before ringing anyone, on both numbers (<code>call_blocked=reject-number</code>, 603).
+(4) the withheld call gets the same tones (<code>reject-anonymous</code>). (5) a texts-only entry
+does NOT stop the call — the mobile is still treated by the entry from step 1.</p>
+<p><strong>Control.</strong> <code>Unblock</code> each row (toast <code>Unblocked.</code>), wait 60 s, call — everything rings again.</p>
+<p><strong>Evidence.</strong> router lines for 2-4; call-history rows with their Status; screenshot of the
+block rows with <code>Stopped</code> counts.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t3-16" data-mod="03" data-status="MISSING"><header><span class="tid">3.16</span><h3>Spam filtering</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 3.16"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent. Mobile calls Agent 1 from a number in no contact list and not on the
 block list: the ringing card shows the number only — no score, no "likely spam" label. Open
 <code>/reports/call-history</code>: the <code>Status</code> filter offers <code>Spam</code>, but that value only appears on
 rows whose block-list treatment was <code>Mark as spam</code> (see 3.15) — nothing scores a call.
@@ -835,7 +933,20 @@ not clear); (5) there is no custom status, timer or calendar state (this is the 
 <p><strong>Control.</strong> the People <code>Presence</code> filter set to <code>Busy</code> lists Agent 1 only during step 1.</p>
 <p><strong>Evidence.</strong> screenshots of the People row per state; <code>pm2 logs socket-presence-api</code> /
 <code>/user-activity-list</code> output; DB <code>call_forwarding.status</code> values.</p>
-<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m04"><h2><span class="mod-num">04</span>Voicemail &amp; recording<span class="mod-progress" data-mod="04"></span></h2><article class="test" id="t4-1" data-mod="04" data-status="WORKING"><header><span class="tid">4.1</span><h3>Personal voicemail</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 4.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 2 signed OUT everywhere (no registration for 1001); Agent 1 in the console; the
+<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test extras"><header><span class="tid">+</span><h3>Additional checks for this module</h3></header><div class="body"><h3>3.7b Held calls anyone can take — WORKING (proven 14 Sep with three software phones; console click-through owed)</h3>
+<p><strong>Setup.</strong> consoles A and B in one tenant; the outside mobile.</p>
+<p><strong>Steps.</strong></p>
+<ol>
+<li>Mobile → A's number; A answers and presses <code>Hold</code> (not Park).</li>
+<li>Within 5 s B's console shows <code>On hold · &lt;caller&gt; · held by &lt;A's ext&gt; · 0:0N · Take</code>.</li>
+<li>B presses <code>Take</code>. B's phone rings; B answers.</li>
+<li>Later: A on a live call (not on hold); on B, nothing for that call appears in the bar.</li>
+</ol>
+<p><strong>Expected.</strong> (3) B is talking to the caller, A's leg has ended, the bar row is gone within 5 s. (4)
+no row — only HELD calls are listed, and the server refuses a Take on a call that is not on hold
+(toast "that call is not on hold" if somebody races it). A's own held calls never show on A's bar.</p>
+<p><strong>Control.</strong> A resumes before B presses Take → the row disappears and a late Take is refused.</p>
+<p><strong>Evidence.</strong> screenshots of the bar on B; call-history rows; <code>journalctl -u esl-manager | grep "Monitor takeover"</code>.</p></div></article></section><section class="module" id="m04"><h2><span class="mod-num">04</span>Voicemail &amp; recording<span class="mod-progress" data-mod="04"></span></h2><article class="test" id="t4-1" data-mod="04" data-status="WORKING"><header><span class="tid">4.1</span><h3>Personal voicemail</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 4.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 2 signed OUT everywhere (no registration for 1001); Agent 1 in the console; the
 outside mobile; Agent 2's <code>Greetings</code> slot <code>Voicemail</code> set to a recorded greeting
 (<code>/admin-settings/account/greetings</code>, flag <code>Voicemail: Active</code>).</p>
 <p><strong>Steps.</strong></p>
@@ -981,8 +1092,7 @@ and customer-managed keys. Access itself is fine to spot-check in passing: <code
 <code>Play</code> and the console's <code>Download recording</code>; the report page's download icon exports the
 CSV of rows, not audio. Evidence: screenshots of the report toolbar and the Policies page;
 media-api endpoint list (7 endpoints, none named backup).</p>
-<hr />
-<h1>Appendix — recent builds without a row of their own in 03/04</h1>
+<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test extras"><header><span class="tid">+</span><h3>Additional checks for this module</h3></header><div class="body"><h1>Appendix — recent builds without a row of their own in 03/04</h1>
 <h2>A. Caller-ID selection — the console picker and the company display-number rule</h2>
 <p><strong>Setup.</strong> Agent 1 with two assigned numbers (Admin › Numbers); a TEST company; the outside mobile
 with caller-ID display. Router marker <code>display_number_caller_id</code>.</p>
@@ -1022,65 +1132,7 @@ unread voicemail</code> or <code>voicemail light not sent</code> = NOT WORKING);
 <hr />
 <p>Count: 28 rows covered / 20 full scripts (3.1–3.7, 3.9, 3.11–3.13, 3.15, 3.17, 4.1, 4.3,
 4.5–4.9) / 6 honesty checks (3.8, 3.10, 3.14, 3.16, 4.2, 4.11) / 2 holds (4.4, 4.10) — plus 2
-appendix scripts (A, B) for builds without a row.</p>
-<h1>Test scripts — modules 05–08 (Emergency, Devices, Messaging &amp; collab, Queue &amp; contact centre)</h1>
-<p>Written 10 Sep 2026 from <code>_data/aud05.py</code> … <code>aud08.py</code> (35 rows). Same rules as
-<code>PRESENT-TO-WORKING-TESTS.md</code>: run the section, keep the evidence, and change the audit
-row only when the Expected AND the Control both came out as written. Anything else is a
-NOT WORKING with the evidence attached — not a retry. Sections that already exist in that
-file (6.5, 7.3, 7.4, 7.5, 8.4) are copied here verbatim.</p>
-<p>Conventions</p>
-<ul>
-<li>
-<p>"Console" = the phone console at <code>/phone</code> (three columns: call list, stage, side panel).
-  Transfer/park/merge live on the stage's control row: <code>Mute · Hold · Transfer · Add · Merge ·
-  Keypad · Record · Park · Speaker · Script · Members · End call</code>.</p>
-</li>
-<li>
-<p>"My Phone" = <code>/admin-settings/account/phone</code> (<code>/settings/phone</code> redirects there).</p>
-</li>
-<li>
-<p>"Queue" = <code>/admin-settings/phone/queues/&lt;id&gt;/&lt;tab&gt;</code>, tabs <code>general | settings | after-call |
-  members | routing | audio</code>. The list page button is <code>New queue</code>; the wizard saves on <code>Submit</code>.</p>
-</li>
-<li>
-<p>"Desk phones" = <code>/admin-settings/desk-phones</code> (tabs <code>User phones</code> / <code>Room phones</code>; buttons
-  <code>Add user phone</code> / <code>Add room phone</code> / <code>Add many desk phones</code>). Company-wide handset settings
-  = <code>/admin-settings/company/desk-phone-settings</code> (Company › Desk phones).</p>
-</li>
-<li>
-<p>Router decisions: <code>journalctl -u fs-xml-api -f</code> on the switch box. The router caches a
-  person's rules and company hours for 60 s — wait a minute after saving a rule.</p>
-</li>
-<li>
-<p>Queue engine: <code>journalctl -u queue-agent-service -f</code>. Phone registrations:
-  <code>docker exec mcm-freeswitch fs_cli -x "show registrations"</code>. Park: <code>fs_cli -x "valet_info"</code>.</p>
-</li>
-<li>
-<p>Call rows: <code>/reports/call-history</code> (columns Date · From · DID · To · Status · Duration) and
-  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
-  <code>/opt/cdr-ingest.py</code> on a 10 s timer; <code>journalctl -u cdr-ingest.service</code> shows the write.</p>
-</li>
-<li>
-<p>Two test people are assumed throughout: <strong>Agent 1</strong> (ext 1000, browser) and <strong>Agent 2</strong>
-  (ext 1001, browser or desk phone), plus one <strong>outside mobile</strong> whose number you know.
-  Module 08 adds a <strong>Supervisor</strong> browser (a role with <code>monitoring.action.view</code>).</p>
-</li>
-<li>
-<p>Use test destinations that cannot reach a real person: UK <code>+44 20 7946 0958</code> (Ofcom
-  reserved drama range) for a call that should be refused; a number you own for anything
-  that should connect.</p>
-</li>
-<li>
-<p>⚠️ 10 Sep 17:08: production api2/sip2/socket2 moved to 104.194.8.181 (the website is still served
-  from 215). What is on the live host as of 17:25: the monitor + live-snapshot build IS there
-  (esl-manager <code>fe0d45b1…</code>, socket-api <code>d00368d6…</code>, applied 17:14). NOT there yet: wrap-up modes
-  (8.3), the queue member ring time (2.13) and the queue leg timeout in the lua — those three
-  patches are staged under /root/patches-staged on the live host, anchors verified, waiting for
-  an apply + restart at zero calls. Each dependent section below says what to grep first.</p>
-</li>
-</ul>
-<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m05"><h2><span class="mod-num">05</span>Emergency calling<span class="mod-progress" data-mod="05"></span></h2><article class="test" id="t05-1" data-mod="05" data-status="EXCLUDED"><header><span class="tid">05.1</span><h3>E911 registration (office / company address)</h3><span class="chip" style="--c:#455A64">EXCLUDED</span><div class="verdict" role="radiogroup" aria-label="Result for 05.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>EXCLUDED BY OWNER — not tested. The screen at <code>/admin-settings/company/emergency-address</code>
+appendix scripts (A, B) for builds without a row.</p></div></article></section><section class="module" id="m05"><h2><span class="mod-num">05</span>Emergency calling<span class="mod-progress" data-mod="05"></span></h2><article class="test" id="t05-1" data-mod="05" data-status="EXCLUDED"><header><span class="tid">05.1</span><h3>E911 registration (office / company address)</h3><span class="chip" style="--c:#455A64">EXCLUDED</span><div class="verdict" role="radiogroup" aria-label="Result for 05.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>EXCLUDED BY OWNER — not tested. The screen at <code>/admin-settings/company/emergency-address</code>
 (fields <code>Street address (line 1)</code>, <code>Postal code</code>, <code>Emergency callback number</code>, tick "I understand
 this address is only written down…", <code>Save settings</code>, toast <code>Emergency address saved. It is
 recorded, not routed.</code>) is honest and stays as is. Would need: a carrier address API
@@ -1520,67 +1572,7 @@ Groups offer no team type; recording retention is one company rule, not per team
 <p><strong>Control.</strong> call scripts (<code>Call script</code> on the queue's after-call tab) and campaign playbooks
 exist — that is scripting, not a coaching team (ref 8.10).</p>
 <hr />
-<p>Rows covered 35 / full scripts 20 (6.1 6.2 6.5 6.6 6.7 6.8 6.9 6.10 7.2 7.3 7.4 7.5 7.9 8.1 8.2 8.3 8.5<em> 8.7 8.8 8.9</em> — *monitor build live on production since 17:14) / honesty checks 7 (6.3 6.4 7.6 7.7 7.8 8.6 8.10) / holds 8 (05.1–05.6 7.1 8.4).</p>
-<h1>Owner-runnable tests — modules 09 to 13</h1>
-<p>Written 10 Sep 2026 from <code>_data/aud09.py</code> … <code>aud13.py</code> (48 rows). One section per audit row,
-numbered by the row's position in its file. Every label below was grepped from <code>src/</code> today;
-anything that could not be found says so. Run the section, keep the evidence, and move the row
-only when Expected AND Control both came out as written. Anything else is NOT WORKING with the
-evidence attached — not a retry.</p>
-<p>Conventions</p>
-<ul>
-<li>
-<p>"Console" = the phone console at <code>/phone</code> (three columns: call list, stage, side panel).
-  Transfer/park/merge live on the stage's control row: <code>Mute · Hold · Transfer · Add · Merge ·
-  Keypad · Record · Park · Speaker · Script · Members · End call</code>.</p>
-</li>
-<li>
-<p>"My Phone" = <code>/admin-settings/account/phone</code> (<code>/settings/phone</code> redirects there).</p>
-</li>
-<li>
-<p>"Queue" = <code>/admin-settings/phone/queues/&lt;id&gt;/&lt;tab&gt;</code>, tabs <code>general | settings | after-call |
-  members | routing | audio</code>.</p>
-</li>
-<li>
-<p>Router decisions: <code>journalctl -u fs-xml-api -f</code> on the switch box. The router caches a
-  person's rules and company hours for 60 s — wait a minute after saving a rule.</p>
-</li>
-<li>
-<p>Call rows: <code>/reports/call-history</code> (columns Date · From · DID · To · Status · Duration) and
-  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
-  <code>/opt/cdr-ingest.py</code> on a 10 s timer; <code>journalctl -u cdr-ingest.service</code> shows the write.</p>
-</li>
-<li>
-<p>Two test people are assumed throughout: <strong>Agent 1</strong> (ext 1000, browser) and <strong>Agent 2</strong>
-  (ext 1001, browser or desk phone), plus one <strong>outside mobile</strong> whose number you know.</p>
-</li>
-<li>
-<p>Use test destinations that cannot reach a real person: UK <code>+44 20 7946 0958</code> (Ofcom
-  reserved drama range) for a call that should be refused; a number you own for anything
-  that should connect.</p>
-</li>
-<li>
-<p>Added for these modules:</p>
-</li>
-<li>"Admin" = <code>/admin-settings/...</code>; "Company Rules" = <code>/admin-settings/company/&lt;section&gt;</code>
-    (sections: Phone rules · Greetings · Emergency address · Holidays · Messaging · Policies ·
-    Break reasons · Duty policy · Campaign timers · Alerts · Security · Desk phones; <code>calling</code>
-    and <code>voicemail</code> open only when typed).</li>
-<li>"Billing" = <code>/admin-settings/billing/&lt;section&gt;</code> (Summary · Usage · Plan · Licences &amp;
-    resources · Credit &amp; payment · Invoices · Statement · Modules &amp; access · Add-ons · Cost centres).</li>
-<li>"Performance" = <code>/performance</code>, tabs <code>dashboards · campaign-activity · agents · interactions
-    · flows · callbacks · reports</code>; "Reports" = <code>/reports/&lt;page&gt;</code>.</li>
-<li>API calls: sign in through the site, DevTools → Application → Local Storage → key
-    <code>ucaas-public-token</code> is the bearer token. Use the api2 host name only
-    (<code>https://api2.mycountrymobile.com</code>). Never paste the token into a ticket.</li>
-<li>Server commands run on whichever box api2 resolves to TODAY — it moved on 10 Sep
-    (<code>dig +short api2.mycountrymobile.com</code> first; a change made on the old box is not live).</li>
-<li>DB reads are read-only <code>SELECT</code>s on the tenant database; single-quote every literal
-    (the server runs with ANSI_QUOTES).</li>
-<li>A "TEST company" means a tenant with no customer traffic; billing tests that could
-    charge a card are marked and need the owner's explicit yes.</li>
-</ul>
-<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m09"><h2><span class="mod-num">09</span>Admin &amp; structure<span class="mod-progress" data-mod="09"></span></h2><article class="test" id="t9-1" data-mod="09" data-status="PRESENT"><header><span class="tid">9.1</span><h3>Company / site hierarchy (multi-site)</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 9.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Admin signed in as Account owner; a TEST company with one existing location; Agent 1.</p>
+<p>Rows covered 35 / full scripts 20 (6.1 6.2 6.5 6.6 6.7 6.8 6.9 6.10 7.2 7.3 7.4 7.5 7.9 8.1 8.2 8.3 8.5<em> 8.7 8.8 8.9</em> — *monitor build live on production since 17:14) / honesty checks 7 (6.3 6.4 7.6 7.7 7.8 8.6 8.10) / holds 8 (05.1–05.6 7.1 8.4).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m09"><h2><span class="mod-num">09</span>Admin &amp; structure<span class="mod-progress" data-mod="09"></span></h2><article class="test" id="t9-1" data-mod="09" data-status="PRESENT"><header><span class="tid">9.1</span><h3>Company / site hierarchy (multi-site)</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 9.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Admin signed in as Account owner; a TEST company with one existing location; Agent 1.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Admin → <code>Company &amp; Locations</code> (<code>/admin-settings/company</code>) → <code>New location</code> → step
@@ -1638,25 +1630,27 @@ A route outside those four (e.g. a queue edit) is auth-only — Sub can still ed
 belongs to location B. Record which route let it through; that is the gap, not a failure of (4).</p>
 <p><strong>Control.</strong> widen Sub's scope to <code>Whole company</code>, repeat (4) → 200.</p>
 <p><strong>Evidence.</strong> the two HTTP codes; <code>pm2 logs default-api | grep -i "scope"</code> for the refusal line;
-screenshot of the greyed row; <code>POST /api/person/scope</code> payload.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-4" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.4</span><h3>Role-based access control</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> as 9.3; Agent 2 signed in with their own token <code>$A</code>.</p>
+screenshot of the greyed row; <code>POST /api/person/scope</code> payload.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-4" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.4</span><h3>Role-based access control</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> as 9.3; Agent 2 signed in with their own token <code>$A</code>; the Owner's token <code>$O</code>.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Agent 2 opens <code>Roles</code>, <code>Admin scope</code>, <code>People</code> — the sidebar hides them or the page refuses.</li>
 <li>As Agent 2, with <code>$A</code>: <code>curl -s -H "Authorization: Bearer $A" -X POST
    https://api2.mycountrymobile.com/api/user/update/&lt;Agent 2 own uuid&gt; -H 'Content-Type:
-   application/json' -d '{"role":"ADMIN"}'</code> (the exact path is <code>userRoute /update/:uuid</code>).</li>
-<li>Reload as Agent 2; look at the role badge on <code>Profile</code>.</li>
+   application/json' -d '{"role_uuid":"&lt;ADMIN role uuid&gt;"}'</code> (path <code>userRoute /update/:uuid</code>).</li>
+<li>As the Owner: the same call against the Owner's own uuid with the AGENT role uuid.</li>
+<li>As the Owner: <code>DELETE</code>/suspend the Owner's own account from People.</li>
 <li>Owner → <code>Roles</code> → <code>Capability matrix</code> and <code>Default permissions</code>: read the badges.</li>
 </ol>
-<p><strong>Expected.</strong> (2) 403 and the role unchanged.</p>
-<p><strong>Expected today.</strong> (this is the defect — tracker P4): the role-escalation guard is absent from
-source and from the running build, so (2) returns 200 and (3) shows <code>Account owner</code>. Put the
-role back immediately (Owner → People → <code>Change role</code>). <code>Capability by role</code> and <code>What each
-kind of person should get</code> carry <code>In this app only</code>; <code>What a role cannot say here</code> is <code>Coming soon</code>.</p>
-<p><strong>Control.</strong> the same call from the Owner's token succeeds — so a 403 in (2), when it arrives,
-must be the guard and not a broken route.</p>
-<p><strong>Evidence.</strong> the HTTP code and body of (2); <code>SELECT role, role_uuid FROM users WHERE uuid='&lt;Agent 2&gt;'</code>
-before and after; <code>pm2 logs default-api</code> around the call (zero "would have refused" lines today).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-5" data-mod="09" data-status="PRESENT"><header><span class="tid">9.5</span><h3>Per-user feature permissions</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 9.5"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> TEST company with <code>Calling other countries</code> OFF at company level; Agent 1.</p>
+<p><strong>Expected.</strong> (2) 403 <code>You cannot change your own role. Ask another administrator to do it.</code>, role
+unchanged; (3) 403, same rule — nobody changes their own role, even the Owner; (4) refused:
+<code>The account owner cannot be removed.</code> / <code>cannot be suspended</code>. (5) <code>Capability by role</code> and
+<code>What each kind of person should get</code> carry <code>In this app only</code>; <code>What a role cannot say here</code>
+is <code>Coming soon</code> — that is the remaining gap (per-operation permissions outside the four
+guarded routers), not the escalation.</p>
+<p><strong>Control.</strong> the Owner changing AGENT 2's role via the same route succeeds (200) and the badge
+updates — so a 403 in (2)-(4) is the guard (helpers/roleGuard.js), not a broken route.</p>
+<p><strong>Evidence.</strong> the HTTP code and body of (2), (3), (4); <code>SELECT role, role_uuid FROM users WHERE
+uuid='&lt;Agent 2&gt;'</code> before and after; <code>pm2 logs default-api</code> around the calls.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-5" data-mod="09" data-status="PRESENT"><header><span class="tid">9.5</span><h3>Per-user feature permissions</h3><span class="chip" style="--c:#1565C0">PRESENT</span><div class="verdict" role="radiogroup" aria-label="Result for 9.5"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> TEST company with <code>Calling other countries</code> OFF at company level; Agent 1.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Owner → <code>People</code> → edit Agent 1 → <code>Preferences</code> (or Agent 1's own <code>My Account</code> →
@@ -1690,9 +1684,10 @@ users WHERE uuid='&lt;Agent 1&gt;'</code> after (3) and after (4); two call-hist
 <p><strong>Expected.</strong> (2) both rows are greyed with <code>Set by your company, so you cannot change it here.</code>;
 (4) the server keeps the company value (<code>COMPANY_POLICY_LOCK=enforce</code>, material-value compare);
 (5) the holiday appears in both lines' hours dialogs.</p>
-<p><strong>Expected today.</strong> (this is the defect): (3) <code>My Phone</code> does NOT call <code>useCompanyPolicy</code> — the
-control is editable and saves; only the server-side lock stops it taking effect. Picking a role
-does not apply a template (no role→template link).</p>
+<p><strong>Expected today.</strong> (3) <code>My Phone</code> shows no company-governed control at all (it carries devices,
+forwarding, ring order, after-ring, busy and caller ID — none of them lockable), so there is
+nothing to grey out; record 'not applicable'. Picking a role does not apply a template (no
+role→template link — that is the remaining defect).</p>
 <p><strong>Control.</strong> untick <code>Lock it</code> → Agent 1's row is editable and the save sticks.</p>
 <p><strong>Evidence.</strong> screenshots of (2) and (3); the (4) response body; <code>GET
 /api/tenant/user/company-settings/history</code> showing the lock edit; the two lines' hours after (5).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-7" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.7</span><h3>Bulk provisioning &amp; bulk user actions</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.7"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Owner; a TEST company; two spare extensions; a spare desk-phone MAC (any valid MAC).</p>
@@ -1712,10 +1707,10 @@ does not apply a template (no role→template link).</p>
 <p><strong>Expected.</strong> (3) toasts <code>Suspended. Their sessions have ended.</code> then <code>Removed. They can be
 restored for 72 hours.</code>; (4) the person is back with extension, e-mail and role; (6) two
 handset rows appear.</p>
-<p><strong>Expected today.</strong> (this is the defect — P10): removing a person wipes the routing of every number
-that pointed at them and repoints colleagues' forwards at the deleting admin — before (3),
-point a number at one of the two people and note a colleague's forward; after (3) re-read both.
-There is no bulk delete of numbers and no reserved-numbers tab (ref 9.7).</p>
+<p><strong>Expected.</strong> (P10 fixed, in the running build since before 14 Sep): before (3), point a number at
+one of the two people and note a colleague's forward; after (3) the number keeps its hours,
+media and other targets with only that extension gone, and the colleague's forward is not
+repointed at you. There is no bulk delete of numbers (ref 9.7).</p>
 <p><strong>Control.</strong> <code>Restore</code> after the 72-hour window is gone from the row (<code>Restore within</code> empty).</p>
 <p><strong>Evidence.</strong> the CSV file; <code>POST /api/user/restore</code> response; the number's routing before/after;
 <code>SELECT email, deleted_at FROM users WHERE email='&lt;removed&gt;'</code>.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-8" data-mod="09" data-status="MISSING"><header><span class="tid">9.8</span><h3>SCIM user lifecycle</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 9.8"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent (4 lines):</p>
@@ -1756,11 +1751,12 @@ LIMIT 3</code>; <code>pm2 logs default-api | grep -i allowlist</code>; the sign-
    'Content-Type: application/json' | head -c 600</code>.</li>
 <li><code>Security</code> → <code>Show recent activity (N)</code>.</li>
 </ol>
-<p><strong>Expected today.</strong> (this is the defect): (2) no admin change-log screen exists (grep 'audit log' /
-'change log' in pages = 0); (3) returns the Policies edit as a history row
-(<code>company_settings_history</code> IS written); (4) lists only IP-allowlist decisions
-(<code>company_security_audit_logs</code> is security-only). Recording access, role changes and number
-edits are written nowhere. Row stays PARTIAL; the work is a reader + a generic write hook.</p>
+<p><strong>Expected.</strong> (2) Company Rules › <code>Change log</code> lists the Policies edit as one line per changed field
+with before/after and your name, and the allowlist entry from Security; <code>Export CSV</code> downloads
+the same rows; (3) returns the Policies edit as a history row; (4) lists the IP-allowlist
+decision. Expected today (the remaining defect): recording access, role changes and number
+edits are written nowhere, so they are absent from the screen and it says so at the top. Row
+stays PARTIAL until the write hook exists.</p>
 <p><strong>Control.</strong> an edit to a person's Job Title produces no row anywhere — that is the gap, not noise.</p>
 <p><strong>Evidence.</strong> the (3) JSON; <code>SELECT section, changed_at FROM company_settings_history ORDER BY id
 DESC LIMIT 3</code>; screenshot of (4).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-11" data-mod="09" data-status="WORKING"><header><span class="tid">9.11</span><h3>International refusal — restricted to US, UK refused, US connects</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 9.11"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> a TEST company (not a customer); Agent 1 in it.</p>
@@ -1780,8 +1776,15 @@ barred for your account.</code>); (3) connects and rings.</p>
 <p><strong>Evidence.</strong> router log line <code>call_blocked=international</code> for (2) and none for (3); the two
 call-history rows (Status differs); screenshot of the refusal text.</p>
 <p>Row status WORKING (canary 10 Sep). Label defect to note while there: the badge on <code>Countries
-your team can call</code> still says no call is stopped by it yet — it is.</p>
-<h3>9.11+ Blocked numbers — company block list (supplement, LIVE 10 Sep; no audit row)</h3>
+your team can call</code> still says no call is stopped by it yet — it is.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-12" data-mod="09" data-status="MISSING"><header><span class="tid">9.12</span><h3>Account / authorization codes</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 9.12"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent (4 lines):</p>
+<ol>
+<li><code>grep -rin "authorization code\|account code\|auth code" src/pages | wc -l</code> → 0
+   (control: <code>grep -rin "caller id" src/pages | wc -l</code> → many).</li>
+<li>From the console dial <code>*</code> followed by any 4 digits then a number — the router treats it as an
+   unknown feature code, never as a code prompt (<code>journalctl -u fs-xml-api</code> shows the attempt).</li>
+<li>Neither reference offers it either (ref 9.12) — record as industry-wide gap and stop.</li>
+</ol>
+<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test extras"><header><span class="tid">+</span><h3>Additional checks for this module</h3></header><div class="body"><h3>9.11+ Blocked numbers — company block list (supplement, LIVE 10 Sep; no audit row)</h3>
 <p><strong>Setup.</strong> Owner; the outside mobile; a second outside number (Mobile B).</p>
 <p><strong>Steps.</strong></p>
 <ol>
@@ -1796,15 +1799,7 @@ your team can call</code> still says no call is stopped by it yet — it is.</p>
 <p><strong>Expected.</strong> none of the three rings; call history counts them under <code>Blocked</code>.</p>
 <p><strong>Control.</strong> <code>Unblocked.</code> on the first row → the mobile rings again within 60 s.</p>
 <p><strong>Evidence.</strong> three router log lines naming the block rule; <code>POST /api/contact/blocked/list</code>
-response; the call-history <code>Blocked</code> count before/after.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-12" data-mod="09" data-status="MISSING"><header><span class="tid">9.12</span><h3>Account / authorization codes</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 9.12"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent (4 lines):</p>
-<ol>
-<li><code>grep -rin "authorization code\|account code\|auth code" src/pages | wc -l</code> → 0
-   (control: <code>grep -rin "caller id" src/pages | wc -l</code> → many).</li>
-<li>From the console dial <code>*</code> followed by any 4 digits then a number — the router treats it as an
-   unknown feature code, never as a code prompt (<code>journalctl -u fs-xml-api</code> shows the attempt).</li>
-<li>Neither reference offers it either (ref 9.12) — record as industry-wide gap and stop.</li>
-</ol>
-<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m10"><h2><span class="mod-num">10</span>Analytics &amp; reporting<span class="mod-progress" data-mod="10"></span></h2><article class="test" id="t10-1" data-mod="10" data-status="PARTIAL"><header><span class="tid">10.1</span><h3>Call logs / CDR</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 10.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 and Agent 2 in the console; the outside mobile; a queue with Agent 1 as member.</p>
+response; the call-history <code>Blocked</code> count before/after.</p></div></article></section><section class="module" id="m10"><h2><span class="mod-num">10</span>Analytics &amp; reporting<span class="mod-progress" data-mod="10"></span></h2><article class="test" id="t10-1" data-mod="10" data-status="PARTIAL"><header><span class="tid">10.1</span><h3>Call logs / CDR</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 10.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Agent 1 and Agent 2 in the console; the outside mobile; a queue with Agent 1 as member.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Make four calls: mobile → Agent 1 (answer 20 s); Agent 1 → mobile (answer 20 s); Agent 1 →
@@ -1961,9 +1956,9 @@ JSON.</p></div><label class="note-wrap">Note <input class="note" placeholder="wh
 <li>With the token, call <code>/api/tenant/report/call-list</code> twice with different page sizes.</li>
 </ol>
 <p><strong>Expected.</strong> (1) CSV; (5) JSON with the same rows the screen shows.</p>
-<p><strong>Expected today.</strong> (this is the defect): (4) Swagger renders WITHOUT authentication — an exposure,
-not a feature (a nginx gate was staged 10 Sep on the old box; if (4) returns 401/403 the gate
-is live on the new box — record which). No published customer spec, no cursor pagination, no
+<p><strong>Expected.</strong> (4) returns 404 — the nginx gate on 104 (<code>00-apidocs-allow.conf</code>) shows Swagger only
+to the allowlisted addresses and 404 to everyone else (public probe 14 Sep = 404). Record the
+code. No published customer spec, no cursor pagination, no
 per-key rate limit (ref 10.10).</p>
 <p><strong>Control.</strong> the same <code>/api-docs/</code> URL on the 695 portal host — compare.</p>
 <p><strong>Evidence.</strong> HTTP code + screenshot of (4); the (5) JSON headers (look for any <code>X-RateLimit-*</code>).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t10-11" data-mod="10" data-status="MISSING"><header><span class="tid">10.11</span><h3>Metric-definition governance</h3><span class="chip" style="--c:#757575">MISSING</span><div class="verdict" role="radiogroup" aria-label="Result for 10.11"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Confirm honestly absent (5 lines):</p>
@@ -2127,16 +2122,7 @@ path rates them is NOT DETERMINED; (5) the router has no balance check — the c
 carrier (<code>grep -c balance /opt/fs-xml-api-1.2.5/dialplan_service.py</code> → 0).</p>
 <p><strong>Control.</strong> (the working meter): AI → <code>Sessions</code> → run one AI call → the session row shows <code>Cost</code>
 and the wallet drops — allowance → balance guard → locked charge exists for AI, not for voice.</p>
-<p><strong>Evidence.</strong> the two SELECTs; the router log for (5); the AI session row's <code>Cost</code>.</p>
-<h3>12.3+ Fraud / spend cap — MISSING (supplement; owner-required check)</h3>
-<p>Confirm honestly absent (4 lines):</p>
-<ol>
-<li>Company Rules → <code>Policies</code>, <code>Security</code>, <code>/calling</code>: no daily spend cap, no destination
-   block list by cost class, no velocity rule (<code>grep -rin "spend cap\|daily limit\|velocity"
-   src/pages | wc -l</code> → 0).</li>
-<li>The only guards are <code>Only allow calls to the countries chosen below</code> (9.11) and the block
-   list (9.11+). An allowed-country premium number is never stopped. Record and stop.</li>
-</ol></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t12-4" data-mod="12" data-status="PARTIAL"><header><span class="tid">12.4</span><h3>International calling &amp; bundles</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 12.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> TEST company with <code>Calling other countries</code> restricted to US + UK; Agent 1; a UK number
+<p><strong>Evidence.</strong> the two SELECTs; the router log for (5); the AI session row's <code>Cost</code>.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t12-4" data-mod="12" data-status="PARTIAL"><header><span class="tid">12.4</span><h3>International calling &amp; bundles</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 12.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> TEST company with <code>Calling other countries</code> restricted to US + UK; Agent 1; a UK number
 you own (or the drama-range number for the refusal half).</p>
 <p><strong>Steps.</strong></p>
 <ol>
@@ -2251,7 +2237,15 @@ two states only, works or everyone locked out (ref 12.12). Dunning = MISSING.</p
 <p><strong>Evidence.</strong> <code>View Failure Description</code> on the failed row; <code>SELECT status, created_at FROM billing
 WHERE company_uuid='&lt;c&gt;' ORDER BY id DESC LIMIT 3</code>; <code>pm2 logs default-api | grep -i
 "renewPlan\|planInactive"</code>; the sign-in result.</p>
-<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article></section><section class="module" id="m13"><h2><span class="mod-num">13</span>MCM-only (ahead)<span class="mod-progress" data-mod="13"></span></h2><article class="test" id="t13-1" data-mod="13" data-status="AHEAD"><header><span class="tid">13.1</span><h3>Regulatory identity &amp; address verification</h3><span class="chip" style="--c:#00695C">AHEAD</span><div class="verdict" role="radiogroup" aria-label="Result for 13.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Proof (the references push this to support; MCM does it on-product):</p>
+<hr /></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test extras"><header><span class="tid">+</span><h3>Additional checks for this module</h3></header><div class="body"><h3>12.3+ Fraud / spend cap — MISSING (supplement; owner-required check)</h3>
+<p>Confirm honestly absent (4 lines):</p>
+<ol>
+<li>Company Rules → <code>Policies</code>, <code>Security</code>, <code>/calling</code>: no daily spend cap, no destination
+   block list by cost class, no velocity rule (<code>grep -rin "spend cap\|daily limit\|velocity"
+   src/pages | wc -l</code> → 0).</li>
+<li>The only guards are <code>Only allow calls to the countries chosen below</code> (9.11) and the block
+   list (9.11+). An allowed-country premium number is never stopped. Record and stop.</li>
+</ol></div></article></section><section class="module" id="m13"><h2><span class="mod-num">13</span>MCM-only (ahead)<span class="mod-progress" data-mod="13"></span></h2><article class="test" id="t13-1" data-mod="13" data-status="AHEAD"><header><span class="tid">13.1</span><h3>Regulatory identity &amp; address verification</h3><span class="chip" style="--c:#00695C">AHEAD</span><div class="verdict" role="radiogroup" aria-label="Result for 13.1"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Proof (the references push this to support; MCM does it on-product):</p>
 <p><strong>Setup.</strong> Owner; a TEST company; a real proof document (redacted is fine).</p>
 <p><strong>Steps.</strong></p>
 <ol>

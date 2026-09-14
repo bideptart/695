@@ -29,8 +29,9 @@ ROWS = [
  "QueueRepository filters type:'QUEUE' in every query — campaign queues (type CAMPAIGN, same collection) are hidden: TestersCompany2 sees 1 of its 8 queues.",
  "DID 12568081021 routes to a queue id that exists in no collection (control: 8 other ids found the same way).",
  "Partly.", "ASA/AHT/SL/abandon definitions, short-abandon threshold, per-media SLA (ref 10.4).",
- "Two structural defects: the type filter, and a live number pointing at a non-existent queue (delete does not repoint). No KPI glossary.", "Defect",
- "campaign-api QueueRepository (drop the filter, carry type) — hours.", "Performance research 2 Sep (live counts).", "Prior live (2 Sep)", 2, PRR],
+ "Two structural defects: the type filter, and a live number pointing at a non-existent queue (delete does not repoint). No KPI glossary. 14 Sep: filter RE-CHECKED on the live bundle (d344ab96) — still there in list(), plus the upsert duplicate checks, templateList and getQueueInvolvement (5 sites). FIX STAGED, NOT INSTALLED: /root/patches-staged/queue-list-type on 104 — list() drops the filter and projects `type`; the website Queues page badges campaign queues 'Campaign' and keeps them read-only ('Managed by its campaign'), so a running campaign cannot be edited or deleted from there. The other 4 filter sites are left alone on purpose (they change what saves and what an agent's 'my queues' means). Dangling DID→queue untouched.", "Defect",
+ "Install: bash /root/patches-staged/queue-list-type/install.sh (patches whatever build is live; refuses unless both anchors are found once; backup + rollback line printed). Then re-run the TestersCompany2 count (expect 8 of 8) and move to PARTIAL. Dangling-queue repoint and KPI glossary remain.",
+ "Performance research 2 Sep (live counts); 14 Sep live-bundle grep + patch dry-run (anchors 1/1, syntax OK, diff = the two intended lines).", "Prior live (2 Sep) + code (14 Sep)", 2, PRR],
 
 [M, "User & department performance", "PARTIAL",
  "Performance > agents tab; agent-summary, agent-queue-detail; agent-status-summary unavailable; role-scoped (agents see own extension only).",
@@ -41,7 +42,7 @@ ROWS = [
 [M, "QoS / MOS monitoring", "MISSING",
  "No QoS dashboard, no per-call quality score, no user rating (grep: 'call quality' 0, 'quality-of-service' 0, 'jitter' 4 files; 'MOS' hits are word fragments; control 'duration' 155).",
  "call_history has remote_media_ip; no MOS/jitter columns.", "FreeSWITCH has rtp stats per call; nothing reads them.", "No.",
- "MOS bands, 1–5 rating, latency/jitter/loss explanations (ref 10.6).", "Ops has livetrace.sh (sngrep) — not a customer feature.", "Gap", "cdr-ingest (rtp_audio_in_* vars) + one report.",
+ "MOS bands, 1–5 rating, latency/jitter/loss explanations (ref 10.6).", "Ops has livetrace.sh (sngrep) — not a customer feature.", "Gap", "cdr-ingest (rtp_audio_in_* vars) + one report. STALE-CHECK 14 Sep: the values ARE captured since 9 Sep (qos-mos-now-captured); what is missing is the screen and the bands.",
  "Control-checked grep today.", "Code (today)", 3, "grep today"],
 
 [M, "Call-path trace", "PARTIAL",
@@ -51,15 +52,15 @@ ROWS = [
 
 [M, "Alerts", "MISSING",
  "No queue-size / wait-time / no-agents alerts. Security alerts: internalRoute /notifications/security-alert + /alerts/ingest exist (3 Sep: posted to a 404, 28 lost — not re-checked).",
- "notification-api send-email/push exist.", "n/a", "No.", "SL / duty / queue-size / wait alerts by email, SMS, Slack (ref 10.8).", "—", "Gap", "queue-agent-service threshold + notification-api.",
+ "notification-api send-email/push exist.", "n/a", "No.", "SL / duty / queue-size / wait alerts by email, SMS, Slack (ref 10.8).", "—", "Gap", "queue-agent-service threshold + notification-api. STALE-CHECK 14 Sep: a Company > Alerts rules screen exists and says 'stored but not measured yet' — honest; the measuring side is the build.",
  "Grep today; 3 Sep status sheet.", "Code (today) + prior", 3, "docs/status-by-feature-2026-09-03.md"],
 
-[M, "Scheduled reports", "MISSING", "Not built.", "None.", "n/a", "n/a", "Daily/weekly/monthly emailed or webhook-delivered exports (ref 10.9).", "—", "Gap", "notification-api cron + report endpoints.", "Grep today (no schedule report route).", "Code (today)", 3, "—"],
+[M, "Scheduled reports", "PRESENT", "Reports > Scheduled: choose a report, cadence and time, recipients; 'send it to me now'. Built by another session 12-13 Sep.", "tenant-api /report/schedules/{types,list,get,create,update} (rows + next_run_at); default-api ScheduledReportService + scheduledReportCore build the CSV and email it; default-api app.js 5-minute cron calls runDueScheduledReports (registered on production 14 Sep, app.js 3df4787e -> 6f9f4009).", "n/a", "Screen + rows + sender + cron trigger all on production since 14 Sep 10:47 UTC. No tenant has created a schedule yet, so end-to-end delivery is still to be seen once.", "Webhook delivery (ref 10.9).", "Deployed end to end 14 Sep; first real schedule still to be created and observed (last_run_at must advance within 5 min).", "Was gap, now built", "default-api release (other session).", "14 Sep 10:47: app.js now requires ScheduledReportService and calls runDueScheduledReports every 5 min in try/catch with a '[cron] scheduled reports: tick ok' line; test_10.9_scheduled_reports.sh.", "Code + dist check (14 Sep)", 3, "tenant-api ReportScheduleRepository.ts; default-api services/ScheduledReportService.ts"],
 
 [M, "Data export & reporting API", "PARTIAL",
  "Export on contacts/leads (CSV); 'App Credentials' screen; Zapier triggers (5); webhooks screen; Swagger at /api-docs/ is publicly reachable (3 Sep security finding).",
  "ZapierRoute; manage-webhook; GET /contact/export.", "n/a", "Partly.",
- "Stats API with report_type, cursor pagination, rate limits, published OpenAPI (ref 10.10).", "Public Swagger without auth is an exposure, not a feature.", "Gap + security", "default-api.",
+ "Stats API with report_type, cursor pagination, rate limits, published OpenAPI (ref 10.10).", "API DOCS GATE LIVE on 104 (verified 14 Sep): nginx maps /api-docs through 00-apidocs-allow.conf (CF-Connecting-IP allowlist, same addresses as the master-OTP list) and returns 404 to everyone else; public probe = 404. The exposure is closed. Remaining: published spec, cursor pagination, per-key rate limit.", "Gap + security", "default-api.",
  "Endpoint inventory today; 3 Sep status sheet 'API docs hidden: BUILD'.", "Code (today)", 3, "docs/status-by-feature-2026-09-03.md"],
 
 [M, "Metric-definition governance", "MISSING",

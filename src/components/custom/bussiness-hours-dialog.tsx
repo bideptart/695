@@ -22,6 +22,13 @@ import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-
 import { buildHolidayImport, readCompanyHolidays } from '@/lib/company-holiday-import';
 import ForwardingHolidaysActions from './forward-holidays-action';
 import { OPERATIONAL_HOURS } from '../common-settings/constants';
+import {
+  MAX_PERIODS_PER_DAY,
+  buildDayEntry,
+  checkWeeklyHours,
+  readDayPeriods,
+  readWeeklyHours,
+} from '@/lib/location-hours';
 
 interface IBussinessModalProps extends ModalProps {
   setError: (value: string | null) => void;
@@ -79,6 +86,7 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
         open: checked,
         start: checked ? '10:00' : '',
         end: checked ? '23:00' : '',
+        periods: undefined,
       },
     };
     setValue('settings.operational_hours.value', updatedScheduleOptions);
@@ -113,6 +121,80 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
       } else {
         clearErrors(`settings.operational_hours.value.${day}.end`);
       }
+
+      /* The extra opening times of a split day (a lunch break, an evening
+         shift). Each is checked the same way as the first pair; overlaps
+         between any two are said once for the day, because the second period
+         would otherwise be silently doing nothing on the switch. */
+      const entry = watch(`settings.operational_hours.value.${day}`);
+      const extras: any[] = Array.isArray(entry?.periods) ? entry.periods.slice(1) : [];
+      extras.forEach((period, offset) => {
+        const index = offset + 1;
+        const field = `settings.operational_hours.value.${day}.periods.${index}.end`;
+        if (!period?.start || !period?.end) {
+          setFormError(field, { type: 'manual', message: 'Enter both times' });
+        } else if (period.start >= period.end) {
+          setFormError(field, { type: 'manual', message: 'End time must be after start time' });
+        } else {
+          clearErrors(field);
+        }
+      });
+      const overlapField = `settings.operational_hours.value.${day}.overlap`;
+      const overlap = open && extras.length
+        ? checkWeeklyHours(readWeeklyHours({ type: 'weekly', value: { [day]: entry } })).find(
+            (problem) => problem.field === `${day}.overlap`,
+          )
+        : undefined;
+      if (overlap) setFormError(overlapField, { type: 'manual', message: overlap.message });
+      else clearErrors(overlapField);
+    });
+  };
+
+  /* Keeps `periods[0]` equal to the first pair of inputs, which register on
+     `start`/`end`. Only touched while the day actually has a second period, so
+     a day that never had a break is stored exactly as before. */
+  useEffect(() => {
+    const days = watchBusinessHour?.value || {};
+    Object.keys(days).forEach((day) => {
+      const entry = days[day];
+      if (!Array.isArray(entry?.periods) || entry.periods.length < 2) return;
+      const first = entry.periods[0] || {};
+      if (first.start === entry.start && first.end === entry.end) return;
+      setValue(`settings.operational_hours.value.${day}.periods.0`, {
+        start: entry.start,
+        end: entry.end,
+      });
+    });
+  }, [watchBusinessHour, setValue]);
+
+  const addPeriod = (day: string) => {
+    const entry = watch(`settings.operational_hours.value.${day}`) || {};
+    const periods = readDayPeriods(entry);
+    if (periods.length >= MAX_PERIODS_PER_DAY) return;
+    const last = periods[periods.length - 1];
+    /* A sensible next stretch: an hour after the last close, for two hours,
+       clipped to the day. The admin will change it; it just must not overlap. */
+    const lastEnd = last?.end && /^\d{2}:\d{2}$/.test(last.end) ? last.end : '12:00';
+    const [h] = lastEnd.split(':').map(Number);
+    const startH = Math.min(h + 1, 22);
+    const pad = (n: number) => `${n}`.padStart(2, '0');
+    setValue(
+      `settings.operational_hours.value.${day}`,
+      buildDayEntry({ ...entry, is_checked: false }, [
+        ...periods,
+        { start: `${pad(startH)}:00`, end: `${pad(Math.min(startH + 2, 23))}:59` },
+      ]),
+      { shouldValidate: false },
+    );
+  };
+
+  const removePeriod = (day: string, index: number) => {
+    const entry = watch(`settings.operational_hours.value.${day}`) || {};
+    const periods = readDayPeriods(entry).filter((_, i) => i !== index);
+    clearErrors(`settings.operational_hours.value.${day}.periods`);
+    clearErrors(`settings.operational_hours.value.${day}.overlap`);
+    setValue(`settings.operational_hours.value.${day}`, buildDayEntry(entry, periods), {
+      shouldValidate: false,
     });
   };
 
@@ -120,7 +202,12 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
     checkErrors();
     const hasAnyEndTimeError = Object.values(
       (errors?.settings as any)?.operational_hours?.value || {},
-    ).some((day: any) => !!day?.end);
+    ).some(
+      (day: any) =>
+        !!day?.end ||
+        !!day?.overlap ||
+        (Array.isArray(day?.periods) && day.periods.some((p: any) => !!p?.end)),
+    );
     let hasAiClosedHourError = false;
 
     if (aiMode && watchBusinessHour?.type === 'weekly') {
@@ -372,6 +459,7 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                           </div>
                         </div>
                         {open && (
+                          <div className="flex w-full flex-col gap-2">
                           <div className="flex gap-4 w-full">
                             <Input
                               placeholder="Enter start"
@@ -406,6 +494,11 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                                   );
                                   if (checked) {
                                     setValue(
+                                      `settings.operational_hours.value.${day}.periods`,
+                                      undefined,
+                                    );
+                                    clearErrors(`settings.operational_hours.value.${day}.overlap`);
+                                    setValue(
                                       `settings.operational_hours.value.${day}.start`,
                                       '00:00',
                                     );
@@ -430,6 +523,63 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                                 24 Hours
                               </Label>
                             </div>
+                          </div>
+                          {/* A split day: more opening times after the first.
+                              The router has honoured `periods` since 10 Sep
+                              2026; this is the first screen that can write
+                              them. The first pair above stays on start/end so
+                              every older reader of this record still works. */}
+                          {(readDayPeriods(currentDayData).slice(1) || []).map((_period, offset) => {
+                            const pIndex = offset + 1;
+                            const pError = (errors?.settings as any)?.operational_hours?.value?.[day]
+                              ?.periods?.[pIndex]?.end?.message;
+                            return (
+                              <div key={`${day}-period-${pIndex}`} className="flex gap-4 w-full">
+                                <Input
+                                  placeholder="Enter start"
+                                  type="time"
+                                  aria-label={`${day} opening time ${pIndex + 1} start`}
+                                  {...register(
+                                    `settings.operational_hours.value.${day}.periods.${pIndex}.start`,
+                                  )}
+                                />
+                                <Input
+                                  placeholder="Enter end"
+                                  type="time"
+                                  aria-label={`${day} opening time ${pIndex + 1} end`}
+                                  {...register(
+                                    `settings.operational_hours.value.${day}.periods.${pIndex}.end`,
+                                  )}
+                                />
+                                {pError && <ErrorTooltip text={pError} />}
+                                <div className="flex w-full items-center">
+                                  <button
+                                    type="button"
+                                    className="text-xs text-gray-600 underline underline-offset-2 hover:text-gray-900"
+                                    onClick={() => removePeriod(day, pIndex)}
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {(errors?.settings as any)?.operational_hours?.value?.[day]?.overlap
+                            ?.message && (
+                            <p className="text-xs text-red-600">
+                              {(errors?.settings as any)?.operational_hours?.value?.[day]?.overlap?.message}
+                            </p>
+                          )}
+                          {!watch(`settings.operational_hours.value.${day}.is_checked`) &&
+                            readDayPeriods(currentDayData).length < MAX_PERIODS_PER_DAY && (
+                              <button
+                                type="button"
+                                className="self-start text-xs font-medium text-primary hover:underline"
+                                onClick={() => addPeriod(day)}
+                              >
+                                + Add another opening time (for a break)
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>

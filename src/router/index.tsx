@@ -88,6 +88,7 @@ const CompanyCampaignTimersPage = lazy(() => import('@/pages/admin-settings/comp
 const CompanyAlertsPage = lazy(() => import('@/pages/admin-settings/company/company-alerts'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
+const CompanyChangeLogPage = lazy(() => import('@/pages/admin-settings/company/company-change-log'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
 const Performance = lazy(() => import('@/pages/performance'));
 const Login = lazy(() => import('@/pages/login'));
@@ -741,6 +742,18 @@ export const router = createBrowserRouter([
                         element={<CompanySecurityPage />}
                         guard={{ adminOnly: true }}
                         sectionName="Security"
+                      />
+                    ),
+                  },
+                  {
+                    /* Administrator-only like Security: it shows who changed
+                       what, which is nobody else's business. */
+                    path: 'change-log',
+                    element: (
+                      <ProtectedRoute
+                        element={<CompanyChangeLogPage />}
+                        guard={{ adminOnly: true }}
+                        sectionName="Change log"
                       />
                     ),
                   },

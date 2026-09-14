@@ -15,16 +15,20 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/location-hours.ts
 var location_hours_exports = {};
 __export(location_hours_exports, {
   DAY_KEYS: () => DAY_KEYS,
   MAX_PERIODS_PER_DAY: () => MAX_PERIODS_PER_DAY,
+  buildDayEntry: () => buildDayEntry,
   checkHolidayList: () => checkHolidayList,
   checkWeeklyHours: () => checkWeeklyHours,
   describeWeeklyHours: () => describeWeeklyHours,
   findHoliday: () => findHoliday,
   fromMinutes: () => fromMinutes,
   localMomentAt: () => localMomentAt,
+  readDayPeriods: () => readDayPeriods,
   readLineHolidays: () => readLineHolidays,
   readWeeklyHours: () => readWeeklyHours,
   resolveOpenState: () => resolveOpenState,
@@ -32,7 +36,7 @@ __export(location_hours_exports, {
   toMinutes: () => toMinutes
 });
 module.exports = __toCommonJS(location_hours_exports);
-const DAY_KEYS = [
+var DAY_KEYS = [
   "monday",
   "tuesday",
   "wednesday",
@@ -41,7 +45,7 @@ const DAY_KEYS = [
   "saturday",
   "sunday"
 ];
-const DAY_LABELS = {
+var DAY_LABELS = {
   monday: "Monday",
   tuesday: "Tuesday",
   wednesday: "Wednesday",
@@ -50,8 +54,8 @@ const DAY_LABELS = {
   saturday: "Saturday",
   sunday: "Sunday"
 };
-const pad = (value) => `${value}`.padStart(2, "0");
-const toMinutes = (value) => {
+var pad = (value) => `${value}`.padStart(2, "0");
+var toMinutes = (value) => {
   const text = `${value ?? ""}`.trim();
   const match = /^(\d{2}):(\d{2})$/.exec(text);
   if (!match) return null;
@@ -60,8 +64,8 @@ const toMinutes = (value) => {
   if (hours > 23 || minutes > 59) return null;
   return hours * 60 + minutes;
 };
-const fromMinutes = (value) => `${pad(Math.floor(value / 60))}:${pad(value % 60)}`;
-const toDayKey = (value) => {
+var fromMinutes = (value) => `${pad(Math.floor(value / 60))}:${pad(value % 60)}`;
+var toDayKey = (value) => {
   if (!value) return "";
   if (value instanceof Date) {
     return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
@@ -69,7 +73,7 @@ const toDayKey = (value) => {
   const text = `${value}`;
   return text.length >= 10 ? text.slice(0, 10) : text;
 };
-const emptyWeek = () => ({
+var emptyWeek = () => ({
   monday: [],
   tuesday: [],
   wednesday: [],
@@ -78,7 +82,7 @@ const emptyWeek = () => ({
   saturday: [],
   sunday: []
 });
-const readWeeklyHours = (operationalHours) => {
+var readWeeklyHours = (operationalHours) => {
   const type = `${operationalHours?.type || ""}`;
   if (!operationalHours || type === "24_hours") {
     return { alwaysOpen: true, days: emptyWeek() };
@@ -98,7 +102,23 @@ const readWeeklyHours = (operationalHours) => {
   });
   return { alwaysOpen: false, days };
 };
-const readLineHolidays = (operationalHours) => {
+var readDayPeriods = (entry) => {
+  if (!entry || entry?.open === false) return [];
+  const raw = Array.isArray(entry?.periods) && entry.periods.length ? entry.periods : [{ start: entry?.start, end: entry?.end }];
+  return raw.map((period) => ({
+    start: `${period?.start ?? ""}`.trim(),
+    end: `${period?.end ?? ""}`.trim()
+  }));
+};
+var buildDayEntry = (entry, periods) => {
+  const { periods: _dropped, ...rest } = entry || {};
+  void _dropped;
+  const first = periods[0] || { start: "", end: "" };
+  const next = { ...rest, open: true, start: first.start, end: first.end };
+  if (periods.length > 1) next.periods = periods.map((p) => ({ start: p.start, end: p.end }));
+  return next;
+};
+var readLineHolidays = (operationalHours) => {
   const rows = operationalHours?.holidays;
   if (!Array.isArray(rows)) return [];
   return rows.filter((row) => row?.title && row?.from).map((row) => ({
@@ -109,8 +129,8 @@ const readLineHolidays = (operationalHours) => {
     source: "location"
   }));
 };
-const MAX_PERIODS_PER_DAY = 4;
-const checkWeeklyHours = (hours) => {
+var MAX_PERIODS_PER_DAY = 4;
+var checkWeeklyHours = (hours) => {
   const problems = [];
   if (hours.alwaysOpen) return problems;
   let anyOpenDay = false;
@@ -171,7 +191,7 @@ const checkWeeklyHours = (hours) => {
   }
   return problems;
 };
-const checkHolidayList = (holidays) => {
+var checkHolidayList = (holidays) => {
   const problems = [];
   const seen = /* @__PURE__ */ new Map();
   (holidays || []).forEach((holiday, index) => {
@@ -217,8 +237,8 @@ const checkHolidayList = (holidays) => {
   });
   return problems;
 };
-const isDayKey = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
-const eachDay = (from, to) => {
+var isDayKey = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+var eachDay = (from, to) => {
   const start = dayKeyToUtc(from);
   const end = dayKeyToUtc(to);
   if (!start || !end) return [];
@@ -232,12 +252,12 @@ const eachDay = (from, to) => {
   }
   return days;
 };
-const dayKeyToUtc = (value) => {
+var dayKeyToUtc = (value) => {
   if (!isDayKey(value)) return null;
   const [year, month, day] = value.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day));
 };
-const INTL_DAYS = {
+var INTL_DAYS = {
   Monday: "monday",
   Tuesday: "tuesday",
   Wednesday: "wednesday",
@@ -246,7 +266,7 @@ const INTL_DAYS = {
   Saturday: "saturday",
   Sunday: "sunday"
 };
-const localMomentAt = (at, timezone) => {
+var localMomentAt = (at, timezone) => {
   const options = {
     weekday: "long",
     year: "numeric",
@@ -274,7 +294,7 @@ const localMomentAt = (at, timezone) => {
     dayKey: `${read("year")}-${read("month")}-${read("day")}`
   };
 };
-const findHoliday = (dayKey, holidays) => {
+var findHoliday = (dayKey, holidays) => {
   const ordered = [
     ...(holidays || []).filter((holiday) => holiday?.source !== "company"),
     ...(holidays || []).filter((holiday) => holiday?.source === "company")
@@ -291,7 +311,7 @@ const findHoliday = (dayKey, holidays) => {
   }
   return null;
 };
-const resolveOpenState = ({
+var resolveOpenState = ({
   at,
   timezone,
   hours,
@@ -344,7 +364,7 @@ const resolveOpenState = ({
     period: periods[periods.length - 1].period
   };
 };
-const describeWeeklyHours = (hours) => {
+var describeWeeklyHours = (hours) => {
   if (hours.alwaysOpen) return "24 hours";
   const openDays = DAY_KEYS.filter((day) => (hours.days[day] || []).length > 0);
   if (!openDays.length) return "Never open";
@@ -363,3 +383,21 @@ const describeWeeklyHours = (hours) => {
   }
   return `${openDays.length} open days, hours vary`;
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  DAY_KEYS,
+  MAX_PERIODS_PER_DAY,
+  buildDayEntry,
+  checkHolidayList,
+  checkWeeklyHours,
+  describeWeeklyHours,
+  findHoliday,
+  fromMinutes,
+  localMomentAt,
+  readDayPeriods,
+  readLineHolidays,
+  readWeeklyHours,
+  resolveOpenState,
+  toDayKey,
+  toMinutes
+});
