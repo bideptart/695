@@ -1066,6 +1066,12 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/tenant/user/company-settings/history',
   },
+  /* The server's configuration-change log (people, roles, numbers, sites, desk
+     phones, recording access). Administrators only. */
+  AUDIT_LOG_LIST: {
+    METHOD: 'GET',
+    URL: '/api/audit/log',
+  },
   // Scheduled reports
   REPORT_SCHEDULE_TYPES: {
     METHOD: 'POST',

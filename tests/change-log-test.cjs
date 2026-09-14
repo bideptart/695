@@ -1,6 +1,7 @@
 const {
   showValue, diffSettings, entriesForSection, entriesForSecurityAudit,
   buildChangeLog, filterChangeLog, changeLogToCsv, sectionLabel,
+  entriesForAuditLog, auditArea, NOT_RECORDED,
 } = require('./change-log.build.cjs');
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL'}  ${n}`); };
@@ -58,5 +59,20 @@ t('csv has a header and quoted cells', csv.split('\r\n').length === 2 && csv.sta
 t('a quote inside a value is doubled', changeLogToCsv([{ ...all[0], after: 'say "hi"' }]).includes('"say ""hi"""'));
 t('section labels are human', sectionLabel('operational_hours').startsWith('Phone rules') && sectionLabel('some_new_key') === 'Some new key');
 
+
+console.log('  --- the server audit log ---');
+const audit = entriesForAuditLog([
+  { action: 'people.update', entity_type: 'person', entity_uuid: 'u1', summary: 'Edited a person', changes: { first_name: { from: null, to: 'Sam' }, password: { from: null, to: '[hidden]' } }, actor_uuid: 'a1', actor_name: 'Priya', created_at: '2026-09-14T12:00:00Z' },
+  { action: 'recordings.play', entity_type: 'recording', entity_uuid: 'call-1.wav', summary: 'Opened recording call-1.wav', changes: null, actor_uuid: 'a2', created_at: '2026-09-14T12:01:00Z' },
+  { action: '', created_at: 'x' },
+]);
+t('one line per changed field', audit.filter((e) => e.section === 'people').length === 2);
+t('a generic-trail before reads as not recorded', audit[0].before === NOT_RECORDED && audit[0].after === 'Sam');
+t('a row with no changes is one line naming the entity', audit.some((e) => e.section === 'recordings' && e.after === 'recording call-1.wav'));
+t('rows without an action are dropped', audit.length === 3);
+t('the area comes from the action key', auditArea('desk-phones.add') === 'desk-phones' && sectionLabel('desk-phones') === 'Desk phones');
+t('an actor without a name falls back to the uuid', audit.find((e) => e.section === 'recordings').actor === 'a2');
+const merged = buildChangeLog({}, [], [{ action: 'sites.upsert', created_at: '2026-09-14T13:00:00Z', changes: { name: { from: null, to: 'Delhi' } } }]);
+t('audit rows merge into the log with source audit', merged.length === 1 && merged[0].source === 'audit' && merged[0].section === 'sites');
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

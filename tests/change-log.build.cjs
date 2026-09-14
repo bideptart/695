@@ -19,9 +19,12 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/lib/change-log.ts
 var change_log_exports = {};
 __export(change_log_exports, {
+  NOT_RECORDED: () => NOT_RECORDED,
+  auditArea: () => auditArea,
   buildChangeLog: () => buildChangeLog,
   changeLogToCsv: () => changeLogToCsv,
   diffSettings: () => diffSettings,
+  entriesForAuditLog: () => entriesForAuditLog,
   entriesForSection: () => entriesForSection,
   entriesForSecurityAudit: () => entriesForSecurityAudit,
   filterChangeLog: () => filterChangeLog,
@@ -91,8 +94,14 @@ var SECTION_LABELS = {
   alerts: "Alerts",
   security: "Security",
   desk_phones: "Desk phones",
-  numbers: "Numbers \xB7 main number",
-  company_calling_permissions: "Calling permissions"
+  numbers: "Numbers",
+  company_calling_permissions: "Calling permissions",
+  people: "People",
+  roles: "Roles",
+  sites: "Locations",
+  "desk-phones": "Desk phones",
+  recordings: "Recordings",
+  retention: "Retention"
 };
 var sectionLabel = (section) => SECTION_LABELS[section] || section.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 var actorOf = (row) => row.updated_by_name && row.updated_by_name.trim() || row.updated_by || "Unknown";
@@ -152,12 +161,40 @@ var entriesForSecurityAudit = (rows) => rows.filter((row) => row && row.at).map(
   actor_uuid: row.actor_uuid,
   source: "security"
 }));
-var buildChangeLog = (histories, securityAudit = []) => {
+var auditArea = (action) => String(action || "").split(".")[0] || "other";
+var NOT_RECORDED = "not recorded";
+var entriesForAuditLog = (rows) => {
+  const out = [];
+  rows.filter((row) => row && row.action).forEach((row) => {
+    const at = String(row.created_at || "");
+    const area = auditArea(row.action);
+    const actor = row.actor_name && row.actor_name.trim() || row.actor_uuid || "Unknown";
+    const base = { at, section: area, actor, actor_uuid: row.actor_uuid || void 0, source: "audit" };
+    const changes = row.changes && typeof row.changes === "object" ? row.changes : null;
+    const keys = changes ? Object.keys(changes) : [];
+    if (!keys.length) {
+      out.push({ ...base, field: row.summary || row.action, before: "\u2014", after: row.entity_uuid ? `${row.entity_type || "item"} ${row.entity_uuid}` : row.action });
+      return;
+    }
+    keys.forEach((key) => {
+      const change = changes[key] || { from: null, to: null };
+      out.push({
+        ...base,
+        field: `${row.summary || row.action} \xB7 ${key}`,
+        before: change.from === null || change.from === void 0 ? NOT_RECORDED : showValue(change.from),
+        after: showValue(change.to)
+      });
+    });
+  });
+  return out;
+};
+var buildChangeLog = (histories, securityAudit = [], auditLog = []) => {
   const all = [];
   Object.keys(histories).forEach((section) => {
     all.push(...entriesForSection(section, histories[section] || []));
   });
   all.push(...entriesForSecurityAudit(securityAudit));
+  all.push(...entriesForAuditLog(auditLog));
   return all.sort((a, b) => b.at.localeCompare(a.at));
 };
 var filterChangeLog = (entries, filter) => {
@@ -186,9 +223,12 @@ var changeLogToCsv = (entries) => {
 };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  NOT_RECORDED,
+  auditArea,
   buildChangeLog,
   changeLogToCsv,
   diffSettings,
+  entriesForAuditLog,
   entriesForSection,
   entriesForSecurityAudit,
   filterChangeLog,

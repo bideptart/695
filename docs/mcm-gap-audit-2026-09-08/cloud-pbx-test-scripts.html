@@ -1754,9 +1754,11 @@ LIMIT 3</code>; <code>pm2 logs default-api | grep -i allowlist</code>; the sign-
 <p><strong>Expected.</strong> (2) Company Rules › <code>Change log</code> lists the Policies edit as one line per changed field
 with before/after and your name, and the allowlist entry from Security; <code>Export CSV</code> downloads
 the same rows; (3) returns the Policies edit as a history row; (4) lists the IP-allowlist
-decision. Expected today (the remaining defect): recording access, role changes and number
-edits are written nowhere, so they are absent from the screen and it says so at the top. Row
-stays PARTIAL until the write hook exists.</p>
+decision. Once <code>patch_audit_trail.py</code> is live on 104: edit a person's Job Title, change a role,
+label a number and play a recording — each appears in the Change log under People / Roles /
+Numbers / Recordings with your name, the entity and the new value (before reads <code>not recorded</code>
+for these rows); <code>GET /api/audit/log</code> with the token returns the same rows. Before the patch the
+screen says those edits are not on this server build.</p>
 <p><strong>Control.</strong> an edit to a person's Job Title produces no row anywhere — that is the gap, not noise.</p>
 <p><strong>Evidence.</strong> the (3) JSON; <code>SELECT section, changed_at FROM company_settings_history ORDER BY id
 DESC LIMIT 3</code>; screenshot of (4).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-11" data-mod="09" data-status="WORKING"><header><span class="tid">9.11</span><h3>International refusal — restricted to US, UK refused, US connects</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 9.11"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> a TEST company (not a customer); Agent 1 in it.</p>

@@ -5,13 +5,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import Loader from '@/components/custom/loader';
 import {
+  NOT_RECORDED,
   buildChangeLog,
   changeLogToCsv,
   filterChangeLog,
   sectionLabel,
+  type AuditLogRow,
   type ChangeLogEntry,
   type HistoryRow,
 } from '@/lib/change-log';
+import { listAuditLog } from '@/services/api';
 import {
   isEndpointAbsent,
   isListResult,
@@ -30,17 +33,23 @@ import { BackButton } from './section-actions';
  * screen read either. This one reads both and shows one line per changed
  * field, newest first, with a CSV for the auditor.
  *
- * What it does NOT show, and says so: edits to people (job title, role),
- * numbers and recording access. Those are written nowhere yet — that is the
- * write-hook half of audit row 9.10, a backend change. The note at the top
- * keeps this screen honest about its reach. */
+ * The third source is the server's own configuration-change log
+ * (GET /api/audit/log): people, roles, numbers, locations, desk phones and
+ * recording access, written by the audit trail on those routers. Until that
+ * build is on the server the request 404s and this screen simply shows the
+ * two older sources; the note at the top says which it has. */
 
 const HISTORY_PER_SECTION = 50;
 const CHANGE_LOG_QUERY_KEY = ['companyChangeLog'];
 
-const fetchChangeLog = async (): Promise<ChangeLogEntry[]> => {
+interface ChangeLogData {
+  entries: ChangeLogEntry[];
+  auditAvailable: boolean;
+}
+
+const fetchChangeLog = async (): Promise<ChangeLogData> => {
   const listed = await listSections();
-  if (!isListResult(listed)) return [];
+  if (!isListResult(listed)) return { entries: [], auditAvailable: false };
   const sections = Object.keys(listed.sections || {});
   const histories: Record<string, HistoryRow[]> = {};
   await Promise.all(
@@ -56,7 +65,18 @@ const fetchChangeLog = async (): Promise<ChangeLogEntry[]> => {
   );
   const security = listed.sections?.security?.settings;
   const allowlist = migrateLegacyAllowlist(security?.ip_allowlist);
-  return buildChangeLog(histories, allowlist.audit_log || []);
+  let auditRows: AuditLogRow[] = [];
+  let auditAvailable = false;
+  try {
+    const response: any = await listAuditLog({ limit: 200 });
+    const result = response?.data?.data?.result ?? response?.data?.result ?? response?.data;
+    auditRows = Array.isArray(result?.rows) ? result.rows : [];
+    auditAvailable = true;
+  } catch {
+    /* Older server without the audit route: the two other sources still read. */
+    auditAvailable = false;
+  }
+  return { entries: buildChangeLog(histories, allowlist.audit_log || [], auditRows), auditAvailable };
 };
 
 const whenLabel = (iso: string): string => {
@@ -72,11 +92,13 @@ const whenLabel = (iso: string): string => {
 };
 
 const CompanyChangeLog = () => {
-  const { data: entries = [], isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: CHANGE_LOG_QUERY_KEY,
     queryFn: fetchChangeLog,
     staleTime: 60 * 1000,
   });
+  const entries = data?.entries ?? [];
+  const auditAvailable = data?.auditAvailable ?? false;
 
   const [section, setSection] = useState('');
   const [actor, setActor] = useState('');
@@ -114,9 +136,11 @@ const CompanyChangeLog = () => {
         title="Change log"
         description={
           <>
-            Every change to a company rule on these pages, and every IP allowlist decision from
-            Security: who made it, when, and what it was before. Edits to people, numbers and
-            recording access are not recorded yet, so they do not appear here.
+            Every change to a company rule on these pages, every IP allowlist decision from
+            Security{auditAvailable ? ', and every change to people, roles, numbers, locations and desk phones, plus recording access' : ''}: who made it, when, and what it was before.
+            {auditAvailable
+              ? ' Rows from the server log show "not recorded" as the before value: the log keeps what was set, not what it replaced.'
+              : ' Edits to people, numbers and recording access are not on this server build yet, so they do not appear here.'}
           </>
         }
         actions={
@@ -194,7 +218,7 @@ const CompanyChangeLog = () => {
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums">{whenLabel(entry.at)}</td>
                   <td className="px-3 py-2">{sectionLabel(entry.section)}</td>
                   <td className="px-3 py-2 font-mono text-xs">{entry.field || '—'}</td>
-                  <td className="max-w-[16rem] break-words px-3 py-2 text-muted-foreground">{entry.before}</td>
+                  <td className={`max-w-[16rem] break-words px-3 py-2 ${entry.before === NOT_RECORDED ? 'italic text-muted-foreground/70' : 'text-muted-foreground'}`}>{entry.before}</td>
                   <td className="max-w-[16rem] break-words px-3 py-2">{entry.after}</td>
                   <td className="whitespace-nowrap px-3 py-2">{entry.actor}</td>
                 </tr>

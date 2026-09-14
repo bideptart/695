@@ -33,8 +33,10 @@ export interface ChangeLogEntry {
   actor_uuid?: string;
   version?: number;
   /* 'settings' rows come from company_settings_history; 'security' rows are
-     the IP-allowlist audit the Security page keeps. */
-  source: 'settings' | 'security';
+     the IP-allowlist audit the Security page keeps; 'audit' rows are the
+     server's configuration-change log (people, roles, numbers, sites, desk
+     phones, recording access). */
+  source: 'settings' | 'security' | 'audit';
 }
 
 const isPlainObject = (value: unknown): value is Record<string, any> =>
@@ -119,8 +121,14 @@ const SECTION_LABELS: Record<string, string> = {
   alerts: 'Alerts',
   security: 'Security',
   desk_phones: 'Desk phones',
-  numbers: 'Numbers · main number',
+  numbers: 'Numbers',
   company_calling_permissions: 'Calling permissions',
+  people: 'People',
+  roles: 'Roles',
+  sites: 'Locations',
+  'desk-phones': 'Desk phones',
+  recordings: 'Recordings',
+  retention: 'Retention',
 };
 
 export const sectionLabel = (section: string): string =>
@@ -202,16 +210,68 @@ export const entriesForSecurityAudit = (rows: SecurityAuditRow[]): ChangeLogEntr
       source: 'security' as const,
     }));
 
+/* A row of the server's configuration-change log (company_audit_logs, read
+   through GET /api/audit/log). `changes` is { field: { from, to } }; rows
+   written by the generic trail carry `from: null`, meaning "not recorded",
+   which is shown as such rather than as "empty". */
+export interface AuditLogRow {
+  uuid?: string;
+  action: string;
+  entity_type?: string | null;
+  entity_uuid?: string | null;
+  summary?: string | null;
+  changes?: Record<string, { from: unknown; to: unknown }> | null;
+  actor_uuid?: string | null;
+  actor_name?: string | null;
+  actor_role?: string | null;
+  created_at?: string;
+}
+
+/* The action key's first word names the area: "people.update" -> people. */
+export const auditArea = (action: string): string => String(action || '').split('.')[0] || 'other';
+
+export const NOT_RECORDED = 'not recorded';
+
+export const entriesForAuditLog = (rows: AuditLogRow[]): ChangeLogEntry[] => {
+  const out: ChangeLogEntry[] = [];
+  rows
+    .filter((row) => row && row.action)
+    .forEach((row) => {
+      const at = String(row.created_at || '');
+      const area = auditArea(row.action);
+      const actor = (row.actor_name && row.actor_name.trim()) || row.actor_uuid || 'Unknown';
+      const base = { at, section: area, actor, actor_uuid: row.actor_uuid || undefined, source: 'audit' as const };
+      const changes = row.changes && typeof row.changes === 'object' ? row.changes : null;
+      const keys = changes ? Object.keys(changes) : [];
+      if (!keys.length) {
+        out.push({ ...base, field: row.summary || row.action, before: '—', after: row.entity_uuid ? `${row.entity_type || 'item'} ${row.entity_uuid}` : row.action });
+        return;
+      }
+      keys.forEach((key) => {
+        const change = changes![key] || { from: null, to: null };
+        out.push({
+          ...base,
+          field: `${row.summary || row.action} · ${key}`,
+          before: change.from === null || change.from === undefined ? NOT_RECORDED : showValue(change.from),
+          after: showValue(change.to),
+        });
+      });
+    });
+  return out;
+};
+
 /* Everything, newest first. */
 export const buildChangeLog = (
   histories: Record<string, HistoryRow[]>,
   securityAudit: SecurityAuditRow[] = [],
+  auditLog: AuditLogRow[] = [],
 ): ChangeLogEntry[] => {
   const all: ChangeLogEntry[] = [];
   Object.keys(histories).forEach((section) => {
     all.push(...entriesForSection(section, histories[section] || []));
   });
   all.push(...entriesForSecurityAudit(securityAudit));
+  all.push(...entriesForAuditLog(auditLog));
   return all.sort((a, b) => b.at.localeCompare(a.at));
 };
 

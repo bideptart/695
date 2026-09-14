@@ -2,6 +2,7 @@ import type { ILIST } from '@/interfaces/api-interfaces';
 import { apiClient, CustomAxiosRequestConfig } from './axios';
 import { routes } from './routes';
 import { getEnv, normalizeSearchText } from '@/lib/utils';
+import type { ContactKind } from '@/lib/contact-kind';
 
 export const globalSearch = (data: { searchText: string; limit: number }) => {
   const searchText = normalizeSearchText(data.searchText);
@@ -1150,7 +1151,16 @@ export const deleteMedia = (data: any) => {
   });
 };
 // Lead Group
-export const createLeadGroup = (data: { groupName: string; type?: 'LEAD' | 'CONTACT' }) => {
+/* `type` is required, not optional. contact-api's upsertContactGroup defaults
+   to CONTACT when it is missing, and a contact group never appears on the
+   Leads page or in the campaign wizard — that is how three lists vanished on
+   14 Sep. Make the caller say which kind it means. */
+export const createLeadGroup = (data: {
+  groupName: string;
+  type: ContactKind;
+  contactIds?: string[];
+  leadIds?: string[];
+}) => {
   return apiClient({
     method: routes.CREATE_LEAD_GROUP.METHOD,
     url: routes.CREATE_LEAD_GROUP.URL,
@@ -1188,7 +1198,14 @@ export const getGreetingVoiceList = (data: { locale: string }) => {
     data,
   });
 };
-export const updateLeadGroup = (data: { groupName: string; groupId: string }) => {
+export const updateLeadGroup = (data: {
+  groupName: string;
+  groupId: string;
+  type: ContactKind;
+  contactIds?: string[];
+  leadIds?: string[];
+  idsToBeRemoved?: string[];
+}) => {
   return apiClient({
     method: routes.UPDATE_LEAD_GROUP.METHOD,
     url: routes.UPDATE_LEAD_GROUP.URL,
@@ -1827,6 +1844,16 @@ export const saveCompanySettingsSection = (data: {
     method: routes.COMPANY_SETTINGS_SAVE.METHOD,
     url: routes.COMPANY_SETTINGS_SAVE.URL,
     data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const listAuditLog = (params: { limit?: number; page?: number } = {}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.AUDIT_LOG_LIST.METHOD,
+    url: routes.AUDIT_LOG_LIST.URL,
+    params,
     hideToastOnError: true,
   };
   return apiClient(config);
