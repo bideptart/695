@@ -22,6 +22,7 @@ import { useLocation } from 'react-router-dom';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getDialpadSessionDisplayInfo, getHeaderFirstValue } from './session-display';
 import { autoAnswerDelayMs } from '@/lib/campaign-timers';
+import { playZipTone } from '@/lib/zip-tone';
 import { pickDialpadScreen } from '@/lib/dialpad-screen';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
@@ -546,6 +547,10 @@ const Dialpad = ({
       if (autoAnsweredSessionIdRef.current === sessionId) return;
 
       autoAnsweredSessionIdRef.current = sessionId;
+      /* The zip tone first, so the agent knows a person is about to be on
+         the line - the one thing every established dialer does that an
+         auto-answer without it leaves out. */
+      playZipTone();
       handleAcceptIncomingCall(sessionId);
     }, autoAnswerDelay);
 
