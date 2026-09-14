@@ -35,6 +35,7 @@ const COLUMNS: [string, string][] = [
   ['label', "A name for the phone. Defaults to the owner's name."],
   ['site', 'The location it stands in, by name.'],
   ['room_extension', 'For a room phone only: the extension it rings on, 3 to 6 digits.'],
+  ['supplied_by', 'customer (they brought it, the default) or us (we supplied it).'],
 ];
 
 /* How many phones the server will see. The count used to be every non-blank

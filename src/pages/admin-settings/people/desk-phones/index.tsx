@@ -291,6 +291,7 @@ const DeskPhones = () => {
                         <div className="text-xs text-gray-500">
                           {VENDOR_LABEL[phone.vendor] ?? phone.vendor} {phone.model}
                           {phone.serial_number ? ` · SN ${phone.serial_number}` : ''}
+                          {phone.supplied_by === 'us' ? ' · Supplied by us' : ''}
                         </div>
                       </td>
                       <td className="font-mono text-xs">{phone.mac_display}</td>

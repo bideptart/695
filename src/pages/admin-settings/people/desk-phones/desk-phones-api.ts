@@ -41,6 +41,9 @@ export interface DeskPhone {
   vendor: Vendor | string;
   model: string;
   serial_number: string | null;
+  /** Who supplied the handset: 'customer' (they brought it, the default) or 'us'.
+   *  Older servers do not send it; treat missing as 'customer'. */
+  supplied_by?: SuppliedBy;
   label: string | null;
   site_uuid: string | null;
   site: DeskPhoneSite | null;
@@ -144,11 +147,18 @@ export const deskPhoneCatalogue = async (): Promise<{ vendors: Vendor[]; models:
   return unwrap(response);
 };
 
+export type SuppliedBy = 'customer' | 'us';
+export const SUPPLIED_BY_LABEL: Record<SuppliedBy, string> = {
+  customer: 'Brought by the customer',
+  us: 'Supplied by us',
+};
+
 export interface AddDeskPhoneInput {
   mac_address: string;
   vendor: Vendor | string;
   model: string;
   serial_number?: string;
+  supplied_by?: SuppliedBy;
   owner?: string;
   label?: string;
   /* Room phones only: their own extension and where they stand. */
@@ -171,7 +181,7 @@ export const bulkAddDeskPhones = async (text: string): Promise<{ message: string
 
 export const updateDeskPhone = async (
   patch: { uuid: string } & Partial<
-    Pick<AddDeskPhoneInput, 'label' | 'owner' | 'model' | 'serial_number' | 'room_extension' | 'site_uuid'>
+    Pick<AddDeskPhoneInput, 'label' | 'owner' | 'model' | 'serial_number' | 'room_extension' | 'site_uuid' | 'supplied_by'>
   >,
 ): Promise<DeskPhone> =>
   unwrap(await apiClient({ method: 'POST', url: `${BASE}/update`, data: patch, hideToastOnError: true } as CustomAxiosRequestConfig));
@@ -217,7 +227,7 @@ export const removeDeskPhone = async (uuid: string): Promise<void> => {
    BULK_TEMPLATE_CSV in the API - the same file is both the download and the
    example shown in the box, so they cannot drift apart. */
 export const TEMPLATE_CSV =
-  'mac_address,vendor,model,serial_number,owner,label,site,room_extension\n' +
+  'mac_address,vendor,model,serial_number,owner,label,site,room_extension,supplied_by\n' +
   '805ec0a1b2c3,yealink,T46U,,alice@example.com,Alice desk,Head office,\n' +
   '0004f2aa11bb,poly,VVX450,,1042,Bob desk,Head office,\n' +
   '64167f001122,poly,VVX450,,,Reception,Head office,2001\n';

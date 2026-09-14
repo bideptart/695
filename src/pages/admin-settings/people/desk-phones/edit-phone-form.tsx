@@ -14,6 +14,8 @@ import {
   updateDeskPhone,
   type DeskPhone,
   type DeskPhoneKind,
+  SUPPLIED_BY_LABEL,
+  type SuppliedBy,
 } from './desk-phones-api';
 
 const VENDOR_NAME: Record<string, string> = { yealink: 'Yealink', poly: 'Poly', 'poly-obi': 'Poly OBi', cisco: 'Cisco', grandstream: 'Grandstream' };
@@ -31,6 +33,7 @@ const EditPhoneForm = ({ phone, onDone }: { phone: DeskPhone; onDone: () => void
   const [roomExtension, setRoomExtension] = useState(phone.kind === 'room' ? phone.extension ?? phone.sip_username ?? '' : '');
   const [siteUuid, setSiteUuid] = useState(phone.site_uuid ?? '');
   const [serial, setSerial] = useState(phone.serial_number ?? '');
+  const [suppliedBy, setSuppliedBy] = useState<SuppliedBy>(phone.supplied_by === 'us' ? 'us' : 'customer');
   const [formError, setFormError] = useState('');
 
   const people = useMemo(
@@ -66,6 +69,7 @@ const EditPhoneForm = ({ phone, onDone }: { phone: DeskPhone; onDone: () => void
       uuid: phone.uuid,
       label: label.trim(),
       serial_number: serial.trim(),
+      supplied_by: suppliedBy,
       owner: kind === 'user' ? String(ownerUser?.extension ?? '') : '',
       room_extension: kind === 'room' ? roomExtension.trim() : '',
       site_uuid: kind === 'room' ? siteUuid : (ownerUser?.site_uuid ?? phone.site_uuid ?? ''),
@@ -159,6 +163,17 @@ const EditPhoneForm = ({ phone, onDone }: { phone: DeskPhone; onDone: () => void
         onChange={(e) => setSerial(e.target.value)}
         autoComplete="off"
       />
+
+      <label className="flex flex-col gap-1.5 text-sm">
+        <span className="font-medium">Supplied by</span>
+        <select className={selectClass} value={suppliedBy} onChange={(e) => setSuppliedBy(e.target.value as SuppliedBy)}>
+          {(Object.keys(SUPPLIED_BY_LABEL) as SuppliedBy[]).map((key) => (
+            <option key={key} value={key}>
+              {SUPPLIED_BY_LABEL[key]}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {formError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">

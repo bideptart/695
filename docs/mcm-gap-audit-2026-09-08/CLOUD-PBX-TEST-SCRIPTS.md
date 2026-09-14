@@ -43,20 +43,140 @@ Conventions
 ---
 
 
+Written 10 Sep 2026 from `_data/aud03.py` (17 rows) and `_data/aud04.py` (11 rows). One section
+per row, numbered by the row's position in the file. Sections 3.4, 3.7, 3.9, 3.12, 3.13 and 4.8
+are copied verbatim from PRESENT-TO-WORKING-TESTS.md. The Conventions block there applies here
+unchanged (Console `/phone` three columns; control row `Mute · Hold · Transfer · Add · Merge ·
+Keypad · Record · Park · Speaker · Script · Members · End call`; My Phone =
+`/admin-settings/account/phone`; Queue tabs `general | settings | after-call | members | routing |
+audio`; router `journalctl -u fs-xml-api -f` with a 60 s rule cache; call rows via
+`journalctl -u cdr-ingest.service` on a 10 s timer; Agent 1 = ext 1000 browser, Agent 2 = ext 1001
+browser or desk phone, one outside mobile; safe refusal number `+44 20 7946 0958`).
+
+Two extra conventions for these modules
+- Voicemail pipeline journals: `journalctl -u recording-upload.service` (the 60 s
+  `recording-upload.timer` ships `msg_*.wav` and links the row) and FreeSWITCH log lines from
+  `save-voicemail.lua`. The message file lands under
+  `/opt/call-recordings/storage/voicemail/default/<company_uuid>/msg_<uuid>.wav`.
+- BEFORE ANY ROUTER-DEPENDENT SECTION (3.5, 3.6, 3.11, 3.15, 4.1, 4.8, B): production moved to
+  104.194.8.181 on 10 Sep and a stale router overwrite was found the same afternoon. Check the
+  marker on the box that actually serves the call, e.g.
+  `grep -c "transfer to voicemail" /opt/fs-xml-api-1.2.5/dialplan_service.py` (0 = the patch is
+  not there; stop and record "router not patched", do not run the calls).
+
+How to read a section
+- WORKING: a re-proof; PRESENT: the run that moves it to WORKING; PARTIAL / BROKEN /
+  STORED-ONLY: what works plus the known failure, marked "Expected today: … (this is the
+  defect)" — recognise it, record it, do not retry; MISSING: confirm honestly absent;
+  EXCLUDED / HOLD: not tested.
+
+---
+
+
+Written 10 Sep 2026 from `_data/aud05.py` … `aud08.py` (35 rows). Same rules as
+`PRESENT-TO-WORKING-TESTS.md`: run the section, keep the evidence, and change the audit
+row only when the Expected AND the Control both came out as written. Anything else is a
+NOT WORKING with the evidence attached — not a retry. Sections that already exist in that
+file (6.5, 7.3, 7.4, 7.5, 8.4) are copied here verbatim.
+
+Conventions
+- "Console" = the phone console at `/phone` (three columns: call list, stage, side panel).
+  Transfer/park/merge live on the stage's control row: `Mute · Hold · Transfer · Add · Merge ·
+  Keypad · Record · Park · Speaker · Script · Members · End call`.
+- "My Phone" = `/admin-settings/account/phone` (`/settings/phone` redirects there).
+- "Queue" = `/admin-settings/phone/queues/<id>/<tab>`, tabs `general | settings | after-call |
+  members | routing | audio`. The list page button is `New queue`; the wizard saves on `Submit`.
+- "Desk phones" = `/admin-settings/desk-phones` (tabs `User phones` / `Room phones`; buttons
+  `Add user phone` / `Add room phone` / `Add many desk phones`). Company-wide handset settings
+  = `/admin-settings/company/desk-phone-settings` (Company › Desk phones).
+- Router decisions: `journalctl -u fs-xml-api -f` on the switch box. The router caches a
+  person's rules and company hours for 60 s — wait a minute after saving a rule.
+- Queue engine: `journalctl -u queue-agent-service -f`. Phone registrations:
+  `docker exec mcm-freeswitch fs_cli -x "show registrations"`. Park: `fs_cli -x "valet_info"`.
+- Call rows: `/reports/call-history` (columns Date · From · DID · To · Status · Duration) and
+  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
+  `/opt/cdr-ingest.py` on a 10 s timer; `journalctl -u cdr-ingest.service` shows the write.
+- Two test people are assumed throughout: **Agent 1** (ext 1000, browser) and **Agent 2**
+  (ext 1001, browser or desk phone), plus one **outside mobile** whose number you know.
+  Module 08 adds a **Supervisor** browser (a role with `monitoring.action.view`).
+- Use test destinations that cannot reach a real person: UK `+44 20 7946 0958` (Ofcom
+  reserved drama range) for a call that should be refused; a number you own for anything
+  that should connect.
+- ⚠️ 10 Sep 17:08: production api2/sip2/socket2 moved to 104.194.8.181 (the website is still served
+  from 215). As of 14 Sep 01:41 the live host carries every build named in these scripts: the
+  monitor + live-snapshot build (esl-manager `fe0d45b1…`, socket-api `d00368d6…`), wrap-up modes,
+  the queue member ring time and the queue leg timeout (ported 10 Sep 17:30), the outside-number
+  save rule (13 Sep) and the menu-key guard (14 Sep). Each dependent section still says what to grep
+  first, so a later rollback is caught rather than mis-scored.
+
+---
+
+
+Written 10 Sep 2026 from `_data/aud09.py` … `aud13.py` (48 rows). One section per audit row,
+numbered by the row's position in its file. Every label below was grepped from `src/` today;
+anything that could not be found says so. Run the section, keep the evidence, and move the row
+only when Expected AND Control both came out as written. Anything else is NOT WORKING with the
+evidence attached — not a retry.
+
+Conventions
+- "Console" = the phone console at `/phone` (three columns: call list, stage, side panel).
+  Transfer/park/merge live on the stage's control row: `Mute · Hold · Transfer · Add · Merge ·
+  Keypad · Record · Park · Speaker · Script · Members · End call`.
+- "My Phone" = `/admin-settings/account/phone` (`/settings/phone` redirects there).
+- "Queue" = `/admin-settings/phone/queues/<id>/<tab>`, tabs `general | settings | after-call |
+  members | routing | audio`.
+- Router decisions: `journalctl -u fs-xml-api -f` on the switch box. The router caches a
+  person's rules and company hours for 60 s — wait a minute after saving a rule.
+- Call rows: `/reports/call-history` (columns Date · From · DID · To · Status · Duration) and
+  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
+  `/opt/cdr-ingest.py` on a 10 s timer; `journalctl -u cdr-ingest.service` shows the write.
+- Two test people are assumed throughout: **Agent 1** (ext 1000, browser) and **Agent 2**
+  (ext 1001, browser or desk phone), plus one **outside mobile** whose number you know.
+- Use test destinations that cannot reach a real person: UK `+44 20 7946 0958` (Ofcom
+  reserved drama range) for a call that should be refused; a number you own for anything
+  that should connect.
+- Added for these modules:
+  - "Admin" = `/admin-settings/...`; "Company Rules" = `/admin-settings/company/<section>`
+    (sections: Phone rules · Greetings · Emergency address · Holidays · Messaging · Policies ·
+    Break reasons · Duty policy · Campaign timers · Alerts · Security · Desk phones; `calling`
+    and `voicemail` open only when typed).
+  - "Billing" = `/admin-settings/billing/<section>` (Summary · Usage · Plan · Licences &
+    resources · Credit & payment · Invoices · Statement · Modules & access · Add-ons · Cost centres).
+  - "Performance" = `/performance`, tabs `dashboards · campaign-activity · agents · interactions
+    · flows · callbacks · reports`; "Reports" = `/reports/<page>`.
+  - API calls: sign in through the site, DevTools → Application → Local Storage → key
+    `ucaas-public-token` is the bearer token. Use the api2 host name only
+    (`https://api2.mycountrymobile.com`). Never paste the token into a ticket.
+  - Server commands run on whichever box api2 resolves to TODAY — it moved on 10 Sep
+    (`dig +short api2.mycountrymobile.com` first; a change made on the old box is not live).
+  - DB reads are read-only `SELECT`s on the tenant database; single-quote every literal
+    (the server runs with ANSI_QUOTES).
+  - A "TEST company" means a tenant with no customer traffic; billing tests that could
+    charge a card are marked and need the owner's explicit yes.
+
+---
+
+
 # 01 Numbers & identity
 
-## 1.1 Company main number (Main Line) — MISSING
-Confirm honestly absent.
-Setup: an admin; Numbers → `All numbers`; a fresh signup tab at `/signup` (do not pay).
+## 1.1 Company main number (Main Line) — PRESENT
+PRECONDITION: site build after 14 Sep (the numbers list shows a `Make main number` action) and
+`grep -c "def company_main_number" /opt/fs-xml-api-1.2.5/dialplan_service.py` = 1 on the live host.
+Setup: an admin of a company with two or more numbers (N1 older, N2 newer); Agent 1 with an
+outside-number row (3.12) switched on with the outside mobile's number; N2 forwarded to Agent 1.
 Steps
-1. Numbers → `All numbers`: look for any column, filter or badge that names a number as the
-   company's main line. There is none (columns are Number · Label · Assigned to · …).
-2. Signup → phone-lines step: the heading `Choose a main number for your account` appears.
-3. `SELECT COUNT(*) FROM information_schema.columns WHERE table_name='did_numbers' AND
-   column_name IN ('is_main_line','owner_type');` → 0.
-Expected: nothing on any screen claims a main line exists; the signup heading is the only
-mention and it is wording, not a setting. Anything else is a screen promise — record it.
-Evidence: screenshot of the numbers list header; the signup heading; the SQL result.
+1. Numbers → `All numbers`: no row carries the `MAIN` badge yet. Press the star action
+   `Make main number` on N2. Toast `<N2> is now the main number.`; N2 shows `MAIN`.
+2. Wait 60 s (rule cache). From another phone call N2; let it ring through to the mobile.
+3. Press `Make main number` on N1; wait 60 s; call N2 again.
+4. Release N1 (or re-assign it away) and call N2 once more.
+Expected: (2) the outside mobile's display shows N2 as the caller (router line
+`origination_caller_id_number=<N2>`); (3) it shows N1; (4) N1 is no longer owned, so the
+switch falls back to the oldest active number — the call still rings, nothing breaks.
+Control: a company that never chose a main number: the mobile shows the company's oldest
+number, exactly as before 14 Sep.
+Evidence: screenshots of the badge; the mobile's display in 2-4; router lines; `SELECT settings
+FROM <tenant>.company_settings WHERE section='numbers'`.
 
 ## 1.2 DID assignment (direct number per user) — WORKING
 Setup: one unassigned number in `Unused numbers`; Agent 2 in the console; outside mobile.
@@ -128,21 +248,24 @@ Steps
 1. Numbers → `All numbers` → `Add Number` → `Location` = a non-US country that needs an
    identity (e.g. Germany); `Number Type` = Local; `State/Province`; `Area Code` list — count
    its entries (must exceed 100 for a large country: the old cap was lifted to 200).
-2. Pick an area code; confirm the `Available DID Number` list is for THAT prefix.
+2. Pick an area code; the prefix table appears. Read the `Monthly price` column and the
+   sentence above the table ("Each number costs $X a month. For the N days left in this
+   billing period you pay $Y per number…").
 3. Tick 3 numbers (the old 2-per-order cap must not fire) → `Next` → `Create Identity`
    (`Type`, `First Name`, `Last Name`, `Contact Email`, `Country of Residence`, document
-   upload) → `Create Address` → `Checkout` → pay.
+   upload) → `Create Address` → `Checkout`: `Monthly DID Cost` and `Prorated Charge for a
+   DID` must match $X and $Y from step 2 → pay.
 4. Numbers → `Identities & addresses` → tabs identities / addresses / verifications: the new
    identity is listed with its carrier status.
-Expected: purchase completes; three rows appear in `All numbers`; identity row exists.
-Expected today: the available list shows NO per-number price (the `Monthly Price` column is
-commented out in step-one.tsx) — only the checkout total (this is the defect); and the five
-DID patches live in the api2 dist only, so after any default-api rebuild this test must be
-re-run before the row is trusted.
+Expected: (2) a real price per number, the same one the checkout charges in (3) — never `$0`;
+if the price is unknown the column reads `Not available yet` and the sentence is absent.
+Purchase completes; three rows appear in `All numbers`; identity row exists.
+Expected today: the five DID patches live in the production dist only, so after any
+default-api rebuild this test must be re-run before the row is trusted.
 Control: a country whose carrier requires an address you do not supply — the flow stops at
 `Create Address` with a field error, not a 422 after payment.
-Evidence: screenshots of the area-code list length, the 3 ticked numbers, the identity tab;
-`pm2 logs default-api` for the order call; the three `did_numbers` rows.
+Evidence: screenshots of the price column and the checkout summary; the area-code list length;
+the identity tab; `pm2 logs default-api` for the order call; the three `did_numbers` rows.
 
 ## 1.8 Caller ID number (outbound CID) — WORKING
 Setup: Agent 1 with two numbers assigned (N1, N2); outside mobile; a location with a site
@@ -299,20 +422,30 @@ Expected: no control or badge promises a flow builder; the sidebar has no "Workf
 Evidence: screenshot of the `keys` tab; the sidebar `Phone System` group
 (`Call Queues · Skills · Groups · IVR Menus · Media Files`).
 
-## 2.3 IVR forwarding to an external number — MISSING
-Confirm honestly absent — with one check, because the source now carries a gate.
-Setup: an admin; a menu from 2.1.
+## 2.3 IVR forwarding to an external number — PRESENT
+PRECONDITION: the switch-side guard must be live — on the live host
+`grep -c menu_key_outside_refusal /opt/fs-xml-api-1.2.5/dialplan_service.py` = 1 AND the router
+was restarted after it (file mtime older than `systemctl show -p ActiveEnterTimestamp fs-xml-api`).
+Without it, steps 1-3 still pass (the path itself has been live for weeks) but 4-5 will bridge.
+Setup: an admin; a menu from 2.1 pointed at by a number; the outside mobile; a UK test number
+(`+44 20 7946 0958`, reserved, never answers).
 Steps
 1. Type `/admin-settings/company/calling` → card `Sending a caller out of a phone menu` →
-   switch `Let a menu key forward to an outside number`. Note its state and badge.
-2. Menu → `keys` → a key's `Then` list: with the switch OFF, `Forward to External Number`
-   must be absent. Turn the switch ON, save, reopen: if the type now appears, set it with a
-   number you own, save, call the menu and press the key.
-Expected: with the switch off, the type is hidden; nothing else promises the feature. If the
-type appears with the switch on AND the outside phone rings, this row is newer than the
-8 Sep audit — record it as WORKING with the router line; if it appears and the call drops,
-record it as a screen promise (defect).
-Evidence: screenshots of the switch and the `Then` list in both states; router line if called.
+   `Let a menu key forward to an outside number` ON, `Only to numbers in your own country` OFF. Save.
+2. Menu → `keys` → key 3 → `Then` = `Forward to External Number`, value = the outside mobile. Save.
+3. Call the menu from another phone, press 3.
+4. Turn `Only to numbers in your own country` ON, save; set key 4 to the UK number; wait 60 s
+   (rule cache); call the menu, press 4.
+5. Turn `Let a menu key forward to an outside number` OFF, save; wait 60 s; call, press 3.
+Expected: (3) the mobile rings and connects; router log `menu key transfer … route_type=PHONE`
+then a `forward-<number>` extension. (4) the caller hears "I'm sorry… cannot be completed as
+dialed" and the call ends; router `menu key to an outside number refused … reason="…own
+country"`; call row Status rejected with `call_blocked=menu-external-abroad`. (5) same
+treatment for key 3, reason "does not let a menu key reach an outside number".
+Control: with both switches back at step 1's state, key 3 connects again. A key pointing at an
+extension is never affected by either switch.
+Evidence: the three router lines; the call-history rows for 3, 4, 5; screenshots of the two
+switches with their notes ("the call switch refuses it").
 
 ## 2.4 Business hours routing — WORKING
 Setup: number N forwarded to Agent 1; Agent 1's mailbox greeting known; outside mobile;
@@ -549,36 +682,6 @@ Evidence: screenshot of the destination list and the webhook form.
 ---
 
 Rows covered: 32 / full scripts: 19 / honesty checks: 8 / holds: 5.
-# Test scripts — 03 User calling features · 04 Voicemail & recording
-
-Written 10 Sep 2026 from `_data/aud03.py` (17 rows) and `_data/aud04.py` (11 rows). One section
-per row, numbered by the row's position in the file. Sections 3.4, 3.7, 3.9, 3.12, 3.13 and 4.8
-are copied verbatim from PRESENT-TO-WORKING-TESTS.md. The Conventions block there applies here
-unchanged (Console `/phone` three columns; control row `Mute · Hold · Transfer · Add · Merge ·
-Keypad · Record · Park · Speaker · Script · Members · End call`; My Phone =
-`/admin-settings/account/phone`; Queue tabs `general | settings | after-call | members | routing |
-audio`; router `journalctl -u fs-xml-api -f` with a 60 s rule cache; call rows via
-`journalctl -u cdr-ingest.service` on a 10 s timer; Agent 1 = ext 1000 browser, Agent 2 = ext 1001
-browser or desk phone, one outside mobile; safe refusal number `+44 20 7946 0958`).
-
-Two extra conventions for these modules
-- Voicemail pipeline journals: `journalctl -u recording-upload.service` (the 60 s
-  `recording-upload.timer` ships `msg_*.wav` and links the row) and FreeSWITCH log lines from
-  `save-voicemail.lua`. The message file lands under
-  `/opt/call-recordings/storage/voicemail/default/<company_uuid>/msg_<uuid>.wav`.
-- BEFORE ANY ROUTER-DEPENDENT SECTION (3.5, 3.6, 3.11, 3.15, 4.1, 4.8, B): production moved to
-  104.194.8.181 on 10 Sep and a stale router overwrite was found the same afternoon. Check the
-  marker on the box that actually serves the call, e.g.
-  `grep -c "transfer to voicemail" /opt/fs-xml-api-1.2.5/dialplan_service.py` (0 = the patch is
-  not there; stop and record "router not patched", do not run the calls).
-
-How to read a section
-- WORKING: a re-proof; PRESENT: the run that moves it to WORKING; PARTIAL / BROKEN /
-  STORED-ONLY: what works plus the known failure, marked "Expected today: … (this is the
-  defect)" — recognise it, record it, do not retry; MISSING: confirm honestly absent;
-  EXCLUDED / HOLD: not tested.
-
----
 
 
 # 03 User calling features
@@ -633,7 +736,7 @@ Evidence: router lines `transfer` context + the fallback line for the offline ca
 `journalctl -u kamailio | grep "dropping unauthorized"` shows nothing new; call-history rows
 (two legs for step 1; a `Voicemail`-tagged row for step 4); screenshot of the transfer sheet.
 
-## 3.4 Warm (attended) transfer — consult, complete; consult, cancel — PRESENT
+## 3.4 Warm (attended) transfer — consult, complete; consult, cancel (SIP path proven 14 Sep with three software phones; this is the console click-through) — WORKING
 Setup: Agent 1 and Agent 2 signed in to the console; the outside mobile.
 Steps
 1. Mobile dials Agent 1's number; Agent 1 answers in the console.
@@ -692,24 +795,22 @@ Control: an internal transfer (to 1001) works in every state of the switches.
 Evidence: router line `external transfer refused by company policy` for (3) and none for (4);
 call-history rows with different Status; screenshot of the two switches; the app alert text.
 
-## 3.7 Call park & pickup — on a REAL outside call — PRESENT
-Setup: Agent 1 in the console; Agent 2 on any phone in the same company; outside mobile.
+## 3.7 Call park & pickup — proven with three software phones 14 Sep; a human re-run with the console — WORKING
+Setup: two web consoles A and B in one tenant; an outside phone.
 Steps
-1. Mobile calls Agent 1's number; Agent 1 answers.
-2. Agent 1 presses `Park`. Toast: `Parking. Listen for the slot number, then a colleague
-   dials *7 and that number to pick up.` Agent 1 hears the slot number (first free is 71),
-   then their leg ends.
-3. Wait 20 s. Listen on the mobile.
-4. Agent 2 dials `*71`.
-5. Desk-phone variant: with the call live, transfer it to `*70` — the router parks it in
-   the first free slot 71–79 and reads the slot back.
-Expected: (3) mobile hears hold music the whole time; (4) mobile and Agent 2 are talking
-and the slot is empty again.
-Control: Agent 2 dials an EMPTY slot (`*72`) — that PARKS Agent 2 there instead of picking
-anything up (that is how valet parking works; note it, do not count it as a failure).
-Evidence: `fs_cli -x "valet_info"` while parked (slot 71, `valet_hold_music=local_stream://moh`);
-router log lines for `*70`/`*71`; call-history rows; a phone photo showing the mobile still
-in-call during the hold.
+1. Outside → the tenant's number; A answers; A presses `Park`. Toast: "Parking. The slot shows in
+   the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for
+   example *71)."
+2. Within 5 s, B's console (and A's) shows the amber `Parked call · 71 · <caller> · 0:0N · Pick up`.
+3. B presses `Pick up`.
+4. Park a second call from A; on B dial the slot the bar shows (e.g. `*72`) by hand.
+Expected: (1) the caller hears hold music; (2) the strip names the caller's number (or "Number
+withheld") and the wait time climbs each second; (3) B is talking to the caller, the strip
+disappears within 5 s; `docker exec mcm-freeswitch fs_cli -x valet_info` showed the slot while
+parked and is empty after. (4) manual pick-up works too.
+Control: with nothing parked the strip is absent (no empty bar). Dialling a slot that is EMPTY
+parks YOU in it (switch design, verified 14 Sep) — so only dial a slot the bar shows.
+Evidence: screenshots of the strip on both consoles; `valet_info` before/after; call-history rows.
 
 ## 3.8 Call flip / switch between devices — MISSING
 Confirm honestly absent. Agent 1 on a live call in the console with a desk phone also
@@ -735,14 +836,23 @@ Evidence: `pm2 logs esl-manager` shows `addCallToConf` with two non-empty ids �
 `__createConferenceFromBridgedCalls missing UUIDs` means the 5 Sep fix has regressed;
 `fs_cli -x "conference list"` during the call; the Members panel screenshot.
 
-## 3.10 Call waiting — MISSING
-Confirm honestly absent. Agent 1 on a call in the console; Mobile B calls Agent 1. Note what
-happens (today: the browser shows a second incoming card or the caller falls to the after-ring
-rule — record which). Open My Phone → `Call Rules`: there must be no "call waiting" /
-"second call" choice, and no group-level "call waiting for members" switch under
-`/admin-settings/phone/departments`. Evidence: screenshot of Call Rules; the second call's
-call-history row. Note: `backend-patches/switch/call_waiting.py` is a staged, unapplied module
-— its presence in the repo does not change this row.
+## 3.10 Call waiting — proven 14 Sep with software phones; this is the console click-through — WORKING
+PRECONDITION: on the live host `grep -c "def busy_action_route" /opt/fs-xml-api-1.2.5/dialplan_service.py` = 1
+(present since 10 Sep 18:01).
+Setup: Agent 1 in the console; the outside mobile and Mobile B; Agent 1's number.
+Steps
+1. My Phone → `Call Rules` → `When Already On A Call` switched OFF (reads "Call waiting"). Save.
+2. Mobile calls Agent 1; Agent 1 answers. Mobile B calls Agent 1's number.
+3. Agent 1 answers the second card; then switches back; then ends both.
+4. Switch `When Already On A Call` ON ("Second calls sent away"), destination = Agent 1's
+   voicemail. Save; wait 60 s. Repeat step 2.
+Expected: (2) a second incoming card appears in the console while the first call is up, with
+its own caller name; (3) the first call is held while the second is taken, both end cleanly,
+two rows in call history. (4) Mobile B never rings the console: it hears Agent 1's voicemail
+greeting; router log `busy rule applied` (person_on_call over `show channels`), call row tagged.
+Control: with Agent 1 NOT on a call, the rule in (4) does nothing — Mobile B rings normally.
+Evidence: screenshots of the second card and of the Call Rules switch in both states; the two
+router lines; the four call-history rows.
 
 ## 3.11 Do Not Disturb — WORKING
 Setup: Agent 1 (browser, `Available`) and Agent 2; the outside mobile; a queue with Agent 1 as
@@ -765,6 +875,8 @@ and (4); DB `call_forwarding.status` = `dnd` then `busy` then `online` for Agent
 call-history rows tagged `Voicemail`; screenshot of the chip in each state.
 
 ## 3.12 Call forwarding & simultaneous ring — outside number rings in parallel, with the press-1 guard — PRESENT
+PRECONDITION (13 Sep): the API save rule must be live — `grep -c normaliseForwardingRows /var/www/prod/default-api/dist/controllers/AuthController.js` on the live host = 1. Extra control: save the outside-number row switched ON with the number field EMPTY → after reload the row shows OFF (the server switched it off); save it with `+1 (415) 555-0100` → the stored number is `14155550100`.
+
 Setup: Agent 1 in the console; Agent 1's own mobile as the outside number.
 Steps
 1. My Phone → `Call Rules` → `Incoming Calls` → ring mode `Ring all at once` → add a row,
@@ -802,29 +914,31 @@ Rules`, `Greetings`, skills): no "assistant", "answer on behalf", "shared line" 
 The console `Transfer`/`Add` sheets offer no "answer for" option. Evidence: screenshots of the
 person editor steps. (No matching label exists in source — expected.)
 
-## 3.15 Call blocking — PARTIAL
-Setup: Agent 1 in the console; the outside mobile (the number to block); Agent 2 with a
-second outside number (Mobile B). Router markers: `caller_is_blocked` (company) and `caller
-blocked by user` (per-user).
+## 3.15 Call blocking — PRESENT
+Setup: Agent 1 in the console; the outside mobile (the number to block); Mobile B; a phone
+that can withhold its number (dial `*67` / "Show my caller ID" off). Router lines:
+`blocked caller` with `call_blocked=<treatment>-<kind>`.
 Steps
-1. Directory → `Blocked` (`/directory?view=blocked`) → card `Block a number` → `Who to block`
-   = `A number`, `Number` = the mobile, `What to stop` = `Calls and faxes`, `What the caller
+1. Directory → `Blocked` (`/directory?view=blocked`) → `Block a number` → `Who to block` =
+   `A number`, `Number` = the mobile, `What to stop` = `Calls and faxes`, `What the caller
    gets` = `Send to voicemail`, `Whose numbers` = `My numbers`, `Reason` = `Telemarketing` →
-   `Block this number`. Toast `Blocked.`; the row appears (`Blocked · Stops · Caller gets ·
-   Applies to · Reason · Blocked by · Stopped`). Wait 60 s.
-2. Mobile calls Agent 1's number. Mobile B calls Agent 1's number.
-3. Change `What the caller gets` to `Block everything` on a new entry; call again.
-4. Open `/admin-settings/people` → Agent 1 → look for a personal block list.
-Expected: (2) the mobile never rings Agent 1 and lands in voicemail; Mobile B rings normally;
-the row's `Stopped` count goes up. Expected today: (3) the caller STILL reaches voicemail, not
-out-of-service tones, and the anonymous-caller choice does nothing on the switch (this is the
-defect); (4) there is no per-user block-list editor in the person screen — the router rule
-reads `users.settings.blocked_numbers` but nothing writes it (label not found in source; this
-is the defect).
-Control: `Unblock` the row (toast `Unblocked.`), wait 60 s, call — it rings.
-Evidence: router line `caller_is_blocked` (company) for (2) — and `caller blocked by user`
-only if `settings.blocked_numbers` was seeded by hand in the DB; call-history rows; screenshot
-of the block row with `Stopped` incremented.
+   `Block this number`. Toast `Blocked.`; the row appears. Wait 60 s.
+2. Mobile calls Agent 1's number. Mobile B calls Agent 1's number. Mobile calls Agent 2's number.
+3. New entry for Mobile B with `What the caller gets` = `Block everything`, `Whose numbers` =
+   `Every number the company owns`. Wait 60 s. Mobile B calls Agent 1, then Agent 2.
+4. New entry `Who to block` = `Anonymous callers`, treatment `Block everything`. Wait 60 s.
+   Call Agent 1 with the number withheld.
+5. New entry `Who to block` = `A prefix` (the mobile's first 4 digits), `What to stop` =
+   `Texts`. Call from the mobile.
+Expected: (2) the mobile never rings Agent 1 and lands in voicemail (row `call_blocked=
+voicemail-number`), the row's `Stopped` count goes up; Mobile B rings; the mobile still
+rings Agent 2 (My numbers = Agent 1's line only). (3) Mobile B hears three rising tones and
+the call drops before ringing anyone, on both numbers (`call_blocked=reject-number`, 603).
+(4) the withheld call gets the same tones (`reject-anonymous`). (5) a texts-only entry
+does NOT stop the call — the mobile is still treated by the entry from step 1.
+Control: `Unblock` each row (toast `Unblocked.`), wait 60 s, call — everything rings again.
+Evidence: router lines for 2-4; call-history rows with their Status; screenshot of the
+block rows with `Stopped` counts.
 
 ## 3.16 Spam filtering — MISSING
 Confirm honestly absent. Mobile calls Agent 1 from a number in no contact list and not on the
@@ -1021,89 +1135,6 @@ Confirm honestly absent. Company → `Policies` and `/reports/call-recording`: n
 `Play` and the console's `Download recording`; the report page's download icon exports the
 CSV of rows, not audio. Evidence: screenshots of the report toolbar and the Policies page;
 media-api endpoint list (7 endpoints, none named backup).
-
----
-
-# Appendix — recent builds without a row of their own in 03/04
-
-## A. Caller-ID selection — the console picker and the company display-number rule
-
-Setup: Agent 1 with two assigned numbers (Admin › Numbers); a TEST company; the outside mobile
-with caller-ID display. Router marker `display_number_caller_id`.
-Steps
-1. Console → dial area → the button with tooltip `Choose which of your numbers people see`
-   (listbox `Caller ID`) → pick number A → it shows `Saving…` then A. Call the mobile.
-2. Pick number B; call again.
-3. Admin: `/admin-settings/company/phone-rules` → `The number people see` → set a masking
-   (`Replace` with a company number, locked) → Save; wait 60 s; Agent 1 calls again.
-4. Remove Agent 1's numbers; reopen the console.
-Expected: (1) the mobile shows A; (2) shows B; (3) shows the company number regardless of the
-picker; (4) the picker's warning reads `You have no number of your own, so a company number is
-being used for this call. An admin can assign you one under Admin › Numbers.`
-Control: the same call with the company rule unlocked follows the picker again.
-Evidence: the mobile's screen per call; router `display_number` decision lines;
-`users.settings.display_number` after step 2; call-history `From` per row.
-
-## B. Voicemail light on desk phones (MWI) and `*97` playback
-
-Setup: one provisioned handset (Yealink/Poly/Cisco/Grandstream) registered as `1001_p1` for
-Agent 2 (`/admin-settings/desk-phones` → column `Registered`); the outside mobile.
-Steps
-1. Handset lamp is off; the sofia profile's `sip_subscriptions` table lists `1001_p1` for
-   `message-summary` (query the profile DB; no single fs_cli command confirmed for this).
-2. Mobile leaves a voicemail for 1001 (as 4.1). Wait up to 30 s (20 s sweep + ingest).
-3. Press the handset's Message key (or dial `*97`); listen; let it play the message.
-4. Wait 30 s; look at the lamp. Reboot the handset; wait for registration; look again.
-Expected: (2) the lamp lights and the display shows 1 new message; (3) the switch reads the
-count and plays the message; (4) the lamp goes OUT after playback (row `seen_at` set), and
-stays out after the reboot (the `MESSAGE_QUERY` listener answers the fresh subscribe).
-Control: a message left for 1000 must NOT light 1001's lamp.
-Evidence: `journalctl -u fs-xml-api` lines from `mwi.py` (a `warn` such as `could not count
-unread voicemail` or `voicemail light not sent` = NOT WORKING); `fs_cli` NOTIFY trace for
-`1001_p1`; DB `call_history.seen_at` before/after; photos of the lamp in each state.
-
----
-
-Count: 28 rows covered / 20 full scripts (3.1–3.7, 3.9, 3.11–3.13, 3.15, 3.17, 4.1, 4.3,
-4.5–4.9) / 6 honesty checks (3.8, 3.10, 3.14, 3.16, 4.2, 4.11) / 2 holds (4.4, 4.10) — plus 2
-appendix scripts (A, B) for builds without a row.
-# Test scripts — modules 05–08 (Emergency, Devices, Messaging & collab, Queue & contact centre)
-
-Written 10 Sep 2026 from `_data/aud05.py` … `aud08.py` (35 rows). Same rules as
-`PRESENT-TO-WORKING-TESTS.md`: run the section, keep the evidence, and change the audit
-row only when the Expected AND the Control both came out as written. Anything else is a
-NOT WORKING with the evidence attached — not a retry. Sections that already exist in that
-file (6.5, 7.3, 7.4, 7.5, 8.4) are copied here verbatim.
-
-Conventions
-- "Console" = the phone console at `/phone` (three columns: call list, stage, side panel).
-  Transfer/park/merge live on the stage's control row: `Mute · Hold · Transfer · Add · Merge ·
-  Keypad · Record · Park · Speaker · Script · Members · End call`.
-- "My Phone" = `/admin-settings/account/phone` (`/settings/phone` redirects there).
-- "Queue" = `/admin-settings/phone/queues/<id>/<tab>`, tabs `general | settings | after-call |
-  members | routing | audio`. The list page button is `New queue`; the wizard saves on `Submit`.
-- "Desk phones" = `/admin-settings/desk-phones` (tabs `User phones` / `Room phones`; buttons
-  `Add user phone` / `Add room phone` / `Add many desk phones`). Company-wide handset settings
-  = `/admin-settings/company/desk-phone-settings` (Company › Desk phones).
-- Router decisions: `journalctl -u fs-xml-api -f` on the switch box. The router caches a
-  person's rules and company hours for 60 s — wait a minute after saving a rule.
-- Queue engine: `journalctl -u queue-agent-service -f`. Phone registrations:
-  `docker exec mcm-freeswitch fs_cli -x "show registrations"`. Park: `fs_cli -x "valet_info"`.
-- Call rows: `/reports/call-history` (columns Date · From · DID · To · Status · Duration) and
-  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
-  `/opt/cdr-ingest.py` on a 10 s timer; `journalctl -u cdr-ingest.service` shows the write.
-- Two test people are assumed throughout: **Agent 1** (ext 1000, browser) and **Agent 2**
-  (ext 1001, browser or desk phone), plus one **outside mobile** whose number you know.
-  Module 08 adds a **Supervisor** browser (a role with `monitoring.action.view`).
-- Use test destinations that cannot reach a real person: UK `+44 20 7946 0958` (Ofcom
-  reserved drama range) for a call that should be refused; a number you own for anything
-  that should connect.
-- ⚠️ 10 Sep 17:08: production api2/sip2/socket2 moved to 104.194.8.181 (the website is still served
-  from 215). What is on the live host as of 17:25: the monitor + live-snapshot build IS there
-  (esl-manager `fe0d45b1…`, socket-api `d00368d6…`, applied 17:14). NOT there yet: wrap-up modes
-  (8.3), the queue member ring time (2.13) and the queue leg timeout in the lua — those three
-  patches are staged under /root/patches-staged on the live host, anchors verified, waiting for
-  an apply + restart at zero calls. Each dependent section below says what to grep first.
 
 ---
 
@@ -1628,51 +1659,6 @@ exist — that is scripting, not a coaching team (ref 8.10).
 ---
 
 Rows covered 35 / full scripts 20 (6.1 6.2 6.5 6.6 6.7 6.8 6.9 6.10 7.2 7.3 7.4 7.5 7.9 8.1 8.2 8.3 8.5* 8.7 8.8 8.9* — *monitor build live on production since 17:14) / honesty checks 7 (6.3 6.4 7.6 7.7 7.8 8.6 8.10) / holds 8 (05.1–05.6 7.1 8.4).
-# Owner-runnable tests — modules 09 to 13
-
-Written 10 Sep 2026 from `_data/aud09.py` … `aud13.py` (48 rows). One section per audit row,
-numbered by the row's position in its file. Every label below was grepped from `src/` today;
-anything that could not be found says so. Run the section, keep the evidence, and move the row
-only when Expected AND Control both came out as written. Anything else is NOT WORKING with the
-evidence attached — not a retry.
-
-Conventions
-- "Console" = the phone console at `/phone` (three columns: call list, stage, side panel).
-  Transfer/park/merge live on the stage's control row: `Mute · Hold · Transfer · Add · Merge ·
-  Keypad · Record · Park · Speaker · Script · Members · End call`.
-- "My Phone" = `/admin-settings/account/phone` (`/settings/phone` redirects there).
-- "Queue" = `/admin-settings/phone/queues/<id>/<tab>`, tabs `general | settings | after-call |
-  members | routing | audio`.
-- Router decisions: `journalctl -u fs-xml-api -f` on the switch box. The router caches a
-  person's rules and company hours for 60 s — wait a minute after saving a rule.
-- Call rows: `/reports/call-history` (columns Date · From · DID · To · Status · Duration) and
-  the console call list (chips All · Inbound · Outbound · Missed). Rows are written by
-  `/opt/cdr-ingest.py` on a 10 s timer; `journalctl -u cdr-ingest.service` shows the write.
-- Two test people are assumed throughout: **Agent 1** (ext 1000, browser) and **Agent 2**
-  (ext 1001, browser or desk phone), plus one **outside mobile** whose number you know.
-- Use test destinations that cannot reach a real person: UK `+44 20 7946 0958` (Ofcom
-  reserved drama range) for a call that should be refused; a number you own for anything
-  that should connect.
-- Added for these modules:
-  - "Admin" = `/admin-settings/...`; "Company Rules" = `/admin-settings/company/<section>`
-    (sections: Phone rules · Greetings · Emergency address · Holidays · Messaging · Policies ·
-    Break reasons · Duty policy · Campaign timers · Alerts · Security · Desk phones; `calling`
-    and `voicemail` open only when typed).
-  - "Billing" = `/admin-settings/billing/<section>` (Summary · Usage · Plan · Licences &
-    resources · Credit & payment · Invoices · Statement · Modules & access · Add-ons · Cost centres).
-  - "Performance" = `/performance`, tabs `dashboards · campaign-activity · agents · interactions
-    · flows · callbacks · reports`; "Reports" = `/reports/<page>`.
-  - API calls: sign in through the site, DevTools → Application → Local Storage → key
-    `ucaas-public-token` is the bearer token. Use the api2 host name only
-    (`https://api2.mycountrymobile.com`). Never paste the token into a ticket.
-  - Server commands run on whichever box api2 resolves to TODAY — it moved on 10 Sep
-    (`dig +short api2.mycountrymobile.com` first; a change made on the old box is not live).
-  - DB reads are read-only `SELECT`s on the tenant database; single-quote every literal
-    (the server runs with ANSI_QUOTES).
-  - A "TEST company" means a tenant with no customer traffic; billing tests that could
-    charge a card are marked and need the owner's explicit yes.
-
----
 
 
 # 09 Admin & structure
@@ -1739,23 +1725,25 @@ Evidence: the two HTTP codes; `pm2 logs default-api | grep -i "scope"` for the r
 screenshot of the greyed row; `POST /api/person/scope` payload.
 
 ## 9.4 Role-based access control — PARTIAL
-Setup: as 9.3; Agent 2 signed in with their own token `$A`.
+Setup: as 9.3; Agent 2 signed in with their own token `$A`; the Owner's token `$O`.
 Steps
 1. Agent 2 opens `Roles`, `Admin scope`, `People` — the sidebar hides them or the page refuses.
 2. As Agent 2, with `$A`: `curl -s -H "Authorization: Bearer $A" -X POST
    https://api2.mycountrymobile.com/api/user/update/<Agent 2 own uuid> -H 'Content-Type:
-   application/json' -d '{"role":"ADMIN"}'` (the exact path is `userRoute /update/:uuid`).
-3. Reload as Agent 2; look at the role badge on `Profile`.
-4. Owner → `Roles` → `Capability matrix` and `Default permissions`: read the badges.
-Expected: (2) 403 and the role unchanged.
-Expected today (this is the defect — tracker P4): the role-escalation guard is absent from
-source and from the running build, so (2) returns 200 and (3) shows `Account owner`. Put the
-role back immediately (Owner → People → `Change role`). `Capability by role` and `What each
-kind of person should get` carry `In this app only`; `What a role cannot say here` is `Coming soon`.
-Control: the same call from the Owner's token succeeds — so a 403 in (2), when it arrives,
-must be the guard and not a broken route.
-Evidence: the HTTP code and body of (2); `SELECT role, role_uuid FROM users WHERE uuid='<Agent 2>'`
-before and after; `pm2 logs default-api` around the call (zero "would have refused" lines today).
+   application/json' -d '{"role_uuid":"<ADMIN role uuid>"}'` (path `userRoute /update/:uuid`).
+3. As the Owner: the same call against the Owner's own uuid with the AGENT role uuid.
+4. As the Owner: `DELETE`/suspend the Owner's own account from People.
+5. Owner → `Roles` → `Capability matrix` and `Default permissions`: read the badges.
+Expected: (2) 403 `You cannot change your own role. Ask another administrator to do it.`, role
+unchanged; (3) 403, same rule — nobody changes their own role, even the Owner; (4) refused:
+`The account owner cannot be removed.` / `cannot be suspended`. (5) `Capability by role` and
+`What each kind of person should get` carry `In this app only`; `What a role cannot say here`
+is `Coming soon` — that is the remaining gap (per-operation permissions outside the four
+guarded routers), not the escalation.
+Control: the Owner changing AGENT 2's role via the same route succeeds (200) and the badge
+updates — so a 403 in (2)-(4) is the guard (helpers/roleGuard.js), not a broken route.
+Evidence: the HTTP code and body of (2), (3), (4); `SELECT role, role_uuid FROM users WHERE
+uuid='<Agent 2>'` before and after; `pm2 logs default-api` around the calls.
 
 ## 9.5 Per-user feature permissions — PRESENT
 Setup: TEST company with `Calling other countries` OFF at company level; Agent 1.
@@ -1791,9 +1779,10 @@ Steps
 Expected: (2) both rows are greyed with `Set by your company, so you cannot change it here.`;
 (4) the server keeps the company value (`COMPANY_POLICY_LOCK=enforce`, material-value compare);
 (5) the holiday appears in both lines' hours dialogs.
-Expected today (this is the defect): (3) `My Phone` does NOT call `useCompanyPolicy` — the
-control is editable and saves; only the server-side lock stops it taking effect. Picking a role
-does not apply a template (no role→template link).
+Expected today: (3) `My Phone` shows no company-governed control at all (it carries devices,
+forwarding, ring order, after-ring, busy and caller ID — none of them lockable), so there is
+nothing to grey out; record 'not applicable'. Picking a role does not apply a template (no
+role→template link — that is the remaining defect).
 Control: untick `Lock it` → Agent 1's row is editable and the save sticks.
 Evidence: screenshots of (2) and (3); the (4) response body; `GET
 /api/tenant/user/company-settings/history` showing the lock edit; the two lines' hours after (5).
@@ -1814,10 +1803,10 @@ Steps
 Expected: (3) toasts `Suspended. Their sessions have ended.` then `Removed. They can be
 restored for 72 hours.`; (4) the person is back with extension, e-mail and role; (6) two
 handset rows appear.
-Expected today (this is the defect — P10): removing a person wipes the routing of every number
-that pointed at them and repoints colleagues' forwards at the deleting admin — before (3),
-point a number at one of the two people and note a colleague's forward; after (3) re-read both.
-There is no bulk delete of numbers and no reserved-numbers tab (ref 9.7).
+Expected (P10 fixed, in the running build since before 14 Sep): before (3), point a number at
+one of the two people and note a colleague's forward; after (3) the number keeps its hours,
+media and other targets with only that extension gone, and the colleague's forward is not
+repointed at you. There is no bulk delete of numbers (ref 9.7).
 Control: `Restore` after the 72-hour window is gone from the row (`Restore within` empty).
 Evidence: the CSV file; `POST /api/user/restore` response; the number's routing before/after;
 `SELECT email, deleted_at FROM users WHERE email='<removed>'`.
@@ -1861,11 +1850,12 @@ Steps
    https://api2.mycountrymobile.com/api/tenant/user/company-settings/history -d '{}' -H
    'Content-Type: application/json' | head -c 600`.
 4. `Security` → `Show recent activity (N)`.
-Expected today (this is the defect): (2) no admin change-log screen exists (grep 'audit log' /
-'change log' in pages = 0); (3) returns the Policies edit as a history row
-(`company_settings_history` IS written); (4) lists only IP-allowlist decisions
-(`company_security_audit_logs` is security-only). Recording access, role changes and number
-edits are written nowhere. Row stays PARTIAL; the work is a reader + a generic write hook.
+Expected: (2) Company Rules › `Change log` lists the Policies edit as one line per changed field
+with before/after and your name, and the allowlist entry from Security; `Export CSV` downloads
+the same rows; (3) returns the Policies edit as a history row; (4) lists the IP-allowlist
+decision. Expected today (the remaining defect): recording access, role changes and number
+edits are written nowhere, so they are absent from the screen and it says so at the top. Row
+stays PARTIAL until the write hook exists.
 Control: an edit to a person's Job Title produces no row anywhere — that is the gap, not noise.
 Evidence: the (3) JSON; `SELECT section, changed_at FROM company_settings_history ORDER BY id
 DESC LIMIT 3`; screenshot of (4).
@@ -1888,22 +1878,6 @@ call-history rows (Status differs); screenshot of the refusal text.
 
 Row status WORKING (canary 10 Sep). Label defect to note while there: the badge on `Countries
 your team can call` still says no call is stopped by it yet — it is.
-
-### 9.11+ Blocked numbers — company block list (supplement, LIVE 10 Sep; no audit row)
-
-Setup: Owner; the outside mobile; a second outside number (Mobile B).
-Steps
-1. Directory (`/directory`) → view `Blocked` (`Blocked Numbers`) → `Block a number` → `Who to
-   block` = Number → `Number` = the mobile → `What to stop` = calls → `What the caller gets` =
-   reject → `Whose numbers` = company → `Reason`, `Label and note` → submit. Toast `Blocked.`
-2. Add a second entry with `Who to block` = Prefix, `Prefix` = Mobile B's first 6 digits.
-3. Add a third with `Who to block` = anonymous (`Block anonymous callers`).
-4. Wait 60 s. Mobile calls the company number; Mobile B calls; a withheld-number call
-   (`#31#` / `*67` from any phone) calls.
-Expected: none of the three rings; call history counts them under `Blocked`.
-Control: `Unblocked.` on the first row → the mobile rings again within 60 s.
-Evidence: three router log lines naming the block rule; `POST /api/contact/blocked/list`
-response; the call-history `Blocked` count before/after.
 
 ## 9.12 Account / authorization codes — MISSING
 Confirm honestly absent (4 lines):
@@ -2083,9 +2057,9 @@ Steps
 4. In a logged-OUT browser open `https://api2.mycountrymobile.com/api-docs/`.
 5. With the token, call `/api/tenant/report/call-list` twice with different page sizes.
 Expected: (1) CSV; (5) JSON with the same rows the screen shows.
-Expected today (this is the defect): (4) Swagger renders WITHOUT authentication — an exposure,
-not a feature (a nginx gate was staged 10 Sep on the old box; if (4) returns 401/403 the gate
-is live on the new box — record which). No published customer spec, no cursor pagination, no
+Expected: (4) returns 404 — the nginx gate on 104 (`00-apidocs-allow.conf`) shows Swagger only
+to the allowlisted addresses and 404 to everyone else (public probe 14 Sep = 404). Record the
+code. No published customer spec, no cursor pagination, no
 per-key rate limit (ref 10.10).
 Control: the same `/api-docs/` URL on the 695 portal host — compare.
 Evidence: HTTP code + screenshot of (4); the (5) JSON headers (look for any `X-RateLimit-*`).
@@ -2273,15 +2247,6 @@ carrier (`grep -c balance /opt/fs-xml-api-1.2.5/dialplan_service.py` → 0).
 Control (the working meter): AI → `Sessions` → run one AI call → the session row shows `Cost`
 and the wallet drops — allowance → balance guard → locked charge exists for AI, not for voice.
 Evidence: the two SELECTs; the router log for (5); the AI session row's `Cost`.
-
-### 12.3+ Fraud / spend cap — MISSING (supplement; owner-required check)
-
-Confirm honestly absent (4 lines):
-1. Company Rules → `Policies`, `Security`, `/calling`: no daily spend cap, no destination
-   block list by cost class, no velocity rule (`grep -rin "spend cap\|daily limit\|velocity"
-   src/pages | wc -l` → 0).
-2. The only guards are `Only allow calls to the countries chosen below` (9.11) and the block
-   list (9.11+). An allowed-country premium number is never stopped. Record and stop.
 
 ## 12.4 International calling & bundles — PARTIAL
 Setup: TEST company with `Calling other countries` restricted to US + UK; Agent 1; a UK number

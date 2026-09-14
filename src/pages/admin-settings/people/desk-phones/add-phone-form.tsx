@@ -22,6 +22,8 @@ import {
   problemsOf,
   type DeskPhoneKind,
   type Vendor,
+  SUPPLIED_BY_LABEL,
+  type SuppliedBy,
 } from './desk-phones-api';
 
 const VENDOR_LABEL: Record<Vendor, string> = {
@@ -129,6 +131,7 @@ const AddPhoneForm = ({ onDone, initialKind = 'user' }: { onDone: () => void; in
   const [model, setModel] = useState('');
   const [mac, setMac] = useState('');
   const [serial, setSerial] = useState('');
+  const [suppliedBy, setSuppliedBy] = useState<SuppliedBy>('customer');
   const [owner, setOwner] = useState('');
   const [label, setLabel] = useState('');
   const [roomExtension, setRoomExtension] = useState('');
@@ -215,6 +218,7 @@ const AddPhoneForm = ({ onDone, initialKind = 'user' }: { onDone: () => void; in
       vendor,
       model: model.trim(),
       serial_number: serial.trim() || undefined,
+      supplied_by: suppliedBy,
       owner: kind === 'user' && ownerUser?.extension ? String(ownerUser.extension) : undefined,
       label: label.trim() || undefined,
       room_extension: kind === 'room' ? roomExtension.trim() || undefined : undefined,
@@ -368,6 +372,19 @@ const AddPhoneForm = ({ onDone, initialKind = 'user' }: { onDone: () => void; in
         autoComplete="off"
         required={vendor === 'grandstream'}
       />
+
+      {/* BYOD or ours. A phone the customer brought provisions exactly like
+          one we shipped; the flag is for the inventory and the invoice. */}
+      <label className="flex flex-col gap-1.5 text-sm">
+        <span className="font-medium">Supplied by</span>
+        <select className={selectClass} value={suppliedBy} onChange={(e) => setSuppliedBy(e.target.value as SuppliedBy)}>
+          {(Object.keys(SUPPLIED_BY_LABEL) as SuppliedBy[]).map((key) => (
+            <option key={key} value={key}>
+              {SUPPLIED_BY_LABEL[key]}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {kind === 'user' ? (
         <label className="flex flex-col gap-1.5 text-sm">

@@ -16,7 +16,7 @@ ROWS = [
 
 [M, "BYOD vs vendor-supplied handsets", "PRESENT",
  "Every phone is treated as brought by the customer; no byod flag; no purchase flow.", "—", "—", "n/a",
- "Purchase-from-us path and a per-device flag (ref 6.2).", "—", "Gap", "Model field (supplied_by on sip_devices) + procurement. Self-setup refusal is already server-side (SipDeviceController.selfSetupAllowed, 14 Sep source read).", "Desk-phone audit A.", "Prior audit 8 Sep", 3, DP],
+ "Purchase-from-us path and a per-device flag (ref 6.2).", "—", "Gap", "BYOD FLAG BUILT 14 Sep: sip_devices.supplied_by ('customer' = they brought it, default; 'us' = we supplied it) — source (lib/model/service/controller/migration) + dist patch backend-patches/default-api/patch_sip_device_supplied_by.py (staged on 104, --check ok, 7/7 unit on the patched validator; column added on first use); screen: Supplied by select on Add/Edit, 'Supplied by us' in the list, supplied_by CSV column. Self-setup refusal is already server-side (selfSetupAllowed). Waiting for pm2 restart default-api. Purchase-from-us stays out (procurement).", "Desk-phone audit A.", "Prior audit 8 Sep", 3, DP],
 
 [M, "Line keys, BLF & sidecars", "MISSING",
  "Nothing pushed; a phone shows one line and whatever its own web page holds.", "No line-key model in sip_devices.", "n/a", "n/a",
