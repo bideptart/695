@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Section 1 (company, people, roles & locations): what is done and what is still pending.
+"""Section 1 (company, people, roles & locations): what is done and what is not.
 
-One row per work-order item, with the audit row it closes, where it landed, and what is
-still owed. Sheets: All / Done / Still to do / Read me, plus a CSV for Google Sheets.
+Two views of the same day's work:
+  * "Section 1 features" - one row per feature in the Section 1 plan, with a plain
+    Done / Needs testing / Partly done / Not done answer and what is still missing.
+    This is the view that answers "where are we".
+  * "Work done 14 Sep" - one row per item of the work order, i.e. what was actually
+    built and shipped on the day.
 
-The state here is what was VERIFIED on production on 14 Sep 2026 after the owner applied
-every staged patch at 14:10 UTC - not what was intended. "Live" means the code is in the
-running build and was probed; "proof owed" means its test script has not been run on a real
-company with a real phone yet, which is the bar the 10-day plan sets for Done.
+State is what was VERIFIED on production on 14 Sep 2026 after the owner applied every
+staged patch at 14:10 UTC - not what was intended.
 """
 import csv
 import pathlib
@@ -18,14 +20,11 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 HERE = pathlib.Path(__file__).parent
 
-# state -> (label, fill)
-STATES = {
-    "live": ("Live", "C8E6C9"),
-    "proof": ("Live, proof owed", "DCEDC8"),
-    "part": ("Live, part still open", "FFF9C4"),
-    "none": ("Not needed", "E0E0E0"),
-    "owner": ("Owner decision", "FFE0B2"),
-    "later": ("After day 10", "FFCDD2"),
+ANSWERS = {
+    "done": ("Done", "A5D6A7"),
+    "test": ("Done, needs testing", "DCEDC8"),
+    "part": ("Partly done", "FFF9C4"),
+    "no": ("Not done", "FFCDD2"),
 }
 
 DIV = {
@@ -36,164 +35,211 @@ DIV = {
     "1.5": "1.5 People lifecycle & bulk",
 }
 
-# item, audit row(s), division, what it is, state, where it lives, what is left, test id
-ITEMS = [
-    ("0.1", "10.10", "1.4", "API documentation is gated",
-     "live", "nginx on 104 (00-apidocs-allow.conf)",
-     "Public probe answers 404. Record it in the test.", "10.10"),
-    ("0.2", "9.7", "1.5", "Removing a person keeps numbers' routing",
-     "proof", "default-api helpers/removalRouting.js",
-     "Was already in the running build; the audit row said otherwise. Run test 9.7 on a TEST company.", "9.7"),
-    ("0.3", "9.7", "1.5", "Removed people, restorable for 72 hours",
-     "proof", "default-api /api/user/restore + Admin > People > Removed",
-     "Run test 9.7 steps 3-4.", "9.7"),
-    ("0.4", "6.2", "1.5", "A person cannot add their own handset when the company says no",
-     "proof", "default-api SipDeviceController.selfSetupAllowed",
-     "Run test 6.2 step 4.", "6.2"),
-    ("0.5", "1.14", "1.3", "Number labels survive re-forwarding",
-     "proof", "default-api PATCH /api/did/:uuid",
-     "Route probes pass (401 / 404). The screen and SQL steps of test 1.14 are owed.", "1.14"),
-    ("0.6", "2.5", "1.2", "One holiday list, applied to many lines",
-     "proof", "Company > Holidays + Holiday apply",
-     "Run test 2.5.", "2.5"),
-    ("0.7", "9.3, 9.4", "1.1", "Role guard and resolved-role compare",
-     "proof", "default-api helpers/roleGuard.js",
-     "Verified in the running build. Run tests 9.3 and 9.4.", "9.3"),
+# row, feature, division, what the plan asked for, answer, where it stands, what is still missing, test id
+FEATURES = [
+    ("9.3", "Admin types & scope", "1.1",
+     "Regional admin over several sites; supervisor as a promoted agent; admin rights inherited from the identity provider",
+     "part",
+     "The role guard is live and was re-verified in the running build: nobody changes their own role, the owner cannot be removed, an unresolvable caller is refused.",
+     "An admin whose reach is limited to certain locations does not exist. Nor does inheriting admin rights from an identity provider.", "9.3"),
+    ("9.4", "Role-based access control", "1.1",
+     "A permission check on every operation, not just a few",
+     "part", "Checks now sit on every numbers, locations, contacts and call-queue write, in shadow mode: they log what they would refuse and refuse nothing.",
+     "Switch them from logging to refusing after a quiet week. Campaign, AI, SMS, CRM, fax, calendar, billing and video are still sign-in-only.", "9.4"),
+    ("9.5", "Per-user feature permissions", "1.1",
+     "Filter people by what they are allowed to do; sign in as somebody to help them",
+     "no", "Untouched today. International calling is the one per-person rule the switch reads.",
+     "Filtering people by permission, and signing in as somebody, are not built.", "9.5"),
+    ("9.6", "Templates & role defaults", "1.1",
+     "Picking a role gives the person that role's settings",
+     "test", "Built and live: a template is chosen per role on Default permissions, the Add person form says which one applies and sends it, and the server now honours all of it.",
+     "Add somebody on that role and check their Preferences match the template.", "9.6"),
 
-    ("1", "9.6", "1.1", "Template lock on the My Phone screen",
-     "none", "-",
-     "Stale finding: the rebuilt page carries no company-governed control. Row and test corrected.", "9.6"),
-    ("2", "2.4", "1.2", "Several opening times a day (a lunch break)",
-     "proof", "Business hours dialog (7 editors) + router",
-     "Editor live, router honoured it since 10 Sep. Owed: a real call at 12:30 on a split day.", "2.4"),
-    ("3", "9.10", "1.4", "Company Rules > Change log",
-     "proof", "company-change-log.tsx + GET /api/audit/log",
-     "Reads settings history, IP-allowlist audit and the server audit log. Run test 9.10.", "9.10"),
-    ("4", "9.1", "1.2", "Move a person to another location",
-     "proof", "People drawer (site_uuid)", "Already saved the site; nothing built. Run test 9.1.", "9.1"),
+    ("9.1", "Company / site hierarchy", "1.2",
+     "Per-site billing, office maximums, moving a person between sites",
+     "part", "Moving a person between locations already worked; the audit row was wrong and is corrected.",
+     "Per-site billing and a maximum number of people per office are not built. Both need a product decision first.", "9.1"),
+    ("9.2", "Central site management", "1.2",
+     "Opening hours per location",
+     "test", "Built and live: each location can keep its own opening hours, on its own clock, with breaks; the switch honours them.",
+     "Call a number at a location that is closed and confirm it diverts.", "9.2"),
+    ("2.4", "Business hours routing", "1.2",
+     "Several opening periods in a day, e.g. a lunch break",
+     "test", "Built and live: the hours editor takes up to four opening times a day and the switch has honoured them since 10 Sep.",
+     "One real call at 12:30 on a day that shuts for lunch.", "2.4"),
+    ("2.5", "Holiday hours routing", "1.2",
+     "A holiday that opens with reduced hours; one holiday list applied to many lines",
+     "test", "Both built and live: the shared list already existed, and a holiday can now open 09:00-13:00 instead of shutting all day.",
+     "Two real calls on a reduced-hours holiday, inside and outside its times.", "2.5"),
 
-    ("5", "9.10 note", "1.4", "Authentication on the call manager's open routes",
-     "live", "esl-manager :5555 (loopback or token, fails closed)",
-     "Verified from outside the box: transfer/hang-up/transcription answer 401.", "-"),
-    ("6", "9.9", "1.4", "Retire the shared master OTP code",
-     "owner", "default-api .env on 104",
-     "YOUR DECISION. One fixed code is a live second factor from 17 addresses; it was used again this morning.", "9.9"),
-    ("7", "6.2", "1.5", "Who supplied the handset (BYOD)",
-     "proof", "sip_devices.supplied_by + Add/Edit phone",
-     "Run test 6.2 step 2: set 'Supplied by us', save, the list says so.", "6.2"),
+    ("1.1", "Company main number", "1.3",
+     "A main line that is a real thing: its own operators, hours, greeting, hold queue and fallback",
+     "part", "A number can be marked as the company's main number and the switch uses it for outgoing caller ID.",
+     "The main line is not yet a routing object with its own hours, greeting and fallback. That was on your hold list.", "1.1"),
+    ("1.2", "A direct number per person", "1.3",
+     "Swap somebody's number; reassign from the spare pool; a limit of 30 per person",
+     "test", "All three built and live. Swap gives the new number first and takes the old one afterwards, so nobody is ever left without one.",
+     "Swap a number on a test person and check both numbers land where they should.", "1.2"),
+    ("1.3", "Extra numbers on one line", "1.3",
+     "A cap per line, labels that survive re-forwarding, list by owner",
+     "test", "The cap is enforced per person, labels survive, and Numbers by line lists them by what they ring.",
+     "Set a label, remove forwarding, confirm the label is still there.", "1.3"),
+    ("1.11", "What a number belongs to", "1.3",
+     "Owner type on the number as a column, not guessed from the routing",
+     "test", "Built and live: every number now carries what it belongs to. The existing 47 were filled in - 38 people, 6 spare, 2 queues, 1 menu.",
+     "Point a spare number at a queue and confirm the column follows. Assigning to a room or to the main line is still not a screen action.", "1.11"),
+    ("1.12", "Spare and released numbers", "1.3",
+     "Reassign from the pool, a cooling-off period, forwarding for a departed person's number",
+     "part", "Releasing a number now keeps it for 30 days with a Bring back button, instead of losing it at once.",
+     "Handing a number back to the carrier has never worked and is untouched. It needs the wholesale API contact.", "1.12"),
+    ("1.14", "Number labels", "1.3",
+     "A label that survives re-forwarding",
+     "test", "Live. The unauthenticated probes pass.",
+     "Set a label on a test number, remove its forwarding, confirm the label stays.", "1.14"),
+    ("1.6", "Toll-free numbers", "1.3",
+     "Per-minute billing, credit dependency, shared-line-only rule",
+     "no", "Untouched. Nobody has checked what the carrier offers.",
+     "Everything. It starts with a carrier inventory check, not with code.", "1.6"),
+    ("1.7", "International numbers", "1.3",
+     "Buying abroad works and the price is honest",
+     "done", "Working. The price on the buy screen was fixed earlier, and today every piece of the number-buying code that existed only as compiled files was put back into the source, so a rebuild can no longer lose it.",
+     "Nothing. High-cost destination gating belongs to another section.", "1.7"),
 
-    ("8", "1.7", "1.3", "DID code folded back into source",
-     "live", "mcm-repos/default-api (commit a2d5252)",
-     "Far more than the 5 patches the audit named: the whole DIDWW v3 migration, the number inventory and the entitlement lived only as compiled JavaScript. A rebuild can no longer lose them.", "-"),
-    ("9", "9.10", "1.4", "Every admin change is recorded",
-     "proof", "AuditTrail middleware on 7 routers",
-     "People, roles, numbers, locations, desk phones and recording plays. Owed: test 9.10's control (a Job Title edit produces a row).", "9.10"),
-    ("10", "9.6", "1.1", "A role starts people on a settings template",
-     "proof", "Default permissions + Add person + add-member",
-     "Owed: add somebody on that role and check their Preferences.", "9.6"),
-    ("11", "2.5", "1.2", "A holiday can open with reduced hours",
-     "proof", "Company > Holidays + router",
-     "Owed: a real call at 11:00 and 15:00 on a 09:00-13:00 holiday.", "2.5"),
-    ("12", "9.2", "1.2", "Opening hours per location",
-     "proof", "Locations table Hours column + router",
-     "Owed: a call to a number at a closed location diverts.", "9.2"),
+    ("9.9", "Sign-in security, SSO and MFA", "1.4",
+     "Named identity providers, strong second factor, session policy",
+     "no", "The IP allowlist works. Single sign-on is built but switched off.",
+     "One fixed six-digit code is still a working second factor from 17 addresses, shared across portals, and was used again on the morning of the 14th. Retiring it is YOUR decision.", "9.9"),
+    ("9.10", "Audit log of admin changes", "1.4",
+     "A readable log of configuration changes and recording access",
+     "test", "Built and live, both halves: every change to people, roles, numbers, locations and desk phones is recorded, as is every recording somebody plays, and Company Rules now has a Change log screen with an export.",
+     "Change a job title and confirm a line appears in the log.", "9.10"),
+    ("10.10", "Data export & reporting API", "1.4",
+     "A documented statistics API with paging and rate limits",
+     "part", "The API documentation is no longer public: it answers 404 to everyone but a short list of addresses.",
+     "There is still no customer-facing statistics API with paging, rate limits or a published specification.", "10.10"),
 
-    ("13", "1.2, 1.12", "1.3", "Release waits 30 days; swap a number; 30 per person",
-     "part", "default-api + Numbers screens",
-     "Live. STILL BROKEN underneath: releasing at the carrier (N1) never worked and is untouched - a released number is ours for 30 days, then the nightly job tries the carrier call that fails.", "1.12"),
-    ("14", "1.11", "1.3", "Who a number belongs to, as a column",
-     "proof", "did_numbers.owner_type / owner_uuid",
-     "Backfilled 14 Sep: 47 numbers - 38 person, 6 unassigned, 2 queue, 1 menu. Owed: test 1.11.", "1.11"),
-    ("15", "9.4", "1.1", "Permission per operation, shadow mode",
-     "part", "Numbers, locations, contacts, call queues",
-     "Logging only, nobody is refused yet. After a quiet week, drop the override so it enforces. Campaign, AI, SMS, CRM, fax, calendar, billing and video routers are still sign-in-only.", "9.4"),
+    ("9.7", "Bulk actions and people lifecycle", "1.5",
+     "Bulk delete and bulk admin rights, a removed-people tab with a 72-hour restore",
+     "test", "Already working, and the audit row was wrong: removing somebody has not wiped numbers' routing for some time, the Removed tab restores within 72 hours, and bulk role, suspend, sign-out and remove all exist.",
+     "Run the removal and restore on a test company once. Bulk deleting numbers is still not built.", "9.7"),
+    ("6.2", "Own handsets versus ours", "1.5",
+     "A per-device flag and a buy-from-us path",
+     "part", "The flag is built and live: each phone records whether the customer brought it or we supplied it.",
+     "There is no path to buy a handset from us. That is procurement, not code.", "6.2"),
 
-    ("A", "9.8", "1.1", "SCIM user lifecycle",
-     "later", "-", "Design only, after day 10.", "9.8"),
-    ("B", "9.9", "1.4", "SAML with named identity providers",
-     "later", "default-api (built, switched off)",
-     "Turning it on with real providers is after day 10.", "9.9"),
-    ("C", "1.12", "1.3", "Releasing a number at the carrier",
-     "later", "DIDWW v3 release call",
-     "Needs the wholesale API contact. The cooling-off sits in front of it but does not fix it.", "1.12"),
-    ("D", "1.6", "1.3", "Toll-free numbers",
-     "later", "-", "Inventory and billing rule never determined; needs a carrier inventory check first.", "1.6"),
-    ("E", "9.1", "1.2", "Per-site billing and office maximums",
-     "later", "-", "Product decision first.", "9.1"),
+    ("9.8", "SCIM user lifecycle", "1.1",
+     "People created, updated and switched off by the identity provider",
+     "no", "Not started, by agreement: design only, after day 10.",
+     "Everything.", "9.8"),
 ]
 
-COLS = ["Item", "Audit row", "Division", "What it is", "State", "Where it lives", "What is left", "Test id", "Owner", "Progress", "Notes"]
-WIDTHS = [7, 11, 26, 46, 20, 40, 78, 8, 16, 13, 30]
+# item, audit row(s), division, what was built, where it lives
+WORK = [
+    ("0.1-0.7", "10.10, 9.7, 6.2, 1.14, 2.5, 9.3, 9.4", "Seven findings checked and corrected: they were already working",
+     "The audit said these were broken or missing. Reading the running build showed otherwise, so the rows and their tests were corrected instead of rebuilding anything."),
+    ("1", "9.6", "The My Phone lock leak: stale finding, nothing to fix",
+     "The rebuilt page carries no company-governed control, so there was nothing to lock."),
+    ("2", "2.4", "Hours editor takes several opening times a day", "Shared business-hours dialog, used by seven editors."),
+    ("3", "9.10", "Company Rules > Change log screen", "Reads the settings history, the sign-in audit and the new server log."),
+    ("4", "9.1", "Moving a person between locations: proved, not built", "Already saved the location."),
+    ("5", "-", "Authentication on the call manager's open routes",
+     "Anyone on the internet could hang up or transfer any call. Now refused: verified from outside the box."),
+    ("6", "9.9", "Retire the master OTP: YOUR DECISION", "Nothing staged; it is a policy call, not a code change."),
+    ("7", "6.2", "Who supplied each handset", "Column on the phone record, plus the Add and Edit forms."),
+    ("8", "1.7", "Number-buying code put back into the source",
+     "Far more than the audit said: the whole carrier migration, the number inventory and the included-number entitlement existed only as compiled files."),
+    ("9", "9.10", "Every admin change is recorded", "A recorder on seven parts of the API."),
+    ("10", "9.6", "A role starts people on a settings template", "Default permissions, the Add person form, and the server side."),
+    ("11", "2.5", "A holiday can open with reduced hours", "Company > Holidays and the switch."),
+    ("12", "9.2", "Opening hours per location", "Locations table and the switch."),
+    ("13", "1.2, 1.12", "Release waits 30 days, swap a number, 30 per person", "The API and the Numbers screens."),
+    ("14", "1.11", "Every number records what it belongs to", "Two columns kept in step by the system itself; 47 existing numbers filled in."),
+    ("15", "9.4", "Permission checks on four more parts of the API", "Logging only for now, by design."),
+]
+
+FCOLS = ["Row", "Feature", "Division", "What the plan asked for", "Done?", "Where it stands", "What is still missing", "Test id", "Owner", "Progress", "Notes"]
+FWIDTHS = [7, 30, 26, 52, 20, 74, 74, 8, 16, 13, 28]
+WCOLS = ["Item", "Audit row", "What was built", "Where it lives"]
+WWIDTHS = [10, 26, 52, 96]
 
 
-def rec(it):
-    item, rows, div, what, state, where, left, test = it
-    return [item, rows, DIV[div], what, STATES[state][0], where, left, test, "", "", ""]
-
-
-def sheet(ws, items):
-    ws.append(COLS)
-    for c in range(1, len(COLS) + 1):
+def head(ws, cols, widths):
+    ws.append(cols)
+    for c in range(1, len(cols) + 1):
         cell = ws.cell(row=1, column=c)
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="1F3864")
         cell.alignment = Alignment(vertical="center", wrap_text=True)
-        ws.column_dimensions[get_column_letter(c)].width = WIDTHS[c - 1]
-    for it in items:
-        ws.append(rec(it))
+        ws.column_dimensions[get_column_letter(c)].width = widths[c - 1]
+
+
+def wrap_row(ws, n, cols):
+    for c in range(1, cols + 1):
+        ws.cell(row=n, column=c).alignment = Alignment(vertical="top", wrap_text=True)
+
+
+def feature_sheet(ws, items):
+    head(ws, FCOLS, FWIDTHS)
+    for row, feature, div, asked, answer, stands, missing, test in items:
+        ws.append([row, feature, DIV[div], asked, ANSWERS[answer][0], stands, missing, test, "", "", ""])
         n = ws.max_row
-        for c in range(1, len(COLS) + 1):
-            ws.cell(row=n, column=c).alignment = Alignment(vertical="top", wrap_text=True)
-        ws.cell(row=n, column=5).fill = PatternFill("solid", fgColor=STATES[it[4]][1])
-        if it[4] == "owner":
-            ws.cell(row=n, column=5).font = Font(bold=True, color="C62828")
-    ws.freeze_panes = "D2"
-    ws.auto_filter.ref = f"A1:{get_column_letter(len(COLS))}{ws.max_row}"
+        wrap_row(ws, n, len(FCOLS))
+        ws.cell(row=n, column=5).fill = PatternFill("solid", fgColor=ANSWERS[answer][1])
+        if answer == "no":
+            ws.cell(row=n, column=5).font = Font(bold=True, color="B71C1C")
+    ws.freeze_panes = "C2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(FCOLS))}{ws.max_row}"
     dv = DataValidation(type="list", formula1='"Not started,In progress,Blocked,Done"', allow_blank=True)
     ws.add_data_validation(dv)
     dv.add(f"J2:J{max(ws.max_row, 2)}")
 
 
-DONE = {"live", "none"}
-PENDING = {"proof", "part", "owner", "later"}
-
 wb = Workbook()
-sheet(wb.active, ITEMS)
-wb.active.title = "All"
-sheet(wb.create_sheet("Done"), [i for i in ITEMS if i[4] in DONE])
-sheet(wb.create_sheet("Still to do"), [i for i in ITEMS if i[4] in PENDING])
+feature_sheet(wb.active, FEATURES)
+wb.active.title = "Section 1 features"
+feature_sheet(wb.create_sheet("Done"), [f for f in FEATURES if f[4] in ("done", "test")])
+feature_sheet(wb.create_sheet("Not done yet"), [f for f in FEATURES if f[4] in ("part", "no")])
+
+ws = wb.create_sheet("Work done 14 Sep")
+head(ws, WCOLS, WWIDTHS)
+for item in WORK:
+    ws.append(list(item))
+    wrap_row(ws, ws.max_row, len(WCOLS))
+ws.freeze_panes = "A2"
 
 legend = wb.create_sheet("Read me")
-legend.append(["Section 1 - company, people, roles & locations. State on 14 September 2026."])
+legend.append(["Section 1 - company, people, roles & locations. Where it stands on 14 September 2026."])
 legend.append([])
-legend.append(["Every item was built and, at 14:10 UTC, applied to production by the owner: the call manager guard, "
-               "eight API patches with one restart, and two router patches with one restart. Each was verified afterwards "
-               "from the build host by patch marker, restart time and a live probe."])
+legend.append(["Everything built on 14 September is running on production. The owner applied it at 14:10 that day: "
+               "the call manager guard, eight changes to the API with one restart, and two changes to the switch with one restart. "
+               "Each was checked afterwards from the build machine."])
 legend.append([])
-legend.append(["State", "Meaning"])
-legend.append(["Live", "In the running build and probed. Nothing owed."])
-legend.append(["Live, proof owed", "In the running build, but its test script has not been run on a real company with a real phone. "
-                                   "The 10-day plan counts a row as done only when that passes."])
-legend.append(["Live, part still open", "Working, with a named piece still missing underneath. Read 'What is left'."])
-legend.append(["Not needed", "The audit finding was stale; the row and its test were corrected instead."])
-legend.append(["Owner decision", "Waiting on you, not on work."])
-legend.append(["After day 10", "Deliberately out of the ten days."])
+legend.append(["Answer", "Meaning"])
+legend.append(["Done", "Working, and nothing is owed."])
+legend.append(["Done, needs testing", "Working on production, but nobody has yet run its test with a real company and a real phone. "
+                                      "The ten-day plan only counts a row as finished once that passes."])
+legend.append(["Partly done", "The main piece works; a named piece is still missing. Read 'What is still missing'."])
+legend.append(["Not done", "Not built."])
 legend.append([])
-legend.append(["The three things that need a person", ""])
-legend.append(["1. Retire the master OTP", "One fixed six-digit code is a live second factor from 17 addresses, shared across portals. "
-                                           "It was used again on the morning of 14 Sep. Removing it is a policy decision, not a code change."])
-legend.append(["2. Run the test scripts", "Most rows are 'proof owed'. They need a test company, a phone and about a day."])
-legend.append(["3. Enforce the permission guards", "They log what they would refuse and refuse nothing. After a quiet week, "
-                                                   "check the log and switch them on: grep -h \"would have refused\" /root/.pm2/logs/default-api-out-*.log"])
+legend.append(["The short version", ""])
+legend.append(["Finished", "1 feature needs nothing."])
+legend.append(["Working, needs a test", "10 features. This is about a day of testing, not more building."])
+legend.append(["Partly done", "7 features, each with one named gap."])
+legend.append(["Not done", "4 features: toll-free numbers, per-person permission filtering, SCIM, and sign-in security."])
+legend.append([])
+legend.append(["The three things that need a person, not a patch", ""])
+legend.append(["1. Retire the master OTP", "One fixed six-digit code still works as a second factor from 17 addresses and is shared across portals. "
+                                           "It was used again on the morning of 14 September. This is your decision."])
+legend.append(["2. Run the test scripts", "Ten features are working but unproven. They need a test company, a phone and about a day."])
+legend.append(["3. Turn the permission checks on", "They currently write down what they would have refused and refuse nothing. After a quiet week, read the log and switch them on."])
 legend.column_dimensions["A"].width = 34
-legend.column_dimensions["B"].width = 120
+legend.column_dimensions["B"].width = 118
 for row in legend.iter_rows():
     for c in row:
         c.alignment = Alignment(vertical="top", wrap_text=True)
 legend["A1"].font = Font(bold=True, size=13)
-legend["A5"].font = Font(bold=True)
-legend["B5"].font = Font(bold=True)
-legend["A13"].font = Font(bold=True)
+for cell in ("A5", "B5", "A11", "A17"):
+    legend[cell].font = Font(bold=True)
 
 out = HERE / "section-1-status.xlsx"
 wb.save(out)
@@ -201,15 +247,13 @@ wb.save(out)
 csv_path = HERE / "section-1-status.csv"
 with open(csv_path, "w", newline="", encoding="utf-8") as fh:
     w = csv.writer(fh)
-    w.writerow(COLS)
-    for it in ITEMS:
-        row = rec(it)
+    w.writerow(FCOLS)
+    for row, feature, div, asked, answer, stands, missing, test in FEATURES:
         # Google Sheets turns 9.10 into 9.1 on import; a formula string survives as text.
-        row[1] = '="%s"' % row[1]
-        row[7] = '="%s"' % row[7]
-        w.writerow(row)
+        w.writerow(['="%s"' % row, feature, DIV[div], asked, ANSWERS[answer][0], stands, missing, '="%s"' % test, "", "", ""])
 
 counts = {}
-for it in ITEMS:
-    counts[STATES[it[4]][0]] = counts.get(STATES[it[4]][0], 0) + 1
-print("items", len(ITEMS), counts, "->", out.name, "+", csv_path.name)
+for f in FEATURES:
+    counts[ANSWERS[f[4]][0]] = counts.get(ANSWERS[f[4]][0], 0) + 1
+print("features", len(FEATURES), counts)
+print("work items", len(WORK), "->", out.name, "+", csv_path.name)
