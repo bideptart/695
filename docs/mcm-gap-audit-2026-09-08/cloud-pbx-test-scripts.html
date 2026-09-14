@@ -1655,7 +1655,14 @@ A route outside those four (e.g. a queue edit) is auth-only — Sub can still ed
 belongs to location B. Record which route let it through; that is the gap, not a failure of (4).</p>
 <p><strong>Control.</strong> widen Sub's scope to <code>Whole company</code>, repeat (4) → 200.</p>
 <p><strong>Evidence.</strong> the two HTTP codes; <code>pm2 logs default-api | grep -i "scope"</code> for the refusal line;
-screenshot of the greyed row; <code>POST /api/person/scope</code> payload.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-4" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.4</span><h3>Role-based access control</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> as 9.3; Agent 2 signed in with their own token <code>$A</code>; the Owner's token <code>$O</code>.</p>
+screenshot of the greyed row; <code>POST /api/person/scope</code> payload.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-4" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.4</span><h3>Role-based access control</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.4"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Shadow guards (built 14 Sep; staged as patch_permissions_shadow.py after patch_number_pool.py): as
+an AGENT whose role tree has virtual_numbers…assign_number = false, assign a number from Numbers ›
+Unused → it still succeeds (shadow mode) and <code>/root/.pm2/logs/default-api-out.log</code> gains
+<code>permissionGuard: report mode, would have refused</code> with key
+<code>virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number</code>, the role and the route. As ADMIN
+nothing is logged. Same for a location save (SITE.add/edit), a contact save (contact.action.*)
+and a queue save (QUEUE.add/edit).</p>
+<p><strong>Setup.</strong> as 9.3; Agent 2 signed in with their own token <code>$A</code>; the Owner's token <code>$O</code>.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Agent 2 opens <code>Roles</code>, <code>Admin scope</code>, <code>People</code> — the sidebar hides them or the page refuses.</li>
