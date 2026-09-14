@@ -5,7 +5,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { getCallQueueInvolvements } from '@/services/api';
 import { getMonitoringLiveCalls } from '@/pages/monitoring/live-call-helpers';
-import { readCampaignRingContact, sameSipContact } from '@/lib/campaign-join-state';
+import { CAMPAIGN_RING_STORAGE_KEY, readCampaignRingContact, sameSipContact } from '@/lib/campaign-join-state';
 import {
   buildAgentWorkList,
   type AgentReadiness,
@@ -118,12 +118,31 @@ export const useAgentWorkList = (): AgentWorkList => {
           ? 'off'
           : 'unknown';
 
+  /* Re-read whenever another window moves the ring (the storage event fires
+     in the OTHER windows) and on a slow tick, so this window's sentence about
+     where calls ring is never a stale one from when it was opened (14 Sep:
+     it said "waiting for the switch to ring you" while the switch rang, and
+     auto-answered, another window). */
+  const [ringVersion, setRingVersion] = useState(0);
+  useEffect(() => {
+    const bump = () => setRingVersion((v) => v + 1);
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === CAMPAIGN_RING_STORAGE_KEY) bump();
+    };
+    window.addEventListener('storage', onStorage);
+    const id = window.setInterval(bump, 5000);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.clearInterval(id);
+    };
+  }, []);
   const ringIsElsewhere = useMemo(() => {
+    void ringVersion;
     if (!campaignId) return false;
     const stored = readCampaignRingContact(campaignId);
     if (!stored || !sipContact) return false;
     return !sameSipContact(stored, sipContact);
-  }, [campaignId, sipContact]);
+  }, [campaignId, sipContact, ringVersion]);
 
   const readiness: AgentReadiness = {
     duty,

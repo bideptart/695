@@ -24,6 +24,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
+import { decideRingClaim } from '@/lib/ring-claim';
 import { getRunningCampaigns, makeCallQueueAvailable } from '@/services/api';
 
 /* The campaigns workspace (`/my-campaigns`) joins an assigned agent to a
@@ -242,6 +243,63 @@ const CampaignAutoJoiner = () => {
     // Only the duty transition matters here; the rest is read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myDuty?.duty, enabled, ownsRing]);
+
+  /* The window the agent is looking at takes the ring. Until 14 Sep the
+     election only decided which window may join; moving a ring that already
+     pointed at another window was a button, and a call was auto-answered in
+     a window the owner was not looking at. Now the elected window, once it
+     has held the election for a moment, points the campaign at itself. The
+     rule is in lib/ring-claim.ts; this is the timing and the write. */
+  const ownedSinceRef = useRef<number>(0);
+  const claimingRef = useRef(false);
+  useEffect(() => {
+    if (!enabled || !ownsRing) {
+      ownedSinceRef.current = 0;
+      return;
+    }
+    if (!ownedSinceRef.current) ownedSinceRef.current = Date.now();
+    const hasLiveCall = Object.values(sessions || {}).some((session: any) => {
+      const status = String(session?.status || '').toLowerCase();
+      return Boolean(status) && !['ended', 'failed'].includes(status);
+    });
+    const decision = decideRingClaim({
+      ownsRing,
+      ownedForMs: Date.now() - ownedSinceRef.current,
+      ringRecord: browserRing,
+      sipContact: String(sipContact || ''),
+      isRegistered: Boolean(isRegistered),
+      hasLiveCall,
+    });
+    if (!decision.claim || claimingRef.current) return;
+    const campaign = (campaignList as any[]).find((row: any) => String(row?._id || '') === decision.campaignId);
+    claimingRef.current = true;
+    (async () => {
+      try {
+        if (!campaign || isServerDialed(campaign?.dialMethod)) {
+          await makeCallQueueAvailable({
+            campaign_uuid: decision.campaignId,
+            status: 'Available',
+            state: 'Waiting',
+            sip_contact: sipContact,
+          });
+        }
+        writeCampaignRingContact(decision.campaignId, sipContact);
+        setRingRecordVersion((version) => version + 1);
+        if (String(joinedCampaignId || '') !== decision.campaignId) {
+          setJoinedCampaignId(decision.campaignId);
+          if (campaign) setActiveCampaign({ ...campaign, selectedCallerId: getRandomCallerId(campaign) });
+        }
+        console.log(`[campaign] this window took the ring for ${decision.campaignId} (${sipContact})`);
+      } catch (error) {
+        console.error('[campaign] could not move the ring to this window', error);
+      } finally {
+        claimingRef.current = false;
+      }
+    })();
+    /* tabsVersion ticks every 5 s with the heartbeat, which is what re-runs
+       this once the settle time has passed. */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, ownsRing, tabsVersion, browserRing.campaignId, browserRing.contact, sipContact, isRegistered, sessions]);
 
   useEffect(() => {
     if (!enabled || !ownsRing || isCampaignListLoading || pending) return;

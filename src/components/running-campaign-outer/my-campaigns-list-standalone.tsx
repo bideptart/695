@@ -43,6 +43,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
 import CampaignLeaveDialog from './campaign-leave-dialog';
+import { decideRingClaim } from '@/lib/ring-claim';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { CAMPAIGN_STATUS_CONST, CAMPAIGN_TYPE_NAME } from '@/pages/auto-dialer/campaign/const';
@@ -946,6 +947,59 @@ const MyCampaignListStandalone = () => {
       setCampaignActionPendingId(null);
     }
   };
+
+  /* The window the agent is looking at takes the ring by itself - the same
+     move as "Ring this tab instead", made when this window has been the
+     elected owner for a moment and the ring points elsewhere. Quiet: no
+     toast, no dialer thrown open. Rule in lib/ring-claim.ts. */
+  const ownedSinceRef = useRef<number>(0);
+  const claimingRef = useRef(false);
+  useEffect(() => {
+    if (!ownsRing) {
+      ownedSinceRef.current = 0;
+      return;
+    }
+    if (!ownedSinceRef.current) ownedSinceRef.current = Date.now();
+    const hasLiveCall = Object.values(sessions || {}).some((sessionItem: any) => {
+      const status = String(sessionItem?.status || '').toLowerCase();
+      return Boolean(status) && !['ended', 'failed'].includes(status);
+    });
+    const decision = decideRingClaim({
+      ownsRing,
+      ownedForMs: Date.now() - ownedSinceRef.current,
+      ringRecord: browserRing,
+      sipContact: String(sipContact || ''),
+      isRegistered: Boolean(isRegistered),
+      hasLiveCall,
+    });
+    if (!decision.claim || claimingRef.current || campaignActionPendingId) return;
+    const campaign = (campaignList as any[]).find((row: any) => String(row?._id || '') === decision.campaignId);
+    claimingRef.current = true;
+    (async () => {
+      try {
+        if (!campaign || isServerDialed(campaign?.dialMethod)) {
+          await makeCallQueueAvailable({
+            campaign_uuid: decision.campaignId,
+            status: 'Available',
+            state: 'Waiting',
+            sip_contact: sipContact,
+          });
+        }
+        recordRingHere(decision.campaignId);
+        if (String(joinedCampaignId || '') !== decision.campaignId) {
+          setJoinedCampaignId(decision.campaignId);
+          setRosterCampaignId(decision.campaignId);
+          if (campaign) setActiveCampaign({ ...campaign, selectedCallerId: getRandomCallerId(campaign) });
+        }
+        console.log(`[campaign] this window took the ring for ${decision.campaignId} (${sipContact})`);
+      } catch (error) {
+        console.error('[campaign] could not move the ring to this window', error);
+      } finally {
+        claimingRef.current = false;
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownsRing, tabsVersion, browserRing.campaignId, browserRing.contact, sipContact, isRegistered, sessions, campaignActionPendingId]);
 
   const handleJoinCampaign = async (campaign: any, options: { replacing?: boolean } = {}) => {
     if (joinedCampaignId === campaign?._id || campaignActionPendingId) return;
