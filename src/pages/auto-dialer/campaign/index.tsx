@@ -30,6 +30,7 @@ import type { IAutoDialer } from '../power-predictive/campaign-list';
 
 import AddEditCampaign from './add-edit-campaign';
 import AgentDetailsModal from './modal/agent-details-modal';
+import StartPreflight from './start-preflight';
 import { DIALER_TYPE } from './add-edit-campaign/consts';
 import type { CampaignAnalytics } from './campaign-ui';
 import {
@@ -413,7 +414,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     queryClient.invalidateQueries({ queryKey: ['campaignListForKpis'] });
   };
 
-  const { mutate: mutateStatus } = useMutation({
+  const { mutate: mutateStatus, isPending: isTogglingStatus } = useMutation({
     mutationFn: (payload: any) => playPauseCampaign(payload),
     onSuccess: (data: any, variables: any) => {
       if (data?.status !== 200) return;
@@ -532,11 +533,21 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   });
 
   /* ── row actions ──────────────────────────────────────────────────── */
-  const onPlayPause = (data: any) =>
+  /* Pausing is instant - it stops something that is already happening and the
+     row says so. STARTING asks first, because "Running" is the one state this
+     product has been able to show while placing no call at all: a preview
+     campaign nobody has joined, a shut calling window, an empty contact list.
+     The panel says which of those is true before the campaign goes green. */
+  const [startConfirm, setStartConfirm] = useState<any>(null);
+  const applyStatusChange = (data: any) =>
     mutateStatus({
       campaignId: data?._id,
       campaignStatus: data?.campaignStatus === 'PROCESSING' ? 'PAUSE' : 'PROCESSING',
     });
+  const onPlayPause = (data: any) => {
+    if (data?.campaignStatus === 'PROCESSING') return applyStatusChange(data);
+    return setStartConfirm(data);
+  };
 
   const onReSchedule = (data: any) =>
     mutateStatus({ campaignId: data?._id, campaignStatus: 'RESCHEDULED' });
@@ -785,6 +796,24 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                 {pause.title}
               </span>
             ) : null}
+            {/* Why it is not dialling, ON the row rather than inside a tooltip.
+                The engine has always sent this sentence - "No agent has joined
+                the campaign yet." - and the chip has always hidden it behind a
+                hover, which is why a campaign could read "Running" at a glance
+                for half an hour while calling nobody. A campaign that IS
+                dialling says nothing extra; there is nothing to explain. */}
+            {!pause && health.tone !== 'good' && board?.health?.reason ? (
+              <span
+                className="src"
+                style={{
+                  maxWidth: 260,
+                  color: health.tone === 'crit' ? '#b42318' : '#b54708',
+                }}
+                title={board.health.reason}
+              >
+                {board.health.reason}
+              </span>
+            ) : null}
             <span className="src num">
               {num(board?.calls?.linesInUse)} call{num(board?.calls?.linesInUse) === 1 ? '' : 's'}{' '}
               up · {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
@@ -1029,7 +1058,10 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
               className={`fchip${statusFilter === value ? ' on' : ''}`}
               onClick={() => setStatusFilter(value)}
             >
-              {value === 'PROCESSING' ? <span className="dot green" /> : null}
+              {/* The green dot is a live signal, not a decoration: it shows only
+                  while at least one campaign is actually running. A dot on an
+                  empty "Running" list read as an error (owner, 14 Sep). */}
+              {value === 'PROCESSING' && kpis.running > 0 ? <span className="dot green" /> : null}
               {label}
             </button>
           ))}
@@ -1147,6 +1179,21 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           }}
         />
       )}
+      {startConfirm ? (
+        <StartPreflight
+          campaign={startConfirm}
+          /* The engine's own board when it has one, so the panel counts the
+             contacts and the people the dialer counts, not a second opinion. */
+          board={liveBoardFor(startConfirm?._id)}
+          open
+          loading={isTogglingStatus}
+          onCancel={() => setStartConfirm(null)}
+          onConfirm={() => {
+            applyStatusChange(startConfirm);
+            setStartConfirm(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 };
