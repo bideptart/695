@@ -426,6 +426,24 @@ export const allNumbersList = (data?: any) => {
 
 /* Query params, not a body: this endpoint is a GET. company_uuid is required
    and the server rejects one that does not match the caller's own. */
+export const pendingReleaseList = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.PENDING_RELEASE_LIST.METHOD,
+    url: routes.PENDING_RELEASE_LIST.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const undoRelease = (uuid: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.UNDO_RELEASE.METHOD,
+    url: `${routes.UNDO_RELEASE.URL}/${uuid}`,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
 export const releasedNumbersList = (data?: any) => {
   return apiClient({
     method: routes.RELEASED_NUMBERS_LIST.METHOD,

@@ -217,7 +217,11 @@ switch falls back to the oldest active number — the call still rings, nothing 
 <p><strong>Control.</strong> a company that never chose a main number: the mobile shows the company's oldest
 number, exactly as before 14 Sep.</p>
 <p><strong>Evidence.</strong> screenshots of the badge; the mobile's display in 2-4; router lines; <code>SELECT settings
-FROM &lt;tenant&gt;.company_settings WHERE section='numbers'</code>.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-2" data-mod="01" data-status="WORKING"><header><span class="tid">1.2</span><h3>DID assignment (direct number per user)</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 1.2"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> one unassigned number in <code>Unused numbers</code>; Agent 2 in the console; outside mobile.</p>
+FROM &lt;tenant&gt;.company_settings WHERE section='numbers'</code>.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-2" data-mod="01" data-status="WORKING"><header><span class="tid">1.2</span><h3>DID assignment (direct number per user)</h3><span class="chip" style="--c:#2E7D32">WORKING</span><div class="verdict" role="radiogroup" aria-label="Result for 1.2"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Swap (built 14 Sep): Numbers › In use → a person's number → row action <code>Swap Number</code> → pick a
+spare → <code>Swap</code>: the person now holds the new number (People drawer / All numbers) and the old one
+is in <code>Unused</code>. Cap (server half staged): a person holding 30 numbers is refused the 31st with
+<code>… already has 30 numbers …</code> and nothing changes.</p>
+<p><strong>Setup.</strong> one unassigned number in <code>Unused numbers</code>; Agent 2 in the console; outside mobile.</p>
 <p><strong>Steps.</strong></p>
 <ol>
 <li>Numbers → <code>Unused numbers</code> → on the row press <code>Assign Number</code> (tooltip). Dialog:
@@ -344,7 +348,12 @@ but not yet carried out.</code> (this is the defect, and the screen says so — 
 <p><strong>Control.</strong> dialling <code>2001</code> from Agent 1's console DOES ring the room phone (internal path
 works; only number→room is missing).</p>
 <p><strong>Evidence.</strong> five router excerpts; five call-history rows (two with a failed/short status);
-screenshot of the by-line banner; <code>forward_call_actions.call_handling.business_hours</code> JSON.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-12" data-mod="01" data-status="PARTIAL"><header><span class="tid">1.12</span><h3>Reserved / unassigned number pool</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 1.12"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> a cheap TEST number you are willing to lose; carrier portal login for the DIDWW
+screenshot of the by-line banner; <code>forward_call_actions.call_handling.business_hours</code> JSON.</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-12" data-mod="01" data-status="PARTIAL"><header><span class="tid">1.12</span><h3>Reserved / unassigned number pool</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 1.12"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Cooling-off (built 14 Sep; server half staged as patch_number_pool.py): Numbers › All → a spare
+number → <code>Release</code> → confirm. It vanishes from All/Unused; Numbers › <code>Released</code> shows it under
+<code>Leaving the account soon</code> with <code>Goes back on &lt;date&gt; (30 days left)</code> → <code>Bring back</code> → it is back in
+<code>Unused</code>, unassigned, no forwarding. <code>SELECT deleted_at FROM did_numbers WHERE did_number=…</code> shows
+the timestamp while pending and NULL after Bring back.</p>
+<p><strong>Setup.</strong> a cheap TEST number you are willing to lose; carrier portal login for the DIDWW
 account; a person (User X) who owns a number and is about to be removed.</p>
 <p><strong>Steps.</strong></p>
 <ol>

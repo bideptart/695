@@ -934,6 +934,15 @@ export const routes = {
     METHOD: 'GET',
     URL: '/api/did/released-number-listing',
   },
+  /* 30-day cooling-off after Release (audit row 1.12). */
+  PENDING_RELEASE_LIST: {
+    METHOD: 'GET',
+    URL: '/api/did/pending-release',
+  },
+  UNDO_RELEASE: {
+    METHOD: 'POST',
+    URL: '/api/did/undo-release',
+  },
   DELETE_MEMBER: {
     METHOD: 'DELETE',
     URL: '/api/user/delete',

@@ -17,7 +17,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { SearchLine, Plus } from '@/assets/icons';
 import UpsertCallForwarding from '../set-number-forwarding';
 import AssignDIDNumber from '../assign-did';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import PendingReleasePanel from './pending-release-panel';
+import SwapNumberDialog from './swap-number-dialog';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import SideDrawer from '@/components/custom/side-drawer';
 import CustomTooltip from '@/components/custom/custom-tooltip';
@@ -34,6 +36,8 @@ import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { featuresLookUp, featuresObj } from '../all-numbers/constants';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { canEditLabel, isRouted, labelOf } from '@/lib/number-labels';
+import { getSection, saveSection } from '@/lib/company-settings-api';
+import { MAIN_NUMBER_SECTION, isMainNumber, mainNumberSettings } from '@/lib/main-number';
 import EditNumberLabel from '../edit-label';
 import NumbersByLine from '../by-line';
 
@@ -154,6 +158,7 @@ interface INumberListState {
   deleteConfirmationAlert: boolean;
   removeConfirmationAlert: boolean;
   releaseConfirmationAlert: boolean;
+  swapNumber: boolean;
   editLabel: boolean;
 }
 
@@ -180,9 +185,39 @@ const NumberList = () => {
     deleteConfirmationAlert: false,
     removeConfirmationAlert: false,
     releaseConfirmationAlert: false,
+    swapNumber: false,
     editLabel: false,
   });
   const queryClient: any = useQueryClient();
+
+  /* The company's main number: the caller ID the switch presents on outside
+     forwards and mobile legs, and the home country for the calling rules.
+     Stored as the "numbers" company-settings section; unset means the switch
+     uses the company's oldest number, as it always did (lib/main-number.ts). */
+  const { data: mainNumberSection } = useQuery({
+    queryKey: ['companySettingsSection', MAIN_NUMBER_SECTION],
+    queryFn: () => getSection(MAIN_NUMBER_SECTION),
+    staleTime: 60_000,
+  });
+  const mainNumber = mainNumberSection?.settings || null;
+  const { mutate: mutateMakeMain, isPending: isPendingMakeMain } = useMutation({
+    mutationFn: (did: any) =>
+      saveSection({
+        section: MAIN_NUMBER_SECTION,
+        settings: mainNumberSettings(did),
+        version: mainNumberSection?.version,
+      }),
+    onSuccess: (_result, did: any) => {
+      handleAlert({ type: 'success', text: `${did?.did_number} is now the main number.` });
+      queryClient.invalidateQueries({ queryKey: ['companySettingsSection', MAIN_NUMBER_SECTION] });
+    },
+    onError: (error: any) => {
+      handleAlert({
+        type: 'error',
+        text: error?.response?.data?.message || error?.message || 'The main number could not be saved.',
+      });
+    },
+  });
   const { features } = useCompanyFeatures();
   const virtualNumberAccess = features?.plan_features?.virtual_numbers || {};
 
@@ -271,7 +306,7 @@ const NumberList = () => {
       handleAlert({
         text:
           data?.data?.data?.message ||
-          'Number released. It has been given back and will not be billed again.',
+          'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.',
         type: 'success',
       });
       closeAlert('releaseConfirmationAlert');
@@ -345,6 +380,14 @@ const NumberList = () => {
           return (
             <div className="flex items-center gap-2">
               <NumberWithFlag number={data?.did_number} />
+              {isMainNumber(mainNumber, data) ? (
+                <span
+                  title="The company's main number: shown as caller ID on outside forwards and mobile legs, and used as the home country for the calling rules."
+                  className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white"
+                >
+                  Main
+                </span>
+              ) : null}
               {data?.is_fax_enabled && (
                 <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                   FAX
@@ -587,6 +630,15 @@ const NumberList = () => {
         const removeAssignmentAction =
           data?.User && virtualNumberAccess?.action?.assign_number
             ? [
+                /* Swap: the person keeps a number throughout (audit row 1.2). */
+                createAction(
+                  2,
+                  'Swap Number',
+                  'AssignNumberIcon',
+                  'w-5 h-5',
+                  neutral,
+                  'swapNumber',
+                ),
                 createAction(
                   2,
                   'Remove Assignment',
@@ -625,6 +677,27 @@ const NumberList = () => {
           ...editLabelAction,
         ];
 
+        /* Only a voice number can be the main number, and only an admin who may
+           set forwarding may choose it; the current main number shows a badge
+           instead of the action. */
+        const makeMainAction =
+          !data?.is_fax_enabled &&
+          !isMainNumber(mainNumber, data) &&
+          virtualNumberAccess?.action?.set_forwarding
+            ? [
+                {
+                  id: 7,
+                  tooltipText: 'Make main number',
+                  icon: 'Star',
+                  iconClass: 'w-5 h-5',
+                  className: neutral,
+                  cb: () => {
+                    if (!isPendingMakeMain) mutateMakeMain(data);
+                  },
+                },
+              ]
+            : [];
+
         const actions = data?.is_fax_enabled
           ? faxActions
           : [
@@ -632,6 +705,7 @@ const NumberList = () => {
               ...setForwardingActions,
               ...updateForwardingActions,
               ...editLabelAction,
+              ...makeMainAction,
               ...releaseNumberAction,
             ];
 
@@ -655,7 +729,7 @@ const NumberList = () => {
     });
 
     return base;
-  }, [view.showFeatures, virtualNumberAccess]);
+  }, [view.showFeatures, virtualNumberAccess, mainNumber, isPendingMakeMain, mutateMakeMain]);
 
   const selected = numberState.selectedDID;
   const releaseBlocked = Boolean(selected?.User) || Boolean(selected?.forward_call_actions);
@@ -731,6 +805,10 @@ const NumberList = () => {
               onEditLabel={(did) => handleNumberState(did, 'editLabel')}
             />
           ) : (
+            <>
+            {view.isArchive ? (
+              <PendingReleasePanel canUndo={Boolean(virtualNumberAccess?.action?.assign_number)} />
+            ) : null}
             <TableManager
               {...{
                 fetcherKey: view.fetcherKey,
@@ -743,6 +821,7 @@ const NumberList = () => {
                 ...(view.emptyDescription ? { descriptionEmptyTable: view.emptyDescription } : {}),
               }}
             />
+            </>
           )}
 
           {openDrawer && (
@@ -816,6 +895,14 @@ const NumberList = () => {
         />
       )}
 
+      {numberState.swapNumber && (
+        <SwapNumberDialog
+          open={numberState.swapNumber}
+          number={selected}
+          onClose={() => closeAlert('swapNumber')}
+        />
+      )}
+
       {numberState.releaseConfirmationAlert && (
         <AlertConfirm
           {...{
@@ -825,7 +912,7 @@ const NumberList = () => {
             setOpen: () => closeAlert('releaseConfirmationAlert'),
             descriptionTextComp: releaseBlocked
               ? ' You must remove the assignment or forwarding before releasing this number.'
-              : 'Give this number back to the carrier? Billing for it stops and it will no longer reach you. It may then be issued to somebody else, so you cannot get it back. To stop it taking calls but keep the number, use Remove forwarding instead.',
+              : 'Release this number? It stops taking calls now and is kept for 30 days, during which you can bring it back from the Released tab. After that it goes back to the carrier and may be issued to somebody else, so you cannot get it back. To stop it taking calls but keep the number, use Remove forwarding instead.',
             confirmBtnDisabled: releaseBlocked,
           }}
         />

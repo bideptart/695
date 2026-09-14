@@ -170,6 +170,7 @@ exports.NUMBER_RULES = [
     { method: "POST", path: P("/assign-to-ivr"), action: "numbers.assign.menu", entity_type: "number", summary: "Pointed a number at a menu" },
     { method: "POST", path: P("/call-forwarding"), action: "numbers.forwarding", entity_type: "number", summary: "Changed a number's forwarding" },
     { method: "GET", path: P("/release-forwarding/:did_number"), action: "numbers.forwarding.release", entity_type: "number", entity: "did_number", summary: "Released a number's forwarding" },
+    { method: "POST", path: P("/undo-release/:uuid"), action: "numbers.release.undo", entity_type: "number", summary: "Brought a released number back" },
     { method: "PATCH", path: P("/:uuid"), action: "numbers.label", entity_type: "number", summary: (r) => { var _a; return `Labelled a number "${((_a = r.body) === null || _a === void 0 ? void 0 : _a.did_name) || ""}"`; } },
 ];
 exports.NUMBER_RELEASE_RULES = [
