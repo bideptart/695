@@ -130,11 +130,20 @@ var LINE_TYPES = [
   FORWARD_TYPES.IVR,
   FORWARD_TYPES.AI
 ];
+var OWNER_TO_ROUTE = {
+  group: "DEPARTMENT",
+  queue: "QUEUE",
+  menu: "IVR",
+  ai: "AI"
+};
 var lineOf = (did) => {
   const hours = parseActions(did?.forward_call_actions)?.call_handling?.business_hours;
-  const type = String(hours?.type || "").trim();
+  const ownerType = String(did?.owner_type || "").trim();
+  const ownerRoute = OWNER_TO_ROUTE[ownerType];
+  if (ownerType && !ownerRoute) return null;
+  const type = ownerRoute || String(hours?.type || "").trim();
   if (!LINE_TYPES.includes(type)) return null;
-  const value = String(hours?.value || "").trim();
+  const value = (ownerRoute ? String(did?.owner_uuid || "").trim() : "") || String(hours?.value || "").trim();
   if (!value) return null;
   return {
     key: `${type}:${value}`,

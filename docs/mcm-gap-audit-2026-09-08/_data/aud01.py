@@ -101,7 +101,7 @@ ROWS = [
  "forward_call_actions.call_handling.business_hours {type,value}; three screens disagree on which queue id to store (uuid / _id / id).",
  "build_inbound_dialplan honours all 8 target types; number→PHONE and number→QUEUE proven 5 Sep; number→group proven 5 Sep.",
  "Yes for routing; ownership is not a column.",
- "Owner types on the number; assign-to-room; assign-to-main-line (ref 1.11).",
+ "OWNER COLUMNS BUILT 14 Sep: did_numbers.owner_type (person/group/queue/menu/ai/outside/voicemail/none) + owner_uuid, derived from the routing blob and the assignment by DIDNumber model hooks on every bulk update / save / bulk create (source d306d98; lib/numberOwner.ts), added on first use, returned by the numbers list; a one-off backfill (backfill_number_owner.js) recomputes every row; Numbers by line reads the columns when present (number-labels 84/84 unit). Staged as patch_number_owner.py on 104 (--check ok; inlined helpers 10/10 unit). Assign-to-room / assign-to-main-line stay as they were (main line = company setting 'numbers'). Ref 1.11.",
  "ROOM PHONES FIXED (router read 14 Sep): the inbound EXTENSION branch bridges a room extension to the room handset's desk legs (room_phone_by_extension at the bridge), and an internal call to a room was lookup-proven 10 Sep; a NUMBER pointed at a room is a lookup away from proven (test 1.11). Department/Greeting/Message branches exist; AI still has no router branch (the AI receptionist answers by its own path).",
  "Gap", "default-api (owner_type migration, F2); router AI branch.",
  "Routing-parity A 'Number to target: proven' 8 Sep; desk-phone audit 'Dialling a room phone: PROVEN BROKEN 8 Sep'; 3 Sep status sheet for the silent targets.",

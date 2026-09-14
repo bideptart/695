@@ -170,12 +170,31 @@ export type Line = {
  * during the day, and grouping by the closed branch would file numbers under
  * lines nobody associates them with.
  */
+/* The server's owner columns (audit row 1.11, 14 Sep 2026) in the routing
+   vocabulary this module has always used. Absent on an older server. */
+const OWNER_TO_ROUTE: Record<string, string> = {
+  group: 'DEPARTMENT',
+  queue: 'QUEUE',
+  menu: 'IVR',
+  ai: 'AI',
+};
+
 export const lineOf = (did: any): Line | null => {
   const hours = parseActions(did?.forward_call_actions)?.call_handling?.business_hours;
-  const type = String(hours?.type || '').trim();
+  /* The stored owner is preferred when the server sends it: it is written from
+     the same routing by the model on every save, so the two agree, and it is
+     what reports and the main-number logic can read without parsing a blob. The
+     blob is still read for the name, and as the whole answer on older servers. */
+  const ownerType = String(did?.owner_type || '').trim();
+  const ownerRoute = OWNER_TO_ROUTE[ownerType];
+  /* A stored owner that is not a line (a person, an outside number, a mailbox,
+     nothing) settles it: the number is not on a shared line, whatever its
+     closed-hours branch says. */
+  if (ownerType && !ownerRoute) return null;
+  const type = ownerRoute || String(hours?.type || '').trim();
   if (!LINE_TYPES.includes(type)) return null;
 
-  const value = String(hours?.value || '').trim();
+  const value = (ownerRoute ? String(did?.owner_uuid || '').trim() : '') || String(hours?.value || '').trim();
   if (!value) return null;
 
   return {

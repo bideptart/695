@@ -282,5 +282,16 @@ is('a label nobody set does not match', matchesLineSearch(groups[0], 'accounting
 is('a label on a number matches', matchesLineSearch(groups[0], 'Support main'), true);
 is('an unrelated search does not', matchesLineSearch(groups[0], 'warehouse'), false);
 
+
+/* ---- owner columns (14 Sep 2026) ---- */
+{
+  const withCols = { forward_call_actions: JSON.stringify({ call_handling: { business_hours: { type: 'QUEUE', value: 'q-blob', name: 'Sales' } } }), owner_type: 'queue', owner_uuid: 'q-col' };
+  const l = lineOf(withCols);
+  is('owner columns win over the blob for the identity', l && `${l.type}|${l.value}|${l.key}`, 'QUEUE|q-col|QUEUE:q-col');
+  is('the blob still supplies the name', l && l.name, 'Sales');
+  is('a person-owned number is not a line even with a queue blob', lineOf({ ...withCols, owner_type: 'person', owner_uuid: 'u1' }), null);
+  is('no columns falls back to the blob', lineOf({ forward_call_actions: withCols.forward_call_actions }).value, 'q-blob');
+  is('owner group maps to DEPARTMENT', lineOf({ owner_type: 'group', owner_uuid: 'd1' }).type, 'DEPARTMENT');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

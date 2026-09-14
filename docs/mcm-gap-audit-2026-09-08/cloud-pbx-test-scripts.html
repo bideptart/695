@@ -325,7 +325,13 @@ submission (<code>cnam</code> matches nothing in <code>didRoute.ts</code> today)
 <li>Browser find (Ctrl+F) "brand" on each screen.</li>
 </ol>
 <p><strong>Expected.</strong> no control, card or badge offers branded calling; nothing promises it.</p>
-<p><strong>Evidence.</strong> a note of the screens opened; <code>grep -ri branded src/</code> → 0 hits (run on the repo).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-11" data-mod="01" data-status="PARTIAL"><header><span class="tid">1.11</span><h3>Number assignment target (user / dept / queue / room / main line)</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 1.11"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> one free number N; a queue "QA queue" with Agent 1; a group with Agent 2; a room
+<p><strong>Evidence.</strong> a note of the screens opened; <code>grep -ri branded src/</code> → 0 hits (run on the repo).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t1-11" data-mod="01" data-status="PARTIAL"><header><span class="tid">1.11</span><h3>Number assignment target (user / dept / queue / room / main line)</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 1.11"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p>Owner columns (built 14 Sep; staged as patch_number_owner.py + backfill): after the restart and
+<code>node /root/patches-staged/backfill_number_owner.js</code>, <code>SELECT did_number, owner_type, owner_uuid
+FROM did_numbers</code> shows every row settled (person for an assigned number, queue/menu/group for a
+forwarded one, none for a spare). Point a spare number at a queue → its row reads owner_type=queue,
+owner_uuid=<queue id>; assign it to a person → person/<user uuid>; remove the assignment → none.
+Numbers › By line groups it from those columns.</p>
+<p><strong>Setup.</strong> one free number N; a queue "QA queue" with Agent 1; a group with Agent 2; a room
 phone "Reception" at extension 2001 (<code>/admin-settings/desk-phones</code> → <code>Room phones</code>);
 outside mobile.</p>
 <p><strong>Steps.</strong></p>
