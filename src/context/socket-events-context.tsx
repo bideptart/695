@@ -1505,8 +1505,10 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
         getSocketConnection.on(chatEvents.LEAD_PROCESS_RESPONSE, (data: any) => {
           if (isDisconnecting) return;
           const payload = data && typeof data === 'object' ? data : {};
+          /* The contact service reports `failed` (and older builds `fail`);
+             reading only `fail` showed every upload as 0 failed. */
           const success = Number(payload?.success || 0);
-          const fail = Number(payload?.fail || 0);
+          const fail = Number(payload?.failed ?? payload?.fail ?? 0);
           const duplicate = Number(payload?.duplicate || 0);
           const normalizedType = String(
             payload?.type ||
