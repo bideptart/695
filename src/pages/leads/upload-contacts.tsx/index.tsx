@@ -81,7 +81,11 @@ const UploadContacts: FC<IUploadContactProps> = ({
       let belongsTo = payload.belongsTo;
       let into = payload.belongsTo ? { value: payload.belongsTo, label: payload.groupLabel || '' } : null;
       if (!belongsTo && newListName.trim()) {
-        const created = await createLeadGroup({ groupName: newListName.trim() });
+        /* Say which kind of list this is. The server makes a CONTACT list
+           unless told otherwise, and a contact list never shows up on the
+           Leads page or in the campaign wizard - three lists the owner made
+           on 14 Sep "disappeared" that way. */
+        const created = await createLeadGroup({ groupName: newListName.trim(), type: isLead ? 'LEAD' : 'CONTACT' });
         const group = created?.data?.data?.result || created?.data?.data || {};
         belongsTo = group?._id || group?.id || group?.uuid;
         into = belongsTo ? { value: String(belongsTo), label: newListName.trim() } : null;

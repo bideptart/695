@@ -1150,7 +1150,7 @@ export const deleteMedia = (data: any) => {
   });
 };
 // Lead Group
-export const createLeadGroup = (data: { groupName: string }) => {
+export const createLeadGroup = (data: { groupName: string; type?: 'LEAD' | 'CONTACT' }) => {
   return apiClient({
     method: routes.CREATE_LEAD_GROUP.METHOD,
     url: routes.CREATE_LEAD_GROUP.URL,
