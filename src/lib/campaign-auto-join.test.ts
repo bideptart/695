@@ -140,11 +140,12 @@ test('a campaign that is not running is never auto-joined', () => {
   });
 });
 
-test('a preview campaign keeps its Join button, because joining it locks leads', () => {
+test('a preview campaign is joined too, and the sentence says records come when asked for', () => {
   const decision = autoJoinDecision(ready({ isServerDialled: false }));
-  assert.equal(decision.join, false);
-  assert.equal(decision.block, 'agent_dialled');
-  assert.match(decision.why, /ready to take the first record/);
+  assert.equal(decision.join, true);
+  assert.equal(decision.block, 'ok');
+  assert.match(decision.why, /take the next contact when you are ready/);
+  assert.match(autoJoinDecision(ready({})).why, /you are on duty$/);
 });
 
 test('duty, not presence, decides: off duty and on break are both refused', () => {
@@ -189,7 +190,7 @@ test('a campaign already being worked is not re-joined, and a second one is not 
 
 test('exactly one campaign is picked, in the order the server returned them', () => {
   const rows = [
-    campaign({ _id: 'preview', dialMethod: 'PREVIEW' }),
+    campaign({ _id: 'paused', campaignStatus: 'PAUSE' }),
     campaign({ _id: 'first' }),
     campaign({ _id: 'second' }),
   ];

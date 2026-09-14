@@ -342,3 +342,167 @@ export const mergeDialLogRows = (input: {
 
   return rows.sort((a, b) => b.ts - a.ts).slice(0, limit);
 };
+
+/* ── why the log is quiet ─────────────────────────────────────────────── */
+
+/**
+ * One contact as the leads list returns it - only the fields the quiet-log
+ * reasons need. The whole row type lives in campaign-contact-words.ts.
+ */
+export type QuietLogContact = {
+  _id?: string | null;
+  contactName?: string | null;
+  contactNumber?: string | null;
+  requestStatus?: string | null;
+  isDnc?: boolean | null;
+  startExecutionDate?: string | Date | null;
+  dialerHeldReason?: string | null;
+};
+
+export type QuietLogInput = {
+  /** The campaign's dialMethod: PREVIEW, PROGRESSIVE, PREDICTIVE ... */
+  mode?: string | null;
+  /** True while the campaign is PROCESSING. */
+  running: boolean;
+  /** The engine's lead counts from the live board, if any. */
+  leads?: {
+    total?: number;
+    due?: number;
+    future?: number;
+    inProgress?: number;
+    callbacks?: number;
+    dnc?: number;
+    completed?: number;
+    exhausted?: number;
+  } | null;
+  /** The engine's agent counts from the live board, if any. */
+  agents?: { total?: number; idle?: number; onCall?: number } | null;
+  /** A page of the campaign's contacts, so each held one can say why. */
+  contacts?: QuietLogContact[] | null;
+  /** How many contacts the campaign has in all, when `contacts` is a page. */
+  contactsTotal?: number | null;
+  now?: number;
+  /** Formats a hold's release time for the Detail column. */
+  clock?: (ms: number) => string;
+  /** How many per-contact rows to list before folding the rest into one. */
+  limit?: number;
+};
+
+const QUIET_ROW_LIMIT = 25;
+
+/**
+ * The rows the Live dial log shows when nothing has been dialled.
+ *
+ * An empty log used to be a shrug - "Nothing dialled yet" - which is the
+ * same sentence whether the dialer is about to place a call, every lead is
+ * parked until the calling window opens, or nobody is on duty. The 14 Sep
+ * complaint: the monitor said everything was fine and nothing happened.
+ *
+ * So the quiet has to be explained, in the same table, one row per reason:
+ *
+ *   - a contact the calling-hours rule parked ("Held", with the rule's own
+ *     sentence and the time it comes free) - the engine writes that sentence
+ *     to `dialerHeldReason` and the release time to `startExecutionDate`, and
+ *     for a preview campaign nothing else ever surfaces it;
+ *   - a contact refused for having no consent on file, or on the do-not-call
+ *     list ("Skipped");
+ *   - then one closing row that says what the campaign as a whole is waiting
+ *     for: not running, nothing due yet, due but no agent free, due and an
+ *     agent free (so a call is imminent), or all worked.
+ *
+ * Pure: counts and rows in, rows out. The caller fetches one page of
+ * contacts only while the log is empty, so a busy campaign pays nothing.
+ */
+export const quietDialLogRows = (input: QuietLogInput): DialLogRow[] => {
+  const now = num(input.now) || Date.now();
+  const limit = num(input.limit) || QUIET_ROW_LIMIT;
+  const clock = input.clock || ((ms: number) => new Date(ms).toISOString().slice(11, 16));
+  const mode = clean(input.mode).toUpperCase();
+  const preview = mode === 'PREVIEW';
+  const rows: DialLogRow[] = [];
+
+  const base = (key: string, c: QuietLogContact): Omit<DialLogRow, 'label' | 'tone' | 'detail' | 'phase'> => ({
+    key,
+    ts: now,
+    contactName: clean(c.contactName),
+    phone: clean(c.contactNumber),
+    elapsedSec: null,
+    done: true,
+  });
+
+  /* Per-contact reasons, most useful first: held (comes free at a known
+     time) before refused (never dials without somebody acting). */
+  let held = 0;
+  let refused = 0;
+  const contacts = Array.isArray(input.contacts) ? input.contacts : [];
+  for (const c of contacts) {
+    const id = clean(c._id) || clean(c.contactNumber) || String(rows.length);
+    const status = clean(c.requestStatus).toUpperCase();
+    if (c.isDnc) {
+      refused += 1;
+      if (rows.length < limit)
+        rows.push({ ...base(`dnc-${id}`, c), phase: 'skipped', label: 'Skipped', tone: 'crit', detail: 'On the do-not-call list - never dialled.' });
+      continue;
+    }
+    if (status === 'NO_CONSENT') {
+      refused += 1;
+      if (rows.length < limit)
+        rows.push({ ...base(`consent-${id}`, c), phase: 'skipped', label: 'Skipped', tone: 'warn', detail: 'No consent on file - not dialled until one is recorded.' });
+      continue;
+    }
+    if (status !== 'SCHEDULED' && status !== 'CALLBACK_SCHEDULED') continue;
+    const reason = clean(c.dialerHeldReason);
+    const dueMs = c.startExecutionDate ? new Date(c.startExecutionDate).getTime() : NaN;
+    const untilMs = Number.isFinite(dueMs) && dueMs > now ? dueMs : null;
+    if (!reason && untilMs === null) continue;
+    held += 1;
+    if (rows.length >= limit) continue;
+    const isCallback = status === 'CALLBACK_SCHEDULED';
+    const why = reason || (isCallback ? 'Callback booked' : 'Due later');
+    const outOfHours = /allows calls|calling hours|outside .*hours/i.test(why);
+    rows.push({
+      ...base(`held-${id}`, c),
+      phase: 'skipped',
+      label: isCallback ? 'Callback' : 'Held',
+      tone: isCallback ? 'neu' : 'warn',
+      detail:
+        (outOfHours ? 'Out of calling hours - ' : '') +
+        why.replace(/\.?\s*$/, '') +
+        (untilMs !== null ? ` · until ${clock(untilMs)}` : ''),
+    });
+  }
+  const folded = held + refused - rows.length;
+  if (folded > 0)
+    rows.push({ key: 'quiet-more', ts: now, contactName: '', phone: '', phase: 'skipped', label: 'More', tone: 'neu', detail: `${folded} more contact${folded === 1 ? '' : 's'} held or skipped for the same reasons.`, elapsedSec: null, done: true });
+
+  /* The closing row: what the campaign as a whole is waiting for. */
+  const leads = input.leads || {};
+  const agents = input.agents || {};
+  const due = num(leads.due);
+  const future = num(leads.future) + num(leads.callbacks);
+  const total = num(leads.total) || num(input.contactsTotal) || contacts.length;
+  const idle = num(agents.idle);
+  const agentsKnown = input.agents != null;
+  const s = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const summary = (label: string, tone: DialLogRow['tone'], detail: string) =>
+    rows.push({ key: 'quiet-summary', ts: now, contactName: '', phone: '', phase: 'unknown', label, tone, detail, elapsedSec: null, done: true });
+
+  if (!input.running) summary('Not running', 'neu', 'The campaign is paused or finished, so nothing is dialled.');
+  else if (!total) summary('No contacts', 'warn', 'No contacts are loaded on this campaign, so there is nothing to dial.');
+  else if (due === 0 && future > 0)
+    summary('Waiting', 'neu', `Nothing is due now. ${s(future, 'contact')} held for later - the ${held ? 'rows above say' : 'contacts list says'} when each comes free.`);
+  else if (due === 0)
+    summary('All worked', 'pos', 'Every contact has been called or closed; nothing is left to dial.');
+  else if (preview)
+    summary(
+      'Waiting',
+      agentsKnown && idle === 0 ? 'warn' : 'neu',
+      `${s(due, 'contact')} due now. On a preview campaign an agent takes the next one from their own dialer` +
+        (agentsKnown && idle === 0 ? ', and no agent is free on this campaign right now.' : '.'),
+    );
+  else if (agentsKnown && idle === 0)
+    summary('Waiting', 'warn', `${s(due, 'contact')} due now but no agent is free, so the dialer places no calls until one is.`);
+  else summary('Waiting', 'neu', `${s(due, 'contact')} due now and an agent is free - the next call should appear here within seconds.`);
+
+  return rows;
+};

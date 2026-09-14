@@ -85,11 +85,28 @@ const DialpadCampaignIdleWorkspace = ({ campaign, className = '' }: IdleWorkspac
   const day = useAgentDayToday();
 
   /* A clock that ticks is the cheapest possible proof the screen is alive -
-     the 12 Sep complaint was that a still screen looks like a broken one. */
+     the 12 Sep complaint was that a still screen looks like a broken one.
+     On 14 Sep it was found stuck at 07:44 while the wall clock said 08:19:
+     a 30 s interval is exactly the kind of timer a browser throttles or
+     drops for a background tab, and a minute-only readout hides a stall
+     for up to a minute even when it works. Now: seconds are shown, the tick
+     is every second, and the clock resyncs the moment the tab is looked at
+     again - so a stall is visible within a second and never survives a
+     tab switch. */
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 30 * 1000);
-    return () => clearInterval(id);
+    const tick = () => setNow(new Date());
+    const id = setInterval(tick, 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', tick);
+    };
   }, []);
 
   const myUuid = String(duty.myUuid || (user as any)?.uuid || (user as any)?.user_uuid || '');
@@ -166,7 +183,7 @@ const DialpadCampaignIdleWorkspace = ({ campaign, className = '' }: IdleWorkspac
           </span>
         ) : null}
         <span className="rounded-lg bg-[#f2f6fd] px-2.5 py-1 text-[12px] font-semibold text-[#4a6489] tabular-nums">
-          {new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(now)}
+          {new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now)}
         </span>
       </header>
 

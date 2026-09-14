@@ -14,19 +14,23 @@ import { SocketEvents } from '@/context/socket-events-context';
 import { campaignAnalytics, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import { normalizeCallNumber } from '@/lib/call-number';
-import { mergeDialLogRows, type DialLogRow } from '@/lib/campaign-dial-log';
+import { mergeDialLogRows, quietDialLogRows, type DialLogRow } from '@/lib/campaign-dial-log';
 import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
 import { dayWords, storedDay } from '@/lib/campaign-dates';
 import {
   CALL_STATUS_LABEL,
   HEALTH_LABEL,
+  OUTCOME_LABEL,
   agentDutyLabel,
   dialModeLabel,
-  OUTCOME_LABEL,
+  dialModeSentence,
+  dialModeTitle,
   hasPacingControls,
 } from '@/lib/campaign-dial-mode';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
+import { usePlatformClock } from '@/hooks/use-platform-clock';
+import { asOfText, clockText } from '@/lib/platform-clock';
 import {
   BreakdownRow,
   Crumb,
@@ -43,6 +47,7 @@ import {
   rate,
   reportWindow,
   useCampaignHistory,
+  useCampaignLeads,
   useCampaignStates,
   useLiveSnapshot,
 } from '../campaign-report-data';
@@ -99,8 +104,8 @@ const secondsSince = (ts?: number | null) =>
   ts ? Math.max(0, Math.floor((Date.now() - ts) / 1000)) : 0;
 const mmss = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-const timeOf = (ts: number) =>
-  new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+/* Times of day on this page go through lib/platform-clock in the zone the
+   header clock shows (clockText, below), never the browser's own. */
 const ratePct = (value: unknown) => `${(Number(value || 0) * 100).toFixed(1)}%`;
 
 const CampaignRecord = () => {
@@ -128,7 +133,10 @@ const CampaignRecord = () => {
   const [analytics, setAnalytics] = useState<any>(campaignDetails?.campaignAnalytics || {});
   const [live, setLive] = useState<any>(null);
   const [liveReceivedAt, setLiveReceivedAt] = useState<number>(0);
-  const [clockTick, setClock] = useState(0);
+  /* The platform clock: `now` ticks once a second and drives the elapsed
+     times on the live rows; `clockZone` is the zone every time on this page
+     is written in, the same one the header clock shows. */
+  const { now, timeZone: clockZone, short: clockShort, label: clockLabel } = usePlatformClock();
 
   const { data: detail, isLoading: isLoadingDetail } = useQuery({
     queryKey: ['campaignDetail', resolvedCampaignId],
@@ -285,12 +293,6 @@ const CampaignRecord = () => {
     setLiveReceivedAt(Date.now());
   }, [restBoard, noLiveBoard]);
 
-  // Timers on the live rows tick once a second.
-  useEffect(() => {
-    const id = setInterval(() => setClock((c) => c + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-
   const outcomes = useMemo(() => readOutcomes(analytics), [analytics]);
   const { assigned, answered, noAnswer, dnc, dialed } = outcomes;
 
@@ -365,9 +367,37 @@ const CampaignRecord = () => {
     return rows;
     /* The 1s clock ticks the elapsed times on rows still in progress; it
        adds no request of any kind. */
-  }, [events, liveCalls, liveIsFresh, clockTick]);
+  }, [events, liveCalls, liveIsFresh, now]);
   const run = live?.run || {};
   const leads = live?.leads || null;
+
+  /* Why the log is quiet. An empty log said "Nothing dialled yet" whether
+     the next call was seconds away, every lead was parked until the calling
+     window opened, or nobody was free - the 14 Sep complaint. While the log
+     is empty, one page of contacts is read (the same request the Contacts
+     tab makes) so each held or refused one gets its own row with the reason
+     and the time it comes free, then one closing row says what the campaign
+     as a whole is waiting for. Nothing is fetched once a call has been
+     placed. */
+  const quietContacts = useCampaignLeads({
+    campaignId: resolvedCampaignId,
+    limit: 60,
+    enabled: dialLog.length === 0,
+  });
+  const quietRows: DialLogRow[] = useMemo(() => {
+    if (dialLog.length) return [];
+    return quietDialLogRows({
+      mode: campaign?.dialMethod,
+      running: isRunning,
+      leads,
+      agents: live?.agents ? { total: live.agents.total, idle: live.agents.idle, onCall: live.agents.onCall } : null,
+      contacts: quietContacts.data?.rows || [],
+      contactsTotal: quietContacts.data?.total,
+      now,
+      clock: (ms) => clockText(ms, clockZone),
+    });
+  }, [dialLog.length, campaign?.dialMethod, isRunning, leads, live?.agents, quietContacts.data, now, clockZone]);
+  const logRows = dialLog.length ? dialLog : quietRows;
   const targetAbandon = Number(dialer?.target_abandon_rate ?? 3);
   const abandonPct = Number(run?.abandonRate || 0) * 100;
   const abandonOver = abandonPct > targetAbandon;
@@ -391,7 +421,13 @@ const CampaignRecord = () => {
         updatedAt: campaign?.updatedAt,
         timezone: campaign?.timezone,
       }),
-    [campaign?.startDate, campaign?.endDate, campaign?.campaignStatus, campaign?.updatedAt, campaign?.timezone],
+    [
+      campaign?.startDate,
+      campaign?.endDate,
+      campaign?.campaignStatus,
+      campaign?.updatedAt,
+      campaign?.timezone,
+    ],
   );
   const timezone = reportRange.timezone;
   /* Re-read every half minute while the campaign runs. Both used to be read
@@ -401,7 +437,11 @@ const CampaignRecord = () => {
      header. Stopped campaigns are read once. */
   const storedRefreshSeconds = isRunning ? 30 : 0;
   const { states } = useCampaignStates(resolvedCampaignId, storedRefreshSeconds);
-  const { data: history, isLoading: isHistoryLoading } = useCampaignHistory({
+  const {
+    data: history,
+    isLoading: isHistoryLoading,
+    dataUpdatedAt: historyReadAt,
+  } = useCampaignHistory({
     campaignId: resolvedCampaignId,
     from: reportRange.from,
     to: reportRange.to,
@@ -515,7 +555,9 @@ const CampaignRecord = () => {
               {
                 key: 'ahead',
                 label: 'Dialling ahead',
-                value: run?.belowPredictiveFloor ? 'paused' : `${Number(run?.callsPerAgent || 1).toFixed(1)}×`,
+                value: run?.belowPredictiveFloor
+                  ? 'paused'
+                  : `${Number(run?.callsPerAgent || 1).toFixed(1)}×`,
                 sub: run?.belowPredictiveFloor
                   ? 'too few agents active; one call per free agent'
                   : `${fmt(run?.soonFreeAgents)} about to be free · answers in ~${fmt(run?.avgAnswerSec)}s · ~${fmt(run?.avgHandleSec)}s per call`,
@@ -599,7 +641,8 @@ const CampaignRecord = () => {
         },
       ];
 
-  const isPreviewCampaign = String(campaign?.campaignType || campaign?.dialMethod || '').toUpperCase() === 'PREVIEW';
+  const isPreviewCampaign =
+    String(campaign?.campaignType || campaign?.dialMethod || '').toUpperCase() === 'PREVIEW';
   /* Five tabs, in the order the questions get asked: what is happening, who
      are we calling, what has been dialled, how is it set up, what has
      happened to it. Live, Outcomes, Agents, Preview and Configuration were
@@ -685,21 +728,38 @@ const CampaignRecord = () => {
               trail={capitalizeFirstLetter(campaign?.name) || resolvedCampaignId}
             />
             <h1>{capitalizeFirstLetter(campaign?.name) || 'Campaign'}</h1>
-            <p>
-              {/* Which dialler this campaign is, beside its name and above
-                  the fold. The Targeting card says it too, but that is a
-                  scroll away. */}
-              {mode ? (
-                <span className="tag neu" title="Dialling mode">
-                  {mode}
-                </span>
+            {/* Which dialler this campaign is, said properly: the mode as a
+                title with one sentence on what it does, on its own line above
+                the run window. It was a 10px grey pill jammed in front of the
+                dates, and "Predictive" there read as nothing (owner, 13 Sep). */}
+            <p className="campaign-mode-line">
+              {dialModeTitle(campaign?.dialMethod) ? (
+                <>
+                  <span
+                    className="tag acc"
+                    style={{ fontSize: 12, padding: '3px 9px' }}
+                    title="Dialling mode"
+                  >
+                    <Ic n="bolt" size={12} />
+                    {dialModeTitle(campaign?.dialMethod)}
+                  </span>{' '}
+                  <span>{dialModeSentence(campaign?.dialMethod)}</span>
+                </>
               ) : (
-                <span className="tag neu" title="Dialling mode">
+                <span
+                  className="tag warn"
+                  style={{ fontSize: 12, padding: '3px 9px' }}
+                  title="Dialling mode"
+                >
                   Dialler not set
                 </span>
-              )}{' '}
+              )}
+            </p>
+            <p>
               {windowText || 'No campaign window set'}
-              {campaign?.description ? ` · ${campaign.description}` : ''}
+              {campaign?.description && campaign.description !== campaign?.name
+                ? ` · ${campaign.description}`
+                : ''}
             </p>
             {/* Inbound routing only. `inboundNumber` falls back to the
                 campaign's caller ID, so on a Preview or Progressive campaign
@@ -770,22 +830,23 @@ const CampaignRecord = () => {
                   {health.label}
                 </span>
               ) : null}
-              {campaignAccess?.pause && String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' && (
-                <button
-                  type="button"
-                  className={`btn ${isRunning ? 'ghost' : 'primary'} sm`}
-                  disabled={isTogglingStatus}
-                  onClick={() =>
-                    mutateStatus({
-                      campaignId: resolvedCampaignId,
-                      campaignStatus: isRunning ? 'PAUSE' : 'PROCESSING',
-                    })
-                  }
-                >
-                  <Ic n={isRunning ? 'pause' : 'play'} size={13} />
-                  {isTogglingStatus ? 'Working…' : isRunning ? 'Pause' : 'Start campaign'}
-                </button>
-              )}
+              {campaignAccess?.pause &&
+                String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' && (
+                  <button
+                    type="button"
+                    className={`btn ${isRunning ? 'ghost' : 'primary'} sm`}
+                    disabled={isTogglingStatus}
+                    onClick={() =>
+                      mutateStatus({
+                        campaignId: resolvedCampaignId,
+                        campaignStatus: isRunning ? 'PAUSE' : 'PROCESSING',
+                      })
+                    }
+                  >
+                    <Ic n={isRunning ? 'pause' : 'play'} size={13} />
+                    {isTogglingStatus ? 'Working…' : isRunning ? 'Pause' : 'Start campaign'}
+                  </button>
+                )}
               {/* Stop ends the campaign: the server's COMPLETED state, which
                   takes it off the dialer for good and recomputes its figures.
                   It is not offered on a campaign that has already finished,
@@ -833,11 +894,27 @@ const CampaignRecord = () => {
               </button>
             </div>
 
+            {/* What time it is now and when the stored figures were last
+                read, in the one zone every time on this page is written in.
+                Without it "19:41" on a row said nothing about how long ago
+                that was. */}
+            <div className="src" style={{ textAlign: 'right' }} title={clockLabel}>
+              Now <strong className="num">{clockText(now, clockZone)}</strong> {clockShort}
+              {' · '}
+              {liveIsFresh
+                ? asOfText(liveReceivedAt, now, clockZone, 'live board')
+                : asOfText(historyReadAt, now, clockZone, 'call log read')}
+            </div>
+
             {/* How this campaign dials, where its calls land and what the
                 person sees ringing - the three settings a supervisor checks
                 first, on every tab instead of two clicks away. */}
             {headerSubLine ? (
-              <div className="src" style={{ textAlign: 'right' }} title="Dialler · queue · outgoing number">
+              <div
+                className="src"
+                style={{ textAlign: 'right' }}
+                title="Dialler · queue · outgoing number"
+              >
                 {headerSubLine}
               </div>
             ) : null}
@@ -934,6 +1011,7 @@ const CampaignRecord = () => {
                       history={history}
                       isLoading={isHistoryLoading}
                       cap={targetAbandon}
+                      readAt={historyReadAt}
                     />
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1001,10 +1079,10 @@ const CampaignRecord = () => {
                     <h3>Live dial log</h3>
                     <span className="src live pc-right">
                       <Ic n="spark" size={10} />
-                      live · {secondsSince(liveReceivedAt)}s ago
+                      {asOfText(liveReceivedAt, now, clockZone, 'live')}
                     </span>
                   </div>
-                  {dialLog.length ? (
+                  {logRows.length ? (
                     <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
                       <table>
                         <thead>
@@ -1017,9 +1095,9 @@ const CampaignRecord = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {dialLog.map((row) => (
+                          {logRows.map((row) => (
                             <tr key={row.key}>
-                              <td className="num">{timeOf(row.ts)}</td>
+                              <td className="num">{dialLog.length ? clockText(row.ts, clockZone) : 'now'}</td>
                               <td>
                                 <strong>{row.contactName || 'Unknown'}</strong>
                               </td>
@@ -1035,7 +1113,10 @@ const CampaignRecord = () => {
                                     is obviously live rather than a state that
                                     might have been abandoned minutes ago. */}
                                 {row.elapsedSec !== null ? (
-                                  <span className="num" style={{ marginLeft: 6, color: 'var(--ink-3)' }}>
+                                  <span
+                                    className="num"
+                                    style={{ marginLeft: 6, color: 'var(--ink-3)' }}
+                                  >
                                     {mmss(row.elapsedSec)}
                                   </span>
                                 ) : null}
@@ -1057,7 +1138,12 @@ const CampaignRecord = () => {
                       </p>
                     </div>
                   )}
-                  {!paced ? (
+                  {!dialLog.length && quietRows.length ? (
+                    <div className="pc-foot">
+                      No call has been placed this run. These rows say why: each held or skipped
+                      contact, then what the campaign is waiting for.
+                    </div>
+                  ) : !paced ? (
                     <div className="pc-foot">
                       This campaign is dialled by its agents, so every row here comes from what the
                       switch reports about their calls.
@@ -1071,7 +1157,7 @@ const CampaignRecord = () => {
                         <h3>Calls in flight</h3>
                         <span className="src live pc-right">
                           <Ic n="spark" size={10} />
-                          live · {secondsSince(liveReceivedAt)}s ago
+                          {asOfText(liveReceivedAt, now, clockZone, 'live')}
                         </span>
                       </div>
                       {activeCalls.length ? (
@@ -1153,7 +1239,8 @@ const CampaignRecord = () => {
                       <div className="pc-head">
                         <h3>Dialling activity</h3>
                         <span className="src pc-right">
-                          last 30 days · engine up since {timeOf(live?.startedAt || Date.now())}
+                          last 30 days · engine up since{' '}
+                          {clockText(live?.startedAt || now, clockZone)}
                         </span>
                       </div>
                       <div className="pc-body tight">
@@ -1267,7 +1354,7 @@ const CampaignRecord = () => {
                           events.map((event, index) => (
                             <div className="kv" key={`${event.ts}-${index}`}>
                               <span className="k num" style={{ minWidth: 70 }}>
-                                {timeOf(event.ts)}
+                                {clockText(event.ts, clockZone)}
                               </span>
                               <span
                                 className="v"
@@ -1380,10 +1467,7 @@ const CampaignRecord = () => {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <CampaignContactBreakdown states={states} />
-                <CampaignDispositionMix
-                  campaignId={resolvedCampaignId}
-                  names={dispositionNames}
-                />
+                <CampaignDispositionMix campaignId={resolvedCampaignId} names={dispositionNames} />
               </div>
             </div>
           </div>
@@ -1392,128 +1476,126 @@ const CampaignRecord = () => {
         {/* Agents sit under Overview: who is free, who is on a call, and
             how the team's calls went. It used to be a tab of its own. */}
         {tab === 'overview' && (
-          <div
-            style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}
-          >
-          {liveIsFresh ? (
-            <div className="kpis">
-              {[
-                ['Available', num(live?.agents?.idle), 'good'],
-                ['On a call', num(live?.agents?.onCall), ''],
-                ['Wrapping up', num(live?.agents?.wrapUp), ''],
-                ['On a break', num(live?.agents?.onBreak), ''],
-                ['Signed out', num(live?.agents?.offline), ''],
-              ].map(([label, value, tone]: any) => (
-                <div className="kpi" key={label}>
-                  <div className="k">{label}</div>
-                  <div className={`v num${tone ? ` ${tone}` : ''}`}>{fmt(value)}</div>
-                  <div className="d">of {fmt(live?.agents?.total)} on the campaign</div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          <div className="panel-card">
-            <div className="pc-head">
-              <h3>Agents on this campaign</h3>
-              {liveIsFresh ? (
-                <span className="src live pc-right">
-                  <Ic n="spark" size={10} />
-                  live
-                </span>
-              ) : (
-                <span className="tag neu num">{members.length}</span>
-              )}
-            </div>
-            {liveIsFresh && liveAgents.length ? (
-              <div className="tbl-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Agent</th>
-                      <th style={{ width: 110 }}>Extension</th>
-                      <th style={{ width: 150 }}>Now</th>
-                      <th>On the line with</th>
-                      <th style={{ width: 100 }}>For</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {liveAgents.map((agent: any, index: number) => (
-                      <tr key={agent?.userUuid || agent?.extension || index}>
-                        <td>
-                          <strong>{agent?.name || 'Unknown'}</strong>
-                        </td>
-                        <td className="num">{agent?.extension || '—'}</td>
-                        <td>
-                          <span
-                            className={`tag ${agent?.duty === 'idle' ? 'pos' : agent?.duty === 'on_call' ? 'acc' : agent?.duty === 'offline' ? 'neu' : 'warn'}`}
-                          >
-                            {agent?.duty === 'idle' ? <span className="dot green" /> : null}
-                            {agentDutyLabel(agent)}
-                          </span>
-                        </td>
-                        <td style={{ color: 'var(--ink-3)' }}>
-                          {agent?.callContact || agent?.callPhone
-                            ? `${agent.callContact || ''} ${agent.callPhone ? `(${agent.callPhone})` : ''}`.trim()
-                            : '—'}
-                        </td>
-                        <td className="num">
-                          {agent?.since ? mmss(secondsSince(agent.since)) : '—'}
-                        </td>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}>
+            {liveIsFresh ? (
+              <div className="kpis">
+                {[
+                  ['Available', num(live?.agents?.idle), 'good'],
+                  ['On a call', num(live?.agents?.onCall), ''],
+                  ['Wrapping up', num(live?.agents?.wrapUp), ''],
+                  ['On a break', num(live?.agents?.onBreak), ''],
+                  ['Signed out', num(live?.agents?.offline), ''],
+                ].map(([label, value, tone]: any) => (
+                  <div className="kpi" key={label}>
+                    <div className="k">{label}</div>
+                    <div className={`v num${tone ? ` ${tone}` : ''}`}>{fmt(value)}</div>
+                    <div className="d">of {fmt(live?.agents?.total)} on the campaign</div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div className="panel-card">
+              <div className="pc-head">
+                <h3>Agents on this campaign</h3>
+                {liveIsFresh ? (
+                  <span className="src live pc-right">
+                    <Ic n="spark" size={10} />
+                    live
+                  </span>
+                ) : (
+                  <span className="tag neu num">{members.length}</span>
+                )}
+              </div>
+              {liveIsFresh && liveAgents.length ? (
+                <div className="tbl-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Agent</th>
+                        <th style={{ width: 110 }}>Extension</th>
+                        <th style={{ width: 150 }}>Now</th>
+                        <th>On the line with</th>
+                        <th style={{ width: 100 }}>For</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : members.length ? (
-              <div className="tbl-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Agent</th>
-                      <th style={{ width: 140 }}>Extension</th>
-                      <th style={{ width: 180 }}>Role</th>
-                      <th>Email</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {members.map((member: any, index: number) => {
-                      const name =
-                        member?.label ||
-                        `${member?.first_name || ''} ${member?.last_name || ''}`.trim() ||
-                        'Unknown';
-                      return (
-                        <tr key={member?.user_uuid || index}>
+                    </thead>
+                    <tbody>
+                      {liveAgents.map((agent: any, index: number) => (
+                        <tr key={agent?.userUuid || agent?.extension || index}>
                           <td>
-                            <strong>{name}</strong>
+                            <strong>{agent?.name || 'Unknown'}</strong>
                           </td>
-                          <td className="num">{member?.extension || '—'}</td>
-                          <td>{member?.role ? capitalizeFirstLetter(member.role) : '—'}</td>
-                          <td style={{ color: 'var(--ink-3)' }}>{member?.email || '—'}</td>
+                          <td className="num">{agent?.extension || '—'}</td>
+                          <td>
+                            <span
+                              className={`tag ${agent?.duty === 'idle' ? 'pos' : agent?.duty === 'on_call' ? 'acc' : agent?.duty === 'offline' ? 'neu' : 'warn'}`}
+                            >
+                              {agent?.duty === 'idle' ? <span className="dot green" /> : null}
+                              {agentDutyLabel(agent)}
+                            </span>
+                          </td>
+                          <td style={{ color: 'var(--ink-3)' }}>
+                            {agent?.callContact || agent?.callPhone
+                              ? `${agent.callContact || ''} ${agent.callPhone ? `(${agent.callPhone})` : ''}`.trim()
+                              : '—'}
+                          </td>
+                          <td className="num">
+                            {agent?.since ? mmss(secondsSince(agent.since)) : '—'}
+                          </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : members.length ? (
+                <div className="tbl-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Agent</th>
+                        <th style={{ width: 140 }}>Extension</th>
+                        <th style={{ width: 180 }}>Role</th>
+                        <th>Email</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {members.map((member: any, index: number) => {
+                        const name =
+                          member?.label ||
+                          `${member?.first_name || ''} ${member?.last_name || ''}`.trim() ||
+                          'Unknown';
+                        return (
+                          <tr key={member?.user_uuid || index}>
+                            <td>
+                              <strong>{name}</strong>
+                            </td>
+                            <td className="num">{member?.extension || '—'}</td>
+                            <td>{member?.role ? capitalizeFirstLetter(member.role) : '—'}</td>
+                            <td style={{ color: 'var(--ink-3)' }}>{member?.email || '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty">
+                  <Ic n="users" />
+                  <b>No agents assigned</b>
+                  <p>Edit the campaign to add members before it can dial.</p>
+                </div>
+              )}
+              <div className="pc-foot">
+                {liveIsFresh
+                  ? 'Idle means signed in, available and past wrap-up: the dialer only places calls for idle agents.'
+                  : 'Live agent state (idle, on a call, wrapping up) shows here while the campaign runs.'}
               </div>
-            ) : (
-              <div className="empty">
-                <Ic n="users" />
-                <b>No agents assigned</b>
-                <p>Edit the campaign to add members before it can dial.</p>
-              </div>
-            )}
-            <div className="pc-foot">
-              {liveIsFresh
-                ? 'Idle means signed in, available and past wrap-up: the dialer only places calls for idle agents.'
-                : 'Live agent state (idle, on a call, wrapping up) shows here while the campaign runs.'}
             </div>
-          </div>
-          <CampaignAgentPerformance
-            members={members}
-            from={reportRange.from}
-            to={reportRange.to}
-            timezone={timezone}
-          />
+            <CampaignAgentPerformance
+              members={members}
+              from={reportRange.from}
+              to={reportRange.to}
+              timezone={timezone}
+            />
           </div>
         )}
 
@@ -1548,7 +1630,11 @@ const CampaignRecord = () => {
             campaign={campaign}
             campaignId={resolvedCampaignId}
             inventoryRows={inventoryRows}
-            onEdit={() => (canEditCampaign ? setEditOpen(true) : handleAlert({ text: editBlockedReason, type: 'warning' }))}
+            onEdit={() =>
+              canEditCampaign
+                ? setEditOpen(true)
+                : handleAlert({ text: editBlockedReason, type: 'warning' })
+            }
             canEdit={canEditCampaign}
             editBlockedReason={editBlockedReason}
             history={history}
@@ -1565,6 +1651,7 @@ const CampaignRecord = () => {
             isHistoryLoading={isHistoryLoading}
             abandonCap={targetAbandon}
             timezone={timezone}
+            readAt={historyReadAt}
           />
         )}
 
@@ -1619,8 +1706,8 @@ const CampaignRecord = () => {
           descriptionTextComp={
             <div className="text-md">
               <p>
-                Stopping ends <strong>{campaign?.name || 'this campaign'}</strong>. The dialer
-                stops placing calls and the campaign keeps the contacts it has already called.
+                Stopping ends <strong>{campaign?.name || 'this campaign'}</strong>. The dialer stops
+                placing calls and the campaign keeps the contacts it has already called.
               </p>
               <p className="mt-2">
                 {fmt(leadRemaining)} contact{leadRemaining === 1 ? '' : 's'} still to call will not

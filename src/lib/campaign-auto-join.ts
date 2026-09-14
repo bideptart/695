@@ -146,7 +146,6 @@ export type AutoJoinBlock =
   | 'no_campaign'
   | 'not_member'
   | 'not_running'
-  | 'agent_dialled'
   | 'duty_unknown'
   | 'off_duty'
   | 'on_break'
@@ -201,13 +200,14 @@ export const autoJoinDecision = (input: AutoJoinInput): AutoJoinDecision => {
     return no('not_running');
   }
 
-  /* Preview campaigns are pulled, not pushed: joining one hands this agent a
-     batch of records and locks them to the agent. Doing that to somebody who
-     has not asked would park real leads on an empty chair, so preview keeps
-     its Join button. Everything the server dials is joined automatically. */
-  if (!input.isServerDialled) {
-    return no('agent_dialled', 'Press Join when you are ready to take the first record.');
-  }
+  /* Preview campaigns are joined too (owner, 14 Sep: "as long as the agent
+     was picked for the campaign they should be ready"). Until then preview
+     kept its Join button because a manual Join also pulls a batch of records
+     and locks them to the agent, and doing that to somebody who has not
+     asked would park real leads on an empty chair. The automatic join does
+     NOT pull records: it puts the person on the campaign - on the roster,
+     Available on its queue - and the records are fetched only when they
+     open the dialer and ask for the next contact. */
 
   const joined = String(input.joinedCampaignId ?? '').trim();
   if (joined === campaignId) return no('already_joined');
@@ -231,7 +231,13 @@ export const autoJoinDecision = (input: AutoJoinInput): AutoJoinDecision => {
   }
   if (!input.ownsRing) return no('ring_elsewhere');
 
-  return { join: true, block: 'ok', why: 'Joined automatically — you are on duty' };
+  return {
+    join: true,
+    block: 'ok',
+    why: input.isServerDialled
+      ? 'Joined automatically — you are on duty'
+      : 'Joined automatically — open the dialer and take the next contact when you are ready',
+  };
 };
 
 /**

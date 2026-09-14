@@ -222,3 +222,106 @@ test('rows come back newest first and are capped', () => {
   assert.equal(rows[0].key, 'c0');
   assert.ok(rows[0].ts > rows[1].ts);
 });
+
+/* ── quiet log ─────────────────────────────────────────────────────────── */
+
+import { quietDialLogRows } from './campaign-dial-log';
+
+const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16) + 'Z';
+
+test('a held contact says why and until when, in the calling-hours words', () => {
+  const rows = quietDialLogRows({
+    mode: 'PREVIEW',
+    running: true,
+    now: NOW,
+    clock,
+    leads: { total: 3, due: 0, future: 3 },
+    agents: { total: 1, idle: 1 },
+    contacts: [
+      {
+        _id: 'a',
+        contactName: 'Owner test 1',
+        contactNumber: '+919824540215',
+        requestStatus: 'SCHEDULED',
+        startExecutionDate: new Date(NOW + 3 * 3600_000).toISOString(),
+        dialerHeldReason: 'IN allows calls 7:00-22:00.',
+      },
+    ],
+  });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].label, 'Held');
+  assert.equal(rows[0].tone, 'warn');
+  assert.equal(rows[0].contactName, 'Owner test 1');
+  assert.equal(rows[0].detail, 'Out of calling hours - IN allows calls 7:00-22:00 · until ' + clock(NOW + 3 * 3600_000));
+  assert.equal(rows[1].label, 'Waiting');
+  assert.match(rows[1].detail, /Nothing is due now\. 3 contacts held for later/);
+});
+
+test('do-not-call and no-consent contacts are skipped rows, not held rows', () => {
+  const rows = quietDialLogRows({
+    mode: 'PROGRESSIVE',
+    running: true,
+    now: NOW,
+    leads: { total: 2, due: 0, future: 0 },
+    agents: { total: 1, idle: 1 },
+    contacts: [
+      { _id: 'd', contactNumber: '+15551', requestStatus: 'SCHEDULED', isDnc: true },
+      { _id: 'c', contactNumber: '+15552', requestStatus: 'NO_CONSENT' },
+    ],
+  });
+  assert.deepEqual(rows.map((r) => [r.label, r.tone]), [['Skipped', 'crit'], ['Skipped', 'warn'], ['All worked', 'pos']]);
+  assert.match(rows[0].detail, /do-not-call/);
+  assert.match(rows[1].detail, /consent/);
+});
+
+test('a contact that is simply due, or already dialled, is not a reason row', () => {
+  const rows = quietDialLogRows({
+    mode: 'PROGRESSIVE',
+    running: true,
+    now: NOW,
+    leads: { total: 2, due: 1, future: 0 },
+    agents: { total: 1, idle: 1 },
+    contacts: [
+      { _id: 'due', contactNumber: '+15551', requestStatus: 'SCHEDULED', startExecutionDate: new Date(NOW - 1000).toISOString() },
+      { _id: 'done', contactNumber: '+15552', requestStatus: 'COMPLETED', dialerHeldReason: 'stale sentence' },
+    ],
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, 'Waiting');
+  assert.match(rows[0].detail, /1 contact due now and an agent is free/);
+});
+
+test('the closing row names the real blocker: no agent free, preview waits on the agent, not running', () => {
+  const contacts: never[] = [];
+  const noAgent = quietDialLogRows({ mode: 'PROGRESSIVE', running: true, now: NOW, leads: { total: 5, due: 5 }, agents: { total: 2, idle: 0 }, contacts });
+  assert.equal(noAgent[0].tone, 'warn');
+  assert.match(noAgent[0].detail, /5 contacts due now but no agent is free/);
+
+  const preview = quietDialLogRows({ mode: 'PREVIEW', running: true, now: NOW, leads: { total: 5, due: 5 }, agents: { total: 1, idle: 0 }, contacts });
+  assert.match(preview[0].detail, /an agent takes the next one from their own dialer, and no agent is free/);
+
+  const previewFree = quietDialLogRows({ mode: 'PREVIEW', running: true, now: NOW, leads: { total: 5, due: 5 }, agents: { total: 1, idle: 1 }, contacts });
+  assert.equal(previewFree[0].tone, 'neu');
+  assert.match(previewFree[0].detail, /own dialer\.$/);
+
+  const paused = quietDialLogRows({ mode: 'PREVIEW', running: false, now: NOW, leads: { total: 5, due: 5 }, contacts });
+  assert.equal(paused[0].label, 'Not running');
+
+  const empty = quietDialLogRows({ mode: 'PREVIEW', running: true, now: NOW, leads: { total: 0 }, contacts });
+  assert.equal(empty[0].label, 'No contacts');
+});
+
+test('a long list folds into one "more" row after the limit', () => {
+  const contacts = Array.from({ length: 30 }, (_, i) => ({
+    _id: String(i),
+    contactNumber: `+9198${i}`,
+    requestStatus: 'SCHEDULED',
+    startExecutionDate: new Date(NOW + 60_000).toISOString(),
+    dialerHeldReason: 'IN allows calls 7:00-22:00.',
+  }));
+  const rows = quietDialLogRows({ mode: 'PREVIEW', running: true, now: NOW, leads: { total: 30, due: 0, future: 30 }, agents: { idle: 1 }, contacts, limit: 10 });
+  assert.equal(rows.length, 12);
+  assert.equal(rows[10].label, 'More');
+  assert.match(rows[10].detail, /20 more contacts/);
+  assert.equal(rows[11].label, 'Waiting');
+});

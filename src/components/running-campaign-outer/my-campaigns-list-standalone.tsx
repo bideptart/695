@@ -1130,13 +1130,23 @@ const MyCampaignListStandalone = () => {
       setJoinedCampaignId(campaignId);
       setRosterCampaignId(campaignId);
       try {
-        await makeCallQueueAvailable({
-          campaign_uuid: campaignId,
-          status: 'Available',
-          state: 'Waiting',
-          /* This tab's SIP identity: the elected window, and only it. */
-          sip_contact: sipContact,
-        });
+        try {
+          await makeCallQueueAvailable({
+            campaign_uuid: campaignId,
+            status: 'Available',
+            state: 'Waiting',
+            /* This tab's SIP identity: the elected window, and only it. */
+            sip_contact: sipContact,
+          });
+        } catch (error) {
+          /* A preview campaign may have no queue at all - the engine counts
+             its members from their sessions instead - so "Queue not found"
+             is not a failed join there. A server-dialled campaign cannot
+             ring somebody who is not Available on its queue, so for it the
+             write has to succeed. */
+          if (isServerDialed(campaign?.dialMethod)) throw error;
+          console.warn('[campaign] preview join: queue status not written', error);
+        }
         recordRingHere(campaignId);
         setAutoJoinedCampaignId(campaignId);
         /* Told after the write, not before: the roster is what the supervisor
