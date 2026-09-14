@@ -55,10 +55,11 @@ const DEFAULT_PREVIEW_TIMER_KEY = 'campaign-preview-timer';
    (contact_retry) - see src/lib/campaign-timers.ts and Company › Campaign
    timers. The two below are UI settle delays - the moment the next card is
    allowed to appear after a skip - not timers an admin tunes, and stay put. */
-/* 1.5 s like preview since 14 Sep 2026 (owner): a skip is not a reason to
-   sit for ten seconds; the next contact is asked for almost at once. */
-const PROGRESSIVE_SKIP_NEXT_CONTACT_DELAY_MS = 1500;
-const PREVIEW_SKIP_NEXT_CONTACT_DELAY_MS = 1500;
+/* 0 since 14 Sep 2026 (owner): after a skip the next contact is asked for at
+   once - "after each contact there is a delay of 2 seconds, that should be
+   0". The 1.5 s pause was rounded up to a 2-second ring on screen. */
+const PROGRESSIVE_SKIP_NEXT_CONTACT_DELAY_MS = 0;
+const PREVIEW_SKIP_NEXT_CONTACT_DELAY_MS = 0;
 /* A live board older than this is a leftover, not the present: the engine
    pushes every few seconds while it holds a campaign and never again once
    the campaign has finished. */
@@ -552,7 +553,9 @@ const DialpadCampaignOverview = ({
   const nextContactDelayMs = Number.isFinite(configuredNextContactDelayMs)
     ? Math.max(0, configuredNextContactDelayMs)
     : waitAfterCallMs;
-  const nextContactDelaySeconds = Math.max(1, Math.ceil(nextContactDelayMs / 1000));
+  /* 0 means "now": the ring fires the request the moment it mounts instead of
+     showing a one-second countdown for nothing. */
+  const nextContactDelaySeconds = nextContactDelayMs <= 0 ? 0 : Math.max(1, Math.ceil(nextContactDelayMs / 1000));
 
   /**
    * Why the campaign is not handing this agent anybody.

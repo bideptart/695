@@ -13,6 +13,7 @@ import { isCompanyCallerIdOption } from '@/hooks/use-company-caller-id-options';
 import { AppWindow as AppWindowIcon, Minus, Tablet, X } from 'lucide-react';
 import DialpadGuideModal from './components/dialpad-guide-modal';
 import DialpadMaxiSidePanel, { type DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
+import DialpadCampaignIdleWorkspace from './components/dialpad-campaign-idle-workspace';
 import DialpadMicroFrame from './components/dialpad-micro-frame';
 import DialpadMiniFrame from './components/dialpad-mini-frame';
 import DialpadTranscriptManager from './components/dialpad-transcript-manager';
@@ -88,6 +89,7 @@ const Dialpad = ({
     sendDtmf,
     isRegistered,
     uaStatus,
+    campaignSkipRequest,
   } = useDialpad();
   /* Own numbers, or the company's spare ones for a person who has none - the
      hook decides, so this list matches what the console shows. */
@@ -908,6 +910,15 @@ const Dialpad = ({
 
                 {isMaxiMode ? (
                   <div className="h-full min-h-0 min-w-0">
+                    {/* A pending Skip question is answered in the side panel, which
+                        is the one place that renders it; the idle workspace must
+                        step aside for it or Skip does nothing (14 Sep). */}
+                    {isFullPageCampaign && !hasAnySession && !campaignSkipRequest ? (
+                      /* No call in front of them: the lead's tabs have nothing
+                         to say, so the pane shows where the shift stands and
+                         who is waiting instead of a screen of white. */
+                      <DialpadCampaignIdleWorkspace campaign={activeCampaign} />
+                    ) : (
                     <DialpadMaxiSidePanel
                       sessions={allSessions}
                       activeSessionId={activeSessionId}
@@ -918,6 +929,7 @@ const Dialpad = ({
                       fullPage={isFullPageCampaign}
                       className="h-full w-full max-w-none"
                     />
+                    )}
                   </div>
                 ) : null}
               </div>
