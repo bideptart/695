@@ -4,8 +4,15 @@ import { formInitialState } from '../../constants';
 import AddUserInfo from './add-user-info';
 import SetupOption from './setup-options';
 import { ChevronRight } from 'lucide-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { addMember } from '@/services/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { addMember, templateList } from '@/services/api';
+import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
+import {
+  ROLE_TEMPLATES_KEY,
+  readRoleTemplates,
+  withStarterSettings,
+  type StarterTemplate,
+} from '@/lib/role-templates';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
 import {
@@ -47,6 +54,23 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState }) => {
     total_amount: number;
     tax_calculation_id: string | null;
   } | null>(null);
+
+  /* Which settings template each role starts with (Default permissions page).
+     Each person whose role has one is sent that template's settings; the
+     server seeds them with it instead of the platform defaults. */
+  const { data: companyDefaults } = useQuery({
+    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
+    queryFn: fetchCompanyDefaults,
+  });
+  const roleTemplates = readRoleTemplates((companyDefaults as any)?.settings?.[ROLE_TEMPLATES_KEY]);
+  const { data: starterTemplates = [] } = useQuery({
+    queryKey: ['templateListQuery'],
+    queryFn: () => templateList({ page: 1, limit: 1000, filters: [], search: '' }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as StarterTemplate[],
+    enabled: Object.keys(roleTemplates).length > 0,
+  });
+  const applyStarterTemplates = (rows: any[]) =>
+    withStarterSettings(rows || [], roleTemplates, starterTemplates as StarterTemplate[]);
 
   const { mutate: mutateAddMember, isPending: isPendingAddMember } = useMutation({
     mutationFn: addMember,
@@ -179,7 +203,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState }) => {
       } else {
         mutateAddMember({
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          users: users?.map(({ confirm_password, password, role, ...item }: any) => ({
+          users: applyStarterTemplates(users)?.map(({ confirm_password, password, role, ...item }: any) => ({
             ...item,
             /* The name, not the id. `value` is always a uuid (role_uuid, or the
                    custom role's uuid), and sending it here wrote a uuid into
@@ -225,7 +249,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState }) => {
         save: paymentMethod?.isSavedCard,
       },
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      users: watchUsers?.map(({ confirm_password, role, password, ...item }: any) => ({
+      users: applyStarterTemplates(watchUsers)?.map(({ confirm_password, role, password, ...item }: any) => ({
         ...item,
         /* The name, not the id. `value` is always a uuid (role_uuid, or the
                    custom role's uuid), and sending it here wrote a uuid into

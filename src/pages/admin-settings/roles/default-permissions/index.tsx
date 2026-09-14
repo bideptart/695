@@ -30,7 +30,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, ShieldCheck, UserPlus } from 'lucide-react';
+import { KeyRound, LayoutTemplate, ShieldCheck, UserPlus } from 'lucide-react';
 
 import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
@@ -45,7 +45,14 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
-import { upsertCustomRole, userRolesList } from '@/services/api';
+import { templateList, upsertCustomRole, userRolesList } from '@/services/api';
+import {
+  ROLE_TEMPLATES_KEY,
+  readRoleTemplates,
+  setRoleTemplate,
+  type RoleTemplateMap,
+  type StarterTemplate,
+} from '@/lib/role-templates';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
 import { withWorkdayGroup } from '@/lib/workday-permissions';
 import {
@@ -105,7 +112,22 @@ const DefaultPermissionsPage = () => {
 
   useEffect(() => {
     setChosenRole(readNewPersonRole((stored as any)?.settings?.[NEW_PERSON_ROLE_KEY]));
+    setRoleTemplates(readRoleTemplates((stored as any)?.settings?.[ROLE_TEMPLATES_KEY]));
   }, [stored]);
+
+  /* Which settings template a person on each role starts with (audit row 9.6).
+     Stored beside the role choice above; read by the Add person form, which
+     sends the template's settings along for each person whose role has one. */
+  const [roleTemplates, setRoleTemplates] = useState<RoleTemplateMap>({});
+  const { data: starterTemplates = [] } = useQuery({
+    queryKey: ['templateListQuery'],
+    queryFn: () => templateList({ page: 1, limit: 1000, filters: [], search: '' }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as StarterTemplate[],
+  });
+  const templateOptions = useMemo(
+    () => (starterTemplates as StarterTemplate[]).map((tpl) => ({ label: tpl.name || 'Unnamed template', value: tpl.uuid })),
+    [starterTemplates],
+  );
 
   /* Every default is measured against the company's own plan, so a company that
      has not bought a feature never sees a recommendation that claims to grant
@@ -158,6 +180,14 @@ const DefaultPermissionsPage = () => {
       queryClient.invalidateQueries({ queryKey: COMPANY_DEFAULTS_QUERY_KEY });
     },
   });
+
+  const persistRoleTemplates = () => {
+    saveCompany({
+      uuid: (stored as any)?.uuid,
+      settings: { ...((stored as any)?.settings || {}), [ROLE_TEMPLATES_KEY]: roleTemplates },
+      greetings: (stored as any)?.greetings ?? {},
+    });
+  };
 
   /* Everything else on the company record travels through untouched — writing
      only this key would delete the rest. */
@@ -252,6 +282,45 @@ const DefaultPermissionsPage = () => {
                   handleChange={(option: any) => setChosenRole(String(option?.value || ''))}
                 />
               </SettingRow>
+            </SettingCard>
+
+            <SettingCard
+              title="Which settings template a role starts with"
+              icon={<LayoutTemplate className="h-4 w-4" />}
+              description="Pick a template for a role and every person added on that role starts with its settings — call recording, hours, display number and the rest — instead of the platform defaults. Templates are made under People › User settings templates. A person's own settings can still be changed afterwards."
+              aside={
+                <Button type="button" variant="primary" disabled={savingCompany} onClick={persistRoleTemplates}>
+                  {savingCompany ? 'Saving…' : 'Save templates'}
+                </Button>
+              }
+            >
+              {templateOptions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No templates yet. Make one under People › User settings templates and it can be chosen here.
+                </p>
+              ) : (
+                (roles as PlatformRole[]).map((role) => {
+                  const id = roleIdOf(role);
+                  const current = templateOptions.find((option) => option.value === roleTemplates[id]) || null;
+                  return (
+                    <SettingRow
+                      key={id}
+                      label={`${role?.name || 'Unnamed role'}${isSystemRole(role) ? ' (system)' : ''}`}
+                      description={current ? `New people on this role start with "${current.label}".` : 'No template: new people on this role get the platform defaults.'}
+                    >
+                      <CustomSelect
+                        options={templateOptions}
+                        value={current}
+                        isClearable
+                        placeholder="No template"
+                        handleChange={(option: any) =>
+                          setRoleTemplates((prev) => setRoleTemplate(prev, id, option?.value ? String(option.value) : ''))
+                        }
+                      />
+                    </SettingRow>
+                  );
+                })
+              )}
             </SettingCard>
 
             <SettingCard

@@ -1686,8 +1686,11 @@ users WHERE uuid='&lt;Agent 1&gt;'</code> after (3) and after (4); two call-hist
 (5) the holiday appears in both lines' hours dialogs.</p>
 <p><strong>Expected today.</strong> (3) <code>My Phone</code> shows no company-governed control at all (it carries devices,
 forwarding, ring order, after-ring, busy and caller ID — none of them lockable), so there is
-nothing to grey out; record 'not applicable'. Picking a role does not apply a template (no
-role→template link — that is the remaining defect).</p>
+nothing to grey out; record 'not applicable'. Role→template: Admin › People › Default permissions → card <code>Which settings template a role
+starts with</code> → pick "QA locked" for Agent → <code>Save templates</code>; then People → Add people with
+role Agent: the row says <code>Starts with the "QA locked" template.</code> and, after Submit, the new
+person's Preferences show the template's recording rule (all template fields once
+<code>patch_seed_explicit_settings.py</code> is live on 104; the governed rules alone before it).</p>
 <p><strong>Control.</strong> untick <code>Lock it</code> → Agent 1's row is editable and the save sticks.</p>
 <p><strong>Evidence.</strong> screenshots of (2) and (3); the (4) response body; <code>GET
 /api/tenant/user/company-settings/history</code> showing the lock edit; the two lines' hours after (5).</p></div><label class="note-wrap">Note <input class="note" placeholder="what you saw, who ran it, when"></label></article><article class="test" id="t9-7" data-mod="09" data-status="PARTIAL"><header><span class="tid">9.7</span><h3>Bulk provisioning &amp; bulk user actions</h3><span class="chip" style="--c:#B07514">PARTIAL</span><div class="verdict" role="radiogroup" aria-label="Result for 9.7"><button data-v="pass">Pass</button><button data-v="fail">Fail</button><button data-v="skip">Skip</button></div></header><div class="body"><p><strong>Setup.</strong> Owner; a TEST company; two spare extensions; a spare desk-phone MAC (any valid MAC).</p>

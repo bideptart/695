@@ -18,6 +18,8 @@ import CustomTooltip from '@/components/custom/custom-tooltip';
 import { AlertTriangle, Info, Minus, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { NEW_PERSON_ROLE_KEY, readNewPersonRole } from '@/lib/role-permission-defaults';
+import { ROLE_TEMPLATES_KEY, describeStarter, readRoleTemplates, type StarterTemplate } from '@/lib/role-templates';
+import { templateList } from '@/services/api';
 import { decideInviteRole, describeRole, roleWarning, toRoleChoice } from '@/lib/invite-role';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import {
@@ -105,6 +107,15 @@ const AddUserInfo = ({
   const defaultRoleId = readNewPersonRole(
     (companyDefaults as any)?.settings?.[NEW_PERSON_ROLE_KEY],
   );
+  /* Which settings template a role brings with it (Default permissions page),
+     so the row can say so before the person is created. */
+  const roleTemplates = readRoleTemplates((companyDefaults as any)?.settings?.[ROLE_TEMPLATES_KEY]);
+  const { data: starterTemplates = [] } = useQuery({
+    queryKey: ['templateListQuery'],
+    queryFn: () => templateList({ page: 1, limit: 1000, filters: [], search: '' }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as StarterTemplate[],
+    enabled: Object.keys(roleTemplates).length > 0,
+  });
 
   /* Everybody already on the account, read under the key the People page
      already uses so opening this form from there costs nothing extra.
@@ -838,7 +849,14 @@ const AddUserInfo = ({
                       place the Default permissions screen reads them, so the two
                       screens describe a role identically. */}
                   {chosen ? (
-                    <p className="mcm-role-hint">{describeRole(chosen)}</p>
+                    <>
+                      <p className="mcm-role-hint">{describeRole(chosen)}</p>
+                      {describeStarter(roleTemplates, (users as any[])?.[index]?.role?.value, starterTemplates as StarterTemplate[]) ? (
+                        <p className="mcm-role-hint">
+                          {describeStarter(roleTemplates, (users as any[])?.[index]?.role?.value, starterTemplates as StarterTemplate[])}
+                        </p>
+                      ) : null}
+                    </>
                   ) : null}
                   {chosen && caution ? (
                     <p className="mcm-role-hint is-warn">{caution}</p>
