@@ -672,7 +672,11 @@ export const routes = {
      take. GET <URL>/<campaignId>/skill-coverage; the helper builds the path. */
   CAMPAIGN_SKILL_COVERAGE: {
     METHOD: 'GET',
-    URL: '/api/tenant/campaign',
+    /* /api/campaign, not /api/tenant/campaign. campaign-api registers this as
+       `${path}:id/skill-coverage` and the gateway forwards it under /api/campaign,
+       so the tenant prefix 404'd every call (12 requests, zero answers, 12 Sep).
+       The card treats 404 as "your server predates this", so it failed silently. */
+    URL: '/api/campaign',
   },
   CAMPAIGN_LIVE_SNAPSHOT: {
     METHOD: 'POST',
@@ -1384,6 +1388,12 @@ export const routes = {
   AGENT_DUTY_LIST: {
     METHOD: 'POST',
     URL: '/api/call-queue/agent/duty/list',
+  },
+  /* Mirrors idle_signout_minutes from Company > Duty policy into campaign-api,
+     which owns the sweep that reads it - see saveDutyIdleSettings. */
+  AGENT_DUTY_IDLE_SETTINGS: {
+    METHOD: 'POST',
+    URL: '/api/call-queue/agent/duty/idle-settings',
   },
   /* Agent-day reports (campaign-api behind the gateway): where each person's
      day went, half-hour intervals, every break, preview figures per campaign. */

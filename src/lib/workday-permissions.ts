@@ -255,25 +255,40 @@ export interface DutyPolicy {
   /* True = a SUPERVISOR may set On duty, Off duty or a break for the people
      in their groups. Off by default; admins are never gated by it. */
   supervisor_may_change_duty: boolean;
+  /* Sign out an agent whose browser has been gone this many minutes. 0 = off
+     (default) - the reference platforms both have some form of this
+     (Dialpad's Off Duty Timer + auto-off-duty, Genesys's inactivity
+     timeout) and we had neither: a disconnected browser already stops being
+     offered leads, but nothing ever promoted that to Logged Out. */
+  idle_signout_minutes: number;
 }
 
 export const DEFAULT_DUTY_POLICY: DutyPolicy = {
   schema_version: 1,
   lock_own_status: false,
   supervisor_may_change_duty: false,
+  idle_signout_minutes: 0,
 };
 
 const asFlag = (value: unknown): boolean =>
   value === true || value === 1 || value === '1' || value === 'true';
 
-/* A policy saved before the second switch existed has no
-   supervisor_may_change_duty; it reads as off, which is the default. */
+/** Same clamp campaign-api's write applies; the UI should never show a value the server would round. */
+export const clampIdleSignoutMinutes = (value: unknown): number => {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(480, n);
+};
+
+/* A policy saved before the second switch (or the idle minutes field)
+   existed reads as off / 0, which are both the defaults. */
 export const normaliseDutyPolicy = (raw: unknown): DutyPolicy => {
   const source = raw && typeof raw === 'object' ? (raw as any) : {};
   return {
     schema_version: 1,
     lock_own_status: asFlag(source.lock_own_status),
     supervisor_may_change_duty: asFlag(source.supervisor_may_change_duty),
+    idle_signout_minutes: clampIdleSignoutMinutes(source.idle_signout_minutes),
   };
 };
 

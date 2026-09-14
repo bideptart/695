@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, TimerOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
 import Loader from '@/components/custom/loader';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { SectionHeading } from './section-heading';
 import { SectionActions } from './section-actions';
 import { handleAlert } from '@/lib/utils';
 import { saveSection } from '@/lib/company-settings-api';
-import { DUTY_POLICY_SECTION, DutyPolicy, LOCKED_SENTENCE } from '@/lib/workday-permissions';
+import { saveAgentDutyIdleSettings } from '@/services/api';
+import { clampIdleSignoutMinutes, DUTY_POLICY_SECTION, DutyPolicy, LOCKED_SENTENCE } from '@/lib/workday-permissions';
 import { DUTY_POLICY_QUERY_KEY, useDutyPolicy } from '@/hooks/use-agent-duty';
+
+/* The idle-minutes field shows this the moment the switch goes on, so there
+   is something in the box to look at and save rather than an empty required
+   field - the same number Genesys defaults its own inactivity timeout to at
+   the low end of its 5 min - 8 h range. */
+const DEFAULT_IDLE_MINUTES = 15;
 
 /* Company › Duty policy.
  *
@@ -35,27 +43,41 @@ const CompanyDutyPolicy = () => {
   const { policy: saved, version, isLoading, isError, refetch } = useDutyPolicy();
   const [agentsMayChange, setAgentsMayChange] = useState(true);
   const [supervisorsMayChange, setSupervisorsMayChange] = useState(false);
+  const [idleSignoutOn, setIdleSignoutOn] = useState(false);
+  const [idleMinutesText, setIdleMinutesText] = useState(String(DEFAULT_IDLE_MINUTES));
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     if (!dirty) {
       setAgentsMayChange(!saved.lock_own_status);
       setSupervisorsMayChange(saved.supervisor_may_change_duty);
+      setIdleSignoutOn(saved.idle_signout_minutes > 0);
+      if (saved.idle_signout_minutes > 0) setIdleMinutesText(String(saved.idle_signout_minutes));
     }
   }, [saved, dirty]);
 
+  const idleMinutes = idleSignoutOn ? clampIdleSignoutMinutes(idleMinutesText) : 0;
+  const idleMinutesInvalid = idleSignoutOn && (!idleMinutesText.trim() || idleMinutes < 5);
+
   const { mutate: save, isPending } = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const settings: DutyPolicy = {
         schema_version: 1,
         lock_own_status: !agentsMayChange,
         supervisor_may_change_duty: supervisorsMayChange,
+        idle_signout_minutes: idleMinutes,
       };
-      return saveSection({
-        section: DUTY_POLICY_SECTION,
-        settings,
-        ...(typeof version === 'number' ? { version } : {}),
-      });
+      /* tenant-api stays the source of truth for the section; campaign-api's
+         mirror is a second write, not a read of the first, so a company
+         re-saving a name change elsewhere never resets this by accident. */
+      await Promise.all([
+        saveSection({
+          section: DUTY_POLICY_SECTION,
+          settings,
+          ...(typeof version === 'number' ? { version } : {}),
+        }),
+        saveAgentDutyIdleSettings({ idle_signout_minutes: idleMinutes }),
+      ]);
     },
     onSuccess: () => {
       handleAlert({ type: 'success', text: 'Duty policy saved' });
@@ -119,12 +141,54 @@ const CompanyDutyPolicy = () => {
           }
         />
       </SettingCard>
+      <SettingCard
+        icon={<TimerOff className="h-5 w-5" />}
+        title="Sign out an idle agent"
+        description="A person whose browser has closed or lost its connection already stops being offered leads. Off by default, this also ends their shift after they have been gone this long, so they no longer sit in every duty report as if still on the clock. Never signs someone out mid-call."
+      >
+        <SettingRow
+          label="Sign out after the browser has been gone"
+          description={
+            idleSignoutOn
+              ? 'Applies company-wide, to every agent.'
+              : 'Off. An agent who never comes back stays on duty on the dialer’s own books.'
+          }
+          control={
+            <Switch
+              checked={idleSignoutOn}
+              onCheckedChange={(checked) => {
+                setIdleSignoutOn(checked);
+                if (checked && !idleMinutesText.trim()) setIdleMinutesText(String(DEFAULT_IDLE_MINUTES));
+                setDirty(true);
+              }}
+            />
+          }
+        />
+        {idleSignoutOn ? (
+          <div className="flex flex-col gap-1 pl-1">
+            <Input
+              type="number"
+              label="Minutes"
+              min={5}
+              max={480}
+              step={1}
+              value={idleMinutesText}
+              error={idleMinutesInvalid ? 'Between 5 and 480 minutes.' : undefined}
+              onChange={(e) => {
+                setIdleMinutesText(e.target.value);
+                setDirty(true);
+              }}
+            />
+            <p className="text-xs text-gray-500">Between 5 and 480 minutes (8 hours).</p>
+          </div>
+        ) : null}
+      </SettingCard>
       <SectionActions>
         <Button
           type="button"
           variant="primary"
           className="min-h-9"
-          disabled={!dirty || isPending}
+          disabled={!dirty || isPending || idleMinutesInvalid}
           onClick={() => save()}
         >
           {isPending ? 'Saving…' : 'Save'}

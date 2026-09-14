@@ -2383,6 +2383,17 @@ export const listAgentDuty = (data: { user_uuids?: string[] }) => {
   });
 };
 
+/* Company > Duty policy calls this alongside its own save so campaign-api's
+   idle sweep - which owns the duty rows it would sign somebody out of - has
+   the one number it needs without a new cross-service call. 0 = off. */
+export const saveAgentDutyIdleSettings = (data: { idle_signout_minutes: number }) => {
+  return apiClient({
+    method: routes.AGENT_DUTY_IDLE_SETTINGS.METHOD,
+    url: routes.AGENT_DUTY_IDLE_SETTINGS.URL,
+    data,
+  });
+};
+
 /* Agent-day reports, read from the duty history. Dates are calendar days in
    `timezone`; an agent gets their own day only, whatever they ask for. */
 export interface AgentDayParams {
