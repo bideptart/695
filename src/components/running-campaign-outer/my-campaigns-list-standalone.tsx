@@ -42,6 +42,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
+import CampaignLeaveDialog from './campaign-leave-dialog';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { CAMPAIGN_STATUS_CONST, CAMPAIGN_TYPE_NAME } from '@/pages/auto-dialer/campaign/const';
@@ -152,7 +153,7 @@ const MyCampaignListStandalone = () => {
   /* Duty, not presence: the header's chip and this screen read the same row,
      so "on duty" can never mean two things. The query is the one the header
      already runs - react-query shares it by key, so this adds no polling. */
-  const { mine: myDuty } = useAgentDuty();
+  const { mine: myDuty, setDuty } = useAgentDuty();
 
   const userDetailsPayload = useMemo(
     () => ({
@@ -206,6 +207,9 @@ const MyCampaignListStandalone = () => {
      contact when the softphone re-registers. */
   const autoJoinAttemptedRef = useRef<Set<string>>(new Set());
   const [showNotRunning, setShowNotRunning] = useState(false);
+  /* Leave asks why before it acts: a break, away from the desk, the end of the
+     shift, or simply moving to another campaign. See campaign-leave-dialog. */
+  const [leaveRequest, setLeaveRequest] = useState<any>(null);
   /* The engine's board, so a joined agent can see what the campaign is doing
      without opening the dialer. Pushed on the socket that is already open; no
      new request and no polling. */
@@ -1524,7 +1528,7 @@ const MyCampaignListStandalone = () => {
                                     Open dialer
                                   </button>
                                   <button
-                                    onClick={() => handleLeaveCampaign(campaign)}
+                                    onClick={() => setLeaveRequest(campaign)}
                                     disabled={hasActionPending}
                                     className="whitespace-nowrap px-3 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
                                   >
@@ -1959,6 +1963,21 @@ const MyCampaignListStandalone = () => {
           </div>
         </DialogContent>
       </Dialog>
+      <CampaignLeaveDialog
+        campaignName={String(leaveRequest?.name || '')}
+        open={Boolean(leaveRequest)}
+        onCancel={() => setLeaveRequest(null)}
+        onConfirm={async (change) => {
+          const campaign = leaveRequest;
+          setLeaveRequest(null);
+          if (!campaign) return;
+          await handleLeaveCampaign(campaign);
+          /* The duty change follows the leave, never precedes it: a break
+             written first would take the person off every queue while the
+             campaign still held them. */
+          if (change) setDuty(change as any);
+        }}
+      />
     </>
   );
 };
