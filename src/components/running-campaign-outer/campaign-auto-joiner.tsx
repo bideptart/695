@@ -221,6 +221,28 @@ const CampaignAutoJoiner = () => {
     [setActiveCampaign, setJoinedCampaignId, sipContact, socketEventsManager, userDetailsPayload],
   );
 
+  /* Back on duty after a break or a sign-out: the join is sent again for the
+     campaign this tab already works, because the break removed this person
+     from the campaign's roster (the DELETE the dialer sends) and nothing put
+     them back - so the server said "you are not on duty for this campaign"
+     to somebody whose chip said On duty (14 Sep). The server now also
+     honours membership, but the roster is what the supervisor board reads. */
+  const previousDutyRef = useRef<string>('');
+  useEffect(() => {
+    const duty = String(myDuty?.duty || '');
+    const previous = previousDutyRef.current;
+    previousDutyRef.current = duty;
+    if (!enabled || !ownsRing || duty !== 'on_duty' || previous === 'on_duty' || !previous) return;
+    const joined = String(joinedCampaignId || '').trim();
+    if (!joined) return;
+    const campaign = (campaignList as any[]).find((row: any) => String(row?._id || '') === joined);
+    if (!campaign) return;
+    attemptedRef.current.delete(joined);
+    void runAutoJoin(campaign);
+    // Only the duty transition matters here; the rest is read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myDuty?.duty, enabled, ownsRing]);
+
   useEffect(() => {
     if (!enabled || !ownsRing || isCampaignListLoading || pending) return;
     const isBusy = Object.keys(sessions || {}).length > 0;
