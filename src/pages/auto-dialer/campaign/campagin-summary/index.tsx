@@ -30,6 +30,7 @@ import {
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
 import { usePlatformClock } from '@/hooks/use-platform-clock';
+import { useGetGroupList } from '@/hooks/common';
 import { asOfText, clockText } from '@/lib/platform-clock';
 import {
   BreakdownRow,
@@ -384,6 +385,15 @@ const CampaignRecord = () => {
     limit: 60,
     enabled: dialLog.length === 0,
   });
+  /* The lead lists by name, for the closing row's Contact cell - the same
+     query the campaign list page runs, shared by key. */
+  const { data: leadGroupRows = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
+  const leadListNames = useMemo(() => {
+    const ids = (Array.isArray(campaign?.groupId) ? campaign.groupId : []).map((g: any) => String(g?._id ?? g?.value ?? g ?? '').trim());
+    return ids
+      .map((id: string) => (leadGroupRows as any[]).find((g: any) => String(g?._id) === id)?.groupName || '')
+      .filter(Boolean);
+  }, [campaign?.groupId, leadGroupRows]);
   const quietRows: DialLogRow[] = useMemo(() => {
     if (dialLog.length) return [];
     return quietDialLogRows({
@@ -393,10 +403,11 @@ const CampaignRecord = () => {
       agents: live?.agents ? { total: live.agents.total, idle: live.agents.idle, onCall: live.agents.onCall } : null,
       contacts: quietContacts.data?.rows || [],
       contactsTotal: quietContacts.data?.total,
+      listNames: leadListNames,
       now,
       clock: (ms) => clockText(ms, clockZone),
     });
-  }, [dialLog.length, campaign?.dialMethod, isRunning, leads, live?.agents, quietContacts.data, now, clockZone]);
+  }, [dialLog.length, campaign?.dialMethod, isRunning, leads, live?.agents, quietContacts.data, leadListNames, now, clockZone]);
   const logRows = dialLog.length ? dialLog : quietRows;
   const targetAbandon = Number(dialer?.target_abandon_rate ?? 3);
   const abandonPct = Number(run?.abandonRate || 0) * 100;

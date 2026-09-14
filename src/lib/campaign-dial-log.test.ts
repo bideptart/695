@@ -325,3 +325,10 @@ test('a long list folds into one "more" row after the limit', () => {
   assert.match(rows[10].detail, /20 more contacts/);
   assert.equal(rows[11].label, 'Waiting');
 });
+
+test('the closing row names the lead lists instead of "Unknown"', () => {
+  const rows = quietDialLogRows({ mode: 'PREVIEW', running: true, now: NOW, leads: { total: 8, due: 8 }, agents: { idle: 0, total: 4 }, contacts: [], listNames: ['New India Leads', ' Owner test 13 Sep '] });
+  assert.equal(rows[0].contactName, 'New India Leads, Owner test 13 Sep');
+  const none = quietDialLogRows({ mode: 'PREVIEW', running: true, now: NOW, leads: { total: 8, due: 8 }, contacts: [] });
+  assert.equal(none[0].contactName, 'All lead lists');
+});

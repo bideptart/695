@@ -381,6 +381,8 @@ export type QuietLogInput = {
   contacts?: QuietLogContact[] | null;
   /** How many contacts the campaign has in all, when `contacts` is a page. */
   contactsTotal?: number | null;
+  /** The names of the campaign's lead lists, for the closing row's Contact cell. */
+  listNames?: string[] | null;
   now?: number;
   /** Formats a hold's release time for the Detail column. */
   clock?: (ms: number) => string;
@@ -484,8 +486,13 @@ export const quietDialLogRows = (input: QuietLogInput): DialLogRow[] => {
   const idle = num(agents.idle);
   const agentsKnown = input.agents != null;
   const s = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  /* The closing row speaks for the whole campaign, so its Contact cell names
+     the lead lists ("New India Leads, Owner test 13 Sep") rather than
+     reading "Unknown" as if a person's name were missing (owner, 14 Sep). */
+  const listNames = (Array.isArray(input.listNames) ? input.listNames : []).map(clean).filter(Boolean);
+  const listLabel = listNames.length ? listNames.join(', ') : 'All lead lists';
   const summary = (label: string, tone: DialLogRow['tone'], detail: string) =>
-    rows.push({ key: 'quiet-summary', ts: now, contactName: '', phone: '', phase: 'unknown', label, tone, detail, elapsedSec: null, done: true });
+    rows.push({ key: 'quiet-summary', ts: now, contactName: listLabel, phone: '', phase: 'unknown', label, tone, detail, elapsedSec: null, done: true });
 
   if (!input.running) summary('Not running', 'neu', 'The campaign is paused or finished, so nothing is dialled.');
   else if (!total) summary('No contacts', 'warn', 'No contacts are loaded on this campaign, so there is nothing to dial.');
