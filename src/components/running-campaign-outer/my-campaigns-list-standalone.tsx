@@ -1058,7 +1058,17 @@ const MyCampaignListStandalone = () => {
 
   const handleLeaveCampaign = async (campaign: any) => {
     const { _id } = campaign || {};
-    if (!_id || joinedCampaignId !== _id) return;
+    /* Leave must work from whichever window the card says "Joined" in. The
+       card reads the join from this window, the browser's ring record and
+       the server's roster; the guard here read only this window, so a
+       campaign joined from another window showed a Leave button that did
+       nothing (owner, 14 Sep: "it won't let any agent leave"). */
+    const joinedSomewhere =
+      Boolean(_id) &&
+      [joinedCampaignId, rosterCampaignId, browserRing.campaignId].some(
+        (value) => String(value || '').trim() === String(_id).trim(),
+      );
+    if (!_id || !joinedSomewhere) return;
     if (campaignActionPendingId) return;
 
     const hasActiveCallForThisCampaign = Object.values(sessions || {}).some((sessionItem) => {
