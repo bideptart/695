@@ -69,8 +69,12 @@ export const PREVIW_INITIALS = {
         value: '',
       },
     },
+    /* On since 14 Sep 2026 (owner): a progressive or predictive agent is
+       connected the moment a person answers - a short tone, then talking -
+       which is what every established dialer does. Preview never uses it,
+       because there the agent places the call. */
     auto_answering: {
-      enabled: false,
+      enabled: true,
       timeout: 2,
     },
   },
