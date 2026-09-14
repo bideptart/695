@@ -528,8 +528,13 @@ const DialpadCampaignOverview = ({
     currentUserUuid &&
     currentCompanyUuid,
   );
+  /* Running = the campaign's own status, unless a Join or an event has said
+     otherwise since (`manualStatus`). Reading only `manualStatus` meant a
+     campaign joined automatically - which sets no manual status - never
+     started the loop that asks for the first record, and the agent sat on
+     "Standing by" with three contacts due (14 Sep). */
   const isManualProcessing =
-    String(activeCampaign?.manualStatus || '')
+    String(activeCampaign?.manualStatus || activeCampaign?.campaignStatus || '')
       .trim()
       .toUpperCase() === 'PROCESSING';
   const manualCampaignStatus = String(
