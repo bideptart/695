@@ -348,3 +348,8 @@ Nothing else was touched. Rows 2, 3, 5 (after-ring, transfer-to-voicemail, exter
 - Tier 0 read-only proofs: api-docs gate live on 104 (404 public), P10 removal fix + restore in the running build, self-setup refusal server-side, 1.14 route probes 401/404, reusable holiday list built. Rows 10.10, 9.7, 6.2, 1.14, 9.1, 9.6, 9.10, 2.4 corrected.
 - Built: split-day hours editor (2.4, shared dialog, 89/89 unit), Company Rules › Change log reader (9.10, 27/27 unit). Both tsc-clean, ship with the next site build.
 - Staged, not applied: esl-manager route auth (patch_route_auth.py on 104, --check ok). Waiting for the owner's restart.
+
+## 14 Sep 11:45 — Section 1 items 7 + 8; two DID patches found missing on 104
+- 6.2 supplied_by built (source + dist patch staged + screen deployed 11:16).
+- 1.7 source absorbed everything dist-only on 104 (DID v3 migration, inventory, entitlement, Cron renewal) — default-api a2d5252.
+- NOT on 104: patch_did_renewal_never_deletes_included and patch_did_order_by_reservation (anchors unpatched). Staged; one `pm2 restart default-api` applies both plus supplied_by.
