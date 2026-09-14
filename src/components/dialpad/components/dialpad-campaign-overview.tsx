@@ -1448,6 +1448,29 @@ const DialpadCampaignOverview = ({
     setEmptyQueueTimerRunId((previousValue) => previousValue + 1);
   }, [shouldShowProcessingLoopTimer, tryfetchingNewContacts]);
 
+  /* First record after an automatic join. `campaignContactCards` starts as
+     null - "nobody has asked yet" - and this panel renders nothing while it
+     is null (see the guard before the return). A manual Join fills it from
+     the join's own answer, so the loop below it starts. An automatic join
+     (the workspace, the layout's joiner, "Open dialer") sets the campaign
+     and nothing else, so on 14 Sep the agent sat on "Standing by" with five
+     contacts due and the server never received a single request. So: a
+     running, agent-dialled campaign with an unasked list asks now, and the
+     list becomes "asked and empty" so the countdown loop takes over. */
+  useEffect(() => {
+    if (campaignContactCards !== null) return;
+    if (isServerDialedCampaign || !isManualProcessing || !resolvedCampaignId) return;
+    setCampaignContactCards([]);
+    tryfetchingNewContacts();
+  }, [
+    campaignContactCards,
+    isManualProcessing,
+    isServerDialedCampaign,
+    resolvedCampaignId,
+    setCampaignContactCards,
+    tryfetchingNewContacts,
+  ]);
+
   const handleLeaveCampaign = useCallback(async () => {
     if (hasCampaignSessionForCurrentCampaign) {
       handleAlert({
