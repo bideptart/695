@@ -21,7 +21,7 @@ test('the section name and the decided defaults', () => {
     preview_time: 30,
     wrapup_time: 30,
     wrapup_mode: 'MANDATORY_TIMEOUT',
-    wait_after_call: 5,
+    wait_after_call: 0,
     contact_retry: 15,
   });
   assert.deepEqual(TIMER_RANGES, {
@@ -45,7 +45,7 @@ test('normalise: a partial section keeps what it has and fills the rest', () => 
   assert.equal(out.preview_time, 45);
   assert.equal(out.wrapup_mode, 'OPTIONAL');
   assert.equal(out.wrapup_time, 30);
-  assert.equal(out.wait_after_call, 5);
+  assert.equal(out.wait_after_call, 0);
   assert.equal(out.contact_retry, 15);
   assert.equal(out.schema_version, 1);
 });
@@ -101,7 +101,7 @@ test('resolve: campaign value, then company default, then built-in', () => {
   assert.equal(resolveCampaignTimer('wait_after_call', undefined, company), 12);
   assert.equal(resolveCampaignTimer('wait_after_call', { wait_after_call: null }, company), 12);
   assert.equal(resolveCampaignTimer('wait_after_call', { wait_after_call: '' }, company), 12);
-  assert.equal(resolveCampaignTimer('wait_after_call', {}, null), 5);
+  assert.equal(resolveCampaignTimer('wait_after_call', {}, null), 0);
   assert.equal(resolveCampaignTimer('contact_retry', {}, company), 40);
   assert.equal(resolveCampaignTimer('contact_retry', {}, undefined), 15);
   /* An old campaign's out-of-range value is clamped, not trusted. */
@@ -117,7 +117,7 @@ test('seed: a new campaign starts from the company, never carries contact_retry'
     preview_time: 30,
     wrapup_time: 30,
     wrapup_mode: 'MANDATORY_TIMEOUT',
-    wait_after_call: 5,
+    wait_after_call: 0,
   });
 });
 
@@ -133,7 +133,7 @@ test('B2 new campaign, section never saved: the built-in defaults', () => {
     preview_time: 30,
     wrapup_time: 30,
     wrapup_mode: 'MANDATORY_TIMEOUT',
-    wait_after_call: 5,
+    wait_after_call: 0,
   });
   assert.equal('contact_retry' in writes, false);
 });
@@ -155,7 +155,7 @@ test('B2 new campaign, a section holding out-of-range or junk values: clamped, n
     companyTimers: { preview_time: 9999, wrapup_time: 4, wrapup_mode: 'abc' as any, wait_after_call: 'abc' as any },
     current: null,
   });
-  assert.deepEqual(writes, { preview_time: 300, wrapup_time: 10, wrapup_mode: 'MANDATORY_TIMEOUT', wait_after_call: 5 });
+  assert.deepEqual(writes, { preview_time: 300, wrapup_time: 10, wrapup_mode: 'MANDATORY_TIMEOUT', wait_after_call: 0 });
 });
 
 test('B2 existing campaign: its own numbers are never touched', () => {

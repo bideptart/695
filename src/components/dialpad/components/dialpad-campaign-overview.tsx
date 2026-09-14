@@ -55,7 +55,9 @@ const DEFAULT_PREVIEW_TIMER_KEY = 'campaign-preview-timer';
    (contact_retry) - see src/lib/campaign-timers.ts and Company › Campaign
    timers. The two below are UI settle delays - the moment the next card is
    allowed to appear after a skip - not timers an admin tunes, and stay put. */
-const PROGRESSIVE_SKIP_NEXT_CONTACT_DELAY_MS = 10000;
+/* 1.5 s like preview since 14 Sep 2026 (owner): a skip is not a reason to
+   sit for ten seconds; the next contact is asked for almost at once. */
+const PROGRESSIVE_SKIP_NEXT_CONTACT_DELAY_MS = 1500;
 const PREVIEW_SKIP_NEXT_CONTACT_DELAY_MS = 1500;
 /* A live board older than this is a leftover, not the present: the engine
    pushes every few seconds while it holds a campaign and never again once

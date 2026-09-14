@@ -52,7 +52,9 @@ export const DEFAULT_CAMPAIGN_TIMERS: CampaignTimers = {
   preview_time: 30,
   wrapup_time: 30,
   wrapup_mode: 'MANDATORY_TIMEOUT',
-  wait_after_call: 5,
+  /* 0 since 14 Sep 2026 (owner): after wrap-up the next contact is offered at
+     once. A company or a campaign can still set a pause of up to 60 s. */
+  wait_after_call: 0,
   contact_retry: 15,
 };
 
