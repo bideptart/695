@@ -48,7 +48,7 @@ export type DialLogRow = {
   phase: DialLogPhase;
   /** The words in the Outcome column. */
   label: string;
-  tone: 'pos' | 'warn' | 'crit' | 'neu';
+  tone: 'pos' | 'warn' | 'neg' | 'neu';
   /** The reason and the duration, in plain words. */
   detail: string;
   /** Seconds this row has been in its current in-progress state, or null. */
@@ -94,7 +94,7 @@ const finishedRow = (call: any): Pick<DialLogRow, 'label' | 'tone' | 'detail'> =
     case 'ABANDONED':
       return {
         label: 'Abandoned',
-        tone: 'crit',
+        tone: 'neg',
         detail: join('answered, no agent was free in time', attempt),
       };
     case 'MACHINE':
@@ -117,7 +117,7 @@ const finishedRow = (call: any): Pick<DialLogRow, 'label' | 'tone' | 'detail'> =
     case 'FAILED':
       return {
         label: 'Failed',
-        tone: 'crit',
+        tone: 'neg',
         detail: join(cause ? `the carrier refused — ${cause}` : 'the call could not be placed', attempt),
       };
     case 'CANCEL':
@@ -251,7 +251,7 @@ const rowFromEvent = (event: any): DialLogRow | null => {
       CANCEL: 'Cancelled',
     }[outcome] || 'Ended';
   const tone: DialLogRow['tone'] =
-    label === 'Completed' ? 'pos' : ['Abandoned', 'Failed'].includes(label) ? 'crit' : label === 'Machine' ? 'warn' : 'neu';
+    label === 'Completed' ? 'pos' : ['Abandoned', 'Failed'].includes(label) ? 'neg' : label === 'Machine' ? 'warn' : 'neu';
   return {
     key: `evt:${ts}`,
     ts,
@@ -443,7 +443,7 @@ export const quietDialLogRows = (input: QuietLogInput): DialLogRow[] => {
     if (c.isDnc) {
       refused += 1;
       if (rows.length < limit)
-        rows.push({ ...base(`dnc-${id}`, c), phase: 'skipped', label: 'Skipped', tone: 'crit', detail: 'On the do-not-call list - never dialled.' });
+        rows.push({ ...base(`dnc-${id}`, c), phase: 'skipped', label: 'Skipped', tone: 'neg', detail: 'On the do-not-call list - never dialled.' });
       continue;
     }
     if (status === 'NO_CONSENT') {

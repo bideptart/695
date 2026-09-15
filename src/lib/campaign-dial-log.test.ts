@@ -269,7 +269,7 @@ test('do-not-call and no-consent contacts are skipped rows, not held rows', () =
       { _id: 'c', contactNumber: '+15552', requestStatus: 'NO_CONSENT' },
     ],
   });
-  assert.deepEqual(rows.map((r) => [r.label, r.tone]), [['Skipped', 'crit'], ['Skipped', 'warn'], ['All worked', 'pos']]);
+  assert.deepEqual(rows.map((r) => [r.label, r.tone]), [['Skipped', 'neg'], ['Skipped', 'warn'], ['All worked', 'pos']]);
   assert.match(rows[0].detail, /do-not-call/);
   assert.match(rows[1].detail, /consent/);
 });
