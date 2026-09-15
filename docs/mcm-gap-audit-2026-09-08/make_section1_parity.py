@@ -42,12 +42,12 @@ DIV = {
 # row, feature, division, what we have, industry-standard logic, verdict, what is missing, what to build, source, confidence
 ROWS = [
     ("9.3", "Admin types & scope", "1.1",
-     "Four roles plus custom ones. The guard compares the resolved system role, not a typed-in name. Admin reach is company-wide; the scope screen is badged coming soon.",
+     "Four roles plus custom ones, and the guard compares the resolved system role rather than a typed-in name. CORRECTED 15 Sep: an admin CAN be limited to a set of locations - the rule, the service, the route and the Admin scope screen are all live on production and the screen is active, not badged coming-soon. The earlier audit note was stale and this sheet repeated it.",
      "Two different answers, and the gap between them is the biggest structural difference in the whole study. The enterprise product has DIVISIONS: up to 50 named boxes any object can be filed into, and any role can be granted against one. The mainstream product has only the OFFICE, and says plainly that a regional admin is just an admin over several offices. Common pattern: delegated administration is scoped to something, and you must choose whether that something is a place or an arbitrary label.",
-     "no",
-     "An admin cannot be limited to anything. There is no division, and office-scoped admin is not wired even though the service exists.",
-     "Start with the simpler of the two: an admin scoped to a list of locations. Add a division layer later only if customers ask for a scope that is not geographic.",
-     "CSR 05 §1.1, §2b/2 (Genesys 'Divisions overview'; Dialpad 'Admin Types')", "High"),
+     "part",
+     "Only the division idea - an arbitrary label that is not a place. Location-scoped admin is there. Admin rights inherited from an identity provider are not, and wait on single sign-on.",
+     "Nothing on the location side; prove it with a real scoped admin. A division layer only if a customer asks for a scope that is not geographic.",
+     "CSR 05 §1.1, §2b/2; live read of 104 15 Sep: helpers/adminScope.js SCOPE_LEVELS=[company,location,group], PermissionGuard calls AdminScopeService.decide, /api/person/scope mounted (401 unauth), screen status=active", "High"),
 
     ("9.4", "Role-based access control", "1.1",
      "Permission checks now run on people, media, devices, person-state, numbers, locations, contacts and call queues. The last four are in logging mode. About thirteen routers still only check that you are signed in.",
@@ -136,11 +136,11 @@ ROWS = [
      "PBX mod01 'Five assignment targets'; CSR 05 §2b/6", "High"),
 
     ("1.12", "Spare and released numbers", "1.3",
-     "Unused and Released tabs. Since 14 Sep releasing a number keeps it for 30 DAYS with a Bring back button, then a nightly job hands it to the carrier.",
+     "Unused and Released tabs. Releasing a number takes it out of service at once and keeps it with a Bring back button. UPDATED 15 Sep by the numbers lane: the window is now 7 DAYS, matching the market (it was 30 when built on 14 Sep), and the per-owner cap was widened past people to groups, queues, menus and rooms.",
      "The reference has an explicit RESERVED NUMBERS state with its own tab, its own fee, an optional per-office restriction, and - the number that matters - a SEVEN-day cooling pool before a released number goes back to the public. New users draw from the reserved pool first, before buying. The enterprise product has no reserved state and no cooling period at all.",
      "part",
-     "Our cooling period is 30 days, not 7. We do not draw from the pool when somebody new needs a number. There is no per-office restriction on the pool. And the carrier hand-back has never actually worked.",
-     "Fix the carrier hand-back first - it is the only item here costing money. Then shorten the hold to 7 days to match, and make new people draw from the pool before buying.",
+     "The carrier hand-back still fails, which is the one costing money. New people do not draw from the pool before buying. No per-office restriction on the pool. Two loose ends in the 15 Sep change: the nightly purge still uses its own 30-day window instead of the new shared module, and none of it is in the source tree yet.",
+     "Carrier hand-back first. Then wire the purge to the shared module and get that module into source, so a rebuild cannot lose it.",
      "PBX mod01 (Dialpad 'Reserved Numbers', 7-day cooling pool); NUM reference", "High"),
 
     ("1.14", "Number labels", "1.3",

@@ -1,5 +1,13 @@
 # Section 1 — finishing the 11 open features. Two agents, one tracker.
 
+> **SUPERSEDED 15 Sep 17:00 — read `/root/AGENT-SYNC/AREAS-95.md` instead.**
+> A seven-lane effort started at 10:15 UTC the same morning and its `numbers`, `roles`,
+> `company` and `account` lanes already carry these rows. This file's two-lane split was
+> written before that was visible. The working rules below still hold and the seven-lane
+> tracker uses the same ones. Findings from the parity pass were appended to AREAS-95
+> rather than acted on here, to avoid two sessions building the same thing — one of them
+> (the 30→7 day hold) had already been done by lane numbers at 10:40.
+
 *(Copy of the live tracker at `/root/AGENT-SYNC/SECTION-1-FIX.md`, which is the one agents update. Owner page: https://claude.ai/code/artifact/c9f246ea-1f68-4bfc-a5ea-73070ad72eba)*
 
 Written 15 Sep 2026. Owner asked for "a proper flow and in sync task assignments on 2 agents".
