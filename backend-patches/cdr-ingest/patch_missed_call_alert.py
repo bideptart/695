@@ -148,29 +148,29 @@ def missed_call_alert(env, before, after):
 ANCHOR_OLD = "# Signaling IPs of carriers this platform actually uses. A leg touching one of\n"
 ANCHOR_NEW = DECISION_SRC + ANCHOR_OLD
 
-MERGE_OLD = """                        push_call_update(db, partner_row["id"],
-                                          {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
-                                           "b_leg_uuid": row["xml_cdr_uuid"]})
-                    stats["merged"] += 1
+MERGE_OLD = """                            push_call_update(db, partner_row["id"],
+                                              {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
+                                               "b_leg_uuid": row["xml_cdr_uuid"]})
+                        stats["merged"] += 1
 """
-MERGE_NEW = """                        push_call_update(db, partner_row["id"],
-                                          {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
-                                           "b_leg_uuid": row["xml_cdr_uuid"]})
-                        # MCM_MISSED_ALERT_V1: the merge may be what first says
-                        # "a person missed this"; the stored row is the before.
-                        missed_call_alert(env, partner_row,
-                                          {**partner_row, **merged, "xml_cdr_uuid": row["_correlation_uuid"]})
-                    stats["merged"] += 1
+MERGE_NEW = """                            push_call_update(db, partner_row["id"],
+                                              {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
+                                               "b_leg_uuid": row["xml_cdr_uuid"]})
+                            # MCM_MISSED_ALERT_V1: the merge may be what first says
+                            # "a person missed this"; the stored row is the before.
+                            missed_call_alert(env, partner_row,
+                                              {**partner_row, **merged, "xml_cdr_uuid": row["_correlation_uuid"]})
+                        stats["merged"] += 1
 """
 
-SOLO_OLD = """                push_call_update(db, cur.lastrowid, row)
-            stats["inserted"] += 1
+SOLO_OLD = """                    push_call_update(db, cur.lastrowid, row)
+                stats["inserted"] += 1
 """
-SOLO_NEW = """                push_call_update(db, cur.lastrowid, row)
-                # MCM_MISSED_ALERT_V1: a fresh row that already says "a person
-                # missed this" (a hidden child leg carries is_deleted and is not).
-                missed_call_alert(env, None, row)
-            stats["inserted"] += 1
+SOLO_NEW = """                    push_call_update(db, cur.lastrowid, row)
+                    # MCM_MISSED_ALERT_V1: a fresh row that already says "a person
+                    # missed this" (a hidden child leg carries is_deleted and is not).
+                    missed_call_alert(env, None, row)
+                stats["inserted"] += 1
 """
 
 REPLACEMENTS = [
