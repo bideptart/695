@@ -27,6 +27,7 @@ import {
   RENEW_PLAN_FROM_APP_KEY,
   SESSION_NAME,
 } from '@/lib/utils';
+import { absorbDeviceSecret, clearDeviceSecret, readDeviceSecret } from '@/lib/device-trust';
 import packageJson from '../../../package.json';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
@@ -230,6 +231,14 @@ const Login = () => {
           email,
           device_id: getDeviceId(),
           remember_device: rememberDevice,
+          /* The secret the server issued this browser last time, and ONLY when
+             there is one. The sign-in validators are strict Joi objects that
+             reject unknown keys outright, so a field this server has not
+             learned about yet comes back as `"device_token" is not allowed`
+             and the person cannot sign in at all. A browser only ever holds a
+             secret that THIS server issued, so sending it conditionally makes
+             the website safe to deploy either side of the server patch. */
+          ...(readDeviceSecret() ? { device_token: readDeviceSecret() } : {}),
         });
     },
     onError: (err: any) => {
@@ -425,6 +434,10 @@ const Login = () => {
       const payload = (data as any)?.data ?? {};
       const otpRequired = payload?.otp_required ?? payload?.data?.otp_required;
       const skipReason = payload?.skip_reason ?? payload?.data?.skip_reason;
+      /* Every use of the trust rotates it: the secret just presented is dead
+         and this answer carries its replacement. Store it before routing away,
+         or the next sign-in has to ask for a code. */
+      absorbDeviceSecret(data);
 
       if (otpRequired === false) {
         handleAlert({
@@ -443,6 +456,9 @@ const Login = () => {
     mutationFn: verifyOtp,
     onSuccess: (data: any) => {
       handleAlert({ text: 'OTP Verified successfully', type: 'success' });
+      /* A correct code with the box ticked earns a secret, returned once and
+         only once - the server kept nothing but its hash. */
+      absorbDeviceSecret(data);
       finishSignIn(data);
     },
     onError: (err: any) => {
@@ -534,7 +550,16 @@ const Login = () => {
   const handleVerify = () => {
     if (!formData) return;
     if (!isPendingVerifyOtp && otp?.length === 6)
-      mutateVerifyOtp({ email: formData?.email, otp, device_id: getDeviceId() });
+      mutateVerifyOtp({
+        email: formData?.email,
+        otp,
+        device_id: getDeviceId(),
+        /* Earned at verify time: this is the moment the device proves itself.
+           Sent only when the person actually asked, for the same strict-Joi
+           reason as `device_token` above - an untouched box means the field is
+           absent and an older server never sees a key it would refuse. */
+        ...(rememberDevice ? { remember_device: true } : {}),
+      });
   };
 
   const onSubmit: SubmitHandler<Inputs> = (data) => {
@@ -635,6 +660,14 @@ const Login = () => {
                                 onCheckedChange={(value) => {
                                   const next = value === true;
                                   setRememberDevice(next);
+                                  /* Turning it off throws the secret away rather
+                                     than merely stopping using it. Leaving a live
+                                     credential in storage after someone has asked
+                                     not to be remembered is the opposite of what
+                                     they just said. The server's copy dies with
+                                     its own expiry, and Security & Privacy can
+                                     revoke it outright. */
+                                  if (!next) clearDeviceSecret();
                                   try {
                                     localStorage.setItem(REMEMBER_DEVICE_KEY, next ? '1' : '0');
                                   } catch {
