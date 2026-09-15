@@ -95,6 +95,9 @@ Rules that have already cost this project time, so they are stated here:
 | B6 | 6.2 | Buying a handset from us | BLOCKED | Procurement, not code: are we reselling, from whom, at what price. The per-device flag built 14 Sep already records who supplied each phone. |
 | B7 | 1.6 | Toll-free numbers | BLOCKED | Starts with a question to the carrier: what toll-free inventory does the account have, and how is it billed. No code until that is answered. |
 | B8 | 9.7 | Bulk delete of numbers | OPEN | People can be bulk-removed; numbers cannot. Smallest row in this lane — good first item. |
+| B9 | 1.12 | Our number hold is 30 days; the market's is 7 | OPEN | Found 15 Sep in the parity pass. The cooling-off built 14 Sep was set to 30 days to reuse the nightly purge job. The reference uses a 7-day cooling pool. Shorter is better for the customer and for the carrier bill, and nothing relies on 30 yet. Change `RELEASE_COOLING_OFF_DAYS` and the purge cron's window together. |
+| B10 | 1.2, 1.3 | The 30-number cap is enforced per person only | OPEN | The reference applies the same 30 to each shared line (department, queue, main line). Same check, different owner. |
+| B11 | 1.12 | A new person does not draw from the spare pool | OPEN | The reference assigns from reserved stock before buying. We always buy. |
 
 ## Proofs — the ten features that work but nobody has tested
 
