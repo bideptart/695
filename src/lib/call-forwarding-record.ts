@@ -4,12 +4,13 @@
  * Four screens save this one record, and each of them rebuilds it from its own
  * fixed list of fields:
  *
- *   - My Phone (settings/phone) writes forward_calls, status, incoming_calls,
- *     outgoing_calls — and no `dnd`.
- *   - The admin call-rules drawer writes forward_calls, dnd, incoming_calls,
+ *   - My Phone (settings/phone) writes forward_calls, dnd (since 15 Sep 2026;
+ *     before that it wrote `status` and no `dnd`), incoming_calls, busy_action,
  *     outgoing_calls — and no `status`.
- *   - The avatar presence menu and the presence control write forward_calls,
- *     incoming_calls, outgoing_calls, status — and no `dnd`.
+ *   - The admin call-rules drawer writes forward_calls, dnd, incoming_calls,
+ *     busy_action, outgoing_calls — and no `status`.
+ *   - The avatar presence menu and the presence control write `status` only,
+ *     through this same merge — and no `dnd`.
  *
  * The endpoint stores what it is given, so a key missing from the list is a key
  * deleted from the record. A person saving My Phone silently cleared their own
@@ -59,3 +60,13 @@ export const mergeCallForwarding = (
 
   return merged;
 };
+
+/* Whether a stored `dnd` value means Do Not Disturb is on. The same test the
+   router applies (dialplan_service.py person_call_plan, rule 2):
+   `dnd is True or (isinstance(dnd, dict) and dnd.get("enabled"))`. Both
+   screens that write the key store a plain boolean; the block form is read
+   here only so a record that somehow carries one shows the switch on rather
+   than off. Anything else — "true", 1, "YES", null — is off, on screen and on
+   the switch alike. */
+export const dndIsOn = (dnd: unknown): boolean =>
+  dnd === true || (isPlainObject(dnd) && (dnd as { enabled?: unknown }).enabled === true);

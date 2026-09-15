@@ -2,18 +2,20 @@
  *
  * This page used to borrow the People editor's "Media" step, whose heading
  * says "The audio callers hear on this extension. Anything left unset falls
- * back to the account default." That is only part true for a person. Since
- * the switch patch of 3 Sep 2026 the voicemail greeting saved here
- * (`greetings.voicemail`) is played before a caller records, on a call
- * dialled straight to the person - proven by offline tests and by reading the
- * running switch, not yet by a real call. The welcome message, hold music
- * and ring tone are still not read from a person's record, and there is no
- * fallback to an account default anywhere in the call path. Queue and menu
- * audio is played from the queue's or menu's own record.
+ * back to the account default." Since the switch patch of 9 Sep 2026 that is
+ * true for a person on a call dialled straight to them: all four slots are
+ * read from the person's record (`greetings.welcome_greeting`, `on_hold_music`,
+ * `ring_tone` and `voicemail`) by the router's greeting_file_for(), the
+ * person's own recording wins unless the company has locked the slot, and the
+ * company's recording (Company > Greetings) plays where the person has none.
+ * The voicemail greeting has been read since 3 Sep; the fs-xml-api journal
+ * shows "greeting applied" for the other three since (company-sourced so far,
+ * because nobody has set a personal one). Queue and menu audio is still
+ * played from the queue's or menu's own record.
  *
  * The shared row component takes no per-row badge, so the heading wears one
- * pill for each half and the sentence says which rows are which. The stored
- * key names are untouched; the switch-side work owns that spelling.
+ * pill for all four rows and the sentence says when they play. The stored key
+ * names are untouched; the switch-side work owns that spelling.
  *
  * The option lists and slot names are the same ones the admin step uses, so
  * a greeting picked here is the same record an admin would see.
@@ -82,11 +84,12 @@ const PersonalGreetings = ({
       <div className="mcm-fsec-h">
         <div className="mcm-fsec-t flex flex-wrap items-center gap-2">
           Your recordings
-          <LiveFlag>Voicemail: Active</LiveFlag>
+          <LiveFlag>Active on direct calls</LiveFlag>
         </div>
         <div className="mcm-fsec-d">
-          Pick the welcome message, hold music, voicemail greeting and ring tone you want. Your
-          voicemail greeting plays to callers before they leave a message, on calls straight to you.
+          Pick the welcome message, hold music, voicemail greeting and ring tone you want. All four
+          play on calls straight to you; a slot you leave unset plays your company's recording.
+          Queue and menu calls use their own audio.
         </div>
       </div>
       <CommonGreetingNotification

@@ -30,8 +30,14 @@ export interface TrustedDeviceRow {
   is_current: boolean;
 }
 
+/* What the server decided for this person, the same way sign-in decides it
+   (default-api AuthController.mfaTwoStepForUser, 15 Sep 2026). `enforced` is
+   whether /send-otp will email a code; `exempt` is on-but-excused. An older
+   server sends enforced: true with no reason of its own beyond the sentence. */
 export interface TwoStepStatus {
   enforced: boolean;
+  exempt?: boolean;
+  unreadable?: boolean;
   method?: string;
   trust_days?: number;
   reason?: string;
@@ -75,20 +81,61 @@ export const daysLeft = (untilIso: string | null | undefined, now: Date = new Da
   return Math.max(0, Math.ceil((t - now.getTime()) / 86_400_000));
 };
 
-/* One short line per row: what happens at the next sign-in from it. */
-export const describeTrust = (row: TrustedDeviceRow, now: Date = new Date()): string => {
+/* One short line per row: what happens at the next sign-in from it.
+
+   Since 13 Sep 2026 the emailed code is opt-in per company, and while a
+   company requires it the server refuses the 30-day device trust for
+   everyone (sendOtp: rememberDevice = false; the exception list gets no code
+   at all). So no state lets a trusted device skip the code, and no line here
+   says one does. With no status (older server) the code is assumed required,
+   the direction sign-in fails in. */
+export const describeTrust = (
+  row: TrustedDeviceRow,
+  now: Date = new Date(),
+  status?: TwoStepStatus | null,
+): string => {
+  const enforced = status ? status.enforced !== false : true;
+  if (!enforced) {
+    return row.trusted
+      ? 'Passed a code recently. You are not asked for one at sign-in, so this makes no difference.'
+      : 'Not asked for a code at sign-in.';
+  }
   if (row.trusted) {
     const d = daysLeft(row.trusted_until, now);
-    if (d === null) return 'Trusted: skips the code at sign-in.';
-    if (d <= 0) return 'Trust has run out: asks for a code at sign-in.';
-    if (d === 1) return 'Trusted for 1 more day: skips the code at sign-in.';
-    return `Trusted for ${d} more days: skips the code at sign-in.`;
+    const left =
+      d === null ? ''
+      : d <= 0 ? ' (trust has run out)'
+      : d === 1 ? ' (1 day of trust left)'
+      : ` (${d} days of trust left)`;
+    return `Passed a code recently${left}, but your company asks for a code at every sign-in, so this device is asked too.`;
   }
-  return 'Not trusted: asks for a code at sign-in.';
+  return 'Asks for a code at sign-in.';
 };
 
 export const twoStepLabel = (status: TwoStepStatus | null | undefined): 'Active' | 'Off' =>
   status?.enforced ? 'Active' : 'Off';
+
+/* The Trusted devices card's intro, by the same status. */
+export const describeTrustedDevicesIntro = (status: TwoStepStatus | null | undefined): string => {
+  if (!status || status.enforced) {
+    return 'Devices that passed a code recently. Your company asks for the code at every sign-in, so they are still asked. Revoke signs any other device out.';
+  }
+  if (status.exempt) {
+    return "You are on your company's exception list, so no sign-in asks you for a code and device trust makes no difference. Revoke still signs any other device out.";
+  }
+  return 'Two-step sign-in is off, so no device is asked for a code and trust makes no difference until it is turned on. Revoke still signs any other device out.';
+};
+
+/* The Revoke button's hover text: what it does to this row right now. */
+export const describeRevoke = (thisDevice: boolean, status: TwoStepStatus | null | undefined): string => {
+  const enforced = status ? status.enforced !== false : true;
+  if (thisDevice) {
+    return enforced
+      ? 'You stay signed in here, but the next sign-in from this device asks for a code.'
+      : "Removes this device's trust. You stay signed in here.";
+  }
+  return enforced ? 'Signs this device out and asks it for a code next time.' : 'Signs this device out.';
+};
 
 /* The API wraps results as { data: { message, result } }. Accepts the raw
    axios response, its body, or the result itself, and always hands back the

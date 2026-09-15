@@ -8,7 +8,7 @@ import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-di
 import { basicInitialState } from '@/pages/admin-settings/constants';
 import ProfileForm, { JOB_TITLE_MAX } from './profile-form';
 import '@/components/mcm/mcm-page.css';
-import { mediaUploadUrl, userProfileUpdate } from '@/services/api';
+import { userProfileUpdate } from '@/services/api';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +26,12 @@ import {
   updateSelfProfile,
 } from './profile-self-api';
 import { DEFAULT_INTERFACE_LANGUAGE, PRONOUNS_MAX, cleanPronouns } from './interface-languages';
+import { requestProfilePhotoUploadUrl } from './profile-photo-upload';
+import {
+  PHOTO_READY_MESSAGE,
+  storeFailureMessage,
+  uploadFailureMessage,
+} from './profile-photo-messages';
 
 export const BasicInfoSettingSchema = yup.object().shape({
   basic: yup.object().shape({
@@ -78,8 +84,8 @@ const BasicInfoSettings = () => {
   });
   const selfProfileAvailable: boolean | null = PendingSelfProfile ? null : selfProfile !== null;
 
-  const afterSave = (message: string) => {
-    handleAlert({ text: message, type: 'success' });
+  const afterSave = (message: string, type: 'success' | 'warning' = 'success') => {
+    handleAlert({ text: message, type });
     invalidateUserDetails(queryClient);
     queryClient.invalidateQueries({ queryKey: SELF_PROFILE_QUERY_KEY });
     invalidateGlobalUsersDirectory(queryClient);
@@ -97,67 +103,74 @@ const BasicInfoSettings = () => {
   });
 
   const handleChangeFile = (e: any) => {
-    const file = e.target?.files?.[0];
-    const fileSizeValid = validateFileSize(MAX_FILE_SIZE, file);
-    if (!fileSizeValid) return;
-    if (!file) return alert('something went wrong');
-    if (!file?.type.startsWith('image/')) {
+    const input = e.target;
+    const file: File | undefined = input?.files?.[0];
+    /* Cleared at once so picking the same file again after a failed upload
+       still fires onChange; the File object above is kept. */
+    if (input) input.value = '';
+    if (!file) {
+      return handleAlert({ text: 'No file was chosen. Pick an image and try again.', type: 'error' });
+    }
+    if (!validateFileSize(MAX_FILE_SIZE, file)) return;
+    if (!file.type.startsWith('image/')) {
       return handleAlert({
         text: 'File type is invalid. Only jpg, jpeg and png file types are accepted.',
         type: 'error',
       });
     }
-    setFileName(file?.name);
+    setFileName(file.name);
     const reader = new FileReader();
     reader.onload = () => {
       setImage(reader.result);
       setLoader(false);
     };
-    reader.readAsDataURL(e.target.files[0]);
+    reader.onerror = () => {
+      setModalState(false);
+      handleAlert({ text: 'Could not read that file. Try another image.', type: 'error' });
+    };
+    reader.readAsDataURL(file);
     setModalState(true);
   };
-  const { mutateAsync: uploadMediaMutate, isPending: uploadMediaLoad } = useMutation({
-    mutationFn: mediaUploadUrl,
-  });
 
+  /* Two requests: a signed storage URL from the API, then the cropped file PUT
+     straight to storage. Either failure used to leave the cropper open with a
+     spinner that never stopped and no words beyond the request layer's toast.
+     Now: one sentence per failure, the spinner stops, the dialog stays open so
+     the person can try again, and the preview only changes once the file is
+     actually in storage. */
   const handleUpload = async () => {
     if (loader) return;
     if (!cropperUploadRef?.current) return;
-    const blobUrl = cropperUploadRef?.current?.getCropData();
-    const response = await fetch(blobUrl);
-    const blob = await response.blob();
-    const file = new File([blob], fileName, { type: blob.type });
+    const croppedDataUrl: string | undefined = cropperUploadRef.current.getCropData?.();
+    if (!croppedDataUrl) {
+      return handleAlert({ text: 'Could not read the cropped photo. Try again.', type: 'error' });
+    }
 
-    setImagePreview(blobUrl);
-    if (file) {
-      try {
-        const uploadMediaResponse = await uploadMediaMutate({
-          uuid: userInfoData?.company_info?.uuid,
-          type: 'profile',
-          file_name: file?.name,
-        });
-        const result = uploadMediaResponse?.data?.data?.result;
-        if (result?.file_name && result?.url) {
-          setLoader(true);
-          const { url = '', file_name = '' } = result || {};
-          const uploadFileResponse = await fetch(url, {
-            method: 'PUT',
-            body: file,
-          });
-          /* Presigned S3 PUT answers 204 (or 200) on success — `.ok` covers the
-             whole 2xx range; `=== 200` treated a good upload as a silent no-op. */
-          if (uploadFileResponse.ok) {
-            setValue('profile', file_name);
-            /* A new picture undoes an earlier removal in the same session —
-               without this the save would still send the removal. */
-            setIsImageRemoved(false);
-            setModalState(false);
-          }
-        }
-      } catch (error) {
-        console.log(error);
-        setLoader(false);
+    setLoader(true);
+    try {
+      const blob = await (await fetch(croppedDataUrl)).blob();
+      const file = new File([blob], fileName || 'profile.png', { type: blob.type });
+      const { url, file_name } = await requestProfilePhotoUploadUrl({
+        companyUuid: userInfoData?.company_info?.uuid,
+        fileName: file.name,
+      });
+      const stored = await fetch(url, { method: 'PUT', body: file });
+      /* Presigned S3 PUT answers 204 (or 200) on success - `.ok` covers the
+         whole 2xx range; `=== 200` treated a good upload as a silent no-op. */
+      if (!stored.ok) {
+        return handleAlert({ text: storeFailureMessage(stored.status), type: 'error' });
       }
+      setImagePreview(croppedDataUrl);
+      setValue('profile', file_name);
+      /* A new picture undoes an earlier removal in the same session -
+         without this the save would still send the removal. */
+      setIsImageRemoved(false);
+      setModalState(false);
+      handleAlert({ text: PHOTO_READY_MESSAGE, type: 'success' });
+    } catch (error) {
+      handleAlert({ text: uploadFailureMessage(error), type: 'error' });
+    } finally {
+      setLoader(false);
     }
   };
 
@@ -202,13 +215,25 @@ const BasicInfoSettings = () => {
             });
 
       if (outcome.kind === 'saved') {
-        if (photoChanged) await mutateProfileUpdate(legacyPayload);
+        if (photoChanged) {
+          try {
+            await mutateProfileUpdate(legacyPayload);
+          } catch {
+            /* The five fields are already on the record; say what did and did
+               not happen rather than reporting the whole save as failed. The
+               request layer has already shown the server's message. */
+            afterSave('Your details were saved, but the photo was not. Try the photo again.', 'warning');
+            return;
+          }
+        }
         afterSave(outcome.message);
         return;
       }
 
       const legacy: any = await mutateProfileUpdate(legacyPayload);
-      afterSave(legacy?.data?.message || 'Profile updated successfully!');
+      /* sendSuccess puts the text at data.data.message; the older shape had it
+         one level up. Read both so the toast is the server's own words. */
+      afterSave(legacy?.data?.data?.message || legacy?.data?.message || 'Profile updated successfully!');
       if (pronouns || interfaceLanguage !== DEFAULT_INTERFACE_LANGUAGE) {
         handleAlert({
           text: 'Name and job title saved. Pronouns and language are not saved on this server yet.',
@@ -420,7 +445,7 @@ const BasicInfoSettings = () => {
               handleUpload,
               modalState,
               setModalState,
-              uploadMediaLoad,
+              uploadMediaLoad: loader,
               setLoader,
               loader,
             }}

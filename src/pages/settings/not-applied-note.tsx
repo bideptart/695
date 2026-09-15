@@ -6,11 +6,18 @@
  * extension: forward-all, do not disturb, their own working hours with the
  * closed-hours destination, their ring time, what happens after ringing (for a
  * voicemail, extension or hang-up destination) and their voicemail greeting.
- * It still reads none of it for recording, transcription, AI monitoring,
- * display number, the welcome / hold / ring-tone greetings, or per-device
+ * Since 9 Sep it also reads their welcome message, hold music and ring tone
+ * (greeting_file_for + call_audio_actions in the router: the person's own
+ * recording unless the company locked the slot, the company's where the
+ * person has none), and for the calls they make, their display number
+ * (display_number_caller_id: the company's when its rule is applied and
+ * locked, otherwise the person's, falling back to the company's). It still
+ * reads none of it for recording, transcription, AI monitoring, or per-device
  * on/off and ring order - those come from the company's rule or from the
- * number. And a call that arrives through a queue or a menu follows that
- * queue's or menu's own rules, not the person's.
+ * number (checked against the running router on 15 Sep 2026: no personal
+ * recording, transcription or ai_call_monitoring key is read at all). And a
+ * call that arrives through a queue or a menu follows that queue's or menu's
+ * own rules, not the person's.
  *
  * A card with no badge reads as live, and a card with the wrong badge is
  * worse, because somebody believes it. So each page says which is which.

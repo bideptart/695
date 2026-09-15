@@ -341,9 +341,10 @@ const Login = () => {
   //     console.log({ err });
   //   },
   // });
-  /* Finishes sign-in once identity is settled — either the code was verified, or
-     the server recognised this device and skipped the code. Both paths land here
-     so they route identically. */
+  /* Finishes sign-in once identity is settled — the code was verified, the
+     company has two-factor off so none was needed, or the server recognised
+     this device and skipped it. Every path lands here so they route
+     identically. */
   const finishSignIn = (data: any) => {
     const {
       result: userData,
@@ -416,12 +417,20 @@ const Login = () => {
   const { mutate: mutateSendOtp, isPending: isSendOtpPending } = useMutation({
     mutationFn: sendOtp,
     onSuccess: (data: any) => {
-      /* The server skips the code on a device that passed one recently. */
+      /* The server skips the code for two different reasons, and since 13 Sep
+         2026 the common one is that the company has not turned two-factor on
+         at all (skip_reason "mfa_off"); the other is a device that passed a
+         code recently ("trusted_device"). A server that does not say why gets
+         the neutral wording rather than a guess. */
       const payload = (data as any)?.data ?? {};
       const otpRequired = payload?.otp_required ?? payload?.data?.otp_required;
+      const skipReason = payload?.skip_reason ?? payload?.data?.skip_reason;
 
       if (otpRequired === false) {
-        handleAlert({ text: 'Signed in on a recognised device', type: 'success' });
+        handleAlert({
+          text: skipReason === 'trusted_device' ? 'Signed in on a recognised device' : 'Signed in.',
+          type: 'success',
+        });
         finishSignIn(loginResponseRef.current);
         return;
       }

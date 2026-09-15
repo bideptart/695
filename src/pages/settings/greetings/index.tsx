@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useCompanyPolicy, type GreetingSlot } from '@/lib/company-policy';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
@@ -34,7 +35,7 @@ type GreetingKey = 'welcome_greeting' | 'voicemail' | 'ring_tone' | 'on_hold_mus
 
 interface GreetingField {
   enabled: boolean;
-  override: boolean; // <-- you were missing this
+  override: boolean;
   value: {
     label: string;
     value: string;
@@ -167,34 +168,83 @@ const Greetings = () => {
 
   return (
     <>
-      <section className="w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
+      <section
+        /* One scroll, on the page. `overflow-y-hidden` with a fixed-height
+           scroll box inside gave this screen a second scrollbar and pinned the
+           Save button to that box instead of the end of the page - the same
+           fault My Phone and Notifications had. `min-w-0` lets it shrink inside
+           the admin layout rather than being pushed wider than the window. */
+        className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-x-auto overflow-y-auto bg-gray-200/15"
+      >
         {/* <Breadcrumb breadcrumbs={breadcrumbData} /> */}
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <div>
-            <p className="text-gray-900 font-semibold text-lg">Greetings</p>
-            {/* The switch plays the person's voicemail greeting on a direct
-                call (patch of 3 Sep 2026); the other three slots are still
-                saved and not read, so the subtitle keeps the two apart. */}
-            <p className="text-gray-500 text-xs">
-              Your welcome message, hold music, voicemail greeting and ring tone. Callers hear your
-              voicemail greeting today. The other three are saved for when the switch plays them.{' '}
-              <Link to="/admin-settings/phone/media?mine=1" className="text-primary underline-offset-4 hover:underline">
+        <div className="flex min-h-[65px] items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+                <path d="M9 18V5l12-2v13" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-lg font-semibold leading-tight text-gray-900">Greetings</h1>
+                {/* Three lines of subtitle stood here. Since the switch patch
+                    of 9 Sep 2026 all four slots are read for a call that rings
+                    the person directly (greeting_file_for + call_audio_actions
+                    in the router: the person's own recording wins unless the
+                    company locked the slot, and the company's plays where the
+                    person has none); queue and menu calls keep their own
+                    audio. That distinction has to be available, but it does
+                    not have to occupy the top of the page. Behind the mark. */}
+                <Tooltip>
+                  <TooltipTrigger
+                    type="button"
+                    aria-label="About this page"
+                    className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                    </svg>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                    On calls straight to you, callers hear your own welcome message, ring tone,
+                    hold music and voicemail greeting. A slot you leave unset plays your company's
+                    recording, and one your company has locked always plays the company's. Queue and
+                    menu calls use the queue's or menu's own audio.
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              {/* The link stays on the page: it is somewhere to go, not
+                  something to read. */}
+              <Link
+                to="/admin-settings/phone/media?mine=1"
+                className="mt-0.5 inline-block text-xs text-primary underline-offset-4 hover:underline"
+              >
                 Your recordings in the media library
               </Link>
-            </p>
+            </div>
           </div>
         </div>
-        <div className=" p-4 gap-4 flex flex-col h-full">
+        <div className="flex min-w-0 flex-col gap-4 p-4">
           <FormProvider {...methods}>
             <form
               onSubmit={handleSubmit(onSubmit)}
-              className="w-full h-full flex flex-col gap-3 justify-between"
+              className="flex w-full min-w-0 flex-col gap-4"
             >
+              {/* Flows as plain content instead of scrolling inside its own
+                  13rem-short box. */}
               <PersonalGreetings
-                customClass="h-[calc(100vh_-_13rem)]"
+                customClass="!h-auto !overflow-visible"
                 isSlotLocked={isSlotLocked}
               />
-              <div className="mcm-stickyfoot">
+              {/* Plain flow, not `mcm-stickyfoot`: the button sat on top of the
+                  card behind it. Now the last thing on the page. */}
+              <div className="mt-2 flex justify-end border-t border-gray-200 pt-4">
                 {/* As on Preferences: saving before the company rule has arrived
                     could write a value the company does not allow, so the button
                     waits for it. One request long either way. */}

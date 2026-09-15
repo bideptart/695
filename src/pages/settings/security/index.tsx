@@ -1,10 +1,10 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { useUser } from '@/hooks/use-user';
-import { handleAlert, capitalizeFirstLetter } from '@/lib/utils';
+import { handleAlert } from '@/lib/utils';
 import { deviceSecurityList, logout } from '@/services/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { LucideMonitor, LucideShieldCheck, LucideTablet, LogOut } from 'lucide-react';
-import CustomAvatar from '@/components/custom/custom-avatar';
 import Loader from '@/components/custom/loader';
 import { Input } from '@/components/ui/input';
 import { SearchLine } from '@/assets/icons';
@@ -13,6 +13,34 @@ import useDebounce from '@/hooks/use-debounce';
 import ChangePassword from '@/pages/change-password';
 import { KeyRound } from 'lucide-react';
 import TrustedDevices from './trusted-devices';
+
+/* A readable name for a session, from its user-agent. The trusted-devices list
+   above gets this label from the server; this list is only given the raw
+   string, and printed it in full on every row - the same 90 characters of
+   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
+   Gecko) Chrome/152.0.0.0 Safari/537.36" three times down one screen. Display
+   only: nothing is sent anywhere, and the exact string is still one hover away
+   for whoever actually needs it. */
+const describeAgent = (agent?: string): string => {
+  const ua = String(agent || '');
+  if (!ua) return 'Unknown device';
+  const browser =
+    /Edg\//.test(ua) ? 'Edge'
+    : /OPR\/|Opera/.test(ua) ? 'Opera'
+    : /Chrome\//.test(ua) ? 'Chrome'
+    : /Firefox\//.test(ua) ? 'Firefox'
+    : /Safari\//.test(ua) ? 'Safari'
+    : '';
+  const platform =
+    /Windows/.test(ua) ? 'Windows'
+    : /Android/.test(ua) ? 'Android'
+    : /iPhone|iPad|iOS/.test(ua) ? 'iOS'
+    : /Mac OS X|Macintosh/.test(ua) ? 'macOS'
+    : /Linux/.test(ua) ? 'Linux'
+    : '';
+  if (browser && platform) return `${browser} on ${platform}`;
+  return browser || platform || 'Unknown device';
+};
 
 const Security = () => {
   const { user } = useUser();
@@ -107,12 +135,41 @@ const Security = () => {
         scrolling away with the content. */
       className="flex h-full min-h-0 w-full flex-col overflow-x-auto overflow-y-auto bg-gray-200/15"
     >
-      <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-        <div>
-          <p className="text-gray-900 font-semibold text-lg">Security & Privacy</p>
-          <p className="text-gray-500 text-xs">
-            Your password, and every device currently signed in as you.
-          </p>
+      <div className="flex min-h-[65px] items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+              <path
+                d="M12 3l7.5 3v5.2c0 4.3-3 8.3-7.5 9.8-4.5-1.5-7.5-5.5-7.5-9.8V6L12 3Z"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path d="m9 12 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-lg font-semibold leading-tight text-gray-900">Security &amp; Privacy</h1>
+              <Tooltip>
+                <TooltipTrigger
+                  type="button"
+                  aria-label="About this page"
+                  className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                  </svg>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                  Your password, and every device currently signed in as you.
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
         </div>
       </div>
       <div className="gap-3 flex flex-col w-full min-h-full p-3">
@@ -127,10 +184,13 @@ const Security = () => {
                 type "all"), and the same password is what the phone app
                 registers with. Both are said here so nobody is surprised by a
                 sign-in screen or a phone that stops ringing. */}
-            <p className="text-gray-500 text-xs">
-              Change the password you sign in with. You will need your current one. Saving a new
-              password signs you out everywhere, including this device, and your phone app will need
-              the new password too.
+            {/* Three lines to one. The warning is the part that matters - a
+                password change signs every session out, this one included, and
+                the phone app re-registers with the new one - so that is what it
+                leads with now. */}
+            <p className="text-xs leading-relaxed text-gray-500">
+              Signs you out everywhere, this device included, and your phone app will need the new
+              password too.
             </p>
           </div>
           <Button variant="outline" onClick={() => setIsChangePasswordOpen(true)}>
@@ -176,17 +236,22 @@ const Security = () => {
             computer.
           </p>
           <div className="flex items-end sm:w-auto w-full">
+            {/* `SearchLine` carries width/height 20 on the svg itself, so with
+                no size class it drew at 20px inside a field whose text is 14px
+                - the icon read as larger than the thing it labels. 16px, in the
+                same grey as the placeholder, and the left padding brought in to
+                match: the gap was sized for the bigger glyph. */}
             <Input
               placeholder="Search"
-              className="max-w-64  pl-10"
-              IconPosition="left-0 pl-2 inset-y-0"
+              className="max-w-64 pl-9"
+              IconPosition="left-0 pl-3 inset-y-0"
               value={search}
               onChange={(e) => {
                 const value = e.target.value;
                 if (value.startsWith(' ')) return;
                 setSearch(e.target.value);
               }}
-              Icon={<SearchLine className="text-gray-700" />}
+              Icon={<SearchLine className="h-4 w-4 text-gray-400" />}
             />
           </div>
         </div>
@@ -204,39 +269,46 @@ const Security = () => {
                   className="border cursor-pointer p-3 flex sm:flex-row flex-col  gap-2 rounded-lg sm:justify-between bg-white
                   "
                 >
-                  <div className="flex sm:items-center xs:justify-start xs:items-start gap-3 w-full">
-                    <div className="flex flex-col items-center  gap-2">
-                      <CustomAvatar
-                        name={
-                          `${item?.user_detail?.first_name || ''} ${item?.user_detail?.last_name || ''}`.trim() ||
-                          'Unknown User'
-                        }
-                        showPresence={true}
-                        size="40"
-                        image={item?.user_detail?.profile}
-                        extension={item?.user_detail?.extension}
-                      />
-                      <span className="w-8 min-w-8 h-8 rounded-sm bg-ucass-primary-200 text-primary p-1.5 flex items-center justify-center">
-                        {item?.device_type === 'W' ? (
-                          <LucideMonitor className="w-4 h-4" />
-                        ) : (
-                          <LucideTablet className="w-4 h-4" />
-                        )}
-                      </span>
-                    </div>
-                    <div className="flex flex-col w-full gap-1">
-                      <div className="flex flex-col items-start">
-                        <p className="text-gray-900 font-medium text-sm">
-                          {capitalizeFirstLetter(
-                            `${item?.user_detail?.first_name || ''} ${item?.user_detail?.last_name || ''}`.trim(),
-                          ) || 'Unknown User'}
-                        </p>
-                        <p className="text-gray-500 text-xs">{item?.user_detail?.email || ''}</p>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <p className="text-gray-600 text-xs">User Agent: {item?.user_agent}</p>
-                        <p className="text-gray-600 text-xs">IP Address: {item?.ip_address}</p>
-                      </div>
+                  {/* One line per session. The avatar, your name and your email
+                      stood on every row - identical on all of them, because the
+                      heading already says these are sessions signed in as you -
+                      above the raw user-agent. What tells two rows apart is the
+                      device and the IP, so that is what is left, with the exact
+                      agent string behind the mark. */}
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex size-8 min-w-8 flex-none items-center justify-center rounded-sm bg-ucass-primary-200 p-1.5 text-primary">
+                      {item?.device_type === 'W' ? (
+                        <LucideMonitor className="w-4 h-4" />
+                      ) : (
+                        <LucideTablet className="w-4 h-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-gray-900">
+                        {describeAgent(item?.user_agent)}
+                      </p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
+                        {item?.ip_address ? <span>IP {item.ip_address}</span> : null}
+                        {item?.user_agent ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              aria-label="Session details"
+                              className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5">
+                                <circle cx="12" cy="12" r="9" />
+                                <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                              </svg>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                              <span className="block break-all font-mono text-[11px] leading-snug">
+                                {item.user_agent}
+                              </span>
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : null}
+                      </p>
                     </div>
                   </div>
                   <div className="flex items-center">

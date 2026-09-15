@@ -186,17 +186,24 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     Since the switch patch of 3 Sep 2026 the person's own
                     Business Hours (with the closed-hours destination, else
                     voicemail) ARE read for a call dialled straight to their
-                    extension - proven by offline tests and by reading the
-                    running switch, not yet by a real call. Recording,
-                    transcription, AI monitoring and display number are still
-                    the company's rule; the personal copies saved here are
-                    not read. */}
+                    extension. The person's Display Number is read too, for
+                    the calls they make: the router's display_number_caller_id
+                    takes the company's number when the company rule is
+                    applied and locked, the person's (else the company's) when
+                    it is applied but open, and the person's otherwise - so
+                    the only time this page's choice is not used is when the
+                    field is greyed out. Recording, transcription and AI
+                    monitoring are still the company's rule; the router reads
+                    no personal key for any of the three (checked 15 Sep 2026),
+                    so the personal copies saved here are not read. */}
                 <div className="mb-3 flex flex-col gap-2">
-                  <LiveNote title="Business Hours: Active">
-                    Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING}
+                  <LiveNote title="Business Hours and Display Number: Active">
+                    Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The display
+                    number you pick here is shown on calls you make, unless your company has locked
+                    it — then the field is greyed out and the company's number is shown instead.
                   </LiveNote>
                   <NotAppliedNote title={NOT_APPLIED_WORDING}>
-                    Covers Recording, Transcription, AI Monitoring and Display Number — set under{' '}
+                    Covers Recording, Transcription and AI Monitoring — set under{' '}
                     <Link to={COMPANY_RULES_PATH} className="font-semibold underline">
                       Company Rules
                     </Link>
@@ -244,7 +251,7 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     type="submit"
                     disabled={PendingGeneralSettings || companyPolicy.isLoading}
                   >
-                    {PendingGeneralSettings ? 'Submiting...' : 'Save preferences'}
+                    {PendingGeneralSettings ? 'Submitting...' : 'Save preferences'}
                   </Button>
                 </div>
               </div>

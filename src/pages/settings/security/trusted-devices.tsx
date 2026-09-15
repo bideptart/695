@@ -1,23 +1,28 @@
 /* Two cards for Security & Privacy: "Two-step sign-in" and "Trusted devices".
  *
- * Two-step sign-in on this platform is a code emailed at sign-in, and the
- * server has no switch for it - it is on for everyone. The card says Active
- * and repeats the server's own one-line reason, so the screen and the login
- * path can never disagree about the rule.
+ * Two-step sign-in on this platform is a code emailed at sign-in. Since 13 Sep
+ * 2026 it is OPT-IN per company: off unless an administrator turns on Require
+ * MFA under Company > Security, with an exception list of people who are not
+ * asked. The server decides `two_step.enforced` with the very helpers sign-in
+ * uses (AuthController.mfaTwoStepForUser) and sends a one-line reason for the
+ * case it found, so the card shows Active or Off and repeats that sentence -
+ * the screen and the login path can never disagree about the rule. An older
+ * server that does not know the rule reports enforced, the direction sign-in
+ * fails in.
  *
- * A trusted device is one that passed a code recently and was told to skip
- * it next time (the "Skip the code on this device" box on the sign-in form).
- * Trust lives in the server's OTP rows, not in the session list, which is why
- * these rows are not the same as the "signed in as you" sessions further down
- * the page. Revoke deletes the trust, so the next sign-in from that device
- * asks for a code again; for any device other than this one it also ends the
- * session.
+ * A trusted device is one that passed a code recently. Trust lives in the
+ * server's OTP rows, not in the session list, which is why these rows are not
+ * the same as the "signed in as you" sessions further down the page. Today
+ * no state lets trust skip the code (off: nobody is asked; on: the server
+ * refuses the 30-day skip), and the wording says so. Revoke deletes the trust
+ * and, for any device other than this one, ends the session.
  *
  * Three honest states while loading: "Checking..." until the server answers,
  * then the list, "No trusted devices", or - on a server without the endpoint -
  * a Coming soon note. Zero rows are never shown as a fact before the answer
  * arrives. */
 
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LucideMonitor, LucideShieldCheck, LucideSmartphone, LogOut, ShieldCheck } from 'lucide-react';
@@ -38,12 +43,15 @@ import {
 } from './trusted-devices-api';
 import {
   countOtherDevices,
+  describeRevoke,
   describeTrust,
+  describeTrustedDevicesIntro,
   formatWhen,
   isThisDevice,
   sortDevices,
   twoStepLabel,
   type TrustedDeviceRow,
+  type TwoStepStatus,
 } from './trusted-devices-logic';
 
 const Card = ({
@@ -78,11 +86,13 @@ const Card = ({
 const DeviceRow = ({
   row,
   thisDevice,
+  twoStep,
   onRevoke,
   busy,
 }: {
   row: TrustedDeviceRow;
   thisDevice: boolean;
+  twoStep: TwoStepStatus | null;
   onRevoke: (row: TrustedDeviceRow) => void;
   busy: boolean;
 }) => {
@@ -108,14 +118,43 @@ const DeviceRow = ({
             )}
             {row.signed_in ? null : <span className="mcm-setcard-badge is-off">Signed out</span>}
           </p>
-          <p className="text-gray-600 text-xs">{describeTrust(row)}</p>
-          {row.ip_address ? <p className="text-gray-600 text-xs">IP address: {row.ip_address}</p> : null}
-          {row.user_agent ? <p className="text-gray-500 text-xs break-all">Browser: {row.user_agent}</p> : null}
-          <p className="text-gray-500 text-xs">
-            {row.first_seen ? `First seen ${formatWhen(row.first_seen)}` : ''}
-            {row.first_seen && row.last_seen ? ' · ' : ''}
-            {row.last_seen ? `Last seen ${formatWhen(row.last_seen)}` : ''}
-            {row.trusted && row.trusted_until ? ` · Trusted until ${formatWhen(row.trusted_until)}` : ''}
+          <p className="text-gray-600 text-xs">{describeTrust(row, new Date(), twoStep)}</p>
+          {/* Four stacked lines became one. The worst of them printed the raw
+              user-agent - "Mozilla/5.0 (Windows NT 10.0; Win64; x64)
+              AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0
+              Safari/537.36" - wrapped across two lines, under a title that
+              already says "Chrome on Windows". Nobody reads that string; the
+              one person who ever needs it, needs it exactly once. It is behind
+              the mark at the end of the line, and everything else now sits on a
+              single row of facts. */}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500">
+            {row.ip_address ? <span>IP {row.ip_address}</span> : null}
+            {row.last_seen ? <span>Last seen {formatWhen(row.last_seen)}</span> : null}
+            {row.trusted && row.trusted_until ? (
+              <span>Trusted until {formatWhen(row.trusted_until)}</span>
+            ) : null}
+            {row.user_agent || row.first_seen ? (
+              <Tooltip>
+                <TooltipTrigger
+                  type="button"
+                  aria-label="Device details"
+                  className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                  </svg>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                  {row.first_seen ? <span className="block">First seen {formatWhen(row.first_seen)}</span> : null}
+                  {row.user_agent ? (
+                    <span className="mt-1 block break-all font-mono text-[11px] leading-snug">
+                      {row.user_agent}
+                    </span>
+                  ) : null}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
           </p>
         </div>
       </div>
@@ -125,11 +164,7 @@ const DeviceRow = ({
           disabled={busy}
           onClick={() => onRevoke(row)}
           className="flex items-center justify-center whitespace-nowrap"
-          title={
-            thisDevice
-              ? 'You stay signed in here, but the next sign-in from this device asks for a code.'
-              : 'Signs this device out and asks it for a code next time.'
-          }
+          title={describeRevoke(thisDevice, twoStep)}
         >
           Revoke
         </Button>
@@ -219,12 +254,14 @@ const TrustedDevices = () => {
 
       <Card
         title="Trusted devices"
+        /* One line, by the same status as the card above: with two-step off
+           (or this person excused) trust makes no difference, and with it on
+           the server still asks every device - so the old "skip the emailed
+           code" sentence was never true in any state. */
         intro={
-          <>
-            A trusted device passed a code recently and was told to skip it next time. Revoke one and
-            its next sign-in asks for a code again. The sessions list further down shows who is
-            signed in right now; this shows who can sign in without a code.
-          </>
+          isLoading ? 'Checking…'
+          : absent || isError ? 'Devices that passed a code recently. Revoke signs any other device out.'
+          : describeTrustedDevicesIntro(twoStep)
         }
         aside={
           <Button
@@ -267,6 +304,7 @@ const TrustedDevices = () => {
                 key={row.id}
                 row={row}
                 thisDevice={isThisDevice(row, ctx)}
+                twoStep={twoStep}
                 onRevoke={revokeOne}
                 busy={revoking && pendingId === row.id}
               />

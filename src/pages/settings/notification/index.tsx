@@ -2,13 +2,20 @@ import { updateUserSettings } from '@/services/api';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
-import { NOTIFICATION_SETTINGS_INITIAL, NOTIFICATION_TYPES_LIST } from '../constant';
+import {
+  NOTIFICATION_DELIVERY,
+  NOTIFICATION_DELIVERY_LABEL,
+  NOTIFICATION_SETTINGS_INITIAL,
+  NOTIFICATION_TYPES_LIST,
+  notificationDeliverySummary,
+} from '../constant';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Icon } from '@/assets/icons/icon';
 import PhoneInput from 'react-phone-input-2';
 // import Breadcrumb from '@/components/custom/breadcrumb';
@@ -75,53 +82,102 @@ const SettingsNotification = () => {
   };
 
   return (
-    <section className="w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
+    <section
+      /* `overflow-y-hidden` with a scrolling box inside it gave this page a
+         scrollbar of its own, separate from the rest of the app, and pinned the
+         Save button to that box rather than to the end of the page. One scroll
+         now, on the page itself - the same fix My Phone already had. `min-w-0`
+         lets the section shrink inside the admin layout instead of being pushed
+         wider than the window by its own content. */
+      className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-x-auto overflow-y-auto bg-gray-200/15"
+    >
       {/* <Breadcrumb breadcrumbs={breadcrumbData} /> */}
-      <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-        <div>
-          <p className="text-gray-900 font-semibold text-lg">Notifications</p>
-          <p className="text-gray-500 text-xs">
-            What you get alerted about, and whether it arrives in the browser, by email or both.
-          </p>
+      <div className="flex min-h-[65px] items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+              <path
+                d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-lg font-semibold leading-tight text-gray-900">Notifications</h1>
+              <Tooltip>
+                <TooltipTrigger
+                  type="button"
+                  aria-label="About this page"
+                  className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                  </svg>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                  What you get alerted about, and how it reaches you.
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
         </div>
       </div>
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="gap-3 p-3 flex flex-col justify-between h-full"
+        className="flex min-w-0 flex-col gap-4 p-4"
       >
-        <div className="flex flex-col gap-2  overflow-y-auto pr-1">
-          <h4 className="text-gray-900 font-semibold text-md">Notification Settings</h4>
+        {/* "Notification Settings / Manage how you receive notifications across
+            different channels" stood here and said what the page header two
+            inches above already says. Two titles for one screen, so the second
+            is gone. */}
+        <div className="flex min-w-0 flex-col gap-3">
 
-          <p className="text-gray-700 text-sm mb-1">
-            Manage how you receive notifications across different channels
-          </p>
-
-          {/* Voicemail, missed calls and SMS all save, and nothing reads them.
-              The only key any service takes out of `notification_settings` is
-              `security_alert`. The missed-call script on the switch is worse
-              than unwired: it is referenced by no dialplan, it posts to a
-              placeholder address, and it uses `!=`, which is not valid Lua.
-              Remove this notice in the same change that makes the three real —
-              not before. */}
-          <div className="mb-3 rounded-md border-l-[3px] border-l-amber-500 bg-amber-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-900">
-            <span className="font-semibold">Voicemail and missed-call alerts have stopped.</span>{' '}
-            They worked until 24 August and are not being sent at the moment — what you choose here
-            is saved and will apply again once they are running. Text message alerts have never been
-            sent.
-          </div>
+          {/* One line, computed from NOTIFICATION_DELIVERY in constant.ts - the
+              same map that paints the badge in every channel box - so the
+              summary and the badges cannot disagree. The amber "have stopped"
+              notice that stood here is gone with the server work that makes the
+              three events real (staged 15 Sep 2026); the map says which cells
+              are live, which switch on when the owner applies it, and which
+              have no delivery at all. Flip the words there, not the wording here. */}
+          <p className="mb-1 text-[13px] leading-relaxed text-gray-600">{notificationDeliverySummary()}</p>
           <div className="w-full flex flex-col gap-3">
             {NOTIFICATION_TYPES_LIST.map((item) => (
               <div className="border border-gray-200 bg-white rounded-xl" key={item?.id}>
                 <div className="w-full flex items-center gap-3 border-b border-gray-200 px-4 py-3">
-                  {item?.iconType === 'circle' ? (
-                    <span className={item?.iconClass}></span>
-                  ) : (
-                    <Icon name={item?.iconName} className={item?.iconClass} />
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-semibold truncate text-md text-gray-900">{item?.name}</p>
+                  {/* All three sections carry a real icon now, so the old
+                      `iconType === 'circle'` branch - a bordered empty span,
+                      which is what made these look like radio buttons - has
+                      nothing left to draw. */}
+                  <Icon name={item?.iconName} className={item?.iconClass} />
+                  {/* The one-line description used to sit under each title. It
+                      says the obvious - a voicemail notification is for when
+                      somebody leaves a voicemail - and repeating it three times
+                      down the page made every card two lines taller for nothing.
+                      Behind the mark, for whoever wants it. */}
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <p className="truncate text-md font-semibold text-gray-900">{item?.name}</p>
                     {(item as any)?.description && (
-                      <p className="text-xs text-gray-500">{(item as any).description}</p>
+                      <Tooltip>
+                        <TooltipTrigger
+                          type="button"
+                          aria-label={`About ${item?.name}`}
+                          className="flex flex-none cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                          </svg>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                          {(item as any).description}
+                        </TooltipContent>
+                      </Tooltip>
                     )}
                   </div>
                   {/* Every channel off means this event reaches the person nowhere.
@@ -132,15 +188,58 @@ const SettingsNotification = () => {
                     </span>
                   )}
                 </div>
-                <div className="flex xs:flex-wrap sm:flex-nowrap  justify-between gap-4 px-4 py-3 w-full">
+                {/* A grid, not a squeezed row. As four flex children the boxes
+                    took whatever width their text needed, and because one hint
+                    wraps to two lines and another does not, they ended up
+                    different heights and different widths on the same row. Four
+                    equal columns that fall to two, then one, on narrow screens. */}
+                <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(196px,1fr))] gap-3 px-4 py-3">
                   {item?.settingsType?.map(({ label, value, hint }: any) => {
                     return (
                       <div key={value} className="w-full flex flex-col gap-2">
                         <div
-                          className={`w-full flex items-center justify-between gap-2 ${watch(`${item?.value}.${value}`) ? 'bg-ucass-primary-200/50 border-primary/15' : 'border-gray-200 bg-gray-100'}  border  rounded-md p-3`}
+                          /* Natural height, NOT `h-full`. Switching SMS on opens a
+                             phone-number field beneath it, which makes that grid
+                             cell taller - and `h-full` passed the extra height on
+                             to the box next to it, leaving Mobile Alert stretched
+                             tall with its text stranded in the middle. The four
+                             hints are written to the same length instead, so the
+                             boxes line up without being forced to. */
+                          className={`flex w-full items-center justify-between gap-2 ${watch(`${item?.value}.${value}`) ? 'bg-ucass-primary-200/50 border-primary/15' : 'border-gray-200 bg-gray-100'}  border  rounded-md p-3`}
                         >
                           <div className="min-w-0">
-                            <Label className="text-gray-700 text-sm">{label}</Label>
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <Label className="text-gray-700 text-sm">{label}</Label>
+                              {/* What this cell really does, from the one map in
+                                  constant.ts. Live is quiet (a green dot); the
+                                  other two states say so in words, because a
+                                  toggle that looks on but delivers nothing is the
+                                  fault this page had for weeks. */}
+                              {(() => {
+                                const state = NOTIFICATION_DELIVERY[item.value][value as 'email' | 'socket' | 'sms' | 'push'];
+                                const text = NOTIFICATION_DELIVERY_LABEL[state];
+                                const tone =
+                                  state === 'live'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : state === 'staged'
+                                      ? 'bg-amber-50 text-amber-700'
+                                      : 'bg-gray-200/70 text-gray-600';
+                                return (
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      type="button"
+                                      aria-label={`${label}: ${text.badge}. ${text.hint}`}
+                                      className={`shrink-0 cursor-default rounded px-1.5 py-0.5 text-[10px] font-medium leading-none ${tone}`}
+                                    >
+                                      {text.badge}
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" align="start" className="mcm-infotip">
+                                      {text.hint}
+                                    </TooltipContent>
+                                  </Tooltip>
+                                );
+                              })()}
+                            </div>
                             {hint && (
                               <p className="text-[11px] leading-tight text-gray-500">{hint}</p>
                             )}
@@ -160,29 +259,41 @@ const SettingsNotification = () => {
                             checked={watch(`${item?.value}.${value}`)}
                           />
                         </div>
-                        {value === 'sms' && watch(`${item?.value}.${value}`) && (
-                          <div className="w-full pl-2 pr-2 pb-2">
-                            <PhoneInput
-                              country={'us'}
-                              value={watch(`${item?.value}.phone`) || ''}
-                              onChange={(value) => setValue(`${item?.value}.phone`, value)}
-                            />
-                            {/* Kept, but no longer written as a live warning:
-                                nothing is sent, so nothing is charged today. */}
-                            <p className="text-xs mt-1">
-                              Note: SMS notifications will be charged once they are switched on.
-                            </p>
-                          </div>
-                        )}
                       </div>
                     );
                   })}
                 </div>
+                {/* The number field used to sit inside the SMS box's own grid
+                    cell, so it was squeezed into a quarter of the row while the
+                    rest of the row sat empty, and its note wrapped. It belongs to
+                    the row, not to one column: below the four boxes, full width,
+                    where a phone number has room to be read. */}
+                {watch(`${item?.value}.sms`) && (
+                  <div className="border-t border-gray-100 px-4 py-3">
+                    <Label className="text-sm text-gray-700">Text messages go to</Label>
+                    <div className="mt-1.5 max-w-xs">
+                      <PhoneInput
+                        country={'us'}
+                        value={watch(`${item?.value}.phone`) || ''}
+                        onChange={(value) => setValue(`${item?.value}.phone`, value)}
+                      />
+                    </div>
+                    {/* Texts go out from the platform's alert number and are
+                        charged per message once this channel is live (see the
+                        badge on the SMS box). */}
+                    <p className="mt-1.5 text-xs text-gray-500">
+                      Note: text alerts are charged per message once this channel is live.
+                    </p>
+                  </div>
+                )}
               </div>
             ))}
           </div>
         </div>
-        <div className="flex justify-end mcm-stickyfoot">
+        {/* Plain flow, not `mcm-stickyfoot`. Floating over the page, the button
+            sat on top of the card behind it; at the end of the form it is
+            simply the last thing you reach, same as My Phone and Preferences. */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
           <Button variant={'primary'} type="submit" disabled={isPending}>
             {isPending ? 'Submitting...' : 'Save notifications'}
           </Button>
