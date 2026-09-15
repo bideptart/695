@@ -31,6 +31,7 @@ import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { Button } from '@/components/ui/button';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { ACCESS_STEPS, AreaNav, MATRIX_PATH } from '@/pages/admin-settings/roles/area-nav';
+import { permissionsSentence, scopeSentence } from '@/pages/admin-settings/roles/enforcement';
 import { SCOPE_LABEL, TIER_ORDER, tierInfo } from '@/lib/role-permission-defaults';
 
 /** What each step decides, and what goes wrong when it is skipped. */
@@ -108,12 +109,7 @@ const AccessControlPage = () => {
           status="active"
           note={
             <>
-              Reach is live. The server derives it from the role on every request that acts on
-              a person: a Location admin reaches their locations, a Group admin the groups they
-              manage, a Supervisor the groups they belong to. The Admin scope screen shows each
-              administrator&rsquo;s reach and lets the owner narrow it or, for a Location admin,
-              widen it to the whole company. The permissions themselves decide what a person sees inside this app; the
-              server checks only whether someone is the Account owner.
+              {scopeSentence()} {permissionsSentence()}
             </>
           }
           aside={

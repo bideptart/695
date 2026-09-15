@@ -18,14 +18,12 @@
  * Two things it is careful to be honest about, because an administrator who
  * believes otherwise would find out the wrong way:
  *
- *   Permissions decide what the app puts on screen. The platform does not check
- *   them when it answers a request, so a tighter role is a tidier product, not a
- *   locked one. The card says so.
+ *   Where the server checks the tick boxes and where it does not is recorded in
+ *   roles/enforcement.ts (enforced for People, shadow for numbers, locations,
+ *   contacts, role name only elsewhere). The card reads it.
  *
- *   A permission applies to the whole company. There is no column saying which
- *   office or team somebody looks after, so "manager" here means the routing of
- *   every team rather than of theirs. See Admin scope next door, which records
- *   the missing half.
+ *   A permission applies to the whole company. Which office or team somebody
+ *   looks after is the Admin scope screen's job, next door.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -38,6 +36,7 @@ import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { Button } from '@/components/ui/button';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { permissionsSentence, permissionsStatus } from '@/pages/admin-settings/roles/enforcement';
 import { extractPlanFeatures, useCompanyFeatures } from '@/hooks/rbac';
 import { handleAlert } from '@/lib/utils';
 import {
@@ -327,12 +326,11 @@ const DefaultPermissionsPage = () => {
               title="What each kind of person should get"
               icon={<ShieldCheck className="h-4 w-4" />}
               description="Six kinds of person, worked out from your plan. Each one lists what it is given and what is deliberately held back, with the reason."
-              status="app-only"
+              status={permissionsStatus()}
               note={
                 <>
-                  There is no setting yet for which office or team somebody looks after, so a
-                  manager&rsquo;s permissions reach every team. Admin scope, next door, is where
-                  that will live.
+                  {permissionsSentence()} Which office or team somebody looks after is set on
+                  Admin scope, next door.
                 </>
               }
             >

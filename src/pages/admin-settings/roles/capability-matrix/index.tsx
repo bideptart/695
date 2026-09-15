@@ -18,9 +18,9 @@
  * model nobody was using.
  *
  * It describes the model, so it saves nothing and has no buttons. What it says
- * about enforcement is on the card, and it is the same thing every screen in
- * this area says: these permissions decide what the app puts on screen, and the
- * platform does not check them when it answers a request.
+ * about enforcement comes from roles/enforcement.ts, the one place that records
+ * what the server checks today (enforced for People, shadow for numbers,
+ * locations and contacts, role name only elsewhere).
  */
 
 import { Fragment, useMemo } from 'react';
@@ -29,6 +29,7 @@ import { Check, Minus, ScrollText, Table2 } from 'lucide-react';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { SERVER_CHECKS, permissionsSentence, permissionsStatus } from '@/pages/admin-settings/roles/enforcement';
 import {
   PRINCIPLES,
   SCOPE_LABEL,
@@ -83,11 +84,11 @@ const CapabilityMatrixPage = () => {
           title="The six kinds of person"
           icon={<Table2 className="h-4 w-4" />}
           description="Each one is named after how far it reaches, not after how senior anybody is. A Group admin is not a junior administrator — they are an administrator of one group."
-          status="app-only"
+          status={permissionsStatus()}
           note={
             <>
               This table is the model rather than a report on your company. What your own roles
-              hold is on the Roles screen.
+              hold is on the Roles screen. {permissionsSentence()}
             </>
           }
         >
@@ -102,8 +103,11 @@ const CapabilityMatrixPage = () => {
                   {tier.scope === 'location' || tier.scope === 'department' ? (
                     <>
                       {' '}
-                      Which {tier.scope === 'location' ? 'locations' : 'groups'} is not stored
-                      yet, so today this reaches all of them.
+                      Which {tier.scope === 'location' ? 'locations' : 'groups'} is set on the
+                      Admin scope screen.
+                      {SERVER_CHECKS.scopeReachFromRole
+                        ? ' With nothing saved, their own.'
+                        : ' With nothing saved, today this reaches all of them.'}
                     </>
                   ) : null}
                 </>
@@ -116,8 +120,8 @@ const CapabilityMatrixPage = () => {
           title="Capability by role"
           icon={<Table2 className="h-4 w-4" />}
           description="A tick means this kind of person gets it by default. A dash means it is held back on purpose — hover any row heading for the reason."
-          status="app-only"
-          note="This table is the model rather than a report on your company. What your own roles actually hold is on the Roles screen, and Default permissions shows how far each one has drifted from this."
+          status={permissionsStatus()}
+          note={`This table is the model rather than a report on your company. What your own roles actually hold is on the Roles screen, and Default permissions shows how far each one has drifted from this. ${permissionsSentence()}`}
         >
           {/* Wide on purpose: seven columns do not fold onto a phone, so the
               table scrolls inside its own box rather than the whole page moving
