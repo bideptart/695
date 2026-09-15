@@ -19,7 +19,9 @@
  *  - adherence needs a schedule to compare against, which does not exist, so
  *    it is always null with the reason "needs schedules". */
 
-export type StateBucket = 'on_duty' | 'on_break' | 'off_duty' | 'missed' | 'other';
+import { readPreviewEndReason } from './preview-event-reason';
+
+export type StateBucket ='on_duty' | 'on_break' | 'off_duty' | 'missed' | 'other';
 
 export interface HistoryRow {
   agent?: string;
@@ -57,6 +59,11 @@ export interface PreviewEventRow {
   seconds: number;
   /* Epoch milliseconds. */
   at: number;
+  /* Only on preview_skipped, and only on rows written since 15 Sep 2026:
+     'timeout' = the preview countdown ran out and the lead went back to the
+     pool, 'agent' = a person pressed Skip. Absent on older rows, which are
+     counted as unknown rather than attributed to either. */
+  reason?: string;
 }
 
 export interface DayWindow {
@@ -343,6 +350,14 @@ export const breaksInWindow = (
 export const previewFigures = (events: PreviewEventRow[], calls: CallRow[], window: DayWindow) => {
   let offered = 0;
   let skipped = 0;
+  /* The two halves of `skipped`. A lead the countdown returned is not a lead
+     an agent turned down: one says the agent is not seeing their screen, the
+     other says the leads are wrong, and they want opposite fixes. Rows from
+     before the reason was recorded fall into neither and are counted as
+     unknown so no figure is invented. */
+  let returnedOnTimeout = 0;
+  let skippedByAgent = 0;
+  let skippedReasonUnknown = 0;
   let dialled = 0;
   let previewSeconds = 0;
   let wrapupSeconds = 0;
@@ -352,6 +367,10 @@ export const previewFigures = (events: PreviewEventRow[], calls: CallRow[], wind
     if (event.event === 'preview_offered') offered += 1;
     else if (event.event === 'preview_skipped') {
       skipped += 1;
+      const reason = readPreviewEndReason(event.reason);
+      if (reason === 'timeout') returnedOnTimeout += 1;
+      else if (reason === 'agent') skippedByAgent += 1;
+      else skippedReasonUnknown += 1;
       previewSeconds += seconds;
     } else if (event.event === 'preview_dialled') {
       dialled += 1;
@@ -369,6 +388,9 @@ export const previewFigures = (events: PreviewEventRow[], calls: CallRow[], wind
   return {
     leads_previewed: offered,
     skipped,
+    returned_on_timeout: returnedOnTimeout,
+    skipped_by_agent: skippedByAgent,
+    skipped_reason_unknown: skippedReasonUnknown,
     dialled,
     preview_seconds: previewSeconds,
     avg_preview_s: dialled + skipped > 0 ? Math.round(previewSeconds / (dialled + skipped)) : null,
