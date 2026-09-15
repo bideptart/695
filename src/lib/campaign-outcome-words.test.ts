@@ -69,11 +69,29 @@ test('a machine says whether a message was left', () => {
   assert.equal(attemptDetail({ status: 'VOICEMAIL_LEFT', isVoicemail: true }), 'a message was left');
 });
 
-test('a failure carries the word the carrier used, because that is what is actionable', () => {
-  assert.equal(
-    attemptDetail({ status: 'NORMAL_TEMPORARY_FAILURE' }),
-    'carrier refused (NORMAL_TEMPORARY_FAILURE)',
-  );
+/* Was: "a failure carries the word the carrier used, because that is what is
+   actionable". It is not actionable to a supervisor - it is a SIP cause - and
+   printing it beside a contact's name made a carrier fault read as a lead
+   that would not answer. The row now says what happened, in words, and says
+   whose doing it was. 15 Sep 2026, lane dialer-truth. */
+test('a carrier refusal says it was the network, in words, and does not blame the lead', () => {
+  const detail = attemptDetail({ status: 'NORMAL_TEMPORARY_FAILURE' });
+  assert.match(detail, /phone network/i);
+  assert.match(detail, /not the lead/i);
+  assert.ok(!detail.includes('NORMAL_TEMPORARY_FAILURE'), 'the SIP cause must not be on screen');
+});
+
+test('the result word for a carrier refusal is not "Failed"', () => {
+  assert.equal(attemptResult({ status: 'NORMAL_TEMPORARY_FAILURE' }).label, 'Network refused');
+  /* Still counted in the server's failed bucket, so the tile above agrees. */
+  assert.equal(attemptResult({ status: 'NORMAL_TEMPORARY_FAILURE' }).group, 'failed');
+});
+
+test('an "answered" row with a stated talk time of nought does not claim a conversation', () => {
+  /* The tile above does not count these as answered either - the compliance
+     report needs billsec > 0 - so the row and the tile now agree. */
+  assert.equal(attemptResult({ status: 'SUCCESS', billsec: 0 }).label, 'Not known');
+  assert.equal(attemptResult({ status: 'ANSWERED', billsec: 45 }).label, 'Connected');
 });
 
 test('a do-not-call skip says so in plain words', () => {

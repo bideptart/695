@@ -2,12 +2,18 @@ import { useState } from 'react';
 import moment from 'moment';
 
 import { Ic } from '@/components/mcm/icons';
+import {
+  NEVER_GOT_THROUGH_LABEL,
+  REACH_WORDS,
+  neverGotThrough,
+  reachOf,
+  storedAnswerRate,
+} from '@/lib/campaign-reach';
 import { BreakdownRow, fmt, num, pct } from './campaign-ui';
 import {
   CampaignHistory,
   CampaignLeadStates,
   hhmm,
-  rate,
   useAgentCallReport,
   useCampaignLeads,
   useDispositionMix,
@@ -59,6 +65,19 @@ const prettify = (value: unknown) => {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 };
 
+/* The lead table shows the switch's own word for what happened. Where
+   campaign-reach recognises it, the reader gets words instead of a SIP cause;
+   where it does not, prettify() still tidies the raw word rather than hiding
+   it. `unclear` is deliberately not reworded here: a raw word the rule does
+   not know is more use to a supervisor than "Not known". */
+const reachOrNothing = (outcome: string) => {
+  const reach = reachOf({ status: outcome });
+  return reach === 'unclear' ? null : REACH_WORDS[reach];
+};
+const reachShort = (outcome: string) => reachOrNothing(outcome)?.short || '';
+const reachTone = (outcome: string) => reachOrNothing(outcome)?.tone || '';
+const reachExplain = (outcome: string) => reachOrNothing(outcome)?.explain || '';
+
 /* ── the call log for the window ──────────────────────────────────────── */
 
 export const CampaignWindowSummary = ({
@@ -78,6 +97,11 @@ export const CampaignWindowSummary = ({
   const live = num(totals?.answeredLive);
   const talk = num(totals?.talkSeconds);
   const abandonPct = num(totals?.abandonRatePercent);
+  /* How many of those calls never got through to a phone, and the answer rate
+     with them out of the bottom of the fraction. The rule and the honesty
+     caveat both live in src/lib/campaign-reach.ts. */
+  const missed = neverGotThrough(totals);
+  const answerRate = storedAnswerRate(totals);
 
   return (
     <div className="panel-card">
@@ -98,11 +122,33 @@ export const CampaignWindowSummary = ({
               <span className="k">Calls placed</span>
               <span className="v num">{fmt(calls)}</span>
             </div>
+            {/* The row this card was missing. Half of every leg placed between
+                11 and 15 Sep was refused by the phone network before it could
+                ring, and the card counted those in "Calls placed", left them
+                out of every bucket below, and then divided by them. The owner
+                could only infer the problem. Now it is a row. */}
+            {missed.count ? (
+              <div className="kv">
+                <span className="k">{NEVER_GOT_THROUGH_LABEL}</span>
+                <span className="v num warnv">{fmt(missed.count)}</span>
+              </div>
+            ) : null}
             <div className="kv">
               <span className="k">Answered by a person</span>
               <span className="v num pos">
-                {fmt(answered)} <span className="src">({rate(answered, calls)}%)</span>
+                {fmt(answered)}{' '}
+                <span className="src">
+                  {answerRate.pct === null ? '' : `(${answerRate.pct}%)`}
+                </span>
               </span>
+            </div>
+            {/* A percentage whose denominator is not on the screen is exactly
+                what misled everybody, so the denominator is always named. */}
+            <div className="kv">
+              <span className="k src" style={{ fontWeight: 400 }}>
+                {answerRate.note}
+              </span>
+              <span className="v" />
             </div>
             <div className="kv">
               <span className="k">Abandoned before an agent</span>
@@ -140,6 +186,11 @@ export const CampaignWindowSummary = ({
               <span className="v num">{answered ? hhmm(talk / answered) : '—'}</span>
             </div>
           </div>
+          {missed.count ? (
+            <div className="pc-foot" style={{ display: 'block', lineHeight: 1.5 }}>
+              <strong>{NEVER_GOT_THROUGH_LABEL}:</strong> {missed.note}
+            </div>
+          ) : null}
           {history && history.daysOverCap > 0 ? (
             <div className="pc-foot">
               <span className="tag crit">
@@ -187,14 +238,22 @@ export const CampaignDailyTable = ({
               <tr>
                 <th style={{ width: 96 }}>Day</th>
                 <th style={{ width: 120 }}>Calls</th>
+                <th style={{ width: 100 }} title="Calls the phone network refused to carry, so they never rang anybody">
+                  Never through
+                </th>
                 <th style={{ width: 90 }}>Answered</th>
-                <th style={{ width: 90 }}>Connect</th>
+                <th style={{ width: 90 }} title="Answered out of the calls that got through, not out of every call placed">
+                  Connect
+                </th>
                 <th style={{ width: 90 }}>Abandon</th>
                 <th style={{ width: 90 }}>Talk</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {rows.map((row) => {
+                const dayMissed = neverGotThrough(row);
+                const dayRate = storedAnswerRate(row);
+                return (
                 <tr key={`${row.day}`}>
                   <td className="num">{moment(row.day).format('DD MMM')}</td>
                   <td>
@@ -212,14 +271,20 @@ export const CampaignDailyTable = ({
                       </span>
                     </div>
                   </td>
+                  <td className={`num${dayMissed.count ? ' warnv' : ''}`}>
+                    {dayMissed.count ? fmt(dayMissed.count) : '—'}
+                  </td>
                   <td className="num">{fmt(row.answered)}</td>
-                  <td className="num">{rate(num(row.answered), num(row.calls))}%</td>
+                  {/* Was answered / every call placed, which on a bad carrier
+                      day halved the figure for no reason of ours. */}
+                  <td className="num">{dayRate.pct === null ? '—' : `${dayRate.pct}%`}</td>
                   <td className={`num${row.overCap ? ' warnv' : ''}`}>
                     {num(row.abandonRatePercent).toFixed(1)}%
                   </td>
                   <td className="num">{hhmm(num(row.talkSeconds))}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -230,9 +295,11 @@ export const CampaignDailyTable = ({
           <p>Each day the campaign dials becomes a row here, with its own abandon rate.</p>
         </div>
       )}
-      <div className="pc-foot">
+      <div className="pc-foot" style={{ display: 'block', lineHeight: 1.5 }}>
         Abandon rate is abandoned calls over calls a person answered — the measure the {cap}% cap
-        applies to.
+        applies to. Connect is answered over the calls that got through: calls the phone network
+        refused never rang anybody, so they are counted in “Never through” and left out of the
+        percentage.
       </div>
     </div>
   );
@@ -242,11 +309,30 @@ export const CampaignDailyTable = ({
 
 export const CampaignNumberTable = ({ history }: { history?: CampaignHistory | null }) => {
   /* The report is per number PER DAY; a supervisor wants it per number. */
-  const merged = new Map<string, { calls: number; answered: number; talkSeconds: number }>();
+  /* Summed per number across days. The five buckets are carried too, so the
+     connect rate here divides by the calls that got through rather than by
+     every call the carrier refused on that number - which is the figure a
+     supervisor would use to decide a caller ID is burnt. */
+  const merged = new Map<
+    string,
+    { calls: number; answered: number; talkSeconds: number; abandoned: number; machine: number; busy: number; noAnswer: number }
+  >();
   for (const row of history?.byNumber || []) {
     const key = String(row.didNumber || 'unknown');
-    const current = merged.get(key) || { calls: 0, answered: 0, talkSeconds: 0 };
+    const current = merged.get(key) || {
+      calls: 0,
+      answered: 0,
+      talkSeconds: 0,
+      abandoned: 0,
+      machine: 0,
+      busy: 0,
+      noAnswer: 0,
+    };
     merged.set(key, {
+      abandoned: current.abandoned + num(row.abandoned),
+      machine: current.machine + num(row.machine),
+      busy: current.busy + num(row.busy),
+      noAnswer: current.noAnswer + num(row.noAnswer),
       calls: current.calls + num(row.calls),
       answered: current.answered + num(row.answered),
       talkSeconds: current.talkSeconds + num(row.talkSeconds),
@@ -269,27 +355,39 @@ export const CampaignNumberTable = ({ history }: { history?: CampaignHistory | n
               <tr>
                 <th>Number</th>
                 <th style={{ width: 80 }}>Calls</th>
+                <th style={{ width: 100 }} title="Calls the phone network refused to carry from this number">
+                  Never through
+                </th>
                 <th style={{ width: 90 }}>Answered</th>
-                <th style={{ width: 90 }}>Connect</th>
+                <th style={{ width: 90 }} title="Answered out of the calls that got through">
+                  Connect
+                </th>
                 <th style={{ width: 90 }}>Talk</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.didNumber}>
-                  <td className="num">
-                    {row.didNumber === 'unknown' ? (
-                      <span style={{ color: 'var(--ink-4)' }}>not recorded</span>
-                    ) : (
-                      row.didNumber
-                    )}
-                  </td>
-                  <td className="num">{fmt(row.calls)}</td>
-                  <td className="num">{fmt(row.answered)}</td>
-                  <td className="num">{rate(row.answered, row.calls)}%</td>
-                  <td className="num">{hhmm(row.talkSeconds)}</td>
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const missed = neverGotThrough(row);
+                const answerRate = storedAnswerRate(row);
+                return (
+                  <tr key={row.didNumber}>
+                    <td className="num">
+                      {row.didNumber === 'unknown' ? (
+                        <span style={{ color: 'var(--ink-4)' }}>not recorded</span>
+                      ) : (
+                        row.didNumber
+                      )}
+                    </td>
+                    <td className="num">{fmt(row.calls)}</td>
+                    <td className={`num${missed.count ? ' warnv' : ''}`}>
+                      {missed.count ? fmt(missed.count) : '—'}
+                    </td>
+                    <td className="num">{fmt(row.answered)}</td>
+                    <td className="num">{answerRate.pct === null ? '—' : `${answerRate.pct}%`}</td>
+                    <td className="num">{hhmm(row.talkSeconds)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -300,6 +398,10 @@ export const CampaignNumberTable = ({ history }: { history?: CampaignHistory | n
           <p>The caller ID each call went out on is recorded with the call.</p>
         </div>
       )}
+      <div className="pc-foot" style={{ display: 'block', lineHeight: 1.5 }}>
+        A high “Never through” on one number is the phone network refusing calls from it, not a
+        problem with the leads it was used on.
+      </div>
     </div>
   );
 };
@@ -378,8 +480,15 @@ export const CampaignLeadTable = ({ campaignId }: { campaignId: string }) => {
                     <td className="num">{num(row?.totalCallAttempts)}</td>
                     <td>
                       {outcome ? (
-                        <span className={`tag ${SYSTEM_DISPOSITION_TONE[outcome] || 'neu'}`}>
-                          {prettify(outcome)}
+                        /* Was `prettify(outcome)`, which printed the switch's
+                           own word - "Normal Temporary Failure" - as a neutral
+                           tag beside a person's name. campaign-reach says what
+                           it means; the title carries the longer sentence. */
+                        <span
+                          className={`tag ${reachTone(outcome) || SYSTEM_DISPOSITION_TONE[outcome] || 'neu'}`}
+                          title={reachExplain(outcome)}
+                        >
+                          {reachShort(outcome) || prettify(outcome)}
                         </span>
                       ) : (
                         <span className="tag neu">

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { answersToRows } from '@/lib/script-inputs';
 import { formatPhoneNumber } from '@/lib/utils';
+import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
 
 /**
  * The lead an agent is calling, laid out to be READ.
@@ -94,6 +95,19 @@ const STATUS_WORDS: Record<string, string> = {
   NO_CONSENT: 'Held — no consent recorded',
 };
 
+/**
+ * The switch's word for how the last call ended, in something an agent can
+ * read between two calls. A word the shared rule does not recognise keeps its
+ * tidied original rather than being softened into nothing.
+ */
+const readableOutcome = (value: string) => {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const reach = reachOf({ status: raw });
+  if (reach === 'unclear') return raw.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  return REACH_WORDS[reach].label;
+};
+
 const readableStatus = (value: any) => {
   const raw = text(value).toUpperCase();
   if (!raw) return '';
@@ -146,7 +160,16 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
       if (value) rows.push({ label, value });
     };
     push('Status', readableStatus(record.requestStatus));
-    push('Outcome', meaningfulOutcome(text(record.disposition)) || meaningfulOutcome(text(record.systemDisposition)));
+    /* An agent's own panel. The label an agent chose comes first; failing
+       that, what the switch said - and that used to print raw, so the agent
+       about to ring this person read "NORMAL_TEMPORARY_FAILURE" where the
+       honest answer is "the phone network refused the last call, so they have
+       not actually heard from us". readableOutcome does that translation. */
+    push(
+      'Outcome',
+      meaningfulOutcome(text(record.disposition)) ||
+        readableOutcome(meaningfulOutcome(text(record.systemDisposition))),
+    );
 
     const total = Number(text(record.totalCallAttempts));
     const left = Number(text(record.remainingCallAttempts));
