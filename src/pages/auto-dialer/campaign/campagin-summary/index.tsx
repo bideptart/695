@@ -18,6 +18,7 @@ import { mergeDialLogRows, quietDialLogRows, type DialLogRow } from '@/lib/campa
 import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
 import { dayWords, storedDay } from '@/lib/campaign-dates';
 import {
+  agentWaitNote,
   CALL_STATUS_LABEL,
   HEALTH_LABEL,
   OUTCOME_LABEL,
@@ -1279,6 +1280,19 @@ const CampaignRecord = () => {
                           </span>
                           <span className="v num">{fmt(run?.complianceAbandoned)}</span>
                         </div>
+                        {agentWaitNote({
+                          dialMethod: campaign?.dialMethod,
+                          complianceSeconds: dialer?.compliance_abandon_seconds ?? 2,
+                          ringSeconds: dialer?.ringing_agent_time,
+                        }) ? (
+                          <div className="pc-foot" style={{ paddingTop: 4 }}>
+                            {agentWaitNote({
+                              dialMethod: campaign?.dialMethod,
+                              complianceSeconds: dialer?.compliance_abandon_seconds ?? 2,
+                              ringSeconds: dialer?.ringing_agent_time,
+                            })}
+                          </div>
+                        ) : null}
                         <div className="kv">
                           <span className="k">No answer</span>
                           <span className="v num">{fmt(run?.noAnswer)}</span>

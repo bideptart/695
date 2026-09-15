@@ -84,6 +84,38 @@ export const OUTCOME_LABEL: Record<string, string> = {
   CANCEL: 'Cancelled',
 };
 
+/**
+ * The small print under the campaign summary's "Waited over Ns for an agent"
+ * figure.
+ *
+ * What was seen on 15 Sep 2026: every answered progressive call in the log
+ * (46 of 46) carried the compliance flag, and the figure read the same as
+ * "Answered". Not a fault in the count - the platform rings its agents AFTER
+ * the customer picks up (the 09:30 call: answered 09:30:55, agent on at
+ * 09:31:04, 8.7 s), so a 2 s clock started at the answer is passed by every
+ * call that reached an agent at all. The figure is honest; without this line
+ * it reads as an abandon count, which it is not.
+ *
+ * Empty for preview campaigns: the agent dials from their own phone, nobody
+ * waits for an agent.
+ */
+export const agentWaitNote = (input: {
+  dialMethod?: unknown;
+  complianceSeconds?: unknown;
+  ringSeconds?: unknown;
+}): string => {
+  if (!isServerDialed(input.dialMethod)) return '';
+  const wait = Number(input.complianceSeconds);
+  const ring = Number(input.ringSeconds);
+  const waitText = Number.isFinite(wait) && wait > 0 ? `${wait} s` : '2 s';
+  const ringText = Number.isFinite(ring) && ring > 0 ? `up to ${ring} s` : 'for a while';
+  return (
+    `Counted from the moment the customer picks up. Agents are rung ${ringText} after that, ` +
+    `so a call that took more than ${waitText} to reach an agent is here even when it was answered and talked. ` +
+    'It is not the abandoned count.'
+  );
+};
+
 export const DUTY_LABEL: Record<string, string> = {
   idle: 'Idle',
   on_call: 'On a call',
