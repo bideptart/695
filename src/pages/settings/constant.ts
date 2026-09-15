@@ -56,15 +56,22 @@ export const NOTIFICATION_SETTINGS_BREADCRUM = [{ label: 'Settings' }, { label: 
  * same patches; the word changes to 'staged'/'live' when a device with a token
  * exists. Why sms is 'never' for the SMS event: the page keeps that toggle
  * disabled (nobody wants a text about a text). */
-export type NotificationDelivery = 'live' | 'staged' | 'never';
+export type NotificationDelivery = 'live' | 'staged' | 'unproven' | 'never';
 
 export const NOTIFICATION_DELIVERY: Record<
   'voicemail' | 'missed' | 'sms',
   Record<'email' | 'socket' | 'sms' | 'push', NotificationDelivery>
 > = {
-  voicemail: { email: 'staged', socket: 'staged', sms: 'staged', push: 'never' },
-  missed: { email: 'staged', socket: 'staged', sms: 'staged', push: 'never' },
-  sms: { email: 'staged', socket: 'staged', sms: 'never', push: 'never' },
+  /* Server patches applied and default-api reloaded 15 Sep 2026 17:15 UTC.
+     E-mail and in-app are 'live': both were proven by real test messages
+     through the running path. The text channel is wired and switched on in
+     the same change but no text has ever been confirmed delivered, so it is
+     'unproven' rather than 'live' - a badge that outlives the proof is how
+     this page came to be wrong in the first place. Move it to 'live' the day
+     a real text arrives, not before. */
+  voicemail: { email: 'live', socket: 'live', sms: 'unproven', push: 'never' },
+  missed: { email: 'live', socket: 'live', sms: 'unproven', push: 'never' },
+  sms: { email: 'live', socket: 'live', sms: 'never', push: 'never' },
 };
 
 /* One line of wording per state, shown as a small badge in each channel box. */
@@ -74,6 +81,10 @@ export const NOTIFICATION_DELIVERY_LABEL: Record<NotificationDelivery, { badge: 
     badge: 'Switching on',
     hint: 'Applies as soon as the server update is applied. Your choice is saved.',
   },
+  unproven: {
+    badge: 'On, not verified',
+    hint: 'Switched on, but no message has been confirmed delivered this way yet.',
+  },
   never: { badge: 'Not available', hint: 'Nothing delivers this way yet. Your choice is saved and ignored.' },
 };
 
@@ -81,16 +92,24 @@ export const NOTIFICATION_DELIVERY_LABEL: Record<NotificationDelivery, { badge: 
    the badges. */
 export const notificationDeliverySummary = (): string => {
   const cells = Object.values(NOTIFICATION_DELIVERY).flatMap((byChannel) => Object.values(byChannel));
-  const live = cells.filter((s) => s === 'live').length;
-  const staged = cells.filter((s) => s === 'staged').length;
-  const never = cells.filter((s) => s === 'never').length;
-  if (staged === 0 && never === 0) return 'Every channel below delivers now.';
+  const count = (state: NotificationDelivery) => cells.filter((s) => s === state).length;
+  const live = count('live');
+  const staged = count('staged');
+  const unproven = count('unproven');
+  const never = count('never');
+
+  if (live === cells.length) return 'Every channel below delivers now.';
   if (live === 0 && staged > 0) {
-    return `Your choices are saved. E-mail, in-app and text alerts switch on as soon as the server update is applied; ${
-      never === 1 ? 'one channel is' : 'the channels marked "Not available" are'
-    } not delivered yet.`;
+    return 'Your choices are saved. E-mail, in-app and text alerts switch on as soon as the server update is applied.';
   }
-  return `${live} of ${cells.length} channels deliver now; ${staged} switch on with the next server update; ${never} are not available yet.`;
+
+  /* One sentence per state that is actually present, so the line never
+     mentions a state with nothing in it. */
+  const parts = [`${live} of ${cells.length} channels deliver now`];
+  if (staged) parts.push(`${staged} switch on with the next server update`);
+  if (unproven) parts.push(`${unproven} are switched on but not yet verified`);
+  if (never) parts.push(`${never} are not available yet`);
+  return `${parts.join('; ')}.`;
 };
 
 /* Each channel gets a plain description. "Web Alert" and "Mobile Alert" are the
