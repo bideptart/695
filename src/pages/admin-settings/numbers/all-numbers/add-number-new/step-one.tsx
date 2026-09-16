@@ -83,6 +83,7 @@ const StepOne = ({
     watchSite,
     watchIsQuantity,
     watchDidName,
+    watchFaxAreaCode,
   ] = useWatch({
     control,
     name: [
@@ -95,11 +96,24 @@ const StepOne = ({
       'site',
       'isQuantity',
       'did_name',
+      /* Its own field, not the `areaCode` select above: that one holds an
+         option object chosen from a state's prefix list, this one holds the
+         three digits somebody typed. Sharing a field would mean two shapes in
+         one value. */
+      'faxAreaCode',
     ],
   });
 
   const hideStateAreaCode =
     ['US', 'CA', 'GB'].includes(watchLocation?.value) && isTollFreeNumberType(watchNumberType);
+  /* The area code actually in force: only local numbers have geography, so a
+     code left over from a local search must not narrow a toll-free one. The
+     search and the empty-state message both read this, so they cannot
+     disagree about what was asked. */
+  const typedFaxAreaCode =
+    isFaxNumber && watchNumberType?.value === 'local'
+      ? String(watchFaxAreaCode ?? '').replace(/\D/g, '')
+      : '';
 
   const [
     { data: locationData = [], isLoading: locationLoading },
@@ -174,6 +188,7 @@ const StepOne = ({
           watchStateProvince?.label,
           watchGroupId?.value,
           isFaxNumber,
+          typedFaxAreaCode,
         ],
         /* Our own stock first, the carrier only when a state has run dry.
            Numbers we already own can be handed over instantly; asking DIDWW
@@ -182,10 +197,17 @@ const StepOne = ({
            time they confirmed. The fallback keeps every state buyable. */
         queryFn: async () => {
           if (isFaxNumber) {
+            /* Three digits narrow a national shelf to the customer's own town.
+               Optional: blank asks for anything the country has. The validator
+               already accepts national_destination_code, so this needs nothing
+               new on the server. */
             return getFaxAvailableDid({
               country_code: watchLocation?.value,
               number_type: watchNumberType?.value,
               did_filter_type: 'fax',
+              ...(typedFaxAreaCode
+                ? { national_destination_code: Number(typedFaxAreaCode) }
+                : {}),
             });
           }
 
@@ -521,6 +543,25 @@ const StepOne = ({
      country control and no way to change it. */
   const hideCountryPicker = !isFaxNumber && hasUsStock && watchLocation?.value === 'US';
 
+  /* We sell fax in one country, so the country is not a question. Choose it and
+     take the control off the screen - but only while it really is the single
+     option, so opening a second country brings the picker straight back. */
+  const soleFaxCountry = useMemo(
+    () => (isFaxNumber && locationOptions.length === 1 ? locationOptions[0] : null),
+    [isFaxNumber, locationOptions],
+  );
+
+  useEffect(() => {
+    if (!soleFaxCountry || watchLocation?.value === soleFaxCountry.value) return;
+    setValue('location', soleFaxCountry, { shouldValidate: true });
+    setValue('numberType', null, { shouldValidate: false });
+  }, [soleFaxCountry, watchLocation?.value, setValue]);
+
+  const hideFaxCountryPicker = Boolean(
+    soleFaxCountry && watchLocation?.value === soleFaxCountry.value,
+  );
+
+
 
   /* Opens the Location box on the company's default country. Seeded once per
      fax mode and only once the country list has arrived, because the seed has
@@ -674,7 +715,9 @@ const StepOne = ({
                   is not shown. It returns the moment we have no stock, because
                   the carrier does sell other countries. */}
               <div
-                className={`relative flex w-full gap-1 md:w-1/2 ${hideCountryPicker ? 'hidden' : ''}`}
+                className={`relative flex w-full gap-1 md:w-1/2 ${
+                  hideCountryPicker || hideFaxCountryPicker ? 'hidden' : ''
+                }`}
               >
                 <CustomSelect
                   label="Location"
@@ -923,6 +966,19 @@ const StepOne = ({
                        and in voice mode from the carrier's group types.
                        Passing undefined here was the second half of the
                        deadlock - no cards, so no type, so no numbers. */
+                    /* Fax, and only on a local number. A voice number's area
+                       code is chosen from a state's prefix list further up; fax
+                       has no state step, so three typed digits is the whole
+                       narrowing. Toll-free has no geography - the carrier
+                       returns nothing for "800 numbers in 415" - so the field
+                       is not offered there rather than being a trap. */
+                    {...(isFaxNumber && watchNumberType?.value === 'local'
+                      ? {
+                          areaCodeValue: String(watchFaxAreaCode ?? ''),
+                          onAreaCodeChange: (value: string) =>
+                            setValue('faxAreaCode', value, { shouldValidate: false }),
+                        }
+                      : {})}
                     types={numberTypeOptions.map((t: any) => ({
                       label: t.label,
                       value: t.value,
@@ -932,9 +988,16 @@ const StepOne = ({
                       setValue('numberType', t, { shouldValidate: true });
                       setValue('virtualNumbers', [], { shouldValidate: false });
                     }}
+                    /* An area code that finds nothing is ordinary scarcity,
+                       not a fault - 212 has no fax stock today while 415 has
+                       plenty - so say which answer to change. Blaming "this
+                       location" sends people to the country picker, which is
+                       not where the problem is. */
                     emptyMessage={
                       isFaxNumber
-                        ? 'No fax number is available for this location.'
+                        ? typedFaxAreaCode
+                          ? `No fax numbers are free in area code ${typedFaxAreaCode} right now. Try another area code, or clear it to see numbers from anywhere.`
+                          : 'No fax number is available for this selection.'
                         : 'No number is available for this selection.'
                     }
                   />
