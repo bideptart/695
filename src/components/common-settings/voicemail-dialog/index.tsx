@@ -111,6 +111,13 @@ const VoiceMailConfigureModal: FC<ModalProps> = ({ modalState, setModalState, da
             className="cursor-pointer"
             onCheckedChange={(checked) => {
               setValue('settings.voicemail_pin.voicemail_to_text', checked ? 'YES' : 'NO');
+              /* Says this value is the person's own choice. Every new person is
+                 seeded 'NO' by the API, and until 15 Sep 2026 the voicemail
+                 sender read that seed as a choice - transcription was off for
+                 everyone while no company had asked for it. Without this stamp a
+                 stored 'NO' is treated as "never chose" and the company rule
+                 applies (default-api VoicemailProcess voicemailToTextDecision). */
+              setValue('settings.voicemail_pin.voicemail_to_text_chosen', true);
             }}
             checked={watch('settings.voicemail_pin.voicemail_to_text') === 'YES'}
           />

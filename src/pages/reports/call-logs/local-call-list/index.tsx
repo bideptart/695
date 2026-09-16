@@ -28,6 +28,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { formatCallWaitTime } from '@/hooks/use-call-stats';
 import { useNavigate } from 'react-router-dom';
+import CallQualityBadge from '@/components/custom/call-quality-badge';
 
 const LocalCallList = () => {
   const tableRef = useRef<any>(null);
@@ -273,6 +274,13 @@ const LocalCallList = () => {
           </div>
         );
       },
+    },
+    {
+      /* Same badge as the main call log; the internal-call list has carried
+         the switch's figures since lane records' 15 Sep tenant-api change. */
+      header: 'Quality',
+      accessorKey: 'mos',
+      cell: ({ row }: any) => <CallQualityBadge row={row?.original} />,
     },
     {
       header: 'Duration',

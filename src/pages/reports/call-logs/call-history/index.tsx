@@ -11,6 +11,7 @@ import { FilterIcon, SearchLine } from '@/assets/icons';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { callList, callListById, forwardActionType, getSessionList } from '@/services/api';
+import CallQualityBadge from '@/components/custom/call-quality-badge';
 import { CALL_DIRECTIONS, FORWARD_ICONS } from '@/pages/dashboard/constant';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import NumberWithFlag from '@/components/custom/number-with-flag';
@@ -653,6 +654,14 @@ const CallHistory = ({
             </div>
           );
         },
+      },
+      {
+        /* What the call sounded like, from the switch's own RTP figures
+           (call-quality.ts). A call the switch never measured - never
+           connected, or before 9 Sep 2026 - shows a dash, not a guess. */
+        header: 'Quality',
+        accessorKey: 'mos',
+        cell: ({ row }: any) => <CallQualityBadge row={row?.original} />,
       },
       {
         header: 'Duration',
