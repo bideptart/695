@@ -1,7 +1,6 @@
 import CustomSelect from '@/components/custom/custom-select';
-import Loader from '@/components/custom/loader';
+import { monthlyPriceLabel, priceNote } from '@/lib/number-price';
 import TableManager from '@/components/custom/table-manager';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useGetSite } from '@/hooks/common';
@@ -20,9 +19,10 @@ import {
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { getCompanyDefaultCountryOption } from '@/lib/company-default-country';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { featuresLookUp, featuresObj } from '../constants';
 import { isSellableNumberType, lookupInventory } from '@/lib/did-inventory';
+import NumberPicker from '@/components/numbers/number-picker';
 import { useUser } from '@/hooks/use-user';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { useWatch } from 'react-hook-form';
@@ -43,7 +43,14 @@ const isTollFreeNumberType = (numberType: any) => {
   );
 };
 
-const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNumber }: any) => {
+const StepOne = ({
+  formInstance,
+  setStatus,
+  setFeatures,
+  isFaxNumber,
+  setIsFaxNumber,
+  billingDetails,
+}: any) => {
   const {
     register,
     control,
@@ -228,12 +235,18 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
            before an area code has been chosen. Toll-free has no state at all. */
         /* Country + type is enough to ask the shelf. Only the carrier fallback
            needs a state and an area code. */
+        /* The country is enough to show a sample of the shelf; picking a type
+           narrows it. Waiting for a type meant the screen opened on a red
+           "no number available" before the customer had answered anything. */
         enabled: isFaxNumber
           ? !!(watchLocation?.value && watchNumberType?.value)
-          : !!(watchLocation?.value && watchNumberType?.value),
+          : !!watchLocation?.value,
       },
     ],
   });
+
+  const monthlyPriceText = monthlyPriceLabel(billingDetails);
+  const monthlyPriceNote = priceNote(billingDetails);
 
   const columns = useMemo(
     () => [
@@ -315,12 +328,17 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
           return <div>{getValue() ? 'Yes' : 'No'}</div>;
         },
       },
-      // {
-      //   header: 'Monthly Price',
-      //   accessorKey: 'monthly_price',
-      // },
+      {
+        id: 'monthly_price',
+        header: 'Monthly price',
+        accessorKey: 'monthly_price',
+        /* Every number in a group costs the package price for this country and
+           type - the figure the checkout charges - so that is what is quoted.
+           Unknown is said as unknown, never as $0 (lib/number-price.ts). */
+        cell: () => <div className="whitespace-nowrap">{monthlyPriceText}</div>,
+      },
     ],
-    [setFeatures, setValue, watchGroupId?.value],
+    [setFeatures, setValue, watchGroupId?.value, monthlyPriceText],
   );
 
   // const handleCheckboxChange = (e: any) => {
@@ -341,17 +359,6 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
   //   }
   // };
 
-  const handleCheckboxChange = useCallback(
-    (e: any) => {
-      const value = JSON.parse(e.target.value);
-      if (e.target.checked) {
-        setValue('virtualNumbers', [value], { shouldValidate: true });
-      } else {
-        setValue('virtualNumbers', [], { shouldValidate: true });
-      }
-    },
-    [setValue],
-  );
 
   /* True once the numbers on screen came from our own stock. The state and
      area-code pickers exist only to narrow a carrier search; with stock there
@@ -368,24 +375,6 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
   );
   const prevAvailableDidSignatureRef = useRef('');
 
-  /* Vanity / pattern search over the numbers the carrier returned for this
-     location. The carrier hands back a page of candidates; this lets someone
-     hunting for a memorable number (a repeated digit, a date, the last four of
-     a brand line) filter that page instead of eyeballing it. Digits only on
-     both sides, so "555 1234", "5551234" and "(555) 1234" all match the same
-     number. It narrows what is already fetched — it does not ask the carrier
-     for a specific pattern, which their search does not offer. */
-  const [numberSearch, setNumberSearch] = useState('');
-  const filteredAvailable = useMemo(() => {
-    const list = didAvailableData || [];
-    const digits = numberSearch.replace(/\D/g, '');
-    if (!digits) return list;
-    return list.filter((item: any) =>
-      String((isFaxNumber ? item?.phone_number : item?.number) ?? '')
-        .replace(/\D/g, '')
-        .includes(digits),
-    );
-  }, [didAvailableData, numberSearch, isFaxNumber]);
 
   useEffect(() => {
     if (prevAvailableDidSignatureRef.current !== availableDidSignature) {
@@ -419,13 +408,19 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
     }
   }, [setValue, user_info, watchSite]);
 
+  /* `isShowTable` drives the PREFIX table - the Abbeville/Aberdeen list used to
+     narrow a carrier search. When the numbers come off our own shelf there is
+     nothing to narrow, so showing it puts a second, contradictory picker next to
+     the real one. It belongs only to the carrier fallback. */
   const isShowTable = isFaxNumber
     ? false
-    : hideStateAreaCode || servedFromStock
-      ? true
-      : watchLocation?.region_available
-        ? watchStateProvince?.value && watchAreaCode?.value
-        : watchNumberType?.value;
+    : servedFromStock
+      ? false
+      : hideStateAreaCode
+        ? true
+        : watchLocation?.region_available
+          ? watchStateProvince?.value && watchAreaCode?.value
+          : watchNumberType?.value;
 
   const resetNumberSelectionState = useCallback(() => {
     // Reset all dependent fields in a single call to avoid 5-6 separate
@@ -478,7 +473,16 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
           ['CA', 'US', 'GB'].includes(
             location?.country_code_iso2 || location?.country_iso || location?.code,
           ),
-      }));
+      }))
+      /* Ten of the fifty-six countries can sell neither a local nor a toll-free
+         fax number. Offering them is offering a dead end: the customer picks a
+         country, waits, and is told there is nothing there. Only list countries
+         we can actually fill. */
+      .filter((option: any) =>
+        isFaxNumber
+          ? Boolean(option?.fax_number_types?.local || option?.fax_number_types?.toll_free)
+          : true,
+      );
   }, [isFaxNumber, locationData]);
 
   /* We stock the United States and nothing else, so the country picker is a
@@ -509,7 +513,13 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
   /* Hidden only while the United States is the selection and we have stock for
      it - never hidden in a way that could strand somebody on a country they
      cannot change. */
-  const hideCountryPicker = hasUsStock && watchLocation?.value === 'US';
+  /* Never in fax mode. Fax availability is a different question from voice
+     stock - it comes from the fax package list, not the inventory shelf - and
+     the stock query is disabled while fax is on, so `hasUsStock` here is only
+     ever a leftover cached answer from the last time this wizard was open in
+     ordinary mode. Hiding the picker on that basis stranded the step with no
+     country control and no way to change it. */
+  const hideCountryPicker = !isFaxNumber && hasUsStock && watchLocation?.value === 'US';
 
 
   /* Opens the Location box on the company's default country. Seeded once per
@@ -520,6 +530,27 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
     if (seededForFaxModeRef.current === isFaxNumber) return;
     if (!locationOptions.length) return;
 
+    /* The country list is rebuilt when fax mode flips, and only the fax build
+       carries `fax_number_types` / `fax_package_uuid`. A country chosen before
+       the toggle is still the country the admin wants, but its option object is
+       now the wrong shape: `numberTypeOptions` reads `fax_number_types` and
+       comes back empty, so no type can be picked and the numbers table - which
+       needs a type - never renders. The step goes blank.
+
+       `getCompanyDefaultCountryOption` cannot fix this for us: it never
+       overrides a country somebody has already chosen, by design. So re-resolve
+       the selection against the fresh list ourselves - same country, correct
+       shape - and drop it only when that country is absent from the new list,
+       which puts the admin back in front of a picker rather than a dead end. */
+    const current = getValues('location');
+    if (current?.value) {
+      const refreshed = locationOptions.find((option: any) => option?.value === current.value);
+      seededForFaxModeRef.current = isFaxNumber;
+      setValue('location', refreshed ?? null, { shouldValidate: true });
+      setValue('numberType', null, { shouldValidate: false });
+      return;
+    }
+
     const seed = getCompanyDefaultCountryOption({
       companySettings: companyDefaults?.settings,
       sites: siteListData,
@@ -529,7 +560,7 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
 
     seededForFaxModeRef.current = isFaxNumber;
     if (seed) setValue('location', seed, { shouldValidate: true });
-  }, [companyDefaults, isFaxNumber, locationOptions, siteListData]);
+  }, [companyDefaults, getValues, isFaxNumber, locationOptions, setValue, siteListData]);
 
   const numberTypeOptions = useMemo(
     () =>
@@ -670,7 +701,11 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
                   isLoading={locationLoading}
                 />
               </div>
-              <div className="relative flex w-full flex-col gap-1 md:w-1/2">
+              {/* The number type is asked as two cards inside the picker below,
+                  matching the sign-up screen. Asking it here as well would be the
+                  same question twice, with two answers possible. The field stays
+                  mounted so the form state and its validation are untouched. */}
+              <div className="hidden">
                 {/*
                   key={watchLocation?.value} forces CustomSelect to fully
                   remount when location changes, clearing any stale internal
@@ -705,12 +740,18 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
                   isLoading={numberTypesLoading}
                   isDisabled={!watchLocation?.value}
                 />
-                {hasNoFaxNumbersForLocation && (
-                  <p className="text-xs font-medium text-red-500">
-                    No number available for selected location.
-                  </p>
-                )}
               </div>
+              {/* Outside the hidden container on purpose. This message used to
+                  sit beside the Number Type box, which is hidden because the
+                  type is asked as cards further down - so on a country with no
+                  fax numbers the step rendered nothing at all: no picker, no
+                  list, no reason why. The one thing that explains an empty step
+                  must not be hidden by the thing that empties it. */}
+              {hasNoFaxNumbersForLocation && (
+                <p className="w-full text-xs font-medium text-red-500 md:w-1/2">
+                  No fax numbers are available for this location. Choose another country.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -786,6 +827,9 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
                     {errors?.groupId?.value?.message}
                   </div>
                 )}
+                {monthlyPriceNote ? (
+                  <p className="pb-2 text-xs text-gray-600">{monthlyPriceNote}</p>
+                ) : null}
                 <TableManager
                   {...{
                     fetcherKey: [
@@ -811,92 +855,89 @@ const StepOne = ({ formInstance, setStatus, setFeatures, isFaxNumber, setIsFaxNu
               </div>
             ) : null}
 
-            <div className={`w-full pt-2 lg:pt-7 ${isFaxNumber ? '' : 'lg:w-1/4'}`}>
-              {(isFaxNumber ? watchNumberType?.value : watchGroupId?.value) && (
+            {/* Choosing the number. A wall of large tiles, because people scan
+                for one that reads well rather than working down a list - and
+                the same component runs on sign-up, so a customer buying their
+                second number recognises the screen. */}
+            <div className="w-full pt-2 lg:pt-7">
+              {/* The country is enough to open the picker, in both modes.
+                  Fax used to wait for a number type here - but the only control
+                  that sets one is the card row INSIDE this block, so the block
+                  waited for something only it could produce. Fax numbers were
+                  unreachable: pick a country, get an empty step, forever. */}
+              {watchLocation?.value && (
                 <>
-                  {!isFetching ? (
-                    didAvailableData?.length > 0 && (
-                      <div className="pb-1 flex flex-col gap-1 px-3">
-                        <h6 className="flex gap-2 text-sm font-semibold">
-                          {isFaxNumber ? 'Available Fax Number' : 'Available DID Number'}
-                        </h6>
-                        {didAvailableData?.length > 1 && (
-                          <Input
-                            value={numberSearch}
-                            placeholder="Search digits (e.g. 1234)"
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                              setNumberSearch(e.target.value)
-                            }
-                          />
-                        )}
-                        {errors?.virtualNumbers?.message && (
-                          <p className="text-red-500 font-medium text-xs">
-                            {errors.virtualNumbers.message}
-                          </p>
-                        )}
-                      </div>
-                    )
-                  ) : (
-                    <div className="flex items-center justify-center py-3">
-                      <Loader variant="blue" size="md" />
-                    </div>
+                  {errors?.virtualNumbers?.message && (
+                    <p className="pb-2 text-center text-xs font-medium text-red-500">
+                      {errors.virtualNumbers.message}
+                    </p>
                   )}
-                  <>
-                    {!isFetching ? (
-                      filteredAvailable?.length ? (
-                        <div className="flex flex-col gap-2 p-3">
-                          {filteredAvailable?.slice(0, 10)?.map((item: any) => {
-                            const didNumber = isFaxNumber ? item?.phone_number : item?.number;
-                            const didValue = isFaxNumber ? item?.phone_number : item?.id;
-                            const isChecked = watchVirtualNumbers?.some(
-                              (number: any) => number?.name === didNumber,
-                            );
-                            return (
-                              <div
-                                className="flex gap-1.5 w-full items-center"
-                                key={`${didValue}-${didNumber}`}
-                              >
-                                <Checkbox
-                                  className="cursor-pointer"
-                                  value={JSON.stringify({
-                                    name: didNumber,
-                                    value: didValue,
-                                  })}
-                                  onCheckedChange={(checked: boolean) => {
-                                    const syntheticEvent = {
-                                      target: {
-                                        checked,
-                                        value: JSON.stringify({
-                                          name: didNumber,
-                                          value: didValue,
-                                        }),
-                                      },
-                                    };
-                                    handleCheckboxChange(syntheticEvent);
-                                  }}
-                                  checked={isChecked}
-                                  id={didNumber}
-                                />
-                                <Label className="cursor-pointer" htmlFor={didNumber}>
-                                  {didNumber}
-                                </Label>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div>
-                          <div className="text-red-500 text-sm font-medium">
-                            {numberSearch.replace(/\D/g, '') && didAvailableData?.length
-                              ? 'No available number contains those digits.'
-                              : isFaxNumber
-                                ? 'No fax number found'
-                                : 'No DID Found'}
-                          </div>
-                        </div>
-                      )
-                    ) : null}
-                  </>
+                  <NumberPicker
+                    loading={isFetching}
+                    heading="Choose your number"
+                    subheadings={[
+                      'The number your customers call and see. It is yours as soon as you add it.',
+                    ]}
+                    numbers={(didAvailableData || []).map((item: any) => ({
+                      id: String(isFaxNumber ? item?.phone_number : item?.id),
+                      number: String(isFaxNumber ? item?.phone_number : item?.number),
+                      area_code: item?.area_code ?? null,
+                      area_name: item?.area_name ?? null,
+                      region_name: item?.region_name ?? null,
+                      from_inventory: Boolean(item?.from_inventory),
+                    }))}
+                    selectedId={
+                      watchVirtualNumbers?.length ? String(watchVirtualNumbers[0]?.value) : null
+                    }
+                    onSelect={(item) => {
+                      /* One number at a time here, matching what the wizard
+                         already enforced through the old checkbox handler. */
+                      setValue('virtualNumbers', [{ name: item.number, value: item.id }], {
+                        shouldValidate: true,
+                      });
+                    }}
+                    /* The United States only. We hold stock nowhere else, and
+                       offering two hundred countries we cannot fill is a list of
+                       dead ends. */
+                    /* Voice: the United States only - we hold stock nowhere
+                       else. Fax: whatever the fax packages actually sell, which
+                       is a different question and a different list. Offering
+                       only the US here while the form above says United Kingdom
+                       was two screens disagreeing about the same choice. */
+                    countries={
+                      isFaxNumber
+                        ? locationOptions.map((c: any) => ({ label: c.label, value: c.value }))
+                        : usOption
+                          ? [{ label: usOption.label, value: usOption.value }]
+                          : []
+                    }
+                    selectedCountry={watchLocation?.value ?? ''}
+                    onCountryChange={(value) => {
+                      const next = (locationOptions as any[]).find((c) => c.value === value);
+                      if (next) setValue('location', next, { shouldValidate: true });
+                    }}
+                    /* Both modes. `numberTypeOptions` already knows the
+                       difference: in fax mode it is built from the country's
+                       `fax_number_types` (so the United Kingdom offers Toll
+                       Free only, which is what the carrier actually sells),
+                       and in voice mode from the carrier's group types.
+                       Passing undefined here was the second half of the
+                       deadlock - no cards, so no type, so no numbers. */
+                    types={numberTypeOptions.map((t: any) => ({
+                      label: t.label,
+                      value: t.value,
+                    }))}
+                    selectedType={watchNumberType?.value ? watchNumberType : null}
+                    onTypeChange={(t) => {
+                      setValue('numberType', t, { shouldValidate: true });
+                      setValue('virtualNumbers', [], { shouldValidate: false });
+                    }}
+                    emptyMessage={
+                      isFaxNumber
+                        ? 'No fax number is available for this location.'
+                        : 'No number is available for this selection.'
+                    }
+                  />
                 </>
               )}
             </div>
