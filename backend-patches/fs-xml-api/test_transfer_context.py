@@ -27,7 +27,7 @@ dps = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dps)
 
 DOMAIN = "1787400463485.mycountrymobile.com"
-AGENT = {"uuid": "agent-uuid", "extension": "7242", "name": "Neel Sahani",
+AGENT = {"uuid": "agent-uuid", "extension": "7242", "name": "John Doe",
          "caller_id": "+12135103420", "company_uuid": "co-uuid", "site_uuid": None}
 
 
@@ -80,7 +80,7 @@ class WhoPressedTransfer(unittest.TestCase):
     def test_a_display_name_and_parameters_do_not_confuse_it(self):
         self.assertEqual(
             dps.referring_party({"variable_sip_h_Referred-By":
-                                 '"Neel Sahani" <sips:7242_mobile@%s;user=phone>' % DOMAIN}),
+                                 '"John Doe" <sips:7242_mobile@%s;user=phone>' % DOMAIN}),
             ("7242", DOMAIN))
 
     def test_nothing_to_read_is_not_a_crash(self):

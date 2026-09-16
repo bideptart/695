@@ -10,21 +10,35 @@ try:
     from zoneinfo import ZoneInfo
 except ImportError:
     ZoneInfo = None
+import socket
 import time
+import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs
 import pymysql
 import pymysql.cursors
 from channel_limit import limit_actions
 from queue_media import queue_audio_actions, queue_closed_route, fetch_greeting, safe_name
 from person_endpoints import person_endpoints, render_bridge, describe as describe_endpoints
+from toll_fraud import high_risk_refusal, international_limit_actions
+from consent_notice import notice_scope, should_play_notice
+from voicemail_inbox import unread_messages, inbox_actions, mark_seen
+from call_waiting import person_on_call, on_call_extensions, esl_api  # call waiting (10 Sep 2026); esl_api for park pickup (15 Sep)
+from mwi import (mailbox_accounts, handset_logins, sweep_counts, unread_count,
+                 account_parts, query_account, push as mwi_push,
+                 ESL_HOST, ESL_PORT, ESL_PASSWORD)
 
 LISTEN_ADDR = os.environ.get("HTTP_LISTEN_ADDR", "localhost:9000")
 BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "mycountrymobile.com")
 MYSQL_DSN = os.environ.get("MYSQL_DSN", "")
 DATABASE_PREFIX = os.environ.get("DATABASE_PREFIX", "mcm_")
+
+# What a person dials to hear their own messages, and what the Message key on
+# every provisioned handset is pointed at. *97 is the long-standing convention.
+VOICEMAIL_CODE = "*97"
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "info")
-SERVER_IP = os.environ.get("SERVER_IP", "142.93.121.121")
+SERVER_IP = os.environ.get("SERVER_IP", "104.194.8.181")
 
 # transfer_context: a transferred call is routed, not dropped
 #
@@ -70,18 +84,21 @@ def parse_dsn(dsn):
 
 
 DB_CONFIG = None
-_db_conn = None
+# One connection PER WORKER THREAD, opened once and reused; never shared
+# between threads (see db_kwargs: two threads on one connection interleave
+# result sets in the middle of a live call's dialplan). The worker pool is
+# bounded, so this is exactly DIALPLAN_WORKERS connections, not one per call.
+_db_local = threading.local()
+DIALPLAN_WORKERS = max(1, int(os.environ.get("DIALPLAN_WORKERS", "12")))
 
-def get_db():
-    global DB_CONFIG, _db_conn
+def db_kwargs():
+    """How this service connects. Shared by the dialplan's own connection and
+    by the message-waiting watcher, which must have one of its own: a pymysql
+    connection used from two threads at once interleaves two result sets, and
+    the damage would land in the middle of a live call's dialplan answer."""
+    global DB_CONFIG
     if DB_CONFIG is None:
         DB_CONFIG = parse_dsn(MYSQL_DSN)
-    if _db_conn is not None:
-        try:
-            _db_conn.ping(reconnect=True)
-            return _db_conn
-        except Exception:
-            _db_conn = None
     kwargs = {
         "host": DB_CONFIG["host"],
         "port": DB_CONFIG["port"],
@@ -104,8 +121,21 @@ def get_db():
         ctx.check_hostname = False
         ctx.verify_mode = _ssl.CERT_NONE
         kwargs["ssl"] = ctx
-    _db_conn = pymysql.connect(**kwargs)
-    return _db_conn
+    return kwargs
+
+
+def get_db():
+    """This worker thread's own connection, opened on first use and kept alive."""
+    conn = getattr(_db_local, "conn", None)
+    if conn is not None:
+        try:
+            conn.ping(reconnect=True)
+            return conn
+        except Exception:
+            _db_local.conn = None
+    conn = pymysql.connect(**db_kwargs())
+    _db_local.conn = conn
+    return conn
 
 
 def domain_to_dbname(domain):
@@ -138,6 +168,42 @@ def lookup_user(domain, username):
     except Exception as e:
         log("error", f"user lookup error: {e}")
         return None
+
+
+def room_phone_user(domain, username):
+    """The caller record for a room phone: a desk phone with no owner whose
+    SIP login is `username` ("2002_p1", or the bare "2002"). Shaped like a
+    person from lookup_user so the ordinary internal dialplan can route the
+    call: the handset's label is the name, its uuid stands in for the person
+    uuid (call records keep a stable owner; nothing joins it to `users`), and
+    with no personal rules to read the call takes the company defaults.
+    None when there is no such handset. Never raises."""
+    if not domain or not username:
+        return None
+    extension = strip_suffix(username)
+    db_name = domain_to_dbname(domain)
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT d.uuid, d.label, d.model, d.company_uuid, d.site_uuid
+                FROM sip_devices d
+                JOIN companies c ON c.uuid = d.company_uuid
+                WHERE c.db_name = %s AND d.user_uuid IS NULL AND d.deleted_at IS NULL
+                  AND (d.sip_username = %s OR d.sip_username = %s OR d.sip_username LIKE %s)
+                ORDER BY d.created_at ASC
+                LIMIT 1
+            """, (db_name, username, extension, extension + "\\_p%"))
+            row = cur.fetchone()
+    except Exception as e:
+        log("error", f"room phone caller lookup error: {e}", user=username, domain=domain)
+        return None
+    if not row:
+        return None
+    name = str(row.get("label") or row.get("model") or extension)
+    return {"uuid": row["uuid"], "extension": extension, "first_name": name, "last_name": "",
+            "caller_id": None, "company_uuid": row["company_uuid"], "site_uuid": row.get("site_uuid"),
+            "name": name, "room_phone": True}
 
 
 def lookup_user_by_extension(domain, extension):
@@ -180,7 +246,40 @@ def lookup_did(did_number, company_uuid=None):
         return None
 
 
+def company_main_number(company_uuid):
+    """The number the company marked as its main number, or None.
+
+    Stored as company_settings section "numbers" -> main_did_number (see
+    Company > Numbers > "Make main number"). Honoured only while it is still
+    one of this company's ACTIVE numbers, so a released or re-assigned number
+    can never be presented as the company's caller ID. Any failure is None:
+    the caller then falls back to the oldest number exactly as before."""
+    try:
+        db_name = company_db_name(company_uuid)
+        if not db_name:
+            return None
+        section = _as_object(company_section(db_name, "numbers"))
+        number = str(section.get("main_did_number") or "").strip()
+        if not number:
+            return None
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT did_number FROM did_numbers
+                WHERE company_uuid = %s AND status = 'A' AND did_number = %s
+                LIMIT 1
+            """, (company_uuid, number))
+            row = cur.fetchone()
+        return row["did_number"] if row else None
+    except Exception as e:
+        log("warn", f"main number lookup error: {e}", company=company_uuid)
+        return None
+
+
 def get_caller_did(company_uuid):
+    main = company_main_number(company_uuid)
+    if main:
+        return main
     try:
         conn = get_db()
         with conn.cursor() as cur:
@@ -273,6 +372,108 @@ def _caller_id_text(value):
     passed through."""
     text = str(value or "").strip()
     return re.sub(r'[<>&"]', "", text).strip()
+
+
+# ---------------------------------------------------------------------------
+# display_number: Company > Phone rules > "The number people see".
+#
+# The company rule and the person's own setting share one shape:
+#   {"masking": {"type": {"value": "N|R|P|E|S"}, "value": "..."},
+#    "incoming": {...}, "apply": bool, "locked": bool, "override": bool}
+# Which one governs follows the rule's flags exactly as the API reads them
+# (tenant-api companyRuleFlags.readRuleFlags): apply+locked = the company's
+# for everyone; apply = the company's unless the person set their own; locked
+# or nothing = the person's own. A legacy bare `override: true` means both.
+# ---------------------------------------------------------------------------
+_display_number_cache = {}
+_display_number_time = {}
+DISPLAY_NUMBER_TYPES = ("R", "P", "E", "S")
+
+
+def _rule_flags(node):
+    node = _as_object(node)
+    apply = node.get("apply")
+    locked = node.get("locked")
+    if isinstance(apply, bool) or isinstance(locked, bool):
+        return bool(apply), bool(locked)
+    legacy = node.get("override")
+    return bool(legacy), bool(legacy)
+
+
+def _masking_of(node):
+    node = _as_object(node)
+    masking = _as_object(node.get("masking"))
+    mtype = _as_object(masking.get("type")).get("value") if isinstance(masking.get("type"), dict) else masking.get("type")
+    mtype = str(mtype or "N").strip().upper()
+    value = str(masking.get("value") or "").strip()
+    if mtype not in DISPLAY_NUMBER_TYPES or not value:
+        return None
+    return {"type": mtype, "value": value}
+
+
+def display_number_caller_id(db_name, company_uuid, user_uuid, caller_id):
+    """The outgoing caller ID after the company/person display-number rule.
+    Returns caller_id unchanged where there is no rule, the rule is None, the
+    chosen number is not the company's, or anything fails."""
+    key = "%s:%s" % (company_uuid, user_uuid)
+    now = time.time()
+    if key in _display_number_cache and (now - _display_number_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        chosen = _display_number_cache[key]
+    else:
+        chosen = None
+        try:
+            company_node = company_section(db_name, "display_number") if db_name else None
+            person_node = None
+            conn = get_db()
+            with conn.cursor() as cur:
+                cur.execute("SELECT settings FROM users WHERE uuid = %s LIMIT 1", (user_uuid,))
+                urow = cur.fetchone() or {}
+                person_node = _as_object(_as_object(urow.get("settings")).get("display_number"))
+            apply, locked = _rule_flags(company_node) if company_node else (False, False)
+            company_mask = _masking_of(company_node) if company_node else None
+            person_mask = _masking_of(person_node) if person_node else None
+            if apply and locked:
+                chosen = company_mask
+            elif apply:
+                chosen = person_mask or company_mask
+            else:
+                chosen = person_mask
+        except Exception as e:
+            log("error", "display-number rule lookup failed, leaving caller id as it is: %s" % e,
+                company=company_uuid, user=user_uuid)
+            return caller_id
+        _display_number_cache[key] = chosen
+        _display_number_time[key] = now
+    if not chosen:
+        return caller_id
+    mtype, value = chosen["type"], chosen["value"]
+    digits = re.sub(r"\D", "", value)
+    base = str(caller_id or "")
+    if mtype == "R":
+        # did_numbers keeps numbers in E.164 with the plus; a rule typed without
+        # it must still match, and the caller ID goes out the way the company
+        # stores it (the same form the location and campaign rules use).
+        candidates = ["+" + digits, digits] if digits else []
+        owned = next((c for c in candidates if company_owns_did(company_uuid, c)), None)
+        if not owned:
+            log("warn", "display-number rule refused: not one of the company's numbers", number=value, kept=base)
+            return caller_id
+        result = owned
+    elif mtype == "P":
+        result = digits + base if digits else base
+    elif mtype == "E":
+        result = base + digits if digits else base
+    elif mtype == "S":
+        try:
+            n = int(digits)
+        except Exception:
+            n = 0
+        result = base[n:] if 0 < n < len(base) else base
+    else:
+        return caller_id
+    if result != base:
+        log("info", "display-number rule applied", rule=mtype, number=result, was=base)
+    return result
 
 
 def site_caller_id_rule(site_uuid, company_uuid):
@@ -458,7 +659,10 @@ def carrier_leg(provider_ip, formatted_dest, caller_id):
     negotiates exactly like the primary did - same codecs, and rtcp_mux off so
     no WebRTC-only attribute reaches a plain SIP trunk.
     """
-    return ("{sip_h_X-Outbound=Y,absolute_codec_string='PCMA,PCMU,G729',"
+    return (# [ws-keepalive lane 16 Sep 2026] G729 removed: mod_g729 is passthrough-only, so a
+    # G.729 carrier leg cannot be transcoded to a WebRTC (Opus) browser leg;
+    # 125 outbound calls died 300 ms into early media on 16 Sep.
+    "{sip_h_X-Outbound=Y,absolute_codec_string='PCMA,PCMU',"
             "rtcp_mux=false,sip_route_uri=sip:127.0.0.1:5060,"
             "sip_from_uri=sip:" + str(caller_id) + "@" + str(SERVER_IP) + "}"
             "sofia/external-carrier/" + str(formatted_dest) + "@" + str(provider_ip))
@@ -492,17 +696,30 @@ def format_outbound_number(dest, provider):
     return f"{add_prefix}{number}"
 
 
+from xml.sax.saxutils import escape as _xml_escape
+
+_XML_ATTR_ENTITIES = {'"': "&quot;", "\n": "&#10;", "\r": "&#13;", "\t": "&#9;"}
+
+
+def _xml_attr(value):
+    """An XML attribute value, quotes included. Caller IDs, dialled numbers,
+    SIP X-headers and tenant-entered names all end up here, so & < > " and
+    line breaks become entities; the switch decodes them back to the exact
+    text. A value without any of them renders byte-for-byte as before."""
+    return '"' + _xml_escape(str(value), _XML_ATTR_ENTITIES) + '"'
+
+
 def build_internal_xml(context, extension_name, actions):
     action_xml = ""
     for act in actions:
         app = act.get("application", "")
         data = act.get("data", "")
-        action_xml += f'      <action application="{app}" data="{data}" />\n'
+        action_xml += f'      <action application={_xml_attr(app)} data={_xml_attr(data)} />\n'
     return f"""<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <document type="freeswitch/xml">
   <section name="dialplan">
-    <context name="{context}">
-      <extension name="{extension_name}">
+    <context name={_xml_attr(context)}>
+      <extension name={_xml_attr(extension_name)}>
         <condition field="destination_number" expression="^(.*)$">
 {action_xml}        </condition>
       </extension>
@@ -1248,6 +1465,23 @@ def countries_of_number(dest):
     return set(CALLING_CODES[best_code])
 
 
+def is_international(dest, from_number):
+    """Is this call leaving the caller's own country?
+
+    Used only to decide whether the outbound concurrency ceiling applies, so
+    an unreadable caller ID counts as international rather than domestic: the
+    ceiling is generous, and the failure we are guarding against is a stolen
+    password dialling abroad from an account whose own number we cannot place.
+    """
+    candidates = countries_of_number(dest)
+    if not candidates:
+        return False  # a number we cannot place is not evidence of anything
+    home = countries_of_number(from_number)
+    if home and (candidates & home):
+        return False
+    return True
+
+
 def international_refusal(dest, from_number, rules):
     """A reason to refuse this call, or None to let it through.
 
@@ -1575,15 +1809,24 @@ def _holiday_dates(holidays):
     """
     exact = set()
     yearly = set()
+    # holiday_hours: reduced opening hours on a holiday. day -> (start, end)
+    # minutes for entries that carry `open_from`/`open_until`; exact dates and
+    # (month, day) pairs share one dict because the two key shapes never clash.
+    hours_by_day = {}
     if not isinstance(holidays, list):
-        return exact, yearly
+        return exact, yearly, hours_by_day
 
     for entry in holidays:
         repeats = False
+        span_hours = None
         if isinstance(entry, str):
             start = _one_date(entry)
             end = start
         elif isinstance(entry, dict):
+            h_start = _parse_hhmm(entry.get("open_from"))
+            h_end = _parse_hhmm(entry.get("open_until"))
+            if h_start is not None and h_end is not None and h_start != h_end:
+                span_hours = (h_start, h_end)
             start = None
             for key in ("from", "date", "day", "start"):
                 start = _one_date(entry.get(key))
@@ -1610,10 +1853,14 @@ def _holiday_dates(holidays):
             day = start + datetime.timedelta(days=offset)
             if repeats:
                 yearly.add((day.month, day.day))
+                if span_hours:
+                    hours_by_day[(day.month, day.day)] = span_hours
             else:
                 exact.add(day)
+                if span_hours:
+                    hours_by_day[day] = span_hours
 
-    return exact, yearly
+    return exact, yearly, hours_by_day
 
 
 def business_hours_state(operational_hours, now_utc=None):
@@ -1651,8 +1898,18 @@ def business_hours_state(operational_hours, now_utc=None):
     # that day", and that beats the weekly timetable, beats "open 24 hours",
     # and holds even for a company that never filled a timetable in.
     today = local.date()
-    exact_holidays, yearly_holidays = _holiday_dates(settings.get("holidays"))
+    exact_holidays, yearly_holidays, holiday_hours = _holiday_dates(settings.get("holidays"))
     if today in exact_holidays or (today.month, today.day) in yearly_holidays:
+        # A holiday with reduced hours is open inside them and shut outside;
+        # one without any closes the day, as it always has. Judged on the
+        # schedule's own clock (UTC when it has none), like the date above.
+        reduced = holiday_hours.get(today) or holiday_hours.get((today.month, today.day))
+        if reduced:
+            h_start, h_end = reduced
+            h_minutes = local.hour * 60 + local.minute
+            if h_start < h_end:
+                return OPERATIONAL_HOURS_OPEN if h_start <= h_minutes < h_end else OPERATIONAL_HOURS_CLOSED
+            return OPERATIONAL_HOURS_OPEN if (h_minutes >= h_start or h_minutes < h_end) else OPERATIONAL_HOURS_CLOSED
         return OPERATIONAL_HOURS_CLOSED
 
     kind = str(settings.get("type") or "").strip().lower()
@@ -1672,12 +1929,33 @@ def business_hours_state(operational_hours, now_utc=None):
     if not day.get("open"):
         return OPERATIONAL_HOURS_CLOSED
 
+    minutes = local.hour * 60 + local.minute
+
+    # Multiple open periods in one day (e.g. 09:00-12:00 and 13:00-17:00). When
+    # the day carries a `periods` list, the day is open if NOW falls in ANY of
+    # them; a period that will not parse is skipped rather than closing the day.
+    # No `periods` means fall through to the single start/end below, so a day
+    # that never used split hours is evaluated exactly as before.
+    periods = day.get("periods")
+    if isinstance(periods, list) and periods:
+        for period in periods:
+            if not isinstance(period, dict):
+                continue
+            p_start = _parse_hhmm(period.get("start"))
+            p_end = _parse_hhmm(period.get("end"))
+            if p_start is None or p_end is None or p_start == p_end:
+                continue
+            if p_start < p_end:
+                if p_start <= minutes < p_end:
+                    return OPERATIONAL_HOURS_OPEN
+            elif minutes >= p_start or minutes < p_end:
+                return OPERATIONAL_HOURS_OPEN
+        return OPERATIONAL_HOURS_CLOSED
+
     start = _parse_hhmm(day.get("start"))
     end = _parse_hhmm(day.get("end"))
     if start is None or end is None or start == end:
         return OPERATIONAL_HOURS_UNKNOWN
-
-    minutes = local.hour * 60 + local.minute
     if start < end:
         return OPERATIONAL_HOURS_OPEN if start <= minutes < end else OPERATIONAL_HOURS_CLOSED
     # end before start means the day runs past midnight, e.g. 22:00 to 06:00.
@@ -1714,6 +1992,38 @@ def company_operational_hours(db_name):
 
     _hours_cache[db_name] = hours
     _hours_cache_time[db_name] = now
+    return hours
+
+
+# site_hours: a location's own opening hours (Company > Locations > management).
+_site_hours_cache = {}
+_site_hours_time = {}
+
+
+def site_operational_hours(db_name, site_uuid):
+    """The opening hours a location keeps for itself, or {} when it has none.
+
+    Stored on the company record as section "site_hours", one block per
+    site_uuid in the same shape as the company block, so business_hours_state
+    reads it unchanged. {} answers "unknown" there, and unknown never diverts,
+    so a location that never set hours is judged exactly as before."""
+    site_uuid = str(site_uuid or "").strip()
+    if not db_name or not site_uuid:
+        return {}
+    key = "%s:%s" % (db_name, site_uuid)
+    now = time.time()
+    if key in _site_hours_cache and (now - _site_hours_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _site_hours_cache[key]
+    hours = {}
+    try:
+        section = _as_object(company_section(db_name, "site_hours"))
+        block = section.get(site_uuid) if isinstance(section, dict) else None
+        hours = dict(block) if isinstance(block, dict) else {}
+    except Exception as e:
+        log("error", "location hours lookup failed, treating as unknown: %s" % e, site=site_uuid)
+        hours = {}
+    _site_hours_cache[key] = hours
+    _site_hours_time[key] = now
     return hours
 
 
@@ -1809,7 +2119,7 @@ PERSON_ROUTE_TYPES = ("VOICEMAIL", "EXTENSION", "PHONE", "QUEUE", "IVR", "HANGUP
 # extension. A queue or a menu needs the answer/script sequence of its own
 # branch; a carrier leg needs a provider lookup. Those are rerouted before the
 # ring (forward-all, do-not-disturb, closed) but not after it.
-PERSON_AFTER_RING_TYPES = ("VOICEMAIL", "EXTENSION", "HANGUP")
+PERSON_AFTER_RING_TYPES = ("VOICEMAIL", "EXTENSION", "PHONE", "QUEUE", "IVR", "HANGUP")
 # What a stored value may look like: an extension, a uuid, a Mongo id, an
 # E.164 number. build_internal_xml does not escape attribute values, so
 # anything else is refused rather than passed into the document.
@@ -1997,7 +2307,149 @@ def person_ring_seconds(forwarding, own_ext, company_seconds):
     return min(longest, company_seconds), longest
 
 
-def person_call_plan(record, own_ext, company_seconds, internal=False):
+# ---------------------------------------------------------------------------
+# How long a queue's agent legs ring (patch_queue_member_ring.py)
+# ---------------------------------------------------------------------------
+#
+# callcenter-queue.lua rang every agent for a fixed 45 s unless the queue
+# member row carried its own `timeout`. A person's own ring time (their Call
+# Rules device timeout, the figure person_ring_seconds gives a direct call)
+# never reached the queue leg, and the queue's per-attempt limit
+# (settings.member_ring_timeout) was exported for campaign calls only. Two
+# variables now travel with the caller into the script:
+#   cc_member_ring=<ext>:<seconds>,...   each member's own ring time, when set
+#   cc_call_timeout=<seconds>            the queue's per-attempt limit, when set
+# The script takes the shortest figure it has for each leg and keeps its 45 s
+# when nothing is set anywhere. Any failure here sets neither variable.
+
+QUEUE_MEMBER_RING_VARIABLE = "cc_member_ring"
+QUEUE_ATTEMPT_VARIABLE = "cc_call_timeout"
+QUEUE_MEMBER_RING_CACHE_SECONDS = 30
+_member_ring_cache = {}
+_member_ring_cache_time = {}
+
+
+def queue_member_ring_actions(queue_id, db_name, company_uuid):
+    """Set actions for the queue's per-attempt limit and each member's own
+    ring time; [] whenever anything is missing or fails, so the script rings
+    exactly as today."""
+    try:
+        return _queue_member_ring_actions(queue_id, db_name, company_uuid)
+    except Exception as e:
+        log("warn", "queue member ring lookup failed, ringing as today: %s" % e, queue=queue_id)
+        return []
+
+
+def _queue_member_ring_actions(queue_id, db_name, company_uuid):
+    key = (str(queue_id or ""), str(company_uuid or ""))
+    now = time.time()
+    if key in _member_ring_cache and (now - _member_ring_cache_time.get(key, 0)) < QUEUE_MEMBER_RING_CACHE_SECONDS:
+        return list(_member_ring_cache[key])
+    actions = []
+    doc = queue_member_document(queue_id)
+    if doc:
+        attempt = campaign_queue_timing(doc, "member_ring_timeout", 0)
+        if attempt > 0:
+            actions.append({"application": "set", "data": "%s=%d" % (QUEUE_ATTEMPT_VARIABLE, attempt)})
+        pairs = member_ring_pairs(member_extensions(doc), company_uuid)
+        if pairs:
+            actions.append({"application": "set", "data": "%s=%s" % (QUEUE_MEMBER_RING_VARIABLE, ",".join(pairs))})
+    _member_ring_cache[key] = list(actions)
+    _member_ring_cache_time[key] = now
+    return actions
+
+
+def queue_member_document(queue_id):
+    """The queue's member extensions and per-attempt limit, or None."""
+    key = str(queue_id or "").strip()
+    if not key:
+        return None
+    from queue_media import _queues_collection
+    from bson import ObjectId
+    collection = _queues_collection()
+    if collection is None:
+        return None
+    return collection.find_one({"_id": ObjectId(key)},
+                               {"members.extension": 1, "settings.member_ring_timeout": 1})
+
+
+def member_extensions(doc):
+    """The distinct member extensions on a queue record, sorted. An extension
+    that could not be written into the ext:seconds list is left out."""
+    exts = set()
+    for member in (doc or {}).get("members") or []:
+        if not isinstance(member, dict):
+            continue
+        ext = str(member.get("extension") or "").strip()
+        if ext and ":" not in ext and "," not in ext:
+            exts.add(ext)
+    return sorted(exts)
+
+
+def member_ring_pairs(extensions, company_uuid):
+    """["<ext>:<seconds>", ...] for the members whose Call Rules set a ring
+    time for their own devices, read in one query. A member with nothing set
+    is left out, so the script uses only the queue's own numbers for them."""
+    if not extensions or not company_uuid:
+        return []
+    conn = get_db()
+    marks = ",".join(["%s"] * len(extensions))
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT extension, call_forwarding FROM users "
+            "WHERE company_uuid = %s AND status = 'ACTIVE' AND extension IN (" + marks + ")",
+            [company_uuid] + list(extensions))
+        rows = cur.fetchall() or []
+    pairs = []
+    for row in rows:
+        ext = str(row.get("extension") or "").strip()
+        # RING_SECONDS_MAX as the "company" figure: the second value returned
+        # is then the person's own device timeout, untouched by the company's.
+        _, own = person_ring_seconds(_person_dict(row.get("call_forwarding")), ext, RING_SECONDS_MAX)
+        if ext and own:
+            pairs.append("%s:%d" % (ext, own))
+    return sorted(pairs)
+
+
+def caller_in_blocklist_settings(settings, caller):
+    """True when the caller is on this person's own block list, stored at
+    settings.blocked_numbers (a list of numbers, or of {"number": ...}). Digit
+    variants on both sides so formatting never matters. Unknown caller or empty
+    list is False; any error is False (ring as normal)."""
+    try:
+        raw = settings.get("blocked_numbers") if isinstance(settings, dict) else None
+        if not isinstance(raw, list) or not raw:
+            return False
+        variants = set(_number_variants(caller))
+        if not variants:
+            return False
+        for entry in raw:
+            num = entry.get("number") if isinstance(entry, dict) else entry
+            if any(v in variants for v in _number_variants(num)):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def busy_action_route(forwarding, own_ext):
+    """Where a call goes while this person is already on one, or None for
+    call waiting (the default). `call_forwarding.busy_action` is the same
+    {enabled, type, value, ...} block every other rule on the record uses;
+    switched on with no usable destination means the person's own voicemail."""
+    try:
+        busy = _person_dict(_person_dict(forwarding).get("busy_action"))
+        if not busy.get("enabled"):
+            return None
+        route = person_route(busy, own_ext)
+        if not route or (route["type"] == "EXTENSION" and route["value"] == own_ext):
+            route = _own_voicemail(own_ext)
+        return route
+    except Exception:
+        return None
+
+
+def person_call_plan(record, own_ext, company_seconds, internal=False, caller=None, domain=None):
     """What this person's own rules say about a direct call to them.
 
     `internal` is True when the caller is a colleague on this switch, which is
@@ -2036,6 +2488,14 @@ def person_call_plan(record, own_ext, company_seconds, internal=False):
         plan["reroute"], plan["rule"] = _own_voicemail(own_ext), "busy (colleagues only)"
         return plan
 
+    # 0.5 Per-user block list. A caller this person has blocked goes to their own
+    # voicemail and never rings them - checked before forward-all so a blocked
+    # caller is not sent on to their mobile. Only an outside caller is checked
+    # (`caller` is set on the inbound path); a colleague transfer passes none.
+    if caller and caller_in_blocklist_settings(settings, caller):
+        plan["reroute"], plan["rule"] = _own_voicemail(own_ext), "caller blocked by user"
+        return plan
+
     # 1. Forward all calls - "checked first" on the screen.
     route = person_route(forwarding.get("forward_calls"), own_ext)
     if route and not (route["type"] == "EXTENSION" and route["value"] == own_ext):
@@ -2061,6 +2521,16 @@ def person_call_plan(record, own_ext, company_seconds, internal=False):
         if not route or (route["type"] == "EXTENSION" and route["value"] == own_ext):
             route = _own_voicemail(own_ext)
         plan["reroute"], plan["rule"] = route, "personal hours closed"
+        return plan
+
+    # 3.5 Already on a call. Call waiting (the default) lets this one ring the
+    # person's devices as a second call; the other choice sends it where the
+    # person said. Judged against the switch's live channels by presence id,
+    # so a conversation on the desk phone counts as much as one in the
+    # browser. No domain, or a switch that will not answer, means "not busy".
+    busy_route = busy_action_route(forwarding, own_ext)
+    if busy_route and domain and person_on_call(own_ext, domain, log=log):
+        plan["reroute"], plan["rule"] = busy_route, "on another call (call waiting off)"
         return plan
 
     # 4. The call rings. Which devices, in what order, for how long, and what
@@ -2119,17 +2589,10 @@ def person_greeting_actions(company_uuid, extension):
     caller a bare beep, which nobody recognised as voicemail.
     """
     try:
-        record = person_record(company_uuid, extension)
-        greetings = _person_dict(record.get("greetings")) if isinstance(record, dict) else {}
-        block = None
-        for key in ("voicemail", "voicemail_greeting", "vm"):
-            candidate = _person_dict(greetings.get(key))
-            if candidate:
-                block = candidate
-                break
-        if not block or not block.get("enabled"):
-            return stock_voicemail_greeting_actions(company_uuid, extension)
-        name = safe_name(block.get("value"))
+        # The person's own recording, else the company's (Company > Greetings >
+        # Voicemail message), else the stock prompt. greeting_file_for holds
+        # the rule, including a company row marked locked.
+        name, source = greeting_file_for(company_db_name(company_uuid), company_uuid, extension, "voicemail")
         if not name:
             return stock_voicemail_greeting_actions(company_uuid, extension)
         path = fetch_greeting(company_uuid, name, log=log)
@@ -2137,7 +2600,7 @@ def person_greeting_actions(company_uuid, extension):
             log("warn", "personal voicemail greeting could not be fetched, using the stock one",
                 extension=extension, file=name)
             return stock_voicemail_greeting_actions(company_uuid, extension)
-        log("info", "person rule applied", rule="voicemail greeting", extension=extension, file=name)
+        log("info", "person rule applied", rule="voicemail greeting", extension=extension, file=name, source=source)
         return [{"application": "playback", "data": path}]
     except Exception as e:
         log("error", "personal voicemail greeting failed, using the stock one: %s" % e,
@@ -2178,7 +2641,7 @@ def person_external_leg(company_uuid):
             "origination_caller_id_name=%s" % caller,
             "sip_from_uri=sip:%s@%s" % (caller, SERVER_IP),
             "sip_route_uri=sip:127.0.0.1:5060",
-            "absolute_codec_string=^^:PCMA:PCMU:G729",
+            "absolute_codec_string=^^:PCMA:PCMU",
             "rtcp_mux=false",
             "sip_h_X-Outbound=Y",
             "sip_h_X-Billable=Y",
@@ -2203,11 +2666,47 @@ def person_after_ring_actions(route, own_ext, domain, company_uuid):
             {"application": "set", "data": f"accountcode={company_uuid}"},
             {"application": "set", "data": f"vm_target_extension={value}"},
             {"application": "answer", "data": ""},
-        ] + person_greeting_actions(company_uuid, value) + [
+        ] + person_greeting_actions(company_uuid, value) + voicemail_limit_actions(company_uuid) + [
             {"application": "lua", "data": FS_SCRIPTS + "save-voicemail.lua"},
         ]
     if kind == "EXTENSION":
         return [{"application": "bridge", "data": f"[suppress_cng=true]user/{value}_web@{domain},{desk_legs(company_uuid, value, domain)}"}]
+    if kind == "PHONE":
+        # The outside number the person chose as their missed-call destination.
+        # Reuses the simultaneous-ring outside-number renderer, so this leg
+        # carries the same caller ID, billing headers, codecs and press-1
+        # confirmation. No provider (or no company caller ID) means no leg, and
+        # the caller falls through to their voicemail as before.
+        #
+        # This is an unattended carrier call the company pays for, so it gets
+        # the same refusals the direct outbound path applies: high-risk ranges,
+        # then the company's international rule (company ceiling; no person
+        # override on an automatic forward). Refused = skipped, never bridged;
+        # any error judging the rules also refuses (fail-closed).
+        try:
+            rules = get_calling_rules(domain_to_dbname(domain), company_uuid, None)
+            refusal = (high_risk_refusal(value, rules.get("allowed_global_ranges"))
+                       or international_refusal(value, get_caller_did(company_uuid) or "", rules))
+        except Exception as e:
+            refusal = "calling rules could not be judged: %s" % e
+        if refusal:
+            log("warn", "after-ring outside number refused", extension=own_ext, dst=value, reason=refusal)
+            return []
+        render = person_external_leg(company_uuid)
+        dialstring = render(value, RING_SECONDS_MAX) if render else None
+        if dialstring:
+            return [{"application": "bridge", "data": dialstring}]
+        return []
+    if kind in ("QUEUE", "IVR"):
+        # Route the caller into the queue or menu exactly the way a menu key
+        # press does: transfer into that route type's context, which the
+        # dispatcher hands to build_transfer_dialplan. company_uuid and the
+        # billing owner travel as channel variables, so the target routes with
+        # the right tenant. An unknown route type leaves the call as today.
+        ctx = CONTEXT_FOR_ROUTE.get(kind)
+        if ctx:
+            return [{"application": "transfer", "data": "%s XML %s" % (value, ctx)}]
+        return []
     if kind == "HANGUP":
         return [{"application": "hangup", "data": "NORMAL_CLEARING"}]
     return []
@@ -2299,6 +2798,9 @@ def department_record(db_name, group_uuid):
                      if failover_type in ("VOICEMAIL", "EXTENSION", "HANGUP") and
                      (failover_value or failover_type == "HANGUP") else None),
         "strategy": str(settings.get("ring_strategy") or "ring_all").strip().lower(),
+        # "Call waiting for members": off leaves a member already on a call
+        # out of the ring. Anything but an explicit off is on (today's way).
+        "call_waiting": handling.get("call_waiting") not in (False, 0, "false", "FALSE", "0", "NO", "no", "off"),
     }
 
     _department_cache[key] = record
@@ -2408,6 +2910,114 @@ def company_recording_policy(db_name):
     return mode
 
 
+_campaign_recording_cache = {}
+_campaign_recording_cache_time = {}
+
+
+def campaign_recording_policy(campaign_uuid):
+    """What THIS campaign says about recording its own calls.
+
+    Returns "off", "all", "incoming" or "outgoing", read from the campaign's
+    own settings.recording.automatic block - the Call Recording switch on
+    Campaign > Hours & recording.
+
+    A campaign is an explicit, time-boxed instruction from the company's own
+    administrator, so a campaign that switches recording on records even when
+    the company-wide default is off. A campaign that leaves it off says
+    nothing and the company default decides, exactly as before this existed.
+
+    The switch stores value "all"; an older or unexpected value on an
+    outbound campaign is read as "all" rather than silently dropping the
+    instruction, because a campaign the administrator switched on is meant to
+    be recorded. Anything missing or unreadable returns "off" - the same safe
+    direction company_recording_policy() takes, and the company rule still
+    gets its say afterwards.
+    """
+    key = str(campaign_uuid or "").strip()
+    if not key or len(key) != 24:
+        return "off"
+
+    now = time.time()
+    if key in _campaign_recording_cache and (now - _campaign_recording_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _campaign_recording_cache[key]
+
+    mode = "off"
+    try:
+        from queue_media import _queues_collection
+        from bson import ObjectId
+
+        collection = _queues_collection()
+        if collection is not None:
+            doc = collection.database["campaigns"].find_one(
+                {"_id": ObjectId(key)}, {"settings.recording.automatic": 1}) or {}
+            automatic = _as_object(_as_object(_as_object(doc.get("settings")).get("recording")).get("automatic"))
+            if automatic.get("enabled") is True:
+                value = str(automatic.get("value") or "").strip().lower()
+                mode = value if value in ("all", "incoming", "outgoing") else "all"
+    except Exception as e:
+        # Never fatal: a campaign rule that cannot be read leaves the company
+        # rule in charge, which is what happened before this function existed.
+        log("warn", "campaign recording rule not read, using the company rule: %s" % str(e)[:120],
+            campaign=key)
+        mode = "off"
+
+    _campaign_recording_cache[key] = mode
+    _campaign_recording_cache_time[key] = now
+    return mode
+
+
+_coaching_cache = {}
+_coaching_cache_time = {}
+
+
+def coaching_recording_mode(db_name, extension):
+    """What this person's coaching team says about recording their own calls:
+    "off" (no team, team says off, table missing, anything unreadable),
+    "all", "inbound" or "outbound". The strongest rule across their teams wins
+    (all > a direction). Never raises."""
+    ext = str(extension or "").strip()
+    if not db_name or not ext:
+        return "off"
+    key = "%s:%s" % (db_name, ext)
+    now = time.time()
+    if key in _coaching_cache and (now - _coaching_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _coaching_cache[key]
+    mode = "off"
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT record_calls, trainees FROM `%s`.coaching_teams "
+                        "WHERE record_calls <> 'off'" % db_name)
+            rows = cur.fetchall() or []
+        found = set()
+        for row in rows:
+            trainees = row.get("trainees")
+            if isinstance(trainees, str):
+                try:
+                    trainees = json.loads(trainees)
+                except Exception:
+                    trainees = []
+            if not isinstance(trainees, list):
+                continue
+            if any(isinstance(t, dict) and str(t.get("extension") or "").strip() == ext for t in trainees):
+                found.add(str(row.get("record_calls") or "off").strip().lower())
+        if "all" in found or ("inbound" in found and "outbound" in found):
+            mode = "all"
+        elif "inbound" in found:
+            mode = "inbound"
+        elif "outbound" in found:
+            mode = "outbound"
+    except Exception as e:
+        # No table yet (tenant never made a team) is the common case; log at
+        # debug so a healthy switch does not fill its log with it.
+        log("debug", "coaching recording rule not read, using the company policy: %s" % str(e)[:120],
+            db=db_name, extension=ext)
+        mode = "off"
+    _coaching_cache[key] = mode
+    _coaching_cache_time[key] = now
+    return mode
+
+
 def should_record(mode, direction):
     """direction is "inbound" or "outbound"."""
     if mode == "all":
@@ -2445,7 +3055,250 @@ def ondemand_actions(company_uuid, dtmf_leg="peer"):
     ]
 
 
-def recording_actions(company_uuid, direction="inbound"):
+# ---------------------------------------------------------------------------
+# Company greetings, the voicemail length and the recording notice (9 Sep 2026).
+#
+# Company > Greetings stored four recordings that no call ever played, and each
+# person's Greetings tab stored the same four of which only voicemail was read.
+# They are resolved here, person first, company second, and handed to the
+# dialplan as ordinary sets and playbacks. Company > Policies stored a maximum
+# message length and a recording-notice switch that nothing read; both are
+# sent down the channel from here.
+# ---------------------------------------------------------------------------
+_company_db_cache = {}
+_company_db_cache_time = {}
+
+
+def company_db_name(company_uuid):
+    """The tenant database of a company, or None. The inverse of company_uuid_for_db."""
+    uuid = str(company_uuid or "").strip()
+    if not uuid:
+        return None
+    now = time.time()
+    if uuid in _company_db_cache and (now - _company_db_cache_time.get(uuid, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _company_db_cache[uuid]
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT db_name FROM companies WHERE uuid = %s LIMIT 1", (uuid,))
+            row = cur.fetchone() or {}
+            name = str(row.get("db_name") or "").strip() or None
+    except Exception as e:
+        log("error", "database lookup by company failed: %s" % e, company=uuid)
+        return None
+    _company_db_cache[uuid] = name
+    _company_db_cache_time[uuid] = now
+    return name
+
+
+_company_greetings_cache = {}
+_company_greetings_cache_time = {}
+
+
+def company_greetings(db_name):
+    """The company's Greetings section as a dict, or {}. Cached briefly like
+    the other company rules; a failure reads as "none set"."""
+    if not db_name:
+        return {}
+    now = time.time()
+    if db_name in _company_greetings_cache and (now - _company_greetings_cache_time.get(db_name, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _company_greetings_cache[db_name]
+    try:
+        value = _person_dict(company_section(db_name, "greetings"))
+    except Exception as e:
+        log("error", "company greetings lookup failed, treating as none: %s" % e, db=db_name)
+        value = {}
+    _company_greetings_cache[db_name] = value
+    _company_greetings_cache_time[db_name] = now
+    return value
+
+
+# The person's Greetings tab stored the voicemail choice under three names
+# over time; the other three slots only ever had one.
+GREETING_SLOT_KEYS = {
+    "voicemail": ("voicemail", "voicemail_greeting", "vm"),
+}
+
+
+def _greeting_block_file(block):
+    """The recording named by a switched-on greeting block, or None. The
+    website has stored the choice two ways: `value` as the filename, or
+    `value` as {label, value}. A block that is off, or names nothing usable,
+    is None - a half-finished setting is not an instruction to play silence."""
+    block = _person_dict(block)
+    if not block.get("enabled"):
+        return None
+    value = block.get("value")
+    if isinstance(value, dict):
+        value = value.get("value")
+    return safe_name(value)
+
+
+def _first_greeting_block(blocks, slot):
+    for key in GREETING_SLOT_KEYS.get(slot, (slot,)):
+        candidate = _person_dict(blocks.get(key))
+        if candidate:
+            return candidate
+    return {}
+
+
+def greeting_file_for(db_name, company_uuid, extension, slot):
+    """Which recording plays for this slot: (filename, "person" | "company"),
+    or (None, None). The person's own choice wins unless the company has
+    locked the slot; the company's applies where the person has none."""
+    company_block = _first_greeting_block(company_greetings(db_name), slot) if db_name else {}
+    locked = company_block.get("locked") is True
+    if extension and not locked:
+        try:
+            record = person_record(company_uuid, extension)
+        except Exception:
+            record = None
+        greetings = _person_dict(record.get("greetings")) if isinstance(record, dict) else {}
+        person_file = _greeting_block_file(_first_greeting_block(greetings, slot))
+        if person_file:
+            return person_file, "person"
+    company_file = _greeting_block_file(company_block)
+    if company_file:
+        return company_file, "company"
+    return None, None
+
+
+def call_audio_actions(db_name, company_uuid, extension):
+    """Welcome message, ringback and hold music for a call about to ring a
+    person (extension) or a group (extension None: company greetings only).
+    The sets come first and the welcome last, so the recording is answered
+    and played once everything the bridge needs is on the channel. Each slot
+    fails on its own: a recording that cannot be fetched is logged and skipped,
+    never silence in place of ringing."""
+    sets, welcome = [], []
+    for slot in ("ring_tone", "on_hold_music", "welcome_greeting"):
+        try:
+            name, source = greeting_file_for(db_name, company_uuid, extension, slot)
+            if not name:
+                continue
+            path = fetch_greeting(company_uuid, name, log=log)
+            if not path:
+                log("warn", "greeting could not be fetched, skipped", slot=slot, source=source,
+                    extension=extension, file=name)
+                continue
+            if slot == "ring_tone":
+                # transfer_ringback is what plays once the caller has been
+                # answered (a welcome message does that); ringback before.
+                sets += [
+                    {"application": "set", "data": "ringback=%s" % path},
+                    {"application": "set", "data": "transfer_ringback=%s" % path},
+                    {"application": "set", "data": "instant_ringback=true"},
+                ]
+            elif slot == "on_hold_music":
+                sets.append({"application": "set", "data": "hold_music=%s" % path})
+            else:
+                welcome = [
+                    {"application": "answer", "data": ""},
+                    {"application": "playback", "data": path},
+                ]
+            log("info", "greeting applied", slot=slot, source=source, extension=extension, file=name)
+        except Exception as e:
+            log("error", "greeting failed, skipped: %s" % e, slot=slot, extension=extension)
+    return sets + welcome
+
+
+VM_MAX_MINUTES_MIN = 1
+VM_MAX_MINUTES_MAX = 15
+
+
+def company_voicemail_max_seconds(company_uuid):
+    """Company > Policies > maximum message length, in seconds, or None when
+    the company has not set one (the script keeps its own default)."""
+    try:
+        db_name = company_db_name(company_uuid)
+        if not db_name:
+            return None
+        policies = _person_dict(company_section(db_name, "company_policies"))
+        minutes = _person_dict(policies.get("voicemail")).get("max_message_minutes")
+        if minutes is None or minutes == "":
+            return None
+        minutes = int(float(minutes))
+    except Exception as e:
+        log("error", "voicemail length lookup failed, using the script default: %s" % e, company=company_uuid)
+        return None
+    minutes = max(VM_MAX_MINUTES_MIN, min(VM_MAX_MINUTES_MAX, minutes))
+    return minutes * 60
+
+
+def voicemail_limit_actions(company_uuid):
+    """The channel variable save-voicemail.lua reads for its recording limit."""
+    seconds = company_voicemail_max_seconds(company_uuid)
+    if not seconds:
+        return []
+    return [{"application": "set", "data": "vm_max_seconds=%d" % seconds}]
+
+
+def company_recording_notice(company_uuid):
+    """(play the notice?, the company's own notice file or None).
+
+    On unless the company switched it off under Company > Policies; unreadable
+    means on - the notice is the caller's legal protection and the safe
+    failure is to keep it. The file name is only trusted if safe_name() will
+    have it (plain name, one extension, no path)."""
+    try:
+        db_name = company_db_name(company_uuid)
+        if not db_name:
+            return True, None
+        recording = _person_dict(_person_dict(company_section(db_name, "company_policies")).get("call_recording"))
+        enabled = recording.get("announcement_to_caller") is not False
+        custom = safe_name(recording.get("announcement_file"))
+        return enabled, (custom or None)
+    except Exception as e:
+        log("error", "recording notice lookup failed, playing it: %s" % e, company=company_uuid)
+        return True, None
+
+
+def company_recording_notice_scope(company_uuid):
+    """'all' or 'two_party_only' from Company > Policies; unreadable means 'all'."""
+    try:
+        db_name = company_db_name(company_uuid)
+        if not db_name:
+            return "all"
+        recording = _person_dict(_person_dict(company_section(db_name, "company_policies")).get("call_recording"))
+        return notice_scope(recording)
+    except Exception as e:
+        log("error", "recording notice scope lookup failed, playing it: %s" % e, company=company_uuid)
+        return "all"
+
+
+def company_recording_notice_actions(company_uuid, direction, stock_notice, caller_number=None):
+    """The notice actions for recording_actions(): nothing when the company
+    turned the notice off, the company's own wording when it recorded one and
+    it can be fetched, otherwise the stock file exactly as before."""
+    enabled, custom = company_recording_notice(company_uuid)
+    if not enabled:
+        log("info", "recording notice off by company policy", company=company_uuid)
+        return []
+    # Two-party-consent rule (Company > Policies > Call recording notice >
+    # "Play the notice for"). Inbound only; a caller we cannot place hears it.
+    play, why = should_play_notice(company_recording_notice_scope(company_uuid), direction, caller_number)
+    if not play:
+        log("info", "recording notice skipped: %s" % why, company=company_uuid)
+        return []
+    if custom:
+        try:
+            path = fetch_greeting(company_uuid, custom, log=log)
+        except Exception as e:
+            log("warn", "company recording notice could not be fetched, playing the stock one: %s" % e,
+                company=company_uuid, file=custom)
+            path = None
+        if path:
+            log("info", "company recording notice", company=company_uuid, file=custom)
+            if direction == "outbound":
+                return [{"application": "export", "data": "execute_on_answer=playback %s" % path}]
+            return [{"application": "pre_answer", "data": ""},
+                    {"application": "playback", "data": path}]
+        log("warn", "company recording notice unavailable, playing the stock one",
+            company=company_uuid, file=custom)
+    return stock_notice
+
+
+def recording_actions(company_uuid, direction="inbound", caller_number=None):
     """Start the recorder, play the recording notice, and upload on hangup."""
     if direction == "outbound":
         notice = [
@@ -2462,7 +3315,7 @@ def recording_actions(company_uuid, direction="inbound"):
         {"application": "set",
          "data": "api_hangup_hook=lua %supload_recording.lua ${uuid} %s" % (FS_SCRIPTS, company_uuid)},
         {"application": "lua", "data": FS_SCRIPTS + "start_record.lua"},
-    ] + notice
+    ] + company_recording_notice_actions(company_uuid, direction, notice, caller_number)
 
 
 def get_calling_rules(db_name, company_uuid, user_uuid):
@@ -2565,7 +3418,7 @@ _desk_logins_cache_time = {}
 # Options on every desk-phone leg: no comfort noise (see department_bridge_target)
 # and an explicit codec list, because a browser caller already on opus would
 # otherwise be passed through as opus-only and the handset answers 488.
-DESK_LEG_OPTS = "suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus"
+DESK_LEG_OPTS = "suppress_cng=true,absolute_codec_string=^^:PCMA:PCMU:opus,rtp_secure_media=optional"  # see person_endpoints._DESK_OPTS
 
 
 def desk_logins(company_uuid, extension):
@@ -2671,6 +3524,35 @@ def queue_by_extension(db_name, extension):
     return None
 
 
+def international_transfer_allowed(db_name):
+    """Whether this company allows transferring a live call to a number abroad.
+    Stored at company_calling_permissions.transfers.allow_international (the
+    screen writes it false whenever external transfers are off). Fail-open when
+    unset or unreadable, like external_transfer_allowed."""
+    try:
+        transfers = _as_object(_as_object(company_section(db_name, "company_calling_permissions")).get("transfers"))
+        if "allow_international" in transfers:
+            return bool(transfers.get("allow_international"))
+        return True
+    except Exception:
+        return True
+
+
+def external_transfer_allowed(db_name):
+    """Whether this company allows transferring a live call to an outside number.
+    Stored at company_calling_permissions.transfers.allow_external. Defaults to
+    True when unset or unreadable, so a company that never touched the setting
+    behaves exactly as today (fail-open, the same direction as the calling
+    rules)."""
+    try:
+        transfers = _as_object(_as_object(company_section(db_name, "company_calling_permissions")).get("transfers"))
+        if "allow_external" in transfers:
+            return bool(transfers.get("allow_external"))
+        return True
+    except Exception:
+        return True
+
+
 def build_user_dialplan(params, user, domain, transfer=False):
     """`transfer` says this destination was reached by transferring a live
     call, so the leg being routed is the other party rather than the person
@@ -2693,6 +3575,32 @@ def build_user_dialplan(params, user, domain, transfer=False):
     dest_clean = strip_suffix(dest)
     is_extension = re.match(r'^\d{3,5}$', dest_clean)
 
+    # Listening to your own messages. The light on the phone says there is
+    # something waiting; this is the thing a person does about it. *97 is what
+    # the industry has settled on for "my own mailbox", and it is what the
+    # Message key on every handset we provision is pointed at.
+    #
+    # Only the caller's OWN messages, never the company's. That distinction was
+    # impossible until `vm_target_extension` recorded whose mailbox a message
+    # was left in; the switch's old menu asked by company and would have played
+    # everyone's messages to whoever dialled in.
+    if dest_clean == VOICEMAIL_CODE:
+        db_name = domain_to_dbname(domain)
+        messages = unread_messages(get_db(), db_name, caller_ext, log=log)
+        actions = [
+            {"application": "set", "data": f"sip_h_X-Domain={domain}"},
+            {"application": "set", "data": f"company_uuid={company_uuid}"},
+            {"application": "set", "data": f"user_uuid={user_uuid}"},
+            {"application": "set", "data": "local_call_flag=Y"},
+            # Not a voicemail being left: this is someone listening to theirs.
+            # Without this the call would be filed as a message to themselves.
+            {"application": "set", "data": "is_voicemail=N"},
+        ] + inbox_actions(company_uuid, messages)
+        marked = mark_seen(get_db(), db_name, [i for i, _ in messages], log=log)
+        log("info", "voicemail inbox", extension=caller_ext, domain=domain,
+            messages=len(messages), marked_read=marked)
+        return build_internal_xml(context, "voicemail-inbox", actions)
+
     # Call park and pickup. *70 parks the call in the company's lot on the
     # first free slot 71-79 and reads the slot number out; *71..*79 picks the
     # call up from that slot. The lot is per company, so tenants never see each
@@ -2714,9 +3622,51 @@ def build_user_dialplan(params, user, domain, transfer=False):
             log("info", "park", src=caller_ext, lot=lot, domain=domain)
             actions = common + [{"application": "valet_park", "data": f"{lot} auto in 71 79"}]
             return build_internal_xml(context, "park-auto", actions)
-        log("info", "park pickup", src=caller_ext, lot=lot, slot=slot, domain=domain)
+        state = park_slot_state(lot, slot)
+        if state == "empty":
+            # Nothing to pick up: say so and release the caller. valet_park
+            # would have parked THEM in the free slot instead.
+            log("info", "park pickup: nothing parked on that slot",
+                src=caller_ext, lot=lot, slot=slot, domain=domain)
+            actions = common + [
+                {"application": "playback", "data": CALLIE_IVR + f} for f in PARK_EMPTY_PROMPTS
+            ] + [{"application": "hangup", "data": "NORMAL_CLEARING"}]
+            return build_internal_xml(context, "park-pickup-empty-%s" % slot, actions)
+        log("info", "park pickup", src=caller_ext, lot=lot, slot=slot, domain=domain,
+            slot_state=state or "unknown")
         actions = common + [{"application": "valet_park", "data": f"{lot} {slot}"}]
         return build_internal_xml(context, "park-pickup-%s" % slot, actions)
+
+    # Transfer straight to voicemail. *99<ext> drops the caller into that
+    # extension's mailbox without ringing them first - the console's "Transfer
+    # to voicemail" sends this. Reuses the proven voicemail block (greeting +
+    # save-voicemail.lua) that an unanswered call already uses.
+    vm = re.match(r'^\*99(\d{2,5})$', dest_clean)
+    if vm:
+        vm_ext = vm.group(1)
+        # Only a real extension has a mailbox. An unknown one gets the refusal
+        # an unknown extension gets when dialled, so a mis-typed *99 never
+        # records a message nobody can play. (Room phones have no mailbox.)
+        if not lookup_user_by_extension(domain, vm_ext):
+            log("warn", "transfer to voicemail for unknown extension",
+                src=caller_ext, dst=vm_ext, domain=domain)
+            return build_internal_xml(context, "unknown-ext-%s" % vm_ext, [
+                {"application": "set", "data": "call_blocked=unknown-extension"},
+                {"application": "hangup", "data": "NO_ROUTE_DESTINATION"},
+            ])
+        log("info", "transfer to voicemail", src=caller_ext, dst=vm_ext, domain=domain)
+        actions = [
+            {"application": "set", "data": f"sip_h_X-Domain={domain}"},
+            {"application": "set", "data": f"company_uuid={company_uuid}"},
+            {"application": "set", "data": f"user_uuid={user_uuid}"},
+            {"application": "set", "data": "local_call_flag=Y"},
+            {"application": "set", "data": f"accountcode={company_uuid}"},
+            {"application": "set", "data": f"vm_target_extension={vm_ext}"},
+            {"application": "answer", "data": ""},
+        ] + person_greeting_actions(company_uuid, vm_ext) + voicemail_limit_actions(company_uuid) + [
+            {"application": "lua", "data": FS_SCRIPTS + "save-voicemail.lua"},
+        ]
+        return build_internal_xml(context, f"vm-{vm_ext}", actions)
 
     if is_extension:
         dest_user = lookup_user_by_extension(domain, dest_clean)
@@ -2738,7 +3688,7 @@ def build_user_dialplan(params, user, domain, transfer=False):
             try:
                 internal_plan = person_call_plan(
                     person_record(company_uuid, dest_clean), dest_clean, ring_seconds,
-                    internal=True)
+                    internal=True, domain=domain)
                 internal_route = internal_plan.get("reroute")
             except Exception as e:
                 log("error", "person rules could not be judged for an internal call, "
@@ -2871,6 +3821,21 @@ def build_user_dialplan(params, user, domain, transfer=False):
     # Is this person allowed to call this country? Checked before the carrier is
     # picked, so a refused call never reaches a provider.
     rules = get_calling_rules(domain_to_dbname(domain), company_uuid, user_uuid)
+    # Ranges that are not countries - satellite and "international networks" -
+    # are refused whatever the company's country list says, because that list
+    # is empty everywhere and "empty means allow" is the right reading for
+    # ordinary countries and the wrong one for a range that exists to pay
+    # whoever answers. See toll_fraud.py.
+    refusal = high_risk_refusal(dest, rules.get("allowed_global_ranges"))
+    if refusal:
+        log("warn", "outbound call refused, high-risk range", src=caller_ext, dst=dest,
+            domain=domain, company=company_uuid, reason=refusal)
+        actions = [
+            {"application": "set", "data": "call_blocked=high-risk-range"},
+            {"application": "hangup", "data": "CALL_REJECTED"},
+        ]
+        return build_internal_xml(context, "blocked-%s" % dest, actions)
+
     refusal = international_refusal(dest, caller_id, rules)
     if refusal:
         log("warn", "outbound call refused", src=caller_ext, dst=dest,
@@ -2885,6 +3850,35 @@ def build_user_dialplan(params, user, domain, transfer=False):
         ]
         return build_internal_xml(context, "blocked-%s" % dest, actions)
 
+    # External-transfer policy, enforced on the switch and not just in the app.
+    # Only on the transfer path (a live call being sent to an outside number);
+    # ordinary outbound calls are never affected. Fail-open: an unreadable
+    # setting allows the transfer, exactly as today.
+    if transfer and not external_transfer_allowed(domain_to_dbname(domain)):
+        log("warn", "external transfer refused by company policy",
+            src=caller_ext, dst=dest, domain=domain)
+        actions = [
+            {"application": "set", "data": "call_blocked=external-transfer-not-allowed"},
+            {"application": "hangup", "data": "CALL_REJECTED"},
+        ]
+        return build_internal_xml(context, "xfer-blocked-%s" % dest, actions)
+
+    # The international sub-switch: external transfers allowed, but not abroad.
+    # "Abroad" is judged by the module's own international_refusal against the
+    # company's number, with a forced-restricted rule set, so an extension, a
+    # domestic number or one we cannot place are never refused here.
+    if transfer and not international_transfer_allowed(domain_to_dbname(domain)):
+        abroad = international_refusal(dest, get_caller_did(company_uuid) or "",
+                                       {"restricted": True, "company_countries": set(), "person_allowed": None})
+        if abroad:
+            log("warn", "international transfer refused by company policy",
+                src=caller_ext, dst=dest, domain=domain)
+            actions = [
+                {"application": "set", "data": "call_blocked=international-transfer-not-allowed"},
+                {"application": "hangup", "data": "CALL_REJECTED"},
+            ]
+            return build_internal_xml(context, "xfer-blocked-intl-%s" % dest, actions)
+
     provider = get_outbound_provider()
     if not provider:
         log("error", "no outbound provider found")
@@ -2897,6 +3891,10 @@ def build_user_dialplan(params, user, domain, transfer=False):
     # judges the person's OWN number and is left as it is, and before the
     # carrier leg is built, so the log line, the effective_caller_id_number
     # set and the From of the bridge all carry the number the rule chose.
+    # display_number: the company rule for "the number people see", then the
+    # person's own. Read before the location rule so a location that sets its
+    # own caller ID still wins.
+    caller_id = display_number_caller_id(domain_to_dbname(domain), company_uuid, user_uuid, caller_id)
     site_actions, caller_id = site_caller_id_actions(
         site_caller_id_rule(user.get("site_uuid"), company_uuid), caller_id, company_uuid)
 
@@ -2904,7 +3902,22 @@ def build_user_dialplan(params, user, domain, transfer=False):
         caller_id=caller_id, provider=provider["name"],
         formatted=formatted_dest, provider_ip=provider_ip)
 
-    actions = [
+    # Nothing counted outbound calls: the channel limit guards calls coming IN
+    # to a customer's numbers, so one stolen password could open as many
+    # carrier legs as the machine would carry, for as long as nobody noticed.
+    # Counted here, in the path a registered handset takes. Campaign traffic
+    # goes through build_campaign_dialplan and is deliberately not counted:
+    # a dialler is started by the server and cannot be reached with a stolen
+    # handset password.
+    fraud_guard = []
+    if is_international(dest, caller_id):
+        fraud_guard = international_limit_actions(
+            company_uuid, rules.get("international_limit"))
+        if fraud_guard:
+            log("info", "international call counted against the company ceiling",
+                src=caller_ext, dst=dest, company=company_uuid)
+
+    actions = fraud_guard + [
         {"application": "export", "data": f"sip_h_X-Domain={domain}"},
         {"application": "set", "data": f"company_uuid={company_uuid}"},
         {"application": "set", "data": f"user_uuid={user_uuid}"},
@@ -2921,7 +3934,8 @@ def build_user_dialplan(params, user, domain, transfer=False):
         {"application": "set", "data": "continue_on_fail=true"},
         {"application": "set", "data": "hangup_after_bridge=true"},
     ] + (recording_actions(company_uuid, "outbound")
-         if should_record(outbound_recording_mode, "outbound") else []) + (ondemand_actions(company_uuid, "self") if company_on_demand_enabled(domain_to_dbname(domain)) else []) + [
+         if (should_record(outbound_recording_mode, "outbound")
+             or should_record(coaching_recording_mode(domain_to_dbname(domain), caller_ext), "outbound")) else []) + (ondemand_actions(company_uuid, "self") if company_on_demand_enabled(domain_to_dbname(domain)) else []) + [
         {"application": "bridge", "data": outbound_dialstring(provider, dest, caller_id)},
     ]
     return build_internal_xml(context, f"outbound-{dest}", actions)
@@ -3003,6 +4017,38 @@ def split_menu_skill(value):
     return target.strip(), skill.strip()
 
 
+def menu_key_outside_refusal(db_name, company_uuid, number):
+    """Why a menu key may not send this caller to an outside number, or None.
+
+    (code, reason) when refused. Order: the company's own switch (a stored
+    False refuses; unset allows, so a tenant that never opened the screen
+    behaves as today), then "own country only", then the same refusals an
+    unattended after-ring outside number gets (high-risk ranges, the company's
+    international ceiling). Anything that stops the rules being judged refuses:
+    this is an unattended carrier call the company pays for.
+    """
+    try:
+        perms = _as_object(_as_object(company_section(db_name, "company_calling_permissions")).get("ivr_external_forwarding"))
+        if "allowed" in perms and not perms.get("allowed"):
+            return ("menu-external-not-allowed", "this company does not let a menu key reach an outside number")
+        digits = re.sub(r"\D", "", str(number or ""))
+        if perms.get("domestic_only") is True and len(digits) > INTERNAL_MAX_DIGITS:
+            candidates = countries_of_number(number)
+            home = countries_of_number(get_caller_did(company_uuid) or "")
+            if candidates and home and not (candidates & home):
+                return ("menu-external-abroad", "this company's menus may only reach numbers in its own country")
+        rules = get_calling_rules(db_name, company_uuid, None)
+        reason = high_risk_refusal(number, rules.get("allowed_global_ranges"))
+        if reason:
+            return ("high-risk-range", reason)
+        reason = international_refusal(number, get_caller_did(company_uuid) or "", rules)
+        if reason:
+            return ("international", reason)
+    except Exception as e:
+        return ("menu-external-unjudged", "calling rules could not be judged: %s" % e)
+    return None
+
+
 def build_transfer_dialplan(params, context, dest, domain):
     """A call a menu key (or a department failover) transferred into one of
     the TRANSFER_CONTEXTS. Routed by the inbound builder as if a number pointed
@@ -3013,8 +4059,23 @@ def build_transfer_dialplan(params, context, dest, domain):
         # Only a queue can act on a skill; anything else routes on the target alone.
         selected_skill = ""
     if route_type == "AI":
-        log("warn", "menu key points at an AI callback, which the switch cannot run", value=value)
-        return NOT_FOUND_TPL
+        # The switch has no AI branch, and returning "not found" made the call
+        # fail outright - dead air for the caller and an error in the report.
+        # Refuse the way a menu key to a barred outside number is refused a few
+        # lines below: answer, say so, hang up cleanly, and leave a marker the
+        # reports can count. No destination is invented here; three saved menus
+        # still carry such a key and where those callers should go is a choice
+        # for whoever owns the menu.
+        log("warn", "menu key points at an AI callback, which the switch cannot run",
+            context=context, value=value)
+        actions = [
+            {"application": "set", "data": "call_blocked=menu-ai-not-available"},
+            {"application": "answer", "data": ""},
+            {"application": "playback", "data": CALLIE_IVR + "ivr-im_sorry.wav"},
+            {"application": "playback", "data": CALLIE_IVR + "ivr-call_cannot_be_completed_as_dialed.wav"},
+            {"application": "hangup", "data": "CALL_REJECTED"},
+        ]
+        return build_internal_xml(context, "menu-ai-%s" % (value or "unset"), actions)
     if not route_type or not value:
         log("warn", "transfer with no destination", context=context)
         return NOT_FOUND_TPL
@@ -3029,6 +4090,23 @@ def build_transfer_dialplan(params, context, dest, domain):
     if not company_uuid or not db_name:
         log("error", "transfer cannot be placed, company unknown", context=context, value=value, domain=domain)
         return NOT_FOUND_TPL
+
+    if route_type == "PHONE":
+        # A menu key that dials out is a toll-fraud route unless the company
+        # has allowed it; the browser only hides the option, the switch decides.
+        refused = menu_key_outside_refusal(db_name, company_uuid, value)
+        if refused:
+            code, reason = refused
+            log("warn", "menu key to an outside number refused", context=context, dst=value,
+                company=company_uuid, reason=reason)
+            actions = [
+                {"application": "set", "data": "call_blocked=%s" % code},
+                {"application": "answer", "data": ""},
+                {"application": "playback", "data": CALLIE_IVR + "ivr-im_sorry.wav"},
+                {"application": "playback", "data": CALLIE_IVR + "ivr-call_cannot_be_completed_as_dialed.wav"},
+                {"application": "hangup", "data": "CALL_REJECTED"},
+            ]
+            return build_internal_xml(context, "blocked-menu-%s" % value, actions)
 
     # The number the caller dialled, kept on the channel by the menu branch.
     original_did = str(params.get("variable_sip_h_X-DID") or "").strip() or value
@@ -3176,50 +4254,298 @@ def _mongo():
     return _mongo_client
 
 
-def caller_is_blocked(db_name, company_uuid, caller):
-    """True when the caller's number is saved as a Blocked contact of this tenant."""
-    variants = _number_variants(caller)
-    if not variants or not db_name or not company_uuid:
-        return False
-    key = (db_name, company_uuid, variants[0])
-    now = time.time()
-    if key in _blocked_cache and (now - _blocked_time.get(key, 0)) < BLOCKED_CACHE_SECONDS:
-        return _blocked_cache[key]
-    blocked = False
+# --- blocked-numbers patch (Directory > Blocked) ---
+# The out-of-service signal every phone network uses: three rising tones
+# (the "special information tone"). A caller who hears it stops trying, which
+# a plain busy tone never achieves.
+# Park pickup on an empty slot (15 Sep 2026). `valet_park <lot> <slot>` picks
+# a call up when the slot holds one and PARKS the caller when it does not, so
+# *71 with nothing parked used to leave the person listening to hold music
+# with nobody coming. The router asks the switch first; the stock prompts
+# below are what an empty slot hears. Replace them with a recorded
+# "no call is parked on that slot" when one exists.
+PARK_EMPTY_PROMPTS = ("ivr-im_sorry.wav", "ivr-no_calls_waiting_in_queue.wav")
+
+
+def parse_valet_slots(xml, lot):
+    """Slots holding a call in ONE lot, read from `valet_info` output. Both
+    shapes the switch has printed are accepted:
+    <extension name="71">uuid</extension> and <extension uuid="...">71</extension>.
+    Other lots (other companies) are ignored."""
+    slots = set()
+    for m in re.finditer(r'<lot\b([^>]*)>([\s\S]*?)</lot>', xml or ""):
+        name = re.search(r'name="([^"]*)"', m.group(1))
+        if not name or name.group(1) != lot:
+            continue
+        for e in re.finditer(r'<extension\b([^>]*?)(?:/>|>([^<]*)</extension>)', m.group(2)):
+            attrs, body = e.group(1), (e.group(2) or "").strip()
+            named = re.search(r'name="([^"]*)"', attrs)
+            slot = (named.group(1) if named else body).strip()
+            if slot.isdigit():
+                slots.add(slot)
+    return slots
+
+
+def park_slot_state(lot, slot, api=None):
+    """'occupied', 'empty', or None when the switch could not be asked - the
+    caller then gets today's behaviour and valet_park decides."""
+    api = api or esl_api
+    try:
+        xml = api("valet_info %s" % lot)
+    except Exception as exc:
+        log("warn", "valet_info failed, letting the switch decide",
+            lot=lot, slot=str(slot), error=str(exc))
+        return None
+    if not xml or "<lots" not in xml:
+        return None
+    return "occupied" if str(slot) in parse_valet_slots(xml, lot) else "empty"
+
+
+SIT_TONE = "tone_stream://%(274,0,913.8);%(274,0,1370.6);%(380,0,1776.7);loops=2"
+
+# What a switch shows for a caller who withheld their number. Any of these,
+# or no digits at all, is "anonymous".
+ANONYMOUS_CALLER_IDS = {"anonymous", "restricted", "unknown", "private", "unavailable", "withheld"}
+
+
+def _caller_digits(caller):
+    return "".join(c for c in str(caller or "") if c.isdigit())
+
+
+def _caller_tail(digits):
+    return digits[-9:] if len(digits) > 9 else digits
+
+
+def caller_is_anonymous(caller):
+    text = str(caller or "").strip().lower()
+    return (not _caller_digits(caller)) or text in ANONYMOUS_CALLER_IDS
+
+
+def blocked_number_entries(db_name, company_uuid, caller):
+    """Every block-list entry that could stop this caller. [] when the list
+    cannot be read - which must never refuse a call."""
+    if not db_name or not company_uuid:
+        return []
     try:
         client = _mongo()
-        if client is not None:
-            hit = client[db_name]["contacts"].find_one(
-                {
-                    "companyId": str(company_uuid),
-                    "$and": [
-                        {"$or": [{"tag": "BLOCK"}, {"is_blocked": True}]},
-                        {"$or": [
-                            {"contact.phone": {"$in": variants}},
-                            {"contact.phones.number": {"$in": variants}},
-                        ]},
-                    ],
-                },
-                {"_id": 1},
-            )
-            blocked = hit is not None
+        if client is None:
+            return []
+        digits = _caller_digits(caller)
+        ors = [{"kind": "prefix"}, {"kind": "anonymous"}]
+        if digits:
+            ors.append({"digits": {"$in": _number_variants(caller)}})
+            ors.append({"tail": _caller_tail(digits)})
+        cursor = client[db_name]["blocked_numbers"].find(
+            {"companyId": str(company_uuid), "$or": ors},
+            {"_id": 1, "kind": 1, "digits": 1, "tail": 1, "scope": 1, "treatment": 1,
+             "line": 1, "user_uuid": 1, "did_digits": 1, "number": 1},
+        ).limit(500)
+        return list(cursor)
+    except Exception as exc:
+        log("warn", "block list unreadable", error=str(exc), caller=caller)
+        return []
+
+
+def block_entry_matches(entry, caller, did_user_uuid=None, dest=None):
+    """Whether one block-list entry stops this caller ringing this number."""
+    scope = str(entry.get("scope") or "both")
+    if scope not in ("calls", "both"):
+        return False
+    line = str(entry.get("line") or "company")
+    if line == "personal":
+        if not did_user_uuid or str(entry.get("user_uuid") or "") != str(did_user_uuid):
+            return False
+    # shared-line blocks: keyed on the dialled number
+    if line == "shared":
+        dest_forms = set(_number_variants(dest)) if dest else set()
+        lines = set(str(x) for x in (entry.get("did_digits") or []))
+        if not dest_forms or not (dest_forms & lines):
+            return False
+    kind = str(entry.get("kind") or "number")
+    digits = _caller_digits(caller)
+    entry_digits = str(entry.get("digits") or "")
+    if kind == "anonymous":
+        return caller_is_anonymous(caller)
+    if not digits:
+        return False
+    if kind == "prefix":
+        return bool(entry_digits) and any(v.startswith(entry_digits) for v in _number_variants(caller))
+    if entry_digits in _number_variants(caller):
+        return True
+    tail = _caller_tail(digits)
+    return bool(tail) and str(entry.get("tail") or "") == tail
+
+
+def _contact_is_blocked(db_name, company_uuid, caller):
+    """The older rule: the caller is saved as a Blocked contact."""
+    variants = _number_variants(caller)
+    if not variants:
+        return False
+    try:
+        client = _mongo()
+        if client is None:
+            return False
+        hit = client[db_name]["contacts"].find_one(
+            {
+                "companyId": str(company_uuid),
+                "$and": [
+                    {"$or": [{"tag": "BLOCK"}, {"is_blocked": True}]},
+                    {"$or": [
+                        {"contact.phone": {"$in": variants}},
+                        {"contact.phones.number": {"$in": variants}},
+                    ]},
+                ],
+            },
+            {"_id": 1},
+        )
+        return hit is not None
     except Exception as exc:
         log("warn", "blocked-caller lookup failed", error=str(exc), caller=caller)
-        blocked = False
-    _blocked_cache[key] = blocked
-    _blocked_time[key] = now
-    return blocked
+        return False
 
 
-def blocked_caller_actions():
-    """What a blocked caller gets: a short busy tone, then a 603 Decline."""
+def _count_block_hit(db_name, entry_id):
+    """hits + 1 and last_hit_at = now on the entry, off the call path."""
+    def run():
+        try:
+            client = _mongo()
+            if client is None:
+                return
+            client[db_name]["blocked_numbers"].update_one(
+                {"_id": entry_id},
+                {"$inc": {"hits": 1}, "$set": {"last_hit_at": datetime.datetime.utcnow()}})
+        except Exception as exc:
+            log("warn", "block hit not counted", error=str(exc))
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except Exception:
+        run()
+
+
+def blocked_caller_rule(db_name, company_uuid, caller, did_user_uuid=None, dest=None):
+    """The block that stops this caller reaching this number, or None.
+
+    {"treatment": reject|voicemail|spam, "kind": number|prefix|anonymous|contact,
+     "id": <entry id or None>}. Cached for BLOCKED_CACHE_SECONDS per caller
+    and number owner; a hit is counted on every call, cached or not."""
+    if not db_name or not company_uuid:
+        return None
+    key = (db_name, company_uuid, str(caller or "").strip().lower(), str(did_user_uuid or ""), _caller_digits(dest))
+    now = time.time()
+    if key in _blocked_cache and (now - _blocked_time.get(key, 0)) < BLOCKED_CACHE_SECONDS:
+        rule = _blocked_cache[key]
+    else:
+        rule = None
+        for entry in blocked_number_entries(db_name, company_uuid, caller):
+            if block_entry_matches(entry, caller, did_user_uuid, dest):
+                rule = {
+                    "treatment": str(entry.get("treatment") or "reject"),
+                    "kind": str(entry.get("kind") or "number"),
+                    "id": entry.get("_id"),
+                }
+                break
+        if rule is None and _contact_is_blocked(db_name, company_uuid, caller):
+            rule = {"treatment": "reject", "kind": "contact", "id": None}
+        _blocked_cache[key] = rule
+        _blocked_time[key] = now
+    if rule and rule.get("id") is not None:
+        _count_block_hit(db_name, rule["id"])
+    return rule
+
+
+def caller_is_blocked(db_name, company_uuid, caller):
+    """Kept for older callers: True when anything blocks this caller."""
+    return blocked_caller_rule(db_name, company_uuid, caller) is not None
+
+
+_user_ext_cache = {}
+_user_ext_time = {}
+
+
+def user_extension(user_uuid):
+    """The extension of a person, by uuid, or None."""
+    uuid = str(user_uuid or "").strip()
+    if not uuid:
+        return None
+    now = time.time()
+    if uuid in _user_ext_cache and (now - _user_ext_time.get(uuid, 0)) < BLOCKED_CACHE_SECONDS:
+        return _user_ext_cache[uuid]
+    ext = None
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT extension FROM users WHERE uuid = %s LIMIT 1", (uuid,))
+            row = cur.fetchone() or {}
+        ext = str(row.get("extension") or "").strip() or None
+    except Exception as exc:
+        log("warn", "extension lookup failed", user=uuid, error=str(exc))
+    _user_ext_cache[uuid] = ext
+    _user_ext_time[uuid] = now
+    return ext
+
+
+def blocked_caller_actions(rule=None, company_uuid=None, domain=None, route_type=None,
+                           route_value=None, did_row=None):
+    """What a blocked caller gets.
+
+    reject (and anything unknown): the out-of-service tones, then 603.
+    voicemail / spam: the mailbox of the person the number rings - its
+    EXTENSION route, else its owner - with `call_blocked` on the channel so
+    the record says why. No mailbox means reject."""
+    rule = rule or {}
+    treatment = str(rule.get("treatment") or "reject")
+    kind = str(rule.get("kind") or "contact")
+    if treatment in ("voicemail", "spam"):
+        ext = None
+        if str(route_type or "") == "EXTENSION" and route_value:
+            ext = str(route_value)
+        if not ext and did_row:
+            ext = user_extension(did_row.get("user_uuid"))
+        if ext and company_uuid:
+            return [
+                {"application": "set", "data": "call_blocked=%s-%s" % (treatment, kind)},
+                {"application": "set", "data": "sip_h_X-Domain=%s" % (domain or "")},
+                {"application": "set", "data": "company_uuid=%s" % company_uuid},
+            ] + person_after_ring_actions(_own_voicemail(ext), ext, domain, company_uuid)
+        log("info", "blocked caller: no mailbox to send to, rejecting", treatment=treatment)
     return [
-        {"application": "set", "data": "call_blocked=blocked-contact"},
+        {"application": "set", "data": "call_blocked=reject-%s" % kind},
         {"application": "pre_answer", "data": ""},
-        {"application": "playback", "data": "tone_stream://%(500,500,480,620);loops=3"},
+        {"application": "playback", "data": SIT_TONE},
         {"application": "respond", "data": "603 Decline"},
         {"application": "hangup", "data": "CALL_REJECTED"},
     ]
+
+
+def geographic_route(forward_actions, caller_number):
+    """A caller whose number matches a configured prefix is routed to that
+    prefix's target instead of the number's normal route. Rules live on the
+    number's forward_call_actions as `geo_routes`:
+        [{"prefix": "1415", "type": "QUEUE", "value": "<uuid>"}, ...]
+    The LONGEST matching prefix wins; digits only on both sides. Returns
+    {"type", "value"} or None. Never raises: bad data means no match and the
+    call routes as today."""
+    try:
+        rules = forward_actions.get("geo_routes") if isinstance(forward_actions, dict) else None
+        if not isinstance(rules, list) or not rules:
+            return None
+        digits = "".join(ch for ch in str(caller_number or "") if ch.isdigit())
+        if not digits:
+            return None
+        best, best_len = None, -1
+        for rule in rules:
+            if not isinstance(rule, dict):
+                continue
+            prefix = "".join(ch for ch in str(rule.get("prefix") or "") if ch.isdigit())
+            rtype = str(rule.get("type") or "").strip().upper()
+            rvalue = str(rule.get("value") or "").strip()
+            if not prefix or not rtype or not rvalue:
+                continue
+            if digits.startswith(prefix) and len(prefix) > best_len:
+                best, best_len = {"type": rtype, "value": rvalue}, len(prefix)
+        return best
+    except Exception:
+        return None
 
 
 def build_inbound_dialplan(params, did_row, domain, transfer=False):
@@ -3277,9 +4603,26 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
     # A caller saved as Blocked in the contact book never reaches the rule.
     if not transfer:
         caller_number = params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI") or ""
-        if caller_is_blocked(db_name, company_uuid, caller_number):
-            log("info", "blocked caller", did=dest, caller=caller_number, company=company_uuid)
-            return build_internal_xml(params.get("Caller-Context", "public"), "blocked-caller", blocked_caller_actions())
+        block_rule = blocked_caller_rule(db_name, company_uuid, caller_number, did_row.get("user_uuid"), dest)
+        if block_rule:
+            log("info", "blocked caller", did=dest, caller=caller_number, company=company_uuid,
+                treatment=block_rule.get("treatment"), kind=block_rule.get("kind"))
+            return build_internal_xml(
+                params.get("Caller-Context", "public"), "blocked-caller",
+                blocked_caller_actions(block_rule, company_uuid, domain, route_type, route_value, did_row))
+
+    # Geographic routing: a caller whose number matches a configured prefix on
+    # this number is sent to that prefix's target, overriding the normal route.
+    # Fail-safe: no match or any error leaves the route as it is set above.
+    if not transfer:
+        try:
+            geo = geographic_route(forward_actions, params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI") or "")
+            if geo:
+                log("info", "geographic route matched", did=dest,
+                    to_type=geo["type"], to_value=geo["value"])
+                route_type, route_value = geo["type"], geo["value"]
+        except Exception as e:
+            log("error", "geographic route check failed, routing as today: %s" % e, did=dest)
 
     # How many calls this customer may have up at once: one channel per number
     # they have bought, plus one, so a single-number customer is not engaged to
@@ -3319,10 +4662,19 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
     except Exception as e:
         log("error", "number hours could not be judged, treating as open: %s" % e, did=dest)
         number_closed = False
+    # The location the number belongs to may keep hours of its own (Company >
+    # Locations > management). Judged like the number's: only a definite
+    # "closed" diverts; a location with no hours is unknown and changes nothing.
+    try:
+        site_closed = business_hours_state(site_operational_hours(db_name, did_row.get("site_uuid"))) == OPERATIONAL_HOURS_CLOSED
+    except Exception as e:
+        log("error", "location hours could not be judged, treating as open: %s" % e, did=dest)
+        site_closed = False
 
-    if (company_closed or number_closed) and not transfer and not campaign_callback_headers:
+    if (company_closed or number_closed or site_closed) and not transfer and not campaign_callback_headers:
         log("info", "outside opening hours", did=dest,
             closed_by=" and ".join(name for name, shut in (("company", company_closed),
+                                                             ("location", site_closed),
                                                              ("number", number_closed)) if shut))
 
         # Where to send the caller, most specific first: the destination set on
@@ -3372,6 +4724,40 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
     # A shut queue with nothing configured rings on exactly as it does today,
     # because inventing a destination for it would be guessing, and a guess sends
     # the caller into silence.
+    # ─────────────────────────────────────────────────────────────────────────────
+    # Captain AI voice routing — add inside build_inbound_dialplan(), ALONGSIDE the
+    # other terminal route_type handlers (where `context` is already in scope, e.g.
+    # right before the main `if route_type == "QUEUE":` dispatch). An AI-flagged DID
+    # sends the caller to the Captain voice agent over LiveKit Cloud SIP.
+    #
+    # How it fits what already exists:
+    #  • enable-ai-routing (default-api) writes forward_call_actions =
+    #    {"call_handling":{"business_hours":{"type":"AI","value":"<assistant>"}}}
+    #  • we dial the LiveKit SIP host the same way carriers are dialled here —
+    #    directly on the external-carrier profile by host — so NO gateway/rescan.
+    #  • the called DID is the SIP To user; the LiveKit inbound trunk (allowed from
+    #    104.194.8.181) opens a room and dispatches the `captain-voice` agent, which
+    #    resolves the assistant FROM that number via captain-api. No X- headers needed.
+    #
+    # Placing it after the blocked-caller / hours guards means a blocked caller and
+    # closed-hours still apply first (recommended). Placing it right after
+    # route_type/route_value is read makes AI unconditional. Pick deliberately.
+    if route_type == "AI":
+        livekit_sip_host = "mcm-unified-ucaas-e5gjzymw.sip.livekit.cloud"   # confirm in LiveKit dashboard → SIP
+        did_user = re.sub(r'^\+', '', str(dest))
+        actions = [
+            {"application": "set",    "data": "hangup_after_bridge=true"},
+            {"application": "set",    "data": "continue_on_fail=false"},
+            # carry the FreeSWITCH channel uuid so a transcript/session can correlate
+            {"application": "set",    "data": "sip_h_X-AiSessionId=${uuid}"},
+            {"application": "answer", "data": ""},
+            {"application": "bridge",
+             "data": "sofia/external-carrier/%s@%s" % (did_user, livekit_sip_host)},
+        ]
+        log("info", "captain AI voice route", did=dest, company=company_uuid)
+        return build_internal_xml(context, "captain-ai-%s" % did_user, actions)
+    # ─────────────────────────────────────────────────────────────────────────────
+
     if route_type == "QUEUE":
         queue_closed_type, queue_closed_value = queue_closed_route(
             route_value,
@@ -3422,7 +4808,9 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
         try:
             own_ext = str(route_value or "").strip()
             plan = person_call_plan(person_record(company_uuid, own_ext), own_ext,
-                                    company_ring_seconds(db_name, company_uuid))
+                                    company_ring_seconds(db_name, company_uuid),
+                                    caller=("" if transfer else (params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI") or "")),
+                                    domain=domain)
             if plan["reroute"]:
                 log("info", "person rule applied", rule=plan["rule"], did=dest, extension=own_ext,
                     to_type=plan["reroute"]["type"], to_value=plan["reroute"]["value"])
@@ -3500,7 +4888,7 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             {"application": "set", "data": f"call_timeout={ring_seconds or company_ring_seconds(db_name, company_uuid)}"},
             {"application": "set", "data": "continue_on_fail=true"},
             {"application": "set", "data": "hangup_after_bridge=true"},
-        ] + (recording_actions(company_uuid) if should_record(recording_mode, "inbound") else []) + (ondemand_actions(company_uuid, "peer") if company_on_demand_enabled(db_name) else []) + [
+        ] + call_audio_actions(db_name, company_uuid, target_ext) + (recording_actions(company_uuid, caller_number=params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI")) if (should_record(recording_mode, "inbound") or should_record(coaching_recording_mode(db_name, target_ext), "inbound")) else []) + (ondemand_actions(company_uuid, "peer") if company_on_demand_enabled(db_name) else []) + [
             {"application": "bridge", "data": (person_bridge if person_bridge and person_bridge_ext == target_ext else None)
                 or (desk_legs(company_uuid, target_ext, domain)
                     if room_phone_by_extension(company_uuid, target_ext)
@@ -3522,6 +4910,20 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
         group_name = str(biz_hours.get("name") or (group or {}).get("name") or route_value)
         members = (group or {}).get("extensions") or []
 
+        # Call waiting for members (group setting, default on). Off: a member
+        # already on a call is left out of this ring so the call reaches whoever
+        # is free, and when that is nobody the caller lands on the group's
+        # fallback rather than ringing a busy phone. Asked of the switch once,
+        # for the whole roster; an unanswered question rings everybody.
+        group_all_busy = False
+        if members and group and group.get("call_waiting") is False:
+            busy_members = on_call_extensions(members, domain, log=log)
+            if busy_members:
+                log("info", "members on a call left out of the ring", did=dest, group=group_name,
+                    busy=",".join(sorted(busy_members)), remaining=len(members) - len(busy_members))
+                members = [m for m in members if m not in busy_members]
+                group_all_busy = not members
+
         # `after_ring` is the NUMBER's own no-answer rule. The group's failover
         # is what its own screen configured, so that wins where it is set; the
         # number's rule is the fallback, exactly as it is for a single extension.
@@ -3536,12 +4938,16 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             # somebody needs to fix - and still land the caller somewhere rather
             # than dropping them into the busy treatment this branch exists to
             # stop. A caller must never be hung up on without being told why.
-            log("warn", "group has no members to ring", did=dest,
-                group=route_value, name=group_name)
+            if group_all_busy:
+                log("info", "every member is on a call, using the group's fallback", did=dest,
+                    group=route_value, name=group_name)
+            else:
+                log("warn", "group has no members to ring", did=dest,
+                    group=route_value, name=group_name)
             actions = [
                 {"application": "set", "data": f"sip_h_X-Domain={domain}"},
                 {"application": "set", "data": f"company_uuid={company_uuid}"},
-                {"application": "set", "data": "call_blocked=group-empty"},
+                {"application": "set", "data": "call_blocked=" + ("group-busy" if group_all_busy else "group-empty")},
                 {"application": "answer", "data": ""},
             ] + (fallback or [{"application": "hangup", "data": "NORMAL_CLEARING"}])
             return build_internal_xml("public", f"group-{dest}", channel_guard + actions)
@@ -3567,7 +4973,7 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             {"application": "set", "data": f"call_timeout={ring_for}"},
             {"application": "set", "data": "continue_on_fail=true"},
             {"application": "set", "data": "hangup_after_bridge=true"},
-        ] + (recording_actions(company_uuid) if should_record(recording_mode, "inbound") else []) + (
+        ] + call_audio_actions(db_name, company_uuid, None) + (recording_actions(company_uuid, caller_number=params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI")) if should_record(recording_mode, "inbound") else []) + (
             ondemand_actions(company_uuid, "peer") if company_on_demand_enabled(db_name) else []
         ) + [
             {"application": "bridge", "data": target},
@@ -3588,7 +4994,7 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
         # person_rules: the person's own greeting, if they saved one and it
         # can be fetched, played before the beep. Otherwise the beep alone,
         # as today.
-        ] + person_greeting_actions(company_uuid, target_ext) + [
+        ] + person_greeting_actions(company_uuid, target_ext) + voicemail_limit_actions(company_uuid) + [
             # Not the `voicemail` application: mod_voicemail is not loaded on
             # this system and cannot be. This is the path the old generator
             # used, and it needs no module and no sound files - the beep is a
@@ -3606,7 +5012,7 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             {"application": "set", "data": f"sip_h_X-Billing-Owner-UUID={company_uuid}"},
             {"application": "set", "data": f"sip_h_X-DID={dest}"},
             {"application": "answer", "data": ""},
-        ] + (recording_actions(company_uuid) if should_record(company_recording_policy(db_name), "inbound") else []) + [
+        ] + (recording_actions(company_uuid, caller_number=params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI")) if should_record(company_recording_policy(db_name), "inbound") else []) + [
             {"application": "ivr", "data": route_value},
         ]
         return build_internal_xml("public", f"ivr-{dest}", channel_guard + actions)
@@ -3653,9 +5059,9 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             # Ring strategy and queue timeout are left unset on purpose - see the
             # header. The script defaults them and the lookup service uses the
             # strategy stored on the queue, which is what an admin chose.
-        ] + queue_audio + queue_welcome + (
-            recording_actions(company_uuid) if should_record(company_recording_policy(db_name), "inbound") else []
-        ) + [
+        ] + queue_member_ring_actions(route_value, db_name, company_uuid) + queue_audio + queue_welcome + (
+            recording_actions(company_uuid, caller_number=params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI")) if should_record(company_recording_policy(db_name), "inbound") else []
+        ) + voicemail_limit_actions(company_uuid) + [
             {"application": "lua", "data": FS_SCRIPTS + "callcenter-queue.lua"},
         ]
         return build_internal_xml("public", f"queue-{dest}", channel_guard + campaign_callback_headers + actions)
@@ -3696,7 +5102,7 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             {"application": "set", "data": f"call_timeout={company_ring_seconds(db_name, company_uuid)}"},
             {"application": "set", "data": "continue_on_fail=true"},
             {"application": "set", "data": "hangup_after_bridge=true"},
-        ] + (recording_actions(company_uuid) if should_record(company_recording_policy(db_name), "inbound") else []) + [
+        ] + (recording_actions(company_uuid, caller_number=params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI")) if should_record(company_recording_policy(db_name), "inbound") else []) + [
             {"application": "bridge", "data": outbound_dialstring(provider, target, fwd_caller_id)},
         ]
         return build_internal_xml("public", f"forward-{dest}", channel_guard + actions)
@@ -3749,7 +5155,10 @@ def campaign_queue_record(queue_key):
     collection = _queues_collection()
     if collection is None:
         return None
-    projection = {"name": 1, "extension": 1, "company_uuid": 1, "domain": 1, "campaign_uuid": 1}
+    # `settings` carries the campaign's ring / no-agent / total-wait seconds
+    # (campaign_queue_timing reads them); without it every campaign leg ran
+    # on the 45/10 fallbacks and the script's own 45 s ring.
+    projection = {"name": 1, "extension": 1, "company_uuid": 1, "domain": 1, "campaign_uuid": 1, "settings": 1}
     try:
         from bson import ObjectId
 
@@ -3774,11 +5183,28 @@ CALLIE_IVR = "/etc/freeswitch/sounds/en/us/callie/ivr/8000/"
 CALLIE_DIGITS = "/etc/freeswitch/sounds/en/us/callie/digits/8000/"
 
 
-def abandoned_call_actions(caller_id):
-    """What a customer hears when no agent could take the campaign call:
-    who called (the campaign's own number, digit by digit, since the switch
-    cannot speak a name) and that they may call it back. Runs only when the
-    queue script returns without bridging; a bridged call never gets here."""
+def abandoned_call_actions(caller_id, no_agent_media=None):
+    """What a customer hears when no agent could take the campaign call.
+
+    The campaign's own "no agent available" recording when it has one - that is
+    the message the administrator wrote for exactly this moment, and it is the
+    one the rules on abandoned calls expect.
+
+    With no recording chosen, the old sequence: who called (the campaign's own
+    number, digit by digit, since the switch cannot speak a name) and that they
+    may call it back. It is not a good message - reading a number out one digit
+    at a time is what the owner heard and called a bad voicemail - but it is
+    better than hanging up on somebody in silence, so it stays as the floor.
+
+    Runs only when the queue script returns without bridging; a bridged call
+    never gets here.
+    """
+    if no_agent_media:
+        return [
+            {"application": "set", "data": "mcm_campaign_abandoned=true"},
+            {"application": "playback", "data": no_agent_media},
+            {"application": "hangup", "data": "NORMAL_CLEARING"},
+        ]
     digits = [c for c in str(caller_id or "") if c.isdigit()]
     if len(digits) == 11 and digits[0] == "1":
         digits = digits[1:]
@@ -3840,6 +5266,39 @@ def campaign_queue_timing(record, key, fallback):
         return fallback
 
 
+# How long an answered campaign customer may be kept on the line waiting for a
+# free agent. The floor is two seconds because a campaign that wants no wait at
+# all is asking for the customer to be dropped the instant nobody is free, and
+# one second of grace costs nothing; the ceiling is five minutes because past
+# that the carrier bill, not the customer's patience, is the binding constraint.
+CUSTOMER_WAIT_MIN = 2
+CUSTOMER_WAIT_MAX = 300
+
+
+def campaign_customer_wait(record):
+    """The campaign's own answer to "how long may this customer wait?".
+
+    Read from `settings.customer_wait_seconds` on the campaign's queue, which
+    campaign-api copies verbatim from the campaign's own settings on every save.
+
+    None when the campaign has not saved one - a campaign from before the
+    setting existed, or an inbound queue, which must keep exactly the behaviour
+    it had. The caller then falls back to the queue's derived no_agent_timeout
+    as it always did.
+    """
+    try:
+        settings = (record or {}).get("settings") or {}
+        raw = settings.get("customer_wait_seconds")
+        if raw is None or str(raw).strip() == "":
+            return None
+        value = int(float(str(raw).strip()))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if value <= 0:
+        return None
+    return max(CUSTOMER_WAIT_MIN, min(CUSTOMER_WAIT_MAX, value))
+
+
 def campaign_amd_actions(params, db_name, company_uuid):
     """The detection step for a campaign leg, or [] when the campaign did not
     ask for it. campaign-amd.lua listens for a few seconds after the answer:
@@ -3865,6 +5324,121 @@ def campaign_amd_actions(params, db_name, company_uuid):
     return actions
 
 
+QUEUE_CALLBACK_TYPE = "QUEUE_CALLBACK"
+QUEUE_CALLBACK_PROMPT = "/etc/freeswitch/sounds/mcm/queue/callback-return.wav"
+QUEUE_CALLBACK_ANSWER_VARIABLE = "cc_callback_answer"
+
+
+def is_queue_callback_leg(params):
+    """True when this leg was originated for an in-queue callback."""
+    return str(params.get("variable_sip_h_X-CampaignType") or "").strip().upper() == QUEUE_CALLBACK_TYPE
+
+
+def queue_callback_prompt(presented_number, exists=os.path.exists):
+    """The file_string the customer hears before pressing 1. A recording
+    made for the purpose when the switch has one; the stock phrases
+    otherwise: hello / this is a call from / <the number they dialled> /
+    to accept press one / or / to reject, hang up."""
+    if exists(QUEUE_CALLBACK_PROMPT):
+        return QUEUE_CALLBACK_PROMPT
+    digits = [c for c in str(presented_number or "") if c.isdigit()]
+    if len(digits) == 11 and digits[0] == "1":
+        digits = digits[1:]
+    parts = [CALLIE_IVR + "ivr-hello.wav", CALLIE_IVR + "ivr-this_is_a_call_from.wav"]
+    parts += [CALLIE_DIGITS + d + ".wav" for d in digits]
+    parts += [CALLIE_IVR + "ivr-to_accept_press_one.wav", CALLIE_IVR + "ivr-or.wav",
+              CALLIE_IVR + "ivr-to_reject_hangup.wav"]
+    return "file_string://" + "!".join(parts)
+
+
+def build_queue_callback_dialplan(params, domain):
+    """The answered return leg of an in-queue callback. See the patch header."""
+    queue_key = params.get("variable_sip_h_X-ForwardValue") or params.get("variable_forward_value") or ""
+    callback_id = str(params.get("variable_sip_h_X-ContactUuid") or "").strip()
+    customer = str(params.get("variable_sip_h_X-ContactNumber") or params.get("Caller-Destination-Number") or "").strip()
+    presented = str(params.get("variable_effective_caller_id_number") or params.get("variable_sip_h_X-DID") or "").strip()
+    company_uuid = params.get("variable_company_uuid") or params.get("variable_accountcode") or ""
+    answer = str(params.get("variable_%s" % QUEUE_CALLBACK_ANSWER_VARIABLE) or "").strip()
+    # Whether the question has been put. Keyed on its own marker, not on the
+    # answer: no key pressed leaves the answer empty, and re-asking on empty
+    # would ask for ever.
+    asked = str(params.get("variable_cc_callback_asked") or "").strip() == "1"
+
+    record = campaign_queue_record(queue_key)
+    if not record or not callback_id:
+        log("warn", "queue callback has no queue or no id, ending", queue=queue_key, callback=callback_id, to=customer)
+        return build_internal_xml("campaign", "outbound", [
+            {"application": "log", "data": "WARNING queue callback without a queue or id (%s / %s), hanging up" % (queue_key, callback_id)},
+            {"application": "hangup", "data": "NO_ROUTE_DESTINATION"},
+        ])
+
+    queue_uuid = str(record.get("_id"))
+    queue_name = str(record.get("name") or queue_uuid)
+    queue_exten = str(record.get("extension") or "")
+    company_uuid = str(record.get("company_uuid") or company_uuid or "")
+    if not domain:
+        domain = str(record.get("domain") or "")
+    db_name = domain_to_dbname(domain) if domain else ""
+
+    identity = [
+        {"application": "set", "data": "sip_h_X-Domain=%s" % domain},
+        {"application": "set", "data": "company_uuid=%s" % company_uuid},
+        {"application": "set", "data": "sip_h_X-Billing-Owner-UUID=%s" % company_uuid},
+        {"application": "set", "data": "sip_h_X-Queue=%s" % queue_uuid},
+        {"application": "set", "data": "cc_queue_name=%s" % queue_name},
+        {"application": "set", "data": "cc_queue_exten=%s" % queue_exten},
+        # A queue call from here on, whatever the originate said: the agent
+        # leg then carries the answer hook that measures the wait.
+        {"application": "set", "data": "sip_h_X-ForwardType=QUEUE"},
+        {"application": "set", "data": "forward_type=QUEUE"},
+        {"application": "set", "data": "sip_h_X-ForwardValue=%s" % queue_uuid},
+        {"application": "set", "data": "sip_h_X-ForwardName=%s" % queue_name},
+        {"application": "set", "data": "sip_h_X-DID=%s" % presented},
+        {"application": "set", "data": "cc_callback_return=1"},
+        {"application": "set", "data": "cc_callback_id=%s" % callback_id},
+        # The customer is the caller of this interaction.
+        {"application": "set", "data": "effective_caller_id_number=%s" % customer},
+        {"application": "set", "data": "effective_caller_id_name=Callback"},
+    ]
+
+    if not asked:
+        log("info", "queue callback answered, asking the customer", queue=queue_uuid, callback=callback_id, to=customer)
+        return build_internal_xml("campaign", "outbound", identity + [
+            {"application": "set", "data": "cc_callback_asked=1"},
+            {"application": "answer", "data": ""},
+            {"application": "sleep", "data": "600"},
+            {"application": "play_and_get_digits", "data": "1 1 2 6000 # %s '' %s [12]" % (
+                queue_callback_prompt(presented), QUEUE_CALLBACK_ANSWER_VARIABLE)},
+            # Back into this context with the answer on the channel.
+            {"application": "transfer", "data": "callback-answer XML campaign"},
+        ])
+
+    if answer != "1":
+        outcome = "declined" if answer == "2" else "no_input"
+        log("info", "queue callback not accepted", queue=queue_uuid, callback=callback_id, outcome=outcome)
+        return build_internal_xml("campaign", "outbound", identity + [
+            {"application": "set", "data": "cc_callback_outcome=%s" % outcome},
+            {"application": "playback", "data": CALLIE_IVR + "ivr-thank_you.wav"},
+            # The queue script only reports the outcome and hangs up on this path.
+            {"application": "lua", "data": FS_SCRIPTS + "callcenter-queue.lua"},
+            {"application": "hangup", "data": "NORMAL_CLEARING"},
+        ])
+
+    log("info", "queue callback accepted, joining the queue at the front", queue=queue_uuid, callback=callback_id, to=customer)
+    queue_welcome, queue_audio = queue_audio_actions(queue_uuid, company_uuid, log=log)
+    actions = identity + [
+        {"application": "set", "data": "cc_callback_accepted=1"},
+        {"application": "playback", "data": CALLIE_IVR + "ivr-hold_connect_call.wav"},
+    ] + queue_member_ring_actions(queue_uuid, db_name, company_uuid) + queue_audio + (
+        recording_actions(company_uuid, direction="outbound")
+        if db_name and should_record(company_recording_policy(db_name), "outbound") else []
+    ) + [
+        {"application": "lua", "data": FS_SCRIPTS + "callcenter-queue.lua"},
+        {"application": "hangup", "data": "NORMAL_CLEARING"},
+    ]
+    return build_internal_xml("campaign", "outbound", actions)
+
+
 def build_campaign_dialplan(params, domain):
     """The answered leg of a server-placed campaign call: drop it into the
     campaign's queue so an agent is rung, or end it cleanly."""
@@ -3873,6 +5447,15 @@ def build_campaign_dialplan(params, domain):
     campaign_uuid = params.get("variable_sip_h_X-CampaignUuid") or ""
     campaign_name = params.get("variable_sip_h_X-CampaignName") or ""
     contact_number = params.get("variable_sip_h_X-ContactNumber") or params.get("Caller-Destination-Number", "")
+    # The one skill the lead names (the originator's sip_h_X-RequiredSkill);
+    # empty when it names none. Only a non-empty value reaches the queue
+    # script: it treats "" as "no extra skill" already.
+    required_skill = str(params.get("variable_sip_h_X-RequiredSkill") or "").strip()
+    # The value lands in the dialplan XML verbatim (build_internal_xml does not
+    # escape action data): only a plain identifier (a skill _id) may pass.
+    if required_skill and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", required_skill):
+        log("warn", "campaign leg names an invalid skill id, ignoring it", skill=required_skill[:80], queue=queue_key)
+        required_skill = ""
 
     record = campaign_queue_record(queue_key)
     if not record:
@@ -3895,17 +5478,106 @@ def build_campaign_dialplan(params, domain):
 
     queue_welcome, queue_audio = queue_audio_actions(queue_uuid, company_uuid, log=log)
 
+    # Recording: the campaign's own switch first, the company default second.
+    # Before 13 Sep only the company default was read, so a campaign with
+    # Call Recording switched on recorded nothing.
+    campaign_mode = campaign_recording_policy(campaign_uuid or str(record.get("campaign_uuid") or ""))
+    record_mode = campaign_mode if campaign_mode != "off" else (
+        company_recording_policy(db_name) if db_name else "off")
+    record_this_call = should_record(record_mode, "outbound")
+    log("info", "campaign recording rule", campaign=campaign_uuid, queue=queue_uuid,
+        campaign_rule=campaign_mode, effective=record_mode, recording=record_this_call)
+
+    # How long this answered customer may wait for a free agent.
+    #
+    # The campaign's own setting first. Without one, the queue's derived
+    # no_agent_timeout, which is what every campaign ran on before today - and
+    # which campaign-api sets from compliance_abandon_seconds, so it is usually
+    # 2. That is the accounting line being used as a behaviour, and it is the
+    # bug this setting exists to let the owner out of.
+    campaign_wait = campaign_customer_wait(record)
+    if campaign_wait is None:
+        campaign_wait = campaign_queue_timing(record, "no_agent_timeout", 10)
+
+    # The script cuts every caller at cc_queue_timeout whatever the wait budget
+    # says, and campaign-api writes that as ring + abandon + 3 - about 35
+    # seconds. A two-minute wait would have been cut at 35 and the new setting
+    # would have looked like it did nothing. Raised to fit the wait plus one
+    # full ring, never lowered: a queue that already allows longer keeps it.
+    campaign_total_wait = max(
+        campaign_queue_timing(record, "queue_timeout", 45),
+        campaign_wait + campaign_queue_timing(record, "member_ring_timeout", 0),
+    )
+    log("info", "campaign wait budget", campaign=campaign_uuid, queue=queue_uuid,
+        wait=campaign_wait, total=campaign_total_wait,
+        from_campaign=campaign_customer_wait(record) is not None)
+
+    # What they hear during that wait, when the campaign chose nothing itself.
+    # `queue_audio` already carries cc_hold_music when it did. The script's own
+    # fallback is a stock "stay on the line" clip rather than music, so the
+    # company's hold music is offered first and the switch's own music second.
+    campaign_hold_fallback = []
+    if not any(a["data"].startswith("cc_hold_music=") for a in queue_audio):
+        company_hold = None
+        try:
+            from queue_media import fetch_greeting
+
+            name, _source = greeting_file_for(db_name, company_uuid, None, "on_hold_music")
+            if name:
+                company_hold = fetch_greeting(company_uuid, name, log=log)
+        except Exception as e:
+            # Never fatal. No hold music is a disappointment; a playback
+            # pointing at a file that is not there is a dead call.
+            log("warn", "campaign hold music not read, using the switch default: %s" % str(e)[:120],
+                campaign=campaign_uuid)
+        campaign_hold_fallback = [
+            {"application": "set", "data": "cc_hold_music=%s" % (company_hold or "local_stream://moh")},
+        ]
+
+    # The campaign's own "no agent available" recording, for the moment the
+    # wait runs out. Same record and the same enabled/value shape the queue
+    # audio is read from; the script never plays it on the campaign abandon
+    # path, so the dialplan does it after the script returns.
+    campaign_no_agent_media = None
+    try:
+        from queue_media import enabled_media, fetch_greeting
+
+        no_agent_name = enabled_media(record).get("no_agent_available")
+        if no_agent_name:
+            campaign_no_agent_media = fetch_greeting(company_uuid, no_agent_name, log=log)
+    except Exception as e:
+        log("warn", "campaign no-agent recording not read: %s" % str(e)[:120],
+            campaign=campaign_uuid)
+
+    # MCM_CAMPAIGN_CONNECT_15SEP: the two costs measured on the switch's own log, 15 Sep 2026.
+    # campaign_connect.py holds the reasoning and the unit tests.
+    try:
+        from campaign_connect import campaign_auto_answer_actions, campaign_initial_media_actions
+        connect_actions = (campaign_auto_answer_actions(params, record)
+                           + campaign_initial_media_actions(record))
+    except Exception as e:
+        # Never fatal. Losing these two settings costs the customer five
+        # seconds; a dialplan that fails to build costs them the call.
+        log("error", "campaign connect settings not applied: " + str(e)[:160],
+            campaign=campaign_uuid)
+        connect_actions = []
+
     actions = [
         {"application": "set", "data": "sip_h_X-Domain=%s" % domain},
         {"application": "set", "data": "company_uuid=%s" % company_uuid},
         {"application": "set", "data": "sip_h_X-Billing-Owner-UUID=%s" % company_uuid},
-    ] + campaign_amd_actions(params, db_name, company_uuid) + [
+    ] + connect_actions + campaign_amd_actions(params, db_name, company_uuid) + [
         # Read by callcenter-queue.lua: the uuid finds the queue, the rest is
         # what it reports itself as.
         {"application": "set", "data": "sip_h_X-Queue=%s" % queue_uuid},
         {"application": "set", "data": "cc_queue_name=%s" % queue_name},
         {"application": "set", "data": "cc_queue_exten=%s" % queue_exten},
         {"application": "set", "data": "sip_h_X-ForwardName=%s" % queue_name},
+    ] + ([
+        # Read by callcenter-queue.lua: skill=<id> to the picker, required on
+        # top of the queue's own rows (never relaxed for this caller).
+        {"application": "set", "data": "cc_selected_skill=%s" % required_skill},
+    ] if required_skill else []) + [
         # The customer is already on the line (this leg answered), so a short
         # wait is all that is acceptable before the call counts as abandoned;
         # the dialer will not have placed it unless an agent looked free.
@@ -3914,16 +5586,18 @@ def build_campaign_dialplan(params, domain):
         # rung, how long an answered caller waits for a free agent before the
         # abandon path, and the total wait. The old fixed 45/10 remain the
         # fallback for a queue saved before those settings existed.
-        {"application": "set", "data": "cc_queue_timeout=%s" % campaign_queue_timing(record, "queue_timeout", 45)},
-        {"application": "set", "data": "cc_no_agent_timeout=%s" % campaign_queue_timing(record, "no_agent_timeout", 10)},
+        {"application": "set", "data": "cc_queue_timeout=%s" % campaign_total_wait},
+        {"application": "set", "data": "cc_no_agent_timeout=%s" % campaign_wait},
     ] + ([{"application": "set", "data": "cc_call_timeout=%s" % campaign_queue_timing(record, "member_ring_timeout", 0)}]
          if campaign_queue_timing(record, "member_ring_timeout", 0) > 0 else []
-    ) + queue_audio + queue_welcome + (
-        recording_actions(company_uuid, direction="outbound")
-        if db_name and should_record(company_recording_policy(db_name), "outbound") else []
+    ) + queue_audio + campaign_hold_fallback + queue_welcome + (
+        recording_actions(company_uuid, direction="outbound") if record_this_call else []
     ) + [
         {"application": "lua", "data": FS_SCRIPTS + "callcenter-queue.lua"},
-    ] + abandoned_call_actions(params.get("Caller-Caller-ID-Number") or params.get("variable_effective_caller_id_number"))
+    ] + abandoned_call_actions(
+        params.get("Caller-Caller-ID-Number") or params.get("variable_effective_caller_id_number"),
+        campaign_no_agent_media,
+    )
     return build_internal_xml("campaign", "outbound", actions)
 
 
@@ -4002,9 +5676,11 @@ class DialplanHandler(BaseHTTPRequestHandler):
             ref_user, ref_domain = referring_party(params)
             xfer_domain = domain or ref_domain
             user = lookup_user(xfer_domain, username) if xfer_domain and username else None
+            if not user and xfer_domain and username:
+                user = room_phone_user(xfer_domain, username)
             if not user and ref_user and ref_domain:
                 xfer_domain = ref_domain
-                user = lookup_user(xfer_domain, ref_user)
+                user = lookup_user(xfer_domain, ref_user) or room_phone_user(xfer_domain, ref_user)
             if user:
                 response = build_user_dialplan(params, user, xfer_domain, transfer=True)
             else:
@@ -4012,12 +5688,19 @@ class DialplanHandler(BaseHTTPRequestHandler):
                     user=strip_suffix(username), referred_by=ref_user, domain=xfer_domain)
         elif context in ("internal", "default") and domain and username:
             user = lookup_user(domain, username)
+            if not user:
+                user = room_phone_user(domain, username)
+                if user:
+                    log("info", "call from a room phone", user=username, room=user["name"], domain=domain)
             if user:
                 response = build_user_dialplan(params, user, domain)
             else:
                 log("warn", "user not found for dialplan", user=username, domain=domain)
         elif context == "campaign":
-            response = build_campaign_dialplan(params, domain)
+            if is_queue_callback_leg(params):
+                response = build_queue_callback_dialplan(params, domain)
+            else:
+                response = build_campaign_dialplan(params, domain)
         elif context == "public" or (not context and dest):
             did_row = lookup_did(dest)
             if did_row:
@@ -4048,6 +5731,238 @@ class DialplanHandler(BaseHTTPRequestHandler):
         pass
 
 
+# ---------------------------------------------------------------------------
+# The message waiting light
+# ---------------------------------------------------------------------------
+#
+# A desk phone asks to be told about its mailbox and then waits. Nothing on
+# this platform ever answered: mod_voicemail is not loaded, voicemail here is
+# our own scripting, and no part of it published mailbox state. So the lamp
+# on every desk has been dark since the first phone was provisioned.
+#
+# This watcher publishes it. Once every tick it asks each company "who has
+# unread messages, and how many", and where that answer differs from what the
+# switch was last told, it sends a MESSAGE_WAITING event. FreeSWITCH turns the
+# event into the NOTIFY each subscribed handset is waiting for.
+#
+# Why a sweep rather than a hook on the recording:
+#
+#   * There are three ways into voicemail - two dialplan routes and the queue
+#     script - and a hook would have to be added to each and to the next one.
+#   * A message is written to the database by the CDR importer seconds AFTER
+#     the caller hangs up, so a hook at recording time counts one message too
+#     few. The sweep simply notices on its next pass.
+#   * A light that turns on and never off is worse than no light. Reading a
+#     message is an ordinary database write by the website; only something
+#     that re-checks can turn the lamp back off, and the sweep already does.
+#   * After a restart the switch is told nothing. The first sweep republishes
+#     every lit mailbox, so a restart cannot leave a lamp lying.
+#
+# Cost is one grouped query per company per tick: 23 companies, measured at
+# 1.5 seconds for the whole sweep, on its own thread.
+
+MWI_ENABLED = str(os.environ.get("MWI_ENABLED", "1")).lower() not in ("0", "false", "no")
+MWI_TICK_SECONDS = int(os.environ.get("MWI_TICK_SECONDS", "20"))
+
+# (db_name, extension) -> the count the switch has already accepted. A mailbox
+# is dropped once it is empty AND the switch has taken the zero, so the table
+# holds roughly one entry per lit lamp.
+_mwi_pushed = {}
+
+# FreeSWITCH raises MESSAGE_QUERY twice for a single subscribe, and a handset
+# re-subscribes on a timer, so the same question arrives repeatedly. Answering
+# each one sends the phone another identical NOTIFY for no benefit. account ->
+# (count, when).
+_mwi_answered = {}
+MWI_QUERY_REPEAT_SECONDS = 3
+
+
+def mwi_tenants(conn):
+    """Every company with a database of its own, as (db_name, sip domain).
+    The domain is what a handset registered with, so it has to be derived the
+    same way round as domain_to_dbname or the event names a mailbox nobody
+    subscribed to."""
+    out = []
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT db_name FROM companies "
+                        "WHERE db_name IS NOT NULL AND db_name <> ''")
+            rows = cur.fetchall() or []
+    except Exception as e:
+        log("warn", "voicemail light: company list unavailable: %s" % e)
+        return []
+    for row in rows:
+        name = str(row.get("db_name") or "").strip()
+        if not name.startswith(DATABASE_PREFIX):
+            continue
+        out.append((name, "%s.%s" % (name[len(DATABASE_PREFIX):], BASE_DOMAIN)))
+    return out
+
+
+def mwi_sweep(conn):
+    """One pass over every company. Returns how many lamps changed."""
+    changed = 0
+    for db_name, domain in mwi_tenants(conn):
+        counts = sweep_counts(conn, db_name, log=log)
+        if counts is None:
+            continue                      # unreadable: leave every lamp alone
+        # Our own working copy: the sweep's answer belongs to the caller, and
+        # the zeros added below are this pass's business, not the query's.
+        counts = dict(counts)
+        # A mailbox that was lit and is missing from this answer has been read
+        # empty, and must be told so explicitly - absence is not a message.
+        for db, ext in list(_mwi_pushed):
+            if db == db_name and ext not in counts:
+                counts[ext] = 0
+        for ext, count in counts.items():
+            key = (db_name, ext)
+            if _mwi_pushed.get(key) == count:
+                continue
+            if not count and key not in _mwi_pushed:
+                continue          # never lit, so there is no lamp to put out
+            accounts = mailbox_accounts(ext, domain,
+                                        handset_logins(conn, db_name, ext, log=log))
+            if not accounts:
+                continue
+            sent = 0
+            for account in accounts:
+                if mwi_push(account, count, log=log):
+                    sent += 1
+            if sent != len(accounts):
+                # Half-told is not told. Leave the record alone and the next
+                # pass tries the whole mailbox again.
+                log("warn", "voicemail light not fully delivered",
+                    extension=ext, domain=domain, sent=sent, of=len(accounts))
+                continue
+            log("info", "voicemail light %s" % ("on" if count else "off"),
+                extension=ext, domain=domain, unread=count, handsets=len(accounts))
+            changed += 1
+            if count:
+                _mwi_pushed[key] = count
+            else:
+                _mwi_pushed.pop(key, None)
+    return changed
+
+
+def mwi_watcher():
+    """The watcher thread. Never dies: the lamp is a courtesy and a failure
+    here must not take the dialplan down with it."""
+    conn = None
+    while True:
+        try:
+            if conn is None:
+                conn = pymysql.connect(**db_kwargs())
+            conn.ping(reconnect=True)
+            mwi_sweep(conn)
+        except Exception as e:
+            log("warn", "voicemail light sweep failed: %s" % e)
+            try:
+                if conn is not None:
+                    conn.close()
+            except Exception:
+                pass
+            conn = None
+        time.sleep(MWI_TICK_SECONDS)
+
+
+def mwi_answer_query(conn, account):
+    """A handset has just asked about its mailbox. Tell it, whatever the
+    answer - including "no messages", which is what puts out a lamp left on by
+    a phone that remembers the last thing it was told."""
+    extension, domain = account_parts(account)
+    if not extension or not domain:
+        return False
+    db_name = domain_to_dbname(domain)
+    count = unread_count(conn, db_name, extension, log=log)
+    if count is None:
+        return False
+    said, when = _mwi_answered.get(account, (None, 0.0))
+    if said == count and (time.time() - when) < MWI_QUERY_REPEAT_SECONDS:
+        return True                # already told, moments ago; the phone knows
+    ok = mwi_push(account, count, log=log)
+    if ok:
+        _mwi_answered[account] = (count, time.time())
+    log("info", "voicemail light answered on request", account=account,
+        extension=extension, unread=count, delivered=ok)
+    if ok and count:
+        # Remember it, or the next sweep would see a change that is not one.
+        _mwi_pushed[(db_name, extension)] = count
+    return ok
+
+
+def mwi_query_listener():
+    """Answer every handset that asks about its mailbox.
+
+    FreeSWITCH raises MESSAGE_QUERY the instant a phone subscribes and then
+    forgets about it: it holds no mailbox state of its own, so a subscription
+    that nobody answers gets an empty NOTIFY and the lamp stays dark. Measured
+    9 Sep 2026 - a phone that reboots loses its light until the count next
+    changes, which for an unread message is never.
+
+    On its own thread, on its own event socket, and it never gives up: the
+    connection is remade after any failure.
+    """
+    conn = None
+    backoff = 2
+    while True:
+        sock = None
+        try:
+            sock = socket.create_connection((ESL_HOST, ESL_PORT), timeout=10)
+            sock.settimeout(None)
+            sock.recv(4096)
+            sock.sendall(("auth %s\n\n" % ESL_PASSWORD).encode())
+            if "+OK" not in sock.recv(4096).decode(errors="replace"):
+                raise RuntimeError("event socket refused the password")
+            sock.sendall(b"event plain MESSAGE_QUERY\n\n")
+            sock.recv(4096)
+            log("info", "voicemail light listening for handsets asking")
+            backoff = 2
+            buf = ""
+            while True:
+                chunk = sock.recv(8192).decode(errors="replace")
+                if not chunk:
+                    raise RuntimeError("event socket closed")
+                buf += chunk
+                # Events arrive one blank-line-separated block at a time.
+                while "\n\n" in buf:
+                    event, _, buf = buf.partition("\n\n")
+                    account = query_account(event)
+                    if not account:
+                        continue
+                    try:
+                        if conn is None:
+                            conn = pymysql.connect(**db_kwargs())
+                        conn.ping(reconnect=True)
+                        mwi_answer_query(conn, account)
+                    except Exception as e:
+                        log("warn", "could not answer a mailbox query: %s" % e, account=account)
+                        try:
+                            if conn is not None:
+                                conn.close()
+                        except Exception:
+                            pass
+                        conn = None
+        except Exception as e:
+            log("warn", "voicemail light query listener lost the switch: %s" % e)
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+        time.sleep(backoff)
+        backoff = min(backoff * 2, 60)
+
+
+def start_mwi_watcher():
+    if not MWI_ENABLED:
+        log("info", "voicemail light watcher disabled by MWI_ENABLED")
+        return
+    threading.Thread(target=mwi_watcher, name="mwi", daemon=True).start()
+    threading.Thread(target=mwi_query_listener, name="mwi-query", daemon=True).start()
+    log("info", "voicemail light watcher started", every_seconds=MWI_TICK_SECONDS)
+
+
 def main():
     if not MYSQL_DSN:
         log("fatal", "MYSQL_DSN environment variable is required")
@@ -4064,7 +5979,30 @@ def main():
     except Exception as e:
         log("error", f"MySQL connection failed: {e}")
 
-    server = HTTPServer((host, port), DialplanHandler)
+    start_mwi_watcher()
+
+    class _DialplanServer(HTTPServer):
+        # A FIXED pool of worker threads answers lookups, so simultaneous call
+        # setups do not queue behind one another, while the number of threads -
+        # and therefore of database connections - stays bounded. Requests beyond
+        # the pool wait in the executor's queue for a moment instead of being
+        # refused or spawning a thread each (which is what collapsed the canary).
+        request_queue_size = 64
+        _pool = ThreadPoolExecutor(max_workers=DIALPLAN_WORKERS, thread_name_prefix="dialplan")
+
+        def process_request(self, request, client_address):
+            self._pool.submit(self._serve_one, request, client_address)
+
+        def _serve_one(self, request, client_address):
+            try:
+                self.finish_request(request, client_address)
+            except Exception:
+                self.handle_error(request, client_address)
+            finally:
+                self.shutdown_request(request)
+
+    server = _DialplanServer((host, port), DialplanHandler)
+    log("info", "dialplan worker pool", workers=DIALPLAN_WORKERS)
     log("info", f"Dialplan service listening on {host}:{port}")
     server.serve_forever()
 

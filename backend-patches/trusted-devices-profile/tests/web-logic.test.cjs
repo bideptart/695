@@ -48,12 +48,21 @@ test("sortDevices puts this device first, then newest last_seen", () => {
   assert.deepEqual(W.sortDevices(rows, { localDeviceId: "me" }).map((r) => r.id), ["me", "new", "old"]);
 });
 
-test("describeTrust says what the next sign-in will do", () => {
-  assert.equal(W.describeTrust(row(), NOW), "Not trusted: asks for a code at sign-in.");
-  assert.equal(W.describeTrust(row({ trusted: true, trusted_until: iso(12.2) }), NOW), "Trusted for 13 more days: skips the code at sign-in.");
-  assert.equal(W.describeTrust(row({ trusted: true, trusted_until: iso(0.4) }), NOW), "Trusted for 1 more day: skips the code at sign-in.");
-  assert.equal(W.describeTrust(row({ trusted: true, trusted_until: iso(-1) }), NOW), "Trust has run out: asks for a code at sign-in.");
-  assert.equal(W.describeTrust(row({ trusted: true, trusted_until: null }), NOW), "Trusted: skips the code at sign-in.");
+/* Rewritten 15 Sep 2026: the old lines ("Trusted for 13 more days: skips the
+   code at sign-in") were never true once Require MFA refused the 30-day
+   skip, and are untrue in the other direction now that the code is opt-in. */
+test("describeTrust says what the next sign-in will do, with no status assumed enforced", () => {
+  assert.equal(W.describeTrust(row(), NOW), "Asks for a code at sign-in.");
+  assert.equal(
+    W.describeTrust(row({ trusted: true, trusted_until: iso(12.2) }), NOW),
+    "Passed a code recently (13 days of trust left), but your company asks for a code at every sign-in, so this device is asked too.",
+  );
+  assert.match(W.describeTrust(row({ trusted: true, trusted_until: iso(0.4) }), NOW), /\(1 day of trust left\)/);
+  assert.match(W.describeTrust(row({ trusted: true, trusted_until: iso(-1) }), NOW), /\(trust has run out\)/);
+  assert.equal(
+    W.describeTrust(row({ trusted: true, trusted_until: null }), NOW),
+    "Passed a code recently, but your company asks for a code at every sign-in, so this device is asked too.",
+  );
 });
 
 test("daysLeft rounds up and never goes negative", () => {
@@ -67,6 +76,8 @@ test("twoStepLabel is Active only when the server says enforced", () => {
   assert.equal(W.twoStepLabel({ enforced: true }), "Active");
   assert.equal(W.twoStepLabel({ enforced: false }), "Off");
   assert.equal(W.twoStepLabel(null), "Off");
+  /* On-but-exempt is still Off for this person: no code is asked of them. */
+  assert.equal(W.twoStepLabel({ enforced: false, exempt: true }), "Off");
 });
 
 test("normaliseDeviceList unwraps the API envelope and never yields a non-array", () => {
@@ -102,4 +113,55 @@ test("pronouns are cleaned to the column's 40 characters and the placeholder sho
   assert.equal(Lang.cleanPronouns("x".repeat(50)).length, 40);
   assert.equal(Lang.cleanPronouns(null), "");
   assert.equal(Lang.PRONOUNS_PLACEHOLDER, "e.g. she/her, he/him, they/them");
+});
+
+/* 15 Sep 2026: two-step is opt-in per company, and while it is on the server
+   refuses the 30-day skip, so no row may claim it skips the code. */
+test("describeTrust with two-step off says nobody is asked, trusted or not", () => {
+  const off = { enforced: false };
+  assert.equal(
+    W.describeTrust(row({ trusted: true, trusted_until: iso(12) }), NOW, off),
+    "Passed a code recently. You are not asked for one at sign-in, so this makes no difference.",
+  );
+  assert.equal(W.describeTrust(row(), NOW, off), "Not asked for a code at sign-in.");
+  /* Exempt is the same for the person: no code. */
+  assert.equal(W.describeTrust(row(), NOW, { enforced: false, exempt: true }), "Not asked for a code at sign-in.");
+});
+
+test("describeTrust with two-step on never says a device skips the code", () => {
+  const on = { enforced: true };
+  assert.equal(W.describeTrust(row(), NOW, on), "Asks for a code at sign-in.");
+  assert.equal(
+    W.describeTrust(row({ trusted: true, trusted_until: iso(12) }), NOW, on),
+    "Passed a code recently (12 days of trust left), but your company asks for a code at every sign-in, so this device is asked too.",
+  );
+  assert.match(W.describeTrust(row({ trusted: true, trusted_until: iso(1) }), NOW, on), /1 day of trust left/);
+  assert.match(W.describeTrust(row({ trusted: true, trusted_until: iso(-1) }), NOW, on), /trust has run out/);
+  assert.match(W.describeTrust(row({ trusted: true, trusted_until: null }), NOW, on), /^Passed a code recently, but/);
+  /* No status (older server) fails towards asking, like sign-in. */
+  assert.equal(W.describeTrust(row(), NOW), "Asks for a code at sign-in.");
+  assert.equal(W.describeTrust(row(), NOW, null), "Asks for a code at sign-in.");
+  for (const s of [{ enforced: true }, { enforced: false }, { enforced: false, exempt: true }, undefined]) {
+    assert.doesNotMatch(W.describeTrust(row({ trusted: true, trusted_until: iso(5) }), NOW, s), /skips the code/);
+  }
+});
+
+test("describeTrustedDevicesIntro has one sentence per state and never promises a skip", () => {
+  assert.match(W.describeTrustedDevicesIntro({ enforced: true }), /asks for the code at every sign-in, so they are still asked/);
+  assert.match(W.describeTrustedDevicesIntro(null), /still asked/);
+  assert.match(W.describeTrustedDevicesIntro({ enforced: false }), /^Two-step sign-in is off, so no device is asked for a code/);
+  assert.match(W.describeTrustedDevicesIntro({ enforced: false }), /Revoke still signs any other device out/);
+  assert.match(W.describeTrustedDevicesIntro({ enforced: false, exempt: true }), /exception list/);
+  for (const s of [{ enforced: true }, { enforced: false }, { enforced: false, exempt: true }, null]) {
+    assert.doesNotMatch(W.describeTrustedDevicesIntro(s), /skip/);
+  }
+});
+
+test("describeRevoke promises a code only while two-step is on", () => {
+  assert.equal(W.describeRevoke(true, { enforced: true }), "You stay signed in here, but the next sign-in from this device asks for a code.");
+  assert.equal(W.describeRevoke(false, { enforced: true }), "Signs this device out and asks it for a code next time.");
+  assert.equal(W.describeRevoke(true, { enforced: false }), "Removes this device's trust. You stay signed in here.");
+  assert.equal(W.describeRevoke(false, { enforced: false }), "Signs this device out.");
+  assert.equal(W.describeRevoke(false, { enforced: false, exempt: true }), "Signs this device out.");
+  assert.match(W.describeRevoke(false, undefined), /asks it for a code/);
 });

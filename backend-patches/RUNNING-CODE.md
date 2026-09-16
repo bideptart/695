@@ -26,6 +26,7 @@ Until now its entire history was 29 `.bak-` files sitting beside it in `/opt`.
 | 29 Aug | 16,671 | **mcm-ucaas3 is frozen here** — byte-identical to `bak-prepatch` |
 | 30 Aug | 39,129 | **mcm-switch is here** — three lines apart, all one rewrapped comment |
 | 1 Sep | 68,491 | current on mcm-new |
+| 16 Sep | 264,934 | refreshed from production 104 (md5 66a7d0f2): everything through the park pickup empty-slot answer of 15 Sep (`switch/patch_park_pickup_empty.py`) |
 
 One lineage, three points on it. The other two boxes did not diverge; they simply
 never received the work. They are running dialplans with no business-hours or

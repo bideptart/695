@@ -115,14 +115,51 @@ test("parseRevokeId tells devices from id-less sessions and rejects junk", () =>
   assert.equal(L.parseRevokeId("x".repeat(201)).kind, "invalid");
 });
 
-test("describeTwoStep is always enforced and carries the window and the address", () => {
+/* 15 Sep 2026: the emailed code is opt-in per company, so the sentence follows
+   what sign-in decided. With no decision it is enforced - sign-in's failure
+   direction - and no sentence promises that a trusted device skips the code,
+   because while a company requires it the server refuses the 30-day skip. */
+test("describeTwoStep with no decision is enforced, with the window and the address", () => {
   const s = L.describeTwoStep(30, "a@b.co");
   assert.equal(s.enforced, true);
+  assert.equal(s.exempt, false);
   assert.equal(s.method, "email_code");
   assert.equal(s.trust_days, 30);
   assert.match(s.reason, /a@b\.co/);
-  assert.match(s.reason, /30 days/);
-  assert.match(L.describeTwoStep(7).reason, /emailed, unless/);
+  assert.match(s.reason, /^Every sign-in needs your password and a code emailed to a@b\.co\. Your company requires the code at every sign-in, so a trusted device does not skip it\.$/);
+  assert.match(L.describeTwoStep(7).reason, /code emailed\. Your company/);
+  assert.equal(L.describeTwoStep(30, "a@b.co", null).enforced, true);
+});
+
+test("describeTwoStep on: enforced, the company-requires sentence", () => {
+  const s = L.describeTwoStep(30, "a@b.co", { enforced: true, required: true, exempt: false, unreadable: false });
+  assert.equal(s.enforced, true);
+  assert.equal(s.exempt, false);
+  assert.match(s.reason, /^Every sign-in needs your password and a code emailed to a@b\.co\./);
+  assert.doesNotMatch(s.reason, /unless/);
+});
+
+test("describeTwoStep on but unreadable: enforced, and says the rule could not be read", () => {
+  const s = L.describeTwoStep(30, "a@b.co", { enforced: true, required: true, exempt: false, unreadable: true });
+  assert.equal(s.enforced, true);
+  assert.match(s.reason, /rule could not be read just now, so the code is asked for\.$/);
+});
+
+test("describeTwoStep on but exempt: off for this person, with the exception-list sentence", () => {
+  const s = L.describeTwoStep(30, "a@b.co", { enforced: false, required: true, exempt: true, unreadable: false });
+  assert.equal(s.enforced, false);
+  assert.equal(s.exempt, true);
+  assert.equal(s.reason, "Your company requires a code at sign-in, but you are on its exception list, so you sign in with your password only.");
+  assert.equal(s.trust_days, 30);
+});
+
+test("describeTwoStep off: password only, and where to turn it on", () => {
+  const s = L.describeTwoStep(30, "a@b.co", { enforced: false, required: false, exempt: false, unreadable: false });
+  assert.equal(s.enforced, false);
+  assert.equal(s.exempt, false);
+  assert.equal(s.reason, "Sign-in needs only your password. An administrator can turn on Require MFA under Company > Security.");
+  /* A decision that says off cannot be overridden into exempt by a stray flag. */
+  assert.equal(L.describeTwoStep(30, null, { enforced: true, required: true, exempt: true, unreadable: false }).exempt, false);
 });
 
 test("readTrustDays falls back to 30 on junk and honours a valid override", () => {
