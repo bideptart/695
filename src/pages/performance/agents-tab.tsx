@@ -1,5 +1,5 @@
 import TableManager from '@/components/custom/table-manager';
-import buildAgentRows from './agent-rows';
+import buildAgentRows, { AGENT_STATUS_STYLES } from './agent-rows';
 import Timer from '@/components/timer';
 import CustomAvatar from '@/components/custom/custom-avatar';
 
@@ -99,16 +99,6 @@ const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
   );
 };
 
-const STATUS_STYLES: Record<string, string> = {
-  'On Call': 'state busy',
-  Ringing: 'state acw',
-  'On Hold': 'state hold',
-  Available: 'state q',
-  Busy: 'state acw',
-  'Do Not Disturb': 'state nr',
-  Offline: 'state away',
-};
-
 export type QueueMembership = {
   uuid?: string;
   name?: string;
@@ -126,6 +116,15 @@ const TodayCell = ({ row }: { row: any }) => {
     <div className="flex flex-col" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>
       <span>On duty: {clockText(row.on_duty_s)}</span>
       <span>On calls: ≈{clockText(row.on_call_s)}</span>
+      {/* Occupancy = time on calls over time on duty. The reference products
+          include wrap-up in the numerator; ours cannot yet, so it is marked ≈
+          and reads a little low rather than being invented. Adherence needs a
+          schedule we do not hold, so it is not shown at all. */}
+      {Number(row.on_duty_s) > 0 ? (
+        <span title="Time on calls divided by time on duty, today so far">
+          Occupancy: ≈{Math.min(100, Math.round((100 * Number(row.on_call_s || 0)) / Number(row.on_duty_s)))}%
+        </span>
+      ) : null}
       <span title={breaks.map((b) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join(', ') || 'No breaks yet'}>
         Breaks: {clockText(row.break_s)}
         {breaks.length ? ` (${breaks.map((b) => `${b.reason} ${clockText(b.seconds)}`).join(', ')})` : ''}
@@ -140,13 +139,21 @@ const AgentsTab = ({
   activeQueueCalls,
   queues,
   isLoading,
+  selectedRange,
 }: {
   agentRows: any[];
   usersOnlineStatus: any[];
   activeQueueCalls: any[];
   queues: QueueMembership[];
   isLoading: boolean;
+  /* `agentRows` (and everything derived from it below — handledToday, aht,
+     incoming/outgoing, talk time) follows this range, not literally "today".
+     The labels used to say "today"/"Daily" unconditionally, which went wrong
+     the moment somebody picked "This week" — right beside "Today so far",
+     which genuinely always is today. */
+  selectedRange: { from: string; to: string };
 }) => {
+  const rangeLabel = `${selectedRange.from} – ${selectedRange.to}`;
   const rows = buildAgentRows({ agentRows, queues, usersOnlineStatus, activeQueueCalls });
   const today = useAgentDayToday();
   const [now, setNow] = useState(() => Date.now());
@@ -159,7 +166,7 @@ const AgentsTab = ({
   const onCallCount = rows.filter(
     (row) => row.status === 'On Call' || row.status === 'Ringing' || row.status === 'On Hold',
   ).length;
-  const zeroActivityCount = rows.filter((row) => row.handledToday === 0).length;
+  const zeroActivityCount = rows.filter((row) => row.isOnline && row.handledToday === 0).length;
   const noQueueCount = rows.filter((row) => row.queuesCount === 0).length;
   const ahtValues = rows.filter((row) => row.aht !== null && row.handledToday > 0);
   const weightedAhtTotal = ahtValues.reduce(
@@ -210,7 +217,7 @@ const AgentsTab = ({
       accessorKey: 'status',
       cell: ({ row }: any) => (
         <span
-          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium uppercase ${STATUS_STYLES[row.original.status] || STATUS_STYLES.Offline}`}
+          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium uppercase ${AGENT_STATUS_STYLES[row.original.status as keyof typeof AGENT_STATUS_STYLES] || AGENT_STATUS_STYLES.Offline}`}
         >
           {row.original.status}
         </span>
@@ -219,6 +226,11 @@ const AgentsTab = ({
     {
       header: 'Time in State',
       accessorKey: 'timeInStatus',
+      /* Leaderboard (8.2 / 10.5): click the header to rank by how long each
+         person has been in their state. The timer starts at callStart, so an
+         earlier start means longer in state - sort on the timestamp. */
+      enableSorting: true,
+      sortingFn: (a: any, b: any) => Number(b.original.callStart || 0) - Number(a.original.callStart || 0),
       cell: ({ row }: any) =>
         row.original.callStart ? (
           <Timer startTime={row.original.callStart} />
@@ -238,6 +250,13 @@ const AgentsTab = ({
          day); the header says which zone so nobody reads it as the company's. */
       header: `Today so far (${today.timeZone})`,
       accessorKey: 'todaySoFar',
+      /* Ranks by time on duty today; ties by time on calls. */
+      enableSorting: true,
+      sortingFn: (a: any, b: any) => {
+        const ra = today.byUser[String(a.original.uuid || a.original.user_uuid || '')] || {};
+        const rb = today.byUser[String(b.original.uuid || b.original.user_uuid || '')] || {};
+        return (Number(ra.on_duty_s) || 0) - (Number(rb.on_duty_s) || 0) || (Number(ra.on_call_s) || 0) - (Number(rb.on_call_s) || 0);
+      },
       cell: ({ row }: any) => (
         <TodayCell row={today.byUser[String(row.original.uuid || row.original.user_uuid || '')]} />
       ),
@@ -264,7 +283,7 @@ const AgentsTab = ({
       ),
     },
     {
-      header: 'Daily Stats',
+      header: `Stats (${rangeLabel})`,
       accessorKey: 'handledToday',
       cell: ({ row }: any) => (
         <div className="flex flex-col" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>
@@ -279,13 +298,20 @@ const AgentsTab = ({
   return (
     <div className="flex flex-col gap-3 px-[22px] py-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
-        <PerfStatCard label="Online" value={String(onlineCount)} sub={`of ${rows.length} agents`} />
+        {/* "Online" read as "signed in", which is a different question and a
+            much larger number - somebody signed in with the tab closed counts
+            here as Offline within seconds. Named for what it measures. */}
+        <PerfStatCard
+          label="App open now"
+          value={String(onlineCount)}
+          sub={`of ${rows.length} people`}
+        />
         <PerfStatCard
           label="Top performer"
           value={topPerformer && topPerformer.handledToday > 0 ? topPerformer.name : '—'}
           sub={
             topPerformer && topPerformer.handledToday > 0
-              ? `${topPerformer.handledToday} handled today`
+              ? `${topPerformer.handledToday} handled in range`
               : undefined
           }
         />
@@ -311,14 +337,25 @@ const AgentsTab = ({
           tone={noQueueCount > 0 ? 'warning' : 'default'}
         />
         <PerfStatCard
-          label="Talk time today"
+          label="Talk time in range"
           value={formatSecsToClock(totalTalkMinutes * 60)}
           sub="combined, all agents"
         />
       </div>
+      {/* The commonest misreading of this screen: a grey pill is taken for
+          "has not signed in", and an admin goes looking for people who are in
+          fact working with the tab closed. Live Status follows the console
+          connection, which drops within seconds of closing the tab, sleeping a
+          laptop or losing wifi, while the person stays signed in. */}
+      <p className="px-1 pb-1 text-xs" style={{ color: 'var(--ink-3)' }}>
+        Live Status follows whether someone has the console open right now, not
+        whether they are signed in. Close the tab and it turns Offline within
+        seconds, though the sign-in itself is still valid.
+      </p>
       <TableManager
         columns={columns}
         staticData={rows}
+        sortable
         loading={isLoading}
         showPagination={false}
         emptyTablePlaceholder="No agent activity yet"
