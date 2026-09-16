@@ -331,6 +331,12 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
           value: joinMenuTarget(item?.forwardValue?.value, skill),
           label: item?.forwardValue?.label,
           ...(skill ? { skill, skill_label: item?.skill?.label || '' } : {}),
+          /* Only an announcement key can bring the caller back, and the flag is
+             written only when it is on, so every key saved before this existed
+             keeps playing the recording and ending the call. */
+          ...(item?.forwardType?.value === 'MESSAGE' && item?.returnToMenu
+            ? { return_to_menu: true }
+            : {}),
         };
       }),
 
@@ -443,6 +449,7 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
       skill: splitMenuTarget(item?.value).skill
         ? { label: item?.skill_label || '', value: splitMenuTarget(item?.value).skill }
         : null,
+      returnToMenu: item?.return_to_menu === true,
     }));
 
     const genericValues = {

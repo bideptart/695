@@ -9,6 +9,7 @@ import { SettingCard } from '@/components/mcm/setting-card';
 import { useIvrMenuChecks } from '@/hooks/use-ivr-menu-checks';
 import GenericKey from './genericKeys';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import useIvrExternalForwarding from '@/hooks/use-ivr-external-forwarding';
 
 const IvrKeyPresses = ({ initialData = {} }) => {
@@ -122,6 +123,25 @@ const IvrKeyPresses = ({ initialData = {} }) => {
                   selectCustomClassSecond="w-full"
                   notInclude={hiddenForwardTypes}
                 />
+                {watch(`ivrActions.[${index}].forwardType`)?.value === 'MESSAGE' && (
+                  <div className="flex w-full min-w-0 items-center gap-3 lg:w-1/3">
+                    <Switch
+                      checked={watch(`ivrActions.[${index}].returnToMenu`) === true}
+                      onCheckedChange={(on: boolean) =>
+                        setValue(`ivrActions.[${index}].returnToMenu`, on, { shouldDirty: true })
+                      }
+                    />
+                    {/* Both endings are wanted in practice: a closing message
+                        should end the call, an opening hours message should let
+                        the caller choose again. Off is what menus have always
+                        done, so an existing key is unaffected. */}
+                    <span className="text-sm text-gray-600">
+                      {watch(`ivrActions.[${index}].returnToMenu`) === true
+                        ? 'Then back to the menu'
+                        : 'Then end the call'}
+                    </span>
+                  </div>
+                )}
                 {watch(`ivrActions.[${index}].forwardType`)?.value === 'QUEUE' && (
                   <div className="w-full lg:w-1/4">
                     <CustomSelect
