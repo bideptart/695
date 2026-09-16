@@ -332,10 +332,29 @@ const DialpadEndedScreen = ({
   const wrapupMode =
     session?.queueMetaData?.response?.settings?.after_call?.wrapup_prompt ||
     session?.campaignMetaData?.response?.dialerSetting?.wrapup_mode;
-  const wrapupDispositions: DispositionItem[] = useMemo(
-    () => sessionDispositions(session),
-    [session],
-  );
+  /* Two-level outcomes: children sit right after their parent and read
+     "Parent › Child", so "Not interested › Price" is one press, not a hunt
+     through forty flat labels. Anything whose parent is unknown is treated
+     as top level rather than hidden. */
+  const wrapupDispositions: DispositionItem[] = useMemo(() => {
+    const all = sessionDispositions(session);
+    const byId = new Map(all.map((d) => [String(d?._id || ''), d]));
+    const parents = all.filter((d) => !d?.disposition?.parent || !byId.has(String(d.disposition.parent)));
+    const children = all.filter((d) => d?.disposition?.parent && byId.has(String(d.disposition.parent)));
+    const ordered: DispositionItem[] = [];
+    parents.forEach((parent) => {
+      ordered.push(parent);
+      children
+        .filter((c) => String(c.disposition?.parent) === String(parent._id))
+        .forEach((c) =>
+          ordered.push({
+            ...c,
+            disposition: { ...c.disposition, name: `${parent.disposition?.name || ''} › ${c.disposition?.name || ''}` },
+          }),
+        );
+    });
+    return ordered;
+  }, [session]);
   /* Six on the row, the rest behind "More": enough for the common outcomes
      without turning the panel into a wall of chips. */
   const VISIBLE_DISPOSITION_COUNT = 6;

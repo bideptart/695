@@ -101,6 +101,20 @@ const readableStatus = (value: any) => {
   return raw.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 };
 
+/* The file's other columns (fields), shown as they were imported. */
+const ImportedFields = ({ fields }: { fields: Record<string, unknown> | null | undefined }) => {
+  const entries = Object.entries(fields || {}).filter(([k, v]) => k && String(v ?? '').trim());
+  if (!entries.length) return null;
+  return (
+    <div className="mt-3 rounded-xl border border-[#e3ecfb] bg-[#f8fbff] p-3">
+      <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#7e93b2]">From the list</p>
+      {entries.map(([k, v]) => (
+        <Row key={k} label={k} value={String(v)} />
+      ))}
+    </div>
+  );
+};
+
 const Row = ({ label, value }: { label: string; value: string }) => (
   <div className="flex flex-col gap-0.5 border-b border-ucass-active-bg/70 py-2 last:border-b-0 sm:flex-row sm:items-baseline sm:gap-3">
     <p className="shrink-0 text-[11px] font-medium uppercase tracking-[0.06em] text-[#7d90ab] sm:w-[132px]">
@@ -248,6 +262,8 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
           ))}
         </Section>
       ) : null}
+
+      <ImportedFields fields={(lead as any)?.fields} />
 
       {noteEntries.length || singleNote ? (
         <Section title="Notes">

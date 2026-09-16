@@ -26,7 +26,7 @@ const createSiteFormInitialState = {
   caller_id_name: '',
 };
 
-const NewSiteSteps = ({ data = {}, handleClose }: any) => {
+const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) => {
   const [currentStep, setCurrentStep] = useState(1);
   const queryClient = useQueryClient();
   const isEdit = Boolean(data?.uuid);
@@ -56,7 +56,11 @@ const NewSiteSteps = ({ data = {}, handleClose }: any) => {
     mode: 'all',
   });
 
-  const { handleSubmit, reset } = formInstance;
+  const { handleSubmit, reset, formState } = formInstance;
+
+  useEffect(() => {
+    onDirtyChange?.(formState.isDirty);
+  }, [formState.isDirty]);
 
   const stepLookUp: any = {
     1: <SiteInfo formInstance={formInstance} />,
@@ -164,7 +168,7 @@ const NewSiteSteps = ({ data = {}, handleClose }: any) => {
         <Button
           onClick={() => {
             if (currentStep === 1) {
-              handleClose();
+              onCancel ? onCancel() : handleClose();
             } else {
               setCurrentStep((prev) => prev - 1);
             }

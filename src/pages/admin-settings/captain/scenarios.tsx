@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Trash2, Plus, GitBranch, X, Search, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,9 +8,12 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { handleAlert } from '@/lib/utils';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
-import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
 import { BulkSelectBar } from '@/components/captain/BulkSelectBar';
 import { BulkDeleteDialog } from '@/components/captain/BulkDeleteDialog';
+import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 
 const HIDE_SUGGESTIONS_KEY = 'captain_scenarios_hide_suggestions';
 
@@ -83,6 +86,7 @@ const CaptainScenarios = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
@@ -100,7 +104,7 @@ const CaptainScenarios = () => {
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants/${assistantId}/scenarios`);
       const json = await res.json();
-      if (!res.ok) throw new Error(json?.message || 'Failed to load scenarios');
+      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load scenarios'));
       setScenarios(json.data || []);
       setSelectedIds(new Set());
     } catch (err: any) {
@@ -130,21 +134,27 @@ const CaptainScenarios = () => {
     );
   }, [scenarios, search]);
 
+  /* What the modal opened with, captured the same moment `form` is set. */
+  const openedFormRef = useRef(emptyForm);
+
   const openCreateModal = () => {
     setEditingId(null);
     setForm(emptyForm);
+    openedFormRef.current = emptyForm;
     setError('');
     setIsModalOpen(true);
   };
 
   const openEditModal = (s: Scenario) => {
     setEditingId(s.id);
-    setForm({
+    const nextForm = {
       title: s.title,
       description: s.description || '',
       instruction: s.instruction,
       enabled: s.enabled,
-    });
+    };
+    setForm(nextForm);
+    openedFormRef.current = nextForm;
     setError('');
     setIsModalOpen(true);
   };
@@ -161,7 +171,7 @@ const CaptainScenarios = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save');
+    if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
   };
 
   const handleSave = async () => {
@@ -183,6 +193,16 @@ const CaptainScenarios = () => {
       setIsSaving(false);
     }
   };
+
+  const { attemptClose: attemptCloseScenarioModal, discardConfirmProps: scenarioDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: JSON.stringify(form) !== JSON.stringify(openedFormRef.current),
+      onClose: () => setIsModalOpen(false),
+      headerText: editingId ? 'Discard these changes?' : 'Discard this scenario?',
+      message: editingId
+        ? "What you've changed hasn't been saved."
+        : "What you've entered hasn't been saved.",
+    });
 
   const addExample = async (ex: ScenarioForm & { tools: string[] }) => {
     if (!selectedId) return;
@@ -207,7 +227,6 @@ const CaptainScenarios = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this scenario?')) return;
     setDeletingId(id);
     try {
       await captainFetch(`${CAPTAIN_API_BASE}/assistants/${selectedId}/scenarios/${id}`, {
@@ -458,7 +477,7 @@ const CaptainScenarios = () => {
                       variant="destructiveOutline"
                       size="sm"
                       disabled={deletingId === s.id}
-                      onClick={() => handleDelete(s.id)}
+                      onClick={() => setPendingDeleteId(s.id)}
                     >
                       <Trash2 className="size-3.5" />
                       {deletingId === s.id ? 'Deleting...' : 'Delete'}
@@ -471,7 +490,7 @@ const CaptainScenarios = () => {
         )}
       </div>
 
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+      <Dialog open={isModalOpen} onOpenChange={(open) => (open ? setIsModalOpen(true) : attemptCloseScenarioModal())}>
         <DialogContent className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-2xl p-0">
           <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-100 dark:border-border bg-white dark:bg-card px-6 py-4">
             <DialogTitle className="text-base font-bold text-gray-950 dark:text-foreground">
@@ -555,7 +574,7 @@ const CaptainScenarios = () => {
           </div>
 
           <div className="sticky bottom-0 flex justify-end gap-2 border-t border-gray-100 dark:border-border bg-white dark:bg-card px-6 py-4">
-            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
+            <Button type="button" variant="outline" onClick={attemptCloseScenarioModal}>
               Cancel
             </Button>
             <Button
@@ -582,6 +601,16 @@ const CaptainScenarios = () => {
         type="scenario"
         onConfirm={handleBulkDelete}
       />
+
+      <DeleteConfirmDialog
+        open={!!pendingDeleteId}
+        onOpenChange={(open) => !open && setPendingDeleteId(null)}
+        itemLabel="scenario"
+        itemName={scenarios.find((s) => s.id === pendingDeleteId)?.title}
+        onConfirm={() => handleDelete(pendingDeleteId!)}
+      />
+
+      <AlertConfirm {...scenarioDiscardConfirmProps} />
     </div>
   );
 };

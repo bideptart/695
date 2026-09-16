@@ -1513,6 +1513,18 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/video/meeting/shared-video',
   },
+  CAMPAIGN_CHANGE_HISTORY: {
+    METHOD: 'POST',
+    URL: '/api/campaign/change-history',
+  },
+  CAMPAIGN_RESET_RESULTS: {
+    METHOD: 'POST',
+    URL: '/api/campaign/reset-results',
+  },
+  CAMPAIGN_FORCE_WRAP: {
+    METHOD: 'POST',
+    URL: '/api/campaign/force-wrap',
+  },
   ADD_RUNNING_CAMPAIGN_EVENT: {
     METHOD: 'POST',
     URL: '/api/campaign/agent/save-activity',
@@ -1948,4 +1960,9 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/tenant/queue-alerts/history',
   },
+  COMPANY_ADDON_CATALOGUE: { METHOD: 'GET', URL: '/api/company-addon/catalogue' },
+  COMPANY_ADDON_LIST: { METHOD: 'POST', URL: '/api/company-addon/list' },
+  COMPANY_ADDON_QUOTE: { METHOD: 'POST', URL: '/api/company-addon/quote' },
+  COMPANY_ADDON_BUY: { METHOD: 'POST', URL: '/api/company-addon/buy' },
+  COMPANY_ADDON_CANCEL: { METHOD: 'POST', URL: '/api/company-addon/cancel' },
 };

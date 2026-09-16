@@ -2,6 +2,8 @@ import { useState } from 'react';
 import moment from 'moment';
 
 import { Ic } from '@/components/mcm/icons';
+import { usePlatformClock } from '@/hooks/use-platform-clock';
+import { agoWords, dayTimeText } from '@/lib/platform-clock';
 import { downloadCsv } from '@/lib/csv-download';
 import { normalizeCallNumber } from '@/lib/call-number';
 import {
@@ -58,6 +60,8 @@ const AttemptsTab = ({
   isRunning: boolean;
 }) => {
   const [page, setPage] = useState(1);
+  /* Row times in the header clock's zone, each with how long ago. */
+  const { now, timeZone: clockZone, short: clockShort } = usePlatformClock(15000);
   const { data, isLoading, isFetching } = useCampaignAttempts({
     campaignId,
     page,
@@ -111,8 +115,8 @@ const AttemptsTab = ({
       >
         <span className="src">
           {fmt(contactsDialled)} contact{contactsDialled === 1 ? ' has' : 's have'} been dialled at
-          least once. This page shows every call placed to {fmt(rows.length ? data?.contactsOnPage : 0)}{' '}
-          of them, most recently dialled first.
+          least once. This page shows every call placed to{' '}
+          {fmt(rows.length ? data?.contactsOnPage : 0)} of them, most recently dialled first.
         </span>
         <span style={{ flex: 1 }} />
         <button
@@ -132,7 +136,7 @@ const AttemptsTab = ({
           <table>
             <thead>
               <tr>
-                <th style={{ width: 130 }}>Time</th>
+                <th style={{ width: 130 }}>Time ({clockShort})</th>
                 <th style={{ minWidth: 150 }}>Contact</th>
                 <th style={{ width: 160 }}>Number</th>
                 <th style={{ width: 160 }}>Result</th>
@@ -146,7 +150,16 @@ const AttemptsTab = ({
                 return (
                   <tr key={row.key}>
                     <td className="num" style={{ color: 'var(--ink-3)' }}>
-                      {row?.time ? moment(row.time).format('DD MMM HH:mm:ss') : '—'}
+                      {row?.time ? (
+                        <>
+                          {dayTimeText(row.time, clockZone, { withSeconds: true })}
+                          <div style={{ fontSize: 11, color: 'var(--ink-4)' }}>
+                            {agoWords(row.time, now)}
+                          </div>
+                        </>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td>
                       <strong>{row.contactName || 'Unknown'}</strong>

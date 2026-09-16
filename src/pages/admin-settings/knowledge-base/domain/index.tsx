@@ -3,7 +3,12 @@ import { Icon, IconName } from '@/assets/icons/icon';
 import TableManager from '@/components/custom/table-manager';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { handleAlert } from '@/lib/utils';
+import {
+  getCaptainWidgetToken,
+  handleAlert,
+  injectCaptainWidget,
+  removeCaptainWidget,
+} from '@/lib/utils';
 import { deleteAIDomain, getAgentList, getAIDomainList } from '@/services/api';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomTooltip from '@/components/custom/custom-tooltip';
@@ -14,7 +19,6 @@ import WidgetViewModal from '../ai-agent/modal/widget-view-modal';
 import AddDomainModal from './modals/add-domain-modal';
 import TestTalkModal from './modals/test-talk-modal';
 import { useCompanyFeatures } from '@/hooks/rbac';
-import { getAi360WidgetKey, getChatWidgetScriptSrc } from '../ai-agent/chat-agent-configure-modal';
 
 const EMBED_SCRIPT_ID = 'ai-domain-test-embed-script';
 
@@ -37,6 +41,9 @@ const unloadEmbedScript = () => {
       '[data-ai-widget], [id^="ai-widget"], [id^="mcm-widget"], [id^="ai360-widget-"]',
     )
     .forEach((el) => el.remove());
+
+  // Tear down Captain's floatchat widget too (the live replacement).
+  removeCaptainWidget();
 };
 
 function AIDomain() {
@@ -110,39 +117,23 @@ function AIDomain() {
       const agent = agentList?.find(
         (a: any) => a?._id === agentId || a?.agent_uuid === agentId || a?.id === agentId,
       );
-      console.log(agent, 'rowData3', agentId, 'agentList', agentList);
-      const widgetKey = getAi360WidgetKey(agent || rowData);
-      const widgetScriptSrc = getChatWidgetScriptSrc();
+      const captainToken = getCaptainWidgetToken(agent || rowData);
 
-      if (!widgetKey) {
-        handleAlert({ text: 'Widget key is missing for this agent.', type: 'error' });
+      if (!captainToken) {
+        handleAlert({
+          text: "This agent isn't connected to a chat widget yet.",
+          type: 'error',
+        });
         return;
       }
 
-      if (!widgetScriptSrc) {
-        handleAlert({ text: 'Widget URL is missing.', type: 'error' });
-        return;
-      }
-
-      const script = document.createElement('script');
-      script.id = EMBED_SCRIPT_ID;
-      script.src = widgetScriptSrc;
-      script.setAttribute('data-widget-mode', 'chat');
-      script.setAttribute('data-widget-key', widgetKey);
-      script.setAttribute('data-position', 'bottom-right');
-      script.setAttribute('data-label', 'Need Help?');
-      script.async = true;
-      script.type = 'text/javascript';
-      script.onload = () => {
-        setTimeout(() => {
-          const widgetId = `ai360-widget-chat-${widgetKey.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-          document.getElementById(widgetId)?.querySelector('button')?.click();
-        }, 0);
-      };
-
-      console.log(script, 'rowData4');
-
-      document.body.appendChild(script);
+      injectCaptainWidget(captainToken, {
+        launcherTitle: (agent || rowData)?.agentName || (agent || rowData)?.name || '',
+        onError: () => {
+          unloadEmbedScript();
+          handleAlert({ text: 'Failed to load chat widget. Please try again.', type: 'error' });
+        },
+      });
 
       setSelectedRowData(rowData);
       setActiveEmbedId(rowId);

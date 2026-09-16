@@ -13,6 +13,14 @@ import {
   setActiveCallTab,
   showPushNotification,
 } from '@/lib/utils';
+import {
+  EndedCall,
+  isAuthoritativeSnapshot,
+  reconcileLiveCallSnapshot,
+  rememberEndedCall,
+  touchLiveCall,
+  withCallParties,
+} from '@/lib/live-call-board';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useEffect, useState, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -909,6 +917,9 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   const [recentTasks, setRecentTasks] = useState<any[]>([]);
   const [liveCalls, setLiveCalls] = useState<any[]>([]);
   const [liveQueueCalls, setLiveQueueCalls] = useState<any[]>([]);
+  /* Hang-ups the board has seen in the last half minute; a switch snapshot taken
+     while a channel tears down must not bring the call back (lib/live-call-board). */
+  const endedLiveCallsRef = useRef<EndedCall[]>([]);
   const [activeCampaigns, setActiveCampaigns] = useState<any[]>([]);
   const [campaignCallFlowFunnel, setCampaignCallFlowFunnel] = useState<any>(null);
   const [campaignAgents, setCampaignAgents] = useState<any>(null);
@@ -1953,7 +1964,10 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
         };
 
         const upsertCallCenterCall = (rawPayload: any) => {
-          const payload = normalizeCallCenterPayload(rawPayload);
+          /* Stamped as confirmed now, so a switch snapshot taken a moment
+             before the switch listed this call cannot remove it. */
+          const parsed = normalizeCallCenterPayload(rawPayload);
+          const payload = parsed ? touchLiveCall(withCallParties(parsed)) : parsed;
           const id = getCallCenterSessionId(payload);
           if (!payload || !id) return;
 
@@ -1964,7 +1978,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
         // Sentiment updates are supplemental data, not lifecycle events. They must not
         // re-create a call that has already been removed by a call-end event.
         const updateExistingCallCenterCall = (rawPayload: any) => {
-          const payload = normalizeCallCenterPayload(rawPayload);
+          const parsed = normalizeCallCenterPayload(rawPayload);
+          const payload = parsed ? touchLiveCall(parsed) : parsed;
           const id = getCallCenterSessionId(payload);
           if (!payload || !id) return;
 
@@ -2022,6 +2037,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
           const payload = normalizeCallCenterPayload(data);
           const id = getCallCenterSessionId(payload);
           if (!payload || !id) return;
+          endedLiveCallsRef.current = rememberEndedCall(endedLiveCallsRef.current, payload);
           setLiveCalls((prev: any[]) =>
             (Array.isArray(prev) ? prev : []).filter(
               (item) => !shouldRemoveCallCenterSession(item, payload),
@@ -2122,11 +2138,25 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
             meeting: data?.meeting || 0,
           });
         });
+        /* Two services answer this: campaign-api with its campaign-only
+           live_calls list, and socket-api with the switch's own verified list.
+           Replacing the board with whichever came last wiped every inbound,
+           extension and outbound call five seconds after the events had shown
+           it. Fold the snapshot in instead; only the verified switch list may
+           take a call off (lib/live-call-board.ts). */
         getSocketConnection.on(chatEvents.DASH_LIVE_CALLS_RESPONSE, (data: any) => {
-          console.log('dash-live-calls-response', data);
           setCampaignLiveCallsData(data);
-          const result = data?.data?.result || [];
-          setEventLiveCallsData(Array.isArray(result) ? result : []);
+          const result = data?.data?.result;
+          const rows = Array.isArray(result) ? result : [];
+          const now = Date.now();
+          endedLiveCallsRef.current = rememberEndedCall(endedLiveCallsRef.current, null as any, now);
+          const meta = {
+            authoritative: isAuthoritativeSnapshot(data),
+            now,
+            recentlyEnded: endedLiveCallsRef.current,
+          };
+          setEventLiveCallsData((prev: any[]) => reconcileLiveCallSnapshot(prev, rows, meta));
+          setLiveCalls((prev: any[]) => reconcileLiveCallSnapshot(prev, rows, meta));
         });
         getSocketConnection.on(chatEvents.LIVE_QUEUE_CALLS_RESPONSE, (data: any) => {
           console.log('dash-live-queue-calls-response', data);

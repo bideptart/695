@@ -153,6 +153,10 @@ interface InitialStateType {
   };
   isVideoCall: boolean;
   isCallEnded: boolean;
+  isSelfViewHidden: boolean;
+  isConnectionInterrupted: boolean;
+  isRoomLocked: boolean;
+  isScreenShareRestricted: boolean;
 }
 interface JitsiContextType extends InitialStateType {
   isJitsiLoaded: boolean;
@@ -184,6 +188,11 @@ interface JitsiContextType extends InitialStateType {
   disableScreenShare: () => void;
   muteParticipantMic: (val: string) => void;
   muteParticipantCam: (val: string) => void;
+  muteEveryone: () => void;
+  toggleSelfView: () => void;
+  toggleRoomLock: () => Promise<void>;
+  toggleScreenShareRestriction: () => void;
+  clearPresentationFocus: () => void;
   sendChatMessage: (val: any) => void;
   approveRoomAccessFromLobby: (val: any) => void;
   declineRoomAccessFromLobby: (val: any) => void;
@@ -260,6 +269,11 @@ export const JitsiContext = createContext<JitsiContextType>({
   disableScreenShare: () => void 0,
   muteParticipantMic: () => void 0,
   muteParticipantCam: () => void 0,
+  muteEveryone: () => void 0,
+  toggleSelfView: () => void 0,
+  toggleRoomLock: async () => void 0,
+  toggleScreenShareRestriction: () => void 0,
+  clearPresentationFocus: () => void 0,
   sendChatMessage: () => void 0,
   sendHandRaisedEvent: () => void 0,
   sendEmojiReaction: () => void 0,
@@ -360,6 +374,10 @@ export const JitsiContext = createContext<JitsiContextType>({
   },
   isVideoCall: false,
   isCallEnded: false,
+  isSelfViewHidden: false,
+  isConnectionInterrupted: false,
+  isRoomLocked: false,
+  isScreenShareRestricted: false,
 });
 
 const handleHandRaised = (state: any, user: any, val: string) => {
@@ -660,6 +678,10 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     },
     isVideoCall: false,
     isCallEnded: false,
+    isSelfViewHidden: false,
+    isConnectionInterrupted: false,
+    isRoomLocked: false,
+    isScreenShareRestricted: false,
   });
   const [audioLevels, setAudioLevels] = useState<Record<string, number>>({});
   const {
@@ -2008,6 +2030,10 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const enableScreenShare = async () => {
+    if (state.isScreenShareRestricted && !state.isHost) {
+      handleAlert({ text: 'The host has turned off screen sharing for participants', type: 'error' });
+      return;
+    }
     if (state.whiteBoardState?.isWhiteBoardopen) {
       handleAlert({ text: 'Cannot share screen while whiteboard is active', type: 'error' });
       return;
@@ -2431,6 +2457,23 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
           });
         }
       });
+      /* The JVB link dropping is not the same as leaving: lib-jitsi-meet keeps
+         the conference object and reconnects on its own. Without these two the
+         meeting simply freezes with no explanation, which reads as a crash. */
+      room.on(window.JitsiMeetJS.events.conference.LOCK_STATE_CHANGED, (locked: boolean) => {
+        setState((prev) => ({ ...prev, isRoomLocked: Boolean(locked) }));
+      });
+
+      room.on(window.JitsiMeetJS.events.conference.CONNECTION_INTERRUPTED, () => {
+        console.warn('CONNECTION_INTERRUPTED');
+        setState((prev) => ({ ...prev, isConnectionInterrupted: true }));
+      });
+
+      room.on(window.JitsiMeetJS.events.conference.CONNECTION_RESTORED, () => {
+        console.warn('CONNECTION_RESTORED');
+        setState((prev) => ({ ...prev, isConnectionInterrupted: false }));
+      });
+
       room.on(window.JitsiMeetJS.events.conference.DOMINANT_SPEAKER_CHANGED, (id: string) => {
         console.log('DOMINANT_SPEAKER_CHANGED', id);
         setState((prev) => ({ ...prev, dominantSpeaker: id }));
@@ -2842,6 +2885,13 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
               };
             });
           }
+          if (key === 'SCREEN_SHARE_RESTRICTED') {
+            const restricted = newKey === 'true';
+            const senderIsHost = participantProperties?.get?.('isHost') === 'true';
+            if (senderIsHost) {
+              setState((prev) => ({ ...prev, isScreenShareRestricted: restricted }));
+            }
+          }
           if (key === 'HAND_RAISED') {
             setState((prev) => ({
               ...prev,
@@ -2885,6 +2935,104 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     },
     [state.roomInstance],
   );
+
+  /* Mute every other participant at once. Each client already listens for
+     MUTE_ALL_MIC and mutes its own track, so this only has to fan the message
+     out; the host is not in participantsIds and so stays unmuted, which is the
+     behaviour people expect from "mute everyone". */
+  const muteEveryone = useCallback(() => {
+    if (!state.roomInstance || !state.roomInstance.isJoined()) return;
+
+    const ids = Array.from(state.participantsIds || []);
+    if (!ids.length) {
+      handleAlert({ type: 'info', text: 'There is nobody else in the meeting to mute' });
+      return;
+    }
+
+    let sent = 0;
+    ids.forEach((id) => {
+      try {
+        state.roomInstance.sendMessage({ type: 'MUTE_ALL_MIC' }, id);
+        sent += 1;
+      } catch (err) {
+        console.error('Failed to send MUTE_ALL_MIC', id, err);
+      }
+    });
+
+    if (sent) {
+      handleAlert({
+        type: 'success',
+        text: `Muted ${sent} participant${sent === 1 ? '' : 's'}`,
+      });
+    } else {
+      handleAlert({ type: 'error', text: 'Could not mute participants. Please try again.' });
+    }
+  }, [state.roomInstance, state.participantsIds]);
+
+  const toggleSelfView = useCallback(() => {
+    setState((prev) => ({ ...prev, isSelfViewHidden: !prev.isSelfViewHidden }));
+  }, []);
+
+  /* XMPP has no "locked" flag of its own - a locked room is one with a password.
+     Locking with a secret nobody was given is therefore how "nobody else may
+     join" is expressed. The meeting password used at the green room is checked
+     by our own API and never reaches Prosody, so this cannot collide with it.
+
+     room.lock() rejects unless the caller is the XMPP moderator, and our isHost
+     is an app-level flag rather than a token claim, so the two can disagree.
+     The rejection is surfaced verbatim rather than swallowed. */
+  const toggleRoomLock = useCallback(async () => {
+    const room = state.roomInstance;
+    if (!room || !room.isJoined?.()) return;
+
+    const nextLocked = !state.isRoomLocked;
+
+    try {
+      if (nextLocked) {
+        const secret = `lk-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+        await room.lock(secret);
+      } else {
+        await room.unlock();
+      }
+
+      setState((prev) => ({ ...prev, isRoomLocked: nextLocked }));
+      handleAlert({
+        type: 'success',
+        text: nextLocked
+          ? 'Meeting locked. Nobody new can join.'
+          : 'Meeting unlocked. People can join again.',
+      });
+    } catch (err: any) {
+      const reason = String(err?.message || err || '');
+      handleAlert({
+        type: 'error',
+        text: reason.toLowerCase().includes('moderator')
+          ? 'Only the meeting moderator can lock this meeting.'
+          : 'Could not change the meeting lock. Please try again.',
+      });
+    }
+  }, [state.roomInstance, state.isRoomLocked]);
+
+  /* Announced as a participant property so it survives late joiners: anyone
+     arriving reads the host's current value off the roster rather than needing
+     to have been present when it was set. */
+  const toggleScreenShareRestriction = useCallback(() => {
+    const room = state.roomInstance;
+    if (!room || !room.isJoined?.()) return;
+
+    const next = !state.isScreenShareRestricted;
+    try {
+      room.setLocalParticipantProperty('SCREEN_SHARE_RESTRICTED', `${next}`);
+      setState((prev) => ({ ...prev, isScreenShareRestricted: next }));
+      handleAlert({
+        type: 'success',
+        text: next ? 'Only you can share the screen now.' : 'Anyone can share the screen now.',
+      });
+    } catch (err) {
+      console.error('Failed to set SCREEN_SHARE_RESTRICTED', err);
+      handleAlert({ type: 'error', text: 'Could not change screen sharing. Please try again.' });
+    }
+  }, [state.roomInstance, state.isScreenShareRestricted]);
 
   const initConference = useCallback(
     async (subject: string, options?: { withVideo?: boolean }) => {
@@ -3631,6 +3779,25 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     [state.roomInstance, state.userName],
   );
 
+  /* currentActiveScreenShareId carries two different meanings: who is really
+     sharing a desktop, and who the viewer clicked to enlarge. RemoteTrackContainer
+     hides whoever it names, so leaving presentation view without clearing a
+     click-focus made that participant's tile disappear from the gallery
+     entirely. Only a focus with no live desktop track behind it is a click, so
+     only that one is safe to clear - a real screen share must stay focused. */
+  const clearPresentationFocus = useCallback(() => {
+    setState((prev) => {
+      const id = prev.currentActiveScreenShareId;
+      if (!id) return prev;
+
+      const desktop = prev.remoteTracks?.[id]?.desktop;
+      const isRealScreenShare = Boolean(desktop) && !desktop?.muted && !desktop?.isMuted?.();
+      if (isRealScreenShare) return prev;
+
+      return { ...prev, currentActiveScreenShareId: '' };
+    });
+  }, []);
+
   const handlePresentatingView = (id: string = '') => {
     setState((prev) => ({
       ...prev,
@@ -3677,6 +3844,11 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         disableScreenShare,
         muteParticipantMic,
         muteParticipantCam,
+        muteEveryone,
+        toggleSelfView,
+        toggleRoomLock,
+        toggleScreenShareRestriction,
+        clearPresentationFocus,
         sendChatMessage,
         sendHandRaisedEvent,
         sendEmojiReaction,

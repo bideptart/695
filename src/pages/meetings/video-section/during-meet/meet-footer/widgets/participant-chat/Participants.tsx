@@ -26,6 +26,7 @@ const Participants = () => {
     participantsListing,
     muteParticipantCam,
     muteParticipantMic,
+    muteEveryone,
     roomAccessRequests,
     approveRoomAccessFromLobby,
     declineRoomAccessFromLobby,
@@ -57,8 +58,26 @@ const Participants = () => {
     }
   };
 
+  const otherParticipantCount = participantsListing?.length || 0;
+
   return (
     <div className="w-full flex flex-col gap-5 overflow-y-auto h-[calc(100vh_-_22.9rem)] py-2">
+      {isHost && otherParticipantCount > 0 && (
+        <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+          <p className="text-xs text-gray-500">
+            {otherParticipantCount} other {otherParticipantCount === 1 ? 'person' : 'people'}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            onClick={() => muteEveryone()}
+          >
+            <LucideMicOff className="w-3.5 h-3.5" />
+            Mute everyone
+          </Button>
+        </div>
+      )}
       <ul className="flex flex-col gap-3 overflow-y-auto w-full h-full  py-2" role="list">
         {/* <ul
         className="flex flex-col gap-3 overflow-y-auto w-full h-full max-h-[calc(100vh_-_22rem)] py-2"

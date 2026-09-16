@@ -8,6 +8,8 @@ const pro = { uuid: 'p', plan_name: 'Pro', licenses: 50, cost: [{ type: 'MONTHLY
 console.log('  --- steps ---');
 t('trial asks for a card after the team questions', f.stepsFor('trial').join() === 'account,verify,team,payment,creating,number');
 t('a no-fee plan goes straight to setup', f.stepsFor('free').join() === 'account,verify,creating,number');
+t('the admin can switch the trial card off per plan', f.stepsFor('trial', { trialNeedsCard: false }).join() === 'account,verify,team,creating,number' && f.trialNeedsCard({ trial_requires_card: 'N' }) === false && f.trialNeedsCard({}) === true && f.trialNeedsCard({ trial_requires_card: 'Y' }) === true);
+t('next step after verify follows the switch', f.nextStep('trial', 'team', { trialNeedsCard: false }) === 'creating' && f.nextStep('trial', 'team') === 'payment' && f.railIndexFor('trial', 'done', { trialNeedsCard: false }) === 5);
 t('buy now goes through payment and review', f.stepsFor('buy').join() === 'account,verify,plan,payment,creating,number');
 t('next and previous walk the list', f.nextStep('buy', 'verify') === 'plan' && f.prevStep('buy', 'plan') === 'verify' && f.nextStep('trial', 'number') === null && f.prevStep('trial', 'account') === null);
 console.log('  --- which plans the flow can sell ---');
@@ -16,7 +18,8 @@ const brokenRow = { uuid: 'u', plan_name: 'Ultimate', cost: [{ type: 'MONTHLY', 
 t('a priced plan is sellable', f.planSellable(pro) === true);
 t('a free plan is not sold, it is free', f.planSellable(basicRow) === false && f.isFreePlan(basicRow) === true && f.isFreePlan(pro) === false);
 t('nonsense price rows are not sellable', f.planSellable(brokenRow) === false && f.planSellable({ uuid: 'x', plan_name: 'X' }) === false);
-t('buy becomes free for a no-fee plan, trial stays trial', f.effectivePath('buy', basicRow) === 'free' && f.effectivePath('buy', pro) === 'buy' && f.effectivePath('trial', basicRow) === 'trial');
+t('buy becomes free for a no-fee plan, trial stays trial on a plan with one', f.effectivePath('buy', basicRow) === 'free' && f.effectivePath('buy', pro) === 'buy' && f.effectivePath('trial', { ...basicRow, trial_period: 7 }) === 'trial' && f.effectivePath('trial', { ...pro, trial_period: 14 }) === 'trial');
+t('a trial link on a plan with no trial buys instead (the server refuses PLAN_HAS_NO_TRIAL)', f.effectivePath('trial', { ...pro, trial_period: 0 }) === 'buy' && f.effectivePath('trial', { ...pro, trial_period: null }) === 'buy' && f.effectivePath('trial', basicRow) === 'free' && f.planHasTrial({ trial_period: 14 }) && !f.planHasTrial({ trial_period: 0 }));
 t('cycles with a real price only', f.cyclesFor(pro).join() === 'YEARLY,MONTHLY' && f.cyclesFor({ ...pro, cost: [{ type: 'MONTHLY', original_price: 30 }, { type: 'YEARLY', original_price: 0 }] }).join() === 'MONTHLY');
 t('trial link without a plan lands on the plan with a trial', f.trialPlanOf([basicRow, { ...pro, uuid: 'p1', trial_period: 0 }, { ...pro, trial_period: 14 }]).uuid === 'p' && f.trialPlanOf([basicRow]) === null);
 t('trial end date counts the plan days', f.trialEndsOn({ trial_period: 14 }, new Date(2026, 8, 11)) === 'September 25, 2026' && f.trialEndsOn({}, new Date(2026, 8, 11)) === 'September 11, 2026');
@@ -50,7 +53,10 @@ const st = f.numberScreenState({ auth: { uuid: 'u', company_uuid: 'c' }, token: 
 t('number screen state matches the old hand-off', st.signUpResponseData.current.token === 'tok' && st.accessToken === 'tok' && st.planUuid === 'p' && st.isLogin === false);
 console.log('  --- the number step ---');
 t('rail: exists sits on account, done sits past the end', f.railIndexFor('trial', 'exists') === 0 && f.railIndexFor('trial', 'done') === 6 && f.railIndexFor('buy', 'creating') === 4);
-t('countries: plan list first, then the general list, de-duplicated and upper-cased', f.numberCountryOptions([{ country_name: 'United States', country_code_iso2: 'us' }, { country_name: 'United States', country_code_iso2: 'US' }], [{ name: 'Canada', isoCode: 'CA' }]).map((c) => c.value).join() === 'US' && f.numberCountryOptions([], [{ name: 'Canada', isoCode: 'CA' }, { name: '', isoCode: 'XX' }]).map((c) => c.label).join() === 'Canada');
+t('countries: plan list first, de-duplicated and upper-cased', f.numberCountryOptions([{ country_name: 'United States', country_code_iso2: 'us' }, { country_name: 'United States', country_code_iso2: 'US' }], [{ name: 'Canada', isoCode: 'CA' }]).map((c) => c.value).join() === 'US');
+t('countries: only the allow-list comes out, so Canada is dropped and the United States kept', f.SIGNUP_NUMBER_COUNTRIES.join() === 'US' && f.numberCountryOptions([{ country_name: 'Canada', country_code_iso2: 'CA' }, { country_name: 'United States', country_code_iso2: 'US' }], []).map((c) => c.value).join() === 'US' && f.isSignupNumberCountry('us') === true && f.isSignupNumberCountry('CA') === false);
+t('countries: the general list is narrowed the same way', f.numberCountryOptions([], [{ name: 'Canada', isoCode: 'CA' }, { name: 'United States', isoCode: 'us' }, { name: '', isoCode: 'XX' }]).map((c) => c.label).join() === 'United States');
+t('countries: nothing allowed in either list, or nothing at all, gives the United States alone', JSON.stringify(f.numberCountryOptions([{ country_name: 'Canada', country_code_iso2: 'CA' }], [{ name: 'Canada', isoCode: 'CA' }])) === '[{"label":"United States","value":"US"}]' && JSON.stringify(f.numberCountryOptions([], [])) === '[{"label":"United States","value":"US"}]' && JSON.stringify(f.numberCountryOptions(null, undefined)) === '[{"label":"United States","value":"US"}]');
 t('type labels', f.numberTypeLabel('Toll-free') === 'Toll-free' && f.numberTypeLabel('local') === 'Local' && f.numberTypeLabel('Mobile') === 'Mobile');
 const stage = (o) => f.numberListStage({ typeId: 't', loading: false, source: 'empty', regionId: '', areaId: '', groupId: '', groupCount: 0, count: 0, ...o });
 t('stage: nothing until a type is picked, then loading', stage({ typeId: '' }) === 'choose-type' && stage({ loading: true }) === 'loading');
@@ -77,6 +83,11 @@ t('money has two decimals', f.money(22.5) === '$22.50' && f.money(2) === '$2.00'
 t('seat entry says when it clamps', f.seatEntry('999', pro).seats === 50 && f.seatEntry('999', pro).note.includes('up to 50') && f.seatEntry('', pro).seats === 1 && f.seatEntry('', pro).note.includes('set to 1') && f.seatEntry('5', pro).note === '');
 console.log('  --- the link ---');
 t('buy unless the link says trial', f.pathFromParams(null) === 'buy' && f.pathFromParams('false') === 'buy' && f.pathFromParams('true') === 'trial' && f.pathFromParams('TRUE') === 'trial');
+const ultimateRow = { ...brokenRow, trial_period: 0 };
+t('the linked plan wins when the flow can sell it', f.choosePlan([ultimateRow, pro, basicRow], 'p', 'buy').uuid === 'p' && f.choosePlan([ultimateRow, pro, basicRow], 'b', 'buy').uuid === 'b');
+t('a linked plan priced on a quote falls back to the first sellable plan', f.choosePlan([ultimateRow, pro], 'u', 'buy').uuid === 'p' && f.choosePlan([ultimateRow], 'u', 'buy') === null);
+t('a trial link without a usable plan lands on the sellable plan with a trial', f.choosePlan([ultimateRow, { ...pro, uuid: 'p0', trial_period: 0 }, { ...pro, trial_period: 14 }], '', 'trial').uuid === 'p' && f.choosePlan([ultimateRow, { ...pro, uuid: 'p0', trial_period: 0 }], 'nonsense', 'trial').uuid === 'p0');
+t('the note says when the linked plan is on a quote or has no trial', f.planLinkNote('u', [ultimateRow, pro], pro, 'buy').includes('priced on a quote') && f.planLinkNote('p', [ultimateRow, pro], { ...pro, trial_period: 0 }, 'trial').includes('no free trial') && f.planLinkNote('p', [pro], { ...pro, trial_period: 14 }, 'trial') === '');
 t('plan link note only for an unknown plan', f.planLinkNote('nonsense', [pro], pro).includes('out of date') && f.planLinkNote('p', [pro], pro) === '' && f.planLinkNote('', [pro], pro) === '' && f.planLinkNote('x', [], null) === '');
 t('trial heading never invents a length', f.trialHeading({ trial_period: 14 }) === 'Start your 14-day free trial' && f.trialHeading({ trial_period: 0 }) === 'Start your free trial' && f.trialHeading(null) === 'Start your free trial');
 console.log('  --- carrying on after a reload ---');

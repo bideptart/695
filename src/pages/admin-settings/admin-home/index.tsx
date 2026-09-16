@@ -4,6 +4,8 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
 import Loader from '@/components/custom/loader';
 import { Ic } from '@/components/mcm/icons';
+import { Icon } from '@/assets/icons/icon';
+import type { IconType } from '@/assets/icons/type';
 import { adminSettingArr, canShowItem } from '../sidebar';
 import { useAdminShortcuts } from '../use-admin-shortcuts';
 import '@/components/mcm/mcm-page.css';
@@ -117,13 +119,18 @@ const AdminHome = () => {
   return (
     <section className="mcm-adminhome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="mcm-adminhome-head">
-        <div>
-          <div className="mcm-adminhome-eyebrow">Admin</div>
-          <h1>Everything you administer</h1>
-          <p>
-            {allEntries.length} screens across {groups.length} areas. Only what your role can reach
-            is listed.
-          </p>
+        <div className="mcm-adminhome-title">
+          <span className="mcm-adminhome-mark">
+            <Ic n="grid" size={17} />
+          </span>
+          <div>
+            <div className="mcm-adminhome-eyebrow">Admin</div>
+            <h1>Everything you administer</h1>
+            <p>
+              {allEntries.length} screens across {groups.length} areas. Only what your role can
+              reach is listed.
+            </p>
+          </div>
         </div>
         <div className="mcm-adminhome-search">
           <Ic n="search" size={15} />
@@ -160,11 +167,20 @@ const AdminHome = () => {
             <div className="mcm-admingrid">
               {visibleGroups.map((group) => (
                 <div className="mcm-admincard" key={group.title}>
-                  <div className="mcm-admincard-h">{group.title}</div>
+                  <div className="mcm-admincard-h">
+                    <span className="mcm-admincard-icon">
+                      <Icon name={group.icon as IconType} className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="mcm-admincard-title">{group.title}</span>
+                    <span className="mcm-admincard-count">{group.entries.length}</span>
+                  </div>
                   <ul>
                     {group.entries.map((entry) => (
                       <li key={entry.path}>
-                        <Link to={entry.path}>{entry.title}</Link>
+                        <Link to={entry.path}>
+                          <span>{entry.title}</span>
+                          <Ic n="chev" size={13} className="mcm-admincard-go" />
+                        </Link>
                       </li>
                     ))}
                   </ul>
@@ -172,18 +188,28 @@ const AdminHome = () => {
               ))}
             </div>
           ) : (
-            <p className="mcm-adminhome-empty">Nothing matches “{search}”.</p>
+            <p className="mcm-adminhome-empty">
+              <Ic n="search" size={20} />
+              Nothing matches “{search}”.
+            </p>
           )
         ) : recentEntries.length ? (
           <div className="mcm-admingrid">
             <div className="mcm-admincard">
-              <div className="mcm-admincard-h">Recently used</div>
+              <div className="mcm-admincard-h">
+                <span className="mcm-admincard-icon">
+                  <Ic n="clock" size={14} />
+                </span>
+                <span className="mcm-admincard-title">Recently used</span>
+                <span className="mcm-admincard-count">{recentCount}</span>
+              </div>
               <ul>
                 {recentEntries.map((entry) => (
                   <li key={entry.path}>
                     <Link to={entry.path}>
-                      {entry.title}
+                      <span>{entry.title}</span>
                       <span className="mcm-admincard-group">{entry.group}</span>
+                      <Ic n="chev" size={13} className="mcm-admincard-go" />
                     </Link>
                   </li>
                 ))}
@@ -191,7 +217,10 @@ const AdminHome = () => {
             </div>
           </div>
         ) : (
-          <p className="mcm-adminhome-empty">Screens you open will show up here.</p>
+          <p className="mcm-adminhome-empty">
+            <Ic n="clock" size={20} />
+            Screens you open will show up here.
+          </p>
         )}
       </div>
     </section>

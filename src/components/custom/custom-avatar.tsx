@@ -75,6 +75,11 @@ interface AvatarProps {
   type?: string;
   grouped?: boolean;
   isActivityInfo?: boolean;
+  /* Set where the avatar is decoration rather than something to open - the
+     profile menu, for one. Clicking an avatar normally enlarges the picture,
+     which in that menu swallowed the click: people aiming for their profile
+     details got a full-screen photo and had to dismiss it and click again. */
+  disablePreview?: boolean;
   textClass?: string;
 }
 const CustomAvatar = ({
@@ -86,6 +91,7 @@ const CustomAvatar = ({
   grouped = false,
   type = 'profile',
   isActivityInfo = true,
+  disablePreview = false,
   textClass,
 }: AvatarProps) => {
   const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
@@ -185,6 +191,13 @@ const CustomAvatar = ({
   const lightColor = darkenColor(`${nameColour}`, 90);
   const darkColor = lightenColorWithAlpha(`${nameColour}`, 5);
 
+  /* The two things a click on an avatar can do, named once so the cursor and
+     the handler cannot disagree about whether it is clickable. */
+  const canPreview = !disablePreview && Boolean(image) && Boolean(mediaUrl) && !hasImageError;
+  const canOpenActivity = Boolean(
+    activeUser && activeUser?.sessions?.length && isActivityInfo && !grouped,
+  );
+
   const handleAvatarImageError = () => {
     setHasImageError(true);
     setMediaUrl('');
@@ -207,12 +220,17 @@ const CustomAvatar = ({
           height: `${size}px`,
           background: '#FFFFFF',
         }}
-        className={`rounded-full border border-white relative cursor-pointer`}
+        /* A pointer cursor only when a click actually does something. With the
+           preview off and no activity panel to open, this is a picture, and
+           saying "click me" when nothing happens is its own small lie. */
+        className={`rounded-full border border-white relative ${
+          canPreview || canOpenActivity ? 'cursor-pointer' : 'cursor-default'
+        }`}
         onClick={(e) => {
-          if (image && mediaUrl && !hasImageError) {
+          if (canPreview) {
             e.stopPropagation();
             setIsLightboxOpen(true);
-          } else if (activeUser && activeUser?.sessions?.length && isActivityInfo && !grouped) {
+          } else if (canOpenActivity) {
             setModalState({ isModalOpen: true, selectedUser: activeUser });
           }
         }}

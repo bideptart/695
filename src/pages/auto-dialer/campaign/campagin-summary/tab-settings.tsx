@@ -241,12 +241,20 @@ const SettingsTab = ({
             <Row label="Contacts held per agent">
               <span className="num">{num(dialer?.agent_contact_limit) || <Dash />}</span>
             </Row>
-            <Row label="Answering machine detection">
+            {/* It IS enforced: the switch's detector logs a verdict and the
+                engine writes a MACHINE outcome from it (proven on live calls,
+                15 Sep 2026). The old "not enforced yet" tag was stale. What
+                each answer costs the campaign is on the Settings step. */}
+            <Row label="Screen out answering machines">
               {dialer?.answering_detection_machine?.enabled ||
               dialer?.answering_detection_machine?.enable ? (
-                <span className="tag warn">set, not enforced yet</span>
+                <span className="tag warn" title="Machines are caught before they reach an agent. Everyone who answers waits about 4.4 seconds for an agent while the switch listens.">
+                  on · answer takes ~4.4s
+                </span>
               ) : (
-                <span className="tag neu">off</span>
+                <span className="tag pos" title="Agents hear an answering machine themselves and hang up. Whoever answers reaches an agent in about 0.9 seconds.">
+                  off · answer takes ~0.9s
+                </span>
               )}
             </Row>
           </div>

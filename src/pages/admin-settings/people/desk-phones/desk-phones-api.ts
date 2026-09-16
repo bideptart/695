@@ -186,6 +186,12 @@ export const updateDeskPhone = async (
 ): Promise<DeskPhone> =>
   unwrap(await apiClient({ method: 'POST', url: `${BASE}/update`, data: patch, hideToastOnError: true } as CustomAxiosRequestConfig));
 
+/* SIP check-sync to a phone that is registered right now: it re-fetches its
+   settings, and some models restart to apply them. The server refuses, in
+   plain words, when the phone is not registered or the switch is silent. */
+export const resyncDeskPhone = async (uuid: string): Promise<{ uuid: string; login: string; realm: string }> =>
+  unwrap(await apiClient({ method: 'POST', url: `${BASE}/resync`, data: { uuid }, hideToastOnError: true } as CustomAxiosRequestConfig));
+
 export const deskPhoneCredentials = async (uuid: string): Promise<DeskPhoneCredentials> =>
   unwrap(await apiClient({ method: 'POST', url: `${BASE}/credentials`, data: { uuid }, hideToastOnError: true } as CustomAxiosRequestConfig));
 

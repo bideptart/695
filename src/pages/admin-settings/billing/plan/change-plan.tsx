@@ -5,7 +5,7 @@ import { useGetPlans } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { durationMap, PlanDurationMap, PRICE_FEATURES } from '../constants';
-import { describeAllowance, planByName } from '@/lib/plan-catalogue';
+import { bullets as recordBullets, type PricingPlan } from '@/lib/pricing-cards';
 import { formatMoney, moneyOrUnavailable } from '@/lib/billing-money';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
@@ -348,12 +348,22 @@ const ChangePlan = ({
               const original_price = costObj?.original_price;
               const discount = costObj?.discount ?? 0;
               const planCost = calculatedPlanCost;
-              const priced = formatMoney(discount_enabled ? planCost : original_price) !== null;
-              /* What this plan includes, from the one catalogue the rest of
-                 billing reads. Every card used to list the same eight features,
-                 so the question somebody is actually answering — what do I get
-                 for the extra twelve dollars — was not on the screen. */
-              const includes = planByName(plan_name);
+              /* A quoted plan (billing_model QUOTE) is priced per customer after a
+                 conversation. Its cost rows hold zeros, and zero formats as "$0.00" -
+                 so without this line the card read "$0.00 / Downgrade" and a customer
+                 could move themselves onto a free dialer. Quoted means not buyable here. */
+              const quoted = String((plan as any)?.billing_model || '').toUpperCase() === 'QUOTE';
+              const priced = !quoted && formatMoney(discount_enabled ? planCost : original_price) !== null;
+              /* What this plan includes, read off the plan RECORD - the same
+                 reader the public pricing page uses: the bullets super-admin
+                 wrote on the plan first, else lines derived from its allowances.
+                 It used to look the plan up by name in a hand-written list of
+                 the four old plans, so every plan created since fell back to the
+                 same generic eight features and the question somebody is here
+                 to answer - what do I get for the extra twelve dollars - was not
+                 on the screen. The generic list remains only as a last resort
+                 for a record that carries nothing at all. */
+              const lines = recordBullets(plan as PricingPlan);
               return (
                 <div
                   key={uuid || `${index}-${plan_name}`}
@@ -412,17 +422,17 @@ const ChangePlan = ({
                           <div
                             className={`text-4xl ${activeTextClass(isActive)} font-semibold flex items-center`}
                           >
-                            {moneyOrUnavailable(original_price)}
+                            {quoted ? 'Talk to us' : moneyOrUnavailable(original_price)}
                           </div>
                         )}
                       </div>
 
                       <div className="flex items-center justify-between">
                         <p className={`${isActive ? 'text-white' : 'text-primary'}`}>
-                          /{PlanDurationMap[planDuration]}/user
+                          {quoted ? 'Priced on your volume' : `/${PlanDurationMap[planDuration]}/user`}
                         </p>
                         <p className={`font-semibold ${isActive ? 'text-white' : 'text-primary'}`}>
-                          Licences: {!licenses ? 'Unlimited' : `Up to ${licenses}`}
+                          {quoted ? '' : `Licences: ${!licenses ? 'Unlimited' : `Up to ${licenses}`}`}
                         </p>
                       </div>
                     </div>
@@ -488,7 +498,12 @@ const ChangePlan = ({
                         </Button>
                       )}
 
-                      {!priced ? (
+                      {quoted ? (
+                        <p className={`text-xs ${isActive ? 'text-white' : 'text-gray-600'}`}>
+                          This plan is priced for you after a conversation about your volume.
+                          Speak to your account manager to move to it.
+                        </p>
+                      ) : !priced ? (
                         <p className={`text-xs ${isActive ? 'text-white' : 'text-gray-600'}`}>
                           This plan&rsquo;s price did not come back, so it cannot be chosen from
                           here. Reload the page, or speak to your account manager.
@@ -497,33 +512,19 @@ const ChangePlan = ({
                       <h5
                         className={` ${isActive ? 'text-white' : ''} font-semibold text-gray-900 truncate text-md`}
                       >
-                        All Advanced Features
+                        What&rsquo;s included
                       </h5>
                       <ul
                         className={` list-inside ${
                           isActive ? 'text-white' : 'text-grey-800'
                         } text-gray-800 truncate text-sm flex flex-col gap-4 pb-1.5`}
                       >
-                        {(includes
-                          ? [
-                              describeAllowance(includes.includes.domesticMinutes, 'domestic minutes'),
-                              describeAllowance(includes.includes.sms, 'texts a month'),
-                            ]
-                          : []
-                        ).map((line) => (
-                          <li key={line} className="flex items-center gap-2 font-semibold">
-                            <Check className={`${isActive ? 'text-white' : 'text-primary'} `} />
-                            {line}
+                        {(lines.length ? lines : PRICE_FEATURES.map(({ name }) => name)).map((line, i) => (
+                          <li key={`${i}-${line}`} className="flex items-start gap-2">
+                            <Check className={`${isActive ? 'text-white' : 'text-primary'} mt-0.5 shrink-0`} />
+                            <span className="whitespace-normal">{line}</span>
                           </li>
                         ))}
-                        {PRICE_FEATURES.map(({ name }, i) => {
-                          return (
-                            <li key={`${i + 1}-${name}`} className="flex items-center gap-2">
-                              <Check className={`${isActive ? 'text-white' : 'text-primary'} `} />
-                              {name}
-                            </li>
-                          );
-                        })}
                       </ul>
                     </div>
                   </div>

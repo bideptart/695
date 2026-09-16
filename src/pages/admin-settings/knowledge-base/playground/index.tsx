@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { handleAlert } from '@/lib/utils';
+import {
+  getCaptainWidgetToken,
+  handleAlert,
+  injectCaptainWidget,
+  removeCaptainWidget,
+} from '@/lib/utils';
 import { getChatAgentList, getAIReceptionistList } from '@/services/api';
 import { MessageSquare, Phone, Search, Activity, Zap, Sparkles } from 'lucide-react';
 import Loader from '@/components/custom/loader';
@@ -34,6 +39,9 @@ const unloadEmbedScript = () => {
       '[data-ai-widget], [id^="ai-widget"], [id^="mcm-widget"], [id^="ai360-widget-"]',
     )
     .forEach((el) => el.remove());
+
+  // Tear down Captain's floatchat widget too (the live replacement for chat).
+  removeCaptainWidget();
 };
 
 // function StatCard({ label, value }: { label: string; value: string | number }) {
@@ -171,11 +179,41 @@ function Playground() {
     (rowData: any) => {
       const rowId = rowData?.agent_uuid || rowData?.id;
       const mode = activeTab === 'voice' ? 'call' : 'chat';
-      const widgetKey = getAi360WidgetKey(rowData);
-      const widgetScriptSrc = getChatWidgetScriptSrc();
 
       invalidateEmbedRequest();
       const requestId = embedRequestIdRef.current;
+
+      // Chat → Captain's live floatchat widget (replaces the dead AI360 embed).
+      // Note: floatchat mounts its own bottom-right bubble; the in-panel iframe
+      // positioning below only applies to the (parked) voice/call widget.
+      if (mode === 'chat') {
+        const captainToken = getCaptainWidgetToken(rowData);
+        if (!captainToken) {
+          handleAlert({
+            text: "This agent isn't connected to a chat widget yet.",
+            type: 'error',
+          });
+          return;
+        }
+        embedLoadingRef.current = true;
+        injectCaptainWidget(captainToken, {
+          launcherTitle: rowData?.agentName || rowData?.name || '',
+          onError: () => {
+            if (requestId !== embedRequestIdRef.current) return;
+            embedLoadingRef.current = false;
+            unloadEmbedScript();
+            setActiveEmbedId(null);
+            handleAlert({ text: 'Failed to load chat widget. Please try again.', type: 'error' });
+          },
+        });
+        embedLoadingRef.current = false;
+        setActiveEmbedId(rowId);
+        return;
+      }
+
+      // Voice / call mode — AI360 call widget (its backend is offline; parked).
+      const widgetKey = getAi360WidgetKey(rowData);
+      const widgetScriptSrc = getChatWidgetScriptSrc();
 
       if (!widgetKey) {
         handleAlert({ text: 'Widget key is missing for this agent.', type: 'error' });

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Icon } from '@/assets/icons/icon';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -8,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronIcon } from '@/assets/icons';
+import { ChevronIcon, SearchLine } from '@/assets/icons';
 import {
   CRMDisconnect,
   crmGetToken,
@@ -45,7 +46,18 @@ const CRMIntegration = () => {
   const [odooError, setOdooError] = useState<string>('');
   const queryClient: any = useQueryClient();
   const activeDeleteKey = Object?.keys(deleteAlertModal)?.find((key) => deleteAlertModal[key]);
-  console.log(activeDeleteKey, 'activeDeleteKey', deleteAlertModal);
+
+  /* Client-side, over the ten entries already in the file - no request, and no
+     spinner for a list this size. Matches the name or the description so that
+     "tickets" finds Zendesk and "email" finds Microsoft 365. */
+  const [crmSearch, setCrmSearch] = useState('');
+  const visibleCrmList = useMemo(() => {
+    const needle = crmSearch.trim().toLowerCase();
+    if (!needle) return crmList;
+    return crmList.filter((crm) =>
+      `${crm?.name || ''} ${crm?.description || ''}`.toLowerCase().includes(needle),
+    );
+  }, [crmSearch]);
 
   const { data: crmIsConnectedData = [] } = useQuery({
     queryKey: ['CRMIsConnected'],
@@ -202,18 +214,62 @@ const CRMIntegration = () => {
   return (
     <section className="mcm-intpage">
       <div className="mcm-intpage-head">
-        <div className="mcm-intpage-eyebrow">Integration</div>
-        <h1>CRM</h1>
-        <p>
-          Connect the system your team already works in, so calls, contacts and activity flow both
-          ways.
-        </p>
+        {/* `mcm-intpage-head-row` already existed for a title with something
+            beside it; this is the first page to use it. */}
+        <div className="mcm-intpage-head-row">
+          <div className="min-w-0 flex-1">
+            <div className="mcm-intpage-eyebrow">Integration</div>
+            {/* The subtitle is behind the mark, the same pattern as My Phone,
+                Notifications, Greetings and Security. */}
+            <div className="flex items-center gap-1.5">
+              <h1>CRM</h1>
+              <Tooltip>
+                <TooltipTrigger
+                  type="button"
+                  aria-label="About integrations"
+                  className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                  </svg>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                  Connect the system your team already works in, so calls, contacts and activity
+                  flow both ways.
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
+          {/* Ten systems today and more coming, so this list is only going to
+              get longer. Filters on name and on description, because someone
+              looking for "tickets" should find Zendesk without knowing it is
+              called Zendesk. */}
+          {/* A fixed-width box around the field. `Input` renders its own
+              `w-full` wrapper, so on its own it claimed the entire header row
+              and wrapped under the title - the `max-w-64` passed to it only
+              ever reached the inner text box. Sized here, it sits to the right
+              of the title and only drops below on a narrow screen. */}
+          <div className="w-64 max-w-full flex-none self-center">
+            <Input
+              placeholder="Search integrations"
+              className="pl-8"
+              IconPosition="left-0 pl-2.5 inset-y-0"
+              value={crmSearch}
+              onChange={(e) => setCrmSearch(e.target.value.replace(/^\s+/, ''))}
+              Icon={<SearchLine className="h-3.5 w-3.5 text-gray-400" />}
+            />
+          </div>
+        </div>
       </div>
       <div className="mcm-intgrid">
-        {crmList?.map((crm) => {
+        {visibleCrmList.length === 0 ? (
+          <p className="col-span-full py-6 text-sm text-gray-500">
+            Nothing matches “{crmSearch.trim()}”.
+          </p>
+        ) : null}
+        {visibleCrmList?.map((crm) => {
           const isConnected = getConnectionStatus(crm.id);
-          console.log(isConnected, 'isConnectedisConnectedd');
-
           return (
             <div key={crm?.name} className="mcm-intcard">
               <div className="flex flex-col gap-5 w-full">
@@ -252,13 +308,25 @@ const CRMIntegration = () => {
                 </div>
               </div>
               {!isConnected ? (
-                <div
-                  className="flex items-start justify-start text-primary hover:text-primary/90 cursor-pointer mt-auto"
-                  onClick={() => !crm?.comingSoon && handleConnect(crm)}
-                >
-                  {crm?.comingSoon ? 'Coming Soon' : 'Connect'}
-                  {!crm?.comingSoon && <ChevronIcon className="-rotate-90 mt-1" />}
-                </div>
+                /* "Coming Soon" used to be drawn exactly like "Connect" - same
+                   primary colour, same spot, and the row carried `cursor-pointer`
+                   whether or not the click did anything. It read as a link,
+                   invited a click, and swallowed it in silence. A muted chip
+                   instead: it looks like a label because that is what it is. */
+                crm?.comingSoon ? (
+                  <span className="mt-auto inline-flex w-fit items-center rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-500">
+                    Coming soon
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="mt-auto flex w-fit cursor-pointer items-center justify-start text-primary hover:text-primary/90"
+                    onClick={() => handleConnect(crm)}
+                  >
+                    Connect
+                    <ChevronIcon className="-rotate-90 mt-1" />
+                  </button>
+                )
               ) : (
                 <div className="flex w-full items-center justify-between mt-auto">
                   <Switch className="cursor-pointer" checked={isConnected} />

@@ -28,8 +28,8 @@ export type NavArea = {
  * onto nothing is worse than one that isn't there.
  */
 export const NAV_AREAS: NavArea[] = [
-  { id: 'home', label: 'Home', icon: 'HomeIcon', items: ['Home'] },
-  { id: 'directory', label: 'Directory', icon: 'ContactIcon', items: ['Contact', 'Groups'] },
+  { id: 'home', label: 'Dashboard', icon: 'HomeIcon', items: ['Home'] },
+  { id: 'directory', label: 'Contacts', icon: 'ContactIcon', items: ['Contact', 'Groups'] },
   {
     /**
      * Campaign stays here on purpose. `/campaign` is where an agent works a
@@ -44,7 +44,7 @@ export const NAV_AREAS: NavArea[] = [
      * listed alongside it.
      */
     id: 'activity',
-    label: 'Activity',
+    label: 'Interactions',
     icon: 'PhoneIcon',
     // Tasks and Calendar joined this rail from the header's old "+" quick
     // menu — they are the agent's own work, the same as Phone/Chat/Campaign,
@@ -54,11 +54,11 @@ export const NAV_AREAS: NavArea[] = [
   },
   {
     id: 'performance',
-    label: 'Performance',
+    label: 'Analytics',
     icon: 'AnalyticsIcon',
     items: ['Performance', 'Reports'],
   },
-  { id: 'admin', label: 'Admin', icon: 'AdminIcon', items: ['Admin'] },
+  { id: 'admin', label: 'Settings', icon: 'AdminIcon', items: ['Admin'] },
 ];
 
 /** Which area a nav item belongs to. */

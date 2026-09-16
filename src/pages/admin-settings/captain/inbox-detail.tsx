@@ -11,7 +11,7 @@ import { handleAlert } from '@/lib/utils';
 import { getUserList } from '@/services/api';
 import TimezoneCombobox from './timezone-combobox';
 import RichTextField from './rich-text-field';
-import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
 
 
 export type InboxSummary = {
@@ -406,7 +406,7 @@ const InboxDetail = ({ inboxId, assistants, onBack }: { inboxId: string; assista
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save');
+      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
       flashSaved();
       handleAlert({ text: 'Inbox settings saved', type: 'success' });
     } catch (err: any) {
@@ -462,13 +462,19 @@ const InboxDetail = ({ inboxId, assistants, onBack }: { inboxId: string; assista
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[1.5fr_1fr]">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-col gap-4">
-          <TabsList className="h-auto w-full flex-nowrap justify-start gap-3 overflow-x-auto rounded-none border-b border-gray-200 bg-white dark:bg-background p-0 dark:border-gray-700">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 min-w-0 flex-col gap-4">
+          {/* shrink-0: without it this flex item (in a min-h-0 flex column) can be
+              compressed by a pixel or two, and since overflow-x-auto here also makes
+              the browser treat overflow-y as auto (not visible) per the CSS overflow
+              spec — not just visible — that compression clips from the bottom first,
+              taking the active tab's border-b-[3px] underline with it while the label
+              text above it stays fully visible. */}
+          <TabsList className="h-auto w-full shrink-0 flex-nowrap justify-start gap-3 overflow-x-auto rounded-none border-b border-gray-200 bg-white dark:bg-background p-0 dark:border-gray-700">
             {TABS.map((t) => (
               <TabsTrigger
                 key={t.key}
                 value={t.key}
-                className="shrink-0 rounded-none border-b-2 border-transparent bg-transparent px-0.5 pb-2 text-xs font-medium text-gray-500 dark:text-muted-foreground shadow-none data-[state=active]:border-primary dark:data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-gray-900 dark:data-[state=active]:text-foreground data-[state=active]:shadow-none"
+                className="shrink-0 rounded-t-lg rounded-b-none border-b-[3px] border-transparent bg-transparent px-3 py-1.5 text-xs font-medium text-gray-500 dark:text-muted-foreground shadow-none data-[state=active]:!border-primary dark:data-[state=active]:!border-primary data-[state=active]:!bg-primary/10 dark:data-[state=active]:!bg-primary/10 data-[state=active]:text-primary dark:data-[state=active]:text-primary data-[state=active]:shadow-none"
               >
                 {t.label}
               </TabsTrigger>

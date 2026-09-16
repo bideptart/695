@@ -614,7 +614,6 @@ const AiWallboard = () => {
   const [isRefreshingAiWallboard, setIsRefreshingAiWallboard] = useState(false);
   const hasAiWallboardDataRef = useRef(false);
   const refreshLoaderTimeoutRef = useRef<number | null>(null);
-  console.log('🚀 ~ AiWallboard ~ aiLiveWallboardData:', aiLiveWallboardData);
   const canRefreshAiWallboard = Boolean(
     user?.sip_credentials?.domain &&
     user?.company_info?.uuid &&

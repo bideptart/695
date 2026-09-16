@@ -254,7 +254,7 @@ export const decideInviteRole = ({
       return {
         role: fallback,
         source: 'safest-match',
-        reason: `The role your company chose for new people no longer exists, so this falls back to “${fallback.name}” — the narrowest role on the account. Pick a new default under Default permissions.`,
+        reason: `The role your company chose for new people no longer exists, so this falls back to “${fallback.name}” — our safest option, with the least access. Pick a new default under Default permissions.`,
         warning: roleWarning(fallback),
       };
     }
@@ -272,7 +272,7 @@ export const decideInviteRole = ({
     return {
       role: safest,
       source: 'safest-match',
-      reason: `Nobody has chosen what new people start on, so this uses “${safest.name}” — the narrowest role on the account. Set the answer once under Default permissions and everybody added after that starts there.`,
+      reason: `Nobody has set a default role for new people yet, so this starts them on “${safest.name}” — our safest option, with the least access. Set your own default once under Default permissions and every invite after this one starts there instead.`,
       warning: roleWarning(safest),
     };
   }

@@ -134,6 +134,12 @@ export const upsertUserSettingsSchema: Record<string, yup.ObjectSchema<any>> = {
     }),
   }),
 
+  /* Skills are rated and saved on their own ("Save skills"), not through this
+     form, so there is nothing here to validate. The entry must still exist:
+     Save changes validates every tab by key, and a missing schema threw, which
+     surfaced as "Fix the highlighted field under Skills" on every save. */
+  [FORWARDING_TAB_CONSTANT.SKILLS]: yup.object().shape({}),
+
   [FORWARDING_TAB_CONSTANT.CALL_RULES]: yup.object().shape({
     callRules: yup.object().shape({
       forwardCall: yup.object().shape({

@@ -55,6 +55,24 @@ export const callForwardingSchema = [
         value: yup.mixed(),
         holidays: yup.array().of(holidaySchema),
         closed_hour_action: yup.object().shape({
+          /* Choosing Weekly without saying what happens outside those hours is
+             the most expensive way to configure a number: it looks finished on
+             screen and drops every call for the other two-thirds of the day.
+             The destination's *value* was already required here; the
+             destination itself never was, so a number could be saved with an
+             empty closed branch and no error. Call Coverage reports those
+             numbers after the fact — this stops them being created. */
+          type: yup.object().shape({
+            value: yup.string().when('$validationContext', {
+              is: (validationContext: any) =>
+                validationContext?.settings?.operational_hours?.type === 'weekly',
+              then: () =>
+                yup
+                  .string()
+                  .required('Choose what happens to calls outside your opening hours'),
+              otherwise: stringOptional,
+            }),
+          }),
           value: yup.object().shape({
             value: yup.string().when(['$validationContext', '$activeTab'], {
               is: (schema: any) => {

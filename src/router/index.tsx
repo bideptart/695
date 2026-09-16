@@ -228,6 +228,7 @@ const CostCentres = lazy(() => import('@/pages/admin-settings/billing/cost-centr
 const BillingUsage = lazy(() => import('@/pages/admin-settings/billing/usage'));
 const BillingResources = lazy(() => import('@/pages/admin-settings/billing/resources'));
 const BillingModules = lazy(() => import('@/pages/admin-settings/billing/modules'));
+const PlansPricing = lazy(() => import('@/pages/admin-settings/billing/plans-pricing'));
 
 /* Which page each billing section renders.
  *
@@ -238,6 +239,7 @@ const BILLING_ELEMENTS: Record<string, ReactElement> = {
   summary: <BillingSummary />,
   usage: <BillingUsage />,
   plan: <Plan />,
+  'plans-pricing': <PlansPricing />,
   resources: <BillingResources />,
   purchase: <Purchase />,
   invoices: <Invoice />,

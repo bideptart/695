@@ -38,10 +38,11 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { callList } from '@/services/api';
-import { useGetMyPlanDetails } from '@/hooks/common';
+import { useGetMyPlanDetails, useGetPlans } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
-import { ratesForPlan, storedAllowanceIsUnlimited } from '@/lib/plan-catalogue';
+import { storedAllowanceIsUnlimited } from '@/lib/plan-catalogue';
+import { knownNumber as toNumber } from '@/lib/billing-money';
 import {
   isBreakdownComplete,
   onlyCharged,
@@ -301,12 +302,27 @@ const Usage = () => {
    * still appears — a customer paying for AI minutes deserves to know the
    * allowance exists even while nobody is counting against it — but its cells
    * say so instead of guessing. */
-  /* The rate that applies to THIS customer, from the plan they are actually on.
-     An unrecognised plan - legacy, custom-priced, renamed - gets no rate rather
-     than a default one. A confident money figure that is wrong for this
-     customer is worse than an absent one: the absent one prompts a question,
-     the wrong one prompts an invoice dispute. */
-  const planRates = useMemo(() => ratesForPlan(current?.plan_name), [current?.plan_name]);
+  /* The rates that apply to THIS customer, read off the plan RECORD they are on
+     (the plan list always carries the company's own plan, even one taken off
+     sale). It used to look the plan up by name in a hand-written list of the
+     four old plans, so every plan created since got no rate at all. The record
+     carries the AI rates; calls and texts have no flat rate - they are priced
+     per destination - so those rows say so rather than print a number that is
+     wrong for the country dialled. A confident money figure that is wrong for
+     this customer is worse than an absent one. */
+  const { data: planRows = [] } = useGetPlans();
+  const ownPlanUuid = current?.plan_uuid || (company as any)?.plan_uuid;
+  const planRecord = useMemo(
+    () => (Array.isArray(planRows) ? (planRows as any[]) : []).find((row) => row?.uuid === ownPlanUuid),
+    [planRows, ownPlanUuid],
+  );
+  const planRates = useMemo(
+    () => ({
+      aiCallRate: toNumber(planRecord?.ai_call_rate),
+      aiMessageRate: toNumber(planRecord?.ai_message_rate),
+    }),
+    [planRecord],
+  );
 
   const allowanceRows = useMemo(() => {
     const built: UsageRow[] = [
@@ -315,7 +331,6 @@ const Usage = () => {
         unit: 'minutes',
         included: current?.call_duration,
         used: current?.call_duration_used,
-        rate: planRates?.domesticMinuteRate,
         /* Two different true sentences, because two plans include unlimited
            domestic calling. Telling one of those customers that minutes past
            their allowance are charged describes an allowance they do not have. */
@@ -328,7 +343,7 @@ const Usage = () => {
         unit: 'messages',
         included: current?.sms,
         used: current?.sms_used,
-        rate: planRates?.smsRate,
+        note: 'Texts to countries your plan covers come out of the allowance first. Beyond it, and to other countries, each text is charged at the rate for the country it goes to.',
       }),
       makeUsageRow({
         service: 'Toll-free minutes',
@@ -339,12 +354,14 @@ const Usage = () => {
         service: 'AI voice minutes',
         unit: 'minutes',
         included: knownNumber(company?.ai_call_free_minutes),
+        rate: planRates.aiCallRate,
         note: 'The allowance is on your plan. Minutes used are not counted back to this screen yet.',
       }),
       makeUsageRow({
         service: 'AI agent replies',
         unit: 'replies',
         included: knownNumber(company?.ai_message_free_reply),
+        rate: planRates.aiMessageRate,
         note: 'The allowance is on your plan. Replies used are not counted back to this screen yet.',
       }),
       makeUsageRow({

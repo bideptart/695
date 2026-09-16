@@ -49,10 +49,9 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
   //   return Number(totalPrice.toFixed(2)); // rounded to 2 decimal places
   // }
 
-  // const today = moment();
-  // const expiry = moment(billingDetails?.plan_expiration_date);
+  const numberCount = data?.virtualNumbers?.length || data?.quantity?.value || 0;
+  const nextCycleStart = moment(billingDetails?.plan_expiration_date, 'YYYY-MM-DD').add(1, 'day');
 
-  // const remainingDays = expiry.diff(today, 'days');
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
       <section className="flex w-full min-h-0 flex-col gap-4 overflow-y-auto pr-1 sm:pr-2">
@@ -143,12 +142,6 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
             </h5>
             <ul className="flex flex-col gap-2 pt-3 text-sm text-gray-800">
               <li className="flex items-center justify-between gap-2">
-                <span className="font-semibold">Monthly DID Cost:</span> $
-                {data?.virtualNumbers?.length
-                  ? data?.virtualNumbers?.length * billingDetails?.prorated_cost
-                  : data?.quantity?.value * billingDetails?.prorated_cost}
-              </li>
-              <li className="flex items-center justify-between gap-2">
                 <span className="font-semibold">
                   Prorated Period ({moment().format('MMM D')} –{' '}
                   {moment(billingDetails?.plan_expiration_date, 'YYYY-MM-DD').format('MMM D')}):
@@ -156,10 +149,25 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
                 {billingDetails?.remaining_days} days
               </li>
               <li className="flex items-center justify-between gap-2">
-                <span className="font-semibold">Prorated Charge for a DID:</span>{' '}
+                <span className="font-semibold">
+                  Prorated Charge for {numberCount} DID{numberCount === 1 ? '' : 's'} today:
+                </span>{' '}
                 {`$${getPriceWithTax()}`}
               </li>
             </ul>
+
+            {/* The line above is only today's prorated charge. Without this
+                the recurring monthly price never appears anywhere in
+                checkout at all - the row it used to sit next to ("Monthly
+                DID Cost") was quietly reusing the same prorated number under
+                a different label, so a buyer had no way to see what this
+                would actually cost from next month on. */}
+            {Number.isFinite(Number(billingDetails?.original_price)) ? (
+              <p className="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-500">
+                Then ${(numberCount * Number(billingDetails.original_price)).toFixed(2)}/month,
+                starting {nextCycleStart.format('MMM D')}.
+              </p>
+            ) : null}
           </div>
         </div>
       </section>

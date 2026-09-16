@@ -132,7 +132,10 @@ export const config: JitsiConfig = {
     useAppLanguage: false,
     preferredLanguage: 'en-US',
     autoTranscribeOnRecord: false,
-    translationLanguages: ['en', 'es', 'fr'],
+    // Must stay in step with subtitleLanguageOptions in MoreOptions.tsx: the
+    // picker offers English, Hindi and Spanish, and a language the server was
+    // never told about comes back with no translation at all.
+    translationLanguages: ['en', 'hi', 'es'],
     translationLanguagesHead: ['en'],
   },
   useStunTurn: true,

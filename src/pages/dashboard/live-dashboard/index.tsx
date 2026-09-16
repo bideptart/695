@@ -65,6 +65,7 @@ import {
 import { CallPathCell, CallPathDialog } from '@/pages/monitoring/call-path-cell';
 import CallHistory from '@/pages/reports/call-logs/call-history';
 import { useCallStats } from '@/hooks/use-call-stats';
+import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 
 type MetricTone = 'neutral' | 'success' | 'warning' | 'danger' | 'primary';
 type Trend = 'up' | 'down' | 'flat';
@@ -273,6 +274,8 @@ const EMPTY_RANGE = { from: '', to: '' };
  * the volume figures follow that filter instead of silently ignoring it.
  */
 const LiveDashboard = ({ selectedRange }: { selectedRange?: { from: string; to: string } } = {}) => {
+  /* Live calls on this screen stay current while it is open (see the hook). */
+  useLiveCallsRefresh(LIVE_CALLS_BACKGROUND_REFRESH_MS);
   const {
     liveCalls,
     eventLiveCallsData,

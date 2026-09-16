@@ -13,6 +13,7 @@ import { deskPhoneStateLabel, outsideNumberDigits, ringsToday, rowRings } from '
 import AddCoworkerModal from './add-coworker';
 import { useLocation } from 'react-router-dom';
 import ErrorTooltip from '@/components/custom/error-tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { DEVICE_TYPE_NAME_CONST } from '../../../constants';
 import { describeBusyAction, readBusyActionForm } from '@/lib/busy-action';
 
@@ -237,7 +238,36 @@ const CallRules: FC<CallRulesProps> = ({
     <div className={`flex flex-col gap-4 overflow-y-auto pr-1 pt-2 ${customClass}`}>
       <div className="flex flex-col gap-3">
         <div className="mcm-fsec-h">
-          <div className="mcm-fsec-t">Call Rules</div>
+          <div className="flex items-center gap-1.5">
+            <div className="mcm-fsec-t">Call Rules</div>
+            {/* The blue paragraph that used to sit under the summary is in here.
+                It is reference material - read once, then in the way every day
+                after - so it hangs off the section title rather than occupying
+                the page above the first control. */}
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                aria-label="What these rules do today"
+                className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                </svg>
+              </TooltipTrigger>
+              {/* About these rules, not about the product. It used to list the
+                  same features as the "What works today" bar on My Phone, so
+                  hovering told you nothing you had not just read. What belongs
+                  here is how the rules below behave: that the first match wins,
+                  and which destinations a rule can actually send a call to. */}
+              <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                The first rule that applies wins. The rest are skipped.
+                <span className="mcm-infotip-sub">
+                  Queues, menus and outside numbers save, but are not followed yet.
+                </span>
+              </TooltipContent>
+            </Tooltip>
+          </div>
           <div className="mcm-fsec-d">
             These rules are read in order: Do Not Disturb first, then Forward All Calls, and only if
             both are off do your devices ring. Whatever is still unanswered falls to the last rule.
@@ -256,15 +286,9 @@ const CallRules: FC<CallRulesProps> = ({
             describes an intention, not what happens to a caller today. Saying
             "checked first" without this reads as a working precedence order.
             Delete this in the same change that makes the rules real. */}
-        <p className="mcm-setrow-note is-info mb-3">
-          Live for calls straight to this person: forward all calls, do not disturb, which desktop
-          and desk phones ring, in what order and for how long (since 8 September 2026), and what
-          happens after ringing when it is voicemail, an extension or hang up. An outside number, a
-          queue or a menu after the ring is saved but not followed yet, and ringing a mobile app
-          is not offered yet. An outside number rings with the other devices once a number is
-          saved on its row. Calls through a queue or a menu follow that queue's or menu's own
-          rules.
-        </p>
+        {/* The two-line note that stood here is now behind the mark beside the
+            "Call Rules" title above. It is the same words; it simply no longer
+            sits between the summary and the first control. */}
         <div className="mcm-rule">
           <span className="block">
             <div className="mcm-rule-h">
@@ -396,13 +420,12 @@ const CallRules: FC<CallRulesProps> = ({
                 selectedUserExt={watch('basic.extension')}
               />
             </div>
-          ) : (
-            <p className="px-3 pb-3 text-xs text-gray-600">
-              Call waiting is on: a call that reaches you while you are on another rings you as a
-              second call. Answering it puts your current call on hold; you can switch between
-              the two.
-            </p>
-          )}
+          ) : null}
+          {/* Switched off, this card used to carry three lines explaining call
+              waiting - while the four cards around it show nothing at all when
+              they are off. The chip on its own title line already reads "Call
+              waiting", which is the same answer in two words and consistent
+              with how every other rule states its state. */}
         </div>
         <div className="mcm-rule">
           <span className="block">
@@ -491,11 +514,11 @@ const CallRules: FC<CallRulesProps> = ({
                   <div className="overflow-x-auto">
                     <div className="flex min-w-[720px] flex-col rounded-xl border border-gray-200">
                       <div className="flex justify-between rounded-t-xl bg-gray-100 p-2">
-                        <p className="w-1/5 font-medium text-sm">&nbsp;</p>
+                        <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
                         <p className="w-full font-medium text-sm">Active</p>
                         <p className="w-full font-medium text-sm">Name</p>
                         <p className="w-full font-medium text-sm">Ring For</p>
-                        <p className="w-1/5 font-medium text-sm">&nbsp;</p>
+                        <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
                         {/* <p className="w-1/4 font-medium text-sm">Action</p> */}
                       </div>
                       <div className="border-b-0 border-gray-200">
@@ -506,9 +529,15 @@ const CallRules: FC<CallRulesProps> = ({
                             return (
                               <div
                                 key={objKey}
-                                className="flex min-w-[720px] items-center justify-between border-b border-gray-200 p-2 last:border-b-0"
+                                /* `items-start`, not `items-center`. The outside-number cell
+                                   stacks a label, an input and a hint, so it is three times the
+                                   height of a plain row - and centring made the switch and the
+                                   ring-time dropdown float halfway down it, level with nothing.
+                                   Aligned to the top they sit on the same line as the device
+                                   name they belong to. */
+                                className="flex min-w-[720px] items-start justify-between gap-2 border-b border-gray-200 p-2 last:border-b-0"
                               >
-                                <p className="w-1/5 font-medium text-sm">&nbsp;</p>
+                                <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
                                 <p className="w-full text-sm">
                                   <Switch
                                     className="cursor-pointer"
@@ -542,8 +571,13 @@ const CallRules: FC<CallRulesProps> = ({
                                 <p className="w-full text-sm">
                                   {incomingCall?.deviceOptions?.[objKey]?.option?.value ===
                                   user_extension ? (
-                                    <div className="flex items-center gap-3">
-                                      <span>
+                                    /* `items-start`: the outside-number cell stacks a label, an
+                                       input and a hint, and centring pushed the device icon down
+                                       beside the input box while the label it names sat above it.
+                                       Top-aligned, every icon sits on the same line as its own
+                                       label, and the two rows line up with each other. */
+                                    <div className="flex items-start gap-3">
+                                      <span className="mt-0.5 flex-none">
                                         {incomingCall?.deviceOptions?.[objKey].type === 'mobile' ? (
                                           <MobileOutlined className="w-5 h-5" />
                                         ) : incomingCall?.deviceOptions?.[objKey].type ===
@@ -671,7 +705,7 @@ const CallRules: FC<CallRulesProps> = ({
                                     />
                                   )}
                                 </p>
-                                <p className="w-1/5 font-medium text-sm">&nbsp;</p>
+                                <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
                               </div>
                             );
                           })}
@@ -683,11 +717,11 @@ const CallRules: FC<CallRulesProps> = ({
                   <div className="overflow-x-auto">
                     <div className="flex min-w-[720px] flex-col rounded-xl border border-gray-200">
                       <div className="flex justify-between rounded-t-xl bg-gray-100 p-2">
-                        <p className="w-1/5 font-medium text-sm">&nbsp;</p>
+                        <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
                         <p className="w-full font-medium text-sm">Active</p>
                         <p className="w-full font-medium text-sm">Name</p>
                         <p className="w-full font-medium text-sm">Ring For</p>
-                        <p className="w-1/5 font-medium text-sm">&nbsp;</p>
+                        <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
                         {/* <p className="w-1/4 font-bold">Action</p> */}
                       </div>
                       <div className="w-full">
@@ -729,7 +763,10 @@ const CallRules: FC<CallRulesProps> = ({
                       errors={errors}
                       forwardState="callRules.failureAction"
                       label="If Busy / Unanswered / Unreachable"
-                      description="The last stop for a call: you rejected it, nobody picked up, or your devices were offline. Leave this on voicemail — if it is unset the switch simply ends the call and the caller hears silence. An outside number, a queue or a menu can be chosen before the ring (Forward All Calls) but is not followed after one."
+                      /* Three lines cut to one. The warning that matters is what
+                         happens when this is left unset - the caller hears
+                         silence - so that is what it now says. */
+                      description="The last stop for a call: rejected, unanswered, or every device offline. Keep it on voicemail — left unset, the call simply ends and the caller hears silence."
                       /* Verified in the call switch: only voicemail, an extension
                          and hang-up can run once the ring has already failed. A
                          queue or a menu needs an answer-and-script sequence of its

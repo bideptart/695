@@ -1,4 +1,4 @@
-import CallHistory from '@/pages/reports/call-logs/call-history';
+import { Link } from 'react-router-dom';
 import PerfStatCard from './stat-card';
 import { useCallStats } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
@@ -22,18 +22,31 @@ const InteractionsTab = ({ selectedRange }: { selectedRange: { from: string; to:
         <PerfStatCard
           label="Total call charge"
           value={`$${callStats.totalCharge.toFixed(2)}`}
-          sub={
-            callStats.isQueueBreakdownSampled
-              ? `most recent ${callStats.sampledRowCount} calls`
-              : `${selectedRange.from} – ${selectedRange.to}`
-          }
+          sub={`${selectedRange.from} – ${selectedRange.to}`}
         />
       </div>
-      <CallHistory
-        key={`${selectedRange.from}_${selectedRange.to}`}
-        embedded
-        initialDateFilter={selectedRange}
-      />
+      {callStats.isQueueBreakdownSampled && (
+        /* All three cards above are built from the same fetched rows — this
+           used to disclose the sampling cap only under "Total call charge",
+           leaving "Avg wait time" and "Avg call duration" silently wrong on
+           any range with more than CDR_LIMIT calls, with nothing on screen
+           saying so. */
+        <p className="page-note">
+          All three figures above are counted from the most recent {callStats.sampledRowCount} of{' '}
+          {callStats.totalCount} calls in this range.
+        </p>
+      )}
+      <div
+        className="panel-card"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 16px' }}
+      >
+        <p className="page-note" style={{ margin: 0 }}>
+          The full call log — every filter, every column, recordings — lives in Reports.
+        </p>
+        <Link to="/reports/call-history" className="btn primary sm">
+          Open Call History
+        </Link>
+      </div>
     </div>
   );
 };

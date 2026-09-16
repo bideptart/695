@@ -97,6 +97,22 @@ const Hours: FC<IHoursProps> = ({ type: hourType, isUser, result = [], features 
       !features?.plan_features?.phone_system_action?.access?.QUEUE
     )
       return;
+    /* The switch cannot run an AI destination on a number. Its inbound router
+       handles extension, queue, menu, group, voicemail, greeting, message,
+       outside number and hang-up; there is no AI branch, so a call to a number
+       pointed at AI matches nothing and is dropped in silence. Offering it here
+       was a promise the platform does not keep.
+
+       It stays selectable on a number that already has it stored, so opening
+       such a number does not quietly reset a saved destination to blank — the
+       admin is shown what is there and can change it deliberately. Remove this
+       branch on the day the router grows an AI case. */
+    if (
+      objKey === FORWARD_TYPES.AI &&
+      !isUser &&
+      forwardType !== FORWARD_TYPES.AI
+    )
+      return;
     if (
       objKey === FORWARD_TYPES.AI &&
       !features?.plan_features?.ai?.access?.CHAT &&

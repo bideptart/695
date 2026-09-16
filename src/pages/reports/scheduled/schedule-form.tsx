@@ -91,6 +91,8 @@ const ScheduleForm = ({ schedule, reportTypes, onDone }: ScheduleFormProps) => {
   const [sendDay, setSendDay] = useState(1);
   const [timezone, setTimezone] = useState(browserZone());
   const [recipients, setRecipients] = useState<string[]>([]);
+  /* 10.9: an optional https address that receives the same result as the e-mail. */
+  const [webhookUrl, setWebhookUrl] = useState('');
   const [recipientDraft, setRecipientDraft] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -105,6 +107,7 @@ const ScheduleForm = ({ schedule, reportTypes, onDone }: ScheduleFormProps) => {
     setSendHour(Number(schedule.send_hour ?? 7));
     setSendDay(Number(schedule.send_day ?? 1));
     setTimezone(schedule.timezone || browserZone());
+    setWebhookUrl(String((schedule as any)?.webhook_url || ''));
     setRecipients(Array.isArray(schedule.recipients) ? schedule.recipients : []);
     setEnabled(Number(schedule.enabled) !== 0);
   }, [schedule]);
@@ -166,6 +169,7 @@ const ScheduleForm = ({ schedule, reportTypes, onDone }: ScheduleFormProps) => {
       send_hour: sendHour,
       send_day: frequency === 'daily' ? null : sendDay,
       timezone,
+      webhook_url: webhookUrl.trim() || null,
       recipients: finalRecipients,
       enabled,
       filters: schedule?.filters || {},
@@ -236,6 +240,14 @@ const ScheduleForm = ({ schedule, reportTypes, onDone }: ScheduleFormProps) => {
         </div>
 
         <div>
+          <Label className="mb-1 block">Webhook (optional)</Label>
+          <input
+            type="url"
+            value={webhookUrl}
+            onChange={(e) => setWebhookUrl(e.target.value)}
+            placeholder="https://… receives the report link as JSON"
+            className="mb-4 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:outline-none"
+          />
           <Label className="mb-1 block">Send to</Label>
           <div className="flex gap-2">
             <Input

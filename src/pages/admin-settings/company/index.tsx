@@ -10,6 +10,7 @@ import SetupGuide from '@/components/mcm/setup-guide';
 import { Button } from '@/components/ui/button';
 import NewSiteSteps from './new-site-steps';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { upsertSite, siteList as fetchSiteList } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
@@ -30,6 +31,14 @@ const CompanyInfo = () => {
   const [rowData, setRowData] = useState<any>({});
   const [drawerState, setDrawerState] = useState<any>(false);
   const [drawerState2, setDrawerState2] = useState<any>(false);
+  const [isSiteFormDirty, setIsSiteFormDirty] = useState(false);
+  const { attemptClose: attemptCloseSiteDrawer, discardConfirmProps: siteDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isSiteFormDirty,
+      onClose: () => setDrawerState2(false),
+      headerText: 'Discard this location?',
+      message: "What you've entered for this location hasn't been saved.",
+    });
 
   /* A location is opened from its own URL rather than only from a click, so it
      can be linked to, reloaded and sent to someone. The drawer stays — it is a
@@ -573,12 +582,22 @@ const CompanyInfo = () => {
         <SideDrawer
           width="min(1040px, 84vw)"
           isOpen={drawerState2}
-          handleClose={() => setDrawerState2(false)}
+          title={rowData?.uuid ? 'Update location' : 'New location'}
+          handleClose={attemptCloseSiteDrawer}
           isTab={false}
           enableResponsive
-          content={<NewSiteSteps data={rowData} handleClose={() => setDrawerState2(false)} />}
+          content={
+            <NewSiteSteps
+              data={rowData}
+              handleClose={() => setDrawerState2(false)}
+              onCancel={attemptCloseSiteDrawer}
+              onDirtyChange={setIsSiteFormDirty}
+            />
+          }
         />
       )}
+
+      <AlertConfirm {...siteDiscardConfirmProps} />
       <AlertConfirm
         {...{
           apiLoading: isPending,

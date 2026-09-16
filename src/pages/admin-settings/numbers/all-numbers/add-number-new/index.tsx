@@ -26,7 +26,7 @@ import CreateNewAddress from '../../identities-and-address-page-layout/addresses
 import Loader from '@/components/custom/loader';
 import { toast } from 'react-toastify';
 
-const AddNumber = ({ handleClose }: any) => {
+const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [status, setStatus] = useState(1);
   const schemaContext = useRef(null);
@@ -76,6 +76,15 @@ const AddNumber = ({ handleClose }: any) => {
     schemaContext.current = formValues;
   }, [formValues]);
 
+  /* The whole form, compared against the same defaults it opened with -
+     simpler and more complete than picking individual fields on a wizard
+     this size, and correct for the same reason: nothing here is
+     auto-filled from an existing record, so any difference is real input. */
+  const hasUnsavedInput = JSON.stringify(formValues) !== JSON.stringify(initialState);
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedInput);
+  }, [hasUnsavedInput]);
+
   const proofs = useWatch({ name: 'proofs', control }) || [];
   const [watchVirtualNumbers, watchGroupId, watchQuantity, numberType, location] = useWatch({
     control,
@@ -90,7 +99,9 @@ const AddNumber = ({ handleClose }: any) => {
         country_iso: location?.value,
       }),
     select: (data) => data?.data?.data?.result?.rows,
-    enabled: currentStep === 2 && !!numberType?.label && !!location?.value,
+    /* Fetched as soon as the country and type are known, so the table on step 1
+       can quote the price the checkout will charge (the same source, no drift). */
+    enabled: !!numberType?.label && !!location?.value,
   });
 
   const { mutateAsync: mutateUploadProofs, isPending: isUploadProofPending } = useMutation({
@@ -324,6 +335,7 @@ const AddNumber = ({ handleClose }: any) => {
                 setFeatures={setFeatures}
                 isFaxNumber={isFaxNumber}
                 setIsFaxNumber={setIsFaxNumber}
+                billingDetails={billingDetails}
               />
             ),
             2: <CreateIdentity rowData={rowData} formInstance={formInstance} />,
@@ -350,6 +362,7 @@ const AddNumber = ({ handleClose }: any) => {
                 setFeatures={setFeatures}
                 isFaxNumber={isFaxNumber}
                 setIsFaxNumber={setIsFaxNumber}
+                billingDetails={billingDetails}
               />
             ),
             2: (
@@ -581,7 +594,7 @@ const AddNumber = ({ handleClose }: any) => {
             <Button
               onClick={() => {
                 if (currentStep === 1) {
-                  handleClose();
+                  onCancel ? onCancel() : handleClose();
                 } else {
                   setCurrentStep((prev) => prev - 1);
                 }

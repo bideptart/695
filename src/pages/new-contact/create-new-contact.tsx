@@ -12,7 +12,7 @@ import {
   handleAlert,
   MAX_FILE_SIZE,
 } from '@/lib/utils';
-import { mediaUploadUrl, addContact, upsertContact } from '@/services/api';
+import { mediaUploadUrl, addContact, upsertContact, getContactDetail } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { Icon } from '@/assets/icons/icon';
 import CustomSelect from '@/components/custom/custom-select';
@@ -27,6 +27,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { useNavigate } from 'react-router-dom';
 import Loader from '@/components/custom/loader';
+import AlertConfirm from '@/components/custom/alert-confirm';
 import { Label } from '@/components/ui/label';
 import { newContactValidationSchema } from './schema';
 import { useGetGroupList } from '@/hooks/common';
@@ -37,6 +38,15 @@ import { X } from 'lucide-react';
 import { contactsInitialValues, genderOptions } from './const';
 import { useOrganization } from '@/hooks/use-organisation';
 import { removeContactPhone } from '@/services/api';
+import {
+  CONTACT_KIND,
+  type ContactKind,
+  defaultKindForLocation,
+  isLeadKind,
+  kindFromIsLead,
+  kindLabel,
+  toContactKind,
+} from '@/lib/contact-kind';
 
 const CreateContactNew: React.FC<CreateNewContactProps> = ({
   contactData = null,
@@ -46,11 +56,28 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
   setIsDisable = () => true,
   keepFormDataAfterSave = false,
   handleClose = () => {},
-  isLead = false,
+  /* Left undefined on purpose: an absent prop means "no caller expressed an
+     opinion", which is different from an explicit false. The old `= false`
+     default silently made a CONTACT whenever a caller forgot to pass it,
+     even on the leads screens. See src/lib/contact-kind.ts. */
+  isLead: isLeadProp,
   prefillPhone = '',
   prefill,
+  defaultGroup = null,
   hideCancelButton = false,
 }) => {
+  /* Lead or Contact is a decision, not a guess. Order of precedence:
+     the record's own saved type when editing, then whatever the caller asked
+     for, then the route as an opening default — and the person saving can see
+     it and change it before they commit. */
+  const isEditingRecord = Boolean(contactData?._id);
+  const [kind, setKind] = useState<ContactKind>(() => {
+    if (contactData?.type) return toContactKind(contactData.type);
+    if (isLeadProp !== undefined) return kindFromIsLead(isLeadProp);
+    return defaultKindForLocation();
+  });
+  const isLead = isLeadKind(kind);
+
   const { user } = useUser();
   const navigate = useNavigate();
   const { mainSiteInfo } = useOrganization();
@@ -64,6 +91,15 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
   const queryClient = useQueryClient();
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [showLoader, setShowLoader] = useState(false);
+  /* A number belongs to one person in the book: the API refuses a second one
+     with 422 "Phone already exists." Shown as a red toast that is a dead end —
+     the number is taken and nothing says by whom. Held here instead, so the
+     drawer can name the person who has it and offer to put this name on them. */
+  const [duplicate, setDuplicate] = useState<{
+    existing: any;
+    first: string;
+    last: string;
+  } | null>(null);
   const [showMore, setShowMore] = useState(false);
   const extraPhones: { label?: string; number: string }[] = Array.isArray(contactData?.contact?.phones)
     ? contactData.contact.phones.filter((p: any) => p?.number)
@@ -110,7 +146,9 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
 
   const { mutateAsync: addUserContact, isPending: PendingAddContact } = useMutation({
     mutationKey: ['addContact'],
-    mutationFn: addContact,
+    /* This one answers its own failures — see the duplicate-number handling in
+       `onError` below — so the shared error toast stays out of the way. */
+    mutationFn: (data: any) => addContact(data, { hideToastOnError: true }),
     onSuccess: (data, variables: any) => {
       setShowLoader(false);
       handleAlert({
@@ -150,8 +188,46 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
         setValue('avatar', null);
       }
     },
-    onError: () => {
+    onError: async (error: any, variables: any) => {
       setShowLoader(false);
+      const apiMessage =
+        error?.response?.data?.message || error?.response?.data?.error?.message || '';
+
+      /* Anything other than "this number is taken" is reported the way the
+         shared interceptor would have, since that toast is suppressed here —
+         including its silence on a 401, which tears the session down on its own
+         and needs no toast of ours on top of it. */
+      if (error?.response?.status !== 422 || !/phone already exists/i.test(String(apiMessage))) {
+        if (error?.response?.status === 401) return;
+        handleAlert({
+          text: !navigator.onLine
+            ? 'Network unavailable. Please check your internet connection.'
+            : apiMessage || `Could not save this ${kindLabel(kind, { lower: true })}. Please retry.`,
+          type: 'error',
+        });
+        return;
+      }
+
+      /* Who has it. The same lookup the API matched on: by number, ignoring
+         the +, and within this kind — a lead and a contact may share a number. */
+      try {
+        const response: any = await getContactDetail({
+          phone: variables?.contact?.phone || '',
+          type: kind,
+        });
+        const found = response?.data?.data?.result || response?.data?.data || null;
+        if (!found?._id) {
+          handleAlert({ text: apiMessage, type: 'error' });
+          return;
+        }
+        setDuplicate({
+          existing: found,
+          first: variables?.name?.first || '',
+          last: variables?.name?.last || '',
+        });
+      } catch {
+        handleAlert({ text: apiMessage, type: 'error' });
+      }
     },
   });
 
@@ -230,6 +306,10 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
   // Serialised so the reset effect re-runs when the pre-fill VALUES change, not
   // every time a parent re-renders with a fresh object literal.
   const prefillKey = JSON.stringify(prefill || {});
+  // Same reason as prefillKey: compare by value, not by object identity.
+  const defaultGroupKey = defaultGroup?.value
+    ? JSON.stringify({ label: defaultGroup.label, value: defaultGroup.value })
+    : '';
   const isEditMode = Boolean(contactData?._id);
   const isSystemGenerated =
     contactData &&
@@ -439,9 +519,14 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
       ...(JSON.parse(prefillKey) as ContactPrefill),
       phone: normalizedPrefillPhone,
     });
+    /* Opened from inside a list: that list is the group, already filled in.
+       Without it the person picks the group by hand and a lead added from
+       inside a list ends up in no list at all. They can still change it. */
+    if (defaultGroupKey) setValue('belongsTo', JSON.parse(defaultGroupKey));
     setValue('avatar', null);
   }, [
     contactData,
+    defaultGroupKey,
     getValues,
     keepFormDataAfterSave,
     normalizedPrefillPhone,
@@ -450,6 +535,69 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
     setValue,
     user?.company_info?.uuid,
   ]);
+
+  const savedName = (record: any) =>
+    `${record?.name?.first || ''} ${record?.name?.last || ''}`.trim();
+
+  /* Putting the typed name on the person who already has the number.
+     The API's save replaces the whole record rather than patching it, so the
+     payload has to carry the saved contact back unchanged and swap in nothing
+     but the name — send name and number alone and that person loses their
+     e-mail, company, address, social handles and every group they are in.
+     Only the name changes; the other details typed into this form are not
+     saved onto somebody else's contact, which is what the question asked. */
+  const handleUpdateDuplicateName = () => {
+    if (!duplicate?.existing?._id) return;
+    const existing = duplicate.existing;
+
+    const socialKeys = ['twitter', 'facebook', 'linkedin', 'whatsapp', 'instagram', 'telegram'];
+    const social = Object.fromEntries(
+      socialKeys
+        .map((key) => [key, String(existing?.social?.[key] ?? '').trim()])
+        .filter(([, value]) => Boolean(value)),
+    );
+
+    const groupIds = (Array.isArray(existing?.groupMeta) ? existing.groupMeta : [])
+      .map((group: any) => String(group?._id || group?.id || group || ''))
+      .filter(Boolean)
+      .join(',');
+
+    const gender = String(existing?.profile?.gender || '').toUpperCase();
+    const dob = existing?.profile?.dob;
+    const country = existing?.address?.country;
+
+    setShowLoader(true);
+    setDuplicate(null);
+    upsertUserContact({
+      contact_uuid: existing._id,
+      name: { first: duplicate.first, last: duplicate.last },
+      contact: {
+        email: existing?.contact?.email || '',
+        phone: existing?.contact?.phone || '',
+      },
+      profile: {
+        gender: ['M', 'F', 'O'].includes(gender) ? gender : '',
+        dob: dob && moment(dob).isValid() ? moment(dob).format('YYYY-MM-DD') : '',
+        title: existing?.profile?.title || '',
+        company: existing?.profile?.company || '',
+        webpage: existing?.profile?.webpage || '',
+        contactPic: existing?.profile?.contactPic || '',
+      },
+      address: {
+        street: existing?.address?.street || '',
+        city: existing?.address?.city || '',
+        state: existing?.address?.state || '',
+        zipcode: existing?.address?.zipcode || '',
+        /* The API takes a country as an object and rejects anything else, and
+           older records hold a bare string. Sent only when it is the shape the
+           API accepts; the rest of the address still gets through. */
+        ...(country && typeof country === 'object' ? { country } : {}),
+      },
+      ...(Object.keys(social).length ? { social } : {}),
+      type: existing?.type || kind,
+      ...(groupIds ? { belongsTo: groupIds } : {}),
+    }).catch(() => undefined);
+  };
 
   const onSubmit = async (data: ContactFormValues) => {
     if (showLoader) return;
@@ -521,7 +669,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
          is not allowed`, so no contact could be created at all — with or
          without a WhatsApp. When none are filled the key is omitted entirely. */
       ...(Object.keys(socialHandles).length ? { social: socialHandles } : {}),
-      type: isLead ? 'LEAD' : 'CONTACT',
+      type: kind,
       ...(selectedBelongsTo ? { belongsTo: selectedBelongsTo } : {}),
     };
 
@@ -658,6 +806,56 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               disabled={isDisable}
             />
           </label>
+        )}
+
+        {/* Am I saving a lead or a contact? Asked here rather than inferred
+            from whichever screen opened this form. A saved record shows its
+            kind read-only: flipping it would move the person between the
+            directory and the dialer behind their back. */}
+        {!isDisable && (
+          <div className="flex flex-col gap-1.5">
+            <Label>Saving as</Label>
+            {isEditingRecord ? (
+              <span className="inline-flex w-fit items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
+                {kindLabel(kind)}
+              </span>
+            ) : (
+              <div className="flex gap-2">
+                {[CONTACT_KIND.CONTACT, CONTACT_KIND.LEAD].map((option) => {
+                  const active = kind === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => {
+                        if (option === kind) return;
+                        setKind(option);
+                        /* The groups on offer are filtered by kind, so a
+                           selection made under the old kind would save this
+                           person into a list of the other sort. */
+                        setValue('belongsTo', null);
+                      }}
+                      aria-pressed={active}
+                      className={`flex-1 rounded-lg border px-3 py-2 text-left transition ${
+                        active
+                          ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                          : 'border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      <span className="block text-sm font-semibold text-gray-800">
+                        {kindLabel(option)}
+                      </span>
+                      <span className="block text-xs text-gray-500">
+                        {option === CONTACT_KIND.LEAD
+                          ? 'Can be dialled by a campaign'
+                          : 'Lives in the directory only'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         <div className="flex gap-4 flex-col">
@@ -1050,6 +1248,34 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
           </Button>
         </div>
       )}
+
+      {/* The number is taken. Who by, and is this the name it should carry? */}
+      {duplicate ? (
+        <AlertConfirm
+          open
+          setOpen={(open: boolean) => {
+            if (!open) setDuplicate(null);
+          }}
+          headerText="This number is already saved"
+          apiLoading={PendingUpdateContact}
+          confirmBtnText="Update name"
+          closeBtnText="Cancel"
+          descriptionTextComp={
+            <span className="flex flex-col gap-2 text-sm text-900/80">
+              <span>
+                <b>{duplicate.existing?.contact?.phone || ''}</b> is already saved as{' '}
+                <b>{savedName(duplicate.existing) || 'a contact with no name'}</b>.
+              </span>
+              <span>
+                Update that name to <b>{`${duplicate.first} ${duplicate.last}`.trim()}</b>? Nothing
+                else on the saved {kindLabel(kind, { lower: true })} changes, and the other details
+                filled in here are not saved.
+              </span>
+            </span>
+          }
+          onConfirm={handleUpdateDuplicateName}
+        />
+      ) : null}
     </form>
   );
 };

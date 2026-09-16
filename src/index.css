@@ -594,7 +594,15 @@
     margin-top: 0.25rem !important;
     border-radius: 0.5rem !important;
     border-width: 1px !important;
-    width: 100% !important;
+    /* `width: 100%` pinned every menu to the width of its own control, so a
+       long option — "Forward to External Number — not yet" in the call-rules
+       dropdowns — wrapped onto three lines and the options below it were cut
+       off. The menu may now grow to fit its longest option, never shrinks
+       below the control, and is capped so it cannot run off the screen. A menu
+       whose options already fit is unchanged. */
+    min-width: 100% !important;
+    width: max-content !important;
+    max-width: 22rem !important;
     background-color: var(--color-white) !important;
     box-shadow:
       0 10px 15px -3px rgba(0, 0, 0, 0.1),
@@ -1044,7 +1052,13 @@
 .global-search-root {
   position: relative;
   /* width: 430px; */
-  flex-shrink: 0;
+  /* Allowed to shrink. `flex-shrink: 0` held the box at its full size even
+     when its slot in the header was narrower, so on a tight bar it overflowed
+     into the notification bell. Its floor is still the 140px set on the
+     component (lg:min-w-[140px]); this only stops it pushing past that slot.
+     Set here rather than as a Tailwind class because this block is unlayered
+     CSS, and unlayered CSS beats a utility class. */
+  flex-shrink: 1;
 }
 
 .global-search-input-wrapper {
@@ -1605,11 +1619,23 @@
   }
 }
 
+/* Sized and shaped like everything else in this bar. Every other control up
+   here - the search box, the bell, the clock, the theme toggle, the wallet -
+   is 36px tall with an 8px radius and a grey fill on hover. These were 33px
+   with a SQUARE hover fill (no radius at all, while the active tab had
+   `8px 8px 0 0`), so hovering drew a hard-cornered box between rounded
+   neighbours.
+   The 3px bottom border is gone with it. The header carries 12px of padding
+   under this row, so that underline never reached the header's own bottom
+   line - it floated in the gap, reading as a misalignment rather than a tab.
+   A filled pill needs no underline to say which area you are in. */
 .mcm-areanav-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 9px 12px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -1617,24 +1643,43 @@
   color: #64748b;
   background: none;
   border: 0;
-  border-bottom: 3px solid transparent;
   cursor: pointer;
   transition:
     color 0.15s,
-    background 0.15s,
-    border-color 0.15s;
+    background 0.15s;
 }
 
 .mcm-areanav-btn:hover {
   color: #0f172a;
-  background: #f8fafc;
+  background: #f1f5f9;
+}
+
+/* A dark line under the word on hover, in the header and the side bar alike,
+   so pointing at a menu says which one you are on. On the label, not the
+   button, so it is exactly as wide as the word. */
+.mcm-areanav-btn:hover span,
+a:not([aria-disabled='true']):hover .mcm-rail-label {
+  text-decoration-line: underline;
+  text-decoration-color: #0f172a;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+/* The rail label clips to two lines, which would cut the line off - give it
+   the room below the text. */
+a:not([aria-disabled='true']):hover .mcm-rail-label {
+  text-underline-offset: 2px;
+  padding-bottom: 3px;
+  margin-bottom: -3px;
 }
 
 .mcm-areanav-btn.is-active {
   color: var(--primary);
-  border-bottom-color: var(--primary);
-  background: color-mix(in oklab, var(--primary) 10%, transparent);
-  border-radius: 8px 8px 0 0;
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+}
+
+.mcm-areanav-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* Below the widest breakpoint the labels go and the icons carry it. */
@@ -1642,9 +1687,12 @@
   .mcm-areanav-btn span {
     display: none;
   }
-  /* icon-only at this width, so the tint needs to sit evenly around it */
+  /* icon-only at this width, so the tint needs to sit evenly around it.
+     Horizontal padding only - the height is fixed at 36px above, and the old
+     vertical padding here would have pushed these taller than the rest of the
+     bar again on exactly the widths where it is tightest. */
   .mcm-areanav-btn {
-    padding: 9px 11px;
+    padding: 0 10px;
   }
 }
 
@@ -1665,27 +1713,60 @@
 .mcm-brand {
   display: inline-flex;
   align-items: center;
+  /* Centres the mark over the side bar below it (80px wide, so its middle is
+     40px in): 12px header padding + 8px here + half of the 40px mark. It sat
+     10px left of the side bar's icons, so the corner looked off. */
+  margin-left: 8px;
+  border-radius: 10px;
   text-decoration: none;
   color: inherit;
   white-space: nowrap;
 }
+.mcm-brand:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 
+/* 36px, the height every other control in this bar now shares, so the mark,
+   the area tabs, the search box and the account cluster all sit on one line.
+   It was 34px - two pixels short, which is exactly the amount that reads as
+   "slightly off" without being obviously wrong. */
+/* 40px: the logo is the one mark of identity in the bar, and at 36px with 4px
+   padding the uploaded icon shrank to 28px inside a tinted tile - a blue box in
+   a blue box. Now a clean white tile with a hairline, and the logo fills it. */
 .mcm-brand-mark {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   border-radius: 10px;
   flex: none;
   display: grid;
   place-items: center;
   overflow: hidden;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.mcm-brand:hover .mcm-brand-mark {
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+/* No uploaded logo: the initial keeps the soft brand tint so it still reads
+   as a mark rather than an empty box. */
+.mcm-brand-mark:has(.mcm-brand-initial) {
   background: color-mix(in oklab, var(--primary) 12%, #ffffff);
+  border-color: transparent;
 }
 
 .mcm-brand-mark img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  padding: 4px;
+  padding: 2px;
 }
 
 /* Your own availability on the Admin People table. That page is not scoped to
@@ -1992,4 +2073,195 @@
   --accent-ink: #ffc98a !important;
   --accent-wash: #2b1f12 !important;
   --accent-edge: #4a341c !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Acepeak (ucaas.acepeak.com). Same brand-lock mechanism as ucaas above, same
+   reason: the organisation row in a database copied from another brand carries
+   that brand's colour, and an inline setProperty() has no !important, so these
+   rules win.
+
+   Tokens taken from www.acepeak.com itself, not invented: its compiled CSS is
+   dominated by #dc2626 (red-600) — 33 rgb() and 15 hex occurrences, more than
+   any other non-neutral — over a Tailwind neutral grey ramp, with body type in
+   Inter and display type in Instrument Serif.
+   --------------------------------------------------------------------------- */
+:root[data-brand='acepeak'] {
+  --primary: #dc2626 !important;
+  --color-ucass-primary-100: #fef2f2 !important;
+  --color-ucass-primary-200: #fee2e2 !important;
+  --color-ucass-active: #b91c1c !important;
+  --color-ucass-active-bg: #fee2e2 !important;
+  --color-ucass-login-bg: #fef2f2 !important;
+  --mcm-accent: #dc2626;
+  --mcm-accent-ink: #b91c1c;
+  --mcm-accent-wash: #fef2f2;
+  --mcm-accent-edge: #fecaca;
+  /* acepeak.com sets body type in Inter. It is already loaded in index.html for
+     every portal, so this only reorders the stack for this brand. */
+  --mcm-sans:
+    'Inter', 'Twemoji Country Flags', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    sans-serif;
+}
+
+.dark[data-brand='acepeak'],
+[data-brand='acepeak'] .dark {
+  /* red-600 is too dark to read on a dark ground; step up to red-400/300 the
+     same way the ucaas lock steps orange up. */
+  --primary: #f87171 !important;
+  --color-ucass-primary-100: #2a1212 !important;
+  --color-ucass-primary-200: #f87171 !important;
+  --color-ucass-active: #fca5a5 !important;
+  --color-ucass-active-bg: #2a1212 !important;
+  --color-ucass-login-bg: #2a1212 !important;
+  --mcm-accent: #f87171;
+  --mcm-accent-ink: #fca5a5;
+  --mcm-accent-wash: #2a1212;
+  --mcm-accent-edge: #4a1d1d;
+}
+
+/* The Unified Console pages carry their own --accent namespace, unaware of
+   --primary above. Without this they stay My Country Mobile blue. */
+[data-brand='acepeak'] .mcm-page,
+[data-brand='acepeak'] .mcm-console,
+[data-brand='acepeak'] .mcm-video {
+  --accent: #dc2626 !important;
+  --accent-ink: #b91c1c !important;
+  --accent-wash: #fef2f2 !important;
+  --accent-edge: #fecaca !important;
+}
+
+[data-brand='acepeak'] .dark .mcm-page,
+[data-brand='acepeak'] .dark .mcm-console,
+[data-brand='acepeak'] .dark .mcm-video {
+  --accent: #f87171 !important;
+  --accent-ink: #fca5a5 !important;
+  --accent-wash: #2a1212 !important;
+  --accent-edge: #4a1d1d !important;
+}
+
+/* ── Info tips on My Phone and Call Rules ────────────────────────────────
+   Dark slate, white text. The pale blue tried first (#e6f0fc) sat on white
+   cards and pale blue page furniture with almost no contrast, so the box had
+   no edge and the text was hard to pick out; before that, overriding the
+   shared black tooltip with utility classes left white text on that pale blue
+   and nothing was readable at all. A tooltip has to read as a layer floating
+   ABOVE the page, which is what a dark panel does.
+   Written as ordinary unlayered CSS on purpose: TooltipContent's own
+   `bg-black text-primary-foreground` are Tailwind utilities, and its arrow is
+   hardcoded `fill-black` inside the component where a class from the call site
+   cannot reach it. Unlayered CSS beats both without `!important`. */
+.mcm-infotip {
+  width: max-content;
+  max-width: min(19rem, calc(100vw - 2rem));
+  background: #1f2937;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  /* Plain wrapping, not balanced. TooltipContent carries `text-balance`,
+     which evens every line out to roughly the same, shorter length - but a
+     wrapped box keeps the width of its widest allowed line, not its widest
+     actual one. So the lines came in short and the empty space piled up
+     against the right edge, reading as lopsided padding. Wrapping normally
+     fills each line to the edge, and only the last line is ragged. */
+  text-wrap: wrap;
+  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.45);
+}
+.mcm-infotip > svg {
+  fill: #1f2937;
+}
+.mcm-infotip-sub {
+  display: block;
+  margin-top: 5px;
+  color: #cbd5e1;
+}
+
+/* ---------------------------------------------------------------------------
+   Global incoming-call alert (src/components/dialpad/dialpad-incoming-call-alert.tsx)
+
+   Movement is the point. A static banner at the top of the page reads as
+   chrome and gets looked past; a ringing call has to pull the eye from
+   wherever it is. The card breathes, the handset shakes on the beat, and the
+   screen edge pulses for peripheral vision. All three stop dead for anyone who
+   has asked the OS for less motion.
+   --------------------------------------------------------------------------- */
+@keyframes dialpadIncomingAlertDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dialpadIncomingAlertHalo {
+  0%,
+  100% {
+    box-shadow:
+      0 18px 50px rgba(16, 32, 58, 0.32),
+      0 0 0 0 rgba(31, 156, 75, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 18px 50px rgba(16, 32, 58, 0.32),
+      0 0 0 12px rgba(31, 156, 75, 0);
+  }
+}
+
+@keyframes dialpadIncomingAlertShake {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0deg);
+  }
+  10%,
+  30%,
+  50% {
+    transform: rotate(-14deg);
+  }
+  20%,
+  40% {
+    transform: rotate(14deg);
+  }
+}
+
+@keyframes dialpadIncomingAlertEdge {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 0 rgba(31, 156, 75, 0);
+  }
+  50% {
+    box-shadow: inset 0 0 0 5px rgba(31, 156, 75, 0.5);
+  }
+}
+
+.dialpad-incoming-alert__card {
+  animation:
+    dialpadIncomingAlertDrop 220ms ease-out,
+    dialpadIncomingAlertHalo 1.6s ease-out 220ms infinite;
+}
+
+.dialpad-incoming-alert__icon {
+  animation: dialpadIncomingAlertShake 1.6s ease-in-out infinite;
+}
+
+.dialpad-incoming-alert__glow {
+  animation: dialpadIncomingAlertEdge 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialpad-incoming-alert__card,
+  .dialpad-incoming-alert__icon,
+  .dialpad-incoming-alert__glow {
+    animation: none;
+  }
+
+  .dialpad-incoming-alert__glow {
+    box-shadow: inset 0 0 0 5px rgba(31, 156, 75, 0.45);
+  }
 }

@@ -44,6 +44,7 @@ import '@/components/mcm/mcm-page.css';
 import { normalizeDidCountries } from '@/lib/did-countries';
 import { describeStoredAllowance } from '@/lib/plan-catalogue';
 import { formatMoney, moneyOrUnavailable } from '@/lib/billing-money';
+import { billingModelOf, type PricingPlan } from '@/lib/pricing-cards';
 import RateDetails, { RateType } from './rate-details';
 
 interface RateModalState {
@@ -88,9 +89,16 @@ const Plan = () => {
     },
   ];
   const currentPlanDetails = dataGetMyPlanDetails?.current_plan_details || {};
-  const currentPlanFromList = dataGetPlans?.find(
-    (plan: any) => plan?.uuid === (currentPlanDetails?.plan_uuid || companyInfo?.plan_uuid),
-  );
+  const currentPlanUuid = currentPlanDetails?.plan_uuid || companyInfo?.plan_uuid;
+  const currentPlanFromList = dataGetPlans?.find((plan: any) => plan?.uuid === currentPlanUuid);
+  /* "/user" was typed into every price line on this page. Only a per-seat plan
+     is charged that way; a pool plan is one price for the whole company. Read
+     off the plan record, so a company on a pool is not shown a per-user price
+     it never pays. An unlabelled or not-yet-loaded record reads as per seat,
+     which is what every plan on sale today is. */
+  const perUnit = (plan: unknown): string =>
+    billingModelOf((plan || {}) as PricingPlan) === 'PER_SEAT' ? '/user' : '';
+  const currentPerUnit = perUnit(currentPlanFromList);
   const planDataSources = [
     companyInfo,
     currentPlanDetails,
@@ -389,7 +397,8 @@ const Plan = () => {
               <div className={`mcm-planchange${cheaper ? ' down' : ' up'}`}>
                 <strong>
                   Your plan changes at the next renewal — {moneyOrUnavailable(nowPrice)} to{' '}
-                  {moneyOrUnavailable(nextPrice)} per user
+                  {moneyOrUnavailable(nextPrice)}
+                  {currentPerUnit ? ' per user' : ''}
                 </strong>
                 <span>
                   {cheaper ? 'A downgrade you requested takes effect' : 'The new rate applies'}
@@ -484,7 +493,7 @@ const Plan = () => {
                         {dataGetMyPlanDetails?.current_plan_details?.plan_duration === 12
                           ? 'year'
                           : 'month'}
-                        /user
+                        {currentPerUnit}
                       </h4>
                       {/* <span className="text-sm">
                         Auto-renews on{' '}
@@ -573,7 +582,7 @@ const Plan = () => {
                           {dataGetMyPlanDetails?.current_plan_details?.plan_duration === 12
                             ? 'year'
                             : 'month'}
-                          /user
+                          {currentPerUnit}
                         </h4>
                         <span className="text-sm">
                           Auto-renews on{' '}
@@ -681,7 +690,10 @@ const Plan = () => {
                   {/* What you have used, then what each plan gives - the
                       question somebody asks next. Choosing a plan used to show
                       only a name, a price and a seat count. */}
-                  <PlanComparison />
+                  {/* Told which plan is ours so the comparison marks the same
+                      plan the Current Plan card names — including one that has
+                      been taken off sale, which the list still carries. */}
+                  <PlanComparison currentPlanUuid={currentPlanUuid} />
                   {/* <div className="mcm-setcard p-3 flex flex-col gap-3">
                     <h6 className="font-semibold text-gray-900 text-md border-b border-grey-200 pb-3">
                       Billing & Payments
@@ -771,7 +783,8 @@ const Plan = () => {
                           {requestedCostObj?.discount_enabled
                             ? requestedCostObj?.discount_price
                             : requestedCostObj?.original_price}
-                          /{RequestedPlanDurationMap[Number(requestedPlanInfo?.duration)]}/user
+                          /{RequestedPlanDurationMap[Number(requestedPlanInfo?.duration)]}
+                          {perUnit(tempReqPlan)}
                         </h4>
                       </div>
                       <Button

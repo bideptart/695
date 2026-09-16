@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dialModeLabel,
+  dialModeSentence,
+  dialModeTitle,
   knownDialMode,
   openingDialMethod,
   savedDialMethodForUpsert,
@@ -10,6 +12,16 @@ import {
 /* The live campaign this was written for: "Sajid kapadia", saved
    PREDICTIVE, opened for editing on the Preview card (13 Sep 2026). */
 const SAJID = 'PREDICTIVE';
+
+test('the mode reads as a title and a sentence, and says nothing when unknown', () => {
+  assert.equal(dialModeTitle('PREDICTIVE'), 'Predictive dialler');
+  assert.equal(dialModeTitle('preview'), 'Preview dialler');
+  assert.equal(dialModeTitle('INBOUND'), 'Inbound campaign');
+  assert.equal(dialModeTitle(''), '');
+  assert.match(dialModeSentence('PREDICTIVE'), /dials ahead of the agents/);
+  assert.match(dialModeSentence('PREVIEW'), /place the call themselves/);
+  assert.equal(dialModeSentence('SOMETHING'), '');
+});
 
 test('a mode the product has is recognised, whatever the casing', () => {
   assert.equal(knownDialMode('predictive'), 'PREDICTIVE');

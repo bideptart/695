@@ -19,12 +19,13 @@ import { Plus, SearchLine } from '@/assets/icons';
 import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import SideDrawer from '@/components/custom/side-drawer';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import useDebounce from '@/hooks/use-debounce';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { useUser } from '@/hooks/use-user';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
@@ -100,6 +101,20 @@ const PeopleScreen: FC = () => {
   const [multipleAssignUsers, setMultipleAssignUsers] = useState<any[]>([]);
   const [showMultipleAssignModal, setShowMultipleAssignModal] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: 'remove' | 'signout' | 'suspend'; row: PersonRow } | null>(null);
+  /* The Add people form (add-users/index.tsx) reports up whether it has
+     anything typed - its own Cancel button already asks before discarding,
+     but this dialog's X, Escape and outside-click bypass that button
+     entirely, so they need their own gate on the same signal. */
+  const [isAddUserFormDirty, setIsAddUserFormDirty] = useState(false);
+  const closeAddUserDialog = () =>
+    setDrawerState((prev: any) => ({ ...prev, addUser: false }));
+  const { attemptClose: attemptCloseAddUserDialog, discardConfirmProps: addUserDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isAddUserFormDirty,
+      onClose: closeAddUserDialog,
+      headerText: 'Discard this invite?',
+      message: "What you've entered hasn't been saved.",
+    });
 
   /* The whole roster: filters on state, role and last sign-in cannot be
      answered by the server (see PeopleQuery), so the screen holds the
@@ -421,9 +436,22 @@ const PeopleScreen: FC = () => {
       </section>
 
       {drawerState.addUser && (
-        <SideDrawer isOpen={drawerState.addUser} title="Add people" width="min(765px, 94vw)" isTab={false} handleClose={() => setDrawerState({ addUser: false })}
-          content={<AddUsers setDrawerState={(val) => setDrawerState((prev: any) => ({ ...prev, addUser: val }))} />} />
+        <Dialog open={drawerState.addUser} onOpenChange={(val) => !val && attemptCloseAddUserDialog()}>
+          <DialogContent className="w-full sm:max-w-[765px] max-h-[85vh] p-0 gap-0 overflow-hidden flex flex-col">
+            <div className="px-5 py-4 border-b">
+              <DialogTitle className="text-base font-semibold">Add people</DialogTitle>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-5 pt-3 pb-5">
+              <AddUsers
+                setDrawerState={(val) => setDrawerState((prev: any) => ({ ...prev, addUser: val }))}
+                onDirtyChange={setIsAddUserFormDirty}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
+
+      <AlertConfirm {...addUserDiscardConfirmProps} />
       {drawerState.updateForwarding && (
         <SideDrawer isOpen={drawerState.updateForwarding} title={`${capitalizeFirstLetter(selectedUser?.first_name || '')} ${selectedUser?.last_name || ''}`} isTab={false} handleClose={() => setDrawerState({ updateForwarding: false })}
           content={<UpdateForwarding drawerState={drawerState.updateForwarding} setDrawerState={(val) => setDrawerState((prev: any) => ({ ...prev, updateForwarding: val }))} data={selectedUser} />} />

@@ -26,7 +26,22 @@ import {
   TOTAL_REPORT_COUNT,
   findReport,
   isReportAvailable,
+  type ReportDef,
 } from './reports/catalog';
+import KpiDefinitionsPanel from './reports/kpi-definitions-panel';
+
+/* 10.3: the columns a report exports, read from the builder itself with no
+   data - so the list on the card can never drift from the file that is
+   downloaded. A report with no builder yet has no columns to show. */
+const EMPTY_REPORT_CONTEXT: any = { rows: [], agentStatsRows: [], agentDayRows: [], users: [], isSampled: false };
+const reportColumns = (definition: ReportDef): string[] => {
+  try {
+    return definition.build ? definition.build(EMPTY_REPORT_CONTEXT)?.head || [] : [];
+  } catch {
+    return [];
+  }
+};
+
 import type { ReportTable } from './reports/builders';
 import QueueSeriesReport from './reports/queue-series-report';
 import ScriptAnswersReportScreen from './reports/script-answers-report';
@@ -48,6 +63,8 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   // The dropdown is the primary picker; the full catalog opens on demand,
   // matching the console.
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
+  /* The published definitions behind the numbers; opened on demand like the catalog. */
+  const [isDefinitionsOpen, setIsDefinitionsOpen] = useState(false);
 
   const selected = findReport(selectedId);
 
@@ -262,6 +279,14 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           <LayoutGrid style={{ width: 14, height: 14 }} />
           All reports ({AVAILABLE_REPORT_COUNT} of {TOTAL_REPORT_COUNT})
         </button>
+        <button
+          type="button"
+          className={`btn ${isDefinitionsOpen ? 'primary' : 'ghost'} sm`}
+          onClick={() => setIsDefinitionsOpen((open) => !open)}
+          title="What every measure on these screens counts, and how it is worked out"
+        >
+          Definitions
+        </button>
 
         <select
           value={selectedId}
@@ -322,6 +347,8 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           </button>
         )}
       </div>
+
+      {isDefinitionsOpen && <KpiDefinitionsPanel />}
 
       {/* ---- catalog (collapsed by default, like the console) ---- */}
       {isCatalogOpen && (
@@ -388,6 +415,14 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
                           {!isAvailable && <Lock style={{ width: 12, height: 12, flex: 'none' }} />}
                           {definition.title}
                         </span>
+                        {reportColumns(definition).length ? (
+                          <span
+                            style={{ display: 'block', marginTop: 4, fontSize: 11, color: 'var(--ink-3)', lineHeight: 1.35 }}
+                            title="The columns this report exports"
+                          >
+                            Columns: {reportColumns(definition).join(' · ')}
+                          </span>
+                        ) : null}
                         <span
                           style={{
                             display: 'block',

@@ -15,6 +15,8 @@ import { handleAlert } from '@/lib/utils';
 import { upsertSkill } from '@/services/api';
 import CustomSelect from '@/components/custom/custom-select';
 import { SKILLS_QUERY_KEY, SkillCategory, useSkillCategories } from '@/hooks/use-queue-skills';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 
 const SkillSchema = yup.object().shape({
   name: requiredString('Name', 2, 50),
@@ -39,13 +41,21 @@ const SkillModal: FC<SkillModalProps> = ({ modalState, setModalState, editdata, 
     register,
     setValue,
     watch,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<any>({
     defaultValues: { name: '', description: '', category_id: '', code: '' },
     resolver: yupResolver(SkillSchema),
     mode: 'onChange',
   });
   const categoryId = watch('category_id');
+  const { attemptClose, discardConfirmProps } = useDiscardConfirm({
+    isDirty,
+    onClose: () => setModalState(false),
+    headerText: editdata ? 'Discard these changes?' : 'Discard this skill?',
+    message: editdata
+      ? "What you've changed hasn't been saved."
+      : "What you've entered hasn't been saved.",
+  });
   const category = categories.find((c) => c._id === categoryId);
   const categoryOptions = categories.map((c) => ({ value: c._id, label: c.name }));
 
@@ -89,7 +99,8 @@ const SkillModal: FC<SkillModalProps> = ({ modalState, setModalState, editdata, 
   }, [categories]);
 
   return (
-    <Dialog open={modalState} onOpenChange={(val) => setModalState(val)}>
+    <>
+    <Dialog open={modalState} onOpenChange={(val) => !val && attemptClose()}>
       <DialogContent
         className="sm:w-1/2 md:w-1/4 w-full p-3 max-h-[99%] overflow-y-auto"
         showCloseButton={false}
@@ -102,7 +113,7 @@ const SkillModal: FC<SkillModalProps> = ({ modalState, setModalState, editdata, 
             <div className="font-semibold truncate text-md flex items-center justify-between">
               {editdata ? 'Edit skill' : 'Add skill'}
               <div
-                onClick={() => setModalState(false)}
+                onClick={attemptClose}
                 className="cursor-pointer text-gray-500 opacity-70 transition-opacity hover:opacity-100"
               >
                 <CloseIcon className="w-3 h-3" />
@@ -169,7 +180,7 @@ const SkillModal: FC<SkillModalProps> = ({ modalState, setModalState, editdata, 
             </div>
           </div>
           <div className="justify-end flex gap-2">
-            <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
+            <Button variant={'transparent'} type="button" onClick={attemptClose}>
               Cancel
             </Button>
             <Button variant={'primary'} type="submit" disabled={isPending}>
@@ -179,6 +190,8 @@ const SkillModal: FC<SkillModalProps> = ({ modalState, setModalState, editdata, 
         </form>
       </DialogContent>
     </Dialog>
+    <AlertConfirm {...discardConfirmProps} />
+    </>
   );
 };
 

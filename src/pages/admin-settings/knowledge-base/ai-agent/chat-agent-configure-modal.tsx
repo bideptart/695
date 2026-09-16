@@ -1,7 +1,12 @@
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useUser } from '@/hooks/use-user';
-import { getAiWidgetScriptUrl, handleAlert } from '@/lib/utils';
+import {
+  buildCaptainWidgetEmbed,
+  getAiWidgetScriptUrl,
+  getCaptainWidgetToken,
+  handleAlert,
+} from '@/lib/utils';
 import { addAIDomain, updateAIAgent } from '@/services/api';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bot, Check, Code2, Copy, MessageSquare, Palette, Send, X } from 'lucide-react';
@@ -333,6 +338,9 @@ export const applyChatWidgetColorsToAgent = (agent: any, colors: ChatWidgetColor
   widgetLoaderColor: colors.loader,
 });
 
+// The customer copy-paste embed. Now serves Captain's live floatchat widget
+// (the old AI360 :8095 embed is dead). Falls back to an honest placeholder until
+// the backend attaches a Captain website inbox token to this agent.
 export const buildChatAgentEmbedScript = ({
   agent,
 }: {
@@ -342,17 +350,14 @@ export const buildChatAgentEmbedScript = ({
   companyId?: string;
   allowedDomain?: string;
 }) => {
-  const widgetKey = getAi360WidgetKey(agent);
-  const widgetScriptSrc = getChatWidgetScriptSrc();
-  return `<script
-  src="${widgetScriptSrc}"
-  data-widget-mode="chat"
-  data-widget-key="${widgetKey}"
-  data-position="bottom-right"
-  data-label="Need Help?"
-  async
-  type="text/javascript">
-</script>`;
+  const captainToken = getCaptainWidgetToken(agent);
+  if (captainToken) {
+    return buildCaptainWidgetEmbed(captainToken, {
+      launcherTitle: agent?.agentName || agent?.name || '',
+    });
+  }
+  return `<!-- This agent isn't connected to a chat widget yet.
+     Once it's linked to Captain, the embed code will appear here. -->`;
 };
 
 const buildWidgetUpdatePayload = (agent: any, colors: ChatWidgetColors, allowedDomain: string) => {

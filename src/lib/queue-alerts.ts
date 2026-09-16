@@ -7,10 +7,12 @@
  * the server's catalogue: the server's reply carries its own catalogue and the
  * screen prefers that when it arrives.
  *
- * Two metrics - calls waiting now and the longest wait now - are in the list
- * but not measured yet: the server judges rules from finished calls, and a
- * call reaches it once it has ended. They are shown greyed with a note rather
- * than hidden, so nobody is left wondering whether the product has them.
+ * All six metrics are measured. Four come from finished calls and the agent
+ * rows; the two "right now" ones - calls waiting and the longest wait - are
+ * read off the phone switch at the moment of each check (server:
+ * services/alerts/liveQueueState.ts, since 15 Sep 2026). The `evaluated`
+ * flag stays so a metric a given server cannot measure can be greyed with a
+ * note rather than hidden.
  */
 
 export const QUEUE_ALERTS_SECTION = 'queue_alerts';
@@ -86,9 +88,9 @@ export const QUEUE_ALERT_METRICS: QueueAlertMetricInfo[] = [
     unit: 'seconds',
     default_operator: '>',
     default_threshold: 120,
-    evaluated: false,
+    evaluated: true,
     needs_calls: false,
-    help: 'Not measured yet. The server judges rules from finished calls, so a wait in progress is not seen.',
+    help: 'How long the caller who has waited longest has been holding, read off the phone switch at the moment of each check.',
   },
   {
     key: 'waiting',
@@ -96,11 +98,17 @@ export const QUEUE_ALERT_METRICS: QueueAlertMetricInfo[] = [
     unit: 'calls',
     default_operator: '>',
     default_threshold: 5,
-    evaluated: false,
+    evaluated: true,
     needs_calls: false,
-    help: 'Not measured yet, for the same reason as the longest wait.',
+    help: 'Callers holding in these queues who have not yet reached a person, read off the phone switch at the moment of each check.',
   },
 ];
+
+/* The metrics read off the switch at the moment of the check rather than
+   from finished calls. Like agents on duty they have no window: the window
+   on such a rule only spaces repeat emails. */
+export const isLiveQueueMetric = (metric: unknown): boolean =>
+  metric === 'waiting' || metric === 'longest_wait_seconds';
 
 export const QUEUE_ALERT_OPERATORS: { value: QueueAlertOperator; label: string }[] = [
   { value: '<', label: 'drops below' },
@@ -131,6 +139,8 @@ export interface QueueAlertRule {
   min_calls: number;
   recipients: { mode: 'admins' | 'custom'; emails: string[]; phones: string[] };
   channel: { email: boolean; sms: boolean };
+  /** Optional https address that receives the alert as JSON (a chat app's incoming webhook, for example). */
+  webhook_url?: string | null;
   enabled: boolean;
 }
 
@@ -190,7 +200,8 @@ export const describeQueueAlertRule = (
   const label = info?.label || rule.metric;
   const words = QUEUE_ALERT_OPERATORS.find((o) => o.value === rule.operator)?.label || rule.operator;
   const value = unitWord(info?.unit || 'calls', rule.threshold);
-  if (rule.metric === 'agents_on_duty') return `${label} ${words} ${value}`;
+  /* A momentary reading - people on duty, callers waiting - has no window. */
+  if (info && !info.needs_calls) return `${label} ${words} ${value}`;
   return `${label} ${words} ${value} over the last ${rule.window_minutes} minutes`;
 };
 
@@ -230,6 +241,7 @@ export const blankQueueAlertRule = (metric: QueueAlertMetric = 'service_level_pe
     min_calls: 1,
     recipients: { mode: 'admins', emails: [], phones: [] },
     channel: { email: true, sms: false },
+    webhook_url: null,
     enabled: true,
   };
 };
@@ -288,6 +300,7 @@ export const normaliseQueueAlertRules = (raw: unknown): QueueAlertRule[] => {
         phones: cleanList(recipientsRaw?.phones, QUEUE_ALERT_MAX_RECIPIENTS),
       },
       channel: { email: channelRaw?.email !== false, sms: channelRaw?.sms === true },
+      webhook_url: String((item as any).webhook_url || '').trim() || null,
       enabled: (item as any).enabled !== false,
     });
     if (out.length >= QUEUE_ALERT_MAX_RULES) break;

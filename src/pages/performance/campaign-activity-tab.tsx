@@ -97,7 +97,9 @@ const CampaignActivityTab = ({
       setLiveBoards((prev) => ({ ...prev, [id]: { board: payload, at: Date.now() } }));
     };
     socketEventsManager.on('campaign-live-stats', onLive);
-    return () => socketEventsManager.off('campaign-live-stats', onLive);
+    return () => {
+      socketEventsManager.off('campaign-live-stats', onLive);
+    };
   }, [socketEventsManager]);
 
   /* A board goes stale on the clock, not on a re-render, so the rows need a

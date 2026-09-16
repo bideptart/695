@@ -152,9 +152,16 @@ export const ROLE_PRESETS: RolePreset[] = [
        supervisor" says what the reach is - the groups they belong to - and
        lib/role-permission-defaults.ts recognises the phrase as the supervisor
        tier. The SUPERVISOR parent is what gives the holder that reach on the
-       server and puts their duty control behind Company › Duty policy. On a
-       plan whose role table has no SUPERVISOR row the save is refused with
-       the usual "no built-in role to base a new one on" message. */
+       server and puts their duty control behind Company › Duty policy.
+
+       No plan has a SUPERVISOR row. The platform ships four built-in roles -
+       ADMIN, MANAGER, SUB-ADMIN, AGENT - so this preset resolved to no parent
+       at all and every attempt to save it was refused with "this company has
+       no built-in role to base a new one on". One of the six ready-made roles
+       could not be created. It now falls back to MANAGER (see
+       PARENT_FALLBACK), which is the group-level reach a group supervisor is
+       meant to have; what they can see still comes from the supervisor tier
+       in lib/role-permission-defaults.ts, which is unchanged. */
     id: 'supervisor',
     name: 'Group supervisor',
     description:
@@ -182,20 +189,43 @@ const normaliseRoleKey = (value: unknown): string =>
     .replace(/_/g, '-');
 
 /**
+ * What to store instead when a parent has no row on this platform.
+ *
+ * Deliberately almost empty. A missing parent must normally stay missing: the
+ * parent is an authorisation gate on the server, and quietly substituting a
+ * different one would hand people reach the preset never promised. SUPERVISOR
+ * is the one entry because it names a role the platform does not have at all -
+ * the roles table holds ADMIN, MANAGER, SUB-ADMIN and AGENT and nothing else -
+ * so without this the Group supervisor preset can never be saved by anybody.
+ * MANAGER is the nearest real thing: group-level reach, which is what a group
+ * supervisor is for. Every other parent resolves or fails honestly.
+ */
+const PARENT_FALLBACK: Partial<Record<PresetParent, PresetParent[]>> = {
+  SUPERVISOR: ['MANAGER'],
+};
+
+/**
  * The company's own row for a built-in role, by stored name. The uuid differs
  * from plan to plan, so it is looked up in the list the server just returned
- * rather than written down anywhere. Empty when the list has no such row.
+ * rather than written down anywhere. Empty when neither the role nor its
+ * declared fallback is in the list.
  */
 export const systemRoleUuid = (
   rolesList: PlatformRoleRow[] | null | undefined,
   parent: PresetParent,
 ): string => {
-  const row = (rolesList || []).find(
-    (role) =>
-      (role?.company_uuid === 'PREDEFINED' || String(role?.type || '').toLowerCase() === 'system') &&
-      normaliseRoleKey(role?.name) === parent,
-  );
-  return String(row?.role_uuid || '');
+  const rowFor = (wanted: PresetParent) =>
+    (rolesList || []).find(
+      (role) =>
+        (role?.company_uuid === 'PREDEFINED' ||
+          String(role?.type || '').toLowerCase() === 'system') &&
+        normaliseRoleKey(role?.name) === wanted,
+    );
+  for (const candidate of [parent, ...(PARENT_FALLBACK[parent] || [])]) {
+    const row = rowFor(candidate);
+    if (row?.role_uuid) return String(row.role_uuid);
+  }
+  return '';
 };
 
 /* Turn a preset into a permission object, using only keys the company actually

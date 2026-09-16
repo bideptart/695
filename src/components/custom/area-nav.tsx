@@ -60,6 +60,8 @@ const AreaNav = () => {
             type="button"
             className={cn('mcm-areanav-btn', isActive && 'is-active')}
             aria-current={isActive ? 'page' : undefined}
+            aria-label={area.label}
+            title={area.label}
             onClick={() => openArea({ area, entries })}
           >
             <Icon name={area.icon as IconType} className="h-4 w-4" />

@@ -35,8 +35,8 @@
   --surface: #ffffff;
   --surface-2: #f6f8fc;
   --surface-3: #eaeef7;
-  --ink: #0d1526;
-  --ink-2: #3d4a63;
+  --ink: #1e2a3d;
+  --ink-2: #4a5670;
   --ink-3: #6b7891;
   --ink-4: #93a0b8;
   --line: #dfe5f0;
@@ -95,8 +95,8 @@
   --surface: #111827;
   --surface-2: #161f31;
   --surface-3: #1e293e;
-  --ink: #eef2f9;
-  --ink-2: #c3cddf;
+  --ink: #e2e8f2;
+  --ink-2: #b6c1d4;
   --ink-3: #93a1ba;
   --ink-4: #6b7a96;
   --line: #26314a;
@@ -205,7 +205,7 @@
 }
 .mcm-page .eyebrow {
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-4);
@@ -248,7 +248,7 @@
 .mcm-page .page-head h1 {
   margin: 0;
   font-size: 23px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.035em;
 }
 .mcm-page .page-head p {
@@ -346,7 +346,7 @@
   max-width: 78ch;
 }
 .mcm-page .page-caveat b {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .mcm-page .page-scroll {
@@ -376,7 +376,7 @@
 .mcm-page .pc-head h3 {
   margin: 0;
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 .mcm-page .pc-head .btn,
@@ -408,21 +408,21 @@
 }
 .mcm-page .stat .k {
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-4);
 }
 .mcm-page .stat .v {
   font-size: 25px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.045em;
   margin-top: 5px;
   line-height: 1;
 }
 .mcm-page .stat .d {
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   margin-top: 6px;
   display: flex;
   align-items: center;
@@ -437,7 +437,7 @@
 
 .mcm-page .sect-title {
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -460,7 +460,7 @@
   color: var(--ink-3);
 }
 .mcm-page .kv .v {
-  font-weight: 700;
+  font-weight: 600;
   text-align: right;
   display: inline-flex;
   align-items: center;
@@ -480,7 +480,7 @@
   padding: 0 18px;
   border-radius: 11px;
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
   transition: all 0.12s;
   border: 1px solid transparent;
@@ -558,7 +558,7 @@
   padding: 0 9px;
   border-radius: 7px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--ink-2);
@@ -648,7 +648,7 @@
   border: 1px solid var(--line);
   background: var(--surface-2);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -688,7 +688,7 @@
   padding: 1px 6px;
   border-radius: 5px;
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.01em;
   border: 1px solid transparent;
 }
@@ -727,7 +727,7 @@
   padding: 1px 6px;
   border-radius: 5px;
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
   background: var(--surface-3);
@@ -847,7 +847,7 @@
   margin: 0;
   font-size: 20px;
   line-height: 28px;
-  font-weight: 600;
+  font-weight: 500;
   /* A touch tighter, which is what 20px wants; anything more starts to look
      like a logotype rather than a page title. */
   letter-spacing: -0.01em;
@@ -917,7 +917,7 @@
   margin: 0;
   font-size: 16px;
   line-height: 22px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.011em;
   color: var(--ink);
 }
@@ -1420,7 +1420,7 @@
    thing a screen reader announces cannot drift apart. */
 .mcm-page .tabnav-tab[aria-current='page'] {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 /* One marker for the whole row rather than a mark on each tab, so it can travel
    from the old section to the new one instead of blinking out here and in
@@ -1481,7 +1481,7 @@
   height: 0;
   overflow: hidden;
   visibility: hidden;
-  font-weight: 600;
+  font-weight: 500;
   pointer-events: none;
 }
 
@@ -1585,7 +1585,7 @@
 .mcm-page .ptabstrip a {
   padding: 10px 14px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink-3);
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
@@ -1632,7 +1632,7 @@
   border: 1px solid var(--line);
   background: var(--surface);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-2);
 }
 .mcm-page .fchip:hover {
@@ -1675,21 +1675,21 @@
 }
 .mcm-page .kpi .k {
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-4);
 }
 .mcm-page .kpi .v {
   font-size: 26px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.045em;
   margin-top: 4px;
   line-height: 1;
 }
 .mcm-page .kpi .d {
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   margin-top: 5px;
   color: var(--ink-3);
 }
@@ -1724,7 +1724,7 @@
 .mcm-page th {
   text-align: left;
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-4);
@@ -1749,7 +1749,7 @@
 .mcm-page td .lnk {
   color: var(--accent-ink);
   cursor: pointer;
-  font-weight: 700;
+  font-weight: 600;
 }
 .mcm-page td .lnk:hover {
   text-decoration: underline;
@@ -1765,7 +1765,7 @@
   padding: 2px 8px;
   border-radius: 99px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 .mcm-page .state.q {
@@ -1885,7 +1885,7 @@
 }
 .mcm-page .ac-kind {
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ai-ink);
@@ -1905,7 +1905,7 @@
   color: var(--ink);
 }
 .mcm-page .ac-body strong {
-  font-weight: 800;
+  font-weight: 700;
 }
 .mcm-page .ac-cite {
   font-size: 10.5px;
@@ -1951,7 +1951,7 @@
   width: 130px;
   flex: none;
   color: var(--ink-2);
-  font-weight: 600;
+  font-weight: 500;
 }
 .mcm-page .hbar-t {
   flex: 1;
@@ -1967,7 +1967,7 @@
 }
 .mcm-page .hbar-v {
   font-size: 11.5px;
-  font-weight: 800;
+  font-weight: 700;
   width: 44px;
   text-align: right;
   flex: none;
@@ -2001,7 +2001,7 @@
 .mcm-page .hero h1 {
   margin: 0;
   font-size: 27px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 1.1;
 }
@@ -2058,7 +2058,7 @@
 }
 .mcm-page .attn-t {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 .mcm-page .attn-d {
@@ -2100,13 +2100,13 @@
   display: grid;
   place-items: center;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   background: var(--surface-3);
   color: var(--ink-2);
 }
 .mcm-page .qd-n {
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2173,7 +2173,7 @@
 .mcm-page .drw-h h2 {
   margin: 0;
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 .mcm-page .drw-b {
@@ -2219,7 +2219,7 @@
   display: grid;
   place-items: center;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   flex: none;
   font-family: var(--mono);
 }
@@ -2229,7 +2229,7 @@
 }
 .mcm-page .rule-t {
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .mcm-page .rule-s {
   font-size: 11px;
@@ -2312,7 +2312,7 @@
 }
 .mcm-page .fnode-t {
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .mcm-page .fnode-s {
   font-size: 11px;
@@ -2405,7 +2405,7 @@
   inset: 0;
   z-index: 200;
   background: #080d17;
-  color: #eef2f9;
+  color: #e2e8f2;
   padding: 30px 40px;
   overflow: auto;
   font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
@@ -2443,7 +2443,7 @@
 .mcm-wall .wh h2 {
   margin: 0;
   font-size: 26px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.035em;
 }
 .mcm-wall .wgrid {
@@ -2460,14 +2460,14 @@
 }
 .mcm-wall .wk .k {
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #7e8ca8;
 }
 .mcm-wall .wk .v {
   font-size: 46px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.05em;
   margin-top: 6px;
   line-height: 1;
@@ -2497,7 +2497,7 @@
 .mcm-wall th {
   text-align: left;
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   padding: 9px 12px;
@@ -2573,7 +2573,7 @@
 }
 .mcm-page .list-row-name {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
   white-space: nowrap;
@@ -2644,7 +2644,7 @@
   margin-bottom: -1px;
   color: var(--ink-3);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
@@ -2672,7 +2672,7 @@
   background: var(--surface-3);
   color: var(--ink-3);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2732,7 +2732,7 @@
   margin-right: auto;
   color: var(--ink-3);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2742,7 +2742,7 @@
 .mcm-userform label {
   color: var(--ink-2);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* ------------------------------------------------------------------
@@ -2766,7 +2766,7 @@
 }
 .mcm-page .mcm-personhead-name {
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
   line-height: 1.25;
 }
@@ -2792,7 +2792,7 @@
 }
 .mcm-page .mcm-fsec-t {
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
   letter-spacing: 0.01em;
 }
@@ -2847,7 +2847,7 @@
 .mcm-page .mcm-field-h .mcm-field-l {
   color: var(--ink-2);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0;
 }
 
@@ -2861,7 +2861,7 @@
   background: var(--surface-3);
   color: var(--ink-3);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -2913,7 +2913,7 @@
   gap: 10px;
   min-width: 0;
   font-size: 13.5px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
 }
 .mcm-page .mcm-rule-t.bad {
@@ -2921,28 +2921,42 @@
 }
 
 /* Status dot: a ring, coloured by what the rule governs. */
+/* A status light, not a control. At 13px with a 2px ring and a hollow middle
+   this was, pixel for pixel, an unselected radio button sitting to the left of
+   every rule title - so each rule looked like one option in a list you pick
+   from, and the circle looked clickable. It is neither: it only says which
+   rule is in force. Now a small solid dot, which nothing in this product uses
+   as an input. */
 .mcm-page .mcm-dot {
   display: block;
-  width: 13px;
-  height: 13px;
+  width: 7px;
+  height: 7px;
   flex: none;
+  margin-inline: 2px;
   border-radius: 999px;
-  border: 2px solid var(--ink-4);
+  border: 0;
+  background: var(--ink-4);
 }
 .mcm-page .mcm-dot.ok {
-  border-color: var(--live);
+  background: var(--live);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 18%, transparent);
 }
 .mcm-page .mcm-dot.acc {
-  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .mcm-page .mcm-dot.bad {
-  border-color: var(--crit);
+  background: var(--crit);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--crit) 18%, transparent);
 }
 
+/* 14px of top padding here, plus the empty title row and its two `gap-4`s
+   inside ForwardingActions, put roughly 46px of nothing between a card's
+   header line and its first words. The empty row is gone; 10px is enough to
+   separate the description from the divider above it. */
 .mcm-page .mcm-rule-b {
-  padding: 0 14px 14px;
+  padding: 10px 14px 14px;
   border-top: 1px solid var(--line-2);
-  padding-top: 14px;
 }
 
 /* Chevron: rotation is set inline from state rather than through a
@@ -2983,7 +2997,7 @@
 .mcm-page .mcm-settings h5,
 .mcm-page .mcm-settings h6 {
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
 }
 
@@ -3096,7 +3110,7 @@
   padding: 0 14px;
   border-radius: var(--r-sm);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* ------------------------------------------------------------------
@@ -3195,6 +3209,51 @@
 .mcm-invite .mcm-crumb.is-current {
   color: var(--ink);
   font-weight: 650;
+}
+/* Step tabs: a number chip and the name, with a line under the current one.
+   The next step is a real button (it submits the form), so it gets the same
+   hover as the finished step you can go back to. */
+.mcm-invite .mcm-crumb.is-done,
+.mcm-invite .mcm-crumb.is-next,
+.mcm-invite .mcm-crumb.is-current,
+.mcm-invite .mcm-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.mcm-invite .mcm-crumb.is-next {
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.mcm-invite .mcm-crumb.is-done:hover,
+.mcm-invite .mcm-crumb.is-next:hover {
+  background: #f1f5f9;
+  color: var(--ink);
+  text-decoration: none;
+}
+.mcm-invite .mcm-crumb-num {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-invite .mcm-crumb.is-current .mcm-crumb-num {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.mcm-invite .mcm-crumb.is-done .mcm-crumb-num {
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
 }
 .mcm-invite .mcm-crumb:disabled {
   cursor: default;
@@ -3326,12 +3385,32 @@
   opacity: 0.35 !important;
 }
 .mcm-invite .mcm-count-value {
+  width: 36px;
   min-width: 28px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
   color: var(--ink);
   font-size: 14px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-align: center;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+/* An input now, so it can be typed in and stepped with the arrow keys; it
+   only shows as a field when you point at it or Tab onto it. */
+.mcm-invite .mcm-count-value:hover {
+  border-color: var(--line);
+}
+.mcm-invite .mcm-count-value:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent);
 }
 .mcm-invite .mcm-count-info {
   width: 14px;
@@ -3358,7 +3437,7 @@
   border: 1px solid var(--warn);
   border-radius: var(--r-sm);
   background: var(--warn-wash);
-  font-weight: 600;
+  font-weight: 500;
 }
 .mcm-invite .mcm-invite-rolenote {
   color: var(--ink-2);
@@ -3617,7 +3696,7 @@
 .mcm-invite .mcm-role-hint.is-warn {
   margin-top: 2px;
   color: var(--warn);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* Extension and its dice, on one line. The button used to be a loose grid
@@ -3759,8 +3838,9 @@
   gap: 10px;
   /* It scrolls with the form now, so it needs its own separation from the last
      field rather than relying on being pinned away from it. */
-  margin-top: 18px;
-  padding-top: 14px;
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -3794,7 +3874,7 @@
   background: var(--surface);
   color: var(--ink-2);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 .mcm-page .mcm-presence-set:hover:not(:disabled) {
@@ -3823,7 +3903,7 @@
 .mcm-admin [data-slot='accordion-trigger'],
 .mcm-admin .accordion-trigger {
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* The nav's section rows are a fixed 56px block; tighten to console rhythm.
@@ -3844,7 +3924,7 @@
    heading scale the console uses everywhere else. */
 .mcm-admin .text-lg {
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--ink);
 }
@@ -3853,7 +3933,7 @@
    TableManager renders the shared table used by most Admin screens. */
 .mcm-admin table thead th {
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -3897,7 +3977,10 @@
 
 /* ---- Admin landing page ----
    The whole area laid out at once, grouped, rather than hidden behind an
-   accordion you have to open to discover what is inside. */
+   accordion you have to open to discover what is inside. Deliberately
+   restrained: one accent (the platform's own blue) used sparingly — an icon
+   chip per card and a hover state — rather than a colour per section, so 62
+   screens stay legible instead of turning into a mosaic. */
 .mcm-adminhome {
   background: var(--ground);
 }
@@ -3906,31 +3989,48 @@
   display: flex;
   flex: none;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  padding: 20px 22px 16px;
+  gap: 20px;
+  padding: 12px 24px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
+.mcm-adminhome-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.mcm-adminhome-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 1px;
+  border-radius: var(--r-sm);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
 .mcm-adminhome-eyebrow {
   font-family: var(--mono, ui-monospace, monospace);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 10px;
+  font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--ink-3);
+  color: var(--accent-ink);
 }
 .mcm-adminhome-head h1 {
-  margin: 3px 0 0;
-  font-size: 22px;
-  font-weight: 800;
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 600;
   letter-spacing: -0.02em;
-  color: var(--ink);
+  color: var(--ink-2);
 }
 .mcm-adminhome-head p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
+  margin: 2px 0 0;
+  font-size: 11.5px;
   color: var(--ink-3);
 }
 
@@ -3938,12 +4038,22 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 240px;
-  padding: 7px 12px;
+  min-width: 220px;
+  padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface-2);
-  color: var(--ink-3);
+  color: var(--ink-4);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+.mcm-adminhome-search:focus-within {
+  background: var(--surface);
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 3px var(--accent-wash);
 }
 .mcm-adminhome-search input {
   flex: 1;
@@ -3951,9 +4061,9 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--ink);
+  color: var(--ink-2);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .mcm-adminhome-search input::placeholder {
   color: var(--ink-4);
@@ -3963,7 +4073,7 @@
 .mcm-adminhome-tabs {
   flex: none;
   margin: 0;
-  padding: 0 22px;
+  padding: 0 24px;
   background: var(--surface);
 }
 
@@ -3971,20 +4081,22 @@
   min-height: 0;
   flex: 1;
   overflow-y: auto;
-  padding: 20px 22px 32px;
+  padding: 22px 24px 36px;
 }
 
 /* Columns, not grid rows. In a grid every card in a row stretches to the
    tallest one, so a one-item section left a tall empty box beside a seven-item
    one — which is what made the page look scattered. Columns let each card take
-   only the height it needs and pack up the page. */
+   only the height it needs and pack up the page. More, narrower columns on
+   wide screens keep every column short enough that the whole hub fits without
+   scrolling. */
 .mcm-admingrid {
-  column-gap: 16px;
+  column-gap: 20px;
   column-count: 1;
 }
 .mcm-admingrid > * {
   break-inside: avoid;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 @media (min-width: 700px) {
   .mcm-admingrid {
@@ -4005,15 +4117,52 @@
 .mcm-admincard {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r);
-  padding: 16px 6px 10px;
+  border-radius: var(--r-lg);
+  padding: 18px 10px 14px;
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-admincard:hover {
+  border-color: var(--accent-edge);
+  box-shadow: var(--shadow);
 }
 .mcm-admincard-h {
-  padding: 0 12px 10px;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 13px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line-2);
+}
+.mcm-admincard-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-admincard-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
+  color: var(--ink-3);
+}
+.mcm-admincard-count {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 600;
   color: var(--ink-3);
 }
 .mcm-admincard ul {
@@ -4030,32 +4179,58 @@
   border-radius: var(--r-sm);
 }
 .mcm-admincard li:hover {
-  background: var(--surface-2);
+  background: var(--accent-wash);
 }
 .mcm-admincard li a {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  padding: 7px 12px;
-  color: var(--ink-2);
-  font-size: 13.5px;
-  font-weight: 600;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 500;
   text-decoration: none;
+}
+.mcm-admincard li a > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mcm-admincard li:hover a {
   color: var(--accent-ink);
 }
 .mcm-admincard-group {
+  flex: none;
   font-size: 11px;
   font-weight: 500;
   color: var(--ink-4);
 }
+.mcm-admincard-go {
+  flex: none;
+  color: var(--accent);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+.mcm-admincard li:hover .mcm-admincard-go {
+  opacity: 1;
+  transform: translateX(0);
+}
 
 .mcm-adminhome-empty {
-  margin: 40px 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 48px 0 0;
   text-align: center;
-  color: var(--ink-3);
+  color: var(--ink-4);
   font-size: 13.5px;
 }
 
@@ -4122,7 +4297,7 @@
   background: transparent;
   color: var(--ink);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .mcm-admin .mcm-adminnav-search input::placeholder {
   color: var(--ink-4);
@@ -4153,20 +4328,20 @@
   gap: 4px;
   color: var(--ink);
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 .mcm-admin .min-h-\[65px\] p.text-lg:has(.text-md),
 .mcm-admin .min-h-\[65px\] div.text-lg:has(.text-md) {
   color: var(--ink-3);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .mcm-admin .min-h-\[65px\] .text-lg .text-md,
 .mcm-admin .min-h-\[65px\] .text-lg .text-primary {
   color: var(--ink);
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 .mcm-admin .min-h-\[65px\] .text-lg svg {
@@ -4249,7 +4424,7 @@
 .mcm-admin .mcm-adminpage-eyebrow {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -4257,7 +4432,7 @@
 .mcm-admin .mcm-adminpage-title h1 {
   margin: 3px 0 0;
   font-size: 21px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
@@ -4301,7 +4476,7 @@
    rhythm as the Directory tables and tidy what sits around it. */
 .mcm-admin .mcm-adminpage table th {
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.09em;
   color: var(--ink-4);
   padding: 9px 12px;
@@ -4365,7 +4540,7 @@
   height: 36px;
   border-radius: var(--r-sm);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* The body under those headers: put it on the page ground with breathing room,
@@ -4410,7 +4585,7 @@
   padding-right: 10px;
   border-radius: var(--r-sm);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-2);
   gap: 10px;
 }
@@ -4451,7 +4626,7 @@
    treatment put a 2px rail on the RIGHT, which read as a scrollbar. */
 .mcm-admin .mcm-adminnav .text-primary {
   color: var(--accent-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 .mcm-admin .mcm-adminnav .border-r-primary {
   border-right: 0 !important;
@@ -4462,7 +4637,7 @@
 /* Section labels stay quiet until you are inside them. */
 .mcm-admin .mcm-adminnav [data-slot='accordion-trigger'] p,
 .mcm-admin .mcm-adminnav .font-medium {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* The sidebar's own title ("Admin Hub"). It sat at page-title scale, competing
@@ -4473,7 +4648,7 @@
 }
 .mcm-admin h4.text-lg {
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--ink-3);
@@ -4487,8 +4662,7 @@
 }
 
 /* Its title sat flush against the drawer's top edge with no breathing room. */
-#drawer-example:has(.mcm-userform) > div:first-child,
-#drawer-example:has(.mcm-invite) > div:first-child {
+#drawer-example:has(.mcm-userform) > div:first-child {
   /* The drawer opens directly under the app header, so its title landed hard
      against the top edge with nothing above it. This gives the title room to
      sit in. */
@@ -4497,47 +4671,10 @@
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
 }
-#drawer-example:has(.mcm-userform) h5,
-#drawer-example:has(.mcm-invite) h5 {
+#drawer-example:has(.mcm-userform) h5 {
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.01em;
-}
-
-/* The invite drawer carries its own rule under the breadcrumbs, so the title
-   does not need a second one three lines above it — two hairlines and 66px of
-   title were spending the top of the screen before the form began. The
-   drawer's own 16px child gap goes too, for the same reason. */
-#drawer-example:has(.mcm-invite) > div:first-child {
-  min-height: 0;
-  padding-top: 14px;
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-#drawer-example:has(.mcm-invite) {
-  gap: 10px;
-}
-
-/* The close control, on this drawer only. The shared one is a bordered white
-   circle with a shadow — a button-shaped object competing with the title beside
-   it. Here it is just the glyph, with the target kept at full size and the
-   surface appearing on hover. Scoped by id so the other drawers keep theirs. */
-#drawer-example:has(.mcm-invite) > button[aria-label='Close'] {
-  /* Smaller and tucked further into the corner, so it stops hanging down into
-     the breadcrumb row beneath the title. */
-  top: 12px;
-  right: 12px;
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  box-shadow: none;
-  color: var(--ink-2);
-}
-#drawer-example:has(.mcm-invite) > button[aria-label='Close']:hover {
-  background: var(--ground);
-  color: var(--ink);
 }
 
 /* The drawer itself gets the console ground so the form's white sections read
@@ -4559,7 +4696,7 @@
   background: var(--surface-2);
   color: var(--ink-2);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .mcm-admin .mcm-adminnav-all:hover {
   border-color: var(--accent-edge);
@@ -4604,7 +4741,7 @@
 .mcm-admin .mcm-intpage-eyebrow {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -4612,7 +4749,7 @@
 .mcm-admin .mcm-intpage-head h1 {
   margin: 3px 0 0;
   font-size: 21px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
@@ -4671,7 +4808,7 @@
 .mcm-admin .mcm-intcard h3,
 .mcm-admin .mcm-intcard .text-primary {
   font-size: 14.5px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
 }
 .mcm-admin .mcm-intcard p {
@@ -4727,14 +4864,14 @@
 }
 .mcm-admin .mcm-soa-fig-l {
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);
 }
 .mcm-admin .mcm-soa-fig-v {
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -4762,7 +4899,7 @@
 .mcm-admin .mcm-soa-card-h h2 {
   margin: 0;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
 }
 .mcm-admin .mcm-soa-card-h p {
@@ -4778,7 +4915,7 @@
 }
 .mcm-admin .mcm-soa-period-v {
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
 }
 
@@ -4798,12 +4935,12 @@
 }
 .mcm-admin .mcm-soa-meter-l {
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink-2);
 }
 .mcm-admin .mcm-soa-meter-v {
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -4841,7 +4978,7 @@
   border-top: 1px solid var(--line-2);
   color: var(--ink-3);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4863,7 +5000,7 @@
 }
 .mcm-admin .mcm-planchange strong {
   font-size: 13.5px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
 }
 .mcm-admin .mcm-planchange span {
@@ -4885,7 +5022,7 @@
 }
 .mcm-admin .mcm-creditwhat strong {
   font-size: 13.5px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
 }
 .mcm-admin .mcm-creditwhat ul {
@@ -4918,7 +5055,7 @@
   border-radius: var(--r-sm);
   color: var(--ink-3);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .mcm-adminhome-clear:hover {
   color: var(--crit);
@@ -4974,7 +5111,7 @@
   border: 1px solid var(--line);
   color: var(--ink-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .mcm-flowpath .chip.end {
   background: color-mix(in srgb, var(--live) 12%, var(--surface));
@@ -5023,7 +5160,7 @@
 }
 .mcm-callsummary-l {
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -5032,7 +5169,7 @@
   margin: 0;
   font-size: 13.5px;
   line-height: 1.5;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
 }
 
@@ -5044,7 +5181,7 @@
   background: var(--surface-3);
   color: var(--ink-3);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
@@ -5206,7 +5343,7 @@
 /* Says plainly that a setting is stored but does not change anything yet. */
 .mcm-setrow-flag {
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
   padding: 2px 6px;
@@ -5267,7 +5404,7 @@
 }
 .mcm-setcard-badge {
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
   padding: 2px 6px;
@@ -5414,7 +5551,7 @@
   padding: 5px 12px;
   border-radius: var(--r-sm);
   border: 1px solid currentColor;
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   color: inherit;
   white-space: nowrap;
@@ -5439,7 +5576,7 @@
 .mcm-page .contacts-page-head h1 {
   margin: 0;
   font-size: 23px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.035em;
 }
 .mcm-page .contacts-page-head p {
@@ -5470,3 +5607,40 @@
   margin-left: auto;
   flex: none;
 }
+/* Two actions on the group list — add one person, or start a group — so the
+   heading's single button became a pair that still sits on the right and wraps
+   together on a narrow screen. */
+.mcm-page .contacts-page-head-actions {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+
+/* Statement of account — the example watermark and the subtotal row (15 Sep 2026).
+   The example banner has to be impossible to miss and impossible to mistake for a
+   real figure, so it is the one loud thing on an otherwise quiet screen. */
+.mcm-page .mcm-soa-example {
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #78350f;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mcm-page .mcm-soa-example strong { font-weight: 600; }
+.mcm-page .mcm-soa-subtotal td {
+  font-weight: 500;
+  border-top: 1px solid #e5e7eb;
+  background: #f9fafb;
+}
+
+/* A bill line's add-ons sit under the licence they belong to, indented and
+   lighter, so the eye reads "this licence, and what hangs off it". */
+.mcm-page .mcm-soa-nested td { background: #fafafa; }
+.mcm-page .mcm-soa-nested-l { padding-left: 18px; color: #374151; }
+.mcm-page .mcm-soa-nested-l::before { content: '└ '; color: #9ca3af; }

@@ -43,11 +43,20 @@ import {
  *   voicemail.min_pin_length               default-api VoicemailPinPolicy on POST /api/user/update
  *   voicemail.max_message_minutes          the switch: vm_max_seconds on every way into voicemail,
  *                                          read by save-voicemail.lua
- *   voicemail.transcription_default        NOTHING - transcription follows Phone rules > Transcription;
- *                                          the stored value is carried through untouched, not shown
+ *   voicemail.transcription_default        default-api seeds it onto every new person's
+ *                                          settings.voicemail_pin.voicemail_to_text
+ *                                          (helpers/newUserSeeds + CompanyPolicyService.
+ *                                          seedNewUserSettings, live 16 Sep 2026). A value the
+ *                                          caller sent for that person still wins. It does NOT
+ *                                          change anyone who already exists, and it is not the
+ *                                          same thing as Phone rules > Transcription, which
+ *                                          decides transcription for calls
  *   call_recording.mode                    NOTHING - the switch records from the Phone rules
  *                                          `recording` section; this card mirrors it, read-only
  *   call_recording.announcement_to_caller  the switch: false skips the recording notice
+ *   call_recording.announcement_scope      the switch: 'two_party_only' skips the notice for US callers
+ *                                          from one-party-consent area codes (inbound only; unknown,
+ *                                          blocked and non-US callers always hear it)
  *   call_recording.announcement_file       the switch: the company's own notice audio (made here
  *                                          from the wording, see company-policies-announcement.ts)
  *   data_retention.*                       default-api nightly sweep (RetentionSweepService)
@@ -108,6 +117,9 @@ interface PoliciesForm {
   voicemail_min_pin_length: string;
   voicemail_max_message_minutes: string;
   recording_announcement: boolean;
+  /* Who hears the notice: everyone, or all except US callers from one-party-
+     consent states. Inbound only, decided by area code on the switch. */
+  recording_announcement_scope: 'all' | 'two_party_only';
   recording_announcement_text: string;
   /* The audio made from the wording, and the wording it was made from. When the
      two drift apart the file is dropped on save, so callers never hear wording
@@ -117,6 +129,9 @@ interface PoliciesForm {
   default_country: string;
   recording_access_own: boolean;
   recording_access_admins_all: boolean;
+  /* New people start with voicemail-to-text on. Seeded by default-api when the
+     person is created, so it never touches anyone who already exists. */
+  voicemail_transcription_default: boolean;
   retention_recordings: RetentionForm;
   retention_voicemails: RetentionForm;
   international_new_user_default: string;
@@ -128,6 +143,7 @@ const DEFAULT_FORM: PoliciesForm = {
   voicemail_max_message_minutes: '3',
   // Announcement defaults on: in most places it is the caller's legal notice.
   recording_announcement: true,
+  recording_announcement_scope: 'all',
   recording_announcement_text: '',
   recording_announcement_file: '',
   recording_announcement_file_text: '',
@@ -137,6 +153,9 @@ const DEFAULT_FORM: PoliciesForm = {
   default_country: '',
   recording_access_own: true,
   recording_access_admins_all: true,
+  /* Off, so a company that never opens this page keeps today's behaviour: a new
+     person starts with voicemail-to-text off unless an admin asks for it. */
+  voicemail_transcription_default: false,
   retention_recordings: { mode: 'indefinite', days: '30' },
   retention_voicemails: { mode: 'indefinite', days: '30' },
   // established systems blocks international dialling by default as fraud prevention. Same here.
@@ -197,6 +216,8 @@ const buildFormFromSettings = (settings: Record<string, any>): PoliciesForm => {
       typeof recording?.announcement_to_caller === 'boolean'
         ? recording.announcement_to_caller
         : DEFAULT_FORM.recording_announcement,
+    recording_announcement_scope:
+      recording?.announcement_scope === 'two_party_only' ? 'two_party_only' : 'all',
     recording_announcement_text: `${recording?.announcement_text || ''}`,
     recording_announcement_file: `${recording?.announcement_file || ''}`,
     recording_announcement_file_text: `${recording?.announcement_file_text || ''}`,
@@ -215,6 +236,7 @@ const buildFormFromSettings = (settings: Record<string, any>): PoliciesForm => {
       typeof policies?.recording_access?.admins_all === 'boolean'
         ? policies.recording_access.admins_all
         : DEFAULT_FORM.recording_access_admins_all,
+    voicemail_transcription_default: voicemail?.transcription_default === true,
     retention_recordings: toRetentionForm(
       retention?.call_recordings,
       DEFAULT_FORM.retention_recordings,
@@ -238,12 +260,15 @@ const announcementAudioCurrent = (form: PoliciesForm): boolean =>
   Boolean(form.recording_announcement_file) &&
   form.recording_announcement_file_text.trim() === form.recording_announcement_text.trim();
 
-/* `stored` is the section as last saved. Two keys are carried through rather than
-   edited here: `voicemail.transcription_default` (nothing reads it - transcription
-   is a Phone rule) and `call_recording.mode` (the switch records from the Phone
-   rules `recording` section; this screen only mirrors it). Dropping them would
-   read as a change to anyone diffing the history; rewriting them from this form
-   would be inventing a value. */
+/* `stored` is the section as last saved. One key is carried through rather than
+   edited here: `call_recording.mode` (the switch records from the Phone rules
+   `recording` section; this screen only mirrors it). Dropping it would read as a
+   change to anyone diffing the history; rewriting it from this form would be
+   inventing a value.
+
+   `voicemail.transcription_default` IS edited here as of 16 Sep 2026: default-api
+   now seeds it onto each new person as they are created, so it needed a way to be
+   switched on. Before that nothing could set it and nothing read it. */
 const buildPoliciesPayload = (form: PoliciesForm, stored: any) => ({
   version: POLICIES_SCHEMA_VERSION,
   updated_at: new Date().toISOString(),
@@ -251,11 +276,12 @@ const buildPoliciesPayload = (form: PoliciesForm, stored: any) => ({
   voicemail: {
     min_pin_length: Number(form.voicemail_min_pin_length),
     max_message_minutes: Number(form.voicemail_max_message_minutes),
-    transcription_default: stored?.voicemail?.transcription_default === true,
+    transcription_default: form.voicemail_transcription_default,
   },
   call_recording: {
     mode: typeof stored?.call_recording?.mode === 'string' ? stored.call_recording.mode : 'off',
     announcement_to_caller: form.recording_announcement,
+    announcement_scope: form.recording_announcement_scope,
     announcement_text: form.recording_announcement_text.trim(),
     announcement_file: announcementAudioCurrent(form) ? form.recording_announcement_file : null,
     announcement_file_text: announcementAudioCurrent(form)
@@ -614,7 +640,7 @@ const CompanyPolicies = () => {
             title="Voicemail policy"
             description="PIN strength and how long a caller may talk."
             status="active"
-            note="Active. A new or changed voicemail PIN shorter than the rule is refused wherever it is set, admins included; a PIN set before the rule keeps working until it is changed. The phone system stops a caller's message at the limit on every way into voicemail: a person's mailbox, a number pointed at voicemail, and a queue that gives up. Voicemail transcription is not set here — it follows Phone rules › Transcription."
+            note="Active. A new or changed voicemail PIN shorter than the rule is refused wherever it is set, admins included; a PIN set before the rule keeps working until it is changed. The phone system stops a caller's message at the limit on every way into voicemail: a person's mailbox, a number pointed at voicemail, and a queue that gives up. The starting point below applies to people added from today on; whether a call is transcribed is a separate Phone rule."
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1">
@@ -650,6 +676,18 @@ const CompanyPolicies = () => {
                 </p>
               </div>
             </div>
+            <SettingRow
+              label="New people start with voicemail-to-text on"
+              description="Applies as each person is added, from now on. It does not change anyone who is already here, and each person can still turn it off on their own Voicemail settings."
+              control={
+                <Switch
+                  checked={form.voicemail_transcription_default}
+                  onCheckedChange={(checked) =>
+                    updateForm({ voicemail_transcription_default: checked })
+                  }
+                />
+              }
+            />
           </SettingCard>
 
           <SettingCard
@@ -686,6 +724,46 @@ const CompanyPolicies = () => {
                 />
               }
             />
+
+            {/* The two-party-consent choice the reference products offer: play
+                the notice to everyone, or skip it for US callers whose state
+                needs only one party's consent. The switch decides by area
+                code (consent_notice.py), inbound only; a blocked, unknown or
+                non-US caller always hears it. The list is a convenience, not
+                legal advice - the wording says so. */}
+            {form.recording_announcement && (
+              <div className="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3">
+                <p className="text-sm font-semibold text-gray-900">Play the notice for</p>
+                {(
+                  [
+                    ['all', 'All callers', 'Every recorded call, wherever the caller is. The safe choice.'],
+                    [
+                      'two_party_only',
+                      'All except one-party-consent states',
+                      'Skip it for callers from US states that need only one party\'s consent, decided by area code. Callers from all-party states (California, Florida, Illinois, Pennsylvania, Washington and eight more), blocked numbers and callers outside the US always hear it. Incoming calls only.',
+                    ],
+                  ] as const
+                ).map(([value, title, text]) => (
+                  <label key={value} className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3 hover:border-gray-300 has-[:checked]:border-primary has-[:checked]:bg-primary/5">
+                    <input
+                      type="radio"
+                      name="recording_announcement_scope"
+                      className="mt-1"
+                      checked={form.recording_announcement_scope === value}
+                      onChange={() => updateForm({ recording_announcement_scope: value })}
+                    />
+                    <span className="flex flex-col">
+                      <span className="text-sm font-medium text-gray-900">{title}</span>
+                      <span className="text-xs text-gray-500">{text}</span>
+                    </span>
+                  </label>
+                ))}
+                <p className="text-xs text-gray-500">
+                  The state list follows published guidance and is a convenience, not legal advice. Check the
+                  rules that apply to your business.
+                </p>
+              </div>
+            )}
 
             {/* Compliance guidance rejects wording that mentions recording but not that a
                 third party may be doing it — "this call may be recorded for

@@ -73,6 +73,19 @@ const LeadsGroupList: FC<any> = ({
     {
       header: 'Group Name',
       accessorKey: 'groupName',
+      /* The way in. The count badge used to be the only way to open a group,
+         and only when it was above zero — so a brand new, empty group could
+         not be opened at all, which is exactly the one you want to open to
+         put leads in. */
+      cell: ({ row }) => (
+        <div
+          className="cursor-pointer font-medium text-gray-900 hover:text-primary hover:underline"
+          onClick={() => handleNavigateToCallLogs(row?.original)}
+          title={isLead ? 'Open this group' : 'Open this contact group'}
+        >
+          {row?.original?.groupName || row?.original?.name || '---'}
+        </div>
+      ),
     },
     {
       header: isLead ? 'Lead Count' : 'Contact Count',
@@ -81,11 +94,8 @@ const LeadsGroupList: FC<any> = ({
         const count = isLead ? row?.original?.leadCount : row?.original?.contactCount;
         return (
           <div
-            className={`flex justify-center items-center ${count > 0 ? 'cursor-pointer' : ''}`}
-            onClick={() => {
-              if (count <= 0) return;
-              handleNavigateToCallLogs(row?.original);
-            }}
+            className="flex cursor-pointer items-center justify-center"
+            onClick={() => handleNavigateToCallLogs(row?.original)}
           >
             <div className="inline-flex items-center justify-center min-w-6 min-h-6 px-1.5 py-0.5 text-xs font-medium text-white bg-primary rounded-full">
               {count}
@@ -179,8 +189,10 @@ const LeadsGroupList: FC<any> = ({
             : { generatedBy: null },
           search,
           type: !isLead ? 'CONTACT' : 'LEAD',
-          emptyTablePlaceholder: 'No leads found',
-          descriptionEmptyTable: 'Add or import leads to begin campaign calling.',
+          emptyTablePlaceholder: isLead ? 'No lead groups yet' : 'No contact groups yet',
+          descriptionEmptyTable: isLead
+            ? 'Make a group, open it, and upload your leads into it.'
+            : 'Make a group to organise your contacts.',
         }}
       />
     </div>

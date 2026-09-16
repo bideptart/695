@@ -1,9 +1,10 @@
-import { FilterIcon, Bell, PhoneIcon, VideocameraAdd } from '@/assets/icons';
-import { useEffect, useState } from 'react';
+import { FilterIcon, PhoneIcon, VideocameraAdd } from '@/assets/icons';
+import { useEffect, useMemo, useState } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -13,30 +14,51 @@ import { NOTIFICATION_TYPE_CONST } from '@/constants/common-const';
 import moment from 'moment';
 import { formatNotificationDate, handleAlert, removeEnvPrefix } from '@/lib/utils';
 import Loader from '../../loader';
-import NotFound from '@/assets/images/not-found-img.svg';
 import { useQuery } from '@tanstack/react-query';
 import { meetingList } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Icon as IconComponent } from '@/assets/icons/icon';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { BellOff, Check, CheckCheck, X } from 'lucide-react';
+
+const ALL_FILTER = notificationFilters?.[0];
+
+/* Which day heading a notification falls under. The list arrives newest
+   first, so consecutive items share a heading. */
+const dayGroup = (createdAt: string) => {
+  const date = moment(createdAt);
+  if (!date.isValid()) return 'Earlier';
+  const now = moment();
+  if (date.isSame(now, 'day')) return 'Today';
+  if (date.isSame(now.clone().subtract(1, 'day'), 'day')) return 'Yesterday';
+  if (date.isAfter(now.clone().subtract(7, 'days'))) return 'This week';
+  return 'Earlier';
+};
+
 const NotificationContent = ({ setNotificationState }: { setNotificationState: any }) => {
   const { user } = useUser();
   const { makeCall } = useDialpad();
-  // const { user_info } = user;
   const {
     getNotifications,
     notificationArr = [],
     markReadNotification,
     notificationLoading,
+    unreadCount = 0,
   } = useSocketEvents();
-  const [mutatedNotifications, setMutatedNotifications] = useState<any>([]);
 
-  const [notificationFilterValue, setNotificationFilterValue] = useState<any>({
-    id: 1,
-    label: 'All',
-    value: ['all'],
-    icon: <Bell className="text-gray-700 w-full h-full" />,
-  });
+  const [notificationFilterValue, setNotificationFilterValue] = useState<any>(ALL_FILTER);
+  /* The switch above the list: everything, or only what the bell is counting.
+     It filters what is already loaded; nothing is fetched differently. */
+  const [showUnreadOnly, setShowUnreadOnly] = useState(false);
+
+  /* Read the moment you click. Marking read goes to the server over the
+     socket and the list only refreshed about two seconds later, so a click
+     looked like it did nothing. These ids are shown as read straight away;
+     the server's answer replaces them when it lands. The call that marks
+     them read is the same one as before. */
+  const [locallyRead, setLocallyRead] = useState<Set<string>>(() => new Set());
+  const [markedAll, setMarkedAll] = useState(false);
+
   const { data: ongoingMeetingData } = useQuery({
     queryKey: ['ongoingMeetingList', 'notification-content'],
     queryFn: () => meetingList({ listType: 'ongoing', page: 1, limit: 100 }),
@@ -51,97 +73,215 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
     getNotifications();
   }, []);
 
+  /* Once the server's list shows nothing unread, "mark all" has landed; drop
+     the local flag so anything that arrives afterwards shows as new. */
   useEffect(() => {
-    if (notificationArr && notificationArr?.length > 0) {
-      const filtered_notifications =
-        notificationArr?.length > 0
-          ? notificationFilterValue?.value?.[0] === 'unread'
-            ? notificationArr.filter(({ unread }) => unread)
-            : notificationFilterValue?.value?.[0] !== 'all'
-              ? notificationArr.filter(({ type }) => notificationFilterValue?.value?.includes(type))
-              : notificationArr
-          : [];
-      setMutatedNotifications(filtered_notifications || []);
-    } else {
-      setMutatedNotifications([]);
+    if (markedAll && Array.isArray(notificationArr) && !notificationArr.some((n: any) => n?.unread)) {
+      setMarkedAll(false);
     }
-  }, [notificationArr, notificationFilterValue]);
+  }, [notificationArr]);
+
+  const isUnread = (notification: any) =>
+    Boolean(notification?.unread) && !markedAll && !locallyRead.has(notification?._id);
+
+  const list: any[] = Array.isArray(notificationArr) ? notificationArr : [];
+
+  const filteredNotifications = useMemo(() => {
+    const filterValues: string[] = notificationFilterValue?.value || ['all'];
+    const byType =
+      filterValues[0] === 'unread'
+        ? list.filter(({ unread }) => unread)
+        : filterValues[0] !== 'all'
+          ? list.filter(({ type }) => filterValues.includes(type))
+          : list;
+    /* In the Unread view, something you have just clicked stays where it is
+       (now shown as read) instead of vanishing from under the pointer. */
+    return showUnreadOnly
+      ? byType.filter((n: any) => n?.unread || locallyRead.has(n?._id))
+      : byType;
+  }, [list, notificationFilterValue, showUnreadOnly, locallyRead]);
+
+  const loadedUnread = list.filter((n: any) => n?.unread).length;
+  const pendingLocal = list.filter((n: any) => n?.unread && locallyRead.has(n?._id)).length;
+  // The bell's number comes from the server; never show less than the list
+  // can see, and take off what was clicked but not yet confirmed.
+  const newCount = markedAll
+    ? 0
+    : Math.max(0, Math.max(Number(unreadCount) || 0, loadedUnread) - pendingLocal);
+
+  const markOneRead = (notification: any) => {
+    if (!isUnread(notification)) return;
+    setLocallyRead((prev) => new Set(prev).add(notification?._id));
+    markReadNotification(notification?._id);
+  };
+
+  /* Stays open now. It used to close the window, so you never saw the list
+     turn read. */
+  const markAllRead = () => {
+    markReadNotification('all');
+    setMarkedAll(true);
+    handleAlert({ text: 'All notifications marked as read.', type: 'success' });
+  };
+
+  const isFiltered = notificationFilterValue?.value?.[0] !== 'all';
+
+  const tabClass = (active: boolean) =>
+    `inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+      active ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+    }`;
+
+  let lastGroup = '';
+
   return (
-    <div className="w-full mx-auto ">
-      <div className="flex flex-col  gap-2 px-1 py-2">
-        {/* This drawer is opened without a title, so SideDrawer renders no header
-            row of its own — its close button is absolutely positioned at
-            top-4/right-4 and lands on this row. `pr-12` keeps the filter button
-            clear of it; `min-h-14` makes this row 56px so its centre line falls
-            at the same 36px from the top as the 40px close button's, which is
-            what puts the two circles level rather than merely side by side. */}
-        <div className="flex min-h-14 items-center justify-between pr-12">
-          <div className=" text-gray-900 font-semibold flex gap-2 items-center justify-between w-full">
-            <div className="flex items-center gap-3 ">
-              <div className="flex w-5 h-5">{notificationFilterValue?.icon}</div>
-              <div className="flex text-lg">{notificationFilterValue?.label}</div>
-            </div>
-            <div className="flex items-center gap-3">
-              {mutatedNotifications && mutatedNotifications?.length > 0 ? (
-                <div
-                  className="text-xs text-primary cursor-pointer"
-                  onClick={() => {
-                    markReadNotification('all');
-                    setNotificationState(false);
-                    handleAlert({
-                      text: 'All the notifications has been marked as read.',
-                      type: 'success',
-                    });
-                  }}
-                >
-                  Mark all as read
-                </div>
-              ) : null}
-              <DropdownMenu>
-                <DropdownMenuTrigger>
-                  <div
-                    className={
-                      'cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white'
-                    }
-                  >
-                    <FilterIcon className="w-5 h-5" />
-                  </div>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  {notificationFilters?.map((filter: any) => {
-                    return (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={() => setNotificationFilterValue(filter)}
-                      >
-                        <div className="w-6 h-6 p-1 bg-gray-50 border-gray-200 border rounded-full flex items-center justify-center">
-                          {filter?.icon}
-                        </div>
-                        {filter?.label}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
+    <div className="flex h-full min-h-0 w-full flex-col">
+      {/* Header: the title, and Close on the same line and centred with it.
+          Close used to float in the window's corner on its own, off the
+          title's line. */}
+      <div className="flex items-center justify-between gap-3 px-5 pt-4">
+        <h2 className="text-[17px] font-semibold text-gray-900">Notifications</h2>
+        <div className="flex items-center gap-1">
+          {newCount > 0 ? (
+            <button
+              type="button"
+              onClick={markAllRead}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <CheckCheck className="h-4 w-4" />
+              Mark all as read
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setNotificationState(false)}
+            aria-label="Close notifications"
+            className="flex size-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <X className="h-[18px] w-[18px]" />
+          </button>
         </div>
       </div>
-      <hr className="text-gray-400 p-2 mt-1" />
-      <div className="w-full overflow-auto h-[calc(100vh_-_5rem)] pr-1">
-        {notificationLoading && mutatedNotifications?.length == 0 ? (
-          <div className="flex justify-center items-center h-full">
+
+      {/* Controls: All / Unread on the left, the type filter on the right. */}
+      <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 pb-3 pt-3">
+        <div
+          role="tablist"
+          aria-label="Show notifications"
+          className="inline-flex items-center gap-0.5 rounded-lg bg-gray-100 p-0.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!showUnreadOnly}
+            className={tabClass(!showUnreadOnly)}
+            onClick={() => setShowUnreadOnly(false)}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={showUnreadOnly}
+            className={tabClass(showUnreadOnly)}
+            onClick={() => setShowUnreadOnly(true)}
+          >
+            Unread
+            {newCount > 0 ? (
+              <span
+                className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10.5px] font-semibold tabular-nums ${
+                  showUnreadOnly ? 'bg-primary text-white' : 'bg-gray-200 text-gray-700'
+                }`}
+              >
+                {newCount > 99 ? '99+' : newCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+
+        <div className="flex min-w-0 items-center gap-1">
+          {isFiltered ? (
+            <button
+              type="button"
+              onClick={() => setNotificationFilterValue(ALL_FILTER)}
+              aria-label={`Clear filter: ${notificationFilterValue?.label}`}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+          <DropdownMenu>
+            {/* The button says what it is filtering by, so a filtered list is
+                never mistaken for an empty inbox. */}
+            <DropdownMenuTrigger
+              className={`inline-flex h-8 min-w-0 max-w-[13rem] items-center gap-2 rounded-lg border px-2.5 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+                isFiltered
+                  ? 'border-primary/40 bg-primary/5 text-primary'
+                  : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 data-[state=open]:bg-gray-100'
+              }`}
+            >
+              {isFiltered ? (
+                <span className="flex h-4 w-4 shrink-0">{notificationFilterValue?.icon}</span>
+              ) : (
+                <FilterIcon className="h-4 w-4 shrink-0" />
+              )}
+              <span className="truncate">
+                {isFiltered ? notificationFilterValue?.label : 'All types'}
+              </span>
+            </DropdownMenuTrigger>
+            {/* Right-aligned under its button, with a tick on the current
+                choice. It opened centred on the button, with a blue border,
+                and hung past the window's edge. */}
+            <DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              /* Capped and scrolling, and kept 16px inside the screen: all
+                 eleven types at full height ran past the bottom of the page. */
+              collisionPadding={16}
+              className="z-[60] max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.25)]"
+            >
+              <DropdownMenuLabel className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                Show
+              </DropdownMenuLabel>
+              {notificationFilters?.map((filter: any) => {
+                const active = notificationFilterValue?.label === filter?.label;
+                return (
+                  <DropdownMenuItem
+                    key={filter?.label}
+                    className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] ${
+                      active ? 'bg-primary/5 font-medium text-gray-900' : 'text-gray-700'
+                    }`}
+                    onClick={() => setNotificationFilterValue(filter)}
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-gray-50">
+                      <span className="flex h-4 w-4">{filter?.icon}</span>
+                    </span>
+                    <span className="flex-1 truncate">{filter?.label}</span>
+                    {active ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+        {notificationLoading && filteredNotifications?.length == 0 ? (
+          <div className="flex h-full items-center justify-center">
             <Loader variant="blue" />
           </div>
-        ) : mutatedNotifications && mutatedNotifications?.length > 0 ? (
-          mutatedNotifications?.map((notification: any) => {
+        ) : filteredNotifications && filteredNotifications?.length > 0 ? (
+          filteredNotifications?.map((notification: any) => {
+            const unread = isUnread(notification);
+            const group = dayGroup(notification?.createdAt);
+            const showGroup = group !== lastGroup;
+            lastGroup = group;
+
             const notificationtype =
               notification?.type === NOTIFICATION_TYPE_CONST.EVENT_REMINDER
                 ? notification?.details?.category || NOTIFICATION_TYPE_CONST.EVENT
                 : notification?.type;
             const Icon =
               notificationIconLookup?.[notificationtype] || notificationIconLookup?.['default'];
-            console.log(notification?.type, 'notification');
             const eventStartTime =
               notification?.details?.startUtc &&
               (notification?.type === NOTIFICATION_TYPE_CONST.CALL_BACK_SCHEDULE ||
@@ -192,8 +332,10 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
               now.isSameOrAfter(eventStartTime)
             ) {
               actionIcon = (
-                <span
-                  className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-green-100 text-green-500 hover:bg-green-400 hover:text-white"
+                <button
+                  type="button"
+                  aria-label="Call back"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-600 transition-colors hover:bg-green-500 hover:text-white"
                   onClick={() => {
                     const number = String(notification?.value || '').trim();
                     if (!number) return;
@@ -204,7 +346,7 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                   }}
                 >
                   <PhoneIcon className="w-4 h-4" />
-                </span>
+                </button>
               );
             }
 
@@ -216,7 +358,7 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
               now.isBetween(eventStartTime, eventEndTime)
             ) {
               actionIcon = (
-                <span className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-ucass-primary-200 text-primary hover:bg-primary hover:text-white">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ucass-primary-200 text-primary">
                   <VideocameraAdd className="w-5 h-5" />
                 </span>
               );
@@ -239,54 +381,97 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                 </Button>
               );
             }
-            // // Event → show video icon only within start and end time
-            // if (
-            //   notification?.type === NOTIFICATION_TYPE_CONST.MEETING_REMINDER &&
-            //   eventStartTime &&
-            //   eventEndTime &&
-            //   now.isBetween(eventStartTime, eventEndTime)
-            // ) {
-            //   actionIcon = (
-            //     <span className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-ucass-primary-200 text-primary hover:bg-primary hover:text-white">
-            //       <VideocameraAdd className="w-5 h-5" />
-            //     </span>
-            //   );
-            // }
 
             return (
-              <div
-                key={notification?._id}
-                className={`relative w-full p-3 mt-2 bg-gray-50 border rounded-lg border-gray-200 flex cursor-pointer flex-shrink-0 ${shouldShowJoinNowForInvite ? 'pb-12' : ''} ${
-                  notification?.unread ? 'opacity-100' : 'opacity-60'
-                }`}
-                onClick={() => markReadNotification(notification?._id)}
-              >
-                <div
-                  aria-label="group icon"
-                  role="img"
-                  className="focus:outline-none w-11 h-11 border rounded-full border-gray-200 bg-white flex flex-shrink-0 items-center justify-center p-2"
-                >
-                  {Icon ? <div className="flex w-5 h-5">{Icon}</div> : null}
-                </div>
-                <div className="pl-3 w-full">
-                  <div className="flex items-center justify-between w-full text-sm">
-                    {notification?.description}
-                  </div>
-                  <p className="focus:outline-none text-xs leading-3 pt-1 text-gray-500">
-                    {formatNotificationDate(notification?.createdAt)}
+              <div key={notification?._id}>
+                {showGroup ? (
+                  <p className="px-2 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                    {group}
                   </p>
+                ) : null}
+                {/* One row per notification. Unread: a faint blue wash, darker
+                    text and a dot on the right. Read: plain white. Clicking an
+                    unread row (or pressing Enter on it) marks it read at once. */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${unread ? 'Unread: ' : ''}${notification?.description || 'Notification'}`}
+                  onClick={() => markOneRead(notification)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      markOneRead(notification);
+                    }
+                  }}
+                  className={`relative mb-1.5 flex w-full cursor-pointer items-start gap-3.5 rounded-xl px-3.5 py-3.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
+                    unread ? 'bg-primary/[0.05] hover:bg-primary/[0.09]' : 'bg-white hover:bg-gray-50'
+                  }`}
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border p-2 ${
+                      unread ? 'border-primary/20 bg-white' : 'border-gray-200 bg-gray-50'
+                    }`}
+                  >
+                    {Icon ? <div className="flex h-[18px] w-[18px]">{Icon}</div> : null}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {/* Room to read: a looser line height and a clear gap
+                        before the time, which is set smaller and lighter so the
+                        message is what the eye lands on. */}
+                    <p
+                      className={`break-words text-[13px] leading-[1.5] ${
+                        unread ? 'font-medium text-gray-900' : 'text-gray-600'
+                      }`}
+                    >
+                      {notification?.description}
+                    </p>
+                    <p className="mt-1.5 text-[11.5px] tabular-nums text-gray-400">
+                      {formatNotificationDate(notification?.createdAt)}
+                    </p>
+                    {actionButton ? <div className="pt-2">{actionButton}</div> : null}
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    {unread ? (
+                      <span
+                        className="mt-1.5 h-2 w-2 rounded-full bg-primary"
+                        aria-hidden="true"
+                        title="Unread"
+                      />
+                    ) : null}
+                    {actionIcon}
+                  </div>
                 </div>
-                {actionIcon && <div className="flex items-start gap-2 ml-2">{actionIcon}</div>}
-                {actionButton && <div className="absolute bottom-3 right-3">{actionButton}</div>}
               </div>
             );
           })
         ) : (
-          <div className="w-full max-w-96 min-h-52  h-full p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
-            <img src={NotFound} alt="BusyImage" className="min-w-28 w-28" />
-            <p className="flex items-center justify-center text-gray-900  font-medium">
-              No Notification(s) Found!
-            </p>
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-400">
+              {showUnreadOnly ? <CheckCheck className="h-6 w-6" /> : <BellOff className="h-6 w-6" />}
+            </span>
+            <div>
+              <p className="text-[14px] font-semibold text-gray-900">
+                {showUnreadOnly ? "You're all caught up" : 'No notifications'}
+              </p>
+              <p className="mt-1 text-[12.5px] text-gray-500">
+                {isFiltered
+                  ? `Nothing under ${notificationFilterValue?.label}${showUnreadOnly ? ' that is unread' : ''}.`
+                  : showUnreadOnly
+                    ? 'New notifications will show up here.'
+                    : 'When something needs your attention, it will show up here.'}
+              </p>
+            </div>
+            {isFiltered ? (
+              <button
+                type="button"
+                onClick={() => setNotificationFilterValue(ALL_FILTER)}
+                className="text-[12.5px] font-medium text-primary hover:underline"
+              >
+                Show all types
+              </button>
+            ) : null}
           </div>
         )}
       </div>

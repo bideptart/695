@@ -5,8 +5,14 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 
+/* `id` arrives from captain-api as a NUMBER (AssistantOut.id is an int), while a
+   <select> always hands back a string. Typing it as `string` here made
+   `a.id === activeId` look correct and never match, so switching assistant
+   silently left the previous one's text on screen — and Save then wrote that
+   text onto the assistant you had just switched to. Every comparison below
+   goes through String(). */
 type Assistant = {
-  id: string;
+  id: number | string;
   name: string;
   config?: {
     handoff_message?: string;
@@ -15,6 +21,16 @@ type Assistant = {
   };
   guardrails?: string[];
   response_guidelines?: string[];
+};
+
+/* Tidy names for the model ids captain-api reports; anything unrecognised is
+   shown exactly as the service named it rather than hidden. */
+const MODEL_LABELS: Record<string, string> = {
+  'gpt-5.4': 'GPT-5.4',
+  'gpt-5.4-mini': 'GPT-5.4 Mini',
+  'gpt-4.1': 'GPT-4.1',
+  'gpt-4.1-mini': 'GPT-4.1 Mini',
+  'gpt-4o': 'GPT-4o',
 };
 
 const ControlCard = ({
@@ -69,7 +85,7 @@ const CaptainSettings = () => {
 
   const [isUpdatingEngine, setIsUpdatingEngine] = useState(false);
 
-  const activeAssistant = assistants.find((a) => a.id === activeId) ?? null;
+  const activeAssistant = assistants.find((a) => String(a.id) === activeId) ?? null;
 
   useEffect(() => {
     Promise.all([
@@ -81,7 +97,7 @@ const CaptainSettings = () => {
         setAssistants(list);
         if (list.length > 0) {
           const first = list[0];
-          setActiveId(first.id);
+          setActiveId(String(first.id));
           setHandoffMessage(first.config?.handoff_message || '');
           setResolutionMessage(first.config?.resolution_message || '');
           setTemperature(first.config?.temperature ?? 0.7);
@@ -130,31 +146,17 @@ const CaptainSettings = () => {
     }
   };
 
-  const handleModelChange = async (newModel: string) => {
-    setModel(newModel);
-    setError('');
-    try {
-      const res = await captainFetch(`${CAPTAIN_API_BASE}/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ default_model_name: newModel }),
-      });
-      if (!res.ok) {
-        throw new Error('Failed to update default model');
-      }
-      const data = await res.json();
-      const updated = data?.data !== undefined ? data.data : data;
-      if (updated?.default_model_name) {
-        setModel(updated.default_model_name);
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update default model');
-    }
-  };
+  /* There is no model picker here, because picking would not do anything.
+     captain-api stores `default_model_name` but every generation — the
+     orchestrator, the copilot, the FAQ builder, voice — passes
+     `settings.openai_chat_model`, which comes from the service's own
+     environment file. A dropdown that saves a value nothing reads is worse
+     than no dropdown, so the model in use is shown and left alone. Put the
+     picker back the day captain-api reads the stored value. */
 
   const handleAssistantChange = (id: string) => {
     setActiveId(id);
-    const a = assistants.find((x) => x.id === id);
+    const a = assistants.find((x) => String(x.id) === id);
     if (!a) return;
     setHandoffMessage(a.config?.handoff_message || '');
     setResolutionMessage(a.config?.resolution_message || '');
@@ -206,7 +208,7 @@ const CaptainSettings = () => {
       if (activeId) {
         setAssistants((prev) =>
           prev.map((a) =>
-            a.id === activeId
+            String(a.id) === activeId
               ? { ...a, config: { ...a.config, handoff_message: handoffMessage, resolution_message: resolutionMessage, temperature } }
               : a,
           ),
@@ -242,7 +244,7 @@ const CaptainSettings = () => {
             className="h-9 rounded-lg border border-gray-200 bg-white pl-3 text-sm text-gray-900 outline-none focus:border-primary dark:focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
           >
             {assistants.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
+              <option key={String(a.id)} value={String(a.id)}>{a.name}</option>
             ))}
           </select>
         )}
@@ -263,17 +265,10 @@ const CaptainSettings = () => {
         <div className="h-6 w-px bg-gray-200 dark:bg-gray-600" />
         <div className="flex items-center gap-2">
           <Bot className="size-4 text-gray-400 dark:text-muted-foreground" />
-          <select
-            value={model}
-            onChange={(e) => handleModelChange(e.target.value)}
-            disabled={isUpdatingEngine}
-            className="h-8 rounded-lg border border-gray-200 bg-gray-50 pl-2.5 pr-6 text-sm text-gray-900 outline-none focus:border-primary dark:focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 disabled:opacity-60"
-          >
-            <option value="gpt-5.4">GPT-5.4</option>
-            <option value="gpt-5.4-mini">GPT-5.4 Mini</option>
-            <option value="gpt-4.1">GPT-4.1</option>
-            <option value="gpt-4.1-mini">GPT-4.1 Mini</option>
-          </select>
+          <div className="flex flex-col leading-tight">
+            <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{MODEL_LABELS[model] || model}</span>
+            <span className="text-[11px] text-gray-500 dark:text-muted-foreground">Model in use · set on the server</span>
+          </div>
         </div>
       </div>
 

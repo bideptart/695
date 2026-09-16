@@ -24,6 +24,7 @@ import {
 } from '@/pages/monitoring/live-call-helpers';
 import { myCoachingTeams } from '@/services/api';
 import { RECORD_RULES } from '@/pages/admin-settings/phone-systems/coaching-teams/add-edit-coaching-team';
+import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 
 /* The Coaching page: what a coach sees.
  *
@@ -56,6 +57,8 @@ interface CoachingTeam {
 }
 
 const CoachingPage = () => {
+  /* Live calls on this screen stay current while it is open (see the hook). */
+  useLiveCallsRefresh(LIVE_CALLS_BACKGROUND_REFRESH_MS);
   const { user } = useUser();
   const { sessions } = useDialpad();
   const { usersOnlineStatus, liveCalls, socketEventsManager, eventLiveCallsData } = useSocketEvents();

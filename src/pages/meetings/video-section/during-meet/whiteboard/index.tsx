@@ -23,7 +23,6 @@ const Whiteboard = () => {
       </div>
     );
   }
-  console.log({ whiteboardUrl });
   return (
     <div className="bg-white rounded-lg overflow-hidden w-full h-full">
       <iframe

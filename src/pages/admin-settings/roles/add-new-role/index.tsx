@@ -23,6 +23,15 @@ interface AddEditRoleProps {
   initialData?: Record<string, unknown> | null;
   roleData?: any;
   viewPermission?: boolean;
+  /* The drawer's own X and its outside-click/Escape live one level up, in
+     whatever renders the SideDrawer - they cannot see this form's fields, so
+     this is how they find out closing right now would lose something. */
+  onDirtyChange?: (isDirty: boolean) => void;
+  /* Cancel only. `setDrawerState(false)` also fires right after a
+     successful save (line below), where there is nothing left to discard -
+     routing that through a confirm would ask "discard?" the moment
+     something just saved. */
+  onCancel?: () => void;
 }
 
 const AddEditUserRole: FC<AddEditRoleProps> = ({
@@ -30,6 +39,8 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
   initialData = null,
   roleData = null,
   viewPermission = false,
+  onDirtyChange,
+  onCancel,
 }) => {
   const [selectedRole, setSelectedRole] = useState<any>(null);
   const { companyPlanFeatures } = useCompanyFeatures();
@@ -39,7 +50,28 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
     defaultValues: UPSERT_ROLE_INITIAL,
     resolver: yupResolver(UPSERT_ROLE_SCHEMA as yup.AnyObjectSchema),
   });
-  const { setValue } = form;
+  const { setValue, watch } = form;
+
+  /* Not `formState.isDirty`: picking a preset or an existing role to copy
+     fills name/description via `setValue`, which react-hook-form does not
+     count as dirty unless told to. Comparing the typed value against what
+     the form actually opened with catches a preset pick the same way it
+     catches typing, and does not fire just because editing an existing role
+     pre-fills its own name back into the box. */
+  const nameValue = watch('name');
+  const descriptionValue = watch('description');
+  const openedWithName = roleData
+    ? sanitizePlainTextInput(roleData?.name, ROLE_NAME_MAX_LENGTH)
+    : '';
+  const openedWithDescription = roleData
+    ? sanitizePlainTextInput(roleData?.description, ROLE_DESCRIPTION_MAX_LENGTH)
+    : '';
+  const hasUnsavedChanges =
+    nameValue !== openedWithName || descriptionValue !== openedWithDescription;
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges);
+  }, [hasUnsavedChanges]);
 
   const { data: allRoleList = [], isFetched } = useQuery({
     queryKey: ['useRolesListQueryFn'],
@@ -146,7 +178,7 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
                 <Button
                   type="button"
                   variant={'transparent'}
-                  onClick={() => setDrawerState(false)}
+                  onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
                   className="w-full sm:w-auto"
                 >
                   Cancel

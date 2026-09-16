@@ -1,6 +1,20 @@
 import { useJitsi } from '@/hooks/use-jitsi';
 import { handleAlert } from '@/lib/utils';
-import { Brush, Check, Copy, ImageIcon, LucideUserPlus, Subtitles, View } from 'lucide-react';
+import {
+  Brush,
+  Check,
+  Copy,
+  ImageIcon,
+  LucideUserPlus,
+  Subtitles,
+  Lock,
+  MonitorOff,
+  MonitorUp,
+  Unlock,
+  User,
+  UserX,
+  View,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const subtitleLanguageOptions: Array<{ label: string; value: 'en' | 'hi' | 'es' }> = [
@@ -38,6 +52,13 @@ const MoreOptions = ({
     subtitleLanguage,
     enableSubtitles,
     disableSubtitles,
+    isSelfViewHidden,
+    toggleSelfView,
+    isRoomLocked,
+    toggleRoomLock,
+    isScreenShareRestricted,
+    toggleScreenShareRestriction,
+    clearPresentationFocus,
     isScreenShareEnabled,
     participantsListing,
   } = useJitsi();
@@ -249,7 +270,14 @@ const MoreOptions = ({
             className={actionClass}
             onClick={() => {
               handlePresentatingView();
-              setViewType(isPresentationModeSelected ? 'grid' : 'presentation');
+              if (isPresentationModeSelected) {
+                // Leaving the big view must also drop the click-focus, or the
+                // person who was enlarged is filtered out of the gallery.
+                clearPresentationFocus();
+                setViewType('grid');
+              } else {
+                setViewType('presentation');
+              }
               setWidgetType('');
             }}
           >
@@ -265,6 +293,95 @@ const MoreOptions = ({
               </div>
             </div>
           </button>
+
+          <button
+            type="button"
+            className={actionClass}
+            onClick={() => {
+              toggleSelfView();
+              setWidgetType('');
+            }}
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-8 rounded-lg bg-sky-100 flex items-center justify-center">
+                {isSelfViewHidden ? (
+                  <User className="w-4 h-4 text-sky-700" />
+                ) : (
+                  <UserX className="w-4 h-4 text-sky-700" />
+                )}
+              </span>
+              <div>
+                <p className={labelClass}>
+                  {isSelfViewHidden ? 'Show my tile' : 'Hide my tile'}
+                </p>
+                <p className={descClass}>
+                  {isSelfViewHidden
+                    ? 'Put your own video back in the gallery'
+                    : 'Remove your own video from the gallery. Others still see you.'}
+                </p>
+              </div>
+            </div>
+          </button>
+
+          {isHost && (
+            <>
+              <button
+                type="button"
+                className={actionClass}
+                onClick={() => {
+                  toggleRoomLock();
+                  setWidgetType('');
+                }}
+              >
+                <div className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-lg bg-rose-100 flex items-center justify-center">
+                    {isRoomLocked ? (
+                      <Unlock className="w-4 h-4 text-rose-700" />
+                    ) : (
+                      <Lock className="w-4 h-4 text-rose-700" />
+                    )}
+                  </span>
+                  <div>
+                    <p className={labelClass}>{isRoomLocked ? 'Unlock meeting' : 'Lock meeting'}</p>
+                    <p className={descClass}>
+                      {isRoomLocked
+                        ? 'Let people join this meeting again'
+                        : 'Stop anyone else from joining, including the lobby'}
+                    </p>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={actionClass}
+                onClick={() => {
+                  toggleScreenShareRestriction();
+                  setWidgetType('');
+                }}
+              >
+                <div className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-lg bg-teal-100 flex items-center justify-center">
+                    {isScreenShareRestricted ? (
+                      <MonitorUp className="w-4 h-4 text-teal-700" />
+                    ) : (
+                      <MonitorOff className="w-4 h-4 text-teal-700" />
+                    )}
+                  </span>
+                  <div>
+                    <p className={labelClass}>
+                      {isScreenShareRestricted ? 'Let anyone share' : 'Only I can share'}
+                    </p>
+                    <p className={descClass}>
+                      {isScreenShareRestricted
+                        ? 'Give screen sharing back to every participant'
+                        : 'Stop participants from sharing their screen'}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            </>
+          )}
 
           <button
             type="button"

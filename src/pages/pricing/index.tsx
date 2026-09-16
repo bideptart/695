@@ -1,19 +1,23 @@
 import LogoIcon from '@/assets/images/LogoIcon.svg';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import PricingDropDown from './dropdown';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useGetPlans } from '@/hooks/common';
 import PlanCards from './plan-cards';
+import CompareTable from './compare-table';
+import './pricing.css';
 import {
-  money,
-  popularUuid,
-  priceView,
+  initialProduct,
+  orderPlans,
+  PRODUCT_SLUG,
   signupBase,
   TALK_TO_SALES_PATH,
   trialDays,
+  visibleProducts,
   type Cycle,
   type PricingPlan,
+  type ProductLine,
 } from '@/lib/pricing-cards';
 
 /* Which sign-up the plan buttons open. The new get-started flow is the
@@ -29,31 +33,10 @@ const signupPath = (): string => {
   }
   return signupBase(stored, SIGNUP_V2_DEFAULT);
 };
-import { Check, InfoIcon } from '@/assets/icons';
 import { getEnv } from '@/lib/utils';
 import { useOrganization } from '@/hooks/use-organisation';
-import { PLANS } from '@/lib/plan-catalogue';
 
 export type PricingDropdownKey = 'virtual_phone' | 'international_calling' | 'sms' | 'learn';
-
-/* The plans shown here come from the billing catalogue, so a price on this page
-   cannot disagree with the price a customer is actually charged. This page used
-   to carry three hardcoded plan names with one identical price caption repeated
-   under every one of them, matching nothing we sell.
-
-   Only paid plans get a column - a free plan has no per-seat price to compare
-   and belongs in its own section rather than in a price grid. */
-const PAID_PLANS = PLANS.filter((plan) => plan.monthlyPerSeat > 0);
-
-/* A year is quoted individually, so there is no annual figure to print. Saying
-   that plainly beats printing a number nobody honours. */
-const planPriceLine = (plan?: (typeof PAID_PLANS)[number]): string => {
-  if (!plan) return '';
-  const monthly = `$${plan.monthlyPerSeat} per user, per month`;
-  return plan.yearlyPerSeat === null
-    ? `${monthly} · annual billing quoted on request`
-    : `${monthly} · $${plan.yearlyPerSeat} per user, per year`;
-};
 
 const Pricing = () => {
   const navigate = useNavigate();
@@ -68,25 +51,30 @@ const Pricing = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const compareRef = useRef<HTMLDivElement>(null);
   const { data: planData, isLoading } = useGetPlans();
-  const trialPlan = ((planData as PricingPlan[] | undefined) || []).find((p) => trialDays(p) > 0) || null;
-  const livePlans = (planData as PricingPlan[] | undefined) || [];
-  const popular = popularUuid(livePlans);
-  const isPopularName = (name?: string): boolean =>
-    !!name && livePlans.some((p) => p.uuid === popular && p.plan_name === name);
-  /* The compare table's column heads read the live record, like the cards; the
-     hand-written catalogue line is only the fallback while the list loads. */
-  const comparePriceLine = (plan?: (typeof PAID_PLANS)[number]): string => {
-    if (!plan) return '';
-    const live = livePlans.find((p) => p.plan_name === plan.name);
-    if (!live) return planPriceLine(plan);
-    const monthly = priceView(live, 'MONTHLY');
-    const yearly = priceView(live, 'YEARLY');
-    if (monthly.kind === 'quote') return 'Priced on a quote';
-    if (monthly.kind === 'free') return 'No monthly fee';
-    const year = yearly.kind === 'priced' && yearly.perYear ? ` · ${money(yearly.perYear)} per user, per year` : '';
-    return `${money(monthly.perMonth)} per user, per month${year}`;
+  /* Which product tab is open lives in the query string, so a link can open a
+     tab, the back button walks the tabs and a reload lands where it left off.
+     Every other parameter is carried through untouched - ?planId= deep links
+     into a plan still work, and a planId with no ?product= beside it opens the
+     tab that plan lives in. */
+  const [params, setParams] = useSearchParams();
+  const product = useMemo(
+    () => initialProduct(params.get('product'), params.get('planId'), (planData as PricingPlan[] | undefined) || []),
+    [params, planData],
+  );
+  const products = useMemo(
+    () => visibleProducts((planData as PricingPlan[] | undefined) || []),
+    [planData],
+  );
+  const openProduct = (next: ProductLine) => {
+    const merged = new URLSearchParams(params);
+    merged.set('product', PRODUCT_SLUG[next]);
+    setParams(merged, { replace: false });
   };
-
+  /* Only the plans the admin shows, in the admin's order: the header's trial
+     button and the compare table's badge follow the cards, so a plan hidden
+     from the page never leaks into either. */
+  const livePlans = orderPlans((planData as PricingPlan[] | undefined) || []);
+  const trialPlan = livePlans.find((p) => trialDays(p) > 0) || null;
   const toggleDropdown = (key: PricingDropdownKey) => {
     setDropDown((prevState) => ({
       ...prevState,
@@ -100,7 +88,7 @@ const Pricing = () => {
 
   return (
     <>
-      <div className="w-full bg-white h-full">
+      <div className="w-full bg-white pricing-page">
         {/* header */}
         <div className="mx-auto w-full px-8">
           <header className="bg-white py-8">
@@ -290,7 +278,7 @@ const Pricing = () => {
         {/* header */}
 
         {/* content */}
-        <div className="relative overflow-auto h-full">
+        <div className="relative">
           {/* background */}
           <div className="bg-ucass-primary-100">
             <div className="mx-auto w-full px-8">
@@ -300,806 +288,22 @@ const Pricing = () => {
           {/* background */}
 
           {/* pricing */}
-          <div className="absolute top-4 left-0 w-full">
-            <div className="mx-auto w-full px-4 md:px-8 pt-4 gap-5 flex flex-col">
+          <div className="relative -mt-[304px] w-full">
+            <div className="mx-auto w-full min-w-0 px-4 md:px-8 pt-4 gap-5 flex flex-col">
               <PlanCards
                 plans={planData}
                 isLoading={isLoading}
                 cycle={cycle}
                 onCycle={setCycle}
+                product={product}
+                products={products}
+                onProduct={openProduct}
                 signupBase={signupPath()}
                 onCompare={() => compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
               />
               <div className="h-8" />
-              <div ref={compareRef} className="flex flex-col items-center gap-6 scroll-mt-6">
-                <h1 className="text-2xl md:text-3xl text-gray-900 font-semibold text-center">Compare plan features</h1>
-                <div className="w-full overflow-x-auto">
-                <div className="flex w-full min-w-[960px]">
-                  <div className="flex flex-col w-[30%] justify-center gap-5 sticky left-0 z-10 bg-white">
-                    <div className="flex flex-col py-3">
-                      <div className="flex flex-col w-full min-h-20 justify-center">
-                        <div className="flex items-center gap-3">
-                          <h4 className="flex items-center text-xl">Have a question?</h4>
-                        </div>
-                        <button
-                          type="button"
-                          className="font-semibold flex items-center text-xl text-primary underline underline-offset-4 w-fit"
-                          onClick={() => navigate(TALK_TO_SALES_PATH)}
-                        >
-                          Talk to sales
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-6 pt-3">
-                      <h4 className="text-primary font-semibold flex items-center">
-                        Cloud phone system
-                      </h4>
-                      <div className="flex flex-col gap-6">
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Business phone numbers</p>
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Toll-free number and minutes</p>
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Domestic calling in US/Canada
-                            <span className="text-primary">*</span>
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Enhanced Business SMS
-                            <span className="text-primary">*</span>
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Visual voicemail – voicemail transcriptions, voicemail to email
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Multi-level auto attendant and IVR</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Shared lines</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            High-definition (HD) voice; AI-noise cancellation
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">End-to-end encryption for calls (beta)</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Emergency calling (E911)</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Desk phone & conference phone rentals</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Incoming caller ID</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Call queues</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Call recording</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Up to 8-digit extensions with site codes</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Receptionist and admin console (heads-up display)
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Advanced call monitoring including whisper, barge, and monitor
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Hot desking</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Push-to-talk / walkie talkie</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-6 pt-3">
-                      <h4 className="text-primary font-semibold flex items-center">
-                        Cloud phone system
-                      </h4>
-                      <div className="flex flex-col gap-6">
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Business phone numbers</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Toll-free number and minutes</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Domestic calling in US/Canada
-                            <span className="text-primary">*</span>
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Enhanced Business SMS
-                            <span className="text-primary">*</span>
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Visual voicemail – voicemail transcriptions, voicemail to email
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Multi-level auto attendant and IVR</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Shared lines</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            High-definition (HD) voice; AI-noise cancellation
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">End-to-end encryption for calls (beta)</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Emergency calling (E911)</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Desk phone & conference phone rentals</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Incoming caller ID</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Call queues</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Call recording</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Up to 8-digit extensions with site codes</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Receptionist and admin console (heads-up display)
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">
-                            Advanced call monitoring including whisper, barge, and monitor
-                          </p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Hot desking</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p className="truncate">Push-to-talk / walkie talkie</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-col w-[23.3%] px-2 gap-5">
-                    <div className="p-3 rounded-xl border border-gray-200 bg-gray-100">
-                      <div className="flex flex-col items-center justify-center gap-1 w-full min-h-20">
-                        <div className="flex items-center gap-3">
-                          <h2 className="text-primary font-semibold flex items-center leading-none text-2xl">
-                            {PAID_PLANS[0]?.name ?? ''}
-                          </h2>
-                          {isPopularName(PAID_PLANS[0]?.name) && (
-                            <span className="inline-flex items-center rounded-md bg-ucass-green px-2 py-1 text-xs font-medium  uppercase tracking-widest">
-                              Popular
-                            </span>
-                          )}
-                        </div>
-                        <small className="text-gray-800 font-normal">
-                          {comparePriceLine(PAID_PLANS[0])}
-                        </small>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-center gap-6 pt-3">
-                      <h3 className="text-primary font-semibold flex items-center">&nbsp;</h3>
-                      <div className="flex flex-col items-center gap-6">
-                        <div className="min-h-7 flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">100</p>
-                        <p className="min-h-7 text-sm flex items-center">Unlimited</p>
-                        <p className="min-h-7 text-sm flex items-center">25/user/mo</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Basic</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>On-demand</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">&nbsp;</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">&nbsp;</p>
-                        <p className="min-h-7 text-sm flex items-center">&nbsp;</p>
-                        <p className="min-h-7 text-sm flex items-center">Add-on option</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-center gap-6 pt-3">
-                      <h3 className="text-primary font-semibold flex items-center">&nbsp;</h3>
-                      <div className="flex flex-col items-center gap-6">
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">100</p>
-                        <p className="min-h-7 text-sm flex items-center">Unlimited</p>
-                        <p className="min-h-7 text-sm flex items-center">25/user/mo</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Basic</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>On-demand</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">&nbsp;</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">&nbsp;</p>
-                        <p className="min-h-7 text-sm flex items-center">&nbsp;</p>
-                        <p className="min-h-7 text-sm flex items-center">Add-on option</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-col w-[23.3%] px-2 gap-5">
-                    <div className="p-3 rounded-xl border border-gray-200 bg-gray-100">
-                      <div className="flex flex-col items-center justify-center gap-1 w-full min-h-20">
-                        <div className="flex items-center gap-3">
-                          <h2 className="text-primary font-semibold flex items-center leading-none text-2xl">
-                            {PAID_PLANS[1]?.name ?? ''}
-                          </h2>
-                          {isPopularName(PAID_PLANS[1]?.name) && (
-                            <span className="inline-flex items-center rounded-md bg-ucass-green px-2 py-1 text-xs font-medium  uppercase tracking-widest">
-                              Popular
-                            </span>
-                          )}
-                        </div>
-                        <small className="text-gray-800 font-normal">
-                          {comparePriceLine(PAID_PLANS[1])}
-                        </small>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-center gap-6 pt-3">
-                      <h3 className="text-primary font-semibold flex items-center">&nbsp;</h3>
-                      <div className="flex flex-col items-center gap-6">
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">1000</p>
-                        <p className="min-h-7 text-sm flex items-center">Unlimited</p>
-                        <p className="min-h-7 text-sm flex items-center">100/user/mo</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Advanced rules and routing</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Automatic / on‑demand</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">Add-on option</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-center gap-6 pt-3">
-                      <h3 className="text-primary font-semibold flex items-center">&nbsp;</h3>
-                      <div className="flex flex-col items-center gap-6">
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">1000</p>
-                        <p className="min-h-7 text-sm flex items-center">Unlimited</p>
-                        <p className="min-h-7 text-sm flex items-center">100/user/mo</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Advanced rules and routing</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Automatic / on‑demand</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">Add-on option</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-col w-[23.3%] px-2 gap-5">
-                    <div className="p-3 rounded-xl border border-gray-200 bg-gray-100">
-                      <div className="flex flex-col items-center justify-center gap-1 w-full min-h-20">
-                        <div className="flex items-center gap-3">
-                          <h2 className="text-primary font-semibold flex items-center leading-none text-2xl">
-                            {PAID_PLANS[2]?.name ?? ''}
-                          </h2>
-                          {isPopularName(PAID_PLANS[2]?.name) && (
-                            <span className="inline-flex items-center rounded-md bg-ucass-green px-2 py-1 text-xs font-medium  uppercase tracking-widest">
-                              Popular
-                            </span>
-                          )}
-                        </div>
-                        <small className="text-gray-800 font-normal">
-                          {comparePriceLine(PAID_PLANS[2])}
-                        </small>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-center gap-6 pt-3">
-                      <h3 className="text-primary font-semibold flex items-center">&nbsp;</h3>
-                      <div className="flex flex-col items-center gap-6">
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">10,000</p>
-                        <p className="min-h-7 text-sm flex items-center">Unlimited</p>
-                        <p className="min-h-7 text-sm flex items-center">200/user/mo</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Advanced rules and routing</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Automatic / on‑demand</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">Add-on option</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-center gap-6 pt-3">
-                      <h3 className="text-primary font-semibold flex items-center">&nbsp;</h3>
-                      <div className="flex flex-col items-center gap-6">
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">10,000</p>
-                        <p className="min-h-7 text-sm flex items-center">Unlimited</p>
-                        <p className="min-h-7 text-sm flex items-center">200/user/mo</p>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Advanced rules and routing</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="flex items-center gap-1 min-h-7 text-sm">
-                          <p>Automatic / on‑demand</p>
-
-                          <InfoIcon className="w-3 h-3" />
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <div className="min-h-7 text-sm flex items-center">
-                          <div className="flex items-center justify-center w-6 h-6 bg-primary/50 rounded-full p-1.5">
-                            <Check className="w-100 h-100 " />
-                          </div>
-                        </div>
-                        <p className="min-h-7 text-sm flex items-center">Add-on option</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                </div>
+              <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
+                <CompareTable plans={planData} product={product} cycle={cycle} />
               </div>
             </div>
           </div>

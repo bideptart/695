@@ -1,20 +1,15 @@
 import TableManager from '@/components/custom/table-manager';
 import Timer from '@/components/timer';
-import { isMonitoringCallForMember } from '@/pages/monitoring/live-call-helpers';
 import PerfStatCard from './stat-card';
 import type { QueueCallStats } from '@/hooks/use-call-stats';
 import { CDR_LIMIT } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
 import buildQueueRows from './queue-rows';
 import type { QueueRow, QueueStats, LiveQueueStats } from './queue-rows';
+import { getAgentLiveState, AGENT_STATUS_STYLES } from './agent-rows';
+import { slaTone } from '@/lib/queue-series';
 
 export type { QueueRow } from './queue-rows';
-
-const STATUS_STYLES: Record<string, string> = {
-  'On Call': 'state busy',
-  Available: 'state q',
-  Offline: 'state away',
-};
 
 /** Totals run to hours, where a mm:ss clock stops being readable. */
 const formatTotal = (seconds: number) => {
@@ -23,26 +18,16 @@ const formatTotal = (seconds: number) => {
   return hours ? `${hours}h ${Math.floor((seconds % 3600) / 60)}m` : formatSecsToClock(seconds);
 };
 
-const getMemberStatus = (member: any, usersOnlineStatus: any[], activeQueueCalls: any[]) => {
-  const key = member?.user_uuid || member?.extension || member?.uuid;
-  if (!key) return 'Offline';
-  if (activeQueueCalls.some((call) => isMonitoringCallForMember(call, key))) return 'On Call';
-
-  /* Presence is keyed by EXTENSION, not by user uuid. This used to look up
-     `user_uuid || extension || uuid` - and because every member carries a
-     user_uuid, it compared a uuid against an extension, never matched, and
-     reported every agent in every queue as Offline no matter who was signed
-     in. Matching on the extension first is what makes the column true; the
-     other identifiers stay as fallbacks for members that have no extension. */
-  const candidates = [member?.extension, member?.user_uuid, member?.uuid]
-    .map((value) => String(value ?? '').trim())
-    .filter(Boolean);
-
-  const presence = usersOnlineStatus?.find((u: any) =>
-    candidates.includes(String(u?.userId ?? '').trim()),
-  );
-  return presence?.online ? 'Available' : 'Offline';
-};
+/* Presence is keyed by EXTENSION, not by user uuid — and it carries more than
+   online/offline: Busy and Do Not Disturb are real declared states, not just
+   "online". This used to be its own local copy that only ever answered On
+   Call / Available / Offline, so a Busy or DND agent here read as plainly
+   "Available" while the same person correctly read "Busy"/"Do Not Disturb"
+   on Performance ▸ Agents and Home — two screens disagreeing about the same
+   person at the same moment. `getAgentLiveState` is the one place this is
+   worked out; every screen that shows a live status reads through it. */
+const getMemberStatus = (member: any, usersOnlineStatus: any[], activeQueueCalls: any[]) =>
+  getAgentLiveState(member?.extension, usersOnlineStatus, activeQueueCalls).status;
 
 const QueuesActivityTab = ({
   queues,
@@ -268,7 +253,7 @@ const QueuesActivityTab = ({
         accessorKey: 'status',
         cell: ({ row }: any) => (
           <span
-            className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[row.original.status] || STATUS_STYLES.Offline}`}
+            className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${AGENT_STATUS_STYLES[row.original.status as keyof typeof AGENT_STATUS_STYLES] || AGENT_STATUS_STYLES.Offline}`}
           >
             {row.original.status}
           </span>
@@ -334,12 +319,12 @@ const QueuesActivityTab = ({
           selectedRow.slaTargetPct === null
             ? `answered within ${selectedRow.slaTargetSec}s · no target set`
             : `answered within ${selectedRow.slaTargetSec}s · target ${selectedRow.slaTargetPct}%`,
-        /* Red means "below what this queue asked for". A queue that set no goal
-           is judged against the platform's 60% floor, as before. */
-        tone:
-          selectedRow.sla !== null && selectedRow.sla < (selectedRow.slaTargetPct ?? 60)
-            ? 'danger'
-            : 'default',
+        /* Red means "below what this queue asked for". A queue that set no
+           goal is judged against the platform's 80% default, same band the
+           KPI header above uses — this used to hardcode a 60% floor, which
+           read a queue breaching its real 80% target as a plain, unflagged
+           number. */
+        tone: slaTone(selectedRow.sla, selectedRow.slaTargetPct),
       },
       {
         label: 'ASA',
@@ -414,6 +399,11 @@ const QueuesActivityTab = ({
           <h3 className="sect-title" style={{ marginBottom: 8 }}>
             Agents — status now, performance over the range
           </h3>
+          {/* 10.4: every figure on this tab is defined once, in Reports >
+              Definitions (ASA, AHT, abandon, service level). Say where. */}
+          <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ink-3)' }}>
+            ASA, AHT, abandon and service level are defined in Reports › Definitions.
+          </p>
           <TableManager
             columns={memberColumns}
             staticData={memberRows}
@@ -470,7 +460,7 @@ const QueuesActivityTab = ({
           label="Lowest SLA today"
           value={lowestSlaQueue ? `${Math.round(lowestSlaQueue.sla as number)}%` : '—'}
           sub={lowestSlaQueue ? lowestSlaQueue.name : undefined}
-          tone={lowestSlaQueue && (lowestSlaQueue.sla as number) < 60 ? 'danger' : 'default'}
+          tone={lowestSlaQueue ? slaTone(lowestSlaQueue.sla, lowestSlaQueue.slaTargetPct) : 'default'}
         />
         <PerfStatCard label="Total members" value={String(totalMembers)} sub="across all queues" />
         <PerfStatCard

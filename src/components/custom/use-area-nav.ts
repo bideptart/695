@@ -18,7 +18,7 @@ import { navList, navListBottom, type NavItem } from './sidebar';
  * console gives it no rail at all — but the rule holds for any area that
  * narrows to one item under a user's permissions.
  */
-export const useAreaNav = () => {
+export const useAreaNav = (areaOverride?: AreaId) => {
   const { pathname } = useLocation();
   const { features, companyPlanFeatures: planFeatures } = useCompanyFeatures();
   const { user = {} } = useUser();
@@ -28,8 +28,8 @@ export const useAreaNav = () => {
   const bottomItems = useMemo(() => navListBottom(features, IS_ADMIN), [features, IS_ADMIN]);
 
   const currentArea: AreaId = useMemo(
-    () => areaOfPath(pathname, [...topItems, ...bottomItems]),
-    [pathname, topItems, bottomItems],
+    () => areaOverride ?? areaOfPath(pathname, [...topItems, ...bottomItems]),
+    [areaOverride, pathname, topItems, bottomItems],
   );
 
   const railTop = useMemo(

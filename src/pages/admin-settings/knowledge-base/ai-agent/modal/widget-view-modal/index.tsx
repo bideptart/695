@@ -4,9 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Check, Copy } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { getAgentList } from '@/services/api';
-import { handleAlert } from '@/lib/utils';
+import { buildCaptainWidgetEmbed, getCaptainWidgetToken, handleAlert } from '@/lib/utils';
 import Loader from '@/components/custom/loader';
-import { getAi360WidgetKey, getChatWidgetScriptSrc } from '../../chat-agent-configure-modal';
 
 interface IWidgetViewModalProps {
   modalState: boolean;
@@ -18,10 +17,7 @@ interface IWidgetViewModalProps {
 function WidgetViewModal({ modalState, setModalState, data }: IWidgetViewModalProps) {
   const [copied, setCopied] = useState(false);
   const [agent, setAgent] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<'chat' | 'talk'>('chat');
   const { agentId = '' } = data || {};
-  // const baseURL = window.location.origin;
-  console.log(setActiveTab, 'setActiveTab');
 
   const { data: agentList = [], isLoading: isAgentLoading } = useQuery({
     queryFn: getAgentList,
@@ -46,20 +42,13 @@ function WidgetViewModal({ modalState, setModalState, data }: IWidgetViewModalPr
   }, [agentList, isAgentLoading, agentId]);
 
   const scriptAgent = agent || data || {};
-  const widgetKey = getAi360WidgetKey(scriptAgent);
-  const widgetMode = activeTab === 'talk' ? 'call' : 'chat';
-  const widgetScriptSrc = getChatWidgetScriptSrc();
-  const sampleCode = `<script 
-    src="${widgetScriptSrc}"
-    data-widget-mode="${widgetMode}"
-    data-widget-key="${widgetKey}"
-    data-position="bottom-right"
-    data-label="Need Help?"
-    async 
-    type="text/javascript">
-  </script>`;
-
-  const codeToShow = sampleCode;
+  const captainToken = getCaptainWidgetToken(scriptAgent);
+  const codeToShow = captainToken
+    ? buildCaptainWidgetEmbed(captainToken, {
+        launcherTitle: scriptAgent?.agentName || scriptAgent?.name || '',
+      })
+    : `<!-- This agent isn't connected to a chat widget yet.
+     Once it's linked to Captain, the embed code will appear here. -->`;
 
   const handleCopy = async () => {
     try {

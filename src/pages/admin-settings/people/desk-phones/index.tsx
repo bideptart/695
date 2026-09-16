@@ -18,6 +18,7 @@ import { Plus, SearchLine } from '@/assets/icons';
 import { Input } from '@/components/ui/input';
 import SideDrawer from '@/components/custom/side-drawer';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import useDebounce from '@/hooks/use-debounce';
 import { handleAlert } from '@/lib/utils';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
@@ -30,6 +31,7 @@ import {
   DESK_PHONES_QUERY_KEY,
   listDeskPhones,
   removeDeskPhone,
+  resyncDeskPhone,
   type DeskPhone,
   type DeskPhoneKind,
   type DeskPhoneState,
@@ -90,6 +92,14 @@ const DeskPhones = () => {
   const debouncedSearch = useDebounce(search, 300);
   const [page, setPage] = useState(1);
   const [drawer, setDrawer] = useState<'add' | 'bulk' | null>(null);
+  const [isAddPhoneFormDirty, setIsAddPhoneFormDirty] = useState(false);
+  const { attemptClose: attemptCloseAddPhone, discardConfirmProps: addPhoneDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isAddPhoneFormDirty,
+      onClose: () => setDrawer(null),
+      headerText: 'Discard this phone?',
+      message: "What you've entered hasn't been saved.",
+    });
   const [editing, setEditing] = useState<DeskPhone | null>(null);
   const [details, setDetails] = useState<DeskPhone | null>(null);
   const [removing, setRemoving] = useState<DeskPhone | null>(null);
@@ -135,6 +145,21 @@ const DeskPhones = () => {
       queryClient.invalidateQueries({ queryKey: DESK_PHONES_QUERY_KEY });
       setRemoving(null);
     },
+  });
+
+  /* Only offered on a registered phone; the server checks again before sending. */
+  const { mutate: resync, isPending: isResyncing } = useMutation({
+    mutationFn: resyncDeskPhone,
+    onSuccess: () =>
+      handleAlert({
+        text: 'Resync sent. The phone is fetching its settings now; some models restart to apply them.',
+        type: 'success',
+      }),
+    onError: (error: any) =>
+      handleAlert({
+        text: error?.response?.data?.message || error?.message || 'The phone could not be told to resync.',
+        type: 'error',
+      }),
   });
 
   const rows = data?.kind === 'ok' ? data.list.result : [];
@@ -340,6 +365,17 @@ const DeskPhones = () => {
                           <button type="button" className="btn ghost" onClick={() => setEditing(phone)}>
                             Edit
                           </button>
+                          {phone.state === 'registered' ? (
+                            <button
+                              type="button"
+                              className="btn ghost"
+                              disabled={isResyncing}
+                              onClick={() => resync(phone.uuid)}
+                              title="Tell this phone to fetch its settings again"
+                            >
+                              Resync
+                            </button>
+                          ) : null}
                           <button type="button" className="btn ghost" onClick={() => setRemoving(phone)}>
                             Remove
                           </button>
@@ -374,8 +410,15 @@ const DeskPhones = () => {
           title={kind === 'room' ? 'Add a room phone' : 'Add a user phone'}
           width="min(640px, 94vw)"
           isTab={false}
-          handleClose={() => setDrawer(null)}
-          content={<AddPhoneForm initialKind={kind} onDone={() => setDrawer(null)} />}
+          handleClose={attemptCloseAddPhone}
+          content={
+            <AddPhoneForm
+              initialKind={kind}
+              onDone={() => setDrawer(null)}
+              onCancel={attemptCloseAddPhone}
+              onDirtyChange={setIsAddPhoneFormDirty}
+            />
+          }
         />
       ) : null}
 
@@ -420,6 +463,8 @@ const DeskPhones = () => {
           onCancel={() => setRemoving(null)}
         />
       ) : null}
+
+      <AlertConfirm {...addPhoneDiscardConfirmProps} />
     </>
   );
 };

@@ -5,201 +5,394 @@
  * question somebody is actually asking — "what do I get for the extra twelve
  * dollars" — could not be answered on the screen where they answer it.
  *
- * The figures come from the same catalogue the rest of billing reads, so a
- * price shown here cannot disagree with a price charged elsewhere.
+ * WHERE THE FIGURES COME FROM
  *
- * Every row here is something the platform genuinely counts: minutes, texts and
- * numbers. A service the platform holds an allowance for but measures nothing
- * against carries "Not counted yet" on its own row rather than being shown
- * identically to the measured ones — a customer who plans around an allowance
- * nobody counts finds out at the worst possible moment.
+ * Every plan on this screen is a live plan RECORD from /api/plan/list — the
+ * same rows Change plan offers and checkout charges against. This file used to
+ * read a hand-written catalogue (`PLANS` in plan-catalogue.ts) whose four names
+ * were the ladder of a year ago; when the ladder changed in super-admin the
+ * table went on printing plans nobody could buy, beside a Change plan button
+ * that did not offer them. A hand-typed price beside a live one is the exact
+ * disagreement this screen exists to prevent, so nothing here is typed in: the
+ * names, prices, seat floors and feature lines all come off the record through
+ * the same readers the public pricing page uses (`pricing-cards.ts`), and the
+ * two cannot drift apart.
  *
- * Unlimited is a word in this table, never a number. Two of these plans include
- * unlimited domestic calling, and the plan record has to hold that as a very
- * large figure because the column takes whole numbers. Printing it would put
- * "999,999,999 minutes" on a pricing table.
+ * Only plans the admin shows (`show_on_pricing`) are laid out for comparison,
+ * grouped by product the way the price list groups them. The one exception is
+ * the plan this company is actually on: the list always includes it, even when
+ * it has been taken off sale, and a grandfathered company must still see its
+ * own plan called "yours" — so a hidden current plan gets its own column at the
+ * top rather than vanishing.
+ *
+ * Every allowance row here is either something the platform genuinely counts
+ * (minutes, texts, numbers, storage) or carries "Not counted yet" on its own
+ * row — a customer who plans around an allowance nobody counts finds out at the
+ * worst possible moment. AI minutes and replies are the ones not counted back
+ * to this screen; the AI allowances card above says the same thing.
+ *
+ * Unlimited is a word in this table, never a number. The record holds it as a
+ * very large figure because the column takes whole numbers, and
+ * `describeStoredAllowance` is what turns that back into the word.
  */
 
 import { SettingCard } from '@/components/mcm/setting-card';
+import { useGetPlans } from '@/hooks/common';
+import { knownNumber, moneyOrUnavailable, UNAVAILABLE } from '@/lib/billing-money';
+import { describeStoredAllowance } from '@/lib/plan-catalogue';
 import {
-  PLANS,
-  PLAN_ADD_ONS,
-  describeIncludedAllowance,
-  isUnlimited,
-  yearlySavingPercent,
-  type PlanDefinition,
-} from '@/lib/plan-catalogue';
-import { formatMoney, moneyOrUnavailable } from '@/lib/billing-money';
+  PRODUCT_BLURB,
+  PRODUCT_NAME,
+  PRODUCT_ORDER,
+  billingModelOf,
+  bullets,
+  minSeatsLine,
+  plansForProduct,
+  priceView,
+  shownOnPricing,
+  type PricingPlan,
+} from '@/lib/pricing-cards';
+import { CATALOGUE_ADD_ONS } from '@/lib/product-plans';
 
-interface Row {
+/* `useGetPlans()` hands back whatever the API returned, untyped. Anything
+   without a uuid is not a plan and is dropped rather than crashing a billing
+   screen. (product-plans-live.ts keeps the same guard privately; repeated here
+   rather than exported from a file this change must not touch.) */
+const asPlans = (rows: unknown): PricingPlan[] =>
+  (Array.isArray(rows) ? rows : []).filter(
+    (row): row is PricingPlan =>
+      !!row &&
+      typeof row === 'object' &&
+      typeof (row as PricingPlan).uuid === 'string' &&
+      !!(row as PricingPlan).uuid,
+  );
+
+/* Only a per-seat plan is "per user": a pool is one price for the company
+   however many people use it, and saying "per user" on it would misquote it. */
+const cadence = (plan: PricingPlan): string =>
+  billingModelOf(plan) === 'PER_SEAT' ? 'per user a month' : 'a month';
+
+/* The monthly price line under a plan name. A quoted plan prints no number,
+   whatever leftover figure its cost rows carry — priceView already refuses. */
+const monthlyLine = (plan: PricingPlan): string => {
+  const view = priceView(plan, 'MONTHLY');
+  if (view.kind === 'quote') return 'Priced on a quote';
+  if (view.kind === 'free') return 'No monthly fee';
+  return `${moneyOrUnavailable(view.perMonth)} ${cadence(plan)}`;
+};
+
+/* The yearly line, from the record's own YEARLY cost row — the discounted
+   figure where the record discounts it. Never month × 12 × an assumed
+   percentage: the assumption is what drifts, and a plan whose yearly row was
+   never discounted would be advertised with a saving it does not give.
+   Null where there is no monthly price either (nothing to compare against). */
+const yearlyLine = (plan: PricingPlan): string | null => {
+  if (priceView(plan, 'MONTHLY').kind !== 'priced') return null;
+  const view = priceView(plan, 'YEARLY');
+  /* priceView falls back to the monthly view when the record has no usable
+     yearly row; that is "no yearly price", not "the year costs the same". */
+  if (view.kind !== 'priced' || view.cycle !== 'YEARLY' || view.perYear === null) {
+    return 'No yearly price on this plan';
+  }
+  const saving = view.savePct ? `, save ${view.savePct}%` : '';
+  return `${moneyOrUnavailable(view.perMonth)} ${cadence(plan)} billed yearly (${moneyOrUnavailable(
+    view.perYear,
+  )} a year${saving})`;
+};
+
+interface AllowanceRow {
+  key: string;
   label: string;
-  value: (plan: PlanDefinition) => string;
-  rate?: (plan: PlanDefinition) => string | undefined;
+  unit: string;
+  value: (plan: PricingPlan) => unknown;
   /* False where the platform holds an allowance for this but counts nothing
      against it. Said on the row rather than in a footnote nobody reads. */
   counted: boolean;
 }
 
-const ROWS: Row[] = [
+/* The allowance columns the record carries. Read straight off the row, never
+   from a bullet somebody typed, so the figure here is the one billing holds. */
+const ALLOWANCE_ROWS: AllowanceRow[] = [
   {
-    label: 'Domestic calling',
+    key: 'calls',
+    label: 'Calling minutes',
+    unit: 'minutes',
+    value: (p) => p.free_calls,
     counted: true,
-    value: (p) => describeIncludedAllowance(p.includes.domesticMinutes, 'minutes'),
-    /* No rate line where calling is unlimited: there is no "then", because the
-       allowance cannot run out. Printing one would imply it could. */
-    rate: (p) =>
-      !isUnlimited(p.includes.domesticMinutes) && p.overage?.domesticMinuteRate !== undefined
-        ? `then ${formatMoney(p.overage.domesticMinuteRate)} a minute`
-        : undefined,
   },
+  { key: 'sms', label: 'Text messages', unit: 'texts', value: (p) => p.free_sms, counted: true },
   {
-    label: 'Text messages',
-    counted: true,
-    value: (p) => describeIncludedAllowance(p.includes.sms, 'texts'),
-    rate: (p) =>
-      !isUnlimited(p.includes.sms) && p.overage?.smsRate !== undefined
-        ? `then ${formatMoney(p.overage.smsRate)} each`
-        : undefined,
-  },
-  {
+    key: 'numbers',
     label: 'Numbers included',
+    unit: 'numbers',
+    value: (p) => p.did_count,
     counted: true,
-    value: (p) =>
-      p.includes.numbers
-        ? `${p.includes.numbers} number${p.includes.numbers === 1 ? '' : 's'}`
-        : 'Bought separately',
+  },
+  {
+    key: 'storage',
+    label: 'Recording storage',
+    unit: 'GB',
+    value: (p) => p.free_storage,
+    counted: true,
+  },
+  /* Nothing counts these back to this screen yet — see the AI allowances card. */
+  {
+    key: 'ai-minutes',
+    label: 'AI call minutes',
+    unit: 'minutes',
+    value: (p) => p.ai_call_free_minutes,
+    counted: false,
+  },
+  {
+    key: 'ai-replies',
+    label: 'AI replies',
+    unit: 'replies',
+    value: (p) => p.ai_message_free_reply,
+    counted: false,
   },
 ];
 
-const PlanComparison = () => (
-  <>
-    <SettingCard
-      title="What each plan includes"
-      description="The same figures the bill is worked out from, so what you see here is what you are charged."
-    >
-      <div className="scroller overflow-x-auto py-2">
-        <table className="w-full min-w-[40rem] border-collapse text-sm">
-          <thead>
-            <tr>
-              <th className="border-b border-gray-200 pb-2 pr-4 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-                Per seat
-              </th>
-              {PLANS.map((plan) => (
+/* Zero on an INCLUDED allowance means the plan never had one, not that it ran
+   out; "0 minutes" on a comparison reads like a mistake. Anything else goes
+   through the shared reader so the unlimited sentinel becomes a word and a
+   missing column says so rather than turning into a zero. */
+const includedText = (value: unknown, unit: string): string =>
+  knownNumber(value) === 0 ? 'None' : describeStoredAllowance(value, unit);
+
+/* A row where every plan in the group has a known zero says nothing worth a
+   line (AI plans carry no calling minutes). A row where any plan's figure is
+   unknown is kept: staying silent about an allowance somebody may be paying
+   for is worse than printing "Not available yet". */
+const rowWorthShowing = (row: AllowanceRow, plans: PricingPlan[]): boolean =>
+  plans.some((p) => knownNumber(row.value(p)) !== 0);
+
+const HEAD_CLASS =
+  'border-b border-gray-200 pb-2 pr-4 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500';
+
+/* One table: a label column, then one column per plan. Used once per product
+   group, and once more on its own for a current plan that is no longer sold. */
+const PlanTable = ({
+  plans,
+  currentUuid,
+}: {
+  plans: PricingPlan[];
+  currentUuid: string | null;
+}) => {
+  const rows = ALLOWANCE_ROWS.filter((row) => rowWorthShowing(row, plans));
+  /* Tailwind cannot build a width from a count, so the floor is set inline:
+     room for the label column plus each plan column, and the wrapper scrolls. */
+  const minWidth = `${14 + 13 * plans.length}rem`;
+  const cellTone = (plan: PricingPlan) => (plan.uuid === currentUuid ? ' bg-green-50/70' : '');
+
+  return (
+    <div className="scroller overflow-x-auto py-2">
+      <table className="w-full border-collapse text-sm" style={{ minWidth }}>
+        <thead>
+          <tr>
+            <th className={HEAD_CLASS}>Plan</th>
+            {plans.map((plan) => {
+              const isCurrent = plan.uuid === currentUuid;
+              const yearly = yearlyLine(plan);
+              const seats = minSeatsLine(plan);
+              return (
                 <th
-                  key={plan.id}
-                  className="border-b border-gray-200 pb-2 pr-4 text-left last:pr-0"
+                  key={plan.uuid}
+                  className={`border-b border-gray-200 px-2 pb-2 text-left align-top font-normal${cellTone(plan)}`}
                 >
-                  <span className="block text-sm font-semibold text-gray-900">{plan.name}</span>
-                  <span className="block text-xs font-normal tabular-nums text-gray-600">
-                    {plan.monthlyPerSeat === 0
-                      ? 'No monthly fee'
-                      : `${moneyOrUnavailable(plan.monthlyPerSeat)} a month`}
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-semibold text-gray-900">{plan.plan_name}</span>
+                    {isCurrent ? (
+                      <span className="rounded-sm bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-700">
+                        Your plan
+                      </span>
+                    ) : null}
                   </span>
-                  {/* A year is priced individually now, so there is no figure
-                      to show. yearlyPerSeat is null rather than 0 for exactly
-                      this reason - printing "$0 a year" would read as free, and
-                      omitting the line entirely would leave somebody assuming
-                      the monthly price is the only way to buy. */}
-                  <span className="block text-xs font-normal text-gray-500">
-                    {plan.yearlyPerSeat === null
-                      ? 'Annual billing on request'
-                      : `${moneyOrUnavailable(plan.yearlyPerSeat)} a year${
-                          yearlySavingPercent(plan) ? ` · save ${yearlySavingPercent(plan)}%` : ''
-                        }`}
+                  <span className="block text-xs tabular-nums text-gray-700">
+                    {monthlyLine(plan)}
                   </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {ROWS.map((row) => (
-              <tr key={row.label}>
-                <td className="border-b border-gray-100 py-2.5 pr-4 align-top">
-                  <span className="font-medium text-gray-900">{row.label}</span>
-                  {!row.counted ? (
-                    <span className="mt-0.5 block text-[11px] text-amber-700">Not counted yet</span>
+                  {yearly ? (
+                    <span className="block text-xs tabular-nums text-gray-500">{yearly}</span>
                   ) : null}
-                </td>
-                {PLANS.map((plan) => {
-                  const rate = row.rate?.(plan);
-                  return (
-                    <td
-                      key={plan.id}
-                      className="border-b border-gray-100 py-2.5 pr-4 align-top tabular-nums text-gray-800 last:pr-0"
-                    >
-                      {row.value(plan)}
-                      {rate ? (
-                        <span className="mt-0.5 block text-xs text-gray-500">{rate}</span>
-                      ) : null}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <p className="mcm-setrow-note is-info mt-2">
-        An allowance is used first and costs nothing. Once it is gone the service carries on and
-        each further minute or message is charged from your balance — it does not stop working.
-      </p>
-    </SettingCard>
-
-    <SettingCard
-      title="Sold alongside a plan"
-      description="These are licences on top of your plan rather than part of it."
-      status="coming-soon"
-      note="Add-ons cannot be bought from here yet. Speak to your account manager to add or remove one."
-    >
-      <div className="scroller overflow-x-auto py-2">
-        <table className="w-full min-w-[32rem] border-collapse text-sm">
-          <thead>
-            <tr>
-              {['Add-on', 'Price', 'Charged', 'Includes', 'After that'].map((h, i) => (
-                <th
-                  key={h}
-                  className={`border-b border-gray-200 pb-2 pr-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500 last:pr-0 ${
-                    i === 0 ? 'text-left' : 'text-left'
-                  }`}
-                >
-                  {h}
+                  {seats ? <span className="block text-xs text-gray-500">{seats}</span> : null}
                 </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="border-b border-gray-100 py-2.5 pr-4 align-top font-medium text-gray-900">
+              What is included
+            </td>
+            {plans.map((plan) => (
+              <td
+                key={plan.uuid}
+                className={`border-b border-gray-100 px-2 py-2.5 align-top text-gray-800${cellTone(plan)}`}
+              >
+                {/* The super-admin's own card lines where any were written,
+                    otherwise lines read off the record's allowances. Either
+                    way it is the record talking, not this file. */}
+                <ul className="list-disc space-y-0.5 pl-4 text-xs">
+                  {bullets(plan).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </td>
+            ))}
+          </tr>
+          {rows.map((row) => (
+            <tr key={row.key}>
+              <td className="border-b border-gray-100 py-2.5 pr-4 align-top">
+                <span className="font-medium text-gray-900">{row.label}</span>
+                {!row.counted ? (
+                  <span className="mt-0.5 block text-[11px] text-amber-700">Not counted yet</span>
+                ) : null}
+              </td>
+              {plans.map((plan) => (
+                <td
+                  key={plan.uuid}
+                  className={`border-b border-gray-100 px-2 py-2.5 align-top tabular-nums text-gray-800${cellTone(plan)}`}
+                >
+                  {includedText(row.value(plan), row.unit)}
+                </td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {PLAN_ADD_ONS.map((addOn) => (
-              <tr key={addOn.id}>
-                <td className="border-b border-gray-100 py-2.5 pr-4 font-medium text-gray-900">
-                  {addOn.name}
-                  <span className="mt-0.5 block text-xs font-normal text-gray-600">
-                    {addOn.summary}
-                  </span>
-                </td>
-                <td className="border-b border-gray-100 py-2.5 pr-4 tabular-nums text-gray-800">
-                  {addOn.monthlyPrice === 0 ? '—' : moneyOrUnavailable(addOn.monthlyPrice)}
-                </td>
-                <td className="border-b border-gray-100 py-2.5 pr-4 text-gray-600">
-                  per {addOn.per}
-                </td>
-                <td className="border-b border-gray-100 py-2.5 pr-4 tabular-nums text-gray-800">
-                  {addOn.included
-                    ? `${addOn.included.units.toLocaleString()} ${addOn.included.unit}`
-                    : '—'}
-                </td>
-                <td className="border-b border-gray-100 py-2.5 tabular-nums text-gray-600">
-                  {addOn.overageRate !== undefined
-                    ? `$${addOn.overageRate.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')} each`
-                    : '—'}
-                </td>
-              </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+/* `currentPlanUuid` is the plan the company is on, as the page already knows
+   it (current_plan_details.plan_uuid, else company_info.plan_uuid). Passed in
+   rather than fetched again so this table and the "Current Plan" card above it
+   can never name two different plans. */
+const PlanComparison = ({ currentPlanUuid }: { currentPlanUuid?: string | null }) => {
+  const { data, isLoading, isError } = useGetPlans();
+  const plans = asPlans(data);
+  const currentUuid = currentPlanUuid ? String(currentPlanUuid) : null;
+  const currentPlan = currentUuid ? plans.find((p) => p.uuid === currentUuid) || null : null;
+  /* On sale: it sits highlighted in its product's group. Off sale: the group
+     tables filter it out, so it gets a table of its own first. */
+  const currentIsHidden = !!currentPlan && !shownOnPricing(currentPlan);
+  const products = PRODUCT_ORDER.filter((product) => plansForProduct(plans, product).length > 0);
+
+  return (
+    <>
+      <SettingCard
+        title="What each plan includes"
+        description="Read from the same plan records checkout charges against, so what you see here is what you would be charged."
+      >
+        {isLoading ? (
+          <div className="py-3">
+            <p className="text-xs text-gray-600">Loading the plan list…</p>
+          </div>
+        ) : isError || plans.length === 0 ? (
+          <div className="py-3">
+            {/* No fallback to a typed-in list here on purpose: a stale table
+                is worse than an empty one on the screen where plans are bought. */}
+            <p className="text-xs text-gray-600">
+              The plan list could not be read just now. Nothing is wrong with your account — reload
+              the page to try again.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {currentIsHidden && currentPlan ? (
+              <section>
+                <h4 className="text-sm font-semibold text-gray-900">
+                  You are on: {currentPlan.plan_name}
+                </h4>
+                <p className="mcm-setrow-note is-info mt-1">
+                  This plan is no longer on the price list, so it is shown here on its own. Nothing
+                  about your plan has changed.
+                </p>
+                <PlanTable plans={[currentPlan]} currentUuid={currentUuid} />
+              </section>
+            ) : null}
+
+            {currentUuid && !currentPlan ? (
+              /* The list normally carries the company's own plan even when it
+                 is off sale. When it does not, say so rather than silently
+                 highlighting nothing. */
+              <p className="text-xs text-gray-600">
+                Your current plan is not in this list, so none of the columns below is marked as
+                yours.
+              </p>
+            ) : null}
+
+            {products.map((product) => (
+              <section key={product}>
+                <h4 className="text-sm font-semibold text-gray-900">{PRODUCT_NAME[product]}</h4>
+                <p className="text-xs text-gray-600">{PRODUCT_BLURB[product]}</p>
+                <PlanTable plans={plansForProduct(plans, product)} currentUuid={currentUuid} />
+              </section>
             ))}
-          </tbody>
-        </table>
-      </div>
-    </SettingCard>
-  </>
-);
+
+            <p className="mcm-setrow-note is-info">
+              An allowance is used first and costs nothing. Once it is gone the service carries on
+              and each further minute or message is charged from your balance — it does not stop
+              working.
+            </p>
+          </div>
+        )}
+      </SettingCard>
+
+      <SettingCard
+        title="Sold alongside a plan"
+        description="These are licences on top of your plan rather than part of it."
+        status="coming-soon"
+        note="Add-ons cannot be bought from here yet. Speak to your account manager to add or remove one."
+      >
+        <div className="scroller overflow-x-auto py-2">
+          <table className="w-full min-w-[28rem] border-collapse text-sm">
+            <thead>
+              <tr>
+                {['Add-on', 'Price', 'Charged'].map((h) => (
+                  <th key={h} className={`${HEAD_CLASS} last:pr-0`}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {/* The add-on list with its prices lives in product-plans.ts; the
+                  old PLAN_ADD_ONS this table read priced a different set of
+                  things. An add-on marked unavailable says so on its row and
+                  prints no price — a figure beside something that cannot be
+                  ordered is an offer nobody can take up. */}
+              {CATALOGUE_ADD_ONS.map((addOn) => (
+                <tr key={addOn.id}>
+                  <td className="border-b border-gray-100 py-2.5 pr-4 font-medium text-gray-900">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {addOn.name}
+                      {!addOn.available ? (
+                        <span className="text-[11px] font-normal text-amber-700">
+                          Not available yet
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 block text-xs font-normal text-gray-600">
+                      {addOn.summary}
+                    </span>
+                  </td>
+                  <td className="border-b border-gray-100 py-2.5 pr-4 tabular-nums text-gray-800">
+                    {addOn.available && addOn.price !== null
+                      ? moneyOrUnavailable(addOn.price)
+                      : UNAVAILABLE}
+                  </td>
+                  <td className="border-b border-gray-100 py-2.5 text-gray-600">
+                    {addOn.available && addOn.price !== null ? `per ${addOn.per}` : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SettingCard>
+    </>
+  );
+};
 
 export default PlanComparison;

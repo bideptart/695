@@ -25,9 +25,8 @@ import { McmIconSprite } from '@/components/mcm/icons';
 import SendWhatsappMessage from '../messenger/drawers/send-whatsapp-message/index.tsx';
 import { useGoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { useUser } from '@/hooks/use-user';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
-import { CONTACT_TABS_CONST, LEAD_CREATE_TYPE } from '../leads/const.ts';
-import { useLocation } from 'react-router-dom';
+import { LEAD_CREATE_TYPE } from '../leads/const.ts';
+import { ArrowLeft } from 'lucide-react';
 import LeadsGroupList from '../leads/lead-group-list/index.tsx';
 import CreateNewLeadGroup from '../leads/add-group-lead-modal/index.tsx';
 import LeadContactLogs from '../leads/lead-contact-logs/index.tsx';
@@ -69,8 +68,6 @@ const NewContact: FC = () => {
     updateContacts: false,
     exportContacts: false,
   });
-  const { state } = useLocation();
-  const { defaultTab } = state || {};
   const [notesOpen, setNotesOpen] = useState(false);
   const [whatsappDrawerOpen, setWhatsappDrawerOpen] = useState(false);
   const [selectedContact, setSelectedContact] = useState<any>(null);
@@ -79,7 +76,10 @@ const NewContact: FC = () => {
      for the times you actually wanted the form. */
   const [openContact, setOpenContact] = useState<ContactRecord | null>(null);
   const [selectedGroupForContactLogs, setSelectedGroupForContactLogs] = useState<any>(null);
-  const [tabName, setTabName] = useState<string>(defaultTab || CONTACT_TABS_CONST.CONTACT_LIST);
+  /* The one list that is not a group: everybody in the book, including the
+     contacts nobody has filed yet. Without it, removing the flat tab would
+     have hidden every ungrouped contact. */
+  const [showAllContacts, setShowAllContacts] = useState<boolean>(false);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const { data: groupList = [] } = useGetGroupList({
@@ -254,34 +254,49 @@ const NewContact: FC = () => {
       : {}),
   };
 
-  const handleTabChange = (value: string) => {
-    setTabName(value);
+  const openGroupId: string = selectedGroupForContactLogs?._id || '';
+  const openGroupName: string =
+    selectedGroupForContactLogs?.groupName || selectedGroupForContactLogs?.name || '';
+  /* Two levels on one screen: the groups, and the contacts inside one of them
+     (or all of them). There used to be a "Contact view" tab beside "Contact
+     Group" showing every contact at once, so the page opened on a tab strip
+     whose two halves answered the same question differently. The group is the
+     way in now, exactly as the lead screen works. */
+  const isListOpen = Boolean(openGroupId) || showAllContacts;
+
+  const handleOpenGroup = (group: any) => {
+    setSelectedGroupForContactLogs(group);
+    setShowAllContacts(false);
+    setSearch('');
     setSelectedGroupId(null);
     setSelectedTag(null);
-    if (value !== CONTACT_TABS_CONST.CONTACT_GROUP_LIST) {
-      setSelectedGroupForContactLogs(null);
-    }
   };
 
-  const addActionLabel =
-    tabName === CONTACT_TABS_CONST.CONTACT_GROUP_LIST ? 'Add Group' : 'Add Contact';
+  const handleOpenAllContacts = () => {
+    setSelectedGroupForContactLogs(null);
+    setShowAllContacts(true);
+    setSearch('');
+    setSelectedGroupId(null);
+    setSelectedTag(null);
+  };
+
+  const handleBackToGroups = () => {
+    setSelectedGroupForContactLogs(null);
+    setShowAllContacts(false);
+    setSearch('');
+    setSelectedGroupId(null);
+    setSelectedTag(null);
+  };
+
 
   return (
     <>
       <section className="mcm-page flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
-        {!canViewContact ? null : selectedGroupForContactLogs ? (
-          <LeadContactLogs
-            groupData={selectedGroupForContactLogs}
-            onBack={() => setSelectedGroupForContactLogs(null)}
-            setDrawerState={setDrawerState}
-            setShowDeleteConfirmation={canDeleteContact ? setShowDeleteConfirmation : () => void 0}
-            contextType="new-contact"
-          />
-        ) : (
+        {!canViewContact ? null : (
           <>
-            {/* The page says what it is. Without this the screen opened straight
-                onto a tab strip whose first tab is also called "Contact view",
-                which named the tab twice and the page not at all. */}
+            {/* The page says what it is. It used to open straight onto a tab
+                strip whose first tab was also called "Contact view", which
+                named the tab twice and the page not at all. */}
             <div className="contacts-page-head">
               <McmIconSprite />
               <div className="contacts-page-head-text">
@@ -294,19 +309,28 @@ const NewContact: FC = () => {
               {canAddContact ? (
                 /* The primary action belongs where somebody looks for it. It
                    was a bare "+" in a row of icon buttons, which does not say
-                   what it adds. */
-                <Button
-                  type="button"
-                  className="btn primary contacts-page-head-add"
-                  onClick={() =>
-                    tabName === CONTACT_TABS_CONST.CONTACT_GROUP_LIST
-                      ? handleAddLeadGroup()
-                      : handleAddContact()
-                  }
-                >
-                  <Icon name="Plus" className="h-3 w-3 shrink-0" />
-                  {addActionLabel}
-                </Button>
+                   what it adds.
+
+                   Inside a group there is one thing to add: a contact, into
+                   that group. On the list of groups there are two, and for a
+                   long time only the group was offered — so adding one person
+                   meant making a group to put them in first. Both are here now;
+                   a person added from this screen joins no group and shows up
+                   under All contacts. Either way what gets saved is a contact,
+                   never a lead — leads live on Campaign > Leads (see
+                   src/lib/contact-kind.ts). */
+                <div className="contacts-page-head-actions">
+                  <Button type="button" className="btn primary" onClick={handleAddContact}>
+                    <Icon name="Plus" className="h-3 w-3 shrink-0" />
+                    {openGroupId ? 'Add Contact' : 'Add Person'}
+                  </Button>
+                  {!isListOpen ? (
+                    <Button type="button" variant="outline" onClick={handleAddLeadGroup}>
+                      <Icon name="Plus" className="h-3 w-3 shrink-0" />
+                      New Group
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
             </div>
 
@@ -316,43 +340,57 @@ const NewContact: FC = () => {
                    sits at 16px — at 12px the two edges disagreed. */
                 className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
               >
-                <div className="w-full shrink-0 overflow-x-auto lg:w-auto lg:min-w-0 lg:shrink lg:flex-1">
-                  <Tabs
-                    value={tabName}
-                    onValueChange={handleTabChange}
-                    className="flex w-max min-w-full lg:min-w-0"
-                  >
-                    <div className="h-full min-w-max">
-                      <TabsList className="ptabstrip" style={{ margin: 0, border: 0 }}>
-                        <TabsTrigger value={CONTACT_TABS_CONST.CONTACT_LIST}>
-                          <span className="whitespace-nowrap">
-                            {CONTACT_TABS_CONST.CONTACT_LIST}
-                          </span>
-                        </TabsTrigger>
-                        <TabsTrigger value={CONTACT_TABS_CONST.CONTACT_GROUP_LIST}>
-                          <span className="whitespace-nowrap">
-                            {CONTACT_TABS_CONST.CONTACT_GROUP_LIST}
-                          </span>
-                        </TabsTrigger>
-                      </TabsList>
+                {/* Where you are, not which of two lists you picked. */}
+                <div className="flex w-full min-w-0 shrink-0 items-center gap-2 lg:w-auto lg:shrink lg:flex-1">
+                  {isListOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleBackToGroups}
+                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-gray-100"
+                        title="Back to contact groups"
+                      >
+                        <ArrowLeft className="h-5 w-5" />
+                      </button>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold text-gray-900">
+                          {showAllContacts ? 'All contacts' : openGroupName}
+                        </h3>
+                        <p className="truncate text-xs text-gray-500">
+                          {showAllContacts
+                            ? 'Everyone in the book, including contacts in no group.'
+                            : 'Contacts in this group. Anything added here is a contact.'}
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="min-w-0">
+                      <h3 className="truncate text-sm font-semibold text-gray-900">
+                        Contact Groups
+                      </h3>
+                      <p className="truncate text-xs text-gray-500">
+                        Open a group to see its contacts and add more.
+                      </p>
                     </div>
-                  </Tabs>
+                  )}
                 </div>
 
                 <div className="flex w-full flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-end sm:pb-0 md:max-lg:flex-row md:max-lg:flex-nowrap md:max-lg:items-center md:max-lg:pb-3 lg:w-auto lg:min-w-0 lg:flex-none lg:pb-0">
-                  <Button
-                    onClick={() => login()}
-                    variant="outline"
-                    /* Every control on this row is 40px. Left at the Button
-                       default it sat 4px short of the search box beside it. */
-                    className="btn ghost min-h-10 w-full rounded-xl sm:w-auto md:max-lg:shrink-0"
-                  >
-                    Sync With Google
-                  </Button>
+                  {!isListOpen && (
+                    <Button
+                      onClick={() => login()}
+                      variant="outline"
+                      /* Every control on this row is 40px. Left at the Button
+                         default it sat 4px short of the search box beside it. */
+                      className="btn ghost min-h-10 w-full rounded-xl sm:w-auto md:max-lg:shrink-0"
+                    >
+                      Sync With Google
+                    </Button>
+                  )}
 
                   <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-center md:max-lg:min-w-0 md:max-lg:flex-1 md:max-lg:flex-nowrap lg:w-auto lg:min-w-0 lg:flex-nowrap">
                     <Input
-                      placeholder="Search"
+                      placeholder={isListOpen ? 'Search contacts' : 'Search groups'}
                       className="min-h-10 w-full rounded-xl pl-10 sm:min-w-[6rem] md:min-w-[8rem] md:max-lg:min-w-0 md:max-lg:flex-1 lg:min-w-[12rem] xl:min-w-[18rem]"
                       IconPosition="left-0 pl-2 inset-y-0"
                       value={search}
@@ -361,7 +399,7 @@ const NewContact: FC = () => {
                       }}
                       Icon={<SearchLine className="text-gray-700" />}
                     />
-                    {tabName === CONTACT_TABS_CONST.CONTACT_LIST && (
+                    {showAllContacts && (
                       <>
                         <div className="w-full sm:w-44 md:max-lg:w-40 md:max-lg:shrink-0">
                           <CustomSelect
@@ -423,11 +461,15 @@ const NewContact: FC = () => {
                             onClick={() =>
                               setDrawerState((prev) => ({ ...prev, updateContacts: true }))
                             }
-                            title="Upload Contacts"
+                            title={
+                              openGroupName
+                                ? `Upload contacts into ${openGroupName}`
+                                : 'Upload Contacts'
+                            }
                           >
                             <Icon name="UploadLineIcon" className="w-5 h-5" />
                           </Button>
-                          {tabName === CONTACT_TABS_CONST.CONTACT_LIST && (
+                          {isListOpen && (
                             <>
                               <Button
                                 className="cursor-pointer flex items-center justify-center min-h-10 min-w-10 max-w-10 max-h-10 rounded-xl w-10 h-10 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
@@ -452,74 +494,79 @@ const NewContact: FC = () => {
             {/* Content area */}
 
             <div className="flex w-full min-h-0 flex-1 flex-col gap-2">
-              {(() => {
-                switch (tabName) {
-                  case CONTACT_TABS_CONST.CONTACT_LIST:
-                    return (
-                      <AllNewContactsList
-                        setDrawerState={setDrawerState}
-                        setShowDeleteConfirmation={
-                          canDeleteContact ? setShowDeleteConfirmation : () => void 0
-                        }
-                        payloadExtraParams={payloadExtraParams}
-                        permissionAccess={{
-                          canView: canViewContact,
-                          canEdit: canEditContact,
-                          canDelete: canDeleteContact,
-                        }}
-                        handleNotesOpen={(contact: any) => {
-                          setNotesOpen(true);
-                          setSelectedContact(contact);
-                        }}
-                        handleWhatsappOpen={(contact: any) => {
-                          setWhatsappDrawerOpen(true);
-                          setSelectedContact(contact);
-                        }}
-                        onOpenContact={setOpenContact}
-                      />
-                    );
-                  case CONTACT_TABS_CONST.CONTACT_GROUP_LIST:
-                    return (
-                      <LeadsGroupList
-                        {...{
-                          setConfirmState,
-                          setDrawerState,
-                          isLead: false,
-                          permissionAccess: {
-                            canEdit: canEditContact,
-                            canDelete: canDeleteContact,
-                          },
-                          onOpenContactLogs: (group: any) => setSelectedGroupForContactLogs(group),
-                          search: normalizedSearch,
-                        }}
-                      />
-                    );
-                  default:
-                    return (
-                      <AllNewContactsList
-                        setDrawerState={setDrawerState}
-                        setShowDeleteConfirmation={
-                          canDeleteContact ? setShowDeleteConfirmation : () => void 0
-                        }
-                        payloadExtraParams={payloadExtraParams}
-                        permissionAccess={{
-                          canView: canViewContact,
-                          canEdit: canEditContact,
-                          canDelete: canDeleteContact,
-                        }}
-                        handleNotesOpen={(contact: any) => {
-                          setNotesOpen(true);
-                          setSelectedContact(contact);
-                        }}
-                        handleWhatsappOpen={(contact: any) => {
-                          setWhatsappDrawerOpen(true);
-                          setSelectedContact(contact);
-                        }}
-                        onOpenContact={setOpenContact}
-                      />
-                    );
-                }
-              })()}
+              {openGroupId ? (
+                <LeadContactLogs
+                  groupData={selectedGroupForContactLogs}
+                  embedded
+                  onBack={handleBackToGroups}
+                  setDrawerState={setDrawerState}
+                  setShowDeleteConfirmation={
+                    canDeleteContact ? setShowDeleteConfirmation : () => void 0
+                  }
+                  contextType="new-contact"
+                  search={normalizedSearch}
+                />
+              ) : showAllContacts ? (
+                <AllNewContactsList
+                  setDrawerState={setDrawerState}
+                  setShowDeleteConfirmation={
+                    canDeleteContact ? setShowDeleteConfirmation : () => void 0
+                  }
+                  payloadExtraParams={payloadExtraParams}
+                  permissionAccess={{
+                    canView: canViewContact,
+                    canEdit: canEditContact,
+                    canDelete: canDeleteContact,
+                  }}
+                  handleNotesOpen={(contact: any) => {
+                    setNotesOpen(true);
+                    setSelectedContact(contact);
+                  }}
+                  handleWhatsappOpen={(contact: any) => {
+                    setWhatsappDrawerOpen(true);
+                    setSelectedContact(contact);
+                  }}
+                  onOpenContact={setOpenContact}
+                />
+              ) : (
+                <div className="flex w-full min-h-0 flex-1 flex-col gap-2">
+                  {/* A contact does not have to be in a group, so the book keeps
+                      one entry that is not one — otherwise every ungrouped
+                      contact would be unreachable from this screen. */}
+                  <div className="px-3 pt-3 sm:px-4">
+                    <button
+                      type="button"
+                      onClick={handleOpenAllContacts}
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left hover:border-primary hover:bg-primary/5"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <Icon name="ContactIcon" className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-gray-900">
+                          All contacts
+                        </span>
+                        <span className="block truncate text-xs text-gray-500">
+                          Everyone in the book, including contacts in no group.
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                  <LeadsGroupList
+                    {...{
+                      setConfirmState,
+                      setDrawerState,
+                      isLead: false,
+                      permissionAccess: {
+                        canEdit: canEditContact,
+                        canDelete: canDeleteContact,
+                      },
+                      onOpenContactLogs: handleOpenGroup,
+                      search: normalizedSearch,
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             {/* <div className="w-full flex flex-col gap-2">
@@ -573,7 +620,9 @@ const NewContact: FC = () => {
           title={
             drawerState?.selectedContact
               ? `Update Contact (${drawerState?.selectedContact?.name?.first || ''} ${drawerState?.selectedContact?.name?.last || ''})`
-              : 'Add Contact'
+              : openGroupName
+                ? `Add Contact to ${openGroupName}`
+                : 'Add Person'
           }
           handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
           content={
@@ -584,6 +633,7 @@ const NewContact: FC = () => {
               setDrawerState={() => void 0}
               keepFormDataAfterSave
               isLead={false}
+              defaultGroup={openGroupId ? { label: openGroupName, value: openGroupId } : null}
               handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
             />
           }
@@ -641,6 +691,11 @@ const NewContact: FC = () => {
           selectedCreateType={LEAD_CREATE_TYPE.ADD_NEW}
           onAddInExistingGroup={() => void 0}
           selectedLeads={[]}
+          /* A new group opens straight away, so whoever made it lands on the
+             contacts they just put in it. */
+          onCreated={(created: any) => {
+            if (created?._id) handleOpenGroup(created);
+          }}
           modalState={drawerState.addLead}
           setModalState={() =>
             setDrawerState((prev) => ({
@@ -656,10 +711,21 @@ const NewContact: FC = () => {
           <UploadContacts
             drawerState={drawerState.updateContacts}
             setDrawerState={(val) => setDrawerState((prev) => ({ ...prev, updateContacts: val }))}
+            contactType="CONTACT"
+            selectedGroupId={openGroupId || undefined}
+            selectedGroupLabel={openGroupName || undefined}
+            onUploaded={(group) => {
+              /* Uploaded from the list of groups into a group that may be brand
+                 new: open it, so the rows that just went in are on screen. */
+              if (!openGroupId && group?.value) {
+                handleOpenGroup({ _id: group.value, groupName: group.label });
+              }
+            }}
           />
           <ExportContacts
             drawerState={drawerState.exportContacts}
             setDrawerState={(val) => setDrawerState((prev) => ({ ...prev, exportContacts: val }))}
+            selectedGroupId={openGroupId || undefined}
           />
         </>
       ) : null}

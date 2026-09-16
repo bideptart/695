@@ -2,6 +2,8 @@ import {
   flexRender,
   getCoreRowModel,
   getPaginationRowModel,
+  getSortedRowModel,
+  type SortingState,
   useReactTable,
 } from '@tanstack/react-table';
 import {
@@ -61,6 +63,7 @@ function TableManager({
   search = '',
   emptyAction,
   staticData,
+  sortable = false,
   showPagination = true,
   loaderTableClass = '',
   type = '',
@@ -103,6 +106,12 @@ function TableManager({
   search?: string;
   loaderTableClass?: string;
   staticData?: any[];
+  /** Click a column header to sort the rows shown (client-side). Off by
+      default: only tables that opt in change behaviour. A column also has
+      to set `enableSorting` (and a `sortingFn` when its cell is not a
+      plain value) - so a leaderboard is one flag on the table and one on
+      the column it ranks by. */
+  sortable?: boolean;
   showPagination?: boolean;
   type?: string;
   emptyTablePlaceholder?: string;
@@ -205,9 +214,13 @@ function TableManager({
     );
   }, [tbldata, staticData, select, normalizedSearch, clientSideSearch, usesStaticData]);
 
+  const [sorting, setSorting] = useState<SortingState>([]);
   const table = useReactTable({
     onRowSelectionChange: setRowSelection,
     columns,
+    enableSorting: sortable,
+    getSortedRowModel: sortable ? getSortedRowModel() : undefined,
+    onSortingChange: setSorting,
     // data: staticData?.length > 0 ? staticData : select(tbldata) || [],
     data: tableData,
     getCoreRowModel: getCoreRowModel(),
@@ -220,6 +233,7 @@ function TableManager({
     state: {
       pagination,
       rowSelection,
+      sorting,
     },
     onPaginationChange: setPagination,
     manualPagination: true,
@@ -373,9 +387,28 @@ function TableManager({
                       key={`${header.id}_${headerIndex}`}
                       className={`px-2 xl:px-4 py-2 font-semibold text-${textAlign ?? 'left'} border-b  border-gray-200 last-of-type:border-r-0 text-gray-900/80`}
                     >
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
+                      {header.isPlaceholder ? null : sortable && header.column.getCanSort() ? (
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className="inline-flex items-center gap-1 cursor-pointer select-none"
+                          title="Sort by this column"
+                          aria-sort={
+                            header.column.getIsSorted() === 'asc'
+                              ? 'ascending'
+                              : header.column.getIsSorted() === 'desc'
+                                ? 'descending'
+                                : 'none'
+                          }
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          <span aria-hidden className="text-[10px] text-gray-400">
+                            {header.column.getIsSorted() === 'asc' ? '▲' : header.column.getIsSorted() === 'desc' ? '▼' : '↕'}
+                          </span>
+                        </button>
+                      ) : (
+                        flexRender(header.column.columnDef.header, header.getContext())
+                      )}
                     </TableHead>
                   );
                 })}

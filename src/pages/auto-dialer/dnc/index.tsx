@@ -88,6 +88,11 @@ const DNC = () => {
       cell: ({ row }: any) => row?.original?.phone || '---',
     },
     {
+      header: 'Expires',
+      accessorKey: 'expires_at',
+      cell: ({ row }: any) => (row.original?.expires_at ? new Date(row.original.expires_at).toLocaleDateString() : 'Never'),
+    },
+    {
       header: 'Email',
       accessorKey: 'email',
       cell: ({ row }: any) => row?.original?.email || '---',

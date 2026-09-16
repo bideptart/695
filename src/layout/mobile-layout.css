@@ -1,0 +1,154 @@
+/* One measured header offset for every route, including account expansion. */
+.mcm-app-shell { height: 100dvh; }
+.mcm-app-content {
+  padding-top: var(--app-header-height, 64px);
+  overflow: hidden;
+}
+.mcm-app-content > * { min-width: 0; max-width: 100%; }
+.mcm-app-content .mcm-admin > div > section { flex-shrink: 0; }
+.mcm-desktop-rail {
+  top: var(--app-header-height, 64px);
+  height: calc(100dvh - var(--app-header-height, 64px));
+}
+.mcm-mobile-menu-trigger {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--color-gray-100);
+  color: var(--color-gray-900);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mcm-mobile-navigation {
+  top: 0;
+  left: 0;
+  translate: none;
+  width: min(360px, calc(100vw - 16px));
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0 16px 16px 0;
+  background: var(--background);
+  color: var(--foreground);
+}
+.mcm-mobile-nav-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(12px, env(safe-area-inset-top)) 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.mcm-mobile-nav-close {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--color-gray-100);
+  cursor: pointer;
+}
+.mcm-mobile-nav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 12px max(20px, env(safe-area-inset-bottom));
+}
+.mcm-mobile-nav-group { border-bottom: 1px solid var(--border); padding: 4px 0; }
+.mcm-mobile-nav-link,
+.mcm-mobile-nav-group > summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.mcm-mobile-nav-group > summary { font-weight: 650; list-style: none; }
+.mcm-mobile-nav-group > summary::-webkit-details-marker { display: none; }
+.mcm-mobile-nav-chevron { margin-left: auto; flex-shrink: 0; }
+.mcm-mobile-nav-group[open] > summary .mcm-mobile-nav-chevron { rotate: 180deg; }
+.mcm-mobile-nav-children { padding: 2px 0 8px 12px; }
+.mcm-mobile-nav-link[aria-current='page'] {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-weight: 650;
+}
+.mcm-mobile-nav-link[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
+.mcm-mobile-nav-link:focus-visible,
+.mcm-mobile-nav-group > summary:focus-visible,
+.mcm-mobile-menu-trigger:focus-visible,
+.mcm-mobile-nav-close:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+@media (max-width: 1023px) {
+  .mcm-mobile-menu-trigger { display: inline-flex; }
+  .mcm-app-header { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 8px; }
+  .mcm-app-header .global-search-root { width: 100%; min-width: 0; }
+  .mcm-app-header .global-search-input-wrapper { height: 44px; padding-inline: 10px; }
+  .mcm-app-header .global-search-input { font-size: 16px; }
+  .mcm-app-header .global-search-kbd { display: none; }
+  .mcm-app-header .global-search-dropdown {
+    position: fixed;
+    top: var(--app-header-height, 112px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: calc(100dvh - var(--app-header-height, 112px) - 16px);
+  }
+  .mcm-app-side-drawer {
+    width: 100% !important;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@media (min-width: 1024px) {
+  .mcm-mobile-menu-trigger { display: none; }
+}
+
+/* Keep form drawers below the measured header, at every device width. */
+.mcm-app-side-drawer:not(.mcm-app-side-drawer--full) {
+  margin-top: var(--app-header-height, 64px);
+  height: calc(100dvh - var(--app-header-height, 64px));
+}
+.mcm-app-side-drawer--full { height: 100dvh; }
+
+@media (max-width: 639px) {
+  .mcm-app-content .mcm-page .page,
+  .mcm-app-content .mcm-page.home-v2 .page {
+    padding: 16px 14px max(24px, env(safe-area-inset-bottom));
+  }
+  .mcm-app-content .mcm-page .page-head > div:first-child,
+  .mcm-app-content .mcm-page .contacts-page-head-text { flex-basis: 100%; min-width: 0; }
+  .mcm-app-content .mcm-page .hero { flex-wrap: wrap; gap: 16px; }
+  .mcm-app-content .mcm-page .hero-right { flex-wrap: wrap; width: 100%; }
+  .mcm-app-content .mcm-page .grid3 { grid-template-columns: minmax(0, 1fr); }
+  .mcm-app-content .mcm-page .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mcm-app-content .mcm-page .btn { min-height: 44px; }
+  .mcm-app-content .mcm-admin .mcm-adminpage-head,
+  .mcm-app-content .mcm-admin .mcm-adminpage-bar,
+  .mcm-app-content .mcm-admin .mcm-adminpage-body { padding: 12px 14px; }
+  .mcm-app-content .mcm-admin .mcm-adminpage-actions { flex-wrap: wrap; min-width: 0; }
+  .mcm-app-content .mcm-admin .mcm-adminpage-title { min-width: 0; }
+  .mcm-app-content .mcm-page .tbl-wrap { max-width: 100%; overflow-x: auto; }
+  .mcm-app-content input:not([type='checkbox']):not([type='radio']),
+  .mcm-app-content select,
+  .mcm-app-content textarea { font-size: 16px; }
+}

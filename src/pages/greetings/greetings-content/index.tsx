@@ -18,6 +18,7 @@ import {
 } from '@/lib/utils';
 import AudioModal from '@/pages/phone/audio-dialog';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AddGreeting from '../add-greeting';
 import EditGreeting from '../edit-greeting';
@@ -49,6 +50,14 @@ const GreetingContent: FC = () => {
   });
   const [drawerState, setDrawerState] = useState<any>(false);
   const [greetingData, setGreetingData] = useState<any>(null);
+  const [isAddGreetingDirty, setIsAddGreetingDirty] = useState(false);
+  const { attemptClose: attemptCloseAddGreeting, discardConfirmProps: addGreetingDiscardProps } =
+    useDiscardConfirm({
+      isDirty: isAddGreetingDirty,
+      onClose: () => setDrawerState(false),
+      headerText: 'Discard this recording?',
+      message: "What you've recorded, uploaded or typed hasn't been saved.",
+    });
   /* Slug in the URL -> the type this page renders. The plural slugs are the
      current ones; the `type-` forms are the old paths, still routed as
      redirects, and still matched here so a direct hit on one resolves to the
@@ -329,7 +338,8 @@ const GreetingContent: FC = () => {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setDrawerState(false)}
+                aria-label="Close"
+                onClick={attemptCloseAddGreeting}
                 className="text-gray-500 hover:text-gray-700 hover:bg-gray-100 h-8 px-3"
               >
                 <Icon name="CloseIcon" className="w-3 h-3" />
@@ -339,6 +349,8 @@ const GreetingContent: FC = () => {
             <AddGreeting
               drawerState={drawerState}
               setDrawerState={setDrawerState}
+              onCancel={attemptCloseAddGreeting}
+              onDirtyChange={setIsAddGreetingDirty}
               greetingType={type}
             />
           </div>
@@ -418,6 +430,8 @@ const GreetingContent: FC = () => {
         )} */}
         </div>
       )}
+
+      <AlertConfirm {...addGreetingDiscardProps} />
     </section>
   );
 };

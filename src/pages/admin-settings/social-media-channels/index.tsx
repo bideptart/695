@@ -1,5 +1,6 @@
 /* eslint-disable no-constant-condition */
 import { InfoIcon } from '@/assets/icons';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import TelegramChannel from './telegram-channel';
 import WhatsappChannel from './whatsapp-channel';
@@ -10,14 +11,39 @@ const SocialMediaChannels = () => {
   const ominiChannelAccess = features?.plan_features?.omni_channel?.access || {};
   return (
     <section className="w-full flex flex-col bg-gray-200/15">
-      <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-        <div>
-          <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
-            Social Media Channels
-          </p>
-          <p className="text-gray-500 text-xs">
-            The WhatsApp, Instagram, Facebook and Telegram accounts connected to this workspace.
-          </p>
+      <div className="flex min-h-[65px] items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+              <path
+                d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+          <div className="flex items-center gap-1.5">
+            <h1 className="text-lg font-semibold leading-tight text-gray-900">Social Media Channels</h1>
+            {/* Subtitle behind the mark, as on every other settings page. */}
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                aria-label="About this page"
+                className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                </svg>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                The WhatsApp, Instagram, Facebook and Telegram accounts connected to this workspace.
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </div>
         {/* <div className="flex gap-2">
           <Button type="button" variant={'outline'}>

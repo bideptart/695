@@ -14,31 +14,51 @@ const getSiteLabel = (site: unknown) => {
 };
 
 const FlowsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
-  const { data: flows = [] } = useQuery({
-    queryKey: ['performanceFlowsSummary'],
-    queryFn: () => ivrList({ page: 1, limit: 200 } as any),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
-  });
+  const FLOW_LIMIT = 200;
+  const CALL_LIMIT = 200;
 
-  const { data: rangeCalls = [] } = useQuery({
+  const { data: flowsData } = useQuery({
+    queryKey: ['performanceFlowsSummary'],
+    queryFn: () => ivrList({ page: 1, limit: FLOW_LIMIT } as any),
+    select: (res: any) => ({
+      rows: res?.data?.data?.result?.rows || [],
+      total: Number(res?.data?.data?.result?.totalItems ?? res?.data?.data?.result?.total ?? 0) || 0,
+    }),
+  });
+  const flows = flowsData?.rows || [];
+  const isFlowsSampled = (flowsData?.total || 0) > flows.length;
+
+  const { data: rangeCallsData } = useQuery({
     queryKey: ['performanceFlowsRangeCalls', selectedRange.from, selectedRange.to],
     queryFn: () =>
       callList({
         page: 1,
-        limit: 200,
+        limit: CALL_LIMIT,
         filter_date: selectedRange,
       }),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
+    select: (res: any) => ({
+      rows: res?.data?.data?.result?.rows || [],
+      total: Number(res?.data?.data?.result?.totalItems ?? res?.data?.data?.result?.total ?? 0) || 0,
+    }),
   });
+  const rangeCalls = rangeCallsData?.rows || [];
+  const isCallsSampled = (rangeCallsData?.total || 0) > rangeCalls.length;
 
-  const entriesByExtension = useMemo(() => {
+  /* Joined by `forward_name` — the flow name the call itself carries — the
+     same field the canonical Flow Performance report (reports/builders.ts
+     flowPerformance()) already uses. This used to join on
+     destination_number/via_did against a flow's `extension`; via_did is the
+     DID the caller dialled, not a flow identifier (confirmed against
+     reports/builders.ts:269, which groups by via_did for DNIS/per-number
+     reporting — a different field entirely), so most entries went uncounted. */
+  const entriesByFlowName = useMemo(() => {
     const map: Record<string, number> = {};
     rangeCalls
       .filter((call: any) => String(call?.forward_type || '').toUpperCase() === 'IVR')
       .forEach((call: any) => {
-        const extension = String(call?.destination_number || call?.via_did || '');
-        if (!extension) return;
-        map[extension] = (map[extension] || 0) + 1;
+        const name = String(call?.forward_name || '').trim();
+        if (!name) return;
+        map[name] = (map[name] || 0) + 1;
       });
     return map;
   }, [rangeCalls]);
@@ -64,8 +84,8 @@ const FlowsTab = ({ selectedRange }: { selectedRange: { from: string; to: string
       header: 'Entries',
       accessorKey: 'entries',
       cell: ({ row }: any) => {
-        const extension = String(row.original?.extension || '');
-        return entriesByExtension[extension] ?? 0;
+        const name = String(row.original?.name || '').trim();
+        return entriesByFlowName[name] ?? 0;
       },
     },
   ];
@@ -74,8 +94,12 @@ const FlowsTab = ({ selectedRange }: { selectedRange: { from: string; to: string
     <div className="flex w-full flex-col gap-3 px-[22px] py-4">
       <p className="page-note">
         IVR call flows configured for this account. "Entries" counts calls routed through each
-        flow's extension over the selected date range — deeper per-path (which key was pressed,
+        flow's name over the selected date range — deeper per-path (which key was pressed,
         where callers dropped off) analytics aren't wired up yet.
+        {isFlowsSampled ? ` Showing the first ${FLOW_LIMIT} flows.` : ''}
+        {isCallsSampled
+          ? ` Entries are counted from the most recent ${CALL_LIMIT} calls in this range — older calls aren't included.`
+          : ''}
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <PerfStatCard label="Total flows" value={String(flows.length)} />

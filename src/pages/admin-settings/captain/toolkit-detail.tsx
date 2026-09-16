@@ -3,7 +3,8 @@ import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bot, Send, User, UserCheck, BookOpen, Plug, ChevronDown, ChevronRight, RefreshCw, ExternalLink, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { FormattedMessage } from '@/components/captain/FormattedMessage';
+import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
 
 type Assistant = { id: string; name: string };
 type Source = { id: string; question: string; score: number };
@@ -19,68 +20,6 @@ type ComposioAction = {
   operation_type: 'read' | 'write';
 };
 type Toolkit = { slug: string; name: string; description: string; logo: string | null; tools_count: number; categories: string[] };
-
-const FormattedMessage = ({ content, isUser }: { content: string; isUser: boolean }) => {
-  if (isUser) {
-    return <span>{content}</span>;
-  }
-
-  const linkRegex = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<]+)/g;
-  const parts: (string | React.ReactNode)[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = linkRegex.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(content.substring(lastIndex, match.index));
-    }
-
-    const matchedStr = match[0];
-    if (matchedStr.startsWith('[')) {
-      const label = match[2];
-      const url = match[3];
-      parts.push(
-        <a
-          key={match.index}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 break-all transition-colors"
-        >
-          {label}
-        </a>
-      );
-    } else {
-      const url = matchedStr.replace(/[.,;!?)]+$/, '');
-      parts.push(
-        <a
-          key={match.index}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 break-all transition-colors"
-        >
-          {url}
-        </a>
-      );
-      const trailing = matchedStr.slice(url.length);
-      if (trailing) {
-        parts.push(trailing);
-      }
-    }
-    lastIndex = match.index + matchedStr.length;
-  }
-
-  if (lastIndex < content.length) {
-    parts.push(content.substring(lastIndex));
-  }
-
-  return (
-    <div className="leading-relaxed whitespace-pre-wrap">
-      {parts.length > 0 ? parts : content}
-    </div>
-  );
-};
 
 const CaptainToolkitDetail = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -209,7 +148,7 @@ const CaptainToolkitDetail = () => {
         body: JSON.stringify({ message: text, history: messages }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json?.message || 'Failed to get a response');
+      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to get a response'));
       const payload = json?.data || json;
       const replyContent = payload?.reply || payload?.response || 'No response';
       setMessages((prev) => [

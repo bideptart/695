@@ -26,6 +26,9 @@ import { getInvoice } from '@/services/api';
 import TableManager from '@/components/custom/table-manager';
 import { useMemo, useRef, useState } from 'react';
 import InvoiceDetails from './invoice-details';
+import { useGetPlans } from '@/hooks/common';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import { exampleInvoiceTxn } from '@/lib/statement';
 import InvoiceLines from './invoice-lines';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,7 +65,15 @@ const StatusPill = ({ value }: { value: string }) => {
             : 'bg-gray-100 text-gray-600';
   return (
     <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${tone}`}>
-      {value || 'Unknown'}
+      {/* Paid / Owing / Failed - the words a finance team uses, in place of the
+          gateway's own vocabulary. Refunded stays refunded. */}
+      {key === 'completed' || key === 'success' || key === 'paid'
+        ? 'Paid'
+        : key === 'processing' || key === 'pending'
+          ? 'Owing'
+          : key === 'failed' || key === 'cancel'
+            ? 'Failed'
+            : value || 'Unknown'}
     </span>
   );
 };
@@ -119,6 +130,13 @@ const Invoice = () => {
   const debouncedSearch = useDebounce(search, 1000);
 
   const years = useMemo(yearOptions, []);
+
+  /* An example invoice for administrators, built from the live plan records
+     and rendered through the same detail view as a real one, so the layout
+     can be reviewed before the first charge exists. Watermarked inside. */
+  const { IS_ADMIN } = useCompanyFeatures();
+  const { data: planRows = [] } = useGetPlans();
+  const exampleInvoice = useMemo(() => exampleInvoiceTxn(Array.isArray(planRows) ? planRows : []), [planRows]);
 
   /* The year filter and the date picker both narrow the same thing, so only one
      can be in charge at a time. Picking a year clears the date range and picking
@@ -267,13 +285,28 @@ const Invoice = () => {
       title="Invoices"
       description="Every charge raised on the account. Open a row to see what it covered."
       actions={
-        <Button
-          className="cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
-          onClick={handleDownloadCSV}
-          title="Download as CSV"
-        >
-          <Icon name="DownloadIcon" className="w-5 h-5" />
-        </Button>
+        <div className="flex items-center gap-2">
+          {IS_ADMIN ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-9"
+              onClick={() => {
+                setRowData(exampleInvoice);
+                setDrawerState(true);
+              }}
+            >
+              Show an example invoice
+            </Button>
+          ) : null}
+          <Button
+            className="cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
+            onClick={handleDownloadCSV}
+            title="Download as CSV"
+          >
+            <Icon name="DownloadIcon" className="w-5 h-5" />
+          </Button>
+        </div>
       }
       filters={
         <div className="flex flex-wrap items-center gap-2">

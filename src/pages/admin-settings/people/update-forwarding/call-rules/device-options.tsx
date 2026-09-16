@@ -39,9 +39,12 @@ const SortableItem: FC<any> = ({
       ref={setNodeRef}
       style={style}
       {...attributes}
-      className="flex min-w-[720px] items-center justify-between border-b border-gray-200 p-2 nth-3:border-b-0"
+      /* Top-aligned for the same reason as the all-at-once table: a row whose
+         name cell carries an input and a hint is far taller than the rest, and
+         centring left the switch and the ring-time dropdown level with nothing. */
+      className="flex min-w-[720px] items-start justify-between gap-2 border-b border-gray-200 p-2 nth-3:border-b-0"
     >
-      <p className="w-1/5 font-medium text-sm flex justify-center cursor-pointer" {...listeners}>
+      <p className="w-10 flex-none font-medium text-sm flex justify-center cursor-pointer" {...listeners}>
         <DragLineIcon className="w-2 h-2" />
       </p>
       <p className="w-full font-medium text-sm">
@@ -64,15 +67,17 @@ const SortableItem: FC<any> = ({
       </p>
       <p className="w-full font-medium text-sm">
         {device?.option?.value === user_extension ? (
-          <div className="flex items-center gap-3">
+          /* Top-aligned, same reason as the all-at-once table: centring dropped
+             the icon level with the input box instead of the label above it. */
+          <div className="flex items-start gap-3">
             {device?.type === 'mobile' ? (
-              <MobileOutlined className="w-5 h-5" />
+              <MobileOutlined className="mt-0.5 w-5 h-5 flex-none" />
             ) : device?.type === 'pstn' ? (
-              <LandlineOutlined className="w-5 h-5" />
+              <LandlineOutlined className="mt-0.5 w-5 h-5 flex-none" />
             ) : device?.type === 'desk' ? (
-              <PhoneLine className="w-5 h-5" />
+              <PhoneLine className="mt-0.5 w-5 h-5 flex-none" />
             ) : (
-              <Monitor className="w-5 h-5" />
+              <Monitor className="mt-0.5 w-5 h-5 flex-none" />
             )}
             {device?.type === 'desk' ? (
               <span className="flex flex-col">
@@ -134,7 +139,7 @@ const SortableItem: FC<any> = ({
           />
         )}
       </p>
-      <p className="w-1/5 font-medium text-sm">&nbsp;</p>
+      <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
       {/* <p className="w-1/4">
         {objKey !== 'web' && (
           <div className="flex items-center gap-3">

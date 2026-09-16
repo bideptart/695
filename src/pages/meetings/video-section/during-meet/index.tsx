@@ -1,6 +1,7 @@
 import { useJitsi } from '@/hooks/use-jitsi';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import LocalTrackContainer from './local-track-container';
+import ConnectionAlert from './connection-alert';
 import RemoteTrackContainer from './remote-track-container';
 import MeetFooter from './meet-footer';
 import LobbyAlerts from './lobby-alerts';
@@ -90,6 +91,7 @@ const DuringMeet = ({
     localAudioTrack,
     isUserSubtitlesOn,
     isScreenShareEnabled,
+    isSelfViewHidden,
   } = useJitsi();
   const { user } = useUser();
   const { socketEventsManager } = useSocketEvents();
@@ -101,7 +103,8 @@ const DuringMeet = ({
   const isWhiteboardActive = Boolean(whiteBoardState?.isWhiteBoardopen);
   const totalParticipantsCount = participantsListing?.length || 0;
   const hasParticipants = totalParticipantsCount > 0;
-  const normalViewTileCount = 1 + totalParticipantsCount + (isWhiteboardActive ? 1 : 0);
+  const normalViewTileCount =
+    (isSelfViewHidden ? 0 : 1) + totalParticipantsCount + (isWhiteboardActive ? 1 : 0);
   const isScrollableNormalGrid = normalViewTileCount > 9;
   const normalGridClassName = getNormalGridClassName(isScrollableNormalGrid);
   const normalGridStyle = getNormalGridStyle(normalViewTileCount);
@@ -286,6 +289,7 @@ const DuringMeet = ({
       }}
     >
       <LobbyAlerts />
+      <ConnectionAlert />
       <div className="w-full sm:h-screen xs:h-auto flex flex-col relative min-h-0">
         <MeetingHeader apiMeetingData={meetingData} meetState={meetState} />
         <div
@@ -377,10 +381,12 @@ const DuringMeet = ({
                 className={`h-full min-h-0 w-full overflow-x-hidden ${isScrollableNormalGrid ? 'overflow-y-auto' : 'overflow-y-hidden'}`}
               >
                 <div className={normalGridClassName} style={normalGridStyle}>
-                  <LocalTrackContainer
-                    onTileClick={openPresentationMode}
-                    forceTileLayout={normalViewTileCount > 1}
-                  />
+                  {!isSelfViewHidden && (
+                    <LocalTrackContainer
+                      onTileClick={openPresentationMode}
+                      forceTileLayout={normalViewTileCount > 1}
+                    />
+                  )}
                   {isWhiteboardActive && (
                     <div
                       className="bg-gray-900 rounded-xl aspect-video relative flex items-center justify-center overflow-hidden w-full h-full min-h-0 min-w-0 cursor-pointer"

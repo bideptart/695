@@ -8,9 +8,8 @@ import {
 } from '@/components/ui/accordion';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
@@ -482,10 +481,6 @@ const Sidebar = () => {
     pathname: string;
     value: string;
   } | null>(null);
-  const [mobileExpandedItem, setMobileExpandedItem] = useState<{
-    pathname: string;
-    value: string;
-  } | null>(null);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user = {} } = useUser();
@@ -534,134 +529,38 @@ const Sidebar = () => {
   }, [pathname, settingsItems]);
 
   const hasManualActiveItem = manualActiveItem?.pathname === pathname;
-  const hasMobileExpandedItem = mobileExpandedItem?.pathname === pathname;
   const openAccordionItem = hasManualActiveItem ? manualActiveItem.value : activeItem;
-  const responsiveExpandedItem = hasMobileExpandedItem ? mobileExpandedItem.value : activeItem;
-
-  useEffect(() => {
-    const runResize = () => window.dispatchEvent(new Event('resize'));
-    const frameId = window.requestAnimationFrame(runResize);
-    const timeoutId = window.setTimeout(runResize, 180);
-
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      window.clearTimeout(timeoutId);
-    };
-  }, [responsiveExpandedItem, pathname]);
-
-  const activeResponsiveItem = settingsItems?.find(
-    (item: any) => item?.value === responsiveExpandedItem,
-  );
-  const activeResponsiveChildren =
-    activeResponsiveItem?.type === 'accordion'
-      ? (activeResponsiveItem?.children || []).filter((child: any) => canShowItem(child, IS_ADMIN))
-      : [];
-
-  const handleResponsiveTabClick = (item: any) => {
-    if (item?.type === 'accordion') {
-      const visibleChildren = (item?.children || []).filter((child: any) =>
-        canShowItem(child, IS_ADMIN),
-      );
-      const isSameExpanded = responsiveExpandedItem === item?.value;
-
-      setMobileExpandedItem({
-        pathname,
-        value: isSameExpanded ? '' : item?.value || '',
-      });
-
-      const hasActiveChild = visibleChildren.some((child: any) =>
-        pathname?.startsWith(child?.path),
-      );
-      const hasChildTabMatch = visibleChildren.some((child: any) => matchesChildItem(child));
-      const firstEnabledChild = visibleChildren.find((child: any) => child?.enabled !== false);
-      if (!isSameExpanded && !hasActiveChild && !hasChildTabMatch && firstEnabledChild?.path) {
-        navigate(firstEnabledChild.path);
-      }
-      return;
-    }
-
-    setMobileExpandedItem({ pathname, value: '' });
-    if (item?.path) navigate(item.path);
-  };
+  const mobileGroups = settingsItems.map((item: any) => ({
+    ...item,
+    entries: (item.type === 'accordion' ? item.children || [] : [item])
+      .filter((child: any) => child.path && canShowItem(child, IS_ADMIN)),
+  }));
+  const mobileSelection = mobileGroups.flatMap((item: any) => item.entries)
+    .filter((item: any) => matchesChildItem(item))
+    .sort((a: any, b: any) => b.path.length - a.path.length)[0]?.path || '';
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-      <div className="flex flex-col gap-3 overflow-x-hidden overflow-y-auto px-3 py-3 lg:hidden">
-        <div className="-mx-3 overflow-x-auto px-3">
-          <div className="flex min-w-max gap-2 pb-1">
-            {settingsItems?.map((item: any, index: number) => {
-              const isCurrent = matchesTopLevelItem(item);
-              const visibleChildren = (item?.children || []).filter((child: any) =>
-                canShowItem(child, IS_ADMIN),
-              );
-              const prefetchPath =
-                item?.path || visibleChildren.find((child: any) => child?.enabled !== false)?.path;
-
-              return (
-                <button
-                  key={`${item?.value || item?.path || item?.title}-${index}`}
-                  type="button"
-                  onClick={() => handleResponsiveTabClick(item)}
-                  {...getRoutePrefetchHandlers(prefetchPath)}
-                  className={`flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors ${
-                    isCurrent
-                      ? 'border-primary bg-ucass-primary-200/60 text-primary'
-                      : 'border-gray-200 bg-white text-gray-700'
-                  } ${item?.enabled === false ? 'cursor-not-allowed opacity-60' : ''}`}
-                  disabled={item?.enabled === false}
-                >
-                  <Icon name={item?.icon as IconType} className="h-4.5 w-4.5 p-0.5" />
-                  <span>{item?.title}</span>
-                  {item?.type === 'accordion' && (
-                    <ChevronDown
-                      className={`h-4 w-4 shrink-0 transition-transform ${
-                        mobileExpandedItem === item?.value ? 'rotate-180' : ''
-                      }`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {!!activeResponsiveChildren.length && (
-          <div className="min-h-[9rem] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-            <div className="border-b border-gray-200 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                {activeResponsiveItem?.title}
-              </p>
-            </div>
-            <div className="flex flex-col">
-              {activeResponsiveChildren.map(
-                ({ title, path, icon, extraActiveTab, enabled }: any, index: number) => {
-                  const isChildActive =
-                    pathname === path ||
-                    extraActiveTab?.some((segment: string) => pathname?.includes(segment));
-
-                  return (
-                    <button
-                      key={`${path || title}-${index}`}
-                      type="button"
-                      onClick={() => path && navigate(path)}
-                      {...getRoutePrefetchHandlers(path)}
-                      disabled={enabled === false}
-                      className={`flex min-h-11 w-full items-center gap-3 border-b border-gray-100 px-4 py-3 text-left text-sm font-medium last:border-b-0 ${
-                        isChildActive
-                          ? 'bg-ucass-primary-200/50 text-primary'
-                          : 'bg-white text-gray-700'
-                      } ${enabled === false ? 'cursor-not-allowed opacity-60' : ''}`}
-                    >
-                      <Icon name={icon as IconType} className="h-4.5 w-4.5 shrink-0 p-0.5" />
-                      <span className="truncate">{title}</span>
-                    </button>
-                  );
-                },
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+      <label className="flex min-w-0 flex-col gap-1.5 px-3 py-3 lg:hidden">
+        <span className="text-xs font-medium text-gray-500">Settings section</span>
+        <select
+          className="min-h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900"
+          value={pathname === '/admin-settings' ? '/admin-settings' : mobileSelection}
+          onChange={event => navigate(event.target.value)}
+        >
+          <option value="" disabled>Choose a settings page</option>
+          <option value="/admin-settings">All settings screens</option>
+          {mobileGroups.map((item: any) => (
+            <optgroup key={item.value || item.title} label={item.title} disabled={item.enabled === false}>
+              {item.entries.map((child: any) => (
+                <option key={child.path} value={child.path} disabled={child.enabled === false}>
+                  {child.title}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
 
       <div className="hidden h-full min-h-0 overflow-y-auto overflow-x-hidden lg:flex lg:flex-col">
         <div className="mcm-adminnav-search">
@@ -681,7 +580,7 @@ const Sidebar = () => {
           className={({ isActive }) => `mcm-adminnav-all ${isActive ? 'on' : ''}`}
         >
           <Icon name={'Grid' as IconType} className="h-4 w-4" />
-          All admin screens
+          All settings screens
         </NavLink>
         <div className="mcm-adminnav h-full min-h-0 divide-y divide-gray-200">
           {!searchedItems?.length ? (

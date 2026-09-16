@@ -146,12 +146,17 @@ export const getContactDetail = (data: any) => {
   });
 };
 
-export const addContact = (data: any) => {
+/* `hideToastOnError` is for the one caller that answers a failure itself: a
+   number already in the book comes back as 422 "Phone already exists.", and the
+   contact drawer turns that into a question rather than a red toast. Every other
+   caller leaves it unset and keeps the toast. */
+export const addContact = (data: any, options?: { hideToastOnError?: boolean }) => {
   return apiClient({
     method: routes.ADD_CONTACT.METHOD,
     url: routes.ADD_CONTACT.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const upsertContact = (data: any) => {
@@ -1072,6 +1077,33 @@ export const dropdownList = (data?: object) => {
   return apiClient({
     method: routes.DROPDOWN_LIST.METHOD,
     url: routes.DROPDOWN_LIST.URL,
+    data,
+  });
+};
+
+/** Who changed what on a campaign, newest first (10.9-adjacent: the true history). */
+export const getCampaignChangeHistory = (data: { campaignId: string }) => {
+  return apiClient({
+    method: routes.CAMPAIGN_CHANGE_HISTORY.METHOD,
+    url: routes.CAMPAIGN_CHANGE_HISTORY.URL,
+    data,
+  });
+};
+
+/** Supervisor: every lead re-armed, figures cleared, call logs kept. Only on a campaign that is not running. */
+export const resetCampaignResults = (data: { campaignId: string }) => {
+  return apiClient({
+    method: routes.CAMPAIGN_RESET_RESULTS.METHOD,
+    url: routes.CAMPAIGN_RESET_RESULTS.URL,
+    data,
+  });
+};
+
+/** Supervisor: end one agent's wrap-up on a campaign from the board. */
+export const forceWrapCampaignAgent = (data: { campaignId: string; extension: string }) => {
+  return apiClient({
+    method: routes.CAMPAIGN_FORCE_WRAP.METHOD,
+    url: routes.CAMPAIGN_FORCE_WRAP.URL,
     data,
   });
 };
@@ -3839,3 +3871,21 @@ export const listQueueAlertHistory = (data: { limit?: number; rule_id?: string }
   };
   return apiClient(config);
 };
+
+/* Add-ons bought on top of the plan (backend /api/company-addon). The server
+   prices everything; the browser sends an id, a quantity and a card. */
+export const getAddonCatalogue = () =>
+  apiClient({ method: routes.COMPANY_ADDON_CATALOGUE.METHOD, url: routes.COMPANY_ADDON_CATALOGUE.URL });
+export const listCompanyAddons = () =>
+  apiClient({ method: routes.COMPANY_ADDON_LIST.METHOD, url: routes.COMPANY_ADDON_LIST.URL, data: {} });
+export const quoteAddon = (data: { addon_id: string; qty: number }) =>
+  apiClient({ method: routes.COMPANY_ADDON_QUOTE.METHOD, url: routes.COMPANY_ADDON_QUOTE.URL, data });
+/* The dialog prints a refused quote inline, so no toast. */
+export const quoteAddonQuiet = quiet(routes.COMPANY_ADDON_QUOTE);
+export const getAddonCatalogueQuiet = () =>
+  apiClient({ method: routes.COMPANY_ADDON_CATALOGUE.METHOD, url: routes.COMPANY_ADDON_CATALOGUE.URL, hideToastOnError: true } as CustomAxiosRequestConfig);
+export const listCompanyAddonsQuiet = quiet(routes.COMPANY_ADDON_LIST);
+export const buyAddon = (data: object) =>
+  apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
+export const cancelAddon = (data: { uuid: string }) =>
+  apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });

@@ -11,7 +11,10 @@ const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL
 console.log('  --- the vocabulary matches the server ---');
 t('six metrics in the server order', qa.QUEUE_ALERT_METRICS.map((m) => m.key).join(',') ===
   'service_level_percent,abandon_percent,asa_seconds,agents_on_duty,longest_wait_seconds,waiting');
-t('the two live-queue metrics are marked not measured', qa.QUEUE_ALERT_METRICS.filter((m) => !m.evaluated).map((m) => m.key).join(',') === 'longest_wait_seconds,waiting');
+t('every metric is measured, including the two read off the switch', qa.QUEUE_ALERT_METRICS.every((m) => m.evaluated));
+t('the two live-queue metrics need no calls and are the live ones', qa.QUEUE_ALERT_METRICS.filter((m) => qa.isLiveQueueMetric(m.key)).map((m) => `${m.key}:${m.needs_calls}`).join(',') === 'longest_wait_seconds:false,waiting:false');
+t('calls waiting has no window in its sentence', qa.describeQueueAlertRule({ metric: 'waiting', operator: '>', threshold: 5, window_minutes: 15 }) === 'Calls waiting right now goes above 5 calls');
+t('longest wait has no window in its sentence', qa.describeQueueAlertRule({ metric: 'longest_wait_seconds', operator: '>', threshold: 120, window_minutes: 5 }) === 'Longest wait right now goes above 120 seconds');
 t('four comparisons, three windows', qa.QUEUE_ALERT_OPERATORS.length === 4 && qa.QUEUE_ALERT_WINDOWS.map((w) => w.value).join(',') === '5,15,60');
 t('section name is the server\'s', qa.QUEUE_ALERTS_SECTION === 'queue_alerts');
 t('no competitor name anywhere in the catalogue', !/dialpad|genesys|ringcentral|openphone|five9/i.test(JSON.stringify(qa.QUEUE_ALERT_METRICS)));

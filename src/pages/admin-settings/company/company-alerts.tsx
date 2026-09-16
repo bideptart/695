@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,8 @@ import {
 import { listQueueAlertHistory, listQueueAlertRules, saveQueueAlertRules } from '@/services/api';
 import { SectionHeading } from './section-heading';
 import { SectionActions } from './section-actions';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 
 /* Company › Alerts.
  *
@@ -40,8 +42,9 @@ import { SectionActions } from './section-actions';
  * about it and how. The server judges the rules every five minutes, sends one
  * email per new breach, and lists what it sent below the rules.
  *
- * Two of the six things to watch cannot be measured yet (the live "waiting"
- * pair); they are in the list, greyed, with the reason, rather than hidden. */
+ * All six things to watch are measured; the two "right now" ones are read off
+ * the phone switch at each check (since 15 Sep 2026). A metric the server
+ * cannot measure would be listed greyed with the reason rather than hidden. */
 
 export const QUEUE_ALERT_RULES_QUERY_KEY = ['queueAlertRules'];
 export const QUEUE_ALERT_HISTORY_QUERY_KEY = ['queueAlertHistory'];
@@ -124,17 +127,25 @@ const CompanyAlerts = () => {
     },
   });
 
+  /* What the open draft started as, captured the same moment it's set, so
+     Cancel can tell an untouched draft from one worth confirming. */
+  const openedDraftRef = useRef<Draft | null>(null);
+
   const startNew = () => {
     if (rules.length >= QUEUE_ALERT_MAX_RULES) {
       handleAlert({ type: 'error', text: `At most ${QUEUE_ALERT_MAX_RULES} rules.` });
       return;
     }
     setProblem(null);
-    setEditing(toDraft(blankQueueAlertRule()));
+    const draft = toDraft(blankQueueAlertRule());
+    setEditing(draft);
+    openedDraftRef.current = draft;
   };
   const startEdit = (rule: QueueAlertRule) => {
     setProblem(null);
-    setEditing(toDraft(rule));
+    const draft = toDraft(rule);
+    setEditing(draft);
+    openedDraftRef.current = draft;
   };
   const remove = (id: string) => {
     setRules((prev) => prev.filter((r) => r.id !== id));
@@ -160,6 +171,18 @@ const CompanyAlerts = () => {
     setEditing(null);
     setProblem(null);
   };
+
+  const { attemptClose: attemptCancelEdit, discardConfirmProps: alertRuleDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: JSON.stringify(editing) !== JSON.stringify(openedDraftRef.current),
+      onClose: () => {
+        setEditing(null);
+        setProblem(null);
+      },
+      headerText: 'Discard this rule?',
+      message: "What you've typed hasn't been saved.",
+    });
+
   const patch = (changes: Partial<Draft>) => {
     setEditing((prev) => (prev ? { ...prev, ...changes } : prev));
     setProblem(null);
@@ -335,7 +358,7 @@ const CompanyAlerts = () => {
               <select
                 className="h-10 rounded-lg border border-gray-300 px-2 bg-white disabled:bg-gray-50"
                 value={editing.window_minutes}
-                disabled={editing.metric === 'agents_on_duty'}
+                disabled={editingInfo?.needs_calls === false}
                 onChange={(e) => patch({ window_minutes: Number(e.target.value) as QueueAlertRule['window_minutes'] })}
               >
                 {QUEUE_ALERT_WINDOWS.map((w) => (
@@ -344,7 +367,9 @@ const CompanyAlerts = () => {
                   </option>
                 ))}
               </select>
-              {editing.metric === 'agents_on_duty' ? (
+              {/* Agents on duty and the two "right now" metrics are a reading at
+                  one moment, so the window cannot apply to the reading itself. */}
+              {editingInfo?.needs_calls === false ? (
                 <span className="text-xs text-gray-500">Checked as it is right now; the window sets how long before a repeat email.</span>
               ) : null}
             </label>
@@ -452,6 +477,16 @@ const CompanyAlerts = () => {
               </label>
               <label className="flex items-center gap-2">
                 <Switch checked={editing.channel.sms} onCheckedChange={(v) => patch({ channel: { ...editing.channel, sms: Boolean(v) } })} />
+              <div className="mt-3">
+                <label className="mb-1 block text-xs font-medium text-gray-700">Webhook (optional)</label>
+                <input
+                  type="url"
+                  value={editing.webhook_url || ''}
+                  onChange={(e) => patch({ webhook_url: e.target.value })}
+                  placeholder="https://… a chat app's incoming webhook receives the alert as JSON"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:outline-none"
+                />
+              </div>
                 <span>Text message</span>
                 <span className="text-[10px] uppercase tracking-wide text-amber-700 border border-amber-200 bg-amber-50 rounded-full px-1.5">
                   costs credits
@@ -466,7 +501,7 @@ const CompanyAlerts = () => {
           {problem ? <div className="text-sm text-red-600">{problem}</div> : null}
 
           <div className="flex gap-2 justify-end">
-            <Button type="button" variant="outline" className="min-h-9" onClick={() => { setEditing(null); setProblem(null); }}>
+            <Button type="button" variant="outline" className="min-h-9" onClick={attemptCancelEdit}>
               Cancel
             </Button>
             <Button type="button" variant="primary" className="min-h-9" onClick={commitEdit}>
@@ -511,7 +546,7 @@ const CompanyAlerts = () => {
               <div className="text-gray-700 mt-0.5">
                 {metricInfo(ev.metric)?.label || ev.metric} was {formatQueueAlertValue(ev.metric, ev.value)}
                 {ev.queue_names?.length ? ` on ${ev.queue_names.join(', ')}` : ' on all queues'}
-                {ev.metric !== 'agents_on_duty' ? ` (${ev.offered} call${ev.offered === 1 ? '' : 's'} in ${ev.window_minutes} minutes)` : ''}.
+                {metricInfo(ev.metric)?.needs_calls !== false ? ` (${ev.offered} call${ev.offered === 1 ? '' : 's'} in ${ev.window_minutes} minutes)` : ''}.
               </div>
               {ev.status === 'breached' ? (
                 <div className="text-xs text-gray-500 mt-0.5">
@@ -524,6 +559,7 @@ const CompanyAlerts = () => {
           ))
         )}
       </div>
+      <AlertConfirm {...alertRuleDiscardConfirmProps} />
     </div>
   );
 };

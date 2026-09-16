@@ -3,6 +3,8 @@ import moment from 'moment';
 
 import { Ic } from '@/components/mcm/icons';
 import { BreakdownRow, fmt, num, pct } from './campaign-ui';
+import { usePlatformClock } from '@/hooks/use-platform-clock';
+import { asOfText, timeAgoText } from '@/lib/platform-clock';
 import {
   CampaignHistory,
   CampaignLeadStates,
@@ -65,11 +67,15 @@ export const CampaignWindowSummary = ({
   history,
   isLoading,
   cap,
+  readAt,
 }: {
   history?: CampaignHistory | null;
   isLoading: boolean;
   cap: number;
+  /** When the call log was last read (the query's dataUpdatedAt). */
+  readAt?: number;
 }) => {
+  const { now, timeZone: clockZone } = usePlatformClock();
   const totals = history?.totals;
   const window = history?.window;
   const calls = num(totals?.calls);
@@ -85,6 +91,7 @@ export const CampaignWindowSummary = ({
         <h3>Calls placed</h3>
         <span className="src pc-right">
           {window ? `${window.from} to ${window.to} · ${window.timezone}` : 'the campaign call log'}
+          {readAt ? ` · ${asOfText(readAt, now, clockZone, 'read')}` : ''}
         </span>
       </div>
       {isLoading && !history ? (
@@ -111,8 +118,7 @@ export const CampaignWindowSummary = ({
             <div className="kv">
               <span className="k">Abandon rate against the {cap}% cap</span>
               <span className={`v num${abandonPct > cap ? ' warnv' : ''}`}>
-                {abandonPct.toFixed(1)}%{' '}
-                <span className="src">of {fmt(live)} live answers</span>
+                {abandonPct.toFixed(1)}% <span className="src">of {fmt(live)} live answers</span>
               </span>
             </div>
             <div className="kv">
@@ -316,6 +322,7 @@ const LEAD_FILTERS: Array<[string, string]> = [
 ];
 
 export const CampaignLeadTable = ({ campaignId }: { campaignId: string }) => {
+  const { now, timeZone: clockZone } = usePlatformClock(15000);
   const [filterKey, setFilterKey] = useState('');
   const [page, setPage] = useState(1);
   const limit = 25;
@@ -328,9 +335,7 @@ export const CampaignLeadTable = ({ campaignId }: { campaignId: string }) => {
     <div className="panel-card">
       <div className="pc-head">
         <h3>Leads</h3>
-        <span className="src pc-right">
-          {isLoading ? 'loading…' : `${fmt(total)} matching`}
-        </span>
+        <span className="src pc-right">{isLoading ? 'loading…' : `${fmt(total)} matching`}</span>
       </div>
       <div
         className="pc-body"
@@ -395,9 +400,9 @@ export const CampaignLeadTable = ({ campaignId }: { campaignId: string }) => {
                     <td className="num">{talk ? hhmm(talk) : '—'}</td>
                     <td className="num" style={{ color: 'var(--ink-3)' }}>
                       {row?.callEndTime
-                        ? moment(row.callEndTime).format('DD MMM HH:mm')
+                        ? timeAgoText(row.callEndTime, now, clockZone)
                         : row?.createdAt
-                          ? moment(row.createdAt).format('DD MMM HH:mm')
+                          ? timeAgoText(row.createdAt, now, clockZone)
                           : '—'}
                     </td>
                   </tr>
@@ -456,9 +461,7 @@ export const CampaignDispositionMix = ({
     <div className="panel-card">
       <div className="pc-head">
         <h3>Disposition mix</h3>
-        <span className="src pc-right">
-          {isLoading ? 'counting…' : `${fmt(counted)} coded`}
-        </span>
+        <span className="src pc-right">{isLoading ? 'counting…' : `${fmt(counted)} coded`}</span>
       </div>
       {names.length ? (
         <div className="pc-body">
@@ -507,7 +510,12 @@ export const CampaignContactBreakdown = ({ states }: { states?: CampaignLeadStat
           <div className="bar" style={{ marginBottom: 10 }}>
             <i style={{ width: `${pct(dialed + dnc, total)}%` }} />
           </div>
-          <BreakdownRow label="Still to call" value={remaining} total={total} colour="var(--live)" />
+          <BreakdownRow
+            label="Still to call"
+            value={remaining}
+            total={total}
+            colour="var(--live)"
+          />
           <BreakdownRow label="Answered" value={answered} total={total} colour="var(--live)" />
           <BreakdownRow
             label="Dialled, no answer"

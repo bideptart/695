@@ -104,7 +104,11 @@ function PasteUrlModal({
         ingestionId: isEdit ? formData?.ingestionId : undefined,
       };
       mutate(payload);
+      return;
     }
+    /* Without this, a missing token closed the loop silently: the spinner
+       cleared, the modal looked done, and the URLs were never sent. */
+    handleAlert({ text: 'Could not start the scan. Please try again.', type: 'error' });
   };
 
   return (

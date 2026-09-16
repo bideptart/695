@@ -18,6 +18,7 @@ import { poolSummary } from '@/lib/queue-numbers';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Plus } from '@/assets/icons';
 import SideDrawer from '@/components/custom/side-drawer';
 import CustomTooltip from '@/components/custom/custom-tooltip';
@@ -79,7 +80,15 @@ const CallQueues: FC = () => {
   const [clickedRow, setClickedRow] = useState<any>(null);
   const selectedCallQueue = queueId ? { ...(clickedRow || {}), _id: queueId } : null;
 
+  /* Queues a campaign created live in the same collection (type CAMPAIGN).
+     The API used to hide them, so a number could point at a queue this page
+     could not show. They are listed now, badged, and left read-only here:
+     their settings belong to the campaign wizard, and editing or deleting one
+     from this screen would break a campaign that is running. */
+  const isCampaignQueue = (queue: any) => String(queue?.type ?? '').toUpperCase() === 'CAMPAIGN';
+
   const openQueue = (row: any) => {
+    if (isCampaignQueue(row)) return;
     setClickedRow(row);
     navigate(`${QUEUES_PATH}/${row?._id}/${QUEUE_DEFAULT_TAB.slug}`);
   };
@@ -87,6 +96,16 @@ const CallQueues: FC = () => {
     setClickedRow(null);
     navigate(QUEUES_PATH);
   };
+  const [isCallQueueFormDirty, setIsCallQueueFormDirty] = useState(false);
+  const { attemptClose: attemptCloseQueue, discardConfirmProps: callQueueDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isCallQueueFormDirty,
+      onClose: closeQueue,
+      headerText: selectedCallQueue ? 'Discard these changes?' : 'Discard this call queue?',
+      message: selectedCallQueue
+        ? "What you've changed on this queue hasn't been saved."
+        : "What you've entered for this queue hasn't been saved.",
+    });
   const [deleteCallQueueDetails, setDeleteCallQueue] = useState<ICALLQUEUE | null>(null);
   const queryClient: any = useQueryClient();
   const debouncedSearch = useDebounce(searchedText || '', 1000);
@@ -137,7 +156,14 @@ const CallQueues: FC = () => {
         const name = row?.original?.name;
         return (
           <div className="flex flex-col gap-1.5">
-            <span>{name}</span>
+            <span className="flex items-center gap-2">
+              {name}
+              {isCampaignQueue(row?.original) && (
+                <span className="inline-flex items-center rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-medium text-violet-700 ring-1 ring-inset ring-violet-200">
+                  Campaign
+                </span>
+              )}
+            </span>
           </div>
         );
       },
@@ -264,6 +290,9 @@ const CallQueues: FC = () => {
       accessorKey: 'action',
       cell: ({ row }) => {
         const data = row?.original;
+        if (isCampaignQueue(data)) {
+          return <span className="text-xs text-gray-500">Managed by its campaign</span>;
+        }
         const actions = [
           hasQueueAccess &&
             queueActions?.edit && {
@@ -395,7 +424,7 @@ const CallQueues: FC = () => {
           }
           isTab={false}
           enableResponsive
-          handleClose={closeQueue}
+          handleClose={attemptCloseQueue}
           content={
             <AddCallQueue
               {...{
@@ -403,11 +432,15 @@ const CallQueues: FC = () => {
                 setDrawerState: closeQueue,
                 queueDetails: selectedCallQueue,
                 tabSlug,
+                onCancel: attemptCloseQueue,
+                onDirtyChange: setIsCallQueueFormDirty,
               }}
             />
           }
         />
       )}
+
+      <AlertConfirm {...callQueueDiscardConfirmProps} />
       {modalState?.open && (
         <AgentDetailsModal modalState={modalState} setModalState={setModalState} />
       )}

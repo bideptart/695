@@ -232,7 +232,15 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
                 `Agents get ${ds?.preview_time ?? 30} s to look at a lead. If they have not dialled by then, the lead goes back to be offered again - a preview campaign never dials for the agent.`,
               ]
             : []),
-          ...(isInbound ? [] : [amd?.enabled ? `Answering machines: ${amd?.type === 'VOICEMAIL' ? `leave the message "${amd?.value?.label || ''}"` : 'hang up'}.` : 'Answering machines: not detected (calls go to the team as answered).']),
+          /* Both answers carry a cost, so the review says which one this
+             campaign bought rather than only naming the setting. */
+          ...(isInbound
+            ? []
+            : [
+                amd?.enabled
+                  ? `Answering machines: screened out, and we ${amd?.type === 'VOICEMAIL' ? `leave the message "${amd?.value?.label || ''}"` : 'hang up'}. Everyone who answers waits about 4.4 seconds for an agent.`
+                  : 'Answering machines: not screened, so agents hear them and hang up. Whoever answers reaches an agent in about 0.9 seconds.',
+              ]),
           dispositions.length ? `Outcomes agents can pick: ${dispositions.join(', ')}.` : 'No outcomes chosen yet.',
         ],
       },

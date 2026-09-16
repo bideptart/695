@@ -139,10 +139,55 @@ export const numberTypeOf = (did: any): string => {
   return DID_TYPE_NAMES[key] ?? '--';
 };
 
-/** Whether this number can carry text messages, from the feature list on the row. */
-export const isSmsCapable = (did: any): boolean =>
-  Array.isArray(did?.features) &&
-  did.features.some((f: unknown) => f === 'sms_in' || f === 'sms_out');
+/**
+ * What a number can do, as recorded on the row.
+ *
+ * Three answers, not two. The carrier tells us a number's capabilities when we
+ * buy it and the platform does not currently store them, so `features` is empty
+ * on every number on the account. Read as a boolean, that empty column becomes
+ * the word "No" in a table — which is a claim, and a false one: we have not been
+ * told the number cannot text, we have simply never recorded whether it can.
+ *
+ * "Unknown" is the honest third answer, and it is the one that tells a reader
+ * something is missing rather than quietly asserting a capability is absent.
+ */
+export type Capability = 'yes' | 'no' | 'unknown';
+
+/**
+ * The feature list on a row, or null when nothing was recorded.
+ *
+ * Parsed defensively for the same reason `parseActions` is: the column is sent
+ * as a JSON array by the list endpoint but arrives as a string from some
+ * callers, and an empty array is a genuine "we asked and it has none" while an
+ * absent column is "nobody ever asked".
+ */
+const featureList = (did: any): string[] | null => {
+  const raw = did?.features;
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (Array.isArray(raw)) return raw.map((f: unknown) => String(f));
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map((f: unknown) => String(f)) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+/** Whether anything at all is known about what this number can do. */
+export const hasRecordedCapability = (did: any): boolean => featureList(did) !== null;
+
+/** Whether this number can carry text messages: yes, no, or nobody recorded it. */
+export const smsCapability = (did: any): Capability => {
+  const features = featureList(did);
+  if (!features) return 'unknown';
+  return features.some((f) => f === 'sms_in' || f === 'sms_out') ? 'yes' : 'no';
+};
+
+/** Whether this number can carry text messages. Treats unrecorded as not capable. */
+export const isSmsCapable = (did: any): boolean => smsCapability(did) === 'yes';
 
 /* Only these route a caller to a shared line. A number pointed at an extension
    belongs to a person, not to a line — and the reference is explicit that
@@ -153,6 +198,14 @@ const LINE_TYPES: string[] = [
   FORWARD_TYPES.IVR,
   FORWARD_TYPES.AI,
 ];
+
+/** How each shared-line type is named in front of a person. */
+export const TYPE_WORDS: Record<string, string> = {
+  DEPARTMENT: 'Department',
+  QUEUE: 'Queue',
+  IVR: 'Menu',
+  AI: 'AI receptionist',
+};
 
 export type Line = {
   /** Stable identity for the line: its type and the id the number points at. */
@@ -208,6 +261,51 @@ export const lineOf = (did: any): Line | null => {
 /** True when this number routes anywhere at all, to a line or to a person. */
 export const isRouted = (did: any): boolean =>
   Boolean(parseActions(did?.forward_call_actions)?.call_handling?.business_hours?.type);
+
+/**
+ * Whether this number may be handed to a person, and if not, why not.
+ *
+ * A number has one owner. The switch proves it: an inbound call is resolved from
+ * `forward_call_actions` alone and the assigned person is never consulted, so a
+ * number that is given to somebody AND pointed at a queue rings the queue, and
+ * the person is told they own a line whose calls they will never receive. Two
+ * numbers on this platform are in exactly that state.
+ *
+ * The inline "Assign to extension" link in the numbers table already refused a
+ * number that routes somewhere. The row action beside it did not, and that is
+ * the door those two numbers came through.
+ *
+ * Toll-free is refused for a different reason: it is a company front door that
+ * the caller pays nothing to use, and the established products do not offer it
+ * as a destination for one person's desk.
+ *
+ * This is the screen's half of the rule. The server has to refuse it too — a
+ * guard that only exists in the browser is a guard against honest mistakes, not
+ * against a second client.
+ */
+export const canAssignToPerson = (did: any): LabelBlock => {
+  const type = String(did?.did_type ?? '')
+    .trim()
+    .toUpperCase();
+  if (type === 'T') {
+    return {
+      ok: false,
+      reason:
+        'A toll-free number is a company line. Point it at a menu, a queue or a group rather than one person.',
+    };
+  }
+
+  const line = lineOf(did);
+  if (line) {
+    const word = TYPE_WORDS[line.type] || 'shared line';
+    return {
+      ok: false,
+      reason: `This number already rings ${line.name} (${word}). A number goes to one place: remove its call handling first, or give the person a different number.`,
+    };
+  }
+
+  return { ok: true };
+};
 
 export type LabelBlock = { ok: true } | { ok: false; reason: string };
 

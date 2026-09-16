@@ -9,6 +9,7 @@ import NewDepartment from './new-department';
 import DepartmentDetails from './department-details';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Plus, SearchLine } from '@/assets/icons';
 import SideDrawer from '@/components/custom/side-drawer';
 import { Icon, IconName } from '@/assets/icons/icon';
@@ -32,6 +33,14 @@ const UserDepartment = () => {
     data: [],
   });
   const [drawerState, setDrawerState] = useState<any>(false);
+  const [isDepartmentFormDirty, setIsDepartmentFormDirty] = useState(false);
+  const { attemptClose: attemptCloseDepartmentDrawer, discardConfirmProps: departmentDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isDepartmentFormDirty,
+      onClose: () => setDrawerState(false),
+      headerText: 'Discard this group?',
+      message: "What you've entered hasn't been saved.",
+    });
   const [open, setOpen] = useState(false);
   const { features } = useCompanyFeatures();
   const phoneSystem = features?.plan_features?.phone_system_action;
@@ -299,7 +308,7 @@ const UserDepartment = () => {
           title={
             getObjectLength(rowData) ? `Update group (${rowData?.name})` : 'Create group'
           }
-          handleClose={() => setDrawerState(false)}
+          handleClose={attemptCloseDepartmentDrawer}
           isTab={false}
           enableResponsive
           headerClassName="min-h-8 px-4 sm:px-5"
@@ -308,10 +317,14 @@ const UserDepartment = () => {
               drawerState={drawerState}
               setDrawerState={setDrawerState}
               rowData={rowData}
+              onCancel={attemptCloseDepartmentDrawer}
+              onDirtyChange={setIsDepartmentFormDirty}
             />
           }
         />
       )}
+
+      <AlertConfirm {...departmentDiscardConfirmProps} />
 
       <AlertConfirm
         {...{

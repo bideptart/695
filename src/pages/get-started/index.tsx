@@ -22,7 +22,8 @@ import {
   verifyOtpQuiet,
 } from '@/services/api';
 import { getPlanDidCountries } from '@/lib/did-countries';
-import { isSellableNumberType, lookupInventory } from '@/lib/did-inventory';
+import { SIGNUP_SESSION_EXPIRED_TEXT, isSignupSessionExpiredError, msUntilExpiry, usableSavedFlow } from '@/lib/signup-session';
+import { lookupInventory } from '@/lib/did-inventory';
 import { useGetPlans } from '@/hooks/common';
 import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile } from '@/hooks/use-turnstile';
@@ -59,6 +60,7 @@ import {
   companyNameHint,
   countdownLabel,
   existsReason,
+  isSignupNumberType,
   money,
   nextStep,
   numberCountriesLine,
@@ -90,7 +92,8 @@ import {
   trialHeading,
   trialNoun,
   trialEndsOn,
-  trialPlanOf,
+  trialNeedsCard,
+  choosePlan,
   planSellable,
   effectivePath,
   cyclesFor,
@@ -146,10 +149,11 @@ const errorText = (error: any, fallback: string) =>
   });
 
 /* The saved flow, read once. Reloading used to drop a customer whose account
-   already existed back onto an empty form. */
+   already existed back onto an empty form. A flow older than the sign-up
+   token's two hours, or whose token has already expired, is not resumed. */
 const readSavedFlow = () => {
   try {
-    return restoreFlow(sessionStorage.getItem(FLOW_STORAGE_KEY));
+    return usableSavedFlow(restoreFlow(sessionStorage.getItem(FLOW_STORAGE_KEY)));
   } catch {
     return null;
   }
@@ -183,11 +187,11 @@ const GetStarted = () => {
      a plan whose price rows are nonsense is left to sales (planSellable). */
   const buyable: PlanRow[] = useMemo(() => (plans as PlanRow[]).filter((p) => planSellable(p)), [plans]);
   const [planUuid, setPlanUuid] = useState(planIdParam || saved?.planUuid || '');
-  const plan: PlanRow | null = useMemo(
-    () => (plans as PlanRow[]).find((p) => p.uuid === planUuid) || (linkPath === 'trial' ? trialPlanOf(plans as PlanRow[]) || buyable[0] : buyable[0]) || null,
-    [plans, planUuid, linkPath, buyable],
-  );
+  /* The linked plan wins only when the flow can sell it; otherwise the first
+     sellable plan (choosePlan), and the note under the heading says so. */
+  const plan: PlanRow | null = useMemo(() => choosePlan(plans as PlanRow[], planUuid, linkPath), [plans, planUuid, linkPath]);
   const path: StartPath = effectivePath(linkPath, plan);
+  const stepOptions = { trialNeedsCard: trialNeedsCard(plan) };
 
   const stepParam = stepFromParam(params.get('step'));
   const [step, setStepRaw] = useState<StartStep>(saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'account');
@@ -198,6 +202,9 @@ const GetStarted = () => {
     setFieldErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
   };
   const [captchaToken, setCaptchaToken] = useState('');
+  /* A human-check token is single-use at the verifier; after a refused send the
+     widget is remounted so the next Continue carries a fresh one. */
+  const [captchaKey, setCaptchaKey] = useState(0);
   const [exists, setExists] = useState<{ reason: ExistsReason; message: string } | null>(null);
   const [otp, setOtp] = useState('');
   const [otpError, setOtpError] = useState('');
@@ -309,6 +316,14 @@ const GetStarted = () => {
     onError: (error: any) => {
       resending.current = false;
       const message = errorText(error, 'the request failed.');
+      /* A refused human check: the token was already spent or has expired.
+         Fetch a fresh one and ask for one more press, with the form intact. */
+      if (/captcha/i.test(message)) {
+        setCaptchaToken('');
+        setCaptchaKey((k) => k + 1);
+        handleAlert({ text: 'The human check has expired. It has been refreshed; press Continue once more.', type: 'error' });
+        return;
+      }
       /* From the account step (first send) a refused email belongs under the
          email field; on the code step it is the card's message. */
       if (step === 'account') {
@@ -321,7 +336,7 @@ const GetStarted = () => {
       setOtpError(`The code could not be sent: ${message}`);
     },
   });
-  const otpPayload = () => ({ email: form.email.trim(), device_id: getDeviceId(), website_uuid: websiteUuid, name: `${form.first_name} ${form.last_name}`.trim() });
+  const otpPayload = () => ({ email: form.email.trim(), device_id: getDeviceId(), website_uuid: websiteUuid, name: `${form.first_name} ${form.last_name}`.trim(), ...(captchaToken ? { captchaToken } : {}) });
   const resendCode = () => {
     toast.dismiss();
     setOtp('');
@@ -340,7 +355,7 @@ const GetStarted = () => {
          still ran, because the company or mobile may have changed. */
       if (verifiedEmail && form.email.trim() === verifiedEmail) {
         if (path === 'free') submitFree();
-        else setStep(nextStep(path, 'verify') || 'creating');
+        else setStep(nextStep(path, 'verify', stepOptions) || 'creating');
         return;
       }
       sendOtp(otpPayload());
@@ -369,7 +384,7 @@ const GetStarted = () => {
     onSuccess: () => {
       setVerifiedEmail(form.email.trim());
       if (path === 'free') submitFree();
-      else setStep(nextStep(path, 'verify') || 'creating');
+      else setStep(nextStep(path, 'verify', stepOptions) || 'creating');
     },
     onError: (error: any) => {
       setOtpError(otpErrorText(errorText(error, 'That code did not match.')));
@@ -418,6 +433,28 @@ const GetStarted = () => {
   const token = String(result?.token || '');
   const provision = provisionState(status, polls);
   const [pollError, setPollError] = useState('');
+  /* The sign-up token lives two hours. When it runs out (its own exp, or the
+     server answering SIGNUP_SESSION_EXPIRED) the setting-up and number
+     screens give way to a calm "session expired" screen with a Log in
+     button: the account exists, the number can be added under Numbers. */
+  const [setupExpired, setSetupExpired] = useState(false);
+  useEffect(() => {
+    if (!token) return;
+    const wait = msUntilExpiry(token);
+    if (wait === null) return;
+    if (wait <= 0) {
+      setSetupExpired(true);
+      return;
+    }
+    const id = window.setTimeout(() => setSetupExpired(true), wait);
+    return () => window.clearTimeout(id);
+  }, [token]);
+  /** True (and the screen switched) when a failed call was the expired session. */
+  const setupSessionEnded = (error: any) => {
+    if (!isSignupSessionExpiredError(error)) return false;
+    setSetupExpired(true);
+    return true;
+  };
   useQuery({
     queryKey: ['signupStatus', token, polls],
     queryFn: async () => {
@@ -431,18 +468,21 @@ const GetStarted = () => {
         setPollError('');
         return s;
       } catch (error: any) {
-        setPollError(errorText(error, 'The status could not be read.'));
+        if (!setupSessionEnded(error)) setPollError(errorText(error, 'The status could not be read.'));
         return null;
       } finally {
         setPolls((n) => n + 1);
       }
     },
-    enabled: step === 'creating' && Boolean(token) && provision === 'working',
+    enabled: step === 'creating' && Boolean(token) && provision === 'working' && !setupExpired,
     refetchInterval: 3000,
   });
   const { mutate: retry, isPending: retrying } = useMutation({
     mutationFn: () => retrySignupProvision(token),
     onSuccess: () => setPolls(0),
+    onError: (error: any) => {
+      setupSessionEnded(error);
+    },
   });
   /* A resumed flow whose number was already bought has nothing left to do. */
   useEffect(() => {
@@ -619,7 +659,10 @@ const GetStarted = () => {
     enabled: onNumberStep && Boolean(country),
   });
   const typeOptions = useMemo(
-    () => (typeRows as any[]).filter(isSellableNumberType).map((r) => ({ label: numberTypeLabel(r?.name), value: String(r?.id) })),
+    /* Sign-up sells local numbers only - see isSignupNumberType. The carrier
+       still lists toll-free (and Global, National, Shared Cost); none of them
+       reach this screen. */
+    () => (typeRows as any[]).filter(isSignupNumberType).map((r) => ({ label: numberTypeLabel(r?.name), value: String(r?.id) })),
     [typeRows],
   );
   useEffect(() => {
@@ -630,7 +673,10 @@ const GetStarted = () => {
   const { data: numbers, isFetching: numbersLoading, error: numbersError, refetch: refetchNumbers } = useQuery({
     queryKey: ['gsNumbers', country, numberType?.value, regionId, areaId, group?.id],
     queryFn: async (): Promise<{ source: 'inventory' | 'carrier' | 'empty'; rows: any[] }> => {
-      const stock = await lookupInventory({ countryIso: country, numberType, regionName: null, config: auth });
+      /* numberType is always set by the time this runs (the query is enabled
+         on it), but the shelf is told local anyway: if that guard is ever
+         loosened, an untyped ask would spread across toll-free stock too. */
+      const stock = await lookupInventory({ countryIso: country, numberType, regionName: null, noTypeMeans: 'local', config: auth });
       if (stock.source === 'inventory') return { source: 'inventory', rows: stock.rows };
       if (!group?.id) return { source: 'empty', rows: [] };
       const res: any = await getAvailableDid(
@@ -705,7 +751,9 @@ const GetStarted = () => {
       setMainNumber(String(pick?.number || ''));
       setStep('done');
     },
-    onError: (error: any) => setBuyError(errorText(error, 'The number could not be added.')),
+    onError: (error: any) => {
+      if (!setupSessionEnded(error)) setBuyError(errorText(error, 'The number could not be added.'));
+    },
   });
   const submitNumber = () => {
     const input = { number: String(pick?.number || ''), didId: String(pick?.id || ''), userUuid, companyUuid };
@@ -720,8 +768,8 @@ const GetStarted = () => {
   const numberFault = (label: string, error: any) => (error ? <p className="gs-fault">{label}: {errorText(error, 'the request failed.')}</p> : null);
 
   /* --- rail --- */
-  const rail = stepsFor(path);
-  const railIndex = railIndexFor(path, step);
+  const rail = stepsFor(path, stepOptions);
+  const railIndex = railIndexFor(path, step, stepOptions);
 
   const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid;
 
@@ -754,12 +802,14 @@ const GetStarted = () => {
             <h1>{path === 'trial' ? trialHeading(plan) : 'Create your account'}</h1>
             <p className="gs-sub">
               {path === 'trial'
-                ? `${plan?.plan_name || 'Your plan'} · a card is asked for, nothing is charged until the trial ends · cancel any time.`
+                ? trialNeedsCard(plan)
+                  ? `${plan?.plan_name || 'Your plan'} · a card is asked for, nothing is charged until the trial ends · cancel any time.`
+                  : `${plan?.plan_name || 'Your plan'} · no card needed today · cancel any time.`
                 : path === 'free'
                   ? `${plan?.plan_name || 'Your plan'} · no monthly fee · you pay for the numbers you keep and the calls you make.`
                   : `${plan?.plan_name || 'Your plan'} · you choose seats and pay on the next screens.`}
             </p>
-            {planLinkNote(planIdParam, plans as PlanRow[], plan) ? <p className="gs-warn">{planLinkNote(planIdParam, plans as PlanRow[], plan)}</p> : null}
+            {planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath) ? <p className="gs-warn">{planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath)}</p> : null}
             <div className="gs-grid2">
               <label className="gs-field"><span>First name</span><input name="gs-first_name" className={fieldClass('first_name')} value={form.first_name} onChange={(e) => set('first_name', e.target.value)} autoComplete="given-name" />{fieldErr('first_name')}</label>
               <label className="gs-field"><span>Last name</span><input name="gs-last_name" className="mcm-field" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" /></label>
@@ -795,7 +845,7 @@ const GetStarted = () => {
               </label>
               <label className="gs-field"><span>Postal code</span><input name="gs-company_postal_code" className={fieldClass('company_postal_code', 'num')} value={form.company_postal_code} onChange={(e) => set('company_postal_code', e.target.value)} autoComplete="postal-code" />{fieldErr('company_postal_code')}</label>
             </div>
-            <div className="gs-captcha"><Turnstile action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
+            <div className="gs-captcha"><Turnstile key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
             <div className="gs-actions">
               <button type="submit" className="btn primary" disabled={busy}>
                 {checking || sendingOtp ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
@@ -841,7 +891,7 @@ const GetStarted = () => {
         )}
 
         {step === 'team' && (
-          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (plan) setStep('payment'); }}>
+          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!plan) return; if (trialNeedsCard(plan)) setStep('payment'); else if (!(creatingTrial || quoting)) submitTrial(); }}>
             <h1>Tell us about your team</h1>
             <p className="gs-sub">Three quick answers so the trial starts on the right plan and setup skips what you do not need.</p>
             {[['How many people will use it?', TEAM_SIZES, 'size'], ['What will you mostly do?', TEAM_USES, 'use'], ['What do you use today?', TEAM_TODAY, 'today']].map(([q, options, key]) => (
@@ -859,8 +909,8 @@ const GetStarted = () => {
             </div>
             <div className="gs-actions">
               <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
-              <button type="submit" className="btn primary" disabled={!plan}>
-                Continue: add a card <Ic n="arrow-in" size={14} />
+              <button type="submit" className="btn primary" disabled={!plan || creatingTrial || quoting}>
+                {trialNeedsCard(plan) ? 'Continue: add a card' : creatingTrial || quoting ? 'Starting…' : 'Start my trial'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
           </form>
@@ -972,7 +1022,17 @@ const GetStarted = () => {
           </section>
         )}
 
-        {step === 'creating' && (
+        {setupExpired && (step === 'creating' || step === 'number') && (
+          <section className="gs-card gs-narrow" role="status">
+            <h1>{SIGNUP_SESSION_EXPIRED_TEXT.title}</h1>
+            <p className="gs-sub">{SIGNUP_SESSION_EXPIRED_TEXT.body}</p>
+            <div className="gs-actions">
+              <button type="button" className="btn primary" onClick={leaveForLogin}>{SIGNUP_SESSION_EXPIRED_TEXT.button} <Ic n="arrow-in" size={14} /></button>
+            </div>
+          </section>
+        )}
+
+        {step === 'creating' && !setupExpired && (
           <section className="gs-card gs-narrow">
             <h1>{provision === 'ready' ? 'Your workspace is ready' : provision === 'stuck' ? 'This is taking longer than it should' : 'Setting things up'}</h1>
             <p className="gs-sub">
@@ -994,7 +1054,7 @@ const GetStarted = () => {
             </div>
           </section>
         )}
-        {step === 'number' && (
+        {step === 'number' && !setupExpired && (
           <form className="gs-card gs-wide" onSubmit={(e) => { e.preventDefault(); if (pick && !buying) submitNumber(); }}>
             <h1>Choose your main number</h1>
             <p className="gs-sub">The number your customers call and see. It is yours as soon as you add it, and you can add more later under Numbers.</p>
@@ -1017,7 +1077,7 @@ const GetStarted = () => {
                 <div className="gs-q">Number type{countryOptions.length === 1 ? ` · ${countryOptions[0].label}` : ''}</div>
                 {typesLoading ? <p className="gs-sub">Loading number types…</p> : null}
                 {numberFault('Number types could not be read', typesError)}
-                {!typesLoading && !typesError && !typeOptions.length ? <p className="gs-fault">No local or toll-free numbers are sold in this country.</p> : null}
+                {!typesLoading && !typesError && !typeOptions.length ? <p className="gs-fault">No local numbers are sold in this country.</p> : null}
                 <div className="gs-picks">
                   {typeOptions.map((t) => (
                     <button type="button" key={t.value} className={`gs-pick${numberType?.value === t.value ? ' on' : ''}`} onClick={() => pickType(t)}>
@@ -1065,7 +1125,7 @@ const GetStarted = () => {
 
             {stage === 'loading' ? <p className="gs-sub">Looking for numbers…</p> : null}
             {numberFault('Numbers could not be read', numbersError)}
-            {stage === 'choose-region' ? <p className="gs-sub">Nothing in stock for that type right now, so pick where the number should be from and we will ask the carrier.</p> : null}
+            {stage === 'choose-region' ? <p className="gs-sub">Nothing in stock right now, so pick where the number should be from and we will ask the carrier.</p> : null}
             {stage === 'none' ? <p className="gs-fault">No numbers in that area code right now. Try another area code or region.</p> : null}
             {stage === 'stock' || stage === 'carrier' ? (
               <div className="gs-question">

@@ -118,7 +118,7 @@ const CallRecord = ({
       /* `log.extension` is always whoever PLACED the call, on every leg - so
          resolving "by" from it named the same person on both an outbound and
          an inbound leg of the same internal conversation (e.g. "Called by
-         sushil yadav" then "Received by Neel Sahani" back to back, reading as
+         sushil yadav" then "Received by John Doe" back to back, reading as
          two different people). `contact_name` is already the other party
          relative to whoever is viewing (fixed server-side in
          CallListRepository.formatPhoneCallRow), so it takes priority; the

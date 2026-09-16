@@ -45,6 +45,9 @@ import RoleChangeModal from '@/pages/admin-settings/people/role-change-modal';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import AssignCallerIdModal from '@/pages/admin-settings/people/add-users/assign-caller-id-modal';
 import AddUsers from '@/pages/admin-settings/people/add-users';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import { UserPlus, X } from 'lucide-react';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { buildRosterCsv, rosterFileName, toExportRow } from '@/lib/user-roster-export';
 
@@ -335,6 +338,20 @@ const People = () => {
   const [changingRole, setChangingRole] = useState<PersonRow | null>(null);
   const [assigningCallerId, setAssigningCallerId] = useState<PersonRow | null>(null);
   const [inviting, setInviting] = useState(false);
+  /* Whether the invite form holds anything typed, reported by the form itself,
+     so closing the window by Escape or the backdrop cannot throw it away
+     without asking first. */
+  const [isInviteDirty, setIsInviteDirty] = useState(false);
+  const { attemptClose: attemptCloseInvite, discardConfirmProps: inviteDiscardProps } =
+    useDiscardConfirm({
+      isDirty: isInviteDirty,
+      onClose: () => {
+        setInviting(false);
+        setIsInviteDirty(false);
+      },
+      headerText: 'Discard this invite?',
+      message: "The people you've started adding haven't been invited yet.",
+    });
 
   const { isFavourite, toggleFavourite } = useDirectoryFavourites();
   const [open, setOpen] = useState<PersonRow | null>(null);
@@ -1215,16 +1232,59 @@ const People = () => {
 
       {/* The platform's own add-user flow, opened in place rather than
           bouncing to Admin — the console keeps you in Directory. */}
+      {/* A centered window over a softened page, not a panel sliding in from
+          the edge. The softening is deliberately light - 30% dim and a 1px
+          blur. At 3px the roster behind turned to an unreadable wash, which
+          defeated the point of leaving it visible. Inviting is a short, focused job - it should hold the
+          middle of the screen while it is open, with the roster behind it
+          still faintly visible so nobody loses their place.
+          Closing by Escape, the backdrop or the X goes through the discard
+          check once something has been typed; the form's own Cancel already
+          asks for itself, so it closes straight through here. */}
       {inviting && (
-        <SideDrawer
-          isOpen={inviting}
-          title="Invite people"
-          width="min(765px, 94vw)"
-          isTab={false}
-          handleClose={() => setInviting(false)}
-          content={<AddUsers setDrawerState={() => setInviting(false)} />}
-        />
+        <Dialog open={inviting} onOpenChange={(open) => !open && attemptCloseInvite()}>
+          <DialogContent
+            showCloseButton={false}
+            overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+            className="flex max-h-[min(88vh,860px)] w-[min(820px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+          >
+            <div className="flex items-start gap-3 border-b border-gray-100 px-6 pb-4 pt-5">
+              <span
+                aria-hidden="true"
+                className="flex size-10 flex-none items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <UserPlus className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-[17px] font-semibold leading-tight text-gray-900">
+                  Invite people
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] text-gray-500">
+                  Add teammates to your company and choose how they sign in.
+                </DialogDescription>
+              </div>
+              <button
+                type="button"
+                onClick={attemptCloseInvite}
+                aria-label="Close"
+                className="-mr-1.5 -mt-1 flex size-9 flex-none items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <X className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col px-6 pb-5 pt-3">
+              <AddUsers
+                setDrawerState={() => {
+                  setInviting(false);
+                  setIsInviteDirty(false);
+                }}
+                onDirtyChange={setIsInviteDirty}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
+      <AlertConfirm {...inviteDiscardProps} />
 
       {/* Several people at once. The dialog names every one of them: the
           single-person removal shows what would break, and this cannot (it

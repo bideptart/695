@@ -12,7 +12,8 @@ import {
   matchesLineSearch,
   numberTypeOf,
   numbersWithoutLine,
-  isSmsCapable,
+  smsCapability,
+  TYPE_WORDS,
 } from '@/lib/number-labels';
 
 /**
@@ -45,13 +46,6 @@ import {
 // has a Group branch (backend-patches/fs-xml-api/group-routing), so a number
 // pointed at a Group rings its members.
 const NOT_CARRIED_OUT: string[] = ['AI'];
-
-const TYPE_WORDS: Record<string, string> = {
-  DEPARTMENT: 'Department',
-  QUEUE: 'Queue',
-  IVR: 'Menu',
-  AI: 'AI receptionist',
-};
 
 interface NumbersByLineProps {
   search: string;
@@ -153,7 +147,26 @@ const NumbersByLine: FC<NumbersByLineProps> = ({ search, onEditLabel, canLabel }
                       </td>
                       <td>{label || <span className="text-gray-500">No label</span>}</td>
                       <td>{numberTypeOf(did)}</td>
-                      <td>{isSmsCapable(did) ? 'Yes' : 'No'}</td>
+                      <td>
+                        {(() => {
+                          /* Three answers, not two. Nothing records a number's
+                             capabilities yet, and printing "No" into an empty
+                             column claims the number cannot text when all we
+                             know is that nobody ever asked. */
+                          const sms = smsCapability(did);
+                          if (sms === 'unknown') {
+                            return (
+                              <span
+                                className="text-gray-500"
+                                title="Not recorded. The carrier tells us what a number can do when we buy it, and we do not store it yet, so this is unknown rather than No."
+                              >
+                                Not recorded
+                              </span>
+                            );
+                          }
+                          return sms === 'yes' ? 'Yes' : 'No';
+                        })()}
+                      </td>
                       <td className="text-right">
                         {canLabel && allowed.ok ? (
                           <button

@@ -7,6 +7,7 @@ import NewSiteSteps from '@/pages/admin-settings/company/new-site-steps';
 import { siteDelete, siteList } from '@/services/api';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { handleAlert } from '@/lib/utils';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
 import { usePeopleRows } from './people-rows';
 
@@ -104,6 +105,14 @@ const Locations = () => {
     queryClient.invalidateQueries({ queryKey: ['siteList'] });
     queryClient.invalidateQueries({ queryKey: ['useGetSite'] });
   };
+  const [isSiteFormDirty, setIsSiteFormDirty] = useState(false);
+  const { attemptClose: attemptCloseSiteForm, discardConfirmProps: siteDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isSiteFormDirty,
+      onClose: closeForm,
+      headerText: 'Discard this location?',
+      message: "What you've entered for this location hasn't been saved.",
+    });
 
   if (!canView) {
     return (
@@ -280,10 +289,19 @@ const Locations = () => {
           width="min(880px, 76vw)"
           isTab={false}
           enableResponsive
-          handleClose={closeForm}
-          content={<NewSiteSteps data={editing || {}} handleClose={closeForm} />}
+          handleClose={attemptCloseSiteForm}
+          content={
+            <NewSiteSteps
+              data={editing || {}}
+              handleClose={closeForm}
+              onCancel={attemptCloseSiteForm}
+              onDirtyChange={setIsSiteFormDirty}
+            />
+          }
         />
       )}
+
+      <AlertConfirm {...siteDiscardConfirmProps} />
 
       <AlertConfirm
         {...{

@@ -255,6 +255,8 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
       : {}),
     max_ring_time: dialerSetting?.max_ring_time,
     max_attempt_per_record: dialerSetting?.max_attempt_per_record,
+    max_attempts_per_day: Number(dialerSetting?.max_attempts_per_day ?? 0) || 0,
+    priority: Math.min(10, Math.max(1, Number(dialerSetting?.priority ?? 5) || 5)),
     default_retry_period: dialerSetting?.default_retry_period,
     default_retry_period_type:
       typeof retryPeriodType === 'string' ? retryPeriodType : retryPeriodType?.value,
@@ -518,6 +520,8 @@ export const mapCampaignToFormDefaults = ({
         value: selectedCampaign?.dialerSetting?.default_retry_period_type || '',
       },
       max_attempt_per_record: selectedCampaign?.dialerSetting?.max_attempt_per_record,
+      max_attempts_per_day: Number(selectedCampaign?.dialerSetting?.max_attempts_per_day ?? 0) || 0,
+      priority: Number(selectedCampaign?.dialerSetting?.priority ?? 5) || 5,
       max_lines: selectedCampaign?.dialerSetting?.max_lines ?? 0,
       max_calls_per_agent: selectedCampaign?.dialerSetting?.max_calls_per_agent ?? 3,
       target_abandon_rate: selectedCampaign?.dialerSetting?.target_abandon_rate ?? 3,

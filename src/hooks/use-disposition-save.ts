@@ -34,6 +34,8 @@ export type DispositionItem = {
   _id?: string;
   disposition?: {
     name?: string;
+    /** Two-level outcomes: the _id of the disposition this one sits under, or empty. */
+    parent?: string | null;
   } | null;
 };
 

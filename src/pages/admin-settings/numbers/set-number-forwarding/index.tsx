@@ -77,6 +77,61 @@ const parseStoredForwardActions = (value: any): Record<string, any> => {
   }
 };
 
+/**
+ * What happens to a call nobody answers.
+ *
+ * This used to be read into the form and shown on the Summary tab but never
+ * sent, so the setting was discarded on save — and re-saving a number that
+ * already had one silently erased it. That is fixed: an action the admin has
+ * chosen is always sent.
+ *
+ * The defaulting below is the other half, and it is the reason a number could
+ * ring an extension and then end in silence. There is no control anywhere in
+ * this form for the missed-call action on a number: it can only be set by the
+ * Call Coverage screen. So every number configured here has been saved without
+ * one — sixteen of the eighteen numbers on the platform are in that state, and
+ * a caller who is not picked up gets nothing at all.
+ *
+ * When the number rings an extension and nothing has been chosen, the call now
+ * falls back to that extension's own mailbox. It is the only safe default: it
+ * is where the call would go on any established phone system, the mailbox
+ * always exists, and it cannot send a caller anywhere unexpected. It is applied
+ * only to an extension, because a queue or a menu needs a mailbox chosen
+ * deliberately and guessing one would be inventing policy. Anything the admin
+ * has actually chosen is passed through untouched.
+ */
+const missedCallAction = (businessHours: any): Record<string, unknown> => {
+  const chosen = businessHours?.missedCall?.forwardType?.value;
+  if (chosen) {
+    return {
+      missed_call_action: {
+        type: chosen,
+        value: businessHours?.missedCall?.forwardValue?.value || '',
+        label: businessHours?.missedCall?.forwardValue?.label || '',
+        /* '0' is the personal mailbox of the extension being rung. */
+        personal: businessHours?.missedCall?.type === '0',
+      },
+    };
+  }
+
+  const extension = String(businessHours?.forwardValue?.value || '').trim();
+  if (businessHours?.forwardType !== FORWARD_TYPES.EXTENSION || !extension) {
+    /* Nothing chosen and nothing safe to assume. The key is left out entirely
+       rather than sent empty, because an empty action would overwrite a stored
+       one with nothing — the same data loss in a different disguise. */
+    return {};
+  }
+
+  return {
+    missed_call_action: {
+      type: FORWARD_TYPES.VOICEMAIL,
+      value: extension,
+      label: businessHours?.forwardValue?.label || extension,
+      personal: true,
+    },
+  };
+};
+
 const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
   initialType = null,
   initialData = null,
@@ -309,15 +364,7 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
              Only included when a type is set: sending an empty action would
              overwrite a stored one with nothing, which is the same data loss
              in a different disguise. */
-          ...(businessHours?.missedCall?.forwardType?.value && {
-            missed_call_action: {
-              type: businessHours.missedCall.forwardType.value,
-              value: businessHours?.missedCall?.forwardValue?.value || '',
-              label: businessHours?.missedCall?.forwardValue?.label || '',
-              /* '0' is the personal mailbox of the extension being rung. */
-              personal: businessHours?.missedCall?.type === '0',
-            },
-          }),
+          ...missedCallAction(businessHours),
         },
       },
       media: {

@@ -430,3 +430,15 @@
 .cmp .segfoot {
   margin-top: 3px;
 }
+
+/* The line under a campaign's name that says which dialler it is: a pill
+   with the mode's name and one sentence on what that mode does. */
+.mcm-page .page-head p.campaign-mode-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  max-width: none;
+  color: var(--ink-2);
+}

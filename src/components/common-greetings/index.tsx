@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Icon } from '@/assets/icons/icon';
 import SelectGreeting from '@/components/custom/greeting-select';
 import { Switch } from '@/components/ui/switch';
@@ -122,17 +123,39 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
                   <p className="text-gray-900 text-sm font-medium">{`Do you want to add "${capitalizeFirstLetter(label)} message" ?`}</p>
                 </div>
 
-                {name === 'waiting' ? null : (
-                  <Switch
-                    id={`switch-${name}`}
-                    checked={watchMedia?.[name]?.enabled ?? false}
-                    onCheckedChange={(checked) => onChangeMedia(name, checked)}
-                    className="cursor-pointer"
-                    disabled={disabled || Boolean(lockNote)}
-                  />
-                )}
+                <div className="flex flex-none items-center gap-2">
+                  {/* The lock used to be a sentence on its own line under every
+                      row - "Set by your company, so you cannot change it here."
+                      four times down one short page, taking more room than the
+                      settings themselves. A chip beside the switch it disables
+                      says the same thing where the reason is actually wanted,
+                      with the full sentence on hover. Only a person's own
+                      Greetings page passes `lockNote`; admin screens never do,
+                      so nothing else changes. */}
+                  {lockNote ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        type="button"
+                        className="cursor-default rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600"
+                      >
+                        Set by your company
+                      </TooltipTrigger>
+                      <TooltipContent side="left" className="mcm-infotip">
+                        {lockNote}
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : null}
+                  {name === 'waiting' ? null : (
+                    <Switch
+                      id={`switch-${name}`}
+                      checked={watchMedia?.[name]?.enabled ?? false}
+                      onCheckedChange={(checked) => onChangeMedia(name, checked)}
+                      className="cursor-pointer"
+                      disabled={disabled || Boolean(lockNote)}
+                    />
+                  )}
+                </div>
               </div>
-              {lockNote ? <p className="text-xs text-gray-500">{lockNote}</p> : null}
               <div className="flex flex-col gap-2 w-1/2 template-greeting-control-wrap">
                 <div
                   className={`w-80 template-greeting-control${lockNote ? ' pointer-events-none opacity-60' : ''}`}

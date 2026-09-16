@@ -21,6 +21,7 @@ import PendingReleasePanel from './pending-release-panel';
 import SwapNumberDialog from './swap-number-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import SideDrawer from '@/components/custom/side-drawer';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { Icon, IconName } from '@/assets/icons/icon';
@@ -35,8 +36,21 @@ import {
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { featuresLookUp, featuresObj } from '../all-numbers/constants';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { canEditLabel, isRouted, labelOf } from '@/lib/number-labels';
+import {
+  canAssignToPerson,
+  canEditLabel,
+  hasRecordedCapability,
+  isRouted,
+  labelOf,
+} from '@/lib/number-labels';
 import { getSection, saveSection } from '@/lib/company-settings-api';
+import { fetchAllPages } from '@/lib/fetch-all-pages';
+import { downloadCsv } from '@/lib/csv-download';
+import {
+  NUMBER_EXPORT_HEAD,
+  numberExportFileName,
+  numberExportRows,
+} from '@/lib/number-export';
 import { MAIN_NUMBER_SECTION, isMainNumber, mainNumberSettings } from '@/lib/main-number';
 import EditNumberLabel from '../edit-label';
 import NumbersByLine from '../by-line';
@@ -168,6 +182,14 @@ const NumberList = () => {
 
   const [search, setSearch] = useState<string>('');
   const [openDrawer, setOpenDrawer] = useState(false);
+  const [isAddNumberFormDirty, setIsAddNumberFormDirty] = useState(false);
+  const { attemptClose: attemptCloseAddNumber, discardConfirmProps: addNumberDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isAddNumberFormDirty,
+      onClose: () => setOpenDrawer(false),
+      headerText: 'Discard this order?',
+      message: "What you've entered hasn't been saved, and no number has been bought yet.",
+    });
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useUser();
   /* `companyInfo` does not exist on the user object — the field is `company_info`
@@ -218,8 +240,49 @@ const NumberList = () => {
       });
     },
   });
+  /* Only asked when it can change what is shown: no main number chosen, on the
+     view that carries the prompt. One row is enough to know whether there is
+     anything to choose. */
+  const { data: hasAnyNumber } = useQuery({
+    queryKey: ['anyNumberExists'],
+    queryFn: () => allNumbersList({ page: 1, limit: 1 }),
+    select: (res: any) => Boolean((res?.data?.data?.result?.rows || []).length),
+    enabled: view.key === 'all' && Boolean(mainNumberSection) && !mainNumber,
+    staleTime: 60_000,
+  });
+
   const { features } = useCompanyFeatures();
   const virtualNumberAccess = features?.plan_features?.virtual_numbers || {};
+
+  const [isExporting, setIsExporting] = useState(false);
+
+  /* Walks every page rather than asking for one big one: the list endpoint caps
+     `limit` at 200 and rejects anything larger outright, so a single oversized
+     request fails instead of truncating — the same reason Call Coverage pages
+     through it. Exporting a truncated inventory would be worse than exporting
+     none, because nothing on the file would say it was short. */
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+      const rows = await fetchAllPages(allNumbersList, view.extraParams);
+      if (!rows.length) {
+        handleAlert({ text: 'There are no numbers in this view to export.', type: 'error' });
+        return;
+      }
+      downloadCsv(numberExportFileName(), NUMBER_EXPORT_HEAD, numberExportRows(rows, mainNumber));
+      handleAlert({
+        text: `Exported ${rows.length} ${rows.length === 1 ? 'number' : 'numbers'}.`,
+        type: 'success',
+      });
+    } catch (error: any) {
+      handleAlert({
+        text: error?.response?.data?.message || 'The export could not be prepared. Please try again.',
+        type: 'error',
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const handleAddNumber = () => {
     if (isTrial) {
@@ -442,8 +505,8 @@ const NumberList = () => {
           if (data?.first_name) {
             return `${data?.first_name}${data?.last_name ? ` ${data?.last_name}` : ''}`;
           }
-          const canAssign =
-            !row?.original?.forward_call_actions && virtualNumberAccess?.action?.set_forwarding;
+          const allowed = canAssignToPerson(row?.original || {});
+          const canAssign = allowed.ok && virtualNumberAccess?.action?.set_forwarding;
           return canAssign ? (
             <p
               className="text-primary cursor-pointer"
@@ -452,7 +515,16 @@ const NumberList = () => {
               Assign to extension
             </p>
           ) : (
-            <p className="text-grey cursor-not-allowed">Assign to extension</p>
+            /* "You cannot do this" and "you have no permission to do this" look
+               identical when both are grey text, and only one of them is
+               something the reader can act on. When there is a reason, it is
+               said. */
+            <p
+              className="text-grey cursor-not-allowed"
+              title={allowed.ok ? undefined : allowed.reason}
+            >
+              Assign to extension
+            </p>
           );
         },
       },
@@ -525,18 +597,38 @@ const NumberList = () => {
       base.push({
         header: 'Features',
         accessorKey: 'features',
-        cell: ({ getValue }: any) => {
-          const rowFeatures = getValue();
+        cell: ({ row }: any) => {
+          const data = row?.original || {};
+          /* An empty cell here reads as "this number has no features", which is
+             a claim we cannot support: the carrier reports what a number can do
+             when we buy it and nothing stores it, so the column is empty on
+             every number on the account. Saying so is the honest version, and
+             it is the difference between a reader trusting the column and a
+             reader quietly concluding our numbers cannot text. */
+          if (!hasRecordedCapability(data)) {
+            return (
+              <div className="flex justify-center px-4">
+                <CustomTooltip
+                  text="Not recorded. The carrier reports what a number can do when it is bought, and we do not store it yet."
+                  side="top"
+                >
+                  <span className="text-xs text-gray-500">Not recorded</span>
+                </CustomTooltip>
+              </div>
+            );
+          }
+          const rowFeatures: any[] = Array.isArray(data.features) ? data.features : [];
+          const known = rowFeatures.filter((v) => featuresLookUp[v]);
+          if (!known.length) {
+            return <div className="flex justify-center px-4 text-xs text-gray-500">None</div>;
+          }
           return (
             <div className="flex justify-center items-center gap-2 px-4">
-              {rowFeatures?.map((v: any) => {
-                if (!featuresLookUp[v]) return null;
-                return (
-                  <CustomTooltip key={v} text={featuresObj[v]} side="top">
-                    <img src={featuresLookUp[v]} alt={featuresObj[v]} width={24} height={24} />
-                  </CustomTooltip>
-                );
-              })}
+              {known.map((v: any) => (
+                <CustomTooltip key={v} text={featuresObj[v]} side="top">
+                  <img src={featuresLookUp[v]} alt={featuresObj[v]} width={24} height={24} />
+                </CustomTooltip>
+              ))}
             </div>
           );
         },
@@ -573,8 +665,12 @@ const NumberList = () => {
 
         const neutral = 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white';
 
+        /* A number goes to one place. The inline link in the Assigned-to column
+           already refused a number that routes somewhere; this action did not,
+           and it is the door through which two live numbers ended up owned by a
+           person while ringing a queue. Same rule, both doors. */
         const assignNumberAction =
-          !data?.User && virtualNumberAccess?.action?.assign_number
+          !data?.User && virtualNumberAccess?.action?.assign_number && canAssignToPerson(data).ok
             ? [
                 createAction(
                   2,
@@ -746,14 +842,32 @@ const NumberList = () => {
         title={view.title}
         description={view.description}
         actions={
-          view.showAddNumber && virtualNumberAccess?.action?.buy ? (
-            /* Shown on trial too — the click explains why it is unavailable
-               rather than the button silently doing nothing / not appearing. */
-            <button type="button" className="btn primary" onClick={handleAddNumber}>
-              <Plus className="w-3 h-3" />
-              Add number
-            </button>
-          ) : null
+          <>
+            {/* Reconciling the invoice against what we own is impossible from a
+                paged screen, and it is the first thing a finance or compliance
+                reviewer asks for. Built off the list endpoint this screen has
+                already loaded, so it needs no server work and cannot disagree
+                with the table beneath it. Not offered on the archive, which is
+                a different table behind a different endpoint. */}
+            {!view.isArchive ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={handleExport}
+                disabled={isExporting}
+              >
+                {isExporting ? 'Preparing…' : 'Export'}
+              </button>
+            ) : null}
+            {view.showAddNumber && virtualNumberAccess?.action?.buy ? (
+              /* Shown on trial too — the click explains why it is unavailable
+                 rather than the button silently doing nothing / not appearing. */
+              <button type="button" className="btn primary" onClick={handleAddNumber}>
+                <Plus className="w-3 h-3" />
+                Add number
+              </button>
+            ) : null}
+          </>
         }
         filters={
           <Input
@@ -786,6 +900,22 @@ const NumberList = () => {
             items={Object.values(VIEWS).map((item) => ({ to: item.path, label: item.tab }))}
             ariaLabel="Number views"
           />
+
+          {/* No company on this platform has ever chosen a main number, so every
+              company's outbound identity is currently whichever of its numbers
+              happens to be the oldest — and it changes, without warning, the day
+              that number is released. The setting has existed and been honoured
+              by the switch for some time; it was simply buried in a row menu
+              where nobody found it. Shown only when there is a number to choose
+              and none has been chosen. */}
+          {view.key === 'all' && mainNumberSection && !mainNumber && hasAnyNumber ? (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-gray-900">
+              <strong>No main number is set.</strong> Calls you forward to an outside line, and
+              calls to a mobile, currently show whichever of your numbers is oldest — and that
+              changes if you release it. Pick one with the star beside a number below to decide it
+              yourself.
+            </p>
+          ) : null}
 
           {view.key === 'all' && (
             /* Was three sentences saying one thing twice: that a number is
@@ -831,10 +961,18 @@ const NumberList = () => {
               isOpen={openDrawer}
               isTab={false}
               enableResponsive
-              handleClose={() => setOpenDrawer(false)}
-              content={<AddNumber handleClose={() => setOpenDrawer(false)} />}
+              handleClose={attemptCloseAddNumber}
+              content={
+                <AddNumber
+                  handleClose={() => setOpenDrawer(false)}
+                  onCancel={attemptCloseAddNumber}
+                  onDirtyChange={setIsAddNumberFormDirty}
+                />
+              }
             />
           )}
+
+          <AlertConfirm {...addNumberDiscardConfirmProps} />
         </section>
       </AdminPage>
 

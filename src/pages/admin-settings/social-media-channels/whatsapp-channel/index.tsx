@@ -58,7 +58,6 @@ const WhatsappChannel = () => {
     channelList?.find((item: { name: string; type: string }) => item?.type === 'whatsapp');
 
   const isWhatsappConnected = !!whatsappData;
-  console.log(isWhatsappConnected, 'isWhatsappConnected', channelList, whatsappData);
 
   const handleConnect = () => {
     connectMetaChannel('whatsapp', setLoading, user?.company_info?.uuid);
@@ -87,7 +86,7 @@ const WhatsappChannel = () => {
             </div>
           </div>
           <p className="text-gray-700 text-sm">
-            Create a WhatsApp Business Account with 360 dialog or Twilio and connect it.
+            Connect your WhatsApp Business number through Meta.
           </p>
 
           {isLodingChannelList ? (
@@ -96,19 +95,19 @@ const WhatsappChannel = () => {
             </div>
           ) : (
             <div
-              className={`flex items-center gap-2 p-3 rounded-lg ${isWhatsappConnected ? 'bg-green-50' : 'bg-yellow-50'}`}
+              className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-1 ${isWhatsappConnected ? 'bg-green-50' : 'bg-amber-50'}`}
             >
-              <div className={isWhatsappConnected ? 'text-green-600' : 'text-yellow-600'}>
+              <div className={isWhatsappConnected ? 'text-green-600' : 'text-amber-600'}>
                 {isWhatsappConnected ? (
-                  <CircleCheckIcon className="w-5 h-5" />
+                  <CircleCheckIcon className="h-3.5 w-3.5" />
                 ) : (
-                  <Warning className="w-4 h-4" />
+                  <Warning className="h-3.5 w-3.5" />
                 )}
               </div>
 
               <p
-                className={`font-medium text-sm leading-relaxed ${
-                  isWhatsappConnected ? 'text-green-600' : 'text-yellow-600'
+                className={`text-xs font-medium ${
+                  isWhatsappConnected ? 'text-green-700' : 'text-amber-700'
                 }`}
               >
                 {isWhatsappConnected ? 'WhatsApp is connected' : 'Setup required'}
@@ -173,7 +172,7 @@ const WhatsappChannel = () => {
             <DialogHeader className="gap-2 text-left">
               <DialogTitle>WhatsApp Setup</DialogTitle>
               <DialogDescription>
-                Create a WhatsApp Business Account with 360 dialog or Twilio and connect it.
+                Connect your WhatsApp Business number through Meta.
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col items-start gap-5">

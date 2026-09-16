@@ -30,11 +30,15 @@ function RadioGroupItem({
       )}
       {...props}
     >
+      {/* The indicator fills the whole circle and centres the dot in it. It
+          was a zero-size box at the top-left of the circle with the dot
+          centred on that point, so any radio larger than the default 16px
+          (the invite form's are 17px) showed its dot off-centre. */}
       <RadioGroupPrimitive.Indicator
         data-slot="radio-group-indicator"
-        className="relative flex items-center justify-center"
+        className="absolute inset-0 flex items-center justify-center"
       >
-        <CircleIcon className="fill-primary absolute top-1/2 left-1/2 size-2 -translate-x-1/2 -translate-y-1/2" />
+        <CircleIcon className="fill-primary size-2 shrink-0" />
       </RadioGroupPrimitive.Indicator>
     </RadioGroupPrimitive.Item>
   );

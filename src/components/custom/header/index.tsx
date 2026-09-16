@@ -6,7 +6,8 @@ import {
 import { useUser } from '@/hooks/use-user';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CustomAvatar from '../custom-avatar';
 import CompanyLogoMark from '../company-logo-mark';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -21,12 +22,15 @@ import NotificationContent from './NotificationContent';
 // import { useCampaign } from '@/hooks/use-campaign';
 import GlobalSearch from './GlobalSearch';
 import AreaNav from '@/components/custom/area-nav';
+import MobileNavigation from '@/components/custom/mobile-navigation';
 import ThemeToggle from '@/components/custom/theme-toggle';
+import HeaderClock from './HeaderClock';
 import { useOrganization } from '@/hooks/use-organisation';
 import PendingChatRequestsDrawer from './PendingChatRequestsDrawer';
-import { Menu, Wallet, X } from 'lucide-react';
+import { Ellipsis, Wallet, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getEnv, SESSION_NAME } from '@/lib/utils';
+import { formatMoney } from '@/lib/billing-money';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import AlertConfirm from '../alert-confirm';
 import { toast } from 'react-toastify';
@@ -61,15 +65,23 @@ const Header = () => {
     'profile' | 'changePassword' | 'notification' | null
   >(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
   const [walletUpdatedAmount, setWalletUpdatedAmount] = useState<number | null>(null);
   const navigate = useNavigate();
-  const { pathname = '' } = useLocation();
+  const { pathname = '', search } = useLocation();
   const companyAmount = user?.company_info?.amount;
-  const totalFunds =
-    companyAmount !== null && companyAmount !== undefined ? `$${companyAmount}` : '00.00';
+  /* Through the shared formatter, like every other amount in billing. The
+     balance arrives as the database's three-decimal string, and this printed
+     it raw - "$8.000" - while the same wallet read "$8.00" on the statement.
+     A live update from the socket goes through the same path, so the chip does
+     not change format the moment the balance moves.
+     An unknown balance shows a dash, not "00.00": the formatter will not print
+     a zero it was not given, and a header claiming an empty wallet is worse
+     than one admitting it has not heard yet. */
+  const totalFunds = formatMoney(companyAmount) ?? '—';
   const resolvedFundsDisplay =
     walletUpdatedAmount !== null && walletUpdatedAmount !== undefined
-      ? `$${walletUpdatedAmount}`
+      ? (formatMoney(walletUpdatedAmount) ?? totalFunds)
       : totalFunds;
   const hasActiveCampaign = Boolean(activeCampaign && Object.keys(activeCampaign).length);
   const activeCampaignName = String(activeCampaign?.name || '').trim() || 'Campaign Running';
@@ -122,7 +134,22 @@ const Header = () => {
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
-  }, [pathname]);
+  }, [pathname, search]);
+
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const updateHeight = () => document.documentElement.style.setProperty(
+      '--app-header-height', `${Math.ceil(header.getBoundingClientRect().height)}px`,
+    );
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty('--app-header-height');
+    };
+  }, []);
 
   useEffect(() => {
     const logoutUuid = userLogoutData?.uuid;
@@ -292,8 +319,8 @@ const Header = () => {
 
   return (
     <>
-      <div className="fixed left-0 top-0 z-30 h-16 w-full">
-        <header className="bg-white min-h-16 text-gray-900/80 border-b border-gray-200 px-3 py-3 ">
+      <div className="fixed left-0 top-0 z-30 w-full">
+        <header ref={headerRef} className="mcm-app-header bg-white min-h-16 text-gray-900/80 border-b border-gray-200 px-3 py-3">
           <nav
             className="flex w-full flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-3"
             aria-label="Global"
@@ -339,6 +366,7 @@ const Header = () => {
                 grew wider than the window, cutting off the wallet and the
                 profile at 100% zoom. */}
             <div className="relative flex w-full min-w-0 items-center gap-2 text-gray-900/80 md:order-2 md:w-auto md:flex-1">
+              <MobileNavigation />
               {/* One campaign slot, in the flow.
                   These were two separate elements and the amber one was
                   positioned absolutely at top-left of this row, so while a
@@ -398,21 +426,28 @@ const Header = () => {
                   )}
                 </div>
               )}
-              <div className="flex flex-1 items-center justify-start ">
+              {/* `min-w-0` is what lets this slot hand space back. A flex item
+                  defaults to min-width:auto - the smallest its content can be -
+                  and a text input's built-in size (plus the icon and "Ctrl K")
+                  made that ~250px. On a tight bar, 1280px with the area labels
+                  showing, this slot refused to shrink below it, overflowed its
+                  column, and the search box ran underneath the bell, hiding
+                  the bell's grey square against its own light fill. */}
+              <div className="flex min-w-0 flex-1 items-center justify-start">
                 <GlobalSearch />
               </div>
               <button
                 type="button"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition-colors hover:bg-ucass-primary-200 hover:text-primary md:hidden"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition-colors hover:bg-ucass-primary-200 hover:text-primary md:hidden"
                 onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-                aria-label={isMobileMenuOpen ? 'Close header menu' : 'Open header menu'}
+                aria-label={isMobileMenuOpen ? 'Close account options' : 'Open account options'}
                 aria-expanded={isMobileMenuOpen}
                 aria-controls="mobile-header-actions mobile-header-wallet-profile"
               >
                 {isMobileMenuOpen ? (
                   <X className="w-4.5 h-4.5" />
                 ) : (
-                  <Menu className="w-4.5 h-4.5" />
+                  <Ellipsis className="w-5 h-5" />
                 )}
               </button>
             </div>
@@ -493,6 +528,13 @@ const Header = () => {
             <div className="hidden md:order-4 md:flex md:items-center">
               <ThemeToggle />
             </div>
+            {/* The platform clock: what time it is now, in the zone every
+                time on every screen is shown in. Not hidden on small screens
+                and not inside the collapsible menu - it is the reference
+                every other time is read against. */}
+            <div className="flex items-center md:order-4">
+              <HeaderClock />
+            </div>
             <div
               id="mobile-header-wallet-profile"
               className={`${isMobileMenuOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-3 border-t border-gray-200 pt-3 md:order-5 md:flex md:w-auto md:flex-nowrap md:justify-end md:border-t-0 md:pt-0`}
@@ -536,19 +578,33 @@ const Header = () => {
                 >
                   <PopoverTrigger
                     className="cursor-pointer flex items-center justify-center p-1 rounded-full border border-transparent hover:bg-ucass-primary-200"
-                    aria-label={`${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'Your profile'}
+                    aria-label={
+                      `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() ||
+                      'Your profile'
+                    }
                   >
                     <CompanyLogoMark />
+                    {/* `disablePreview` matters most here. This avatar sits
+                        INSIDE the popover trigger, and CustomAvatar's own click
+                        handler called stopPropagation before opening the picture
+                        full-screen - so the click never reached the trigger.
+                        Anyone with a profile photo got their photo instead of
+                        their menu, closed it, and clicked again. Which is why it
+                        took two clicks to reach your own profile. */}
                     <CustomAvatar
                       name={`${user?.user_info?.first_name} ${user?.user_info?.last_name || ''}`}
                       showPresence
                       extension={user?.user_info?.extension}
                       image={user?.user_info?.profile}
                       isActivityInfo={false}
+                      disablePreview
                       size="36"
                     />
                   </PopoverTrigger>
-                  <PopoverContent className="w-72 p-3 mt-2 mr-2 shadow-xl ring-1 ring-black/5">
+                  {/* No padding here: the profile card draws its own sections edge
+                      to edge, each with its own spacing and dividers. 20rem gives an
+                      e-mail address room before it truncates. */}
+                  <PopoverContent className="mt-2 mr-2 w-80 overflow-hidden rounded-xl p-0 shadow-xl ring-1 ring-black/5">
                     <AvatarContent setProfileState={setProfileState} />
                   </PopoverContent>
                 </Popover>
@@ -557,14 +613,29 @@ const Header = () => {
           </nav>
         </header>
 
+        {/* Notifications open as a centered window over a softened page, like
+            Invite people, instead of a panel pinned to the right edge.
+            The list inside was built for a full-height panel and sizes itself
+            to the whole screen (h-[calc(100vh - 5rem)] in NotificationContent).
+            Left alone it would run past the bottom of this window, so its one
+            scroll area is capped from here to the window's own height. The
+            cap lives here rather than in NotificationContent because that
+            file is being worked on separately; if it ever stops sizing itself
+            to the viewport, the [&_.overflow-auto] override can go. */}
         {notificationState && (
-          <SideDrawer
-            isOpen={notificationState}
-            handleClose={() => setNotificationState(false)}
-            content={<NotificationContent setNotificationState={setNotificationState} />}
-            isHeader={true}
-            width="30%"
-          />
+          <Dialog open={notificationState} onOpenChange={(open) => !open && setNotificationState(false)}>
+            <DialogContent
+              showCloseButton={false}
+              aria-describedby={undefined}
+              overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+              className="flex h-[min(760px,86vh)] w-[min(540px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+            >
+              <DialogTitle className="sr-only">Notifications</DialogTitle>
+              {/* The close button lives in NotificationContent's header row now,
+                  on the same line as the title. */}
+              <NotificationContent setNotificationState={setNotificationState} />
+            </DialogContent>
+          </Dialog>
         )}
         {pendingChatState && (
           <SideDrawer

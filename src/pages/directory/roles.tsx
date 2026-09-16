@@ -5,7 +5,8 @@ import { deleteCustomRole, getUserList, userRolesList } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
 import { Ic } from '@/components/mcm/icons';
-import SideDrawer from '@/components/custom/side-drawer';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import AddNewRole from '@/pages/admin-settings/roles/add-new-role';
 import AssignUsersModal from '@/pages/admin-settings/roles/assign-users-modal';
@@ -131,11 +132,28 @@ const Roles = () => {
     );
   }, [roles, search]);
 
+  /* A half-built role is worth as much as a half-typed invite, and until now
+     the X, Escape and a click outside all threw it away without asking. The
+     form reports whether anything has been typed; this turns that into the
+     same "Discard?" step the Add people popup has. `closeForm` itself stays
+     unguarded because a successful save calls it, and asking "discard?" the
+     moment something saved would be nonsense. */
+  const [isRoleFormDirty, setIsRoleFormDirty] = useState(false);
+
   const closeForm = () => {
     setCreating(false);
     setEditing(null);
+    setIsRoleFormDirty(false);
     queryClient.invalidateQueries({ queryKey: ['rolesList'] });
   };
+
+  const { attemptClose: attemptCloseRoleForm, discardConfirmProps: roleDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isRoleFormDirty,
+      onClose: closeForm,
+      headerText: 'Discard this role?',
+      message: "The name, description and permissions you've set haven't been saved.",
+    });
 
   return (
     <>
@@ -338,32 +356,48 @@ const Roles = () => {
         </table>
       </DirectoryPage>
 
+      {/* A popup, the same one Add people uses.
+
+          This was a side drawer, and a drawer is the wrong shape for this
+          form. Everything that decides the role — the "start empty" option and
+          the whole permission tree — sits below the name, the description and
+          six ready-made roles, so in a tall narrow panel the screen ended at a
+          list of radio buttons with Save underneath and read as unfinished.
+          The dialog gives it the room it needs, pins the title and the buttons,
+          and scrolls only the middle, so Save is never out of sight and there
+          is always something visibly below the fold. */}
       {(creating || editing) && (
-        <SideDrawer
-          isOpen={creating || Boolean(editing)}
-          /* A copy has a name but no uuid, so it is a new role being created and
-             must not say "Update" — the heading is the main thing telling an
-             admin whether they are about to change a role people already hold. */
-          title={
-            editing?.uuid
-              ? `Update role (${editing?.name || ''})`
-              : editing
-                ? `New role (from ${editing?.name || ''})`
-                : 'New role'
-          }
-          width="min(980px, 80vw)"
-          isTab={false}
-          enableResponsive
-          handleClose={closeForm}
-          content={
-            <AddNewRole
-              drawerState={creating || Boolean(editing)}
-              roleData={editing || null}
-              setDrawerState={closeForm}
-            />
-          }
-        />
+        <Dialog
+          open={creating || Boolean(editing)}
+          onOpenChange={(value) => !value && attemptCloseRoleForm()}
+        >
+          <DialogContent className="w-full sm:max-w-[900px] max-h-[85vh] p-0 gap-0 overflow-hidden flex flex-col">
+            <div className="px-5 py-4 border-b">
+              {/* A copy has a name but no uuid, so it is a new role being created
+                  and must not say "Update" — the heading is the main thing telling
+                  an admin whether they are about to change a role people hold. */}
+              <DialogTitle className="text-base font-semibold">
+                {editing?.uuid
+                  ? `Update role (${editing?.name || ''})`
+                  : editing
+                    ? `New role (from ${editing?.name || ''})`
+                    : 'New role'}
+              </DialogTitle>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-5 pt-3 pb-5">
+              <AddNewRole
+                drawerState={creating || Boolean(editing)}
+                roleData={editing || null}
+                setDrawerState={closeForm}
+                onCancel={attemptCloseRoleForm}
+                onDirtyChange={setIsRoleFormDirty}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
+
+      <AlertConfirm {...roleDiscardConfirmProps} />
 
       {assigning ? (
         <AssignUsersModal

@@ -12,7 +12,8 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
-import { upsertDispositions } from '@/services/api';
+import { getDispositions, upsertDispositions } from '@/services/api';
+import { useQuery } from '@tanstack/react-query';
 
 const DispositionSchema = yup.object().shape({
   name: requiredString('Name', 2, 50),
@@ -40,6 +41,18 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
     mode: 'onChange',
   });
 
+  /* Existing outcomes, for the "Belongs to" choice. Only top-level ones
+     (no parent of their own) may be parents, and never the one being edited. */
+  const { data: existingDispositions = [] } = useQuery({
+    queryKey: ['getDispositionsList', 'for-parent-choice'],
+    queryFn: () =>
+      getDispositions({ page: 1, limit: 200, filters: [], search: '', sort: { key: 'createdAt', desc: true } }),
+    select: (res: any) => res?.data?.data?.result?.rows || [],
+  });
+  const parentOptions = (existingDispositions as any[]).filter(
+    (row) => !row?.disposition?.parent && String(row?._id) !== String(editdata?._id || ''),
+  );
+
   const { mutate: mutateUpsertDisposition, isPending: isPendingAddDisposition } = useMutation({
     mutationFn: upsertDispositions,
     onSuccess: () => {
@@ -55,6 +68,9 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
       disposition: {
         name: data?.name,
         description: data?.description,
+        /* Two-level outcomes: a sub-disposition names the one it belongs to.
+           Empty means it is a top-level outcome in its own right. */
+        parent: data?.parent || null,
       },
       ...(editdata && { uuid: editdata?._id }),
     };
@@ -64,6 +80,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
 
   useEffect(() => {
     setValue('description', editdata?.disposition?.description);
+      setValue('parent', editdata?.disposition?.parent || '');
     setValue('name', editdata?.disposition?.name);
 
     return () => {};
@@ -100,6 +117,23 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
                 error={(errors?.name as any)?.message}
                 maxLength={50}
               />
+            </div>
+            {/* Two-level outcomes: "Not interested > Price" reads better in a
+                report than forty flat labels. Only top-level outcomes are
+                offered as a parent, and an outcome can never sit under itself. */}
+            <div className="flex flex-col gap-1.5 w-full">
+              <Label>Belongs to (optional)</Label>
+              <select
+                className="border border-gray-300 rounded-xl text-sm p-3 focus-visible:outline-none hover:border-primary focus:border-primary bg-white"
+                {...register('parent')}
+              >
+                <option value="">— top-level outcome —</option>
+                {parentOptions.map((row: any) => (
+                  <option key={row._id} value={row._id}>
+                    {row?.disposition?.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="flex flex-col gap-4 w-full">
               <div className="flex flex-col gap-1.5 w-full">

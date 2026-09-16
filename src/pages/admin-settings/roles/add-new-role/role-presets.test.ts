@@ -77,3 +77,32 @@ test('the parent is looked up by stored name among the built-in rows only', () =
   assert.equal(systemRoleUuid(rows, 'MANAGER'), '', 'missing row gives empty, not a guess');
   assert.equal(systemRoleUuid(null, 'AGENT'), '');
 });
+
+test('the supervisor parent falls back to MANAGER, because no platform has a SUPERVISOR row', () => {
+  const withManager = [
+    { role_uuid: 'r-manager', name: 'MANAGER', company_uuid: 'PREDEFINED', type: 'system' },
+    { role_uuid: 'r-agent', name: 'AGENT', company_uuid: 'PREDEFINED', type: 'system' },
+  ];
+  assert.equal(
+    systemRoleUuid(withManager, 'SUPERVISOR'),
+    'r-manager',
+    'without this the Group supervisor preset cannot be saved at all',
+  );
+
+  const withSupervisor = [
+    { role_uuid: 'r-sup', name: 'SUPERVISOR', company_uuid: 'PREDEFINED', type: 'system' },
+    { role_uuid: 'r-manager', name: 'MANAGER', company_uuid: 'PREDEFINED', type: 'system' },
+  ];
+  assert.equal(
+    systemRoleUuid(withSupervisor, 'SUPERVISOR'),
+    'r-sup',
+    'a real row always wins over the fallback',
+  );
+
+  assert.equal(systemRoleUuid([{ role_uuid: 'r-agent', name: 'AGENT', company_uuid: 'PREDEFINED' }], 'SUPERVISOR'), '');
+
+  /* The fallback is for SUPERVISOR alone: substituting a parent is handing out
+     authority the preset did not promise, so every other one still fails
+     honestly rather than guessing. */
+  assert.equal(systemRoleUuid([{ role_uuid: 'r-agent', name: 'AGENT', company_uuid: 'PREDEFINED' }], 'SUB-ADMIN'), '');
+});

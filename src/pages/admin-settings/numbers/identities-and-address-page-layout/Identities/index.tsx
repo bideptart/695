@@ -9,17 +9,18 @@ import {
   uploadIdentityProof,
   uploadIdentitySupportingDocuments,
 } from '@/services/api';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CreateIdentity from '../../all-numbers/add-number-2/create-identity';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { identitiesUpdateSchema, initialState } from '../../all-numbers/constants';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { parsePhoneNumber } from 'libphonenumber-js/max';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Loader from '@/components/custom/loader';
 import { handleAlert } from '@/lib/utils';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 
 const Identities = ({ search }: { search: string }) => {
   const [drawerState, setDrawerState] = useState({
@@ -35,18 +36,43 @@ const Identities = ({ search }: { search: string }) => {
     // context: { schemaContext },
     mode: 'onChange',
   });
-  const handleDrawerClose = () => {
-    setDrawerState((prev) => ({ ...prev, editIdentity: false }));
-    setRowData(null);
-  };
   const handleModalClose = () => {
     setModalState((prev) => ({ ...prev, deleteIdentity: false }));
     setRowData(null);
   };
 
-  const { handleSubmit, getValues } = formInstance;
+  const { handleSubmit, getValues, control } = formInstance;
   // const proofs = useWatch({ name: 'proofs', control }) || [];
   const queryClient: any = useQueryClient();
+
+  /* CreateIdentity fills the form from `rowData` with plain `setValue` calls,
+     none marked `shouldDirty`, so `formState.isDirty` never lights up here -
+     a snapshot taken once the fields have settled, compared on every render,
+     is what actually catches a real edit. */
+  const formValues = useWatch({ control });
+  const openedIdentityRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!drawerState.editIdentity) {
+      openedIdentityRef.current = null;
+      return;
+    }
+    const settle = window.setTimeout(() => {
+      openedIdentityRef.current = JSON.stringify(getValues());
+    }, 300);
+    return () => window.clearTimeout(settle);
+  }, [drawerState.editIdentity, rowData]);
+
+  const { attemptClose: handleDrawerClose, discardConfirmProps: identityDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty:
+        openedIdentityRef.current !== null && JSON.stringify(formValues) !== openedIdentityRef.current,
+      onClose: () => {
+        setDrawerState((prev) => ({ ...prev, editIdentity: false }));
+        setRowData(null);
+      },
+      headerText: 'Discard these changes?',
+      message: "What you've changed on this identity hasn't been saved.",
+    });
 
   const { mutateAsync: mutateUploadProofs, isPending: isUploadProofPending } = useMutation({
     mutationKey: ['uploadIdentityProof'],
@@ -324,6 +350,8 @@ const Identities = ({ search }: { search: string }) => {
           }}
         />
       )}
+
+      <AlertConfirm {...identityDiscardConfirmProps} />
     </div>
   );
 };

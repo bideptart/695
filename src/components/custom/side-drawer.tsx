@@ -67,6 +67,8 @@ const SideDrawer: FC<SideDrawerProps> = ({
       <div
         id="drawer-example"
         className={cn(
+          'mcm-app-side-drawer',
+          isHeader && 'mcm-app-side-drawer--full',
           `fixed top-0 shadow-lg bg-white right-0 ${isHeader ? 'z-30' : 'z-10'} transition-transform ease-in-out duration-300 backdrop-blur-md gap-4 flex flex-col`,
           enableResponsive && isSmallScreen ? 'min-w-0 max-w-full' : 'min-w-84 sm:min-w-100',
           isHeader ? 'mt-0 h-full' : 'mt-16 h-[calc(100vh_-_4rem)]',

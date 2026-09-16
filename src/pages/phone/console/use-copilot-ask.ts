@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { useDialpad } from '@/hooks/use-dialpad';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { contactDisplayName, toConsoleTurns } from './copilot-adapter';
+import { CAPTAIN_API_BASE, captainFetch, captainErrorMessage } from '@/lib/captain-api';
 
 /**
  * Ask-Copilot, on the platform's real AI pipeline.
@@ -278,13 +279,11 @@ export const useCopilotAsk = (session: DialpadSession | null) => {
   const noAgent = !agentsLoading && agentOptions.length === 0;
   const socketOffline = !dialpadAiSocket;
 
-  const canAsk = Boolean(
-    !noAgent &&
-    !socketOffline &&
-    session?.id &&
-    String(session?.AiInfo?.AiAgentId || '').trim() &&
-    sessionToken,
-  );
+  // Ask now runs over captain's HTTP /copilot/ask (no AI socket, no per-agent
+  // token). It only needs a live call; captain answers on the call's own
+  // transcript and facts. `socketOffline` is still surfaced for the
+  // suggestions/transcript panes, which still depend on the socket.
+  const canAsk = Boolean(session?.id);
 
   /**
    * Why the box is disabled, in the order the checks actually fail.
@@ -299,71 +298,67 @@ export const useCopilotAsk = (session: DialpadSession | null) => {
    * saves the next person that detour.
    */
   const askDisabledReason = useMemo(() => {
-    if (socketOffline) return 'Copilot is offline — the AI socket is not connected';
-    if (agentsLoading) return 'Loading AI agents…';
-    if (noAgent) return 'No AI agent available';
     if (!session?.id) return 'Available once a call is connected';
-    if (!String(session?.AiInfo?.AiAgentId || '').trim()) return 'Select an AI agent above';
-    if (!sessionToken) return 'Copilot has no AI token for this agent';
     return null;
-  }, [
-    socketOffline,
-    agentsLoading,
-    noAgent,
-    session?.id,
-    session?.AiInfo?.AiAgentId,
-    sessionToken,
-  ]);
+  }, [session?.id]);
 
   const ask = useCallback(
     (question: string) => {
       const text = question.trim();
       if (!text) return;
       const current = sessionRef.current;
-      const socket = dialpadAiSocket;
-      const currentAgentId = String(current?.AiInfo?.AiAgentId || '').trim();
       const sessionId = String((current as any)?.activeSessionID || current?.id || '').trim();
-      const token = String(current?.AiInfo?.AiToken || '').trim();
-      // Previously a silent `return` — the send button did nothing and there
-      // was no error anywhere. Say why instead.
-      if (!socket) {
-        toast.error('Copilot is offline — the AI service is not connected.');
+      if (!sessionId) {
+        toast.error('Copilot is available once a call is connected.');
         return;
       }
-      if (!currentAgentId) {
-        toast.error('No AI agent selected for Copilot.');
-        return;
-      }
-      if (!sessionId || !token) {
-        toast.error('Copilot is not ready for this call yet — try again in a moment.');
-        return;
-      }
+      const sipCallId = String(
+        (current as any)?.sipCallId || (current as any)?._request?.call_id || '',
+      ).trim();
 
       const existingChat = Array.isArray(current?.AiInfo?.AiChat) ? current.AiInfo.AiChat : [];
-      // the thread shows what the agent typed…
+      const keepAgent = String(current?.AiInfo?.AiAgentId || '').trim();
+      const keepToken = String(current?.AiInfo?.AiToken || '').trim();
       patchSessionAiInfo(sessionId, {
-        AiAgentId: currentAgentId,
-        AiToken: token,
+        AiAgentId: keepAgent,
+        AiToken: keepToken,
         AiChat: [...existingChat, { me: true, text }],
       });
       setThinking(true);
 
-      // …while the agent model receives it with the call wrapped around it
       const context = buildAskContext(current);
-      const payload = {
-        agentId: currentAgentId,
-        sessionId,
-        token,
-        text: context ? `${context}\n\nAgent's question: ${text}` : text,
+      const append = (entry: Record<string, any>) => {
+        const latest = sessionRef.current;
+        const sid = String(latest?.id || sessionId).trim();
+        if (!sid) return;
+        const chat = Array.isArray(latest?.AiInfo?.AiChat) ? latest.AiInfo.AiChat : [];
+        patchSessionAiInfo(sid, {
+          AiAgentId: String(latest?.AiInfo?.AiAgentId || keepAgent).trim(),
+          AiToken: String(latest?.AiInfo?.AiToken || keepToken).trim(),
+          AiChat: [...chat, entry],
+        });
       };
-      if (!socket.connected) {
-        pendingRef.current = payload;
-        requestDialpadAiSocketAuth(token);
-        return;
-      }
-      socket.emit('question', payload);
+      captainFetch(`${CAPTAIN_API_BASE}/copilot/ask`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ question: text, sipCallId, context }),
+      })
+        .then(async (res: any) => {
+          const body = await res.json().catch(() => null);
+          setThinking(false);
+          if (!res.ok) {
+            append({ answer: captainErrorMessage(body, 'Copilot could not answer right now.') });
+            return;
+          }
+          const answer = normalizeAnswer(body?.data?.result ?? body?.result ?? body);
+          if (answer) append(answer);
+        })
+        .catch(() => {
+          setThinking(false);
+          append({ answer: 'Copilot is unreachable right now — please try again.' });
+        });
     },
-    [dialpadAiSocket, patchSessionAiInfo, requestDialpadAiSocketAuth],
+    [patchSessionAiInfo],
   );
 
   const contextSummary = useMemo(() => {

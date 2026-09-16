@@ -1,0 +1,571 @@
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/product-plans-live.ts
+var product_plans_live_exports = {};
+__export(product_plans_live_exports, {
+  annualSavingPct: () => annualSavingPct,
+  productsFromPlans: () => productsFromPlans,
+  tierAnnual: () => tierAnnual
+});
+module.exports = __toCommonJS(product_plans_live_exports);
+
+// src/lib/product-plans.ts
+var live = (label, detail) => ({
+  label,
+  readiness: "live",
+  ...detail ? { detail } : {}
+});
+var building = (label, detail) => ({
+  label,
+  readiness: "build",
+  ...detail ? { detail } : {}
+});
+var PRODUCTS = [
+  {
+    id: "business-phone",
+    name: "Business phone",
+    summary: "The phone system itself \u2014 numbers, calls, texts, menus and meetings.",
+    tiers: [
+      {
+        id: "phone-standard",
+        name: "Standard",
+        monthlyPerSeat: 20,
+        minimumSeats: 1,
+        who: "A small team that needs a proper phone number and a menu.",
+        features: [
+          live("Unlimited domestic calling"),
+          live("100 text messages a month", "50 picture messages too. Extra texts are charged from your balance."),
+          live("One local number for every person"),
+          live("5 GB of recording storage", "About 85 hours. More at $0.50 a GB."),
+          live("IVR and auto attendant", "Multi-level menus, opening hours and holidays."),
+          live("Voicemail and greetings"),
+          live("Call recording", "Record by hand on any call."),
+          live("AI call summaries", "A written recap after the call ends."),
+          live("Video meetings"),
+          live("Desk phones", "Five brands set themselves up from the portal."),
+          live("Company directory"),
+          live("Up to 3 departments"),
+          live("Call reports"),
+          live("Google Contacts and Sheets"),
+          building("Voicemail transcription", "Read a voicemail instead of playing it.")
+        ]
+      },
+      {
+        id: "phone-pro",
+        name: "Pro",
+        monthlyPerSeat: 32,
+        minimumSeats: 3,
+        who: "A growing business with more than one office or team.",
+        builtOn: "Standard",
+        recommended: true,
+        features: [
+          live("500 text messages a month"),
+          live("Extra local and international numbers"),
+          live("Number stock", "Pick a number from ready inventory and use it in seconds."),
+          live("Extensions and dial by name"),
+          live("Hold queues"),
+          live("Up to 25 departments"),
+          live("Always-on call recording"),
+          live("Call quality reports", "Measured from the switch, not estimated."),
+          live("CRM integrations", "HubSpot, Salesforce, Zoho, Pipedrive, Monday, EspoCRM, Odoo."),
+          live("Microsoft Teams"),
+          live("Zapier"),
+          live("Multiple sites"),
+          building("Live call transcription"),
+          building("Zendesk"),
+          building("Slack"),
+          building("Microsoft 365")
+        ]
+      },
+      {
+        id: "phone-enterprise",
+        name: "Enterprise",
+        monthlyPerSeat: null,
+        minimumSeats: 25,
+        who: "A company with its own identity provider and retention rules.",
+        builtOn: "Pro",
+        features: [
+          live("Single sign-on", "SAML with Okta, Azure or Google. We set it up with you."),
+          live("Unlimited departments and sites"),
+          live("Roles, permissions and admin scope"),
+          live("Priority routing"),
+          live("Custom data retention"),
+          live("Trusted device sign-in", "A device that passed a code skips it for 30 days."),
+          live("Uptime commitment and a named manager")
+        ]
+      }
+    ]
+  },
+  {
+    id: "contact-centre",
+    name: "Contact centre",
+    summary: "For teams whose job is answering \u2014 queues, supervisors and AI on chat.",
+    note: "Every contact centre seat includes a Business phone Pro seat.",
+    tiers: [
+      {
+        id: "cc-essentials",
+        name: "Essentials",
+        monthlyPerSeat: 65,
+        minimumSeats: 3,
+        who: "A support desk that has outgrown a ring group.",
+        builtOn: "Business phone Pro",
+        features: [
+          live("Domestic calling stays included", "Moving somebody onto a contact centre seat does not start a per-minute meter."),
+          live("Automatic call distribution"),
+          live("Blended agents", "The same people take queue calls between outbound campaign calls."),
+          live("Skills-based queues", "Skills with star ratings, widening when nobody is free."),
+          live("Queue reports and wallboards"),
+          live("Monitor, whisper and barge"),
+          live("Call takeover", "A supervisor can take the call over completely."),
+          live("Coaching teams"),
+          live("Blocked numbers", "Block a number, a whole prefix, or anonymous callers."),
+          building("Call transcription")
+        ]
+      },
+      {
+        id: "cc-advanced",
+        name: "Advanced",
+        monthlyPerSeat: 95,
+        minimumSeats: 3,
+        who: "A contact centre that wants AI answering the easy questions.",
+        builtOn: "Essentials",
+        recommended: true,
+        features: [
+          live("AI chat agent", "Answers on its own and hands over with the transcript."),
+          live("Chat widget builder"),
+          live("AI sentiment"),
+          live("In-queue callback", "Keep your place, we ring you back."),
+          live("Post-call surveys"),
+          live("Agent duty, breaks and wrap-up timers"),
+          live("Screen capture", "The agent's screen recorded alongside the call."),
+          live("Call park, pickup and call waiting")
+        ]
+      },
+      {
+        id: "cc-premium",
+        name: "Premium",
+        monthlyPerSeat: 125,
+        minimumSeats: 5,
+        who: "A centre answering on more than one channel, with rosters to run.",
+        builtOn: "Advanced",
+        features: [
+          live("Web chat and Telegram together"),
+          live("Callback scheduling"),
+          live("Routing by number, hours and skill"),
+          live("Coverage, adherence, rosters and time off"),
+          live("Custom data retention"),
+          live("Priority support")
+        ]
+      }
+    ]
+  },
+  {
+    id: "dialer",
+    name: "Dialer",
+    summary: "Outbound campaigns. Three dialing modes, priced on your volume.",
+    note: "Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one \u2014 the two sit side by side and share the same agents. The seat price is quoted on your volume: tell us your list size and how many agents.",
+    includedMinutesPerSeat: 2e3,
+    usage: [
+      {
+        label: "Outbound connected minutes, beyond the pool",
+        rate: 0.012,
+        detail: "Charged on connected time only. A ring that nobody answers costs nothing."
+      },
+      {
+        label: "Inbound connected minutes, beyond the pool",
+        rate: 8e-3
+      }
+    ],
+    tiers: [
+      {
+        id: "dialer-preview",
+        name: "Preview",
+        monthlyPerSeat: null,
+        minimumSeats: 3,
+        who: "High-value lists where the agent must read before calling.",
+        features: [
+          live("2,000 connected minutes a seat", "Pooled across the account, so a quiet agent funds a busy one."),
+          live("Lead shown before the call is placed"),
+          live("Agent chooses to call or skip"),
+          live("Preview and wrap-up timers"),
+          live("Call scripts and dispositions"),
+          live("Lead lists, groups and imports")
+        ]
+      },
+      {
+        id: "dialer-progressive",
+        name: "Progressive",
+        monthlyPerSeat: null,
+        minimumSeats: 3,
+        who: "Steady volume with no dead air between calls.",
+        builtOn: "Preview",
+        recommended: true,
+        features: [
+          live("One call placed per free agent"),
+          live("Answering machine detection"),
+          live("Calling-hour compliance", "Legal calling windows per country."),
+          live("Do-not-call and blocked lists"),
+          live("Attempt limits and retry rules")
+        ]
+      },
+      {
+        id: "dialer-predictive",
+        name: "Predictive",
+        monthlyPerSeat: null,
+        minimumSeats: 5,
+        who: "Large floors that need every agent talking.",
+        builtOn: "Progressive",
+        features: [
+          live("Dials ahead and paces to the answer rate"),
+          live("Abandon-rate control"),
+          live("Two-party consent announcements"),
+          live("Live campaign monitor"),
+          live("Screen capture"),
+          live("Dedicated onboarding")
+        ]
+      }
+    ]
+  },
+  {
+    id: "ai-agent",
+    name: "AI agent",
+    summary: "An AI that answers calls and chats on its own, and hands over when it should.",
+    note: "No seat fee for the agent itself. Every plan already carries free AI minutes and replies \u2014 charging starts only after those run out.",
+    tiers: [
+      {
+        id: "ai-voice",
+        name: "AI voice agent",
+        monthlyPerSeat: 45,
+        minimumSeats: 1,
+        who: "Callers who should be answered the moment they ring.",
+        features: [
+          live("100 voice minutes included", "Then $0.25 a minute."),
+          live("Answers, speaks and takes action"),
+          live("Handoff to a person with the transcript"),
+          live("Recording and transcript on every AI call"),
+          live("Guardrails", "Rules for what the agent may and may not say or do."),
+          live("Test it before you launch it")
+        ]
+      },
+      {
+        id: "ai-chat",
+        name: "AI chat agent",
+        monthlyPerSeat: 25,
+        minimumSeats: 1,
+        who: "A website that gets the same twenty questions all day.",
+        recommended: true,
+        features: [
+          live("1,000 replies included", "Then $0.02 a reply."),
+          live("Web chat and Telegram"),
+          live("Answers from your own documents and FAQs"),
+          live("No-code builder", "Build an agent without a developer.")
+        ]
+      }
+    ]
+  }
+];
+
+// src/lib/pricing-cards.ts
+var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_NAME = {
+  BUSINESS: "Business phone",
+  SUPPORT: "Contact centre",
+  SELL: "Sales dialer",
+  AI: "AI agent"
+};
+var PRODUCT_BLURB = {
+  BUSINESS: "Calls, texts and meetings for the whole company, on any device.",
+  SUPPORT: "Queues, routing and live coaching for a team that answers customers.",
+  SELL: "Dial through a list, keep the talking time, log every outcome.",
+  AI: "An agent that answers chats and calls on its own, day and night."
+};
+var PRODUCT_SLUG = {
+  BUSINESS: "business-phone",
+  SUPPORT: "contact-centre",
+  SELL: "sales-dialer",
+  AI: "ai-agent"
+};
+var SLUG_TO_PRODUCT = (() => {
+  const out = {};
+  for (const p of PRODUCT_ORDER) {
+    out[PRODUCT_SLUG[p]] = p;
+    out[p.toLowerCase()] = p;
+  }
+  out["contact-center"] = "SUPPORT";
+  out["business_phone"] = "BUSINESS";
+  out["sales_dialer"] = "SELL";
+  out["ai_agent"] = "AI";
+  return out;
+})();
+var productOf = (plan) => {
+  const raw = String(plan.product_line || "").trim().toUpperCase();
+  return PRODUCT_ORDER.includes(raw) ? raw : "BUSINESS";
+};
+var billingModelOf = (plan) => {
+  const raw = String(plan.billing_model || "").trim().toUpperCase();
+  return raw === "POOL" || raw === "QUOTE" ? raw : "PER_SEAT";
+};
+var shownOnPricing = (plan) => plan.show_on_pricing === void 0 || plan.show_on_pricing === null || Number(plan.show_on_pricing) === 1 || plan.show_on_pricing === true;
+var adminBullets = (plan) => Array.isArray(plan.pricing_bullets) ? plan.pricing_bullets.map((b) => String(b || "").trim()).filter(Boolean).slice(0, 8) : [];
+var UNLIMITED_THRESHOLD = 999999;
+var num = (v) => {
+  if (v === null || v === void 0 || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+var round2 = (n) => Math.round(n * 100) / 100;
+var costFor = (plan, cycle) => (plan.cost || []).find((c) => c && c.type === cycle) || null;
+var priceView = (plan, cycle) => {
+  if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
+  const monthlyCost = costFor(plan, "MONTHLY");
+  const yearlyCost = costFor(plan, "YEARLY");
+  const monthly = num(monthlyCost?.original_price);
+  if (monthly === null) return { kind: "quote", reason: "no monthly price on the record" };
+  if (monthly < 0) return { kind: "quote", reason: "negative monthly price" };
+  const yearList = num(yearlyCost?.original_price);
+  const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
+  const yearTotal = yearDiscounted !== null && yearDiscounted > 0 ? yearDiscounted : yearList;
+  if (monthly === 0 && (yearTotal === null || yearTotal === 0)) return { kind: "free" };
+  if (monthly === 0) return { kind: "quote", reason: "free month with a paid year" };
+  if (yearList !== null && yearList > 0) {
+    if (yearDiscounted !== null && yearDiscounted > yearList)
+      return { kind: "quote", reason: "discounted year above the list year" };
+    if (yearList < monthly) return { kind: "quote", reason: "a year cheaper than a month" };
+  }
+  if (yearTotal !== null && yearTotal > 0 && yearTotal < monthly)
+    return { kind: "quote", reason: "the year charged is cheaper than a month" };
+  if (cycle === "YEARLY" && yearTotal !== null && yearTotal > 0) {
+    const perMonth = round2(yearTotal / 12);
+    const savePct = perMonth < monthly ? Math.round((1 - perMonth / monthly) * 100) : 0;
+    return {
+      kind: "priced",
+      cycle: "YEARLY",
+      perMonth,
+      perYear: yearTotal,
+      listPerMonth: savePct > 0 ? monthly : null,
+      savePct: savePct > 0 ? savePct : null
+    };
+  }
+  return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+};
+var money = (n) => Number.isInteger(n) ? `$${n.toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+var tierLabel = (plan) => {
+  const t = String(plan.tier || "").trim();
+  return t || null;
+};
+var poolSize = (plan) => {
+  if (billingModelOf(plan) !== "POOL") return null;
+  const n = num(plan.pool_size);
+  return n !== null && n > 0 ? n : null;
+};
+var poolLine = (plan) => {
+  const n = poolSize(plan);
+  return n === null ? null : `${n.toLocaleString("en-US")} conversation${n === 1 ? "" : "s"} a month`;
+};
+var minSeats = (plan) => {
+  if (billingModelOf(plan) !== "PER_SEAT") return 1;
+  const n = num(plan.min_seats);
+  return n !== null && n > 1 ? Math.floor(n) : 1;
+};
+var countryList = (plan) => {
+  const names = (plan.call_countries || []).map((c) => c.country_name || c.country_code_iso2 || "").filter(Boolean);
+  if (!names.length) return "your country";
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.length} countries`;
+};
+var bullets = (plan) => {
+  const own = adminBullets(plan);
+  if (own.length) return own;
+  const model = billingModelOf(plan);
+  if (model === "QUOTE")
+    return [
+      "Everything in the plans beside it, without the seat ceiling",
+      "Volume pricing, invoicing and a signed agreement",
+      "A named contact for onboarding and support"
+    ];
+  const out = [];
+  const view = priceView(plan, "MONTHLY");
+  const pool = poolLine(plan);
+  if (pool) out.push(`${pool.charAt(0).toUpperCase()}${pool.slice(1)}, shared across the company`);
+  const minutes = num(plan.free_calls) ?? 0;
+  const texts = num(plan.free_sms) ?? 0;
+  const numbers = num(plan.did_count) ?? 0;
+  const storage = num(plan.free_storage) ?? 0;
+  const credit = num(plan.credits) ?? 0;
+  const where = countryList(plan);
+  const perUser = model === "PER_SEAT" ? ", per user" : "";
+  if (view.kind === "free") {
+    out.push("No monthly fee, no seat charge");
+    out.push(`Pay per number and per minute in ${where}`);
+  } else if (minutes >= UNLIMITED_THRESHOLD) {
+    out.push(`Unlimited calling in ${where}${perUser}`);
+  } else if (minutes > 0) {
+    out.push(`${minutes.toLocaleString("en-US")} calling minutes a month in ${where}${perUser}`);
+  }
+  if (texts >= UNLIMITED_THRESHOLD) out.push("Unlimited texts");
+  else if (texts > 0) out.push(`${texts.toLocaleString("en-US")} texts a month${perUser}`);
+  if (numbers > 0) out.push(`${numbers} phone number${numbers === 1 ? "" : "s"} included`);
+  const types = (plan.did_number_type || []).map((t) => String(t).toLowerCase());
+  if (types.length) out.push(`${types.map((t) => t === "toll free" ? "toll-free" : t).join(", ")} numbers`.replace(/^./, (c) => c.toUpperCase()));
+  if (storage > 0) out.push(`${storage.toLocaleString("en-US")} GB recording storage`);
+  if (credit > 0) out.push(`${money(credit)} calling credit to start`);
+  if (view.kind !== "free") out.push("Auto attendant, call routing, voicemail and texting");
+  return out;
+};
+var orderPlans = (plans) => {
+  const pos = (p) => {
+    const n = Number(p.sort_order);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const rung = (p) => {
+    const n = Number(p.tier_rank);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const key = (p) => {
+    const v = priceView(p, "MONTHLY");
+    if (v.kind === "free") return 0;
+    if (v.kind === "priced") return v.perMonth;
+    return Number.POSITIVE_INFINITY;
+  };
+  return plans.filter(shownOnPricing).sort((a, b) => {
+    const la = PRODUCT_ORDER.indexOf(productOf(a));
+    const lb = PRODUCT_ORDER.indexOf(productOf(b));
+    if (la !== lb) return la - lb;
+    const ra = rung(a);
+    const rb = rung(b);
+    if (ra !== rb) return ra - rb;
+    const pa = pos(a);
+    const pb = pos(b);
+    if (pa !== pb) {
+      if (pa === 0) return 1;
+      if (pb === 0) return -1;
+      return pa - pb;
+    }
+    return key(a) - key(b);
+  });
+};
+var plansForProduct = (plans, product) => orderPlans(plans).filter((p) => productOf(p) === product);
+
+// src/lib/product-plans-live.ts
+var asPlans = (rows) => (Array.isArray(rows) ? rows : []).filter(
+  (row) => !!row && typeof row === "object" && typeof row.uuid === "string" && !!row.uuid
+);
+var monthlyOf = (plan) => {
+  const view = priceView(plan, "MONTHLY");
+  if (view.kind === "free") return 0;
+  return view.kind === "priced" ? view.perMonth : null;
+};
+var annualOf = (plan) => {
+  const view = priceView(plan, "YEARLY");
+  if (view.kind !== "priced") return null;
+  return view.cycle === "YEARLY" && view.perYear !== null && view.perYear > 0 ? view.perYear : null;
+};
+var minimumSeatsOf = (plan) => {
+  if (billingModelOf(plan) !== "QUOTE") return minSeats(plan);
+  const n = Number(plan.min_seats);
+  return Number.isFinite(n) && n > 1 ? Math.floor(n) : 1;
+};
+var flaggedPopular = (plan) => Number(plan.is_popular) === 1 || plan.is_popular === true;
+var EDITORIAL_FOR_LINE = {
+  BUSINESS: "business-phone",
+  SUPPORT: "contact-centre",
+  SELL: "dialer",
+  AI: "ai-agent"
+};
+var editorialProduct = (line) => PRODUCTS.find((p) => p.id === EDITORIAL_FOR_LINE[line]);
+var lower = (s) => String(s || "").trim().toLowerCase();
+var proseFor = (line, plan, used) => {
+  const product = editorialProduct(line);
+  if (!product) return null;
+  const name = lower(tierLabel(plan)) || lower(plan.plan_name);
+  if (!name) return null;
+  return product.tiers.find((t) => !used.has(t.id) && lower(t.name) === name) || null;
+};
+var featuresFromRecord = (plan) => bullets(plan).map((label) => ({ label, readiness: "live" }));
+var POOL_PRODUCT_NOTE = "Each plan here is a pool of conversations for the whole company, not a seat somebody sits in. The size is how many conversations are included each month.";
+var productsFromPlans = (rows) => {
+  const plans = asPlans(rows);
+  const out = [];
+  for (const line of PRODUCT_ORDER) {
+    const forLine = plansForProduct(plans, line);
+    if (!forLine.length) continue;
+    const editorial = editorialProduct(line);
+    const used = /* @__PURE__ */ new Set();
+    const tiers = [];
+    for (const plan of forLine) {
+      const prose = proseFor(line, plan, used);
+      if (prose) used.add(prose.id);
+      const name = tierLabel(plan) || String(plan.plan_name || "").trim();
+      const pool = poolSize(plan);
+      const description = String(plan.description || "").trim();
+      let builtOn;
+      if (prose?.builtOn) {
+        const withinProduct = (editorial?.tiers || []).some(
+          (t) => lower(t.name) === lower(prose.builtOn)
+        );
+        builtOn = withinProduct ? tiers.length ? tiers[tiers.length - 1].name : void 0 : prose.builtOn;
+      }
+      tiers.push({
+        id: plan.uuid,
+        name,
+        monthlyPerSeat: monthlyOf(plan),
+        annualPrice: annualOf(plan),
+        minimumSeats: minimumSeatsOf(plan),
+        who: prose?.who || description || poolLine(plan) || "",
+        ...builtOn ? { builtOn } : {},
+        features: prose ? prose.features : featuresFromRecord(plan),
+        ...pool ? { poolSize: pool } : {},
+        ...flaggedPopular(plan) ? { recommended: true } : {}
+      });
+    }
+    const everyTierIsAPool = tiers.length > 0 && tiers.every((t) => !!t.poolSize);
+    out.push({
+      id: PRODUCT_SLUG[line],
+      name: PRODUCT_NAME[line],
+      summary: editorial?.summary || PRODUCT_BLURB[line],
+      ...editorial?.note ? { note: editorial.note } : everyTierIsAPool ? { note: POOL_PRODUCT_NOTE } : {},
+      ...editorial?.usage ? { usage: editorial.usage } : {},
+      ...editorial?.includedMinutesPerSeat ? { includedMinutesPerSeat: editorial.includedMinutesPerSeat } : {},
+      tiers
+    });
+  }
+  return out;
+};
+var annualSavingPct = (product) => {
+  let best = 0;
+  for (const tier of product?.tiers || []) {
+    const monthly = tier.monthlyPerSeat;
+    const year = tier.annualPrice;
+    if (monthly === null || monthly <= 0) continue;
+    if (year === null || year === void 0 || year <= 0) continue;
+    const perMonth = year / 12;
+    if (perMonth >= monthly) continue;
+    const pct = Math.round((1 - perMonth / monthly) * 100);
+    if (pct > best) best = pct;
+  }
+  return best;
+};
+var tierAnnual = (tier, flatDiscount) => tier.annualPrice === void 0 ? flatDiscount(tier.monthlyPerSeat) : tier.annualPrice;
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  annualSavingPct,
+  productsFromPlans,
+  tierAnnual
+});

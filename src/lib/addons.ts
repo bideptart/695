@@ -1,9 +1,10 @@
 /* The extras a company can have on top of its plan, and which it already has.
  *
- * An add-on is not a switch on this screen. It is a licence bought per seat, the
- * same way the plan itself is, and it changes what a person's line can do. That
- * distinction matters for the wording: "add" and "remove" here mean buying and
- * returning licences, not flicking something on.
+ * An add-on is not a switch on this screen. It is a licence bought per seat,
+ * per number or per account, the same way the plan itself is, and it changes
+ * what a person's line can do. That distinction matters for the wording: "add"
+ * and "remove" here mean buying and returning licences, not flicking something
+ * on.
  *
  * Two rules shape everything below, and both come from the same place - a
  * billing screen that states something untrue turns into a refund conversation.
@@ -12,23 +13,51 @@
  *   decided by the plan features the platform actually reports, so the badge on
  *   each card is the truth about that account rather than a guess.
  *
- *   No price is invented. Nothing in the API supplies an add-on price, so the
- *   price line says so. A number here that turned out to be wrong would be the
- *   worst kind of wrong: somebody would budget against it.
+ *   No price is typed in here. Every figure comes from one of two places the
+ *   product owner already maintains: the add-on catalogue (`CATALOGUE_ADD_ONS`,
+ *   the same list the pricing page and the example statement read) or, for the
+ *   AI agents, the plan record itself from /api/plan/list - the AI voice and AI
+ *   chat agents are sold as plans of their own since 15 Sep 2026, not as
+ *   add-ons, so their price is whatever the record says today. Anything neither
+ *   source prices says "Not available yet". A number here that turned out to be
+ *   wrong would be the worst kind of wrong: somebody would budget against it.
+ *
+ * The same file works out the "User licences" view for Licences & resources:
+ * the plan seats as quantity × the record's monthly rate, with what each seat
+ * includes nested under it. It lives here rather than in the page because it is
+ * money arithmetic, and money arithmetic gets a test.
  */
 
-import { PLAN_ADD_ONS } from './plan-catalogue';
+import { CATALOGUE_ADD_ONS } from './product-plans';
+import { priceView, productOf } from './pricing-cards';
+import { describeStoredAllowance } from './plan-catalogue';
+import { knownNumber, roundMoney } from './billing-money';
 
-/* The AI voice licence is priced in the plan catalogue, alongside the plans it
- * is sold with. It is read from there rather than typed again here: this file
- * and that one both reach a customer's eyes — one as a card on the Add-ons
- * screen, the other as a row on the plan comparison — and two copies of a price
- * drift apart on the day somebody edits only the copy they happened to open.
- *
- * The lookup is by id and may find nothing. If it ever does, every figure below
- * becomes undefined, which the screen already knows how to say out loud: "Not
- * available yet" is a survivable answer, and an invented price is not. */
-const CATALOGUE_AI_VOICE = PLAN_ADD_ONS.find((entry) => entry.id === 'ai_voice_agent');
+/* Where an add-on hangs on the bill. The reference bill nests per-seat add-ons
+   under the user licence, per-number ones under the numbers, and the rest on
+   their own; the screens group the same way so the bill and the catalogue
+   read alike. */
+export type AddOnGroup = 'seat' | 'number' | 'account';
+
+export const GROUP_LABEL: Record<AddOnGroup, { title: string; blurb: string }> = {
+  seat: { title: 'Per user licence', blurb: 'Bought for each seat, and billed under that seat.' },
+  number: { title: 'Per number', blurb: 'Bought for each number, and billed with the numbers.' },
+  account: { title: 'For the whole account', blurb: 'One per account, not tied to a seat or a number.' },
+};
+
+export const GROUP_ORDER: AddOnGroup[] = ['seat', 'number', 'account'];
+
+/* Which source prices this add-on. A catalogue entry is looked up by its id; a
+   plan is looked up on the live plan list by product line and tier, and the
+   allowance fields name which columns on that record say what is included and
+   what a unit costs past it. */
+export type PriceSource =
+  | { kind: 'catalogue'; id: string }
+  | {
+      kind: 'plan';
+      tier: string;
+      allowance: { includedField: string; rateField: string; unit: string };
+    };
 
 export interface AddOn {
   id: string;
@@ -38,8 +67,10 @@ export interface AddOn {
   /* What a customer stops paying for, or stops doing by hand, if they take it.
      This is the line that tells somebody whether it is worth the money. */
   replaces: string;
-  /* How it is charged, in words. Not a price - see the header. */
+  /* How it is charged, in words. Derived from the source's unit, not typed. */
   billing: string;
+  group: AddOnGroup;
+  source: PriceSource;
   /* The plan-feature path that says whether this account already has it, read
      from what the platform reports. Left unset where the platform has no flag
      of its own for this add-on - then the honest answer is "we cannot tell",
@@ -49,12 +80,15 @@ export interface AddOn {
   /* Extra detail worth expanding, where there is any. */
   detail?: string[];
 
-  /* Price in US dollars per month. Set by the product owner - there is still no
-     catalogue endpoint, so these live here until there is one. When that
-     endpoint arrives this is the field that must come from it, because a price
-     kept in two places drifts, and the copy customers budget against is the one
-     that must be right. */
+  /* False where the add-on is designed but not built (the catalogue says so),
+     or where a plan-priced add-on's record is not on the plan list. The screen
+     says "Not available yet" and prints no price. */
+  available: boolean;
+  /* Price in US dollars per month, from the source. Undefined means the source
+     has no price, and the screen says so. */
   monthlyPrice?: number;
+  /* What the price is charged against, from the source ("seat a month"). */
+  per?: string;
   /* What the monthly price includes, and in what unit. */
   included?: number;
   includedUnit?: string;
@@ -86,144 +120,227 @@ export const estimateMonthlyCost = (
   return { total: Math.round((base + overage) * 100) / 100, base, overage, overUnits };
 };
 
-/* The catalogue.
+/* ------------------------------------------------------------ the catalogue */
+
+interface Prose {
+  id: string;
+  replaces: string;
+  group: AddOnGroup;
+  featureKey?: string;
+  detail?: string[];
+}
+
+/* A card priced by the catalogue. Name, summary, price, unit and availability
+   all come from the catalogue entry; only the customer-facing "what it saves
+   you" line and the entitlement flag are written here. If the id finds no
+   entry the card comes back nameless and unavailable, which the test catches
+   - better than a typo quietly producing a card with an invented price. */
+const fromCatalogue = (catalogueId: string, prose: Prose): AddOn => {
+  const entry = CATALOGUE_ADD_ONS.find((candidate) => candidate.id === catalogueId);
+  const available = Boolean(entry?.available);
+  return {
+    id: prose.id,
+    name: entry?.name ?? '',
+    summary: entry?.summary ?? '',
+    replaces: prose.replaces,
+    billing: entry ? `Charged per ${entry.per}.` : 'Not available yet.',
+    group: prose.group,
+    source: { kind: 'catalogue', id: catalogueId },
+    featureKey: prose.featureKey,
+    detail: prose.detail,
+    available,
+    /* A price on an unbuilt add-on is a price nobody can pay. */
+    monthlyPrice: available && entry && entry.price !== null ? entry.price : undefined,
+    per: entry?.per,
+  };
+};
+
+/* A card priced by a plan record. Nothing is known until the plan list is read,
+   so the static entry is unavailable and unpriced; `pricedAddOns` fills it in. */
+const fromPlan = (
+  tier: string,
+  summary: string,
+  allowance: { includedField: string; rateField: string; unit: string },
+  prose: Prose,
+): AddOn => ({
+  id: prose.id,
+  name: tier,
+  summary,
+  replaces: prose.replaces,
+  billing: 'Bought per seat, monthly, as a licence of its own.',
+  group: prose.group,
+  source: { kind: 'plan', tier, allowance },
+  featureKey: prose.featureKey,
+  detail: prose.detail,
+  available: false,
+});
+
+/* The catalogue, as cards.
  *
- * Each entry is tied to a capability this platform genuinely has, and to the
- * plan-feature key that reports whether a given company has it. Nothing here
- * describes something the product cannot do - a catalogue of things we do not
- * sell would be a list of disappointments. */
+ * One card per catalogue entry, plus the two AI agents. Nothing here describes
+ * something the catalogue does not sell - the plan's own modules (campaigns,
+ * monitoring, reports, video) are plan features, and Modules & access already
+ * says which of those this account has. Listing them here with no price told a
+ * customer they were extras nobody could buy yet, when they come with the
+ * plan. */
 export const ADD_ONS: AddOn[] = [
-  {
+  /* --- per seat --- */
+  fromCatalogue('international', {
     id: 'international',
-    name: 'Global unlimited calling',
-    summary: '8,000 international minutes a month, instead of paying for each one.',
-    replaces: 'Replaces per-minute charges for calls abroad, up to 8,000 minutes.',
-    billing: 'Bought per seat, monthly.',
+    group: 'seat',
+    replaces: 'Replaces per-minute charges for landline calls to the countries your plan already covers.',
     featureKey: 'calling_rates',
-    monthlyPrice: 20,
-    included: 8000,
-    includedUnit: 'minutes',
-    overageRate: 0.02,
     detail: [
-      'Calls abroad are charged per minute today. This turns that into one predictable monthly figure.',
-      'Past 8,000 minutes, calls carry on at your usual per-country rate rather than being blocked.',
+      'Adds to the pooled international minutes your plan includes; the pool is shared across the account.',
+      'Past the pool, calls carry on at the per-country rate on the destinations page rather than being blocked.',
       'Unused minutes do not carry over to the following month.',
     ],
-  },
-  {
-    id: 'numbers',
-    name: 'Extra and toll-free numbers',
-    summary: 'More numbers than your plan includes, including toll-free ones.',
-    replaces: 'Replaces buying numbers one at a time as you need them.',
-    billing: 'Bought per number, monthly.',
-    featureKey: 'virtual_numbers',
-  },
-  {
+  }),
+  fromCatalogue('ai-copilot', {
     id: 'ai',
-    name: 'AI assistance',
-    summary: 'Live transcription, call summaries and the AI receptionist.',
-    replaces: 'Replaces writing up calls by hand, and having somebody answer and transfer every call.',
-    billing: 'Bought per seat, monthly.',
+    group: 'seat',
+    replaces: 'Replaces writing up calls by hand.',
     featureKey: 'ai',
-  },
-  {
-    id: 'ai_voice',
-    name: 'AI voice',
-    /* The allowance is written into the sentence from the catalogue, not
-       alongside it. This card used to promise 50 minutes in its summary and
-       charge for anything past 100 two lines further down - the same card
-       disagreeing with itself about what somebody had bought. */
-    summary: `${(CATALOGUE_AI_VOICE?.included?.units ?? 0).toLocaleString()} minutes a month of an AI voice answering and speaking to callers.`,
-    replaces: 'Replaces somebody having to pick up simply to find out what a caller wants.',
-    billing: 'Bought per seat, monthly.',
-    /* No featureKey on purpose. This is bought separately from AI assistance and
-       the platform reports no flag of its own for it, so the card says it cannot
-       tell rather than borrowing the AI flag and claiming you have it. */
-    monthlyPrice: CATALOGUE_AI_VOICE?.monthlyPrice,
-    included: CATALOGUE_AI_VOICE?.included?.units,
-    includedUnit: CATALOGUE_AI_VOICE?.included?.unit,
-    overageRate: CATALOGUE_AI_VOICE?.overageRate,
-    detail: [
-      'Past the included minutes it keeps working, and each further minute is charged at the rate shown above.',
-      'Every minute costs real money to run - speech recognition, the model and the voice - so the rate covers that rather than being set to look cheap.',
-    ],
-  },
-  {
-    id: 'quality',
-    name: 'Quality scoring and coaching',
-    summary: 'Score calls automatically, measure how satisfied callers were, and prompt agents while they talk.',
-    replaces: 'Replaces listening back to calls one at a time to mark them.',
-    billing: 'Bought per seat, monthly, for the people being scored.',
-    featureKey: 'monitoring_features',
-    detail: [
-      'Calls are scored against your own checklist rather than a supervisor working through recordings.',
-      'Caller satisfaction is worked out from the conversation, so you hear about a bad call without waiting for a survey.',
-    ],
-  },
-  {
-    id: 'monitoring',
-    name: 'Live monitoring',
-    summary: 'Listen to a live call, whisper to the agent, or join it.',
-    replaces: 'Replaces sitting next to somebody to train them.',
-    billing: 'Bought per seat, monthly, for the people who supervise.',
-    featureKey: 'monitoring',
-  },
-  {
-    id: 'contact_centre',
-    name: 'Advanced call handling',
-    summary: 'Route by skill, offer callers a call back instead of holding, and give agents time to write up.',
-    replaces: 'Replaces a single queue that rings everybody the same way.',
-    billing: 'Bought per seat, monthly, for the people answering.',
-    featureKey: 'advance_call_management',
-    detail: [
-      'Skills routing sends a caller to somebody who can actually help rather than whoever is free.',
-      'A call back means somebody keeps their place in the queue without holding the line.',
-      'Wrap-up time keeps the next call away until the last one is written up.',
-    ],
-  },
-  {
-    id: 'campaigns',
-    name: 'Outbound campaigns',
-    summary: 'Work through a list of numbers automatically instead of dialling each one.',
-    replaces: 'Replaces dialling from a spreadsheet.',
-    billing: 'Bought per seat, monthly, for the people making the calls.',
-    featureKey: 'campaign',
-  },
-  {
-    id: 'reports',
-    name: 'Advanced reporting',
-    summary: 'Deeper reporting on calls, queues and people than the standard screens.',
-    replaces: 'Replaces exporting call logs and building the report yourself.',
-    billing: 'Bought per company, monthly.',
-    featureKey: 'reports',
-  },
-  {
-    id: 'omni_channel',
-    name: 'Messaging channels',
-    summary: 'Handle social and messaging conversations beside your calls.',
-    replaces: 'Replaces watching several separate inboxes.',
-    billing: 'Bought per seat, monthly.',
-    featureKey: 'omni_channel',
-  },
-  {
+  }),
+  fromCatalogue('screen-capture', {
+    id: 'screen_capture',
+    group: 'seat',
+    replaces: 'Replaces asking an agent what was on their screen when a call went wrong.',
+    /* No featureKey: the platform reports no flag of its own for screen capture,
+       so the card says it cannot tell rather than borrowing the monitoring flag. */
+  }),
+  fromPlan(
+    'AI voice agent',
+    'An AI voice that answers and speaks to callers, sold as a licence of its own.',
+    { includedField: 'ai_call_free_minutes', rateField: 'ai_call_rate', unit: 'minutes' },
+    {
+      id: 'ai_voice',
+      group: 'seat',
+      replaces: 'Replaces somebody having to pick up simply to find out what a caller wants.',
+      /* No featureKey on purpose. This is bought separately from AI copilot and
+         the platform reports no flag of its own for it. */
+      detail: [
+        'Past the included minutes it keeps working, and each further minute is charged at the rate shown.',
+        'Every minute costs real money to run - speech recognition, the model and the voice - so the rate covers that rather than being set to look cheap.',
+      ],
+    },
+  ),
+  fromPlan(
+    'AI chat agent',
+    'An AI that answers web chat and messaging on its own, sold as a licence of its own.',
+    { includedField: 'ai_message_free_reply', rateField: 'ai_message_rate', unit: 'replies' },
+    {
+      id: 'ai_chat',
+      group: 'seat',
+      replaces: 'Replaces somebody answering the same twenty questions all day.',
+      detail: ['Past the included replies it keeps answering, and each further reply is charged at the rate shown.'],
+    },
+  ),
+
+  /* --- per number --- */
+  fromCatalogue('toll-free', {
+    id: 'toll_free',
+    group: 'number',
+    replaces: 'Replaces callers paying to reach you.',
+  }),
+  fromCatalogue('extra-number', {
+    id: 'extra_number',
+    group: 'number',
+    replaces: 'Replaces sharing one number across a whole team.',
+    featureKey: 'virtual_numbers',
+  }),
+  fromCatalogue('spam-watch', {
+    id: 'spam_watch',
+    group: 'number',
+    replaces: 'Replaces finding out your number is flagged when nobody answers it any more.',
+  }),
+  fromCatalogue('fax', {
     id: 'fax',
-    name: 'Internet fax',
-    summary: 'Send and receive faxes without a fax machine or a separate line.',
+    group: 'number',
     replaces: 'Replaces a physical fax line.',
-    billing: 'Bought per number, monthly.',
-    featureKey: 'messages',
-  },
-  {
-    id: 'video',
-    name: 'Video meetings',
-    summary: 'Meetings with screen sharing, from the same app as the phone.',
-    replaces: 'Replaces a separate meetings subscription.',
-    billing: 'Bought per seat, monthly.',
-    featureKey: 'video',
-  },
+  }),
+  fromCatalogue('porting', {
+    id: 'porting',
+    group: 'number',
+    replaces: 'Replaces telling everyone your new number.',
+  }),
+
+  /* --- for the whole account --- */
+  fromCatalogue('storage', {
+    id: 'storage',
+    group: 'account',
+    replaces: 'Replaces deleting old recordings to make room.',
+  }),
+  fromCatalogue('compliance', {
+    id: 'compliance',
+    group: 'account',
+    replaces: 'Replaces texts that never arrive because the carrier filtered them.',
+  }),
+  fromCatalogue('room-device', {
+    id: 'room_device',
+    group: 'account',
+    replaces: 'Replaces a personal seat sitting in a meeting room.',
+  }),
+  fromCatalogue('large-meeting', {
+    id: 'large_meeting',
+    group: 'account',
+    replaces: 'Replaces a separate webinar subscription.',
+  }),
 ];
 
-export type AddOnState = 'included' | 'not-included' | 'unknown';
+/* ------------------------------------------------------- plan-priced cards */
+
+/* The plan record an AI agent card is priced from: the row on the live plan list
+   with product line AI and that tier. The tier is the contract; the plan name
+   is accepted as a fallback for a record written before the tier column
+   existed. */
+export const findAgentPlan = (planRows: unknown, tier: string): any => {
+  const rows = Array.isArray(planRows) ? (planRows as any[]) : [];
+  const wanted = tier.trim().toLowerCase();
+  return (
+    rows.find((row) => productOf(row) === 'AI' && String(row?.tier ?? '').trim().toLowerCase() === wanted) ??
+    rows.find((row) => productOf(row) === 'AI' && String(row?.plan_name ?? '').trim().toLowerCase() === wanted) ??
+    null
+  );
+};
+
+const withPlanPrice = (addOn: AddOn, plan: any): AddOn => {
+  if (addOn.source.kind !== 'plan') return addOn;
+  if (!plan) return addOn;
+  const { allowance } = addOn.source;
+  /* priceView applies the same refusals the pricing page does (a quoted plan,
+     a missing or negative month), so this card cannot print a figure the
+     pricing page would not. */
+  const view = priceView(plan, 'MONTHLY');
+  const included = knownNumber(plan?.[allowance.includedField]);
+  const rate = knownNumber(plan?.[allowance.rateField]);
+  return {
+    ...addOn,
+    name: String(plan?.plan_name ?? '').trim() || addOn.name,
+    available: true,
+    monthlyPrice: view.kind === 'priced' ? view.perMonth : undefined,
+    per: 'seat a month',
+    included: included ?? undefined,
+    includedUnit: allowance.unit,
+    overageRate: rate ?? undefined,
+  };
+};
+
+/* The cards with every price filled in: catalogue prices are already on the
+   static list; the AI agents are priced from the plan rows passed in. With no
+   rows the agents stay unpriced and unavailable, which the screen says out
+   loud rather than guessing. */
+export const pricedAddOns = (planRows: unknown, addOns: AddOn[] = ADD_ONS): AddOn[] =>
+  addOns.map((addOn) =>
+    addOn.source.kind === 'plan' ? withPlanPrice(addOn, findAgentPlan(planRows, addOn.source.tier)) : addOn,
+  );
+
+export const addOnsInGroup = (addOns: AddOn[], group: AddOnGroup): AddOn[] =>
+  addOns.filter((addOn) => addOn.group === group);
+
+/* ------------------------------------------------------------- entitlement */
+
+export type AddOnState = 'included' | 'not-included' | 'unknown' | 'unavailable';
 
 /* Whether this company already has an add-on.
  *
@@ -231,8 +348,11 @@ export type AddOnState = 'included' | 'not-included' | 'unknown';
  * what the plan includes - the call has not returned, or the shape is not what
  * we expect - then saying "not included" would be a guess, and somebody could
  * buy a thing they already have on the strength of it.
+ *
+ * `unavailable` is different again: nobody has it because it is not built yet.
  */
 export const addOnState = (features: any, addOn: AddOn): AddOnState => {
+  if (!addOn.available) return 'unavailable';
   /* No flag exists for this one, so nothing can be concluded about it. */
   if (!addOn.featureKey) return 'unknown';
   if (!features || typeof features !== 'object') return 'unknown';
@@ -255,7 +375,11 @@ export const addOnState = (features: any, addOn: AddOn): AddOnState => {
 export const STATE_LABEL: Record<AddOnState, string> = {
   included: 'On your plan',
   'not-included': 'Not on your plan',
-  unknown: 'Not available yet',
+  /* Not "Not available yet": that phrase is reserved for things nobody can buy,
+     and a card wearing it for the wrong reason would tell a customer a $12
+     number cannot be had. */
+  unknown: 'Cannot tell from your plan',
+  unavailable: 'Not available yet',
 };
 
 /* A one-line summary for the top of the screen. Counting only what is known,
@@ -263,20 +387,124 @@ export const STATE_LABEL: Record<AddOnState, string> = {
 export const countByState = (
   features: any,
   addOns: AddOn[] = ADD_ONS,
-): { included: number; notIncluded: number; unknown: number } => {
-  const counts = { included: 0, notIncluded: 0, unknown: 0 };
+): { included: number; notIncluded: number; unknown: number; unavailable: number } => {
+  const counts = { included: 0, notIncluded: 0, unknown: 0, unavailable: 0 };
   addOns.forEach((addOn) => {
     const state = addOnState(features, addOn);
     if (state === 'included') counts.included += 1;
     else if (state === 'not-included') counts.notIncluded += 1;
+    else if (state === 'unavailable') counts.unavailable += 1;
     else counts.unknown += 1;
   });
   return counts;
 };
 
-/* Nothing in the API supplies an add-on price, so this exists to be honest about
-   that in one place rather than in six. When a catalogue endpoint arrives, this
-   is the only function that needs to change. */
+/* What the price line says when there is no price to print, in one place rather
+   than in six. */
 export const priceText = (): string => 'Not available yet';
 
+/* There is still no self-serve purchase for add-ons in this UI. The only buying
+   endpoint, /api/user/buy-license, buys seats of the company's plan - it takes a
+   seat count and a payment, and no add-on id - so a button here would have
+   nothing to call. (The endpoint prices the seats itself; that was fixed, and
+   is no longer the reason.) */
 export const canPurchaseHere = (): boolean => false;
+
+/* ------------------------------------------------------ user licences view */
+
+export interface LicenceLine {
+  label: string;
+  detail?: string;
+  /* Nested lines sit under the licence they belong to, as on the bill. */
+  nested?: boolean;
+  qty?: number | null;
+  rate?: number | null;
+  /* null means "not priced"; the screen prints "Included" for nested lines and
+     "Not available yet" for the licence itself. */
+  amount: number | null;
+}
+
+export interface LicenceView {
+  planName: string;
+  seats: number | null;
+  /* Per seat, per month, from the record's MONTHLY cost row. */
+  rate: number | null;
+  /* Why the rate is null, in the customer's words; empty when it is not. */
+  rateNote: string | null;
+  /* seats × rate, when both are known. */
+  monthly: number | null;
+  /* True when the account is billed yearly, so the monthly figure is the list
+     rate rather than what the next bill takes. */
+  billedYearly: boolean;
+  lines: LicenceLine[];
+}
+
+/* The record columns that describe what a seat includes, in the order they
+   appear on the bill. `perSeat` says whether the allowance is granted for
+   every seat or once for the account; the wording changes with it, because
+   "5 GB with each seat" would promise five times the storage the plan gives. */
+const INCLUDED_FIELDS: { field: string; label: string; unit: string; perSeat: boolean }[] = [
+  { field: 'free_calls', label: 'Domestic calling', unit: 'minutes', perSeat: true },
+  { field: 'free_sms', label: 'Text messages', unit: 'texts', perSeat: true },
+  { field: 'intl_pool_minutes', label: 'International landline minutes, pooled', unit: 'minutes', perSeat: true },
+  { field: 'ai_message_free_reply', label: 'AI replies', unit: 'replies', perSeat: true },
+  { field: 'ai_call_free_minutes', label: 'AI voice minutes', unit: 'minutes', perSeat: true },
+  { field: 'free_storage', label: 'Recording storage', unit: 'GB', perSeat: false },
+];
+
+const present = (value: unknown): boolean => value !== null && value !== undefined && value !== '';
+
+/* What each seat includes, from the plan record. Only columns the record
+   actually carries are listed - a row of "Not available yet" for a column the
+   product does not have is noise, not honesty. */
+export const includedLines = (planRecord: any): LicenceLine[] =>
+  INCLUDED_FIELDS.filter((entry) => present(planRecord?.[entry.field])).map((entry) => ({
+    label: entry.label,
+    detail: `${describeStoredAllowance(planRecord[entry.field], entry.unit)} ${entry.perSeat ? 'with each seat' : 'on the account'}, each month.`,
+    nested: true,
+    amount: null,
+  }));
+
+export const userLicenceView = (input: {
+  /* the company's own row from /api/plan/list, when it can be found */
+  planRecord?: any;
+  /* current_plan_details from /api/user/current-plan-detail */
+  planDetail?: any;
+  /* license_detail.total_licenses, else current_plan_details.licenses */
+  seats: unknown;
+}): LicenceView => {
+  const record = input.planRecord ?? null;
+  const detail = input.planDetail ?? {};
+  const planName = String(record?.plan_name ?? detail?.plan_name ?? '').trim() || 'Current plan';
+  const seats = knownNumber(input.seats);
+
+  let rate: number | null = null;
+  let rateNote: string | null = null;
+  if (!record) {
+    rateNote = 'Your plan could not be matched to a plan on the list, so the seat price is not shown.';
+  } else {
+    const view = priceView(record, 'MONTHLY');
+    if (view.kind === 'priced') rate = view.perMonth;
+    else if (view.kind === 'free') rate = 0;
+    else rateNote = 'This plan is priced on a quote, so there is no list price per seat.';
+  }
+
+  const monthly = seats !== null && rate !== null ? roundMoney(seats * rate) : null;
+  const billedYearly = knownNumber(detail?.plan_duration) === 12;
+
+  const lines: LicenceLine[] = [
+    {
+      label: seats !== null ? `${planName} — ${seats} ${seats === 1 ? 'seat' : 'seats'}` : planName,
+      detail:
+        rate !== null && seats !== null
+          ? `${seats} × $${rate.toFixed(2)} a seat, a month${billedYearly ? ' at list price; this account is billed yearly' : ''}.`
+          : undefined,
+      qty: seats,
+      rate,
+      amount: monthly,
+    },
+    ...includedLines(record),
+  ];
+
+  return { planName, seats, rate, rateNote, monthly, billedYearly, lines };
+};

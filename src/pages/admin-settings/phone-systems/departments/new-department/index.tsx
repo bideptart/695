@@ -137,7 +137,7 @@ const TABS_ORDER = [
   DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION,
 ];
 
-const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
+const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyChange }: any) => {
   const queryClient = useQueryClient();
   const { user } = useUser();
   const { user_info } = user || {};
@@ -211,8 +211,25 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
     watch,
     trigger,
     setValue,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = formInstance;
+
+  /* Not `isDirty` alone: the member picker, ring-strategy and manager
+     pickers all write through `setValue` with no `shouldDirty`, so adding or
+     removing someone from the list would not otherwise register. Comparing
+     the member count against what this department actually opened with
+     catches that without needing to diff every field. */
+  const openedWithMemberCount =
+    dedupeMembers(
+      (typeof rowData?.members === 'string' ? parseJSON(rowData?.members) : rowData?.members) ||
+        [],
+    )?.length || 0;
+  const watchedMemberCount = (watch('members') || []).length;
+  const hasUnsavedChanges = isDirty || watchedMemberCount !== openedWithMemberCount;
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges);
+  }, [hasUnsavedChanges]);
 
   const handleTabChange = async (nextTab: string) => {
     const currentIndex = TABS_ORDER.indexOf(currentStep);
@@ -569,7 +586,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
             <div className="min-h-0 flex-1 overflow-y-auto pr-1">{stepLookUp?.[currentStep]}</div>
             <div className="border-t border-gray-200 pt-2 sm:pt-3">
               <div className="hidden items-center justify-between gap-2 lg:flex">
-                <Button variant={'transparent'} type="button" onClick={() => setDrawerState(false)}>
+                <Button variant={'transparent'} type="button" onClick={() => (onCancel ? onCancel() : setDrawerState(false))}>
                   Cancel
                 </Button>
                 <div className="flex items-center gap-2">
@@ -598,7 +615,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData }: any) => {
                   <Button
                     variant={'transparent'}
                     type="button"
-                    onClick={() => setDrawerState(false)}
+                    onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
                     className="shrink-0"
                   >
                     Cancel

@@ -23,6 +23,8 @@ import { telegramChannelInitialValues, telegramChannelSchema } from '../constant
 import { Label } from '@/components/ui/label';
 import { useEffect, useState } from 'react';
 import { CircleCheckIcon, Trash2 } from 'lucide-react';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Switch } from '@/components/ui/switch';
 import { useUser } from '@/hooks/use-user';
 
@@ -35,7 +37,7 @@ const TelegramChannel = () => {
     control,
     handleSubmit,
     reset,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<any>({
     defaultValues: telegramChannelInitialValues,
     resolver: yupResolver(telegramChannelSchema),
@@ -142,7 +144,6 @@ const TelegramChannel = () => {
     );
 
   const isTelegramConnected = !!telegramData;
-  console.log(isTelegramConnected, 'isTelegramConnected', channelList);
 
   const syncTelegramForm = () => {
     const { token = '', username = '' } = telegramData || {};
@@ -152,6 +153,17 @@ const TelegramChannel = () => {
   useEffect(() => {
     syncTelegramForm();
   }, [telegramData, reset]);
+
+  const { attemptClose: attemptCloseTelegramModal, discardConfirmProps: telegramDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty,
+      onClose: () => {
+        setIsTelegramModalOpen(false);
+        syncTelegramForm();
+      },
+      headerText: 'Discard this bot connection?',
+      message: "The bot username and token you entered won't be saved.",
+    });
 
   return (
     <div>
@@ -186,19 +198,19 @@ const TelegramChannel = () => {
             </div>
           ) : (
             <div
-              className={`flex items-center gap-2 p-3 rounded-lg ${isTelegramConnected ? 'bg-green-50' : 'bg-yellow-50'}`}
+              className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-1 ${isTelegramConnected ? 'bg-green-50' : 'bg-amber-50'}`}
             >
-              <div className={isTelegramConnected ? 'text-green-600' : 'text-yellow-600'}>
+              <div className={isTelegramConnected ? 'text-green-600' : 'text-amber-600'}>
                 {isTelegramConnected ? (
-                  <CircleCheckIcon className="w-5 h-5" />
+                  <CircleCheckIcon className="h-3.5 w-3.5" />
                 ) : (
-                  <Warning className="w-4 h-4" />
+                  <Warning className="h-3.5 w-3.5" />
                 )}
               </div>
 
               <p
-                className={`font-medium text-sm leading-relaxed ${
-                  isTelegramConnected ? 'text-green-600' : 'text-yellow-600'
+                className={`text-xs font-medium ${
+                  isTelegramConnected ? 'text-green-700' : 'text-amber-700'
                 }`}
               >
                 {isTelegramConnected ? 'Telegram is connected' : 'Setup required'}
@@ -262,10 +274,11 @@ const TelegramChannel = () => {
       <Dialog
         open={isTelegramModalOpen}
         onOpenChange={(open) => {
-          setIsTelegramModalOpen(open);
-          if (!open) {
-            syncTelegramForm();
+          if (open) {
+            setIsTelegramModalOpen(true);
+            return;
           }
+          attemptCloseTelegramModal();
         }}
       >
         <DialogContent className="w-[520px] max-w-[95vw] p-0 overflow-hidden border-gray-200">
@@ -312,6 +325,8 @@ const TelegramChannel = () => {
                     render={({ field }) => (
                       <Input
                         {...field}
+                        type="password"
+                        showEye
                         label="3. Enter Bot token"
                         placeholder="Enter"
                         className="text-sm"
@@ -369,6 +384,8 @@ const TelegramChannel = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertConfirm {...telegramDiscardConfirmProps} />
     </div>
   );
 };

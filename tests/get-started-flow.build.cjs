@@ -28,11 +28,14 @@ __export(get_started_flow_exports, {
   RAIL_LABELS: () => RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS: () => RESEND_COOLDOWN_SECONDS,
   SIGNUP_CYCLES: () => SIGNUP_CYCLES,
+  SIGNUP_NUMBER_COUNTRIES: () => SIGNUP_NUMBER_COUNTRIES,
+  SIGNUP_NUMBER_COUNTRY_FALLBACK: () => SIGNUP_NUMBER_COUNTRY_FALLBACK,
   accountCheckPayload: () => accountCheckPayload,
   accountProblems: () => accountProblems,
   accountServerError: () => accountServerError,
   buyNumberPayload: () => buyNumberPayload,
   buyNumberProblems: () => buyNumberProblems,
+  choosePlan: () => choosePlan,
   clampSeats: () => clampSeats,
   companyNameHint: () => companyNameHint,
   countdownLabel: () => countdownLabel,
@@ -42,6 +45,7 @@ __export(get_started_flow_exports, {
   emailLooksValid: () => emailLooksValid,
   existsReason: () => existsReason,
   isFreePlan: () => isFreePlan,
+  isSignupNumberCountry: () => isSignupNumberCountry,
   joinNames: () => joinNames,
   money: () => money,
   nextStep: () => nextStep,
@@ -58,6 +62,7 @@ __export(get_started_flow_exports, {
   phonePlaceholder: () => phonePlaceholder,
   phonePrefix: () => phonePrefix,
   phoneWithPrefix: () => phoneWithPrefix,
+  planHasTrial: () => planHasTrial,
   planLinkNote: () => planLinkNote,
   planSellable: () => planSellable,
   prettyNumber: () => prettyNumber,
@@ -80,16 +85,17 @@ __export(get_started_flow_exports, {
   subtotal: () => subtotal,
   trialEndsOn: () => trialEndsOn,
   trialHeading: () => trialHeading,
+  trialNeedsCard: () => trialNeedsCard,
   trialNoun: () => trialNoun,
   trialPlanOf: () => trialPlanOf,
   withStep: () => withStep
 });
 module.exports = __toCommonJS(get_started_flow_exports);
-const stepsFor = (path) => path === "trial" ? (
+const stepsFor = (path, options = {}) => path === "trial" ? (
   /* A card is asked for before the trial starts (saved, not charged) so the
      plan carries on by itself when the trial ends - the shape most paid
-     business tools use. */
-  ["account", "verify", "team", "payment", "creating", "number"]
+     business tools use. The super-admin can switch it off per plan. */
+  options.trialNeedsCard === false ? ["account", "verify", "team", "creating", "number"] : ["account", "verify", "team", "payment", "creating", "number"]
 ) : path === "free" ? (
   /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
   ["account", "verify", "creating", "number"]
@@ -106,22 +112,23 @@ const RAIL_LABELS = {
   done: "Number",
   exists: "Account"
 };
-const railIndexFor = (path, step) => {
-  const list = stepsFor(path);
+const railIndexFor = (path, step, options = {}) => {
+  const list = stepsFor(path, options);
   if (step === "exists") return list.indexOf("account");
   if (step === "done") return list.length;
   return list.indexOf(step);
 };
-const nextStep = (path, current) => {
-  const list = stepsFor(path);
+const nextStep = (path, current, options = {}) => {
+  const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i >= 0 && i < list.length - 1 ? list[i + 1] : null;
 };
-const prevStep = (path, current) => {
-  const list = stepsFor(path);
+const prevStep = (path, current, options = {}) => {
+  const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i > 0 ? list[i - 1] : null;
 };
+const trialNeedsCard = (plan) => plan?.trial_requires_card !== "N";
 const seatPricePerMonth = (plan, cycle) => {
   const row = (plan?.cost || []).find((c) => c.type === cycle);
   if (!row) return 0;
@@ -176,8 +183,18 @@ const planSellable = (plan) => {
   if (y && y.list > 0 && (y.list < m.list || y.charged > y.list)) return false;
   return true;
 };
-const trialPlanOf = (plans) => plans.find((p) => Number(p.trial_period) > 0) || null;
-const effectivePath = (path, plan) => path === "buy" && isFreePlan(plan) ? "free" : path;
+const planHasTrial = (plan) => Number(plan?.trial_period) > 0;
+const trialPlanOf = (plans) => plans.find((p) => planHasTrial(p) && planSellable(p)) || null;
+const choosePlan = (plans, planUuid, linkPath) => {
+  const hit = planUuid ? plans.find((p) => p.uuid === planUuid) || null : null;
+  if (hit && (planSellable(hit) || isFreePlan(hit))) return hit;
+  const buyable = plans.filter((p) => planSellable(p));
+  return (linkPath === "trial" ? trialPlanOf(buyable) : null) || buyable[0] || null;
+};
+const effectivePath = (path, plan) => {
+  if (path === "trial" && plan && !planHasTrial(plan)) path = "buy";
+  return path === "buy" && isFreePlan(plan) ? "free" : path;
+};
 const trialEndsOn = (plan, from = /* @__PURE__ */ new Date()) => {
   const days = Math.max(0, Math.floor(Number(plan?.trial_period) || 0));
   const d = new Date(from.getTime() + days * 864e5);
@@ -274,20 +291,23 @@ const numberScreenState = (result, planUuid, didCountries = []) => {
     accessToken: token
   };
 };
+const SIGNUP_NUMBER_COUNTRIES = ["US"];
+const SIGNUP_NUMBER_COUNTRY_FALLBACK = { label: "United States", value: "US" };
+const isSignupNumberCountry = (iso) => SIGNUP_NUMBER_COUNTRIES.some((c) => c.toUpperCase() === String(iso || "").trim().toUpperCase());
 const numberCountryOptions = (planCountries, fallbackRows) => {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   const push = (label, value) => {
     const iso = String(value || "").trim().toUpperCase();
     const name = String(label || "").trim();
-    if (!iso || !name || seen.has(iso)) return;
+    if (!iso || !name || seen.has(iso) || !isSignupNumberCountry(iso)) return;
     seen.add(iso);
     out.push({ label: name, value: iso });
   };
   (Array.isArray(planCountries) ? planCountries : []).forEach((c) => push(c?.country_name || c?.name, c?.country_code_iso2 || c?.country_iso || c?.iso || c?.code));
   if (out.length) return out;
   (Array.isArray(fallbackRows) ? fallbackRows : []).forEach((c) => push(c?.country_name || c?.name, c?.country_code_iso2 || c?.country_iso || c?.isoCode || c?.iso || c?.code));
-  return out;
+  return out.length ? out : [{ ...SIGNUP_NUMBER_COUNTRY_FALLBACK }];
 };
 const numberTypeLabel = (name) => {
   const text = String(name || "").trim().toLowerCase();
@@ -384,10 +404,15 @@ const seatEntry = (typed, plan) => {
   return { seats, note: "" };
 };
 const pathFromParams = (isTrial) => String(isTrial || "").toLowerCase() === "true" ? "trial" : "buy";
-const planLinkNote = (planIdParam, plans, chosen) => {
+const planLinkNote = (planIdParam, plans, chosen, linkPath = "buy") => {
   if (!planIdParam || !plans.length || !chosen) return "";
-  if (plans.some((p) => p.uuid === planIdParam)) return "";
-  return `That plan link is out of date, so ${chosen.plan_name || "the current plan"} is shown instead.`;
+  const linked = plans.find((p) => p.uuid === planIdParam);
+  if (!linked) return `That plan link is out of date, so ${chosen.plan_name || "the current plan"} is shown instead.`;
+  if (linked.uuid !== chosen.uuid)
+    return `${linked.plan_name || "That plan"} is priced on a quote, so ${chosen.plan_name || "the current plan"} is shown instead. Talk to sales for ${linked.plan_name || "it"}.`;
+  if (linkPath === "trial" && !planHasTrial(chosen))
+    return `${chosen.plan_name || "This plan"} has no free trial, so you can buy it here instead.`;
+  return "";
 };
 const trialHeading = (plan) => {
   const days = Number(plan?.trial_period) || 0;

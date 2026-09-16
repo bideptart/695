@@ -6,49 +6,20 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FC, useState } from 'react';
 import AlertConfirm from '@/components/custom/alert-confirm.tsx';
 import SideDrawer from '@/components/custom/side-drawer.tsx';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
-import AllLeadsList from './all-leads-list/index.tsx';
 import LeadsGroupList from './lead-group-list/index.tsx';
-import { LEAD_CREATE_TYPE, LEAD_TABS_CONST } from './const.ts';
+import { LEAD_CREATE_TYPE } from './const.ts';
 import UploadContacts from './upload-contacts.tsx/index.tsx';
 import ExportContacts from './export-contacts.tsx/index.tsx';
 import LeadContactActivity from './LeadsActivity/index.tsx';
 import CreateNewLeadGroup from './add-group-lead-modal/index.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { SearchLine } from '@/assets/icons/index.tsx';
-// import { ISELECTVALUE } from '@/interfaces/api-interfaces.ts';
 import useDebounce from '@/hooks/use-debounce.tsx';
-import { useLocation } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac.tsx';
 import CreateContactNew from '../new-contact/create-new-contact.tsx';
 import LeadContactLogs from './lead-contact-logs/index.tsx';
 import '@/components/mcm/mcm-page.css';
-
-// export interface IContact {
-//   groupId: any;
-//   createdAt: string;
-//   company: string;
-//   website: string;
-//   firstName: string;
-//   middleName: string;
-//   lastName: string;
-//   phone: any;
-//   email: string;
-//   title: string;
-//   industry: string;
-//   twitter: string;
-//   facebook: string;
-//   linkedin: string;
-//   street: string;
-//   city: string;
-//   state: string;
-//   zipcode: string;
-//   country: string | null;
-//   description: string;
-//   _id: string;
-//   countryPrefix: string;
-//   contactPic: string;
-// }
 
 interface IdrawerState {
   addContact: boolean;
@@ -61,13 +32,21 @@ interface IdrawerState {
   selectedCreateType: string;
 }
 
+/*
+ * One screen, two levels: the lead lists, and the leads inside one list.
+ *
+ * There used to be a "Lead view" tab beside "Lead Group" showing every lead at
+ * once, with the upload button sitting on both. People uploading from the flat
+ * view had to name the kind and the list themselves, and a file meant as leads
+ * kept landing as contacts in no list — which the campaign then silently never
+ * dialled (see src/lib/contact-kind.ts). Now the list is the way in: open a
+ * lead list, and upload, add and export all act on that list, so everything
+ * that goes in is a lead and is already in a list a campaign can use.
+ */
 const Leads: FC = () => {
-  const { state } = useLocation();
-  const { defaultTab } = state || {};
-  const [tabName, setTabName] = useState<string>(defaultTab || LEAD_TABS_CONST.LEAD_LIST);
+  const [openGroup, setOpenGroup] = useState<any>(null);
   const [selectedLeads, setSelectedLeads] = useState<string[]>([]);
   const [search, setSearch] = useState<string>('');
-  // const [leadGroup, setLeadGroup] = useState<ISELECTVALUE>();
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState<any>(null);
   const debouncedSearch = useDebounce(search, 1000);
   const normalizedSearch = normalizeSearchText(debouncedSearch);
@@ -92,21 +71,14 @@ const Leads: FC = () => {
     isModal: false,
     selectedGroupId: '',
   });
-  const [selectedGroupForContactLogs, setSelectedGroupForContactLogs] = useState<any>(null);
 
-  // const { data: leadGroupList = [] } = useQuery({
-  //   queryKey: ['getGroupList'],
-  //   queryFn: () => getGroupList(),
-  //   select: (res) => res?.data?.data?.result?.rows ?? [],
-  //   enabled: Boolean(tabName === LEAD_TABS_CONST.LEAD_GROUP_LIST),
-  // });
+  const openGroupId: string = openGroup?._id || '';
+  const openGroupName: string = openGroup?.groupName || openGroup?.name || '';
 
   const { mutate: mutateDeleteGroup, isPending: isPendingDeleteGroup } = useMutation({
     mutationFn: deleteLeadGroup,
     onSuccess: (data) => {
       if (data?.data?.success) {
-        console.log(data?.data?.success, 'data?.data?.success');
-
         handleAlert({
           text: data?.data?.data?.message || 'Lead group deleted successfully!',
           type: 'success',
@@ -135,193 +107,147 @@ const Leads: FC = () => {
     },
   });
 
-  const handleAddLead = () => {
-    setDrawerState((prev) => ({
-      ...prev,
-      addContact: true,
-      selectedContact: null,
-    }));
-  };
-
-  const handleAddLeadGroup = () => {
-    setDrawerState((prev: any) => ({
-      ...prev,
-      addLead: true,
-      selectedGroup: null,
-    }));
-  };
-
-  const handleTabChange = (value: string) => {
-    setTabName(value);
+  const handleOpenGroup = (group: any) => {
+    setOpenGroup(group);
+    setSearch('');
     setSelectedLeads([]);
-    if (value !== LEAD_TABS_CONST.LEAD_GROUP_LIST) {
-      setSelectedGroupForContactLogs(null);
+  };
+
+  const handleBackToGroups = () => {
+    setOpenGroup(null);
+    setSearch('');
+    setSelectedLeads([]);
+  };
+
+  /* Inside a list the plus adds one lead to that list; on the list of lists it
+     starts a new list. Both end up as leads either way. */
+  const handleAdd = () => {
+    if (openGroupId) {
+      setDrawerState((prev) => ({ ...prev, addContact: true, selectedContact: null }));
+      return;
     }
+    setDrawerState((prev: any) => ({ ...prev, addLead: true, selectedGroup: null }));
   };
-  const payloadExtraParams: any = {
-    ...(normalizedSearch ? { search: normalizedSearch } : {}),
-    // filters: [...(leadGroup?.label ? [{ key: 'groupName', value: leadGroup?.label }] : [])],
-  };
+
+  const iconButtonClass =
+    'flex h-9 w-9 shrink-0 max-h-9 max-w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-primary bg-white text-primary hover:bg-primary hover:text-white';
+
   return (
     <>
       <section className="mcm-page mcm-admin w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
-        {selectedGroupForContactLogs ? (
-          <LeadContactLogs
-            groupData={selectedGroupForContactLogs}
-            onBack={() => setSelectedGroupForContactLogs(null)}
-            setDrawerState={setDrawerState}
-            setShowDeleteConfirmation={setShowDeleteConfirmation}
-            contextType="leads"
-          />
-        ) : (
-          <>
-            <div className="flex flex-col gap-3 border-b border-gray-200 bg-white px-2 py-2 md:min-h-[65px] md:flex-row md:items-center md:justify-between md:px-3 md:py-0">
-              <Tabs
-                value={tabName}
-                onValueChange={handleTabChange}
-                className="flex w-full md:w-auto"
-              >
-                <div className="h-full w-full">
-                  <TabsList className="flex h-full w-full rounded-none bg-transparent p-0 text-center text-sm font-semibold md:w-auto">
-                    <TabsTrigger
-                      value={LEAD_TABS_CONST.LEAD_LIST}
-                      className="relative m-auto flex min-h-12 w-2/4 gap-1 rounded-none border-b-2 bg-transparent px-3 text-xs font-semibold text-gray-700 shadow-none cursor-pointer data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:min-h-14 sm:px-4 sm:text-sm lg:min-h-16 lg:px-6"
-                    >
-                      {LEAD_TABS_CONST.LEAD_LIST}
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value={LEAD_TABS_CONST.LEAD_GROUP_LIST}
-                      className="relative m-auto flex min-h-12 w-2/4 gap-1 rounded-none border-b-2 bg-transparent px-3 text-xs font-semibold text-gray-700 shadow-none cursor-pointer data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:min-h-14 sm:px-4 sm:text-sm lg:min-h-16 lg:px-6"
-                    >
-                      {LEAD_TABS_CONST.LEAD_GROUP_LIST}
-                    </TabsTrigger>
-                  </TabsList>
-                </div>
-              </Tabs>
-              <div className="filters flex w-full items-center gap-2 md:w-auto md:flex-nowrap md:justify-end">
-                {/* {selectedLeads && selectedLeads?.length && tabName === LEAD_TABS_CONST.LEAD_LIST ? (
-                  <CustomSelect
-                    options={[LEAD_CREATE_TYPE.ADD_NEW, LEAD_CREATE_TYPE.ADD_IN_EXISTING].map(
-                      (item) => ({
-                        value: item,
-                        label: item,
-                      }),
-                    )}
-                    value={drawerState.selectedCreateType}
-                    handleChange={(value) => {
-                      setDrawerState((prev) => ({
-                        ...prev,
-                        selectedCreateType: value?.value,
-                        addLead: true,
-                      }));
-                    }}
-                  />
-                ) : null} */}
-                <div className="min-w-0 flex-1 md:w-[240px] md:flex-none lg:w-[280px]">
-                  <Input
-                    placeholder="Search"
-                    className="min-h-9 rounded-lg pl-10"
-                    IconPosition="left-0 inset-y-0 pl-2"
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
-                    }}
-                    Icon={<SearchLine className=" text-gray-700" />}
-                  />
-                </div>
-                {/* <CustomSelect
-                  placeholder="Select lead group"
-                  isClearable
-                  options={
-                    leadGroupList &&
-                    leadGroupList?.length > 0 &&
-                    leadGroupList?.map(({ groupName, _id }: { groupName: string; _id: string }) => ({
-                      label: groupName,
-                      value: _id,
-                    }))
-                  }
-                  handleChange={(e: ISELECTVALUE) => setLeadGroup(e)}
-                  value={leadGroup}
-                  inputClass="team_chat"
-                /> */}
-                <Button
-                  className="flex h-9 w-9 shrink-0 max-h-9 max-w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-primary bg-white text-primary hover:bg-primary hover:text-white"
+        <div className="flex flex-col gap-3 border-b border-gray-200 bg-white px-2 py-2 md:min-h-[65px] md:flex-row md:items-center md:justify-between md:px-3 md:py-0">
+          <div className="flex min-w-0 items-center gap-2">
+            {openGroupId ? (
+              <>
+                <button
                   type="button"
-                  onClick={() => setDrawerState((prev) => ({ ...prev, updateContacts: true }))}
-                  title="Upload Contacts"
+                  onClick={handleBackToGroups}
+                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-gray-100"
+                  title="Back to lead groups"
                 >
-                  <Icon name="UploadLineIcon" className="w-5 h-5" />
-                </Button>
-                {tabName === LEAD_TABS_CONST.LEAD_LIST && (
-                  <>
-                    <Button
-                      className="flex h-9 w-9 shrink-0 max-h-9 max-w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-primary bg-white text-primary hover:bg-primary hover:text-white"
-                      type="button"
-                      onClick={() => setDrawerState((prev) => ({ ...prev, exportContacts: true }))}
-                      title="Export Contacts"
-                    >
-                      <Icon name="DownloadLine" className="w-5 h-5" />
-                    </Button>
-                  </>
-                )}
-
-                {leadsAccess?.add && (
-                  <Button
-                    className="flex h-9 w-9 shrink-0 max-h-9 max-w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-primary bg-white text-primary hover:bg-primary hover:text-white"
-                    type="button"
-                    onClick={() =>
-                      tabName === LEAD_TABS_CONST.LEAD_GROUP_LIST
-                        ? handleAddLeadGroup()
-                        : handleAddLead()
-                    }
-                  >
-                    <Icon name="Plus" className="w-3 h-3" />
-                  </Button>
-                )}
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-semibold text-gray-900">{openGroupName}</h3>
+                  <p className="truncate text-xs text-gray-500">
+                    Leads in this group. Anything uploaded here is a lead.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="min-w-0">
+                <h3 className="truncate text-sm font-semibold text-gray-900">Lead Groups</h3>
+                <p className="truncate text-xs text-gray-500">
+                  Open a group to see its leads and upload more.
+                </p>
               </div>
+            )}
+          </div>
+          <div className="filters flex w-full items-center gap-2 md:w-auto md:flex-nowrap md:justify-end">
+            <div className="min-w-0 flex-1 md:w-[240px] md:flex-none lg:w-[280px]">
+              <Input
+                placeholder={openGroupId ? 'Search leads' : 'Search groups'}
+                className="min-h-9 rounded-lg pl-10"
+                IconPosition="left-0 inset-y-0 pl-2"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                }}
+                Icon={<SearchLine className=" text-gray-700" />}
+              />
             </div>
-            <div className="w-full flex flex-col gap-2">
-              {(() => {
-                switch (tabName) {
-                  case LEAD_TABS_CONST.LEAD_LIST:
-                    return (
-                      <AllLeadsList
-                        {...{
-                          setDrawerState,
-                          setShowDeleteConfirmation,
-                          selectedLeads,
-                          setSelectedLeads,
-                          payloadExtraParams,
-                        }}
-                      />
-                    );
-                  case LEAD_TABS_CONST.LEAD_GROUP_LIST:
-                    return (
-                      <LeadsGroupList
-                        {...{
-                          setConfirmState,
-                          setDrawerState,
-                          isLead: true,
-                          onOpenContactLogs: (group: any) => setSelectedGroupForContactLogs(group),
-                          search: normalizedSearch,
-                        }}
-                      />
-                    );
-                  default:
-                    return <AllLeadsList {...{ setDrawerState, setShowDeleteConfirmation }} />;
-                }
-              })()}
-            </div>
-          </>
-        )}
+            <Button
+              className={iconButtonClass}
+              type="button"
+              onClick={() => setDrawerState((prev) => ({ ...prev, updateContacts: true }))}
+              title={openGroupId ? `Upload leads into ${openGroupName}` : 'Upload leads'}
+            >
+              <Icon name="UploadLineIcon" className="w-5 h-5" />
+            </Button>
+            {openGroupId && (
+              <Button
+                className={iconButtonClass}
+                type="button"
+                onClick={() => setDrawerState((prev) => ({ ...prev, exportContacts: true }))}
+                title="Export leads"
+              >
+                <Icon name="DownloadLine" className="w-5 h-5" />
+              </Button>
+            )}
+            {leadsAccess?.add && (
+              <Button
+                className={iconButtonClass}
+                type="button"
+                onClick={handleAdd}
+                title={openGroupId ? 'Add a lead to this group' : 'New lead group'}
+              >
+                <Icon name="Plus" className="w-3 h-3" />
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="flex w-full min-h-0 flex-1 flex-col gap-2">
+          {openGroupId ? (
+            <LeadContactLogs
+              groupData={openGroup}
+              embedded
+              onBack={handleBackToGroups}
+              setDrawerState={setDrawerState}
+              setShowDeleteConfirmation={setShowDeleteConfirmation}
+              contextType="leads"
+              search={normalizedSearch}
+            />
+          ) : (
+            <LeadsGroupList
+              {...{
+                setConfirmState,
+                setDrawerState,
+                isLead: true,
+                onOpenContactLogs: handleOpenGroup,
+                search: normalizedSearch,
+              }}
+            />
+          )}
+        </div>
       </section>
       <UploadContacts
         drawerState={drawerState.updateContacts}
         setDrawerState={(val) => setDrawerState((prev) => ({ ...prev, updateContacts: val }))}
+        contactType="LEAD"
+        selectedGroupId={openGroupId || undefined}
+        selectedGroupLabel={openGroupName || undefined}
+        onUploaded={(group) => {
+          /* Uploaded from the list of lists into a list that may be brand new:
+             go straight into it, so the rows that just went in are on screen. */
+          if (!openGroupId && group?.value) {
+            handleOpenGroup({ _id: group.value, groupName: group.label });
+          }
+        }}
       />
       <ExportContacts
         drawerState={drawerState.exportContacts}
         setDrawerState={(val) => setDrawerState((prev) => ({ ...prev, exportContacts: val }))}
+        selectedGroupId={openGroupId || undefined}
       />
       {drawerState?.addContact && (
         <SideDrawer
@@ -331,7 +257,9 @@ const Leads: FC = () => {
           title={
             drawerState?.selectedContact
               ? `Update Lead (${drawerState?.selectedContact?.name?.first || ''} ${drawerState?.selectedContact?.name?.last || ''})`
-              : 'Add Lead'
+              : openGroupName
+                ? `Add Lead to ${openGroupName}`
+                : 'Add Lead'
           }
           handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
           content={
@@ -342,14 +270,9 @@ const Leads: FC = () => {
               setDrawerState={() => void 0}
               keepFormDataAfterSave
               isLead={true}
+              defaultGroup={openGroupId ? { label: openGroupName, value: openGroupId } : null}
               handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
             />
-            // <AddContact
-            //   drawerState={drawerState.addContact}
-            //   setDrawerState={(val) => setDrawerState((prev) => ({ ...prev, addContact: val }))}
-            //   // groupId={id}
-            //   contactData={drawerState?.selectedContact}
-            // />
           }
         />
       )}
@@ -397,6 +320,11 @@ const Leads: FC = () => {
           selectedCreateType={drawerState?.selectedCreateType}
           onAddInExistingGroup={() => setSelectedLeads([])}
           selectedLeads={selectedLeads}
+          /* A new list opens straight away, so whoever made it lands on the
+             leads they just put in it. */
+          onCreated={(created: any) => {
+            if (created?._id) handleOpenGroup(created);
+          }}
           modalState={drawerState.addLead}
           setModalState={() =>
             setDrawerState((prev) => ({

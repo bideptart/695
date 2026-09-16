@@ -1,6 +1,6 @@
 /* Get started: the public sign-up frame. Sits on the app's tokens (mcm-page.css)
    and adds only the layout this flow needs. */
-.gs-page { min-height: 100vh; background: var(--ground); display: flex; flex-direction: column; }
+.gs-page { min-height: 100vh; min-height: 100dvh; background: var(--ground); display: flex; flex-direction: column; }
 .gs-header { display: flex; align-items: center; justify-content: space-between; height: 64px; padding: 0 48px; background: var(--surface); box-shadow: var(--shadow-sm); }
 .gs-brand img { height: 32px; cursor: pointer; }
 .gs-help { font-size: 13px; color: var(--ink-2); }
@@ -104,7 +104,13 @@
    internally, which is right inside the app's router outlet and wrong on a
    public page: here the document itself must scroll, or a laptop screen never
    reaches the Continue button. */
-.mcm-page.gs-page { height: auto; min-height: 100vh; overflow: visible; }
+.mcm-page.gs-page { height: auto; min-height: 100vh; min-height: 100dvh; overflow: visible; }
+/* The app locks the document (src/index.css: html { overflow: hidden }) so the
+   logged-in shell scrolls inside its own frame. A public page is a web page: the
+   document itself must scroll, or a phone or a short laptop never reaches the
+   Continue button. :has() scopes the unlock to the time this page is mounted. */
+html:has(.gs-page) { overflow: auto; height: auto; }
+html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 100%; }
 
 /* --- widths, small to large ------------------------------------------ */
 .gs-help { text-align: right; line-height: 1.4; }

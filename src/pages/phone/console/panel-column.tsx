@@ -124,15 +124,10 @@ const Card = ({ card }: { card: CopilotCard }) => (
 const AskDock = ({ session }: { session: DialpadSession | null }) => {
   const {
     ask,
-    socketOffline,
+    askDisabledReason,
     contextSummary,
     messages,
     canAsk,
-    noAgent,
-    agentsLoading,
-    agentOptions,
-    agentId,
-    setAgentId,
   } = useCopilotAsk(session);
   const [text, setText] = useState('');
 
@@ -166,39 +161,18 @@ const AskDock = ({ session }: { session: DialpadSession | null }) => {
           : null}
       </div>
       <div className="askdock">
+        {/* Ask goes to captain's /copilot/ask, which answers from the call itself
+            and takes no agent — so there is no agent to pick or to be missing. */}
         <div className="scope">
-          {socketOffline ? (
-            <span className="scopebtn offline">
-              <Ic n="alert" size={10} /> AI service not connected
-            </span>
-          ) : agentsLoading ? (
-            <span className="scopebtn">Loading agents…</span>
-          ) : noAgent ? (
-            <span className="scopebtn">No AI agent configured</span>
-          ) : (
-            agentOptions.map((a: any) => (
-              <button
-                type="button"
-                key={a.value}
-                className={`scopebtn ${agentId === a.value ? 'on' : ''}`}
-                onClick={() => setAgentId(a.value)}
-              >
-                {a.label}
-              </button>
-            ))
-          )}
+          <span className="scopebtn">Answers from this call</span>
         </div>
         <div className="askrow">
           <textarea
             rows={1}
             placeholder={
-              socketOffline
-                ? 'Copilot is offline — the AI socket is not connected'
-                : noAgent
-                  ? 'No AI agent available'
-                  : canAsk
-                    ? 'Ask the Copilot about this call…'
-                    : 'Available once a call is connected'
+              canAsk
+                  ? 'Ask the Copilot about this call…'
+                  : askDisabledReason || 'Available once a call is connected'
             }
             value={text}
             disabled={!canAsk}
@@ -406,10 +380,10 @@ const CopilotPane = ({
                 </p>
               ) : (
                 <p>
-                  <strong style={{ color: 'var(--ink)' }}>Copilot is not connected on this portal yet.</strong>
-                  <br />
-                  Live transcription and questions about the call switch on once the AI service is
-                  linked to this site.
+                  <strong style={{ color: 'var(--ink)' }}>Live transcription isn’t connected yet.</strong>
+                    <br />
+                    The live transcript and proactive suggestions switch on once the AI service is
+                    linked to this site. You can still ask Copilot about the call below.
                 </p>
               )}
             </div>

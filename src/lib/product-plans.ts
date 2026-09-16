@@ -1,0 +1,487 @@
+/* The four products a customer can buy, and what is in each tier.
+ *
+ * This is the shop window, not the billing record. `plan-catalogue.ts` holds
+ * the four legacy single-product plans that Change plan and the plan
+ * comparison read against a live `Plan` row; nothing here replaces those, and
+ * nothing here is charged from. A price on this page is what we ASK; a price
+ * on a bill is what the server WORKED OUT. Keeping them in separate files is
+ * what stops a marketing edit from quietly changing somebody's invoice.
+ *
+ * Three rules this list follows, and the reason for each:
+ *
+ * 1. **A feature is `live` or it is `build`.** A tier may advertise a feature
+ *    that developers are still landing, but it has to say so on the line. The
+ *    alternative — listing it plainly and hoping it arrives — is how a sales
+ *    team promises something the switch cannot do. Anything that is neither
+ *    live nor being built is simply absent from this file; there is no third
+ *    state, on purpose.
+ *
+ * 2. **`monthlyPerSeat: null` means we quote it, not that it is free.** Four
+ *    dialer editions are priced by conversation. The page prints "Talk to us"
+ *    and shows no number rather than inventing one.
+ *
+ * 3. **Tiers inherit upwards and say so.** Each tier lists only what it adds,
+ *    and names the tier beneath it. Repeating thirty lines on every card is
+ *    how a comparison table stops being readable.
+ */
+
+export type FeatureReadiness = 'live' | 'build';
+
+export interface PlanFeature {
+  label: string;
+  readiness: FeatureReadiness;
+  /* Shown under the line where a feature needs a caveat — a limit, or the part
+     of it that works. Better here than in a footnote nobody reads. */
+  detail?: string;
+}
+
+export interface ProductTier {
+  id: string;
+  name: string;
+  /* Per seat per month, billed monthly. `null` where the edition is quoted.
+     On a conversation pool (see `poolSize`) this is the price of the whole
+     pool, not of a seat. */
+  monthlyPerSeat: number | null;
+  /* What a year costs, when the figure comes from the plan record rather than
+     from the flat discount below: per seat for a per-seat tier, for the whole
+     pool otherwise. `null` means the record carries no yearly price at all;
+     absent means this tier was not built from a record, and only then is the
+     flat `ANNUAL_DISCOUNT` the right answer. Set by `product-plans-live.ts`. */
+  annualPrice?: number | null;
+  /* Conversations a month, where the tier is sold as a pool for the whole
+     company instead of by the seat. Present only on a pool, so the card can
+     say what it includes rather than pricing it "per seat", which a pool is
+     not. `minimumSeats` means nothing on one of these. */
+  poolSize?: number;
+  minimumSeats: number;
+  /* One sentence: who this tier is for. Not a feature summary. */
+  who: string;
+  /* The tier immediately beneath this one, whose features this one also has. */
+  builtOn?: string;
+  features: PlanFeature[];
+  /* Marks the tier a customer most often wants, for the page to highlight. */
+  recommended?: boolean;
+}
+
+/* A per-minute charge that sits on top of the seat fee.
+ *
+ * Only the dialer has these, and only because a dialer genuinely consumes
+ * minutes at a rate no seat fee can absorb: twenty agents on a progressive
+ * campaign burn six figures of minutes a month. Pretending that is free would
+ * mean pricing the seat for the worst case and overcharging everybody else.
+ *
+ * Everywhere ELSE on this platform, domestic calling is included in the seat
+ * and stays included — moving somebody onto a contact centre seat does not
+ * start a meter. That is worth stating out loud, because the industry norm is
+ * the opposite. */
+export interface UsageRate {
+  label: string;
+  /* Dollars per minute. */
+  rate: number;
+  detail?: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  /* What this product is, in the words a customer would use. */
+  summary: string;
+  /* Said on the product, not per tier, where every tier shares it. */
+  note?: string;
+  /* Per-minute charges on top of the seat, where the product has any. */
+  usage?: UsageRate[];
+  /* Connected minutes every seat brings, pooled across the account. */
+  includedMinutesPerSeat?: number;
+  tiers: ProductTier[];
+}
+
+const live = (label: string, detail?: string): PlanFeature => ({
+  label,
+  readiness: 'live',
+  ...(detail ? { detail } : {}),
+});
+
+const building = (label: string, detail?: string): PlanFeature => ({
+  label,
+  readiness: 'build',
+  ...(detail ? { detail } : {}),
+});
+
+/* Annual is a flat discount rather than a second price per tier: one number to
+   change, and no way for the two to drift apart.
+
+   This is the figure for THIS file only. The screen builds its cards from the
+   plan records (`product-plans-live.ts`), and each record carries its own real
+   discounted yearly row; the screen prints that and works the saving out from
+   it. The flat percentage below is used only when the records cannot be
+   reached and the screen falls back to the static catalogue — where a flat
+   percentage is exactly what this file always meant. */
+export const ANNUAL_DISCOUNT = 0.15;
+
+export const annualPerSeat = (monthly: number | null): number | null =>
+  monthly === null ? null : Math.round(monthly * 12 * (1 - ANNUAL_DISCOUNT));
+
+export const PRODUCTS: Product[] = [
+  {
+    id: 'business-phone',
+    name: 'Business phone',
+    summary: 'The phone system itself — numbers, calls, texts, menus and meetings.',
+    tiers: [
+      {
+        id: 'phone-standard',
+        name: 'Standard',
+        monthlyPerSeat: 20,
+        minimumSeats: 1,
+        who: 'A small team that needs a proper phone number and a menu.',
+        features: [
+          live('Unlimited domestic calling'),
+          live('100 text messages a month', '50 picture messages too. Extra texts are charged from your balance.'),
+          live('One local number for every person'),
+          live('5 GB of recording storage', 'About 85 hours. More at $0.50 a GB.'),
+          live('IVR and auto attendant', 'Multi-level menus, opening hours and holidays.'),
+          live('Voicemail and greetings'),
+          live('Call recording', 'Record by hand on any call.'),
+          live('AI call summaries', 'A written recap after the call ends.'),
+          live('Video meetings'),
+          live('Desk phones', 'Five brands set themselves up from the portal.'),
+          live('Company directory'),
+          live('Up to 3 departments'),
+          live('Call reports'),
+          live('Google Contacts and Sheets'),
+          building('Voicemail transcription', 'Read a voicemail instead of playing it.'),
+        ],
+      },
+      {
+        id: 'phone-pro',
+        name: 'Pro',
+        monthlyPerSeat: 32,
+        minimumSeats: 3,
+        who: 'A growing business with more than one office or team.',
+        builtOn: 'Standard',
+        recommended: true,
+        features: [
+          live('500 text messages a month'),
+          live('Extra local and international numbers'),
+          live('Number stock', 'Pick a number from ready inventory and use it in seconds.'),
+          live('Extensions and dial by name'),
+          live('Hold queues'),
+          live('Up to 25 departments'),
+          live('Always-on call recording'),
+          live('Call quality reports', 'Measured from the switch, not estimated.'),
+          live('CRM integrations', 'HubSpot, Salesforce, Zoho, Pipedrive, Monday, EspoCRM, Odoo.'),
+          live('Microsoft Teams'),
+          live('Zapier'),
+          live('Multiple sites'),
+          building('Live call transcription'),
+          building('Zendesk'),
+          building('Slack'),
+          building('Microsoft 365'),
+        ],
+      },
+      {
+        id: 'phone-enterprise',
+        name: 'Enterprise',
+        monthlyPerSeat: null,
+        minimumSeats: 25,
+        who: 'A company with its own identity provider and retention rules.',
+        builtOn: 'Pro',
+        features: [
+          live('Single sign-on', 'SAML with Okta, Azure or Google. We set it up with you.'),
+          live('Unlimited departments and sites'),
+          live('Roles, permissions and admin scope'),
+          live('Priority routing'),
+          live('Custom data retention'),
+          live('Trusted device sign-in', 'A device that passed a code skips it for 30 days.'),
+          live('Uptime commitment and a named manager'),
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'contact-centre',
+    name: 'Contact centre',
+    summary: 'For teams whose job is answering — queues, supervisors and AI on chat.',
+    note: 'Every contact centre seat includes a Business phone Pro seat.',
+    tiers: [
+      {
+        id: 'cc-essentials',
+        name: 'Essentials',
+        monthlyPerSeat: 65,
+        minimumSeats: 3,
+        who: 'A support desk that has outgrown a ring group.',
+        builtOn: 'Business phone Pro',
+        features: [
+          live('Domestic calling stays included', 'Moving somebody onto a contact centre seat does not start a per-minute meter.'),
+          live('Automatic call distribution'),
+          live('Blended agents', 'The same people take queue calls between outbound campaign calls.'),
+          live('Skills-based queues', 'Skills with star ratings, widening when nobody is free.'),
+          live('Queue reports and wallboards'),
+          live('Monitor, whisper and barge'),
+          live('Call takeover', 'A supervisor can take the call over completely.'),
+          live('Coaching teams'),
+          live('Blocked numbers', 'Block a number, a whole prefix, or anonymous callers.'),
+          building('Call transcription'),
+        ],
+      },
+      {
+        id: 'cc-advanced',
+        name: 'Advanced',
+        monthlyPerSeat: 95,
+        minimumSeats: 3,
+        who: 'A contact centre that wants AI answering the easy questions.',
+        builtOn: 'Essentials',
+        recommended: true,
+        features: [
+          live('AI chat agent', 'Answers on its own and hands over with the transcript.'),
+          live('Chat widget builder'),
+          live('AI sentiment'),
+          live('In-queue callback', 'Keep your place, we ring you back.'),
+          live('Post-call surveys'),
+          live('Agent duty, breaks and wrap-up timers'),
+          live('Screen capture', "The agent's screen recorded alongside the call."),
+          live('Call park, pickup and call waiting'),
+        ],
+      },
+      {
+        id: 'cc-premium',
+        name: 'Premium',
+        monthlyPerSeat: 125,
+        minimumSeats: 5,
+        who: 'A centre answering on more than one channel, with rosters to run.',
+        builtOn: 'Advanced',
+        features: [
+          live('Web chat and Telegram together'),
+          live('Callback scheduling'),
+          live('Routing by number, hours and skill'),
+          live('Coverage, adherence, rosters and time off'),
+          live('Custom data retention'),
+          live('Priority support'),
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'dialer',
+    name: 'Dialer',
+    summary: 'Outbound campaigns. Three dialing modes, priced on your volume.',
+    note: 'Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one — the two sit side by side and share the same agents. The seat price is quoted on your volume: tell us your list size and how many agents.',
+    includedMinutesPerSeat: 2000,
+    usage: [
+      {
+        label: 'Outbound connected minutes, beyond the pool',
+        rate: 0.012,
+        detail: 'Charged on connected time only. A ring that nobody answers costs nothing.',
+      },
+      {
+        label: 'Inbound connected minutes, beyond the pool',
+        rate: 0.008,
+      },
+    ],
+    tiers: [
+      {
+        id: 'dialer-preview',
+        name: 'Preview',
+        monthlyPerSeat: null,
+        minimumSeats: 3,
+        who: 'High-value lists where the agent must read before calling.',
+        features: [
+          live('2,000 connected minutes a seat', 'Pooled across the account, so a quiet agent funds a busy one.'),
+          live('Lead shown before the call is placed'),
+          live('Agent chooses to call or skip'),
+          live('Preview and wrap-up timers'),
+          live('Call scripts and dispositions'),
+          live('Lead lists, groups and imports'),
+        ],
+      },
+      {
+        id: 'dialer-progressive',
+        name: 'Progressive',
+        monthlyPerSeat: null,
+        minimumSeats: 3,
+        who: 'Steady volume with no dead air between calls.',
+        builtOn: 'Preview',
+        recommended: true,
+        features: [
+          live('One call placed per free agent'),
+          live('Answering machine detection'),
+          live('Calling-hour compliance', 'Legal calling windows per country.'),
+          live('Do-not-call and blocked lists'),
+          live('Attempt limits and retry rules'),
+        ],
+      },
+      {
+        id: 'dialer-predictive',
+        name: 'Predictive',
+        monthlyPerSeat: null,
+        minimumSeats: 5,
+        who: 'Large floors that need every agent talking.',
+        builtOn: 'Progressive',
+        features: [
+          live('Dials ahead and paces to the answer rate'),
+          live('Abandon-rate control'),
+          live('Two-party consent announcements'),
+          live('Live campaign monitor'),
+          live('Screen capture'),
+          live('Dedicated onboarding'),
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'ai-agent',
+    name: 'AI agent',
+    summary: 'An AI that answers calls and chats on its own, and hands over when it should.',
+    note: 'No seat fee for the agent itself. Every plan already carries free AI minutes and replies — charging starts only after those run out.',
+    tiers: [
+      {
+        id: 'ai-voice',
+        name: 'AI voice agent',
+        monthlyPerSeat: 45,
+        minimumSeats: 1,
+        who: 'Callers who should be answered the moment they ring.',
+        features: [
+          live('100 voice minutes included', 'Then $0.25 a minute.'),
+          live('Answers, speaks and takes action'),
+          live('Handoff to a person with the transcript'),
+          live('Recording and transcript on every AI call'),
+          live('Guardrails', 'Rules for what the agent may and may not say or do.'),
+          live('Test it before you launch it'),
+        ],
+      },
+      {
+        id: 'ai-chat',
+        name: 'AI chat agent',
+        monthlyPerSeat: 25,
+        minimumSeats: 1,
+        who: 'A website that gets the same twenty questions all day.',
+        recommended: true,
+        features: [
+          live('1,000 replies included', 'Then $0.02 a reply.'),
+          live('Web chat and Telegram'),
+          live('Answers from your own documents and FAQs'),
+          live('No-code builder', 'Build an agent without a developer.'),
+        ],
+      },
+    ],
+  },
+];
+
+export const productById = (id: string): Product | undefined =>
+  PRODUCTS.find((product) => product.id === id);
+
+/* ------------------------------------------------------------------ */
+
+export interface CatalogueAddOn {
+  id: string;
+  name: string;
+  summary: string;
+  price: number | null;
+  /* What the price is charged against. Printed beside the figure, because
+     "$12" means three different things across this list. */
+  per: string;
+  /* False where the add-on is designed but not yet built. The page says so
+     rather than letting somebody order it. */
+  available: boolean;
+}
+
+export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
+  {
+    id: 'toll-free',
+    name: 'Toll-free number',
+    summary: 'A free-to-call number, plus $0.02 a minute for calls in.',
+    price: 12,
+    per: 'number a month',
+    available: true,
+  },
+  {
+    id: 'extra-number',
+    name: 'Extra local number',
+    summary: 'Another number on the same account.',
+    price: 3,
+    per: 'number a month',
+    available: true,
+  },
+  {
+    id: 'international',
+    name: 'Extra international minutes',
+    summary: '2,000 more landline minutes across the same 20 countries your plan covers.',
+    price: 20,
+    per: 'seat a month',
+    available: true,
+  },
+  {
+    id: 'storage',
+    name: 'Extra recording storage',
+    summary: 'More room for recordings beyond what the plan includes.',
+    price: 0.5,
+    per: 'GB a month',
+    available: true,
+  },
+  {
+    id: 'ai-copilot',
+    name: 'AI copilot',
+    summary: 'Transcripts, summaries and sentiment on your own calls.',
+    price: 10,
+    per: 'seat a month',
+    available: true,
+  },
+  {
+    id: 'screen-capture',
+    name: 'Screen capture',
+    summary: "Record the agent's screen alongside the call.",
+    price: 6,
+    per: 'seat a month',
+    available: true,
+  },
+  {
+    id: 'spam-watch',
+    name: 'Spam monitoring',
+    summary: 'Watch whether your numbers get flagged, and get them cleared.',
+    price: 15,
+    per: 'number a month',
+    available: true,
+  },
+  {
+    id: 'compliance',
+    name: 'Messaging compliance pack',
+    summary: 'Brand and campaign registration so your texts get delivered.',
+    price: 10,
+    per: 'brand a month, plus $25 to register',
+    available: true,
+  },
+  {
+    id: 'room-device',
+    name: 'Conference room device',
+    summary: 'A licence for a phone in a meeting room.',
+    price: 8,
+    per: 'device a month',
+    available: true,
+  },
+  {
+    id: 'large-meeting',
+    name: 'Large meeting',
+    summary: 'Up to 300 people in one meeting.',
+    price: 25,
+    per: 'host a month',
+    available: true,
+  },
+  {
+    id: 'fax',
+    name: 'Internet fax',
+    summary: 'Send and receive fax from the portal. Not built yet.',
+    price: null,
+    per: 'seat a month',
+    available: false,
+  },
+  {
+    id: 'porting',
+    name: 'Number porting',
+    summary: 'Bring an existing number across from another provider. Not built yet.',
+    price: null,
+    per: 'number',
+    available: false,
+  },
+];

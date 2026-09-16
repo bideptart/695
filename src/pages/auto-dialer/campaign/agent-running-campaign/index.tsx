@@ -11,6 +11,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+import AddToDncControl from './add-to-dnc-control';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { cn, handleAlert } from '@/lib/utils';
@@ -525,7 +527,7 @@ const AgentRunningCampign = () => {
                       onValueChange={handleTabChange}
                       className="flex  w-full"
                     >
-                      <div className="border-b border-gray-200 w-full">
+                      <div className="border-b border-gray-200 w-full flex items-center justify-between gap-2 pr-2">
                         <TabsList className="flex text-sm font-semibold text-center  p-0 rounded-none min-h-10 ">
                           {selectedCampaign?.agentScripting && (
                             <TabsTrigger
@@ -571,6 +573,10 @@ const AgentRunningCampign = () => {
                           </TabsTrigger>
                           {/* ) : null} */}
                         </TabsList>
+                        {/* An entity-specific do-not-call request must be honoured while the
+                            person is still on the line, so the action sits with the contact
+                            rather than behind a separate screen. */}
+                        <AddToDncControl contact={selectedContact} />
                       </div>
                       <TabsContent value={RUNNING_CAMPAIGN_TAB_CONST.INFO}>
                         <div className="w-full">

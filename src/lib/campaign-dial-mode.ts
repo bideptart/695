@@ -99,8 +99,13 @@ export const AGENT_PHASE_LABEL: Record<string, string> = {
   wait_after_call: 'Waiting after call',
 };
 
-export const agentDutyLabel = (agent: { duty?: string; phase?: string | null; status?: string } | null | undefined): string =>
-  (agent?.phase && AGENT_PHASE_LABEL[agent.phase]) || DUTY_LABEL[agent?.duty || ''] || agent?.status || '—';
+export const agentDutyLabel = (
+  agent: { duty?: string; phase?: string | null; status?: string } | null | undefined,
+): string =>
+  (agent?.phase && AGENT_PHASE_LABEL[agent.phase]) ||
+  DUTY_LABEL[agent?.duty || ''] ||
+  agent?.status ||
+  '—';
 
 /* ------------------------------------------------------------------ *
  * Which mode a campaign IS, as opposed to what it does.
@@ -131,7 +136,31 @@ export const knownDialMode = (value: unknown): string => {
 };
 
 /** 'Predictive' for PREDICTIVE; '' when the mode is not known yet. */
-export const dialModeLabel = (value: unknown): string => DIAL_MODE_LABEL[knownDialMode(value)] || '';
+export const dialModeLabel = (value: unknown): string =>
+  DIAL_MODE_LABEL[knownDialMode(value)] || '';
+
+/* What each dialler DOES, in one sentence, for the line under a campaign's
+   name. The word "Predictive" on its own in a small grey pill told the owner
+   nothing (13 Sep 2026); the mode is the single most important fact about a
+   campaign and it should read like one. */
+export const DIAL_MODE_SENTENCE: Record<string, string> = {
+  PREVIEW: 'Agents see each contact first and place the call themselves.',
+  PROGRESSIVE: 'The system dials one contact per free agent and connects whoever answers.',
+  PREDICTIVE:
+    'The system dials ahead of the agents, paced by the measured answer and abandon rates.',
+  INBOUND: "Customers call in and this campaign's team answers.",
+};
+
+/** 'Predictive dialler' for PREDICTIVE; 'Inbound campaign' for INBOUND; '' when unknown. */
+export const dialModeTitle = (value: unknown): string => {
+  const mode = knownDialMode(value);
+  if (!mode) return '';
+  return mode === 'INBOUND' ? 'Inbound campaign' : `${DIAL_MODE_LABEL[mode]} dialler`;
+};
+
+/** The one-sentence explanation of the mode; '' when unknown. */
+export const dialModeSentence = (value: unknown): string =>
+  DIAL_MODE_SENTENCE[knownDialMode(value)] || '';
 
 /**
  * Which card the wizard opens on.

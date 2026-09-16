@@ -37,7 +37,7 @@ export type CampaignJoinState =
   /** This person is working a different campaign right now. */
   | 'joined_other_campaign';
 
-export type CampaignJoinAction = 'join' | 'ring_here' | 'open' | 'none';
+export type CampaignJoinAction = 'join' | 'ring_here' | 'open' | 'switch' | 'none';
 
 export type CampaignJoinDescription = {
   state: CampaignJoinState;
@@ -87,6 +87,8 @@ export const describeCampaignJoin = (input: {
   myContact?: unknown;
   /** A join request is in flight for this campaign. */
   isPending?: boolean;
+  /** The name of the campaign currently holding this person, when known. */
+  otherCampaignName?: unknown;
 }): CampaignJoinDescription => {
   const campaignId = clean(input.campaignId);
   const joinedHere = clean(input.joinedCampaignId);
@@ -113,13 +115,23 @@ export const describeCampaignJoin = (input: {
   }
 
   if (isOnAnother) {
+    /* This used to be a dead end: "Leave it first to join this one", with no
+       button to press and nothing naming the campaign being complained about.
+       On 13 Sep the owner read it on three cards at once while off duty and
+       working none of them - because one stale claim on a fourth campaign
+       blocks every other card. A person who wants to work this campaign is
+       telling us where their calls should ring, so let them say it in one
+       press, and name the campaign that currently holds them. */
+    const other = clean(input.otherCampaignName);
     return {
       state: 'joined_other_campaign',
       isJoined: false,
       ringsHere: false,
-      buttonLabel: 'Join Campaign',
-      action: 'none',
-      note: 'You are working another campaign. Leave it first to join this one.',
+      buttonLabel: 'Switch to this campaign',
+      action: 'switch',
+      note: other
+        ? `Your calls ring for ${other} right now. Switching moves them here.`
+        : 'Your calls ring for another campaign right now. Switching moves them here.',
     };
   }
 

@@ -30,6 +30,7 @@ import countryListJson from '@/lib/countries.json';
 import { useGetPlans } from '@/hooks/common';
 import { durationMap } from '../admin-settings/billing/constants';
 import CustomizePlanModal from '../pricing/modals/customize-plan-modal';
+import { Turnstile } from '@/hooks/use-turnstile';
 const initialValues = {
   first_name: '',
   last_name: '',
@@ -138,6 +139,9 @@ const SignUp = () => {
   const { planDuration, costDetails, rowData, isTrailPlan } = state || {};
   const { uuid } = rowData || {};
   const [showOtp, setShowOtp] = useState(false);
+  /* Human check. The token goes with the code request, the code re-send and
+     the sign-up itself (server: signupCaptchaGuard, live once CAPTCHA_SIGNUP=on). */
+  const [captchaToken, setCaptchaToken] = useState('');
   const [otp, setOtp] = useState('');
   const [remainingAttempts, setRemainingAttempts] = useState<number | null>(null);
 
@@ -252,6 +256,7 @@ const SignUp = () => {
             costDetails,
             googleCredential: googleSignup.credential,
             credHeader: googleSignup.header,
+            captchaToken,
           },
         });
         return;
@@ -261,6 +266,7 @@ const SignUp = () => {
         device_id: getDeviceId(),
         website_uuid: websiteUuid,
         name: `${watchFirstName || ''} ${watchLastName || ''}`,
+        ...(captchaToken ? { captchaToken } : {}),
       });
     },
   });
@@ -277,6 +283,7 @@ const SignUp = () => {
           rowData: rowData,
           isTrailPlan,
           costDetails,
+          captchaToken,
         },
       });
     },
@@ -657,6 +664,13 @@ const SignUp = () => {
                         />
                       </div>
                     </div>
+                    <Turnstile
+                      action="signup"
+                      className="w-full"
+                      onVerify={setCaptchaToken}
+                      onExpire={() => setCaptchaToken('')}
+                      onError={() => setCaptchaToken('')}
+                    />
                     <div className="flex justify-between gap-2 w-full">
                       <Button
                         variant={'secondary'}
@@ -669,7 +683,7 @@ const SignUp = () => {
                         variant={'primary'}
                         className="w-full max-w-[calc(100%-80px)]"
                         type="submit"
-                        disabled={isPendingAccount || isPending}
+                        disabled={isPendingAccount || isPending || !captchaToken}
                       >
                         {isPendingAccount || isPending ? <Loader variant="blue" /> : 'Continue'}
                       </Button>
@@ -690,7 +704,7 @@ const SignUp = () => {
               <OtpVerification
                 {...{
                   isSignUp: true,
-                  formData: watch(),
+                  formData: { ...watch(), captchaToken },
                   onConfirm: () => {
                     handleVerify();
                   },

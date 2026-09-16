@@ -85,6 +85,7 @@ export type AgentReadiness = {
 };
 
 export type AgentWorkAction =
+  | { kind: 'take'; label: string; hint: string }
   | { kind: 'answer'; label: string; hint: string }
   | { kind: 'resume'; label: string; hint: string }
   | { kind: 'pickup'; label: string; hint: string }
@@ -135,7 +136,7 @@ export const workRowAction = (row: AgentWorkRow, readiness: AgentReadiness): Age
   if (row.kind === 'parked') {
     return {
       kind: 'pickup',
-      label: 'Take the call',
+      label: 'Pick up',
       hint: `Dials ${parkPickupCode(row.parkSlot)} to collect them from the parking slot.`,
     };
   }
@@ -188,6 +189,17 @@ export const workRowAction = (row: AgentWorkRow, readiness: AgentReadiness): Age
       hint: 'Calls for this campaign are ringing in another window.',
       repair: 'ring-this-tab',
     };
+  }
+  /* A waiting caller the switch knows by id, and an agent who is free: the
+     call can be brought to this agent's own extension on request. The
+     gateway pins the destination to the asker, so the button cannot send a
+     call anywhere else. */
+  if (row.kind === 'waiting' && row.callId) {
+    /* NOT "Take the call": that is the ringing row's button, which answers a
+       call already on this device. This one asks the switch to move a caller
+       it has not offered yet. Two buttons a finger apart, doing completely
+       different things, must not read the same. */
+    return { kind: 'take', label: 'Bring to my phone', hint: 'Ask the switch to send this caller to your phone now.' };
   }
   return {
     kind: 'none',

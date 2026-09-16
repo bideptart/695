@@ -11,7 +11,7 @@ import {
   Conversation, ThreadMessage, InboxOption, ListMeta, Agent, Priority,
   AssigneeTab, StatusFilter, SortOrder, agentName,
 } from './conversation-helpers';
-import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
 
 const POLL_MS = 8000;
 const EMPTY_META: ListMeta = { all: 0, mine: 0, unassigned: 0 };
@@ -184,7 +184,7 @@ const ConversationsView = (props: Props) => {
     ]);
     try {
       const res = await post('reply', { message, private: isPrivate });
-      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to send');
+      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to send'));
       if (!isPrivate) patchActive({ owner: 'human', last_message: message });
       if (isPrivate) handleAlert({ text: 'Private note added', type: 'success' });
       await fetchThread();
@@ -301,7 +301,7 @@ const ConversationsView = (props: Props) => {
   const requestTranscript = async (send: boolean, email = '') => {
     const res = await post('transcript', { email, send });
     const payload = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(payload?.detail || payload?.message || 'Request failed');
+    if (!res.ok) throw new Error(captainErrorMessage(payload, 'Request failed'));
     return payload?.data || {};
   };
 

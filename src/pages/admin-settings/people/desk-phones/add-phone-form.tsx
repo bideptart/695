@@ -115,7 +115,21 @@ const macDigits = (text: string) => {
 };
 const formatMac = (text: string) => (macDigits(text).match(/.{1,2}/g) ?? []).join(':');
 
-const AddPhoneForm = ({ onDone, initialKind = 'user' }: { onDone: () => void; initialKind?: DeskPhoneKind }) => {
+const AddPhoneForm = ({
+  onDone,
+  initialKind = 'user',
+  onCancel,
+  onDirtyChange,
+}: {
+  onDone: () => void;
+  initialKind?: DeskPhoneKind;
+  /* Cancel only - `onDone` also fires right after a successful add, where
+     there is nothing left to discard. */
+  onCancel?: () => void;
+  /* The drawer's own X lives in desk-phones/index.tsx, one level up - it
+     cannot see these fields, so this is how it finds out. */
+  onDirtyChange?: (isDirty: boolean) => void;
+}) => {
   const queryClient = useQueryClient();
   const { users } = useUsersDirectory();
   const sites = useSiteOptions();
@@ -184,6 +198,16 @@ const AddPhoneForm = ({ onDone, initialKind = 'user' }: { onDone: () => void; in
         .sort((a: any, b: any) => personLabel(a).localeCompare(personLabel(b))),
     [users],
   );
+
+  /* A brand-new phone every time - nothing here is pre-filled from an
+     existing record - so any of these fields holding real text is real
+     progress worth confirming before it's thrown away. */
+  const hasUnsavedInput = Boolean(
+    mac.trim() || model.trim() || serial.trim() || owner.trim() || label.trim() || roomExtension.trim(),
+  );
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedInput);
+  }, [hasUnsavedInput]);
 
   const { mutate, isPending } = useMutation({
     mutationFn: addDeskPhone,
@@ -448,7 +472,7 @@ const AddPhoneForm = ({ onDone, initialKind = 'user' }: { onDone: () => void; in
       </div>
 
       <div className="flex shrink-0 justify-end gap-2 border-t border-gray-200 px-4 py-3">
-        <button type="button" className="btn" onClick={onDone} disabled={isPending}>
+        <button type="button" className="btn" onClick={() => (onCancel ? onCancel() : onDone())} disabled={isPending}>
           Cancel
         </button>
         <button type="submit" className="btn primary" disabled={isPending}>

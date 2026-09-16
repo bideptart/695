@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -213,6 +214,22 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700 mb-3">
           <p className="font-semibold text-gray-900 mb-1">Not set up yet</p>
           <p>Nothing has been set for your company yet. Choose what you want below and save.</p>
+        </div>
+      )}
+
+      {/* The country list is enforced by the switch (Company > Calling) but that
+          section was taken off the Company menu at a customer's request, twice,
+          so it had become unreachable from the product - the only way in was a
+          typed URL (14 Sep 2026). A link here keeps the menu as the customer
+          asked and still gives an admin a way to the page. Rules tab only:
+          greetings have nothing to do with it. */}
+      {isRules && (
+        <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700 mb-3">
+          <span className="font-semibold text-gray-900">Calling other countries</span> — which
+          countries your team may phone — is set on its own page, and the call switch enforces it.{' '}
+          <Link to="/admin-settings/company/calling" className="font-medium text-primary underline">
+            Open Calling
+          </Link>
         </div>
       )}
 

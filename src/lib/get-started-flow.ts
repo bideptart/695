@@ -25,12 +25,14 @@ export type StartStep =
   | 'exists';
 
 /** The steps a path walks, in order. "exists" is a detour, never in the list. */
-export const stepsFor = (path: StartPath): StartStep[] =>
+export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean } = {}): StartStep[] =>
   path === 'trial'
     ? /* A card is asked for before the trial starts (saved, not charged) so the
          plan carries on by itself when the trial ends - the shape most paid
-         business tools use. */
-      ['account', 'verify', 'team', 'payment', 'creating', 'number']
+         business tools use. The super-admin can switch it off per plan. */
+      options.trialNeedsCard === false
+      ? ['account', 'verify', 'team', 'creating', 'number']
+      : ['account', 'verify', 'team', 'payment', 'creating', 'number']
     : path === 'free'
       ? /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
         ['account', 'verify', 'creating', 'number']
@@ -53,21 +55,21 @@ export const RAIL_LABELS: Record<StartStep, string> = {
 /** Where the rail's highlight sits for a step: detours map onto the step they
     belong to, and the finished screen sits past the last dot so every dot is
     ticked. */
-export const railIndexFor = (path: StartPath, step: StartStep): number => {
-  const list = stepsFor(path);
+export const railIndexFor = (path: StartPath, step: StartStep, options: { trialNeedsCard?: boolean } = {}): number => {
+  const list = stepsFor(path, options);
   if (step === 'exists') return list.indexOf('account');
   if (step === 'done') return list.length;
   return list.indexOf(step);
 };
 
-export const nextStep = (path: StartPath, current: StartStep): StartStep | null => {
-  const list = stepsFor(path);
+export const nextStep = (path: StartPath, current: StartStep, options: { trialNeedsCard?: boolean } = {}): StartStep | null => {
+  const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i >= 0 && i < list.length - 1 ? list[i + 1] : null;
 };
 
-export const prevStep = (path: StartPath, current: StartStep): StartStep | null => {
-  const list = stepsFor(path);
+export const prevStep = (path: StartPath, current: StartStep, options: { trialNeedsCard?: boolean } = {}): StartStep | null => {
+  const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i > 0 ? list[i - 1] : null;
 };
@@ -92,8 +94,12 @@ export interface PlanRow {
   is_trial?: number | boolean | null;
   trial_period?: number | null;
   custom_plan?: 'Yes' | 'No';
+  trial_requires_card?: 'Y' | 'N' | null;
   cost?: PlanCost[];
 }
+
+/** Whether this plan's trial asks for a card (the admin's switch; default yes). */
+export const trialNeedsCard = (plan: PlanRow | null | undefined): boolean => plan?.trial_requires_card !== 'N';
 
 /** The price of one seat for one month on this cycle, after any discount. */
 export const seatPricePerMonth = (plan: PlanRow | null | undefined, cycle: BillingCycle): number => {
@@ -175,12 +181,33 @@ export const planSellable = (plan: PlanRow | null | undefined): boolean => {
   return true;
 };
 
-/** The plan a trial link without a plan lands on: the first with a trial. */
-export const trialPlanOf = (plans: PlanRow[]): PlanRow | null => plans.find((p) => Number(p.trial_period) > 0) || null;
+/** Whether a plan offers a free trial: the same rule as the pricing page and
+    the server (trial_period > 0; the is_trial flag is not consulted). */
+export const planHasTrial = (plan: PlanRow | null | undefined): boolean => Number(plan?.trial_period) > 0;
 
-/** "buy" turns into "free" once the plan turns out to have no fee. */
-export const effectivePath = (path: StartPath, plan: PlanRow | null | undefined): StartPath =>
-  path === 'buy' && isFreePlan(plan) ? 'free' : path;
+/** The plan a trial link without a plan lands on: the first sellable plan
+    with a trial. A plan the flow cannot sell is not trialled either. */
+export const trialPlanOf = (plans: PlanRow[]): PlanRow | null => plans.find((p) => planHasTrial(p) && planSellable(p)) || null;
+
+/** The plan a link lands on. The uuid in the link wins when the flow can sell
+    that plan (a real price, or no fee at all); a plan whose price rows are
+    nonsense is left to sales, so the link falls back to the first plan the
+    flow can sell - the first with a trial when the link asked for one. */
+export const choosePlan = (plans: PlanRow[], planUuid: string, linkPath: StartPath): PlanRow | null => {
+  const hit = planUuid ? plans.find((p) => p.uuid === planUuid) || null : null;
+  if (hit && (planSellable(hit) || isFreePlan(hit))) return hit;
+  const buyable = plans.filter((p) => planSellable(p));
+  return (linkPath === 'trial' ? trialPlanOf(buyable) : null) || buyable[0] || null;
+};
+
+/** "buy" turns into "free" once the plan turns out to have no fee, and
+    "trial" turns into "buy" (or "free") when the plan offers no trial: the
+    server refuses a trial on such a plan (PLAN_HAS_NO_TRIAL), so nobody is
+    walked to the card step for nothing. */
+export const effectivePath = (path: StartPath, plan: PlanRow | null | undefined): StartPath => {
+  if (path === 'trial' && plan && !planHasTrial(plan)) path = 'buy';
+  return path === 'buy' && isFreePlan(plan) ? 'free' : path;
+};
 
 /** The day a trial started today ends, as people write it. */
 export const trialEndsOn = (plan: PlanRow | null | undefined, from: Date = new Date()): string => {
@@ -358,24 +385,66 @@ export interface NumberCountry {
   value: string;
 }
 
+/** The countries a sign-up may choose its main number in (ISO-2). This is
+    the one place to widen the list: the plan record's did_countries and the
+    general country list are narrowed to it, never the other way round. */
+export const SIGNUP_NUMBER_COUNTRIES: readonly string[] = ['US'];
+
+/** What the number step offers when the allow-list leaves nothing, in the
+    shape the screen's select and the number search (country_iso) want. */
+export const SIGNUP_NUMBER_COUNTRY_FALLBACK: NumberCountry = { label: 'United States', value: 'US' };
+
+/** Is this ISO-2 code a country a sign-up may pick a number in? */
+export const isSignupNumberCountry = (iso: unknown): boolean =>
+  SIGNUP_NUMBER_COUNTRIES.some((c) => c.toUpperCase() === String(iso || '').trim().toUpperCase());
+
 /** The countries a number may be bought in: the plan's own list first, else
-    the general country list, in the shape the screen's select wants. */
+    the general country list, each narrowed to SIGNUP_NUMBER_COUNTRIES; and
+    the fallback entry alone when neither list leaves anything. */
 export const numberCountryOptions = (planCountries: any[], fallbackRows: any[]): NumberCountry[] => {
   const seen = new Set<string>();
   const out: NumberCountry[] = [];
   const push = (label: unknown, value: unknown) => {
     const iso = String(value || '').trim().toUpperCase();
     const name = String(label || '').trim();
-    if (!iso || !name || seen.has(iso)) return;
+    if (!iso || !name || seen.has(iso) || !isSignupNumberCountry(iso)) return;
     seen.add(iso);
     out.push({ label: name, value: iso });
   };
   (Array.isArray(planCountries) ? planCountries : []).forEach((c) => push(c?.country_name || c?.name, c?.country_code_iso2 || c?.country_iso || c?.iso || c?.code));
   if (out.length) return out;
   (Array.isArray(fallbackRows) ? fallbackRows : []).forEach((c) => push(c?.country_name || c?.name, c?.country_code_iso2 || c?.country_iso || c?.isoCode || c?.iso || c?.code));
-  return out;
+  return out.length ? out : [{ ...SIGNUP_NUMBER_COUNTRY_FALLBACK }];
 };
 
+/* The kinds of number a self-serve sign-up may pick, as the carrier's own
+   type names, lower-cased. Toll-free came off this list on 15 Sep 2026: the
+   main number a brand-new customer chooses is the one their callers dial and
+   see, and that is a local number. A toll-free number is a second, different
+   purchase - different economics, and a customer who wants one almost always
+   wants it alongside a local number rather than instead of it.
+
+   This is deliberately NOT the same list as `isSellableNumberType` in
+   did-inventory.ts, which the Add Number wizard and the number stock screens
+   use. Those still sell toll-free. Narrowing what we put in front of a
+   stranger at sign-up must not take a type away from a customer who already
+   has an account and already pays for it. */
+const SIGNUP_NUMBER_TYPE_NAMES: readonly string[] = ['local'];
+
+/** Is this carrier number-type row one a sign-up may choose? It is fed the
+    same rows as isSellableNumberType, so it reads the same two fields - the
+    carrier's list calls the name `name`, an already-mapped option `label`. */
+export const isSignupNumberType = (item: unknown): boolean => {
+  const row = item as { name?: unknown; label?: unknown } | null | undefined;
+  return SIGNUP_NUMBER_TYPE_NAMES.includes(String(row?.name ?? row?.label ?? '').trim().toLowerCase());
+};
+
+/* The customer-facing name of a carrier number type, and the line of small
+   print under each type card. Both still know about toll-free even though
+   sign-up no longer offers it: NUMBER_TYPE_HINT is read by the shared
+   NumberPicker, which the Add Number wizard uses with toll-free cards, and
+   a label mapper that quietly stopped naming a type would print the carrier's
+   raw catalogue string on that screen instead. */
 /** The customer-facing name of a carrier number type. */
 export const numberTypeLabel = (name: unknown): string => {
   const text = String(name || '').trim().toLowerCase();
@@ -556,11 +625,17 @@ export const seatEntry = (typed: unknown, plan: PlanRow | null | undefined): { s
     did not choose. */
 export const pathFromParams = (isTrial: string | null | undefined): StartPath => (String(isTrial || '').toLowerCase() === 'true' ? 'trial' : 'buy');
 
-/** A note when the plan in the link is not one we sell any more. */
-export const planLinkNote = (planIdParam: string, plans: PlanRow[], chosen: PlanRow | null): string => {
+/** A note when the link does not land where it said: the plan is gone, is
+    priced on a quote, or has no trial to start. */
+export const planLinkNote = (planIdParam: string, plans: PlanRow[], chosen: PlanRow | null, linkPath: StartPath = 'buy'): string => {
   if (!planIdParam || !plans.length || !chosen) return '';
-  if (plans.some((p) => p.uuid === planIdParam)) return '';
-  return `That plan link is out of date, so ${chosen.plan_name || 'the current plan'} is shown instead.`;
+  const linked = plans.find((p) => p.uuid === planIdParam);
+  if (!linked) return `That plan link is out of date, so ${chosen.plan_name || 'the current plan'} is shown instead.`;
+  if (linked.uuid !== chosen.uuid)
+    return `${linked.plan_name || 'That plan'} is priced on a quote, so ${chosen.plan_name || 'the current plan'} is shown instead. Talk to sales for ${linked.plan_name || 'it'}.`;
+  if (linkPath === 'trial' && !planHasTrial(chosen))
+    return `${chosen.plan_name || 'This plan'} has no free trial, so you can buy it here instead.`;
+  return '';
 };
 
 export const trialHeading = (plan: PlanRow | null | undefined): string => {

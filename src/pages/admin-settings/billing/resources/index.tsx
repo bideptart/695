@@ -1,23 +1,39 @@
-import { useState } from 'react';
-import { useGetMyPlanDetails } from '@/hooks/common';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useGetMyPlanDetails, useGetPlans } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
 import Loader from '@/components/custom/loader';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
+import { ABSOLUTE } from '@/pages/admin-settings/billing/billing-sections';
 import LicenseManagement from '@/pages/admin-settings/billing/plan/license-management';
 import DIDList from '@/pages/admin-settings/billing/plan/dids-list';
 import Storage from '@/pages/admin-settings/billing/plan/storage';
 import AgentCosting from '@/pages/admin-settings/billing/plan/agent-costing';
+import { moneyOrUnavailable } from '@/lib/billing-money';
+import { userLicenceView, type LicenceLine } from '@/lib/addons';
+import { useQuery } from '@tanstack/react-query';
+import { listCompanyAddonsQuiet } from '@/services/api';
+import { heldLicenceLines, heldMonthlyTotal } from '@/lib/addon-purchase';
+import { getFullFormateDate } from '@/lib/utils';
 import '@/components/mcm/mcm-page.css';
 
 /**
  * Billing ▸ Licences & resources.
  *
- * These four views used to sit in the right-hand column of Plan Summary, beside
- * unrelated pricing information. They answer a different question — "what have
- * we consumed of what we bought, and who holds it" — so they get their own
- * screen rather than competing for attention with the plan's cost.
+ * Reads as the "User licences" view of a phone-system bill: the plan's seats
+ * as one licence line - quantity × the per-seat monthly rate from the plan
+ * record - with what each seat includes nested under it, and the add-ons that
+ * belong to the licence underneath that. The arithmetic is `userLicenceView`
+ * in `lib/addons.ts`, tested there; this file prints it.
  *
- * The tab components are unchanged; only where they live has moved.
+ * What is honest here: the platform does not record which add-on licences a
+ * company holds (there is no add-on licence API - the licence endpoints deal
+ * in plan seats only), so the add-on line says they are not itemised yet and
+ * points at the catalogue, rather than listing add-ons nobody has bought.
+ *
+ * Below the licence view the four live tabs are unchanged: who holds each
+ * seat (assign, remove, restore), the numbers on the account, storage, and AI
+ * seat costs. They read live data and are not built from the plan record.
  */
 
 const TABS = [
@@ -29,13 +45,60 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]['key'];
 
+const LicenceRow = ({ line }: { line: LicenceLine }) => (
+  <tr className={line.nested ? 'mcm-soa-nested' : undefined}>
+    <td>
+      <span className={line.nested ? 'mcm-soa-nested-l' : 'font-medium'}>{line.label}</span>
+      {line.detail ? <span className="block text-xs text-gray-600">{line.detail}</span> : null}
+    </td>
+    <td className="num">
+      {line.qty !== undefined && line.qty !== null && line.rate !== undefined && line.rate !== null
+        ? `${line.qty} × ${moneyOrUnavailable(line.rate)}`
+        : ''}
+    </td>
+    <td className="num">{line.nested ? 'Included' : moneyOrUnavailable(line.amount)}</td>
+  </tr>
+);
+
 const BillingResources = () => {
   const [tab, setTab] = useState<TabKey>('licence');
   const { user } = useUser();
   const { data: planData = {}, isPending, isError } = useGetMyPlanDetails(undefined, true);
+  /* The plan list always carries this company's own plan, even one taken off
+     sale, so the seat rate can be read from its MONTHLY cost row. */
+  const { data: planRows = [] } = useGetPlans();
 
   const planStatus = (user as any)?.company_info?.plan_status;
   const restrictPlan = planStatus === 'EXPIRED';
+
+  const planDetail = (planData as any)?.current_plan_details || {};
+  const licenceDetail = (planData as any)?.license_detail || {};
+  const ownPlanUuid = planDetail?.plan_uuid || (user as any)?.company_info?.plan_uuid;
+  const planRecord = useMemo(
+    () => (Array.isArray(planRows) ? (planRows as any[]) : []).find((row) => row?.uuid === ownPlanUuid) ?? null,
+    [planRows, ownPlanUuid],
+  );
+
+  /* The add-ons this company holds, from the add-on purchase API. Fails
+     quietly where the endpoint is not live yet; the line then says so. */
+  const { data: heldRows, isError: heldUnavailable } = useQuery({
+    queryKey: ['companyAddons'],
+    queryFn: () => listCompanyAddonsQuiet({}),
+    select: (d) => (d?.data?.data?.result?.addons ?? []) as any[],
+    retry: false,
+  });
+  const heldLines = useMemo(() => heldLicenceLines(heldRows, (d) => getFullFormateDate(d)), [heldRows]);
+  const heldTotal = useMemo(() => heldMonthlyTotal(heldRows), [heldRows]);
+
+  const licences = useMemo(
+    () =>
+      userLicenceView({
+        planRecord,
+        planDetail,
+        seats: licenceDetail?.total_licenses ?? planDetail?.licenses,
+      }),
+    [planRecord, planDetail, licenceDetail],
+  );
 
   if (isPending) {
     return (
@@ -56,9 +119,7 @@ const BillingResources = () => {
         description="What this account holds — seats, numbers, storage and AI usage — and who is using them."
       >
         <div className="p-3">
-          <p className="text-sm font-semibold text-gray-900">
-            Your plan details could not be loaded
-          </p>
+          <p className="text-sm font-semibold text-gray-900">Your plan details could not be loaded</p>
           <p className="mt-1 text-xs text-gray-600">
             Nothing about your account has changed and no seat has been affected. Reload the page —
             if it keeps happening, the Plan screen shows the same figures.
@@ -89,7 +150,76 @@ const BillingResources = () => {
       }
     >
       {tab === 'licence' ? (
-        <LicenseManagement dataGetMyPlanDetails={planData} restrictPlan={restrictPlan} />
+        <>
+          <div className="mcm-soa p-3 pb-0">
+            <section className="mcm-soa-card">
+              <div className="mcm-soa-card-h">
+                <div>
+                  <h2>User licences</h2>
+                  <p>The plan seats this account holds, what each seat includes, and the add-ons that belong to the licence.</p>
+                </div>
+                <div className="mcm-soa-period">
+                  <span className="mcm-soa-fig-l">Seats, a month</span>
+                  <span className="mcm-soa-period-v">{moneyOrUnavailable(licences.monthly)}</span>
+                </div>
+              </div>
+              <div className="tbl-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Licence</th>
+                      <th className="num">Quantity × rate</th>
+                      <th className="num">A month</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {licences.lines.map((line, i) => (
+                      <LicenceRow key={`${line.label}-${i}`} line={line} />
+                    ))}
+                    {/* The add-on lines the reference bill nests under the
+                        licence: one per add-on the company has bought, from the
+                        add-on purchase API. Where that API is not live the line
+                        says so instead of listing any. */}
+                    {heldLines.length ? (
+                      heldLines.map((line, i) => <LicenceRow key={`addon-${i}`} line={line} />)
+                    ) : (
+                      <tr className="mcm-soa-nested">
+                        <td colSpan={2}>
+                          <span className="mcm-soa-nested-l">Add-on licences</span>
+                          <span className="block text-xs text-gray-600">
+                            {heldUnavailable
+                              ? 'Not itemised just now — the add-on record could not be read.'
+                              : 'None on this plan yet.'}{' '}
+                            <Link to={ABSOLUTE('add-ons')} className="font-medium text-primary hover:underline">
+                              See what can be added
+                            </Link>
+                            .
+                          </span>
+                        </td>
+                        <td className="num">{moneyOrUnavailable(heldUnavailable ? null : 0)}</td>
+                      </tr>
+                    )}
+                    {heldLines.length ? (
+                      <tr className="mcm-soa-subtotal">
+                        <td colSpan={2}>Add-ons, a month</td>
+                        <td className="num">{moneyOrUnavailable(heldTotal)}</td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+              {licences.rateNote || licences.billedYearly ? (
+                <p className="mcm-soa-note px-[18px] pb-3">
+                  {licences.rateNote ? `${licences.rateNote} ` : ''}
+                  {licences.billedYearly
+                    ? 'This account is billed yearly; the rate shown is the monthly list price, and the yearly charge is on the Statement.'
+                    : ''}
+                </p>
+              ) : null}
+            </section>
+          </div>
+          <LicenseManagement dataGetMyPlanDetails={planData} restrictPlan={restrictPlan} />
+        </>
       ) : null}
       {tab === 'numbers' ? <DIDList /> : null}
       {tab === 'storage' ? <Storage /> : null}

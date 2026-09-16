@@ -11,6 +11,8 @@ type LeadContactLogsProps = {
   setDrawerState?: any;
   setShowDeleteConfirmation?: (contact: any) => void;
   contextType?: 'new-contact' | 'leads';
+  /** Search text from the page header, applied to the records inside the group. */
+  search?: string;
 };
 
 function LeadContactLogs({
@@ -20,6 +22,7 @@ function LeadContactLogs({
   setDrawerState,
   setShowDeleteConfirmation,
   contextType,
+  search = '',
 }: LeadContactLogsProps) {
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -36,6 +39,7 @@ function LeadContactLogs({
   const payloadExtraParams: any = {
     groupId: data?._id,
     isLeadList,
+    ...(search ? { search } : {}),
   };
 
   const handleBack = () => {

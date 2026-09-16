@@ -45,6 +45,8 @@ import { Switch } from '@/components/ui/switch';
 import CustomSelect from '@/components/custom/custom-select';
 import { CustomDatePicker } from '@/components/custom/custom-datepicker';
 import { handleAlert } from '@/lib/utils';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 /* The rules that turn "United States, 2026" into eleven dates live in their own
    module so they can be run and checked without React - see
    `scripts/verify-holiday-presets.mjs`. */
@@ -289,14 +291,18 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
      earlier in the body throws before the screen can render. */
   useImperativeHandle(ref, () => ({ save: () => save() }), [save]);
 
+  /* What the panel opened with, captured the same moment `draft` is set. */
+  const openedDraftRef = useRef<Draft>(EMPTY_DRAFT);
+
   const openAdd = () => {
     setDraft(EMPTY_DRAFT);
+    openedDraftRef.current = EMPTY_DRAFT;
     setIsAdding(true);
     setDraftOpenedAt((count) => count + 1);
   };
 
   const openEdit = (item: CompanyHoliday) => {
-    setDraft({
+    const nextDraft: Draft = {
       id: item.id,
       title: item.title,
       from: item.from,
@@ -305,7 +311,9 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
       reduced: Boolean(item.open_from && item.open_until),
       open_from: item.open_from || '09:00',
       open_until: item.open_until || '13:00',
-    });
+    };
+    setDraft(nextDraft);
+    openedDraftRef.current = nextDraft;
     setIsAdding(true);
     setDraftOpenedAt((count) => count + 1);
   };
@@ -314,6 +322,14 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
     setDraft(EMPTY_DRAFT);
     setIsAdding(false);
   };
+
+  const { attemptClose: attemptCloseDraft, discardConfirmProps: holidayDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: JSON.stringify(draft) !== JSON.stringify(openedDraftRef.current),
+      onClose: closeDraft,
+      headerText: 'Discard this holiday?',
+      message: "What you've entered hasn't been saved.",
+    });
 
   const commitDraft = () => {
     const title = draft.title.trim();
@@ -585,7 +601,7 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
             </p>
             <button
               type="button"
-              onClick={closeDraft}
+              onClick={attemptCloseDraft}
               aria-label="Cancel"
               className="cursor-pointer rounded-md p-1 text-gray-500 hover:bg-gray-50"
             >
@@ -677,6 +693,7 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
           </p>
         </div>
       )}
+      <AlertConfirm {...holidayDiscardConfirmProps} />
     </div>
   );
 });

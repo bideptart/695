@@ -1,21 +1,35 @@
-/* The plan cards on the public pricing page. Built from the live plan records;
-   every decision (price per cycle, badge, bullets, which sign-up a button
-   opens) lives in src/lib/pricing-cards.ts and is unit-tested there. */
+/* The plan cards on the public pricing page, with the product tab strip and
+   the billing switch above them.
+
+   Built from the live plan records. Every decision - which tab exists, which
+   plans belong in it, what the price block prints for each of the three
+   billing models, which card is badged, what the buttons say and where they
+   go - lives in src/lib/pricing-cards.ts and is unit-tested there. There are
+   no business rules in this file: it chooses elements and class names. */
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check } from '@/assets/icons';
-import { Button } from '@/components/ui/button';
 import Loader from '@/components/custom/loader';
 import {
+  PRODUCT_BLURB,
+  PRODUCT_NAME,
+  PRODUCT_SLUG,
+  billingModelOf,
   bullets,
+  cardColumns,
   ctasFor,
   maxSavingPct,
+  minSeatsLine,
   money,
-  orderPlans,
+  plansForProduct,
   popularUuid,
+  priceCadence,
   priceView,
   seatLine,
+  tierBadge,
   type Cycle,
   type PricingPlan,
+  type ProductLine,
 } from '@/lib/pricing-cards';
 
 type Props = {
@@ -23,67 +37,121 @@ type Props = {
   isLoading: boolean;
   cycle: Cycle;
   onCycle: (cycle: Cycle) => void;
+  product: ProductLine;
+  products: ProductLine[];
+  onProduct: (product: ProductLine) => void;
   signupBase: string;
   onCompare: () => void;
 };
 
-const CycleToggle = ({ cycle, onCycle, saving }: { cycle: Cycle; onCycle: (c: Cycle) => void; saving: number }) => (
-  <div className="flex items-center justify-center gap-3">
-    <div role="tablist" aria-label="Billing cycle" className="inline-flex rounded-full bg-white p-1 shadow-sm ring-1 ring-gray-200">
+export const tabId = (p: ProductLine) => `pp-tab-${PRODUCT_SLUG[p]}`;
+export const panelId = (p: ProductLine) => `pp-panel-${PRODUCT_SLUG[p]}`;
+
+/* A row of words, one underlined. Left and Right walk it, Home and End jump
+   to the ends, as a tablist is expected to. */
+const ProductTabs = ({
+  products,
+  product,
+  onProduct,
+}: {
+  products: ProductLine[];
+  product: ProductLine;
+  onProduct: (p: ProductLine) => void;
+}) => {
+  const move = (delta: number) => {
+    const at = products.indexOf(product);
+    const next = products[(at + delta + products.length) % products.length];
+    if (next) {
+      onProduct(next);
+      document.getElementById(tabId(next))?.focus();
+    }
+  };
+  const jump = (to: ProductLine) => {
+    onProduct(to);
+    document.getElementById(tabId(to))?.focus();
+  };
+  /* On a phone the strip scrolls sideways, so a link that opens the fourth tab
+     would otherwise land with that tab off the right-hand edge. Only the strip
+     moves - block:'nearest' keeps the page where it is. */
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = document.getElementById(tabId(product));
+    const box = strip.current;
+    if (!el || !box || box.scrollWidth <= box.clientWidth) return;
+    el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'auto' });
+  }, [product]);
+  return (
+    <div className="pp-tabs-wrap">
+      <div className="pp-tabs" role="tablist" aria-label="Product" ref={strip}>
+        {products.map((p) => (
+          <button
+            key={p}
+            id={tabId(p)}
+            type="button"
+            role="tab"
+            className="pp-tab"
+            aria-selected={p === product}
+            aria-controls={panelId(p)}
+            tabIndex={p === product ? 0 : -1}
+            onClick={() => onProduct(p)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') { e.preventDefault(); move(1); }
+              else if (e.key === 'ArrowLeft') { e.preventDefault(); move(-1); }
+              else if (e.key === 'Home') { e.preventDefault(); jump(products[0]); }
+              else if (e.key === 'End') { e.preventDefault(); jump(products[products.length - 1]); }
+            }}
+          >
+            {PRODUCT_NAME[p]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const BillingSwitch = ({ cycle, onCycle, saving }: { cycle: Cycle; onCycle: (c: Cycle) => void; saving: number }) => (
+  <div className="pp-billing">
+    <div className="pp-switch" role="tablist" aria-label="Billing cycle">
       {(['MONTHLY', 'YEARLY'] as Cycle[]).map((c) => (
         <button
           key={c}
           type="button"
           role="tab"
+          className="pp-switch-btn"
           aria-selected={cycle === c}
           onClick={() => onCycle(c)}
-          className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
-            cycle === c ? 'bg-primary text-white' : 'text-gray-600 hover:text-gray-900'
-          }`}
         >
           {c === 'MONTHLY' ? 'Monthly' : 'Annual'}
         </button>
       ))}
     </div>
-    {saving > 0 && (
-      <span className="rounded-full bg-ucass-green px-2.5 py-1 text-xs font-semibold text-gray-900">
-        Save up to {saving}%
-      </span>
-    )}
+    {saving > 0 && <span className="pp-save">Save up to {saving}% paying annually</span>}
   </div>
 );
 
 const PriceBlock = ({ plan, cycle }: { plan: PricingPlan; cycle: Cycle }) => {
   const view = priceView(plan, cycle);
-  if (view.kind === 'quote') {
-    return (
-      <div className="flex flex-col gap-1">
-        <div className="text-4xl font-semibold text-gray-900">Let&apos;s talk</div>
-        <p className="text-sm text-gray-500">Priced for your team, on a quote</p>
-      </div>
-    );
-  }
-  if (view.kind === 'free') {
-    return (
-      <div className="flex flex-col gap-1">
-        <div className="text-4xl font-semibold text-gray-900">$0</div>
-        <p className="text-sm text-gray-500">per month, pay as you go</p>
-      </div>
-    );
-  }
+  const cadence = priceCadence(plan, view);
+  const from = minSeatsLine(plan);
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-end gap-2">
-        <div className="text-4xl font-semibold text-gray-900">{money(view.perMonth)}</div>
-        {view.listPerMonth !== null && (
-          <div className="pb-1 text-lg text-gray-400 line-through">{money(view.listPerMonth)}</div>
+    <div className="pp-price">
+      <div className="pp-amount-row">
+        {view.kind === 'quote' ? (
+          <span className="pp-amount pp-amount--words">Let&apos;s talk</span>
+        ) : (
+          <>
+            <span className="pp-amount">{view.kind === 'free' ? '$0' : money(view.perMonth)}</span>
+            {view.kind === 'priced' && view.listPerMonth !== null && (
+              <span className="pp-was">
+                <span className="sr-only">Usually </span>
+                {money(view.listPerMonth)}
+              </span>
+            )}
+          </>
         )}
       </div>
-      <p className="text-sm text-gray-500">
-        {view.cycle === 'YEARLY'
-          ? `per user / month, billed annually (${money(view.perYear ?? 0)} a year)`
-          : 'per user / month, billed monthly'}
-      </p>
+      <p className="pp-cadence">{cadence}</p>
+      <p className="pp-minseats">{from || '\u00a0'}</p>
     </div>
   );
 };
@@ -102,51 +170,50 @@ const PlanCard = ({
   const navigate = useNavigate();
   const ctas = ctasFor(plan, cycle, signupBase);
   const points = bullets(plan);
+  const quiet = billingModelOf(plan) === 'QUOTE';
+  const rung = tierBadge(plan);
   return (
     <article
-      className={`relative flex h-full flex-col gap-5 rounded-2xl bg-white p-6 shadow-md transition-shadow hover:shadow-lg ${
-        popular ? 'ring-2 ring-primary' : 'ring-1 ring-gray-200'
-      }`}
+      className={`pp-card${popular ? ' pp-card--popular' : ''}${quiet ? ' pp-card--quiet' : ''}`}
       data-plan={plan.plan_name}
+      aria-labelledby={`pp-plan-${plan.uuid}`}
     >
-      {popular && (
-        <span className="absolute -top-3 left-6 rounded-full bg-primary px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white">
-          Most popular
-        </span>
-      )}
-      <header className="flex flex-col gap-2">
-        <h2 className="text-2xl font-semibold text-primary">{plan.plan_name}</h2>
-        {plan.description && <p className="text-sm text-gray-600">{plan.description}</p>}
-      </header>
+      <div className="pp-card-top">
+        {rung && <span className="pp-tier">{rung}</span>}
+        {popular && <span className="pp-badge">Most popular</span>}
+      </div>
+      <h2 className="pp-name" id={`pp-plan-${plan.uuid}`}>
+        {plan.plan_name}
+      </h2>
+      <p className="pp-desc">{plan.description || ''}</p>
       <PriceBlock plan={plan} cycle={cycle} />
-      <div className="flex flex-col gap-2">
-        <Button
-          className="w-full bg-primary text-white hover:bg-primary/90"
+      <div className="pp-cta">
+        <button
+          type="button"
+          className={`pp-btn ${quiet ? 'pp-btn--ghost' : 'pp-btn--primary'}`}
           onClick={() => navigate(ctas.primary.href)}
         >
           {ctas.primary.label}
-        </Button>
-        {ctas.trial ? (
-          <Button
-            variant="outline"
-            className="w-full border-primary text-primary hover:bg-primary hover:text-white"
-            onClick={() => navigate(ctas.trial!.href)}
-          >
-            {ctas.trial.label}
-          </Button>
-        ) : ctas.note ? (
-          <p className="py-2 text-center text-xs text-gray-500">{ctas.note}</p>
-        ) : null}
+        </button>
+        <div className="pp-cta-slot">
+          {ctas.trial ? (
+            <button type="button" className="pp-btn pp-btn--ghost" onClick={() => navigate(ctas.trial!.href)}>
+              {ctas.trial.label}
+            </button>
+          ) : ctas.note ? (
+            <p className="pp-note">{ctas.note}</p>
+          ) : null}
+        </div>
       </div>
-      <div className="flex flex-col gap-3 border-t border-gray-100 pt-4">
-        <p className="text-sm font-semibold text-gray-900">{seatLine(plan)}</p>
-        <ul className="flex flex-col gap-2.5 text-sm text-gray-700">
-          {points.map((text) => (
-            <li key={text} className="flex items-start gap-2">
-              <span className="mt-0.5 shrink-0 text-primary">
+      <div className="pp-incl">
+        <p className="pp-incl-head">{seatLine(plan)}</p>
+        <ul className="pp-bullets">
+          {points.map((point) => (
+            <li key={point} className="pp-bullet">
+              <span className="pp-check" aria-hidden="true">
                 <Check />
               </span>
-              <span>{text}</span>
+              <span>{point}</span>
             </li>
           ))}
         </ul>
@@ -155,47 +222,71 @@ const PlanCard = ({
   );
 };
 
-const PlanCards = ({ plans, isLoading, cycle, onCycle, signupBase, onCompare }: Props) => {
-  const ordered = orderPlans(plans || []);
-  const popular = popularUuid(ordered);
+const PlanCards = ({
+  plans,
+  isLoading,
+  cycle,
+  onCycle,
+  product,
+  products,
+  onProduct,
+  signupBase,
+  onCompare,
+}: Props) => {
+  const shown = plansForProduct(plans || [], product);
+  const popular = popularUuid(shown);
+  const cols = {
+    '--pp-cols-md': String(cardColumns(shown.length, 2)),
+    '--pp-cols-lg': String(cardColumns(shown.length, 4)),
+  } as React.CSSProperties;
   return (
-    <section className="flex flex-col gap-8" aria-label="Plans">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <h1 className="text-3xl font-semibold text-gray-900 md:text-4xl">Plans for every size of team</h1>
-        <p className="max-w-2xl text-base text-gray-600">
-          Try a plan free: add a card, and nothing is charged until the trial ends. Pay only for
-          the people you add, and change plans whenever you like.
+    <section className="flex flex-col gap-7" aria-label="Plans">
+      <div className="pp-head">
+        <h1 className="pp-title">Plans for every size of team</h1>
+        <p className="pp-sub">
+          Start a plan free, add people as you grow, and change plan whenever you like. Prices are
+          the ones checkout charges.
         </p>
       </div>
-      <CycleToggle cycle={cycle} onCycle={onCycle} saving={maxSavingPct(ordered)} />
-      {isLoading ? (
-        <div className="flex justify-center py-16">
-          <Loader variant="blue" />
-        </div>
-      ) : ordered.length ? (
-        <div className="grid w-full grid-cols-1 gap-5 pt-3 md:grid-cols-2 xl:grid-cols-4">
-          {ordered.map((plan) => (
-            <PlanCard
-              key={plan.uuid}
-              plan={plan}
-              cycle={cycle}
-              popular={plan.uuid === popular}
-              signupBase={signupBase}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-2xl bg-white p-8 text-center text-gray-600 shadow-md">
-          Plans could not be loaded. Refresh the page, or{' '}
-          <button type="button" className="font-semibold text-primary underline" onClick={onCompare}>
-            see the feature comparison
-          </button>
-          .
+      {products.length > 1 && (
+        <div className="flex flex-col items-center gap-3">
+          <ProductTabs products={products} product={product} onProduct={onProduct} />
+          <p className="pp-blurb">{PRODUCT_BLURB[product]}</p>
         </div>
       )}
-      <p className="text-center text-xs text-gray-500">
+      <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(shown)} />
+      <div id={panelId(product)} role="tabpanel" aria-labelledby={tabId(product)} tabIndex={-1}>
+        {isLoading ? (
+          <div className="flex justify-center py-16">
+            <Loader variant="blue" />
+          </div>
+        ) : shown.length ? (
+          <div className="pp-grid" style={cols}>
+            {shown.map((plan) => (
+              <PlanCard
+                key={plan.uuid}
+                plan={plan}
+                cycle={cycle}
+                popular={plan.uuid === popular}
+                signupBase={signupBase}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="pp-card text-center">
+            <p className="pp-sub mx-auto">
+              Plans could not be loaded. Refresh the page, or{' '}
+              <button type="button" className="pp-link" onClick={onCompare}>
+                see the feature comparison
+              </button>
+              .
+            </p>
+          </div>
+        )}
+      </div>
+      <p className="pp-foot">
         Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
-        <button type="button" className="font-semibold text-primary underline underline-offset-2" onClick={onCompare}>
+        <button type="button" className="pp-link" onClick={onCompare}>
           Compare every feature
         </button>
       </p>

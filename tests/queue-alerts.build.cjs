@@ -29,6 +29,7 @@ __export(queue_alerts_exports, {
   describeQueueAlertScope: () => describeQueueAlertScope,
   describeWhen: () => describeWhen,
   formatQueueAlertValue: () => formatQueueAlertValue,
+  isLiveQueueMetric: () => isLiveQueueMetric,
   metricInfo: () => metricInfo,
   newQueueAlertRuleId: () => newQueueAlertRuleId,
   normaliseQueueAlertRules: () => normaliseQueueAlertRules,
@@ -84,9 +85,9 @@ const QUEUE_ALERT_METRICS = [
     unit: "seconds",
     default_operator: ">",
     default_threshold: 120,
-    evaluated: false,
+    evaluated: true,
     needs_calls: false,
-    help: "Not measured yet. The server judges rules from finished calls, so a wait in progress is not seen."
+    help: "How long the caller who has waited longest has been holding, read off the phone switch at the moment of each check."
   },
   {
     key: "waiting",
@@ -94,11 +95,12 @@ const QUEUE_ALERT_METRICS = [
     unit: "calls",
     default_operator: ">",
     default_threshold: 5,
-    evaluated: false,
+    evaluated: true,
     needs_calls: false,
-    help: "Not measured yet, for the same reason as the longest wait."
+    help: "Callers holding in these queues who have not yet reached a person, read off the phone switch at the moment of each check."
   }
 ];
+const isLiveQueueMetric = (metric) => metric === "waiting" || metric === "longest_wait_seconds";
 const QUEUE_ALERT_OPERATORS = [
   { value: "<", label: "drops below" },
   { value: "<=", label: "is at or below" },
@@ -133,7 +135,7 @@ const describeQueueAlertRule = (rule) => {
   const label = info?.label || rule.metric;
   const words = QUEUE_ALERT_OPERATORS.find((o) => o.value === rule.operator)?.label || rule.operator;
   const value = unitWord(info?.unit || "calls", rule.threshold);
-  if (rule.metric === "agents_on_duty") return `${label} ${words} ${value}`;
+  if (info && !info.needs_calls) return `${label} ${words} ${value}`;
   return `${label} ${words} ${value} over the last ${rule.window_minutes} minutes`;
 };
 const describeQueueAlertScope = (rule, queueNames) => {
@@ -166,6 +168,7 @@ const blankQueueAlertRule = (metric = "service_level_percent") => {
     min_calls: 1,
     recipients: { mode: "admins", emails: [], phones: [] },
     channel: { email: true, sms: false },
+    webhook_url: null,
     enabled: true
   };
 };
@@ -218,6 +221,7 @@ const normaliseQueueAlertRules = (raw) => {
         phones: cleanList(recipientsRaw?.phones, QUEUE_ALERT_MAX_RECIPIENTS)
       },
       channel: { email: channelRaw?.email !== false, sms: channelRaw?.sms === true },
+      webhook_url: String(item.webhook_url || "").trim() || null,
       enabled: item.enabled !== false
     });
     if (out.length >= QUEUE_ALERT_MAX_RULES) break;

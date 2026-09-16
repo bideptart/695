@@ -41,6 +41,7 @@ const SignUpPayment = () => {
     isLogin,
     signUpResponseData: signUpResponseDataState,
     accessToken,
+    captchaToken,
   } = state || {};
   const navigate = useNavigate();
   const { mainSiteInfo } = useOrganization();
@@ -219,6 +220,7 @@ const SignUpPayment = () => {
           amount: isTrailPlan ? '0.00' : taxCalculationData?.total_amount || 0,
           payment_method_id: data.id,
         },
+        ...(captchaToken ? { captchaToken } : {}),
       };
       console.log(signupOnTrial, 'signupOnTrial');
 

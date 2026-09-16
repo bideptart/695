@@ -1,4 +1,4 @@
-import { FC, useRef, useState } from 'react';
+import { FC, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormProvider, useForm } from 'react-hook-form';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -30,6 +30,14 @@ interface IAddgreetings extends AddGreetingProps {
      closes and the admin is left looking at the same empty dropdown, with the
      thing they just recorded somewhere in a list they now have to search. */
   onCreated?: (greeting: { label: string; value: string }) => void;
+  /* Every wrapper (the SideDrawer in greeting-select.tsx, the inline panel in
+     greetings-content/index.tsx) owns its own X/close, one level up from this
+     form - they cannot see whether a file was chosen or recorded, so this is
+     how they find out. */
+  onDirtyChange?: (isDirty: boolean) => void;
+  /* Cancel only. `setDrawerState(false)` also fires right after a
+     successful save (below), where there is nothing left to discard. */
+  onCancel?: () => void;
 }
 
 const AddGreeting: FC<IAddgreetings> = ({
@@ -38,6 +46,8 @@ const AddGreeting: FC<IAddgreetings> = ({
   refetch = () => {},
   isRefetchable = true,
   onCreated,
+  onDirtyChange,
+  onCancel,
 }) => {
   const { user } = useUser();
   const queryClient = useQueryClient();
@@ -62,6 +72,20 @@ const AddGreeting: FC<IAddgreetings> = ({
      that may not have landed yet. */
   const lastCreated = useRef<{ label: string; value: string } | null>(null);
   const [WatchUploadFile, WatchTextFile] = watch(['greetingFile', 'textFile']);
+  const watchName = watch('greeting');
+  const watchTextToSpeech = watch('textToSpeech');
+
+  /* Not `formState.isDirty` - choose-file.tsx and record.tsx both write the
+     chosen/recorded file with plain `setValue`, which react-hook-form does
+     not count as dirty unless told to. A typed name, a chosen or recorded
+     file, or typed-to-speech text are each real content worth asking about. */
+  const hasUnsavedContent = Boolean(
+    watchName?.trim() || WatchUploadFile || WatchTextFile || watchTextToSpeech?.trim(),
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedContent);
+  }, [hasUnsavedContent]);
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
@@ -186,6 +210,12 @@ const AddGreeting: FC<IAddgreetings> = ({
 
       const successResponse = uploadMediaResponse?.data?.data?.result;
 
+      if (!successResponse?.file_name || !successResponse?.url) {
+        setShowLoader(false);
+        handleAlert({ text: 'Could not save the greeting. Please try again.', type: 'error' });
+        return;
+      }
+
       if (successResponse?.file_name && successResponse?.url) {
         const { url, file_name } = successResponse;
 
@@ -224,10 +254,16 @@ const AddGreeting: FC<IAddgreetings> = ({
         if (uploadFileResponse.status === 200) {
           lastCreated.current = { label: greetingPayload.name, value: file_name };
           upsertGreetingsMutate(greetingPayload);
+        } else {
+          /* A non-200 here used to do nothing at all: the spinner kept
+             spinning forever and the recording/upload was silently lost. */
+          setShowLoader(false);
+          handleAlert({ text: 'Could not save the greeting. Please try again.', type: 'error' });
         }
       }
     } catch (error) {
       setShowLoader(false);
+      handleAlert({ text: 'Could not save the greeting. Please try again.', type: 'error' });
       console.error(error);
     }
   };
@@ -303,6 +339,10 @@ const AddGreeting: FC<IAddgreetings> = ({
             variant="transparent"
             type="button"
             onClick={() => {
+              if (onCancel) {
+                onCancel();
+                return;
+              }
               reset();
               setDrawerState(false);
             }}

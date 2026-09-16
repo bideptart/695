@@ -9,8 +9,10 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { handleAlert } from '@/lib/utils';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { getUserList, allNumbersList } from '@/services/api';
-import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
 
 
 type TeamMember = { uuid: string; name: string; email: string };
@@ -142,6 +144,44 @@ const AddInboxWizard = ({
 
   const stepIndex = STEPS.findIndex((s) => s.key === step);
 
+  /* Not the phone number: it auto-fills from `availableNumbers[0]` the
+     moment they load, so its presence says nothing about whether the admin
+     typed anything - the same reason Invite People excludes its own
+     auto-filled extension field from this check. */
+  const hasUnsavedChannelInput =
+    step === 'create' &&
+    Boolean(
+      name.trim() ||
+        domain.trim() ||
+        color !== '#000000' ||
+        heading !== 'Hi there!' ||
+        tagline !== 'We are here to help you out!!!' ||
+        transferNumber.trim() ||
+        customPhone.trim(),
+    );
+
+  const { attemptClose: handleWizardClose, discardConfirmProps: inboxDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: hasUnsavedChannelInput,
+      /* The website path creates the inbox on the server as soon as "create"
+         finishes - the "agents" step that follows only adds collaborators to
+         a record that already exists. Closing there used to call onClose()
+         plain, which left that inbox live with nobody assigned and no sign
+         it had happened; reopening the wizard always starts fresh at
+         'channel' with no memory of it. */
+      onClose: () => {
+        if (createdInboxId && step === 'agents') {
+          handleAlert({
+            text: 'Inbox created without any agents assigned - add them anytime from its settings.',
+            type: 'info',
+          });
+        }
+        onClose();
+      },
+      headerText: 'Discard this inbox?',
+      message: "What you've entered hasn't been saved.",
+    });
+
   const createInbox = async () => {
     if (!name.trim()) return;
     setIsCreating(true);
@@ -167,7 +207,7 @@ const AddInboxWizard = ({
           }),
         });
         const json = await res.json();
-        if (!res.ok) throw new Error(json?.detail || json?.message || 'Failed to connect voice line');
+        if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to connect voice line'));
         setCreatedInboxId(String(json.id));
         setStep('done');
       } catch (err: any) {
@@ -194,7 +234,7 @@ const AddInboxWizard = ({
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json?.message || 'Failed to create inbox');
+      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to create inbox'));
       setCreatedInboxId(json.data.id);
       setCreatedInbox(json.data);
       setStep('agents');
@@ -226,7 +266,7 @@ const AddInboxWizard = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agents }),
       });
-      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save agents');
+      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save agents'));
       setStep('done');
       handleAlert({ text: 'Inbox agents saved', type: 'success' });
     } catch (err: any) {
@@ -251,10 +291,11 @@ const AddInboxWizard = ({
   });
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <>
+    <Dialog open={open} onOpenChange={(v) => !v && handleWizardClose()}>
       <DialogContent className="grid h-[82vh] w-full max-w-4xl grid-cols-[240px_1fr] gap-0 overflow-hidden rounded-2xl p-0">
         <div className="flex flex-col gap-1 border-r border-gray-100 bg-gray-50/60 p-5 dark:border-gray-700 dark:bg-gray-900/40">
-          <button type="button" onClick={onClose} className="mb-3 w-fit text-xs text-gray-400 dark:text-muted-foreground hover:text-gray-700 dark:hover:text-foreground">‹ Back</button>
+          <button type="button" onClick={handleWizardClose} className="mb-3 w-fit text-xs text-gray-400 dark:text-muted-foreground hover:text-gray-700 dark:hover:text-foreground">‹ Back</button>
           <DialogTitle className="mb-4 text-sm font-bold text-gray-950 dark:text-foreground">Add Channel</DialogTitle>
           <div className="flex flex-col gap-5">
             {STEPS.filter((s) => selectedChannel !== 'voice' || s.key !== 'agents').map((s, i) => (
@@ -522,6 +563,8 @@ const AddInboxWizard = ({
         </div>
       </DialogContent>
     </Dialog>
+    <AlertConfirm {...inboxDiscardConfirmProps} />
+    </>
   );
 };
 

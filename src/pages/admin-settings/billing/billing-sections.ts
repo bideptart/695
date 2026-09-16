@@ -55,6 +55,16 @@ export const BILLING_SECTIONS: BillingSection[] = [
     purpose: 'The plan itself, and changing it.',
   },
   {
+    /* Directly under Plan, because the question it answers — "what else could
+       we buy" — is the one somebody has the moment they look at the plan they
+       are on. It is a catalogue, not a till: choosing a tier hands over to
+       Change plan, which is the only screen that prices and charges. */
+    path: 'plans-pricing',
+    label: 'Plans & pricing',
+    icon: 'BillingPlanIcon',
+    purpose: 'Every product and tier we sell, what is in it, and what it costs.',
+  },
+  {
     /* The spec for this area called this page "Licences". It is called Licences
        and resources because the same screen also covers numbers, storage and
        AI seats, and splitting them would give four screens with one table

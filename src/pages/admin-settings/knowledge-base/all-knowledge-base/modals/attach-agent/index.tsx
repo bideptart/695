@@ -80,7 +80,9 @@ function AttachAgent({ modalState, setModalState, data }: AddGroupLeadModalProps
         agentId: values?.agentId?.value,
       };
       mutate(payload);
+      return;
     }
+    handleAlert({ text: 'Could not attach this agent. Please try again.', type: 'error' });
   };
 
   return (

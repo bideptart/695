@@ -375,6 +375,26 @@ const AddUserInfo = ({
     remove(fields.length - 1);
   };
 
+  /* The count as a number you can type or step with the keyboard. It was
+     plain text between the two buttons, so from the keyboard the only way to
+     change it was to Tab onto a button and press Enter - nothing happened on
+     the number itself. Adding goes through handleAddUser, so the plan and
+     10-person limits and their messages are exactly the same; removing takes
+     people off the end, like the minus button. */
+  const [countDraft, setCountDraft] = useState<string | null>(null);
+  const setPeopleCount = (target: number) => {
+    if (!Number.isFinite(target)) return;
+    const next = Math.round(target);
+    if (next === fields.length) return;
+    if (next > fields.length) {
+      handleAddUser(next - fields.length);
+      return;
+    }
+    const keep = Math.max(1, next);
+    const drop = Array.from({ length: fields.length - keep }, (_, i) => keep + i);
+    if (drop.length) remove(drop);
+  };
+
   /* Remove whoever is on screen, then stay in range. */
   const removeRow = (index: number) => {
     if (fields.length <= 1) return;
@@ -532,7 +552,15 @@ const AddUserInfo = ({
           box and its Add button used to do in two steps. */}
       <section className="mcm-invite-bar">
         <div className="mcm-invite-loc">
+          {/* Marked required, like the five fields below it. The shared Label
+              carries the asterisk so every form marks a mandatory field the
+              same way (see ui/label.tsx) - this form passed it nowhere, while
+              explicitly marking Phone "optional", so the six fields the schema
+              actually demands said nothing until a submit was refused.
+              `aria-required` goes with it because the asterisk is deliberately
+              `aria-hidden`, and on its own tells a screen reader nothing. */}
           <CustomSelect
+            required
             label="Location"
             options={companySiteList?.map((site: { name: string; uuid: string }) => ({
               label: site?.name,
@@ -561,9 +589,39 @@ const AddUserInfo = ({
             >
               <Minus className="h-4 w-4" />
             </button>
-            <span className="mcm-count-value" aria-live="polite">
-              {fields.length}
-            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              role="spinbutton"
+              aria-label="Number of people"
+              aria-valuemin={1}
+              aria-valuemax={MAX_USERS}
+              aria-valuenow={fields.length}
+              className="mcm-count-value"
+              value={countDraft ?? String(fields.length)}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setCountDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+              onBlur={() => {
+                if (countDraft !== null && countDraft !== '') setPeopleCount(Number(countDraft));
+                setCountDraft(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setCountDraft(null);
+                  if (fields.length < MAX_USERS) handleAddUser(1);
+                } else if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setCountDraft(null);
+                  removeLastRow();
+                } else if (e.key === 'Enter') {
+                  // Apply the typed number here; Enter must not submit the form.
+                  e.preventDefault();
+                  if (countDraft !== null && countDraft !== '') setPeopleCount(Number(countDraft));
+                  setCountDraft(null);
+                }
+              }}
+            />
             <button
               type="button"
               className="mcm-count-btn"
@@ -581,8 +639,11 @@ const AddUserInfo = ({
                 ? 'Your plan has no cap on the number of seats you can buy.'
                 : `Your plan will sell you up to ${purchasableSeats} more seat${purchasableSeats === 1 ? '' : 's'}.`
             }
-            side="left"
+            side="top"
+            className="mcm-infotip"
           >
+            {/* Above the icon, not to its left: on the left it covered the
+                count it is explaining. */}
             <Info className="mcm-count-info" />
           </CustomTooltip>
         </div>
@@ -740,6 +801,8 @@ const AddUserInfo = ({
 
               <div className="mcm-invitee-body">
                 <Input
+                  required
+                  aria-required="true"
                   label="First name"
                   type="text"
                   placeholder="First name"
@@ -749,6 +812,8 @@ const AddUserInfo = ({
                 />
 
                 <Input
+                  required
+                  aria-required="true"
                   label="Last name"
                   type="text"
                   placeholder="Last name"
@@ -758,6 +823,8 @@ const AddUserInfo = ({
                 />
 
                 <Input
+                  required
+                  aria-required="true"
                   label="Email"
                   type="email"
                   placeholder="name@company.com"
@@ -801,6 +868,7 @@ const AddUserInfo = ({
 
                 <div className="w-full">
                   <CustomSelect
+                    required
                     label="Role"
                     value={watch(`users.${index}.role`)}
                     options={roleList.map(
@@ -867,6 +935,8 @@ const AddUserInfo = ({
                     grid — the button acts on this field and nothing else. */}
                 <div className="mcm-ext-field">
                   <Input
+                    required
+                    aria-required="true"
                     label="Extension"
                     type="text"
                     placeholder="Extension"
@@ -899,6 +969,7 @@ const AddUserInfo = ({
 
       {licenseInfo.extraCharge ? (
         <OrderSummary
+          mainCustomClass="mt-3"
           customClass="w-full"
           orderSummary={{
             watchUserLength: users?.length,

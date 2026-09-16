@@ -58,7 +58,7 @@ const PaymentScreen = forwardRef(
     const isDisabled = isLoadingSavedCard
       ? true
       : paymentType === PAYMENT_TYPES.NEW_CARD
-        ? isStripeError || !cardHolderName
+        ? isStripeError || !cardHolderName.trim()
         : !selectedCard;
 
     // const { mutate: mutateAddCard, isPending } = useMutation({
@@ -69,6 +69,21 @@ const PaymentScreen = forwardRef(
     const hasSavedCards = Boolean(dataGetSavedCards?.length);
     const shouldShowSubmitButton = paymentType === PAYMENT_TYPES.NEW_CARD || hasSavedCards;
 
+    /* Open on New Card when there is nothing saved to pick.
+       Every screen that pays passes `isSavedPaymentCard={false}`, which starts
+       on the Saved Cards tab - eight of them: invite people, add a number,
+       add-ons, top-up, storage, plan, change plan and renew plan. For a company
+       that has never saved a card that tab is empty, and the Pay button is
+       deliberately hidden on an empty Saved Cards tab (above), so the first
+       thing a first-time buyer saw was "No saved card" and no way to pay until
+       they noticed the other tab.
+       Keyed on the saved-card lookup only, not on `paymentType`: somebody who
+       clicks over to Saved Cards on purpose is not bounced back. */
+    useEffect(() => {
+      if (isLoadingSavedCard || isSavedPaymentCard) return;
+      if (!hasSavedCards) setPaymentType(PAYMENT_TYPES.NEW_CARD);
+    }, [isLoadingSavedCard, hasSavedCards]);
+
     const resetPaymentState = () => {
       elements?.getElement(CardNumberElement)?.clear();
       elements?.getElement(CardExpiryElement)?.clear();
@@ -78,7 +93,9 @@ const PaymentScreen = forwardRef(
       setLoader(false);
       setSelectedCard(null);
       setIsSavedCard(false);
-      setPaymentType(isSavedPaymentCard ? PAYMENT_TYPES.NEW_CARD : PAYMENT_TYPES.SAVED_CARD);
+      setPaymentType(
+        isSavedPaymentCard || !hasSavedCards ? PAYMENT_TYPES.NEW_CARD : PAYMENT_TYPES.SAVED_CARD,
+      );
     };
 
     const handle3DSFailure = (paymentError: unknown) => {
@@ -139,6 +156,14 @@ const PaymentScreen = forwardRef(
           const { error: createPaymentError, paymentMethod } = await stripe.createPaymentMethod({
             type: 'card',
             card: cardElement as any,
+            /* The name on the card, which this form has always required - Pay
+               stays disabled until it is typed - and then never sent: there was
+               no billing_details here, and none of the eight screens that use
+               this form put the name in their own payload either. So the one
+               field that gated payment was thrown away. It goes to the card
+               processor now, where it is used in fraud checks and appears on
+               the payment record. Trimmed so a stray space is not the "name". */
+            billing_details: { name: cardHolderName.trim() },
           });
           if (createPaymentError) {
             setLoader(false);
@@ -237,9 +262,20 @@ const PaymentScreen = forwardRef(
               variant={'outline'}
               onClick={handlePay}
               disabled={isDisabled || isLoading}
-              className="w-full max-w-36"
+              /* Sized to its label, at least as wide as before. It was capped
+                 at 9rem, which a label naming the amount and the card
+                 ("Pay $0.67 USD with •••• 4242") wraps inside. */
+              className="min-w-36 whitespace-nowrap"
             >
-              {isLoading ? <Loader variant="blue" /> : submitButtonText}
+              {/* Which card is charged, on the button that charges it. The order
+                  summary beside this states the amount but never the card. */}
+              {isLoading ? (
+                <Loader variant="blue" />
+              ) : paymentType === PAYMENT_TYPES.SAVED_CARD && selectedCard?.last4 ? (
+                `${submitButtonText} with •••• ${selectedCard.last4}`
+              ) : (
+                submitButtonText
+              )}
             </Button>
           </div>
         ) : null}
@@ -284,7 +320,7 @@ const SavedCards = ({ cards, selectedCard, setSelectedCard }: any) => {
               </div>
             </label>
           ))
-        : 'No saved card '}
+        : 'No saved cards yet. Use the New Card tab to pay with a card.'}
     </div>
   );
 };
@@ -305,11 +341,19 @@ const NewCard = ({
       {error && <p className="text-red-500 font-normal">{error}</p>}
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="flex gap-1.5 w-full flex-col">
-          <p className="flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
-            Card Holder Name
-          </p>
+          {/* A real label, tied to the box, and marked required. This was a
+              plain <p>, so a screen reader announced the box only by its
+              placeholder, "Name" - and it is the one field whose absence
+              disables Pay. The three card fields below come from the card
+              processor, which names them itself. */}
+          <Label htmlFor="card-holder-name" required>
+            Name on card
+          </Label>
           <Input
-            placeholder="Name"
+            id="card-holder-name"
+            aria-required="true"
+            autoComplete="cc-name"
+            placeholder="As it appears on the card"
             value={cardHolderName}
             onChange={(e) => setCardHolderName(e.target.value)}
             className="p-3 min-h-10"

@@ -3,6 +3,8 @@ import { CircleDot, Clock3, Headphones, ParkingSquare, Phone, PhoneCall } from '
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useAgentWorkList } from '@/hooks/use-agent-work-list';
+import { useSocketEvents } from '@/hooks/use-socket-events';
+import { useCompanyFeatures } from '@/hooks/rbac';
 import { makeCallQueueAvailable } from '@/services/api';
 import { writeCampaignRingContact } from '@/lib/campaign-join-state';
 import { handleAlert } from '@/lib/utils';
@@ -27,13 +29,20 @@ import {
  * by this agent - is answered or resumed locally and the button does exactly
  * what it says. A parked call is collected by dialling its slot, which the
  * router implements. A caller waiting in a queue or on a campaign **cannot**
- * be pulled to this device from the browser: the one service that can bridge a
- * live channel to a named extension (`uuid_transfer`, esl-manager) is not
- * reachable from here, because the socket gateway forwards a fixed list of
- * call events and `call-transfer` is not on it. So those rows carry the real
- * reason the call is not reaching this agent and the repair that will fix it,
- * rather than a button that would do nothing. The handover names the change
- * that would make the button real.
+ * be pulled to this device by the browser alone. The socket gateway forwards a
+ * fixed list of call events to the call manager, and `call-transfer` was added
+ * to that list on 14 Sep 2026 - the gateway pins the destination to the asking
+ * socket's own extension and tenant, so the button cannot send a call anywhere
+ * else. It is offered only to an agent who holds the call-takeover permission,
+ * and only for a row the switch has given a call id. Every other waiting row
+ * carries the real reason the call is not reaching this agent, and the repair
+ * that will fix it, rather than a button that would do nothing.
+ *
+ * VERIFIED 14 Sep 2026: `call-transfer` is in the live gateway's forwarding
+ * list (socket-api, 104), but its `[take-call]` log line has never once been
+ * written - no browser has successfully emitted the event yet. So the path is
+ * wired but UNPROVEN end to end. Until a real call has been moved by it, treat
+ * this button as untested, not as working.
  */
 
 const CARD =
@@ -60,14 +69,52 @@ type DialpadWorkListProps = {
 };
 
 const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProps) => {
-  const { answerCall, unholdCall, setActiveSessionId, makeCall, openDialpad, sipContact } =
-    useDialpad();
+  const {
+    answerCall,
+    unholdCall,
+    setActiveSessionId,
+    makeCall,
+    openDialpad,
+    sipContact,
+    sessions,
+    isDialpadOpen,
+  } = useDialpad();
   const { setDuty, canChangeOwn } = useAgentDuty();
   const { rows, readiness, nowMs, joinedCampaignId } = useAgentWorkList();
+  const { socketEventsManager } = useSocketEvents();
+  const { features } = useCompanyFeatures();
+  /* Taking a specific caller out of turn is a supervisor act in the reference
+     products; here it needs the same permission as taking over a call. */
+  const mayTake = Boolean((features as any)?.plan_features?.monitoring_features?.action?.intercept);
   const [isParkOpen, setIsParkOpen] = useState(false);
   const [ringRepairPending, setRingRepairPending] = useState(false);
 
   const heading = useMemo(() => workListHeading(rows), [rows]);
+
+  /**
+   * Bring the dialer forward WITHOUT resizing it.
+   *
+   * Every button here used to call `openDialpad('mini')`, and `openDialpad`
+   * always sets the size it is given. On the campaign dialer - which is a full
+   * page, not a panel - pressing "Take the call" therefore collapsed the whole
+   * screen into a 430px box in the corner at the exact moment the agent was
+   * trying to pick up a customer. It looked, correctly, like the call had
+   * vanished. The dialer is only sized when it was shut; when it is already
+   * open, whatever the agent is working in stays exactly as it is.
+   */
+  const surfaceDialer = () => {
+    if (!isDialpadOpen) openDialpad('mini');
+  };
+
+  /* A row is a snapshot; by the time a finger lands on it the switch may have
+     given the call to someone else or the caller may have hung up. Answering a
+     session that is no longer there used to do nothing at all, silently, which
+     is indistinguishable from a broken button. */
+  const stillRinging = (sessionId?: string) => {
+    if (!sessionId) return false;
+    const status = String((sessions as any)?.[sessionId]?.status || '').toLowerCase();
+    return ['incoming', 'ringing', 'connecting'].includes(status);
+  };
 
   /* The repair for the fault that lost six customers on 12 Sep: the queue is
      ringing a contact this tab no longer has. Re-posting the contact is the
@@ -150,11 +197,17 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
                 <button
                   type="button"
                   onClick={() => {
-                    if (row.sessionId) {
-                      setActiveSessionId(row.sessionId);
-                      answerCall(row.sessionId);
-                      openDialpad('mini');
+                    if (!row.sessionId) return;
+                    if (!stillRinging(row.sessionId)) {
+                      handleAlert({
+                        type: 'error',
+                        text: 'That call is no longer ringing here - the caller hung up or it went to another agent.',
+                      });
+                      return;
                     }
+                    setActiveSessionId(row.sessionId);
+                    answerCall(row.sessionId);
+                    surfaceDialer();
                   }}
                   className="h-8 rounded-lg bg-[#1b7a45] px-3 text-[12px] font-semibold text-white transition hover:bg-[#166238]"
                   title={action.hint}
@@ -163,6 +216,45 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
                 </button>
               ) : null}
 
+              {action.kind === 'take' && !mayTake ? (
+                /* Without the permission there is no button - so say why,
+                   rather than leave a row with an empty space under it. */
+                <span className="text-[11px] leading-snug text-[#5a7396]">
+                  Waiting for the switch to ring you. Taking a caller out of turn needs the
+                  call-takeover permission.
+                </span>
+              ) : null}
+
+              {action.kind === 'take' && mayTake ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    /* Silence was the bug: with no socket, or a board row that
+                       carries no call id, this returned and said nothing, so a
+                       pressed button and a broken button looked the same. */
+                    if (!socketEventsManager) {
+                      handleAlert({
+                        type: 'error',
+                        text: 'Not connected to the call server, so this call cannot be moved to your phone.',
+                      });
+                      return;
+                    }
+                    if (!row.callId) {
+                      handleAlert({
+                        type: 'error',
+                        text: 'The switch has not given this call an id yet. Wait for it to ring you.',
+                      });
+                      return;
+                    }
+                    socketEventsManager.emit('call-transfer', { data: { uuid: row.callId, sipCallId: row.callId } });
+                    handleAlert({ text: `Bringing ${row.who} to your phone…`, type: 'info' });
+                  }}
+                  className="h-8 rounded-lg bg-primary px-3 text-[12px] font-semibold text-white transition"
+                  title={action.hint}
+                >
+                  {action.label}
+                </button>
+              ) : null}
               {action.kind === 'resume' ? (
                 <button
                   type="button"
@@ -170,7 +262,7 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
                     if (row.sessionId) {
                       setActiveSessionId(row.sessionId);
                       unholdCall(row.sessionId);
-                      openDialpad('mini');
+                      surfaceDialer();
                     }
                   }}
                   className="h-8 rounded-lg bg-primary px-3 text-[12px] font-semibold text-white transition"
@@ -186,7 +278,7 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
                   onClick={() => {
                     const code = parkPickupCode(row.parkSlot);
                     if (!code) return;
-                    openDialpad('mini');
+                    surfaceDialer();
                     void makeCall(code);
                   }}
                   className="h-8 rounded-lg bg-primary px-3 text-[12px] font-semibold text-white transition"
@@ -255,7 +347,7 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
                   key={slot}
                   type="button"
                   onClick={() => {
-                    openDialpad('mini');
+                    surfaceDialer();
                     void makeCall(parkPickupCode(slot));
                   }}
                   className="h-8 w-11 rounded-lg border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#2f4f79] transition hover:bg-[#f3f7ff]"

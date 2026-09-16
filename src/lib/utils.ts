@@ -75,6 +75,115 @@ export const getAiWidgetScriptUrl = () => {
   }
 };
 
+// ── Captain floatchat widget (replaces the dead AI360 chat embed) ──────────────
+// The KB "chat agent" widget used to load ai2/embed/widget.js (127.0.0.1:8095),
+// which is gone (502). Captain's floatchat SDK (/packs/js/sdk.js, served on the
+// same origin) is the live widget, driven by a website-inbox token. Each chat
+// agent must carry that token; the backend provisions a Captain website inbox
+// when the agent is created/linked and returns it as captainWebsiteToken.
+// Mirrors admin-settings/captain/inbox-detail.tsx (the console's own embed).
+export const CAPTAIN_WIDGET_SCRIPT_ID = 'captain-floatchat-sdk';
+
+export type CaptainWidgetOptions = {
+  position?: 'left' | 'right';
+  type?: 'standard' | 'expanded_bubble';
+  launcherTitle?: string;
+  baseUrl?: string;
+};
+
+export const getCaptainWidgetToken = (agent: any): string =>
+  String(
+    agent?.captainWebsiteToken ||
+      agent?.captain_website_token ||
+      agent?.websiteToken ||
+      agent?.website_token ||
+      '',
+  ).trim();
+
+export const getCaptainWidgetOrigin = () =>
+  typeof window !== 'undefined' ? window.location.origin : '';
+
+const normalizeCaptainOptions = (opts: CaptainWidgetOptions = {}) => ({
+  position: opts.position === 'left' ? 'left' : 'right',
+  type: opts.type === 'expanded_bubble' ? 'expanded_bubble' : 'standard',
+  launcherTitle: String(opts.launcherTitle || ''),
+  baseUrl: String(opts.baseUrl || getCaptainWidgetOrigin() || '').replace(/\/+$/, ''),
+});
+
+// The copy-paste snippet a customer pastes on their own website.
+export const buildCaptainWidgetEmbed = (token: string, opts: CaptainWidgetOptions = {}) => {
+  const t = String(token || '').trim();
+  if (!t) return '';
+  const { position, type, launcherTitle, baseUrl } = normalizeCaptainOptions(opts);
+  const safeTitle = launcherTitle.replace(/"/g, '\\"');
+  return `<script>
+  window.floatchatSettings = {"position":"${position}","type":"${type}","launcherTitle":"${safeTitle}"};
+  (function(d,t) {
+    var BASE_URL="${baseUrl}";
+    var g=d.createElement(t),s=d.getElementsByTagName(t)[0];
+    g.src=BASE_URL+"/packs/js/sdk.js";
+    g.async = true;
+    s.parentNode.insertBefore(g,s);
+    g.onload=function(){
+      window.floatchatSDK.run({
+        websiteToken: '${t}',
+        baseUrl: BASE_URL
+      })
+    }
+  })(document,"script");
+</script>`;
+};
+
+// Best-effort teardown of a mounted floatchat widget (floatchat is Chatwoot-based).
+export const removeCaptainWidget = () => {
+  if (typeof document === 'undefined') return;
+  document.getElementById(CAPTAIN_WIDGET_SCRIPT_ID)?.remove();
+  document
+    .querySelectorAll(
+      '[id^="floatchat"],[class^="floatchat"],.woot-widget-holder,.woot--bubble-holder,.woot-widget-bubble',
+    )
+    .forEach((el) => el.remove());
+  try {
+    delete (window as any).floatchatSDK;
+    delete (window as any).floatchatSettings;
+  } catch {
+    /* ignore */
+  }
+};
+
+// Runtime injector for the in-app "test talk": loads the SDK and runs the widget.
+// Returns a cleanup that removes the script and the mounted widget.
+export const injectCaptainWidget = (
+  token: string,
+  opts: CaptainWidgetOptions & { onError?: () => void } = {},
+): (() => void) => {
+  const t = String(token || '').trim();
+  if (!t || typeof document === 'undefined') return () => {};
+  const { position, type, launcherTitle, baseUrl } = normalizeCaptainOptions(opts);
+
+  removeCaptainWidget();
+
+  const w = window as any;
+  w.floatchatSettings = { position, type, launcherTitle };
+
+  const script = document.createElement('script');
+  script.id = CAPTAIN_WIDGET_SCRIPT_ID;
+  script.src = `${baseUrl}/packs/js/sdk.js`;
+  script.async = true;
+  script.type = 'text/javascript';
+  script.onload = () => {
+    try {
+      w.floatchatSDK?.run({ websiteToken: t, baseUrl });
+    } catch {
+      opts.onError?.();
+    }
+  };
+  script.onerror = () => opts.onError?.();
+  document.body.appendChild(script);
+
+  return removeCaptainWidget;
+};
+
 export function getEnv() {
   const aiBaseUrl = getAiBaseUrl();
 

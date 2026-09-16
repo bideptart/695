@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import AllUserMonitoring from '@/pages/monitoring/all-users';
+import { Link } from 'react-router-dom';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import {
   getMonitoringCallTimestamp,
@@ -53,7 +53,14 @@ const LiveInteractionsTab = () => {
         <PerfStatCard label="Total live calls" value={String(activeCalls.length)} />
         <PerfStatCard
           label="By state"
-          value={Object.keys(byState).length ? String(Math.max(...Object.values(byState))) : '0'}
+          /* The headline used to be a bare count with no state name attached
+             to it anywhere but the small sub-text — a viewer glancing at the
+             card had no way to tell what the number meant. */
+          value={
+            Object.entries(byState).length
+              ? Object.entries(byState).reduce((top, entry) => (entry[1] > top[1] ? entry : top))[0]
+              : '—'
+          }
           sub={
             Object.entries(byState).length
               ? Object.entries(byState)
@@ -78,7 +85,17 @@ const LiveInteractionsTab = () => {
           sub="inbound / outbound"
         />
       </div>
-      <AllUserMonitoring embedded />
+      <div
+        className="panel-card"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 16px' }}
+      >
+        <p className="page-note" style={{ margin: 0 }}>
+          The full call-by-call monitoring board — listen in, whisper, barge — lives in Monitoring.
+        </p>
+        <Link to="/monitoring" className="btn primary sm">
+          Open Monitoring
+        </Link>
+      </div>
     </div>
   );
 };

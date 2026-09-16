@@ -17,6 +17,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import BussinessHoursModal from '@/components/custom/bussiness-hours-dialog';
 import CustomTooltip from '@/components/custom/custom-tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import CustomSelect from '@/components/custom/custom-select';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import TableManager from '@/components/custom/table-manager';
@@ -2823,11 +2824,24 @@ function NewAiReceptionistPage() {
             </button>
             <span>/</span>
             <span className="text-gray-950">AI Receptionists</span>
+            {/* Subtitle behind the mark, as on the settings pages. */}
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                aria-label="About AI receptionists"
+                className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                </svg>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                An AI that answers calls, works out what the caller needs, and routes them or handles
+                it outright.
+              </TooltipContent>
+            </Tooltip>
           </div>
-          <p className="mt-0.5 text-[13px] font-normal text-slate-500">
-            An AI that answers calls, works out what the caller needs, and routes them or handles it
-            outright.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -2908,10 +2922,24 @@ function NewAiReceptionistPage() {
           extraParams={{ filters: tableFilters }}
           clientSideSearch={false}
           select={tableSelect}
-          customClass="shadow-sm [&_table]:table-fixed [&_thead]:bg-[#f8fafc] [&_th]:px-[18px] [&_th]:py-[13px] [&_th]:text-[11px] [&_th]:font-bold [&_th]:uppercase [&_th]:tracking-[0.04em] [&_th]:text-slate-500 [&_td]:h-[66px] [&_td]:px-[18px] [&_td]:py-[14px] [&_th:first-child]:w-[27%] [&_td:first-child]:w-[27%] [&_th:last-child]:w-[174px] [&_td:last-child]:w-[174px]"
+          customClass="shrink-0 shadow-sm [&_table]:table-fixed [&_thead]:bg-[#f8fafc] [&_th]:px-[18px] [&_th]:py-[13px] [&_th]:text-[11px] [&_th]:font-bold [&_th]:uppercase [&_th]:tracking-[0.04em] [&_th]:text-slate-500 [&_td]:h-[66px] [&_td]:px-[18px] [&_td]:py-[14px] [&_th:first-child]:w-[27%] [&_td:first-child]:w-[27%] [&_th:last-child]:w-[174px] [&_td:last-child]:w-[174px]"
           loaderTableClass="min-h-[320px]"
           getRowClassName={() => 'transition-colors hover:bg-gray-50/70'}
           emptyTablePlaceholder="No receptionists found."
+          /* TableManager sizes its own scroll box to "window height minus how
+             far down the page the table starts", floored at 260px. Here the
+             table starts under the header, the filter bar AND the stat cards,
+             so it always hit that floor: two and a half rows visible, an inner
+             scrollbar, and the page scrolling around it as well - with three
+             receptionists in total. Off, the table is as tall as its rows and
+             this page's own `overflow-auto` is the one scroll.
+             That alone was not enough, and `shrink-0` in customClass above is
+             the other half. The page body is a flex column of fixed height,
+             and a flex child that scrolls (TableManager's root is
+             `overflow-auto`) gets an automatic minimum height of zero - so it
+             was squeezed into whatever space the stat cards left and scrolled
+             inside itself, and the page never had anything to scroll. */
+          isHeightSet={false}
         />
       </div>
 

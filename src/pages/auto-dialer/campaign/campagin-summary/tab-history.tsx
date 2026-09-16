@@ -1,7 +1,10 @@
-import moment from 'moment';
-
 import { Ic } from '@/components/mcm/icons';
+import { usePlatformClock } from '@/hooks/use-platform-clock';
+import { dayTimeText } from '@/lib/platform-clock';
 import { campaignRecordHistory, historyActor } from '@/lib/campaign-history';
+import type { CampaignHistoryEntry } from '@/lib/campaign-history';
+import { useQuery } from '@tanstack/react-query';
+import { getCampaignChangeHistory } from '@/services/api';
 import type { CampaignPauseNotice } from '@/lib/campaign-pause-notice';
 import { CampaignDailyTable, CampaignWindowSummary } from '../campaign-report-panels';
 import type { CampaignHistory } from '../campaign-report-data';
@@ -31,6 +34,7 @@ const HistoryTab = ({
   isHistoryLoading,
   abandonCap,
   timezone,
+  readAt,
 }: {
   campaign: any;
   pauseNotice: CampaignPauseNotice | null;
@@ -38,15 +42,41 @@ const HistoryTab = ({
   isHistoryLoading: boolean;
   abandonCap: number;
   timezone: string;
+  /** When the call log was last read. */
+  readAt?: number;
 }) => {
-  const entries = campaignRecordHistory(campaign, pauseNotice);
+  /* The record's own standing state, plus every saved change the server wrote
+     down (who, when, which fields) - so this tab answers "who altered this and
+     when" instead of only showing the present. */
+  const { data: changeRows = [] } = useQuery({
+    queryKey: ['campaignChangeHistory', String(campaign?._id || '')],
+    queryFn: () => getCampaignChangeHistory({ campaignId: String(campaign?._id || '') }),
+    select: (res: any) => (Array.isArray(res?.data?.data?.result) ? res.data.data.result : []),
+    enabled: Boolean(campaign?._id),
+    staleTime: 30 * 1000,
+  });
+  const changeEntries: CampaignHistoryEntry[] = (changeRows as any[]).map((row, index) => ({
+    key: `change-${index}-${row?.at || ''}`,
+    when: row?.at ? new Date(row.at).toISOString() : '',
+    who: String(row?.who || ''),
+    what: `Settings changed (${(row?.changes || []).length} field${(row?.changes || []).length === 1 ? '' : 's'})`,
+    detail: (row?.changes || [])
+      .slice(0, 6)
+      .map((c: any) => `${c.field}: ${c.from || '—'} → ${c.to || '—'}`)
+      .join(' · ') + ((row?.changes || []).length > 6 ? ' · …' : ''),
+    tone: 'neu',
+  }));
+  const entries = [...changeEntries, ...campaignRecordHistory(campaign, pauseNotice)];
+  const { timeZone: clockZone, short: clockShort } = usePlatformClock(15000);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="panel-card">
         <div className="pc-head">
           <h3>The record</h3>
-          <span className="src pc-right">{campaign?.name || ''}</span>
+          <span className="src pc-right">
+            {campaign?.name || ''} · times in {clockShort}
+          </span>
         </div>
         {entries.length ? (
           <div className="tbl-wrap">
@@ -64,7 +94,7 @@ const HistoryTab = ({
                   <tr key={entry.key}>
                     <td className="num" style={{ color: 'var(--ink-3)' }}>
                       {entry.when ? (
-                        moment(entry.when).format('DD MMM YYYY HH:mm')
+                        dayTimeText(entry.when, clockZone, { withYear: true })
                       ) : (
                         <span
                           style={{ color: 'var(--ink-4)' }}
@@ -99,19 +129,26 @@ const HistoryTab = ({
           <div className="empty">
             <Ic n="book" />
             <b>Nothing recorded about this campaign yet</b>
-            <p>The record carries no timestamps, which normally means it has only just been made.</p>
+            <p>
+              The record carries no timestamps, which normally means it has only just been made.
+            </p>
           </div>
         )}
         <div className="pc-foot">
           The platform keeps the latest version of a campaign and two stamps — made and last
           written. It does not keep a log of starts, pauses and edits, so nothing above is a
-          reconstruction: each line is a fact the record itself carries, and where there is no
-          time or no person, it says so.
+          reconstruction: each line is a fact the record itself carries, and where there is no time
+          or no person, it says so.
         </div>
       </div>
 
       {/* The campaign's real history: what it did, day by day. */}
-      <CampaignWindowSummary history={history} isLoading={isHistoryLoading} cap={abandonCap} />
+      <CampaignWindowSummary
+        history={history}
+        isLoading={isHistoryLoading}
+        cap={abandonCap}
+        readAt={readAt}
+      />
       <CampaignDailyTable history={history} cap={abandonCap} />
 
       <div className="panel-card">
@@ -120,8 +157,8 @@ const HistoryTab = ({
         </div>
         <div className="pc-foot">
           The days above are this campaign&rsquo;s own run, counted in {timezone}: every call it
-          placed, grouped by the day it was placed on, straight from the campaign call log. Up to
-          93 days.
+          placed, grouped by the day it was placed on, straight from the campaign call log. Up to 93
+          days.
         </div>
       </div>
     </div>

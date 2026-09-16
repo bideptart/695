@@ -88,7 +88,9 @@ function AttachGlobalKnowledgeBase({
         agentIds: agentIds,
       };
       mutate(payload);
+      return;
     }
+    handleAlert({ text: 'Could not attach this knowledge. Please try again.', type: 'error' });
   };
 
   const filteredKnowledge =

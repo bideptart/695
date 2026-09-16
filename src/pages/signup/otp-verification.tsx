@@ -59,6 +59,7 @@ const OtpVerification = ({
         device_id: getDeviceId(),
         website_uuid: websiteUuid,
         name: `${formData?.first_name || ''} ${formData?.last_name || ''}`.trim(),
+        ...(formData?.captchaToken ? { captchaToken: formData.captchaToken } : {}),
       });
     } else {
       mutateSendOtp({ email: formData?.email, device_id: getDeviceId() });

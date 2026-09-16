@@ -20,9 +20,20 @@ import { LeadsTableRow } from '../lead-group-list';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
+import {
+  CONTACT_KIND,
+  type ContactKind,
+  defaultKindForLocation,
+  isLeadKind,
+  kindLabel,
+  toContactKind,
+} from '@/lib/contact-kind';
+import { readSavedContactGroupId } from '@/lib/contact-group-response';
 
 interface IUploadContactProps extends DrowerProps {
   selectedGroupId?: string;
+  /** Name of that list, so the dialog can say where the rows are going. */
+  selectedGroupLabel?: string;
   /** LEAD or CONTACT; defaults to what the page path says. */
   contactType?: 'LEAD' | 'CONTACT';
   /** Called once the upload is accepted, with the list it went into. */
@@ -37,12 +48,24 @@ const ALLOWED_FILE_TYPES = [
 
 const UploadContacts: FC<IUploadContactProps> = ({
   selectedGroupId,
+  selectedGroupLabel,
   contactType,
   onUploaded,
   setDrawerState,
   drawerState,
 }) => {
-  const isLead = window.location.pathname.includes('leads');
+  /* `contactType` was declared for exactly this and then ignored, while the
+     kind came from a bare `pathname.includes('leads')` — a different rule
+     again from the two other screens. One rule now, and the person can see it
+     before the file goes in. See src/lib/contact-kind.ts. */
+  const [kind, setKind] = useState<ContactKind>(() =>
+    contactType ? toContactKind(contactType) : defaultKindForLocation(),
+  );
+  const isLead = isLeadKind(kind);
+  /* The caller already said what these rows are — uploading from inside a lead
+     list, or from the campaign wizard. Offering the choice again is how a file
+     meant as leads got saved as contacts and then never dialled. */
+  const kindIsFixed = Boolean(contactType);
   const { data: groupList = [], refetch: refetchGroupList } = useGetGroupList({
     type: !isLead ? 'CONTACT' : 'LEAD',
     generatedBy: !isLead ? 'COMPANY' : null,
@@ -85,9 +108,10 @@ const UploadContacts: FC<IUploadContactProps> = ({
            unless told otherwise, and a contact list never shows up on the
            Leads page or in the campaign wizard - three lists the owner made
            on 14 Sep "disappeared" that way. */
-        const created = await createLeadGroup({ groupName: newListName.trim(), type: isLead ? 'LEAD' : 'CONTACT' });
-        const group = created?.data?.data?.result || created?.data?.data || {};
-        belongsTo = group?._id || group?.id || group?.uuid;
+        const created = await createLeadGroup({ groupName: newListName.trim(), type: kind });
+        /* The id is under `data.data.group` (lib/contact-group-response.ts);
+           reading only `data.data` failed on a list the server had saved. */
+        belongsTo = readSavedContactGroupId(created);
         into = belongsTo ? { value: String(belongsTo), label: newListName.trim() } : null;
         if (!belongsTo) throw new Error('The list could not be created');
       }
@@ -147,7 +171,9 @@ const UploadContacts: FC<IUploadContactProps> = ({
     }
     const payload = {
       ...(data?.groupId?.value && { belongsTo: data.groupId.value, groupLabel: data?.groupId?.label }),
-      type: contactType || (window.location.pathname.includes('leads') ? 'LEAD' : 'CONTACT'),
+      /* What the picker says, or what the caller fixed it to — never a guess
+         from the URL, which disagreed with the picker on this very screen. */
+      type: kind,
       file: data.file,
       ...(countryPrefix && {
         countryPrefix: countryPrefix?.startsWith('+') ? countryPrefix : `+${countryPrefix}`,
@@ -232,8 +258,59 @@ const UploadContacts: FC<IUploadContactProps> = ({
             </div>
             <div className="w-full flex flex-col gap-3">
               <div className="flex flex-col gap-2  text-900/80 ">
+                {selectedGroupId ? (
+                  /* No list picker here — the list is the screen you opened.
+                     Say so anyway, because the last thing a person sees before
+                     they press Save should be where the rows land. */
+                  <div className="w-full rounded-md border border-gray-200 bg-gray-50 p-2.5">
+                    <p className="text-xs text-gray-700">
+                      These rows go into{' '}
+                      <span className="font-medium">{selectedGroupLabel || 'this group'}</span> as{' '}
+                      {isLead ? 'leads a campaign can dial' : 'contacts'}.
+                    </p>
+                    {isLead ? (
+                      <p className="mt-1 text-xs text-gray-500">
+                        Columns: firstName, lastName, email, phone, skill. A Skill column names the
+                        skill or language a lead needs, as it is spelt under Skills; that lead is
+                        then only offered to people rated on it. Leave the cell empty for a lead
+                        anyone can take.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {!selectedGroupId && (
                   <div className="w-full ">
+                    {/* Which kind of list am I filling? This also decides which
+                        existing lists are offered below, so it comes first. */}
+                    {kindIsFixed ? null : (
+                    <div className="mb-3 flex flex-col gap-1.5">
+                      <Label className="text-xs text-gray-600">These rows are</Label>
+                      <RadioGroup
+                        value={kind}
+                        onValueChange={(value) => {
+                          setKind(toContactKind(value));
+                          /* The chosen list belongs to the old kind — clear it
+                             rather than upload into the wrong one. */
+                          setValue('groupId', null);
+                        }}
+                        className="flex gap-4"
+                      >
+                        {[CONTACT_KIND.LEAD, CONTACT_KIND.CONTACT].map((option) => (
+                          <div key={option} className="flex items-center gap-2">
+                            <RadioGroupItem value={option} id={`upload-kind-${option}`} />
+                            <Label htmlFor={`upload-kind-${option}`} className="text-sm font-normal">
+                              {kindLabel(option, { plural: true })}
+                            </Label>
+                          </div>
+                        ))}
+                      </RadioGroup>
+                      <p className="text-xs text-gray-500">
+                        {isLead
+                          ? 'Leads can be dialled by a campaign.'
+                          : 'Contacts stay in the directory and are never dialled by a campaign.'}
+                      </p>
+                    </div>
+                    )}
                     <CustomSelect
                       options={filteredGroupList?.map((group: LeadsTableRow) => ({
                         label: group?.groupName || group?.slug || group?.name || '',
@@ -242,8 +319,8 @@ const UploadContacts: FC<IUploadContactProps> = ({
                       handleChange={(e: ISELECTVALUE | null) => {
                         setValue('groupId', e);
                       }}
-                      label={'List'}
-                      placeholder="Choose an existing list"
+                      label={isLead ? 'Lead list' : 'List'}
+                      placeholder={isLead ? 'Choose an existing lead list' : 'Choose an existing list'}
                       isClearable
                       value={watch('groupId')}
                       error={errors?.groupId?.message}
@@ -253,7 +330,9 @@ const UploadContacts: FC<IUploadContactProps> = ({
                         <Label className="text-xs text-gray-600">or start a new list</Label>
                         <input
                           className="h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
-                          placeholder="New list name, e.g. October leads"
+                          placeholder={
+                            isLead ? 'New lead list name, e.g. October leads' : 'New list name'
+                          }
                           value={newListName}
                           onChange={(e) => setNewListName(e.target.value)}
                         />

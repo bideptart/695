@@ -1,4 +1,4 @@
-import { useEffect, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -13,7 +13,7 @@ import {
   WAITING_DEFAULTS,
 } from '../constant';
 import { QUEUES_PATH, QUEUE_DEFAULT_TAB, queueSlugFromTab, queueTabFromSlug } from '../queue-tabs';
-import { FormProvider, useForm } from 'react-hook-form';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { upsertCallQueueSchema } from '../schema';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
@@ -58,6 +58,13 @@ interface AddCallQueueProps {
   queueDetails: any;
   /** The tab from the URL. Absent while creating, where the wizard gates forward steps. */
   tabSlug?: string;
+  /* The drawer's own X lives in call-queue/index.tsx, one level up - it
+     cannot see this form, so this is how it finds out closing right now
+     would lose something. */
+  onDirtyChange?: (isDirty: boolean) => void;
+  /* Cancel only. `setDrawerState(false)` also fires right after a
+     successful save, where there is nothing left to discard. */
+  onCancel?: () => void;
 }
 
 const TABS_ORDER = [
@@ -95,7 +102,13 @@ const schemaIndex = {
 const hydrateMemberRingTime = (stored: any) =>
   hasStoredRingTime(stored) ? seedDeviceRingTime(stored, undefined) : undefined;
 
-const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tabSlug }) => {
+const AddCallQueue: FC<AddCallQueueProps> = ({
+  setDrawerState,
+  queueDetails,
+  tabSlug,
+  onDirtyChange,
+  onCancel,
+}) => {
   const [modalState, setModalState] = useState<boolean>(false);
   const [schemaContext, setSchemaContext] = useState(null);
   const isEditMode = !!queueDetails?._id;
@@ -172,7 +185,22 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
   const queryClient: any = useQueryClient();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
-  const { watch, trigger, setValue, reset } = formInstance;
+  const { watch, trigger, setValue, reset, control } = formInstance;
+
+  /* This wizard hydrates through plain `setValue` calls on both the create
+     path (a `reset` with no `shouldDirty`) and the edit path (dozens of
+     individual `setValue`s below), so `formState.isDirty` never lights up -
+     the whole form is snapshotted here instead, once it has actually
+     settled, and compared against the live value on every render. */
+  const openedQueueSnapshotRef = useRef<string | null>(null);
+  const formValues = useWatch({ control });
+  const hasUnsavedChanges =
+    openedQueueSnapshotRef.current !== null &&
+    JSON.stringify(formValues) !== openedQueueSnapshotRef.current;
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges);
+  }, [hasUnsavedChanges]);
   const handleTabChange = async (nextTab: string) => {
     const currentIndex = TABS_ORDER.indexOf(activeTab);
     const nextIndex = TABS_ORDER.indexOf(nextTab);
@@ -233,6 +261,17 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
       setActiveTab(TAB_CONSTANT.BASIC_INFORMATION);
     }
   }, [isEditMode, reset]);
+
+  /* The create path's baseline: taken once the reset above and the
+     user-defaults effect below have both had a turn, not at the moment
+     either fires - either alone is still mid-populate. */
+  useEffect(() => {
+    if (isEditMode) return;
+    const settle = window.setTimeout(() => {
+      openedQueueSnapshotRef.current = JSON.stringify(formInstance.getValues());
+    }, 300);
+    return () => window.clearTimeout(settle);
+  }, [isEditMode, user]);
 
   useEffect(() => {
     if (getObjectLength(user) && !isEditMode) {
@@ -805,6 +844,14 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
     };
 
     setValue('settings', settingsValues);
+
+    /* The edit path's baseline: everything above is synchronous setValue
+       calls, so by the next tick the form holds exactly what this queue was
+       saved with. */
+    const settle = window.setTimeout(() => {
+      openedQueueSnapshotRef.current = JSON.stringify(formInstance.getValues());
+    }, 300);
+    return () => window.clearTimeout(settle);
   }, [isEditMode, isFetched, queueInfo, scriptList, setValue]);
   return (
     <>
@@ -862,7 +909,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({ setDrawerState, queueDetails, tab
             <Button
               type="button"
               variant={'transparent'}
-              onClick={() => setDrawerState(false)}
+              onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
               className="min-w-0 flex-1 px-3 sm:flex-none"
             >
               Cancel

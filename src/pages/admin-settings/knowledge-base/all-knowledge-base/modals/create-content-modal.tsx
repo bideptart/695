@@ -342,7 +342,9 @@ function CreateContentModal({
         ingestionId: isEdit ? formData?.ingestionId : undefined,
       };
       mutate(payload);
+      return;
     }
+    handleAlert({ text: 'Could not save this content. Please try again.', type: 'error' });
   };
 
   return (

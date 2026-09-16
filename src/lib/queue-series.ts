@@ -189,3 +189,20 @@ export const serviceLevelBand = (
   if (percent >= goal - 20) return 'warn';
   return 'bad';
 };
+
+/** `serviceLevelBand`, mapped onto the tone tokens the stat cards use. A
+    hardcoded "< 60 is red" check used to live in more than one place on
+    Performance ▸ Queues, disagreeing with this band (and with each other)
+    the moment a queue's real target wasn't 60 — which for the platform
+    default of 80% meant a queue breaching its own target still read as a
+    plain, un-flagged number. */
+export const slaTone = (
+  percent: number | null,
+  targetPercent: number | null,
+): 'default' | 'success' | 'warning' | 'danger' => {
+  const band = serviceLevelBand(percent, targetPercent);
+  if (band === 'good') return 'success';
+  if (band === 'warn') return 'warning';
+  if (band === 'bad') return 'danger';
+  return 'default';
+};

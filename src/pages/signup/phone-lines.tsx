@@ -1,9 +1,7 @@
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomSelect from '@/components/custom/custom-select';
-import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import {
   buyVirtualDID,
   countryList,
@@ -30,7 +28,13 @@ import { featuresLookUp, featuresObj } from '../admin-settings/numbers/all-numbe
 import TableManager from '@/components/custom/table-manager';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { getPlanDidCountries, normalizeDidCountries } from '@/lib/did-countries';
-import { isSellableNumberType, lookupInventory } from '@/lib/did-inventory';
+import {
+  isSignupNumberCountry,
+  isSignupNumberType,
+  SIGNUP_NUMBER_COUNTRY_FALLBACK,
+} from '@/lib/get-started-flow';
+import { lookupInventory } from '@/lib/did-inventory';
+import NumberPicker from '@/components/numbers/number-picker';
 
 const PURCHASE_WINDOW_SECONDS = 2 * 60;
 
@@ -183,19 +187,21 @@ const PhoneLines = () => {
     enabled: !isPlanInfoLoading && planDidCountries.length === 0 && Boolean(onboardingAccessToken),
     retry: 1,
   });
+  /* Sign-up only sells a main number in the countries on the allow-list
+     (SIGNUP_NUMBER_COUNTRIES in get-started-flow.ts): the plan's list and the
+     general list are narrowed to it, and the United States stands alone when
+     that leaves nothing. */
   const locationOptions = useMemo(() => {
     if (planUuid && isPlanInfoLoading) return [];
 
-    if (planDidCountries.length) {
-      return planDidCountries.map((country) => ({
+    const rows: any[] = planDidCountries.length
+      ? planDidCountries.map((country) => ({
         label: country.country_name,
         value: country.country_code_iso2,
         country_prefix: country.country_prefix,
         region_available: ['CA', 'US', 'GB'].includes(country.country_code_iso2),
-      }));
-    }
-
-    return fallbackCountryList
+      }))
+      : fallbackCountryList
       .map((country: any) => ({
         label: country?.country_name || country?.name,
         value: String(
@@ -221,6 +227,10 @@ const PhoneLines = () => {
           ),
       }))
       .filter((country: any) => country.label && country.value);
+    const allowed = rows.filter((country) => isSignupNumberCountry(country.value));
+    return allowed.length
+      ? allowed
+      : [{ ...SIGNUP_NUMBER_COUNTRY_FALLBACK, country_prefix: '1', region_available: true }];
   }, [fallbackCountryList, isPlanInfoLoading, planDidCountries, planUuid]);
 
   const selectedCountryIso = watchLocation?.value || '';
@@ -237,8 +247,12 @@ const PhoneLines = () => {
       dataDIDTypeList
         /* Was local + mobile. Mobile does not exist in the US - the carrier
            returns zero mobile groups for it - so that filter offered one real
-           choice and one that could never be filled. */
-        .filter(isSellableNumberType)
+           choice and one that could never be filled.
+           Then local + toll-free, and since 15 Sep 2026 local alone: sign-up
+           no longer sells a toll-free main number. The Add Number wizard still
+           does, which is why this is isSignupNumberType and not the wider
+           isSellableNumberType that screen uses. */
+        .filter(isSignupNumberType)
         .map((item: any) => ({
           label: item?.name,
           value: item?.id,
@@ -246,11 +260,25 @@ const PhoneLines = () => {
     [dataDIDTypeList],
   );
 
+  /* The type is chosen on the cards inside the number picker, and the picker
+     only appears once numbers have loaded - but numbers are only looked up once
+     a type is chosen. With the old DID Type dropdown hidden, nothing ever made
+     that first choice, so the Virtual DID Numbers panel stayed empty for ever.
+     Start on Local (the ordinary main number); the cards still switch it. */
+  useEffect(() => {
+    if (watchDIDType?.value || !didTypeOptions.length) return;
+    const defaultType =
+      didTypeOptions.find((option: any) => /local/i.test(String(option?.label || ''))) ||
+      didTypeOptions[0];
+    setValue('did_type', defaultType, { shouldValidate: false });
+  }, [didTypeOptions, setValue, watchDIDType?.value]);
+
   const { data: dataRegionList, isLoading: regionListLoading } = useQuery({
     queryKey: ['regionList', selectedCountryIso, watchDIDType?.value],
     queryFn: () => didRegionList({ country_iso: selectedCountryIso }, onboardingRequestConfig),
     select: (data: any) => data?.data?.data?.result?.rows || [],
-    enabled: Boolean(selectedCountryIso && watchDIDType?.value),
+    /* Country is enough to show a sample; the type narrows it. */
+    enabled: Boolean(selectedCountryIso),
   });
 
   const { data: dataCityList, isLoading: cityListLoading } = useQuery({
@@ -299,6 +327,11 @@ const PhoneLines = () => {
            to a stale selection emptied the result and fell through to the
            carrier. */
         regionName: null,
+        /* This lookup runs on country alone, before a type is chosen and even
+           if the type list never loads (see `enabled` below). Untyped, the
+           shelf would answer with a spread across every kind we hold, and
+           sign-up no longer sells toll-free - so say local. */
+        noTypeMeans: 'local',
         config: onboardingRequestConfig,
       });
       if (stock.source === 'inventory') {
@@ -323,10 +356,15 @@ const PhoneLines = () => {
     },
     select: (data: any) => data?.data?.data?.result?.rows || [],
     /* Stock is held per state, not per area code, so this can now answer before
-       an area code is picked. Toll-free has no state at all. */
+       an area code is picked. */
     /* Country + type is enough to ask the shelf; only the carrier fallback
        needs a region and an area code. */
-    enabled: Boolean(selectedCountryIso && watchDIDType?.value),
+    /* Country alone is enough to ask the shelf: with no type yet it answers
+       with local stock (noTypeMeans above), so the panel is never empty just
+       because the type list (a carrier call) was slow or failed. The carrier
+       fallback still needs a type, region and area code - it cannot run
+       without a group, and a group needs a type. */
+    enabled: Boolean(selectedCountryIso),
   });
   /* Numbers that came off our own shelf need no narrowing, so the region and
      area-code pickers are not shown at all - they exist only to scope a carrier
@@ -356,7 +394,10 @@ const PhoneLines = () => {
 
   const servedFromStock = Boolean((didAvailableData || [])[0]?.from_inventory);
   const hasAvailableDidNumbers = Boolean(didAvailableData?.length);
-  const [purchaseSecondsRemaining, setPurchaseSecondsRemaining] = useState(PURCHASE_WINDOW_SECONDS);
+  /* The countdown is no longer shown - the picker has no "complete within"
+     header - but the timer itself stays: it refreshes the offered numbers every
+     two minutes, which keeps a lapsed hold from being presented as available. */
+  const [, setPurchaseSecondsRemaining] = useState(PURCHASE_WINDOW_SECONDS);
 
   useEffect(() => {
     if (!hasAvailableDidNumbers) {
@@ -399,10 +440,6 @@ const PhoneLines = () => {
     };
   }, [hasAvailableDidNumbers, refetchAvailableDids, setValue]);
 
-  const purchaseCountdown = `${String(Math.floor(purchaseSecondsRemaining / 60)).padStart(
-    2,
-    '0',
-  )}:${String(purchaseSecondsRemaining % 60).padStart(2, '0')}`;
   const { mutate: mutateBuyVirtualDID, isPending: isPendingBuyVirtualDID } = useMutation({
     mutationFn: (data: any) => buyVirtualDID(data, onboardingRequestConfig),
     onSuccess: (response: any) => {
@@ -608,6 +645,10 @@ const PhoneLines = () => {
                 />
                 )}
 
+                {/* The type is asked as two cards inside the picker below, the
+                    same way /get-started asks it. Kept mounted but hidden so the
+                    form state and validation are untouched. */}
+                <div className="hidden">
                 <CustomSelect
                   label="DID Type"
                   placeholder="Select DID Type"
@@ -625,6 +666,7 @@ const PhoneLines = () => {
                   isLoading={didTypeListLoading}
                   isDisabled={!selectedCountryIso}
                 />
+                </div>
 
                 {!servedFromStock && (
                 <>
@@ -731,83 +773,59 @@ const PhoneLines = () => {
                   <>
                     <div className="flex flex-wrap mx-auto w-full gap-5">
                       {servedFromStock || (watchCity?.value && watchRegion?.value) ? (
-                        isPendingAvailableDID || isFetchingAvailableDID ? (
-                          <div className="w-full flex justify-center">
-                            <Loader variant="blue" />
-                          </div>
-                        ) : didAvailableData?.length > 0 ? (
-                          <div className="bg-white w-full border border-gray-200 rounded-xl p-3 gap-3 flex flex-col">
-                            <div className="pb-1 flex flex-col gap-0.5 px-3">
-                              <h6 className="flex gap-2 text-sm font-semibold">
-                                Please complete the purchase within {purchaseCountdown}
-                              </h6>
-                              {errors?.did_number?.value?.message && (
-                                <div className="text-red-500 font-medium text-xs pb-1 absolute top-2">
-                                  {errors?.did_number?.value?.message}
-                                </div>
-                              )}
-                            </div>
-                            <RadioGroup
-                              value={watchDIDNumber?.value}
-                              onValueChange={(value) => {
-                                const selected = didAvailableData?.find((d: any) => d.id === value);
-                                if (selected) {
-                                  setValue('did_number', {
-                                    label: selected?.number,
-                                    value: selected.id,
-                                  });
-                                }
-                              }}
-                              className="flex w-full flex-wrap gap-4 items-center "
-                            >
-                              {didAvailableData?.slice(0, 10)?.map((item: any) => {
-                                const didNumber = item?.number;
-                                const didId = item?.id;
-
-                                return (
-                                  <div
-                                    className="flex items-center space-x-2 min-w-[150px]"
-                                    key={`${didId}-${didNumber}`}
-                                  >
-                                    <RadioGroupItem value={didId} id={`did-${didId}`} />
-                                    <Label htmlFor={`did-${didId}`}>{didNumber}</Label>
-                                  </div>
-                                );
-                              })}
-                            </RadioGroup>
-                          </div>
-                        ) : (
-                          <div>
-                            <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col items-center">
-                              <div className="pb-1 flex flex-col gap-0.5 px-3">
-                                <h6 className="flex gap-2 text-sm font-semibold">No DID found</h6>
-                              </div>
-                            </div>
-
-                            {/* <div className="flex gap-2">
-                              <CustomSelect
-                                label={'Select quantity'}
-                                options={[1]?.map((v: any) => ({
-                                  label: v,
-                                  value: v,
-                                }))}
-                                handleChange={(data) => {
-                                  setValue(
-                                    'quantity',
-                                    {
-                                      label: data?.label,
-                                      value: data?.value,
-                                    },
-                                    { shouldValidate: true },
-                                  );
-                                }}
-                                value={watchQuantity}
-                                placeholder="Select quantity"
-                                error={errors?.quantity?.value?.message}
-                              />
-                            </div> */}
-                          </div>
-                        )
+                        <div className="w-full">
+                          {errors?.did_number?.value?.message && (
+                            <p className="pb-2 text-center text-xs font-medium text-red-500">
+                              {errors.did_number.value.message}
+                            </p>
+                          )}
+                          {/* The same picker the Add Number wizard uses, so
+                              somebody buying their second number recognises the
+                              screen they signed up on. */}
+                          <NumberPicker
+                            loading={isPendingAvailableDID || isFetchingAvailableDID}
+                            heading="Choose your main number"
+                            subheadings={[
+                              'The number your customers call and see. It is yours as soon as you add it, and you can add more later under Numbers.',
+                            ]}
+                            numbers={(didAvailableData || []).map((item: any) => ({
+                              id: String(item?.id),
+                              number: String(item?.number),
+                              area_code: item?.area_code ?? null,
+                              area_name: item?.area_name ?? null,
+                              region_name: item?.region_name ?? null,
+                              from_inventory: Boolean(item?.from_inventory),
+                            }))}
+                            selectedId={watchDIDNumber?.value ? String(watchDIDNumber.value) : null}
+                            onSelect={(item) => {
+                              setValue('did_number', { label: item.number, value: item.id });
+                            }}
+                            /* The United States only - we hold stock nowhere
+                               else, and a list of countries we cannot fill is a
+                               list of dead ends. */
+                            countries={
+                              usCountryOption
+                                ? [{ label: usCountryOption.label, value: usCountryOption.value }]
+                                : []
+                            }
+                            selectedCountry={selectedCountryIso}
+                            onCountryChange={(value) => {
+                              const next = (locationOptions as any[]).find((c) => c.value === value);
+                              if (next) setValue('location', next, { shouldValidate: true });
+                            }}
+                            types={didTypeOptions.map((t: any) => ({ label: t.label, value: t.value }))}
+                            selectedType={watchDIDType?.value ? watchDIDType : null}
+                            onTypeChange={(t) => {
+                              setValue('did_type', t, { shouldValidate: true });
+                              setValue('did_number', { label: '', value: '' });
+                            }}
+                            /* There is no second number type to fall back on
+                               since toll-free came off sign-up, so the way out
+                               of an empty list is a different area - say so
+                               rather than just "try again". */
+                            emptyMessage="No number is free in that area right now. Try another state or area code."
+                          />
+                        </div>
                       ) : (
                         <div className="rounded-lg m-auto border border-gray-200 bg-white p-3 text-center">
                           <h5 className="text-base text-gray-800 font-normal w-full text-center flex justify-center">

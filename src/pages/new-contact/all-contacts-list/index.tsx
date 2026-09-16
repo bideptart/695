@@ -28,6 +28,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import AgentDetailsModal from '@/pages/auto-dialer/campaign/modal/agent-details-modal';
+import { defaultKindForLocation, isLeadKind } from '@/lib/contact-kind';
 const extractUpdatedByName = (
   updatedByIds: string | string[] | undefined,
   userId: string,
@@ -73,8 +74,10 @@ const GroupAssignCell: FC<{ contact: any; groupList: any[] }> = ({ contact, grou
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const isLead =
-    window.location.pathname.includes('leads') || window.location.pathname.includes('lead');
+  /* Was `.includes('leads') || .includes('lead')`, so any future route with
+     the word "lead" in it — /campaign/lead-scoring, /reports/leaderboard —
+     would have started retyping people as leads. See src/lib/contact-kind.ts. */
+  const isLead = isLeadKind(defaultKindForLocation());
 
   // Find already added group ids
   const existingMembers = Array.isArray(contact.groupMeta) ? contact?.groupMeta : [];

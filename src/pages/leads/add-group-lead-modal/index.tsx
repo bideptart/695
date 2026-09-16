@@ -1,8 +1,10 @@
+import { readSavedContactGroup } from '@/lib/contact-group-response';
 import {
   createLeadGroup,
   getGroupContactLeadList,
   getGroupContactsById,
   updateLeadGroup,
+  uploadContactInLead,
 } from '@/services/api';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,10 +17,38 @@ import { Input } from '@/components/ui/input';
 import { handleAlert } from '@/lib/utils';
 import { requiredString } from '@/lib/schema';
 import { LEAD_CREATE_TYPE } from '../const';
+import {
+  CONTACT_KIND,
+  type ContactKind,
+  defaultKindForLocation,
+  groupLabel,
+  isLeadKind,
+  toContactKind,
+} from '@/lib/contact-kind';
 
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Plus, Trash2, UploadIcon } from 'lucide-react';
+import { Download } from '@/assets/icons';
+import countriesData from '@/assets/json/countries.json';
+import sampleCSVFIle from '@/assets/json/sampleCSVFIle.csv?raw';
+import sampleLeadCSVFile from '@/assets/json/sampleLeadCSVFile.csv?raw';
+import CustomSelect from '@/components/custom/custom-select';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import {
+  type UploadRowError,
+  readUploadMessage,
+  readUploadRowErrors,
+} from '@/lib/upload-row-errors';
+import {
+  type TypedPersonRow,
+  emptyPersonRow,
+  parsePastedPeople,
+  typedPeopleToCsvFile,
+  usablePeopleRows,
+} from '@/lib/typed-people';
 import { SearchLine } from '@/assets/icons';
-import { Tabs } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Checkbox } from '@/components/ui/checkbox';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -38,10 +68,15 @@ type LeadGroupMutationData = {
   contactIds: string[];
   leadIds: string[];
   idsToBeRemoved?: string[];
-  type: 'CONTACT' | 'LEAD';
+  type: ContactKind;
 };
 
 /* -------------------- MAIN COMPONENT -------------------- */
+
+/* The three ways a list gets filled. "pick" was the only one there was, which
+   is why a company whose directory is still empty could make a group and put
+   nobody in it: every name has to exist before it can be ticked. */
+type FillMode = 'type' | 'upload' | 'pick';
 
 function CreateNewLeadGroup({
   modalState,
@@ -49,6 +84,7 @@ function CreateNewLeadGroup({
   group,
   selectedCreateType = LEAD_CREATE_TYPE.ADD_NEW,
   selectedLeads = [],
+  onCreated,
 }: any) {
   console.log(group, 'contactIdscontactIds');
 
@@ -56,7 +92,44 @@ function CreateNewLeadGroup({
 
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>(selectedLeads);
-  const [activeTab, setActiveTab] = useState('contact');
+
+  /* A new list starts on the way most lists are actually made — typing the
+     people in. An existing one opens on who is already in it. */
+  const [fillMode, setFillMode] = useState<FillMode>(group?._id ? 'pick' : 'type');
+  const [people, setPeople] = useState<TypedPersonRow[]>([
+    emptyPersonRow(),
+    emptyPersonRow(),
+    emptyPersonRow(),
+  ]);
+  /* The sheet, when that is the way in. It is picked here rather than in a
+     window that opens afterwards: making the list and filling it is one job,
+     and splitting it across two dialogs is what the owner called out. */
+  const [file, setFile] = useState<File | null>(null);
+  const [country, setCountry] = useState<any>(null);
+  /* Validate the numbers against the country, or rewrite them all to it. The
+     safe one is the default: rewriting a number nobody checked is how a list
+     ends up dialling the wrong people. */
+  const [strictCountryCode, setStrictCountryCode] = useState<boolean>(true);
+  /* What the import refused, row by row, shown under the rows so the list can
+     be fixed rather than guessed at. */
+  const [uploadErrors, setUploadErrors] = useState<UploadRowError[]>([]);
+  const [uploadMessage, setUploadMessage] = useState('');
+  /* Set the moment the group exists on the server. Everything after that —
+     adding the typed rows — can fail on its own, and pressing Save again must
+     not make a second group with the same name. */
+  const [savedGroup, setSavedGroup] = useState<{ _id: string; groupName: string } | null>(null);
+
+  /* Lead or Contact is asked, not guessed. The route only supplies the opening
+     default; an existing group keeps the kind it was saved with, because
+     flipping it would strand every member. See src/lib/contact-kind.ts. */
+  const isEditing = Boolean(group?._id);
+  const [kind, setKind] = useState<ContactKind>(() =>
+    group?.type ? toContactKind(group.type) : defaultKindForLocation(),
+  );
+  const isLead = isLeadKind(kind);
+  const [activeTab, setActiveTab] = useState<'contact' | 'leads'>(
+    defaultKindForLocation() === CONTACT_KIND.LEAD ? 'leads' : 'contact',
+  );
 
   /* -------- QUERY FOR PREFILLING -------- */
   const { data: groupContactsResponse } = useQuery({
@@ -92,40 +165,185 @@ function CreateNewLeadGroup({
 
   /* -------- MUTATIONS -------- */
 
+  const typedCount = usablePeopleRows(people).length;
+  const countryPrefixRaw = country?.prefix?.split('-')?.[0] || '';
+  const countryPrefix = countryPrefixRaw
+    ? countryPrefixRaw.startsWith('+')
+      ? countryPrefixRaw
+      : `+${countryPrefixRaw}`
+    : '';
+
+  const ALLOWED_FILE_TYPES = [
+    'text/csv',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel',
+  ];
+
+  const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const chosen = event.target.files?.[0];
+    if (chosen && ALLOWED_FILE_TYPES.includes(chosen.type)) {
+      setFile(chosen);
+      return;
+    }
+    handleAlert({ text: 'Please upload a valid file (CSV, XLS, or XLSX)', type: 'error' });
+  };
+
+  /* Leads get the sample with the Skill column; contacts keep the plain one. */
+  const handleDownloadSample = () => {
+    const blob = new Blob([isLead ? sampleLeadCSVFile : sampleCSVFIle], { type: 'text/csv' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = isLead ? 'sample-leads.csv' : 'sampleCSVFIle.csv';
+    link.click();
+  };
+
+  const finish = (created: { _id: string; groupName: string }) => {
+    setModalState(false);
+    /* The page opens the new list, so whoever just made it lands on what they
+       put in it rather than back on a table of lists. */
+    onCreated?.(created);
+  };
+
+  const updatePerson = (index: number, field: keyof TypedPersonRow, value: string) =>
+    setPeople((prev) => prev.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+
+  const addPersonRow = () => setPeople((prev) => [...prev, emptyPersonRow()]);
+
+  /* Enter belongs to the list being typed, not to the form: someone halfway
+     through entering ten people should get an eleventh row, not a save. */
+  const handlePersonKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    addPersonRow();
+  };
+
+  const removePersonRow = (index: number) =>
+    setPeople((prev) =>
+      prev.length <= 1 ? [emptyPersonRow()] : prev.filter((_, i) => i !== index),
+    );
+
+  /* A list being copied in is the normal case, not the clever one: a column
+     from a spreadsheet, a block from an email. Pasting it into a row fills as
+     many rows as there are lines instead of stuffing it all into one field. */
+  const handlePastePeople = (index: number) => (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData('text');
+    if (!/[\n\t;,]/.test(text)) return;
+
+    const parsed = parsePastedPeople(text);
+    if (!parsed.length) return;
+
+    event.preventDefault();
+    setPeople((prev) => {
+      const next = [...prev];
+      next.splice(index, 1, ...parsed);
+      return next;
+    });
+  };
+
+  /* One save, two steps: the group, then the people typed into it. The typed
+     rows travel as the CSV the upload dialog already sends, so a name typed
+     here and a name in a spreadsheet reach the server the same way — same
+     number cleaning, same duplicate handling, same per-row answer. */
   const { mutate: mutateAddGroup, isPending } = useMutation({
     mutationFn: async (data: LeadGroupMutationData) => {
-      if (group?._id) {
-        return updateLeadGroup({ ...data, groupId: group._id });
+      let groupId = group?._id || savedGroup?._id || '';
+      let saveResponse: any = null;
+
+      if (!groupId || group?._id) {
+        saveResponse = group?._id
+          ? await updateLeadGroup({ ...data, groupId: group._id })
+          : await createLeadGroup(data);
+
+        if (!groupId) {
+          /* contact-api returns the saved list under `data.data.group`; this
+             read looked only at `data.data` and `data.data.result`, found no
+             id, and refused to add the people to a list that had in fact been
+             saved (lib/contact-group-response.ts). */
+          const saved = readSavedContactGroup(saveResponse, data.groupName);
+          groupId = saved.id;
+          if (!groupId) {
+            throw new Error(
+              'The list was saved but the server did not say which one it is, so the people could not be added to it.',
+            );
+          }
+          setSavedGroup({ _id: groupId, groupName: saved.name || data.groupName });
+        }
       }
 
-      return createLeadGroup(data);
+      /* One importer, two ways to reach it: rows typed into the dialog become
+         the same CSV a spreadsheet would have been. */
+      const typedRows = fillMode === 'type' ? usablePeopleRows(people) : [];
+      const fileToSend =
+        fillMode === 'upload'
+          ? file
+          : typedRows.length
+            ? typedPeopleToCsvFile(typedRows, `${data.groupName || 'list'}.csv`)
+            : null;
+
+      const uploadResponse = fileToSend
+        ? await uploadContactInLead({
+            belongsTo: groupId,
+            type: kind,
+            file: fileToSend,
+            ...(countryPrefix && { countryPrefix, strictCountryCode }),
+          })
+        : null;
+
+      return {
+        saveResponse,
+        uploadResponse,
+        groupId,
+        groupName: data.groupName,
+        typedRows,
+        sentFile: fillMode === 'upload' && Boolean(fileToSend),
+      };
     },
-    onSuccess: (data) => {
-      if (data?.data?.success) {
-        console.log(data?.data?.data, 'data?.data?.data?.message', data?.data?.data?.message);
+    onSuccess: ({ saveResponse, uploadResponse, groupId, groupName, typedRows, sentFile }) => {
+      queryClient.invalidateQueries({ queryKey: ['getGroupList'] });
+      queryClient.invalidateQueries({ queryKey: ['getGroupListQuery'] });
+      queryClient.invalidateQueries({ queryKey: ['getGroupContactsById'] });
 
-        handleAlert({
-          text: data?.data?.data?.message || '',
-          type: 'success',
-        });
-
-        queryClient.invalidateQueries({ queryKey: ['getGroupList'] });
-        setModalState(false);
-
-        // if (mergedSelectedIds.length > 0) {
-        //   handleAddInExistingGroup(newGroupId);
-        // } else {
-
-        // }
+      /* Rows the server took the file but would not import stay on screen: the
+         rest of the list is in, and these can be corrected and sent again. */
+      const rowErrors = uploadResponse ? readUploadRowErrors(uploadResponse) : [];
+      if (rowErrors.length) {
+        setSavedGroup({ _id: groupId, groupName });
+        setUploadErrors(rowErrors);
+        setUploadMessage(
+          `${groupName} was saved. ${rowErrors.length} ${
+            rowErrors.length === 1 ? 'row was' : 'rows were'
+          } not added — the rest are in.`,
+        );
+        return;
       }
+
+      handleAlert({
+        text: typedRows.length
+          ? `${groupName} saved with ${typedRows.length} ${typedRows.length === 1 ? 'person' : 'people'}.`
+          : sentFile
+            ? `${groupName} saved. The file is being imported into it.`
+            : saveResponse?.data?.data?.message || `${groupName} saved.`,
+        type: 'success',
+      });
+
+      finish({ _id: groupId, groupName });
+    },
+    onError: (error: any) => {
+      const message = readUploadMessage(error) || error?.message || 'The list could not be saved.';
+      setUploadErrors(readUploadRowErrors(error));
+      setUploadMessage(message);
+      if (!readUploadRowErrors(error).length) handleAlert({ text: message, type: 'error' });
     },
   });
 
   /* -------- HANDLERS -------- */
 
   // ✅ SAFE STATE UPDATE (no infinite loop)
-  const handleSelect = useCallback((id: string, checked: boolean, isLead: boolean) => {
-    const setter = isLead ? setSelectedLeadIds : setSelectedContactIds;
+  /* `fromLeadsTab`, not `isLead`: this says which tab the tick came from, and
+     the component now has an `isLead` of its own meaning the group's kind.
+     Shadowing the two would be an easy way to reintroduce the original bug. */
+  const handleSelect = useCallback((id: string, checked: boolean, fromLeadsTab: boolean) => {
+    const setter = fromLeadsTab ? setSelectedLeadIds : setSelectedContactIds;
 
     setter((prev) => {
       if (checked && prev.includes(id)) return prev;
@@ -136,31 +354,38 @@ function CreateNewLeadGroup({
   }, []);
 
   const onSubmit = () => {
+    if (fillMode === 'upload' && !file) {
+      handleAlert({ text: 'Choose a file, or switch to "Type them in".', type: 'warning' });
+      return;
+    }
+    setUploadErrors([]);
+    setUploadMessage('');
     const idsToBeRemoved: string[] = [];
     if (group?._id) {
-      const originalContactIds = group.contactIds || [];
-      const originalLeadIds = group.leadIds || [];
-
-      originalContactIds.forEach((id: string) => {
-        if (!selectedContactIds.includes(id)) {
-          idsToBeRemoved.push(id);
-        }
-      });
-
-      originalLeadIds.forEach((id: string) => {
-        if (!selectedLeadIds.includes(id)) {
-          idsToBeRemoved.push(id);
+      /* Anything the group held that is no longer ticked — on either tab —
+         comes out. Comparing each original against the MERGED selection
+         matters now that a lead list may be built from the contacts tab:
+         checking contactIds against selectedContactIds alone would drop a
+         member that simply moved from one tab to the other. */
+      const originals = [...(group.contactIds || []), ...(group.leadIds || [])];
+      originals.forEach((item: any) => {
+        const id = typeof item === 'string' ? item : item?._id || item;
+        if (id && !mergedSelectedIds.includes(String(id))) {
+          idsToBeRemoved.push(String(id));
         }
       });
     }
 
+    /* The group's kind decides which field its members travel in, whichever
+       tab they were ticked on. A lead list's members must reach the API as
+       leads or campaign-api will not dial them. */
     mutateAddGroup({
       groupName: watch('name'),
       ...(group?._id && { groupId: group._id }),
-      contactIds: selectedContactIds,
-      leadIds: selectedLeadIds,
+      contactIds: isLead ? [] : mergedSelectedIds,
+      leadIds: isLead ? mergedSelectedIds : [],
       ...(group?._id && { idsToBeRemoved }),
-      type: window?.location?.pathname === '/campaign/leads' ? 'LEAD' : 'CONTACT',
+      type: kind,
     });
   };
 
@@ -169,6 +394,9 @@ function CreateNewLeadGroup({
   useEffect(() => {
     if (group) {
       reset({ name: group.groupName });
+      /* The modal is reused across rows, so the kind has to follow the group
+         being edited — the useState initialiser only runs on first mount. */
+      if (group.type) setKind(toContactKind(group.type));
     }
   }, [group, reset]);
 
@@ -206,69 +434,351 @@ function CreateNewLeadGroup({
 
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>
-      <DialogContent className="sm:w-1/2 md:w-1/3 w-full p-4 max-h-[99%] ">
+      <DialogContent className="sm:w-1/2 md:w-1/3 w-full p-4 max-h-[99%] overflow-y-auto">
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3">
           {/* HEADER */}
           <div className="flex justify-between font-semibold">
-            {group?._id ? 'Update Group' : 'Add Group'}
+            {isEditing
+              ? `Update ${groupLabel(kind, { lower: true })}`
+              : `New ${groupLabel(kind, { lower: true })}`}
             {/* <div onClick={() => setModalState(false)} className="cursor-pointer">
               <CloseIcon className="w-3 h-3" />
             </div> */}
           </div>
 
+          {/* KIND — asked, never inferred from the URL */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-gray-700">What is this list for?</span>
+            {isEditing ? (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
+                  {groupLabel(kind)}
+                </span>
+                <span className="text-xs text-gray-500">
+                  A saved list keeps its kind — changing it would strand everyone already in it.
+                </span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {[CONTACT_KIND.LEAD, CONTACT_KIND.CONTACT].map((option) => {
+                  const active = kind === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setKind(option)}
+                      aria-pressed={active}
+                      className={`flex flex-col items-start rounded-lg border p-3 text-left transition ${
+                        active
+                          ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                          : 'border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      <span className="text-sm font-semibold text-gray-800">
+                        {groupLabel(option)}
+                      </span>
+                      <span className="mt-0.5 text-xs text-gray-500">
+                        {option === CONTACT_KIND.LEAD
+                          ? 'People a campaign can dial'
+                          : 'People you keep in the directory'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* INPUT */}
           <Input
-            placeholder="Enter group name"
+            placeholder={isLead ? 'e.g. UCaas team lead' : 'e.g. Suppliers'}
             {...register('name')}
-            label="Group Name"
+            label={`${groupLabel(kind)} name`}
             error={errors?.name?.message}
           />
 
-          {/* TABS */}
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="">
-            {/* <TabsList className="flex h-12 w-full justify-start bg-transparent p-0 text-sm font-semibold text-center rounded-none border-b border-gray-200">
-              <TabsTrigger
-                value="contact"
-                className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
-              >
-                Contact {selectedContactIds.length > 0 && `(${selectedContactIds.length})`}
-              </TabsTrigger>
-              <TabsTrigger
-                value="leads"
-                className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
-              >
-                Leads {selectedLeadIds.length > 0 && `(${selectedLeadIds.length})`}
-              </TabsTrigger>
-            </TabsList> */}
+          {/* HOW THE LIST GETS FILLED */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-gray-700">Who goes in it?</span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: 'type', title: 'Type them in', hint: 'Names and numbers' },
+                  { value: 'upload', title: 'Upload a file', hint: 'CSV or Excel' },
+                  { value: 'pick', title: 'Pick existing', hint: 'Already saved' },
+                ] as { value: FillMode; title: string; hint: string }[]
+              ).map((option) => {
+                const active = fillMode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setFillMode(option.value)}
+                    aria-pressed={active}
+                    className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
+                      active
+                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        : 'border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <span className="text-sm font-semibold text-gray-800">{option.title}</span>
+                    <span className="mt-0.5 text-xs text-gray-500">{option.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-            {window?.location?.pathname === '/campaign/leads' ? (
-              <ContactSelectionList
-                isLeadList={true}
-                selectedIds={selectedLeadIds}
-                onSelect={(id: any, checked: any) => handleSelect(id, checked, true)}
+          {fillMode === 'type' && (
+            <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-[1fr_1fr_2rem] gap-2 text-xs font-medium text-gray-500">
+                <span>Name</span>
+                <span>Phone number</span>
+                <span />
+              </div>
+              <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto">
+                {people.map((row, index) => (
+                  <div key={index} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2">
+                    <input
+                      className="h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                      placeholder="John Doe"
+                      value={row.name}
+                      onChange={(e) => updatePerson(index, 'name', e.target.value)}
+                      onPaste={handlePastePeople(index)}
+                      onKeyDown={handlePersonKeyDown}
+                    />
+                    <input
+                      className="h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                      placeholder="+91 98765 43210"
+                      inputMode="tel"
+                      value={row.phone}
+                      onChange={(e) => updatePerson(index, 'phone', e.target.value)}
+                      onPaste={handlePastePeople(index)}
+                      onKeyDown={handlePersonKeyDown}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removePersonRow(index)}
+                      title="Remove this row"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={addPersonRow}
+                className="flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
+              >
+                <Plus className="h-4 w-4" /> Add another
+              </button>
+              <p className="text-xs text-gray-500">
+                Include the country code, e.g. +91 or +1. Paste a whole column from a spreadsheet
+                into any row and it fills one row per line. A number with no name is saved under the
+                number; a name with no number is skipped.
+              </p>
+            </div>
+          )}
+
+          {fillMode === 'upload' && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-gray-500">
+                Any CSV or Excel file with a phone column works. Names, email and consent columns
+                are optional; common headings such as "Mobile" or "Phone Number" are understood.
+              </p>
+              {isLead ? (
+                <p className="text-xs text-gray-500">
+                  Columns: firstName, lastName, email, phone, skill. A Skill column names the skill
+                  or language a lead needs, as it is spelt under Skills; that lead is then only
+                  offered to people rated on it. Leave the cell empty for a lead anyone can take.
+                </p>
+              ) : null}
+
+              <CustomSelect
+                label="Country"
+                isClearable
+                options={countriesData?.map((item: any) => ({
+                  label: item?.name || '',
+                  value: item?.isoCode || '',
+                  prefix: item?.phonecode || '',
+                }))}
+                handleChange={(value: any) => setCountry(value)}
+                value={country}
+                placeholder="Select Country"
               />
-            ) : (
-              <ContactSelectionList
-                isLeadList={false}
-                selectedIds={selectedContactIds}
-                onSelect={(id: any, checked: any) => handleSelect(id, checked, false)}
-              />
-            )}
-          </Tabs>
+
+              {country?.value ? (
+                <>
+                  <div className="w-full rounded-md border border-amber-400/20 bg-yellow-50 p-2.5">
+                    <p className="text-xs text-gray-600">
+                      <span className="font-medium">Note:</span> add phone numbers with the
+                      appropriate country prefix (e.g., {countryPrefix} XXXXXXXXXX).
+                    </p>
+                  </div>
+                  <RadioGroup
+                    value={strictCountryCode ? 'only' : 'all'}
+                    onValueChange={(value) => setStrictCountryCode(value === 'only')}
+                    className="mt-1 flex flex-col gap-2 sm:flex-row sm:gap-4"
+                  >
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem value="only" id="group-country-only" />
+                      <Label htmlFor="group-country-only" className="text-sm font-normal">
+                        Validate country code only
+                      </Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem value="all" id="group-country-all" />
+                      <Label htmlFor="group-country-all" className="text-sm font-normal">
+                        Auto-convert all numbers to selected country
+                      </Label>
+                    </div>
+                  </RadioGroup>
+                </>
+              ) : null}
+
+              <label
+                htmlFor="group-file-upload"
+                className="flex h-40 w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-200 bg-white hover:border-gray-400"
+              >
+                <div className="flex flex-col items-center">
+                  <UploadIcon className="h-5 w-5" />
+                  <p className="pt-2 text-sm text-gray-900">Upload File</p>
+                  <p className="mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
+                  {file ? <p className="mt-2 text-sm text-primary">{file.name}</p> : null}
+                </div>
+                <input
+                  id="group-file-upload"
+                  type="file"
+                  className="hidden"
+                  accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
+                  onChange={onFileChange}
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleDownloadSample}
+                className="flex items-center justify-end gap-1 text-right text-primary hover:text-primary/90"
+              >
+                <Download className="h-5 w-5" />
+                <small className="underline underline-offset-2">Sample File</small>
+              </button>
+            </div>
+          )}
+
+          {/* WHO IS ALREADY SAVED — only mounted when that is the way in, so
+              the directory is not fetched to build a list nobody picked from */}
+          {fillMode === 'pick' && (
+            <Tabs
+              value={activeTab}
+              onValueChange={(value) => setActiveTab(value as 'contact' | 'leads')}
+              className=""
+            >
+              <TabsList className="flex h-12 w-full justify-start bg-transparent p-0 text-sm font-semibold text-center rounded-none border-b border-gray-200">
+                <TabsTrigger
+                  value="contact"
+                  className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
+                >
+                  Contacts {selectedContactIds.length > 0 && `(${selectedContactIds.length})`}
+                </TabsTrigger>
+                <TabsTrigger
+                  value="leads"
+                  className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
+                >
+                  Leads {selectedLeadIds.length > 0 && `(${selectedLeadIds.length})`}
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="contact" className="mt-3">
+                <ContactSelectionList
+                  isLeadList={false}
+                  selectedIds={selectedContactIds}
+                  onSelect={(id: any, checked: any) => handleSelect(id, checked, false)}
+                />
+              </TabsContent>
+              <TabsContent value="leads" className="mt-3">
+                <ContactSelectionList
+                  isLeadList={true}
+                  selectedIds={selectedLeadIds}
+                  onSelect={(id: any, checked: any) => handleSelect(id, checked, true)}
+                />
+              </TabsContent>
+            </Tabs>
+          )}
+
+          {/* Say the consequence out loud rather than letting it happen
+              quietly: campaign-api only dials LEAD-typed records, so a contact
+              joining a lead list is promoted to a lead on save.
+              There is no warning the other way because there is no other way —
+              adding a lead to a contact group leaves it a lead, deliberately.
+              Demoting it would stop campaigns dialling it with nothing on
+              screen to say so. */}
+          {isLead && selectedContactIds.length > 0 && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              {selectedContactIds.length === 1
+                ? '1 contact becomes a lead when you save, so the dialer can call them.'
+                : `${selectedContactIds.length} contacts become leads when you save, so the dialer can call them.`}
+            </p>
+          )}
+
+          {/* WHAT THE SERVER REFUSED — a toast cannot hold a list of rows */}
+          {uploadMessage || uploadErrors.length ? (
+            <div
+              className="flex w-full flex-col gap-1 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
+              role="alert"
+            >
+              {uploadMessage ? <p className="font-medium">{uploadMessage}</p> : null}
+              {uploadErrors.length ? (
+                <ul className="max-h-32 list-disc overflow-y-auto pl-4">
+                  {uploadErrors.slice(0, 50).map((item, index) => (
+                    <li key={`${item.row ?? 'x'}-${index}`}>
+                      {item.row ? `Row ${item.row}: ` : ''}
+                      {item.message}
+                    </li>
+                  ))}
+                  {uploadErrors.length > 50 ? <li>and {uploadErrors.length - 50} more</li> : null}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
 
           {/* ACTIONS */}
-          <div className="flex items-center justify-between gap-2 mt-2">
+          <div className="mt-2 flex items-center justify-between gap-2">
             <div className="text-sm font-medium text-gray-500">
-              {mergedSelectedIds.length} {mergedSelectedIds.length === 1 ? 'item' : 'items'}{' '}
-              selected
+              {fillMode === 'pick'
+                ? `${mergedSelectedIds.length} ${mergedSelectedIds.length === 1 ? 'item' : 'items'} selected`
+                : fillMode === 'type'
+                  ? `${typedCount} ${typedCount === 1 ? 'person' : 'people'} to add`
+                  : file?.name || ''}
             </div>
             <div className="flex gap-2">
-              <Button variant="transparent" type="button" onClick={() => setModalState(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isPending}>
-                {isPending ? 'Saving...' : 'Save'}
-              </Button>
+              {/* The group already exists, so Save is not offered again — a
+                  second press would make a second group with the same name.
+                  Sending the rows again is still allowed: they are what failed,
+                  and the group they go into is now fixed. */}
+              {savedGroup ? (
+                <>
+                  {fillMode === 'type' && typedCount > 0 ? (
+                    <Button variant="transparent" type="submit" disabled={isPending}>
+                      {isPending ? 'Sending...' : 'Send these again'}
+                    </Button>
+                  ) : null}
+                  <Button type="button" onClick={() => finish(savedGroup)}>
+                    Done
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="transparent" type="button" onClick={() => setModalState(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isPending}>
+                    {isPending ? 'Saving...' : 'Save'}
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </form>

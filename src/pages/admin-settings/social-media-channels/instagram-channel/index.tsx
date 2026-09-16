@@ -57,7 +57,6 @@ const InstagramChannel = () => {
     channelList?.find((item: { name: string; type: string }) => item?.type === 'instagram');
 
   const isInstagramConnected = !!instagramData;
-  console.log(isInstagramConnected, 'isInstagramConnected', channelList, instagramData);
 
   const handleConnect = () => {
     connectMetaChannel('instagram', setLoading, user?.company_info?.uuid);
@@ -95,19 +94,19 @@ const InstagramChannel = () => {
             </div>
           ) : (
             <div
-              className={`flex items-center gap-2 p-3 rounded-lg ${isInstagramConnected ? 'bg-green-50' : 'bg-yellow-50'}`}
+              className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-1 ${isInstagramConnected ? 'bg-green-50' : 'bg-amber-50'}`}
             >
-              <div className={isInstagramConnected ? 'text-green-600' : 'text-yellow-600'}>
+              <div className={isInstagramConnected ? 'text-green-600' : 'text-amber-600'}>
                 {isInstagramConnected ? (
-                  <CircleCheckIcon className="w-5 h-5" />
+                  <CircleCheckIcon className="h-3.5 w-3.5" />
                 ) : (
-                  <Warning className="w-4 h-4" />
+                  <Warning className="h-3.5 w-3.5" />
                 )}
               </div>
 
               <p
-                className={`font-medium text-sm leading-relaxed ${
-                  isInstagramConnected ? 'text-green-600' : 'text-yellow-600'
+                className={`text-xs font-medium ${
+                  isInstagramConnected ? 'text-green-700' : 'text-amber-700'
                 }`}
               >
                 {isInstagramConnected ? 'Instagram is connected' : 'Setup required'}

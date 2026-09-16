@@ -20,69 +20,473 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var addons_exports = {};
 __export(addons_exports, {
   ADD_ONS: () => ADD_ONS,
+  GROUP_LABEL: () => GROUP_LABEL,
+  GROUP_ORDER: () => GROUP_ORDER,
   STATE_LABEL: () => STATE_LABEL,
   addOnState: () => addOnState,
+  addOnsInGroup: () => addOnsInGroup,
   canPurchaseHere: () => canPurchaseHere,
   countByState: () => countByState,
   estimateMonthlyCost: () => estimateMonthlyCost,
-  priceText: () => priceText
+  findAgentPlan: () => findAgentPlan,
+  includedLines: () => includedLines,
+  priceText: () => priceText,
+  pricedAddOns: () => pricedAddOns,
+  userLicenceView: () => userLicenceView
 });
 module.exports = __toCommonJS(addons_exports);
 
-// src/lib/plan-catalogue.ts
-var PLAN_ADD_ONS = [
+// src/lib/product-plans.ts
+var live = (label, detail) => ({
+  label,
+  readiness: "live",
+  ...detail ? { detail } : {}
+});
+var building = (label, detail) => ({
+  label,
+  readiness: "build",
+  ...detail ? { detail } : {}
+});
+var PRODUCTS = [
   {
-    id: "ai_voice_agent",
-    name: "AI voice agent",
-    summary: "An AI voice that answers and speaks to callers.",
-    monthlyPrice: 45,
-    per: "seat",
-    included: { units: 100, unit: "minutes" },
-    overageRate: 0.25,
-    maps: {
-      ai_call_free_minutes: "100",
-      ai_call_rate: "0.25"
-    },
-    notes: [
-      "Every minute costs real money to run - speech recognition, the model, and the voice - so the rate here is set to cover that rather than to look cheap."
+    id: "business-phone",
+    name: "Business phone",
+    summary: "The phone system itself \u2014 numbers, calls, texts, menus and meetings.",
+    tiers: [
+      {
+        id: "phone-standard",
+        name: "Standard",
+        monthlyPerSeat: 20,
+        minimumSeats: 1,
+        who: "A small team that needs a proper phone number and a menu.",
+        features: [
+          live("Unlimited domestic calling"),
+          live("100 text messages a month", "50 picture messages too. Extra texts are charged from your balance."),
+          live("One local number for every person"),
+          live("5 GB of recording storage", "About 85 hours. More at $0.50 a GB."),
+          live("IVR and auto attendant", "Multi-level menus, opening hours and holidays."),
+          live("Voicemail and greetings"),
+          live("Call recording", "Record by hand on any call."),
+          live("AI call summaries", "A written recap after the call ends."),
+          live("Video meetings"),
+          live("Desk phones", "Five brands set themselves up from the portal."),
+          live("Company directory"),
+          live("Up to 3 departments"),
+          live("Call reports"),
+          live("Google Contacts and Sheets"),
+          building("Voicemail transcription", "Read a voicemail instead of playing it.")
+        ]
+      },
+      {
+        id: "phone-pro",
+        name: "Pro",
+        monthlyPerSeat: 32,
+        minimumSeats: 3,
+        who: "A growing business with more than one office or team.",
+        builtOn: "Standard",
+        recommended: true,
+        features: [
+          live("500 text messages a month"),
+          live("Extra local and international numbers"),
+          live("Number stock", "Pick a number from ready inventory and use it in seconds."),
+          live("Extensions and dial by name"),
+          live("Hold queues"),
+          live("Up to 25 departments"),
+          live("Always-on call recording"),
+          live("Call quality reports", "Measured from the switch, not estimated."),
+          live("CRM integrations", "HubSpot, Salesforce, Zoho, Pipedrive, Monday, EspoCRM, Odoo."),
+          live("Microsoft Teams"),
+          live("Zapier"),
+          live("Multiple sites"),
+          building("Live call transcription"),
+          building("Zendesk"),
+          building("Slack"),
+          building("Microsoft 365")
+        ]
+      },
+      {
+        id: "phone-enterprise",
+        name: "Enterprise",
+        monthlyPerSeat: null,
+        minimumSeats: 25,
+        who: "A company with its own identity provider and retention rules.",
+        builtOn: "Pro",
+        features: [
+          live("Single sign-on", "SAML with Okta, Azure or Google. We set it up with you."),
+          live("Unlimited departments and sites"),
+          live("Roles, permissions and admin scope"),
+          live("Priority routing"),
+          live("Custom data retention"),
+          live("Trusted device sign-in", "A device that passed a code skips it for 30 days."),
+          live("Uptime commitment and a named manager")
+        ]
+      }
     ]
   },
   {
-    id: "ai_copilot",
+    id: "contact-centre",
+    name: "Contact centre",
+    summary: "For teams whose job is answering \u2014 queues, supervisors and AI on chat.",
+    note: "Every contact centre seat includes a Business phone Pro seat.",
+    tiers: [
+      {
+        id: "cc-essentials",
+        name: "Essentials",
+        monthlyPerSeat: 65,
+        minimumSeats: 3,
+        who: "A support desk that has outgrown a ring group.",
+        builtOn: "Business phone Pro",
+        features: [
+          live("Domestic calling stays included", "Moving somebody onto a contact centre seat does not start a per-minute meter."),
+          live("Automatic call distribution"),
+          live("Blended agents", "The same people take queue calls between outbound campaign calls."),
+          live("Skills-based queues", "Skills with star ratings, widening when nobody is free."),
+          live("Queue reports and wallboards"),
+          live("Monitor, whisper and barge"),
+          live("Call takeover", "A supervisor can take the call over completely."),
+          live("Coaching teams"),
+          live("Blocked numbers", "Block a number, a whole prefix, or anonymous callers."),
+          building("Call transcription")
+        ]
+      },
+      {
+        id: "cc-advanced",
+        name: "Advanced",
+        monthlyPerSeat: 95,
+        minimumSeats: 3,
+        who: "A contact centre that wants AI answering the easy questions.",
+        builtOn: "Essentials",
+        recommended: true,
+        features: [
+          live("AI chat agent", "Answers on its own and hands over with the transcript."),
+          live("Chat widget builder"),
+          live("AI sentiment"),
+          live("In-queue callback", "Keep your place, we ring you back."),
+          live("Post-call surveys"),
+          live("Agent duty, breaks and wrap-up timers"),
+          live("Screen capture", "The agent's screen recorded alongside the call."),
+          live("Call park, pickup and call waiting")
+        ]
+      },
+      {
+        id: "cc-premium",
+        name: "Premium",
+        monthlyPerSeat: 125,
+        minimumSeats: 5,
+        who: "A centre answering on more than one channel, with rosters to run.",
+        builtOn: "Advanced",
+        features: [
+          live("Web chat and Telegram together"),
+          live("Callback scheduling"),
+          live("Routing by number, hours and skill"),
+          live("Coverage, adherence, rosters and time off"),
+          live("Custom data retention"),
+          live("Priority support")
+        ]
+      }
+    ]
+  },
+  {
+    id: "dialer",
+    name: "Dialer",
+    summary: "Outbound campaigns. Three dialing modes, priced on your volume.",
+    note: "Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one \u2014 the two sit side by side and share the same agents. The seat price is quoted on your volume: tell us your list size and how many agents.",
+    includedMinutesPerSeat: 2e3,
+    usage: [
+      {
+        label: "Outbound connected minutes, beyond the pool",
+        rate: 0.012,
+        detail: "Charged on connected time only. A ring that nobody answers costs nothing."
+      },
+      {
+        label: "Inbound connected minutes, beyond the pool",
+        rate: 8e-3
+      }
+    ],
+    tiers: [
+      {
+        id: "dialer-preview",
+        name: "Preview",
+        monthlyPerSeat: null,
+        minimumSeats: 3,
+        who: "High-value lists where the agent must read before calling.",
+        features: [
+          live("2,000 connected minutes a seat", "Pooled across the account, so a quiet agent funds a busy one."),
+          live("Lead shown before the call is placed"),
+          live("Agent chooses to call or skip"),
+          live("Preview and wrap-up timers"),
+          live("Call scripts and dispositions"),
+          live("Lead lists, groups and imports")
+        ]
+      },
+      {
+        id: "dialer-progressive",
+        name: "Progressive",
+        monthlyPerSeat: null,
+        minimumSeats: 3,
+        who: "Steady volume with no dead air between calls.",
+        builtOn: "Preview",
+        recommended: true,
+        features: [
+          live("One call placed per free agent"),
+          live("Answering machine detection"),
+          live("Calling-hour compliance", "Legal calling windows per country."),
+          live("Do-not-call and blocked lists"),
+          live("Attempt limits and retry rules")
+        ]
+      },
+      {
+        id: "dialer-predictive",
+        name: "Predictive",
+        monthlyPerSeat: null,
+        minimumSeats: 5,
+        who: "Large floors that need every agent talking.",
+        builtOn: "Progressive",
+        features: [
+          live("Dials ahead and paces to the answer rate"),
+          live("Abandon-rate control"),
+          live("Two-party consent announcements"),
+          live("Live campaign monitor"),
+          live("Screen capture"),
+          live("Dedicated onboarding")
+        ]
+      }
+    ]
+  },
+  {
+    id: "ai-agent",
+    name: "AI agent",
+    summary: "An AI that answers calls and chats on its own, and hands over when it should.",
+    note: "No seat fee for the agent itself. Every plan already carries free AI minutes and replies \u2014 charging starts only after those run out.",
+    tiers: [
+      {
+        id: "ai-voice",
+        name: "AI voice agent",
+        monthlyPerSeat: 45,
+        minimumSeats: 1,
+        who: "Callers who should be answered the moment they ring.",
+        features: [
+          live("100 voice minutes included", "Then $0.25 a minute."),
+          live("Answers, speaks and takes action"),
+          live("Handoff to a person with the transcript"),
+          live("Recording and transcript on every AI call"),
+          live("Guardrails", "Rules for what the agent may and may not say or do."),
+          live("Test it before you launch it")
+        ]
+      },
+      {
+        id: "ai-chat",
+        name: "AI chat agent",
+        monthlyPerSeat: 25,
+        minimumSeats: 1,
+        who: "A website that gets the same twenty questions all day.",
+        recommended: true,
+        features: [
+          live("1,000 replies included", "Then $0.02 a reply."),
+          live("Web chat and Telegram"),
+          live("Answers from your own documents and FAQs"),
+          live("No-code builder", "Build an agent without a developer.")
+        ]
+      }
+    ]
+  }
+];
+var CATALOGUE_ADD_ONS = [
+  {
+    id: "toll-free",
+    name: "Toll-free number",
+    summary: "A free-to-call number, plus $0.02 a minute for calls in.",
+    price: 12,
+    per: "number a month",
+    available: true
+  },
+  {
+    id: "extra-number",
+    name: "Extra local number",
+    summary: "Another number on the same account.",
+    price: 3,
+    per: "number a month",
+    available: true
+  },
+  {
+    id: "international",
+    name: "Extra international minutes",
+    summary: "2,000 more landline minutes across the same 20 countries your plan covers.",
+    price: 20,
+    per: "seat a month",
+    available: true
+  },
+  {
+    id: "storage",
+    name: "Extra recording storage",
+    summary: "More room for recordings beyond what the plan includes.",
+    price: 0.5,
+    per: "GB a month",
+    available: true
+  },
+  {
+    id: "ai-copilot",
     name: "AI copilot",
-    summary: "Transcription, call summaries, sentiment and topic tracking.",
-    monthlyPrice: 10,
-    per: "seat",
-    maps: {
-      ai_message_free_reply: "see plan",
-      ai_message_rate: "0.08"
-    },
-    notes: [
-      "Transcripts and summaries are given away by most of the market, so this is priced for the analysis on top of them rather than for the transcript itself."
-    ]
+    summary: "Transcripts, summaries and sentiment on your own calls.",
+    price: 10,
+    per: "seat a month",
+    available: true
   },
   {
-    id: "call_recording",
-    name: "Call recording",
-    summary: "Record calls and keep them.",
-    monthlyPrice: 0,
-    per: "seat",
-    overageRate: 5e-3,
-    maps: { per_gb_price: "storage beyond the plan allowance" },
-    notes: ["Charged per minute recorded rather than as a monthly fee."]
+    id: "screen-capture",
+    name: "Screen capture",
+    summary: "Record the agent's screen alongside the call.",
+    price: 6,
+    per: "seat a month",
+    available: true
   },
   {
-    id: "spam_watch",
+    id: "spam-watch",
     name: "Spam monitoring",
-    summary: "Watch whether your numbers get flagged as spam, and get them cleared.",
-    monthlyPrice: 15,
+    summary: "Watch whether your numbers get flagged, and get them cleared.",
+    price: 15,
+    per: "number a month",
+    available: true
+  },
+  {
+    id: "compliance",
+    name: "Messaging compliance pack",
+    summary: "Brand and campaign registration so your texts get delivered.",
+    price: 10,
+    per: "brand a month, plus $25 to register",
+    available: true
+  },
+  {
+    id: "room-device",
+    name: "Conference room device",
+    summary: "A licence for a phone in a meeting room.",
+    price: 8,
+    per: "device a month",
+    available: true
+  },
+  {
+    id: "large-meeting",
+    name: "Large meeting",
+    summary: "Up to 300 people in one meeting.",
+    price: 25,
+    per: "host a month",
+    available: true
+  },
+  {
+    id: "fax",
+    name: "Internet fax",
+    summary: "Send and receive fax from the portal. Not built yet.",
+    price: null,
+    per: "seat a month",
+    available: false
+  },
+  {
+    id: "porting",
+    name: "Number porting",
+    summary: "Bring an existing number across from another provider. Not built yet.",
+    price: null,
     per: "number",
-    maps: {}
+    available: false
   }
 ];
 
+// src/lib/pricing-cards.ts
+var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_SLUG = {
+  BUSINESS: "business-phone",
+  SUPPORT: "contact-centre",
+  SELL: "sales-dialer",
+  AI: "ai-agent"
+};
+var SLUG_TO_PRODUCT = (() => {
+  const out = {};
+  for (const p of PRODUCT_ORDER) {
+    out[PRODUCT_SLUG[p]] = p;
+    out[p.toLowerCase()] = p;
+  }
+  out["contact-center"] = "SUPPORT";
+  out["business_phone"] = "BUSINESS";
+  out["sales_dialer"] = "SELL";
+  out["ai_agent"] = "AI";
+  return out;
+})();
+var productOf = (plan) => {
+  const raw = String(plan.product_line || "").trim().toUpperCase();
+  return PRODUCT_ORDER.includes(raw) ? raw : "BUSINESS";
+};
+var billingModelOf = (plan) => {
+  const raw = String(plan.billing_model || "").trim().toUpperCase();
+  return raw === "POOL" || raw === "QUOTE" ? raw : "PER_SEAT";
+};
+var num = (v) => {
+  if (v === null || v === void 0 || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+var round2 = (n) => Math.round(n * 100) / 100;
+var costFor = (plan, cycle) => (plan.cost || []).find((c) => c && c.type === cycle) || null;
+var priceView = (plan, cycle) => {
+  if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
+  const monthlyCost = costFor(plan, "MONTHLY");
+  const yearlyCost = costFor(plan, "YEARLY");
+  const monthly = num(monthlyCost?.original_price);
+  if (monthly === null) return { kind: "quote", reason: "no monthly price on the record" };
+  if (monthly < 0) return { kind: "quote", reason: "negative monthly price" };
+  const yearList = num(yearlyCost?.original_price);
+  const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
+  const yearTotal = yearDiscounted !== null && yearDiscounted > 0 ? yearDiscounted : yearList;
+  if (monthly === 0 && (yearTotal === null || yearTotal === 0)) return { kind: "free" };
+  if (monthly === 0) return { kind: "quote", reason: "free month with a paid year" };
+  if (yearList !== null && yearList > 0) {
+    if (yearDiscounted !== null && yearDiscounted > yearList)
+      return { kind: "quote", reason: "discounted year above the list year" };
+    if (yearList < monthly) return { kind: "quote", reason: "a year cheaper than a month" };
+  }
+  if (yearTotal !== null && yearTotal > 0 && yearTotal < monthly)
+    return { kind: "quote", reason: "the year charged is cheaper than a month" };
+  if (cycle === "YEARLY" && yearTotal !== null && yearTotal > 0) {
+    const perMonth = round2(yearTotal / 12);
+    const savePct = perMonth < monthly ? Math.round((1 - perMonth / monthly) * 100) : 0;
+    return {
+      kind: "priced",
+      cycle: "YEARLY",
+      perMonth,
+      perYear: yearTotal,
+      listPerMonth: savePct > 0 ? monthly : null,
+      savePct: savePct > 0 ? savePct : null
+    };
+  }
+  return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+};
+
+// src/lib/plan-catalogue.ts
+var UNLIMITED_STORED_THRESHOLD = 999999999;
+var storedAllowanceIsUnlimited = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= UNLIMITED_STORED_THRESHOLD;
+};
+var describeStoredAllowance = (value, unit) => {
+  if (value === null || value === void 0 || value === "") return "Not available yet";
+  if (storedAllowanceIsUnlimited(value)) return `Unlimited ${unit}`;
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n.toLocaleString()} ${unit}` : "Not available yet";
+};
+
+// src/lib/billing-money.ts
+var knownNumber = (value) => {
+  if (value === null || value === void 0 || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+var roundMoney = (amount) => Math.round((amount + Number.EPSILON) * 100) / 100;
+
 // src/lib/addons.ts
-var CATALOGUE_AI_VOICE = PLAN_ADD_ONS.find((entry) => entry.id === "ai_voice_agent");
+var GROUP_LABEL = {
+  seat: { title: "Per user licence", blurb: "Bought for each seat, and billed under that seat." },
+  number: { title: "Per number", blurb: "Bought for each number, and billed with the numbers." },
+  account: { title: "For the whole account", blurb: "One per account, not tied to a seat or a number." }
+};
+var GROUP_ORDER = ["seat", "number", "account"];
 var estimateMonthlyCost = (addOn, used) => {
   if (addOn.monthlyPrice === void 0) return null;
   const base = addOn.monthlyPrice;
@@ -93,137 +497,168 @@ var estimateMonthlyCost = (addOn, used) => {
   const overage = Math.round(overUnits * rate * 100) / 100;
   return { total: Math.round((base + overage) * 100) / 100, base, overage, overUnits };
 };
+var fromCatalogue = (catalogueId, prose) => {
+  const entry = CATALOGUE_ADD_ONS.find((candidate) => candidate.id === catalogueId);
+  const available = Boolean(entry?.available);
+  return {
+    id: prose.id,
+    name: entry?.name ?? "",
+    summary: entry?.summary ?? "",
+    replaces: prose.replaces,
+    billing: entry ? `Charged per ${entry.per}.` : "Not available yet.",
+    group: prose.group,
+    source: { kind: "catalogue", id: catalogueId },
+    featureKey: prose.featureKey,
+    detail: prose.detail,
+    available,
+    /* A price on an unbuilt add-on is a price nobody can pay. */
+    monthlyPrice: available && entry && entry.price !== null ? entry.price : void 0,
+    per: entry?.per
+  };
+};
+var fromPlan = (tier, summary, allowance, prose) => ({
+  id: prose.id,
+  name: tier,
+  summary,
+  replaces: prose.replaces,
+  billing: "Bought per seat, monthly, as a licence of its own.",
+  group: prose.group,
+  source: { kind: "plan", tier, allowance },
+  featureKey: prose.featureKey,
+  detail: prose.detail,
+  available: false
+});
 var ADD_ONS = [
-  {
+  /* --- per seat --- */
+  fromCatalogue("international", {
     id: "international",
-    name: "Global unlimited calling",
-    summary: "8,000 international minutes a month, instead of paying for each one.",
-    replaces: "Replaces per-minute charges for calls abroad, up to 8,000 minutes.",
-    billing: "Bought per seat, monthly.",
+    group: "seat",
+    replaces: "Replaces per-minute charges for landline calls to the countries your plan already covers.",
     featureKey: "calling_rates",
-    monthlyPrice: 20,
-    included: 8e3,
-    includedUnit: "minutes",
-    overageRate: 0.02,
     detail: [
-      "Calls abroad are charged per minute today. This turns that into one predictable monthly figure.",
-      "Past 8,000 minutes, calls carry on at your usual per-country rate rather than being blocked.",
+      "Adds to the pooled international minutes your plan includes; the pool is shared across the account.",
+      "Past the pool, calls carry on at the per-country rate on the destinations page rather than being blocked.",
       "Unused minutes do not carry over to the following month."
     ]
-  },
-  {
-    id: "numbers",
-    name: "Extra and toll-free numbers",
-    summary: "More numbers than your plan includes, including toll-free ones.",
-    replaces: "Replaces buying numbers one at a time as you need them.",
-    billing: "Bought per number, monthly.",
-    featureKey: "virtual_numbers"
-  },
-  {
+  }),
+  fromCatalogue("ai-copilot", {
     id: "ai",
-    name: "AI assistance",
-    summary: "Live transcription, call summaries and the AI receptionist.",
-    replaces: "Replaces writing up calls by hand, and having somebody answer and transfer every call.",
-    billing: "Bought per seat, monthly.",
+    group: "seat",
+    replaces: "Replaces writing up calls by hand.",
     featureKey: "ai"
-  },
-  {
-    id: "ai_voice",
-    name: "AI voice",
-    /* The allowance is written into the sentence from the catalogue, not
-       alongside it. This card used to promise 50 minutes in its summary and
-       charge for anything past 100 two lines further down - the same card
-       disagreeing with itself about what somebody had bought. */
-    summary: `${(CATALOGUE_AI_VOICE?.included?.units ?? 0).toLocaleString()} minutes a month of an AI voice answering and speaking to callers.`,
-    replaces: "Replaces somebody having to pick up simply to find out what a caller wants.",
-    billing: "Bought per seat, monthly.",
-    /* No featureKey on purpose. This is bought separately from AI assistance and
-       the platform reports no flag of its own for it, so the card says it cannot
-       tell rather than borrowing the AI flag and claiming you have it. */
-    monthlyPrice: CATALOGUE_AI_VOICE?.monthlyPrice,
-    included: CATALOGUE_AI_VOICE?.included?.units,
-    includedUnit: CATALOGUE_AI_VOICE?.included?.unit,
-    overageRate: CATALOGUE_AI_VOICE?.overageRate,
-    detail: [
-      "Past the included minutes it keeps working, and each further minute is charged at the rate shown above.",
-      "Every minute costs real money to run - speech recognition, the model and the voice - so the rate covers that rather than being set to look cheap."
-    ]
-  },
-  {
-    id: "quality",
-    name: "Quality scoring and coaching",
-    summary: "Score calls automatically, measure how satisfied callers were, and prompt agents while they talk.",
-    replaces: "Replaces listening back to calls one at a time to mark them.",
-    billing: "Bought per seat, monthly, for the people being scored.",
-    featureKey: "monitoring_features",
-    detail: [
-      "Calls are scored against your own checklist rather than a supervisor working through recordings.",
-      "Caller satisfaction is worked out from the conversation, so you hear about a bad call without waiting for a survey."
-    ]
-  },
-  {
-    id: "monitoring",
-    name: "Live monitoring",
-    summary: "Listen to a live call, whisper to the agent, or join it.",
-    replaces: "Replaces sitting next to somebody to train them.",
-    billing: "Bought per seat, monthly, for the people who supervise.",
-    featureKey: "monitoring"
-  },
-  {
-    id: "contact_centre",
-    name: "Advanced call handling",
-    summary: "Route by skill, offer callers a call back instead of holding, and give agents time to write up.",
-    replaces: "Replaces a single queue that rings everybody the same way.",
-    billing: "Bought per seat, monthly, for the people answering.",
-    featureKey: "advance_call_management",
-    detail: [
-      "Skills routing sends a caller to somebody who can actually help rather than whoever is free.",
-      "A call back means somebody keeps their place in the queue without holding the line.",
-      "Wrap-up time keeps the next call away until the last one is written up."
-    ]
-  },
-  {
-    id: "campaigns",
-    name: "Outbound campaigns",
-    summary: "Work through a list of numbers automatically instead of dialling each one.",
-    replaces: "Replaces dialling from a spreadsheet.",
-    billing: "Bought per seat, monthly, for the people making the calls.",
-    featureKey: "campaign"
-  },
-  {
-    id: "reports",
-    name: "Advanced reporting",
-    summary: "Deeper reporting on calls, queues and people than the standard screens.",
-    replaces: "Replaces exporting call logs and building the report yourself.",
-    billing: "Bought per company, monthly.",
-    featureKey: "reports"
-  },
-  {
-    id: "omni_channel",
-    name: "Messaging channels",
-    summary: "Handle social and messaging conversations beside your calls.",
-    replaces: "Replaces watching several separate inboxes.",
-    billing: "Bought per seat, monthly.",
-    featureKey: "omni_channel"
-  },
-  {
+  }),
+  fromCatalogue("screen-capture", {
+    id: "screen_capture",
+    group: "seat",
+    replaces: "Replaces asking an agent what was on their screen when a call went wrong."
+    /* No featureKey: the platform reports no flag of its own for screen capture,
+       so the card says it cannot tell rather than borrowing the monitoring flag. */
+  }),
+  fromPlan(
+    "AI voice agent",
+    "An AI voice that answers and speaks to callers, sold as a licence of its own.",
+    { includedField: "ai_call_free_minutes", rateField: "ai_call_rate", unit: "minutes" },
+    {
+      id: "ai_voice",
+      group: "seat",
+      replaces: "Replaces somebody having to pick up simply to find out what a caller wants.",
+      /* No featureKey on purpose. This is bought separately from AI copilot and
+         the platform reports no flag of its own for it. */
+      detail: [
+        "Past the included minutes it keeps working, and each further minute is charged at the rate shown.",
+        "Every minute costs real money to run - speech recognition, the model and the voice - so the rate covers that rather than being set to look cheap."
+      ]
+    }
+  ),
+  fromPlan(
+    "AI chat agent",
+    "An AI that answers web chat and messaging on its own, sold as a licence of its own.",
+    { includedField: "ai_message_free_reply", rateField: "ai_message_rate", unit: "replies" },
+    {
+      id: "ai_chat",
+      group: "seat",
+      replaces: "Replaces somebody answering the same twenty questions all day.",
+      detail: ["Past the included replies it keeps answering, and each further reply is charged at the rate shown."]
+    }
+  ),
+  /* --- per number --- */
+  fromCatalogue("toll-free", {
+    id: "toll_free",
+    group: "number",
+    replaces: "Replaces callers paying to reach you."
+  }),
+  fromCatalogue("extra-number", {
+    id: "extra_number",
+    group: "number",
+    replaces: "Replaces sharing one number across a whole team.",
+    featureKey: "virtual_numbers"
+  }),
+  fromCatalogue("spam-watch", {
+    id: "spam_watch",
+    group: "number",
+    replaces: "Replaces finding out your number is flagged when nobody answers it any more."
+  }),
+  fromCatalogue("fax", {
     id: "fax",
-    name: "Internet fax",
-    summary: "Send and receive faxes without a fax machine or a separate line.",
-    replaces: "Replaces a physical fax line.",
-    billing: "Bought per number, monthly.",
-    featureKey: "messages"
-  },
-  {
-    id: "video",
-    name: "Video meetings",
-    summary: "Meetings with screen sharing, from the same app as the phone.",
-    replaces: "Replaces a separate meetings subscription.",
-    billing: "Bought per seat, monthly.",
-    featureKey: "video"
-  }
+    group: "number",
+    replaces: "Replaces a physical fax line."
+  }),
+  fromCatalogue("porting", {
+    id: "porting",
+    group: "number",
+    replaces: "Replaces telling everyone your new number."
+  }),
+  /* --- for the whole account --- */
+  fromCatalogue("storage", {
+    id: "storage",
+    group: "account",
+    replaces: "Replaces deleting old recordings to make room."
+  }),
+  fromCatalogue("compliance", {
+    id: "compliance",
+    group: "account",
+    replaces: "Replaces texts that never arrive because the carrier filtered them."
+  }),
+  fromCatalogue("room-device", {
+    id: "room_device",
+    group: "account",
+    replaces: "Replaces a personal seat sitting in a meeting room."
+  }),
+  fromCatalogue("large-meeting", {
+    id: "large_meeting",
+    group: "account",
+    replaces: "Replaces a separate webinar subscription."
+  })
 ];
+var findAgentPlan = (planRows, tier) => {
+  const rows = Array.isArray(planRows) ? planRows : [];
+  const wanted = tier.trim().toLowerCase();
+  return rows.find((row) => productOf(row) === "AI" && String(row?.tier ?? "").trim().toLowerCase() === wanted) ?? rows.find((row) => productOf(row) === "AI" && String(row?.plan_name ?? "").trim().toLowerCase() === wanted) ?? null;
+};
+var withPlanPrice = (addOn, plan) => {
+  if (addOn.source.kind !== "plan") return addOn;
+  if (!plan) return addOn;
+  const { allowance } = addOn.source;
+  const view = priceView(plan, "MONTHLY");
+  const included = knownNumber(plan?.[allowance.includedField]);
+  const rate = knownNumber(plan?.[allowance.rateField]);
+  return {
+    ...addOn,
+    name: String(plan?.plan_name ?? "").trim() || addOn.name,
+    available: true,
+    monthlyPrice: view.kind === "priced" ? view.perMonth : void 0,
+    per: "seat a month",
+    included: included ?? void 0,
+    includedUnit: allowance.unit,
+    overageRate: rate ?? void 0
+  };
+};
+var pricedAddOns = (planRows, addOns = ADD_ONS) => addOns.map(
+  (addOn) => addOn.source.kind === "plan" ? withPlanPrice(addOn, findAgentPlan(planRows, addOn.source.tier)) : addOn
+);
+var addOnsInGroup = (addOns, group) => addOns.filter((addOn) => addOn.group === group);
 var addOnState = (features, addOn) => {
+  if (!addOn.available) return "unavailable";
   if (!addOn.featureKey) return "unknown";
   if (!features || typeof features !== "object") return "unknown";
   const node = features[addOn.featureKey];
@@ -239,27 +674,83 @@ var addOnState = (features, addOn) => {
 var STATE_LABEL = {
   included: "On your plan",
   "not-included": "Not on your plan",
-  unknown: "Not available yet"
+  /* Not "Not available yet": that phrase is reserved for things nobody can buy,
+     and a card wearing it for the wrong reason would tell a customer a $12
+     number cannot be had. */
+  unknown: "Cannot tell from your plan",
+  unavailable: "Not available yet"
 };
 var countByState = (features, addOns = ADD_ONS) => {
-  const counts = { included: 0, notIncluded: 0, unknown: 0 };
+  const counts = { included: 0, notIncluded: 0, unknown: 0, unavailable: 0 };
   addOns.forEach((addOn) => {
     const state = addOnState(features, addOn);
     if (state === "included") counts.included += 1;
     else if (state === "not-included") counts.notIncluded += 1;
+    else if (state === "unavailable") counts.unavailable += 1;
     else counts.unknown += 1;
   });
   return counts;
 };
 var priceText = () => "Not available yet";
 var canPurchaseHere = () => false;
+var INCLUDED_FIELDS = [
+  { field: "free_calls", label: "Domestic calling", unit: "minutes", perSeat: true },
+  { field: "free_sms", label: "Text messages", unit: "texts", perSeat: true },
+  { field: "intl_pool_minutes", label: "International landline minutes, pooled", unit: "minutes", perSeat: true },
+  { field: "ai_message_free_reply", label: "AI replies", unit: "replies", perSeat: true },
+  { field: "ai_call_free_minutes", label: "AI voice minutes", unit: "minutes", perSeat: true },
+  { field: "free_storage", label: "Recording storage", unit: "GB", perSeat: false }
+];
+var present = (value) => value !== null && value !== void 0 && value !== "";
+var includedLines = (planRecord) => INCLUDED_FIELDS.filter((entry) => present(planRecord?.[entry.field])).map((entry) => ({
+  label: entry.label,
+  detail: `${describeStoredAllowance(planRecord[entry.field], entry.unit)} ${entry.perSeat ? "with each seat" : "on the account"}, each month.`,
+  nested: true,
+  amount: null
+}));
+var userLicenceView = (input) => {
+  const record = input.planRecord ?? null;
+  const detail = input.planDetail ?? {};
+  const planName = String(record?.plan_name ?? detail?.plan_name ?? "").trim() || "Current plan";
+  const seats = knownNumber(input.seats);
+  let rate = null;
+  let rateNote = null;
+  if (!record) {
+    rateNote = "Your plan could not be matched to a plan on the list, so the seat price is not shown.";
+  } else {
+    const view = priceView(record, "MONTHLY");
+    if (view.kind === "priced") rate = view.perMonth;
+    else if (view.kind === "free") rate = 0;
+    else rateNote = "This plan is priced on a quote, so there is no list price per seat.";
+  }
+  const monthly = seats !== null && rate !== null ? roundMoney(seats * rate) : null;
+  const billedYearly = knownNumber(detail?.plan_duration) === 12;
+  const lines = [
+    {
+      label: seats !== null ? `${planName} \u2014 ${seats} ${seats === 1 ? "seat" : "seats"}` : planName,
+      detail: rate !== null && seats !== null ? `${seats} \xD7 $${rate.toFixed(2)} a seat, a month${billedYearly ? " at list price; this account is billed yearly" : ""}.` : void 0,
+      qty: seats,
+      rate,
+      amount: monthly
+    },
+    ...includedLines(record)
+  ];
+  return { planName, seats, rate, rateNote, monthly, billedYearly, lines };
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ADD_ONS,
+  GROUP_LABEL,
+  GROUP_ORDER,
   STATE_LABEL,
   addOnState,
+  addOnsInGroup,
   canPurchaseHere,
   countByState,
   estimateMonthlyCost,
-  priceText
+  findAgentPlan,
+  includedLines,
+  priceText,
+  pricedAddOns,
+  userLicenceView
 });

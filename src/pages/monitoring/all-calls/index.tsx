@@ -21,6 +21,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ear, MicIcon, UsersIcon } from 'lucide-react';
 import { CallPathCell, CallPathDialog } from '../call-path-cell';
+import { getMonitoringLiveCalls, isActiveMonitoringCall } from '../live-call-helpers';
 
 const STATE_TYPE_NAME = {
   answered: 'Connected',
@@ -191,26 +192,23 @@ const ElapsedTimer = ({
 const AllCallMonitoring = () => {
   const { user } = useUser();
   const { liveCalls, eventLiveCallsData, socketEventsManager } = useSocketEvents();
-  const liveCallsData = useMemo(() => {
-    if (Array.isArray(liveCalls) && liveCalls.length > 0) return liveCalls;
-    return Array.isArray(eventLiveCallsData) ? eventLiveCallsData : [];
-  }, [eventLiveCallsData, liveCalls]);
+  /* The same board and the same "is it live" rule as the other monitoring
+     screens. This page kept its own copies: it preferred the feed nobody
+     produces and hid a call whose first event carried no status. */
+  const liveCallsData = useMemo(
+    () => getMonitoringLiveCalls(liveCalls, eventLiveCallsData),
+    [eventLiveCallsData, liveCalls],
+  );
   const filteredActiveCalls = useMemo(
     () =>
       liveCallsData
-        ?.filter(
-          (call: any) =>
-            ['answered', 'connecting', 'ringing', 'bridged', 'on_hold', 'waiting']?.includes(
-              call?.status,
-            ) || call?.call_type === 'conference',
-        )
+        ?.filter(isActiveMonitoringCall)
         .map((call: any, index: number) => ({
           ...call,
           _id: getAllCallsRowId(call, index),
         })) || [],
     [liveCallsData],
   );
-  console.log('🚀 ~ AllCallMonitoring ~ filteredActiveCalls:', filteredActiveCalls);
   const { features } = useCompanyFeatures();
   const { sessions } = useDialpad();
   const monitoringAccessActions = features?.plan_features?.monitoring_features?.action;

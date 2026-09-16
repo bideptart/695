@@ -202,7 +202,7 @@ const ContactsTab = ({
                 const zone = leadLocalZone(row?.contactNumber);
                 /* Which gate is holding this lead, and until when - the
                    dialer already records both; nothing showed them. */
-                const hold = contactHold(row, now);
+                const hold = contactHold(row, new Date(now));
                 const holdUntil = hold?.until
                   ? new Intl.DateTimeFormat(undefined, {
                       timeZone: clockZone || undefined,

@@ -10,6 +10,8 @@ import { CloseIcon } from '@/assets/icons';
 import { handleAlert } from '@/lib/utils';
 import { saveCoachingTeam } from '@/services/api';
 import PeoplePicker, { TeamPerson, useCompanyDirectory } from './people-picker';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 
 export const COACHING_TEAMS_QUERY_KEY = 'coachingTeams';
 
@@ -59,6 +61,22 @@ const AddEditCoachingTeam: FC<Props> = ({ team, onClose }) => {
     setError('');
   }, [team]);
 
+  /* A plain object, not react-hook-form, so the baseline it opened with is
+     just recomputed the same way and compared directly - no field-by-field
+     dirty tracking to get wrong. */
+  const openedWith = team
+    ? { ...empty(), ...team, coaches: team.coaches || [], trainees: team.trainees || [] }
+    : empty();
+  const isDirty = JSON.stringify(form) !== JSON.stringify(openedWith);
+  const { attemptClose, discardConfirmProps } = useDiscardConfirm({
+    isDirty,
+    onClose,
+    headerText: team ? 'Discard these changes?' : 'Discard this team?',
+    message: team
+      ? "What you've changed on this team hasn't been saved."
+      : "What you've entered for this team hasn't been saved.",
+  });
+
   const { mutate, isPending } = useMutation({
     mutationFn: saveCoachingTeam,
     onSuccess: (data) => {
@@ -85,7 +103,8 @@ const AddEditCoachingTeam: FC<Props> = ({ team, onClose }) => {
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <>
+    <Dialog open onOpenChange={(open) => !open && attemptClose()}>
       <DialogContent className="max-w-2xl p-0 gap-0 overflow-hidden">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
           <div>
@@ -97,7 +116,7 @@ const AddEditCoachingTeam: FC<Props> = ({ team, onClose }) => {
               review.
             </p>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-700">
+          <button type="button" aria-label="Close" onClick={attemptClose} className="text-gray-400 hover:text-gray-700">
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
@@ -177,7 +196,7 @@ const AddEditCoachingTeam: FC<Props> = ({ team, onClose }) => {
           {error ? <p className="text-sm text-red-600">{error}</p> : null}
         </div>
         <div className="flex justify-end gap-2 border-t border-gray-200 px-4 py-3">
-          <Button type="button" variant="transparent" onClick={onClose} disabled={isPending}>
+          <Button type="button" variant="transparent" onClick={attemptClose} disabled={isPending}>
             Cancel
           </Button>
           <Button type="button" variant="primary" onClick={submit} disabled={isPending}>
@@ -186,6 +205,8 @@ const AddEditCoachingTeam: FC<Props> = ({ team, onClose }) => {
         </div>
       </DialogContent>
     </Dialog>
+    <AlertConfirm {...discardConfirmProps} />
+    </>
   );
 };
 

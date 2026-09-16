@@ -5,7 +5,7 @@ import DateDropdown from '@/components/custom/date-dropdown';
 import { DateFilterTypes, handleDate } from '@/components/custom/date-dropdown/constant';
 import Timer from '@/components/timer';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
-import { serviceLevelBand } from '@/lib/queue-series';
+import { serviceLevelBand, slaTone } from '@/lib/queue-series';
 import {
   getMonitoringCallTimestamp,
   isMonitoringCallForForwardValue,
@@ -25,10 +25,10 @@ import { formatSecsToClock } from './format';
 import { useAnimatedNumber } from './use-animated-number';
 import '@/components/mcm/mcm-page.css';
 
-import LiveDashboard from '@/pages/dashboard/live-dashboard';
 import AiWallboard from '@/pages/dashboard/ai-wallboard';
 import VideoDashboard from '@/pages/dashboard/video-dashboard';
 import CallQueueContent from '@/pages/dashboard/call-dashboard/Call-queue-content';
+import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 
 /**
  * The views this page can show — their keys, order and plan gates — live in one
@@ -65,18 +65,10 @@ const KPI_TONE_STYLES: Record<string, string> = {
   danger: 'bad',
 };
 
-const slaTone = (
-  sla: number | null,
-  targetPercent: number | null,
-): 'default' | 'success' | 'warning' | 'danger' => {
-  const band = serviceLevelBand(sla, targetPercent);
-  if (band === 'good') return 'success';
-  if (band === 'warn') return 'warning';
-  if (band === 'bad') return 'danger';
-  return 'default';
-};
-
 const Performance = () => {
+  /* Live calls stay current while Performance is open. The embedded live
+     dashboard asks on the same interval; the server answers both cheaply. */
+  useLiveCallsRefresh(LIVE_CALLS_BACKGROUND_REFRESH_MS);
   // The open view lives in the URL, the same `?view=` convention the calendar
   // uses. That makes a Performance view shareable and survive a refresh, and it
   // is what lets the area rail highlight the view you are actually on.
@@ -402,6 +394,7 @@ const Performance = () => {
             activeQueueCalls={activeQueueCalls}
             queues={queues}
             isLoading={isAgentsLoading}
+            selectedRange={selectedRange}
           />
         )}
         {activeTab === 'interactions' && <InteractionsTab selectedRange={selectedRange} />}
@@ -412,13 +405,21 @@ const Performance = () => {
         {activeTab === 'speech-text' && <SpeechTextTab />}
         {activeTab === 'reports' && <ReportsTab selectedRange={selectedRange} />}
 
-        {/* The wallboards predate the console language and bring their own
-            layout, so they get a plain scroll container. */}
+        {/* The rail's "Wallboard" used to open a different screen entirely
+            (LiveDashboard, a legacy page that re-covered Calls/Agents/
+            Callbacks in a less-audited form) than the actual room-facing
+            Wallboard reachable from the header button below. Same component
+            either way now, so there is one Wallboard, not two. */}
         {activeTab === 'live-wallboard' && (
-          <div className="dash-legacy">
-            <LiveDashboard selectedRange={selectedRange} />
-          </div>
+          <Wallboard
+            tiles={wallboardTiles}
+            queues={wallboardQueues}
+            onClose={() => setActiveTab(DEFAULT_VIEW)}
+          />
         )}
+
+        {/* The remaining wallboards predate the console language and bring
+            their own layout, so they get a plain scroll container. */}
         {activeTab === 'ai-wallboard' && (
           <div className="dash-legacy">
             <AiWallboard />

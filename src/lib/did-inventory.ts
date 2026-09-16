@@ -73,6 +73,14 @@ export const lookupInventory = async (params: {
     numberType: any;
     regionName?: string | null;
     limit?: number;
+    /* What "no type chosen yet" should ask the shelf for. The default is a
+       spread across everything we hold, which is what a buying screen wants
+       before the customer has picked. Sign-up passes 'local', because it no
+       longer offers toll-free at all and the spread would otherwise put a
+       toll-free number in front of somebody with no way to choose one - the
+       sign-up panel asks the shelf on country alone, on purpose, so that a
+       slow or failed number-type call does not leave it empty. */
+    noTypeMeans?: InventoryType | 'any';
     /* Sign-up carries a temporary onboarding token on every call. These
        endpoints do not require it, but passing it keeps this request looking
        like every other one the screen makes. */
@@ -86,14 +94,19 @@ export const lookupInventory = async (params: {
        point of asking for a number type and nothing else. An earlier version
        bailed out here when no state was given, which meant every local lookup
        returned empty and every customer silently fell through to the carrier. */
-    if (!didType || country !== 'US') return { source: 'empty', rows: [] };
+    /* No type chosen yet is a real question - "show me what you have" - and the
+       buying screens ask it before the customer picks Local or Toll-free. The
+       shelf answers with a spread across both, unless the caller says which
+       one kind it is willing to show. */
+    if (country !== 'US') return { source: 'empty', rows: [] };
+    const askFor = didType ?? params.noTypeMeans ?? 'any';
 
     try {
         const response: any = await getInventoryAvailable(
             {
                 country_iso: country,
-                did_type: didType,
-                region_name: didType === 'tollfree' ? null : params.regionName,
+                did_type: askFor,
+                region_name: askFor === 'tollfree' ? null : params.regionName,
                 limit: params.limit ?? 5,
             },
             params.config,

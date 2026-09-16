@@ -11,7 +11,13 @@ import {
 
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SocketEvents } from '@/context/socket-events-context';
-import { campaignAnalytics, getCampaignDetail, playPauseCampaign } from '@/services/api';
+import {
+  campaignAnalytics,
+  forceWrapCampaignAgent,
+  getCampaignDetail,
+  playPauseCampaign,
+  resetCampaignResults,
+} from '@/services/api';
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import { normalizeCallNumber } from '@/lib/call-number';
 import { mergeDialLogRows, quietDialLogRows, type DialLogRow } from '@/lib/campaign-dial-log';
@@ -117,6 +123,8 @@ const CampaignRecord = () => {
   const { user } = useUser();
   const { socketEventsManager } = useContext(SocketEvents);
   const campaignAccess = features?.plan_features?.campaign?.action;
+  /* Rescue of a stuck call from the board: the same permission as taking over a call. */
+  const mayRescue = Boolean(features?.plan_features?.monitoring_features?.action?.intercept);
 
   const [searchParams] = useSearchParams();
   const { campaignDetails, campaignId } = (state || {}) as any;
@@ -220,6 +228,35 @@ const CampaignRecord = () => {
       queryClient.invalidateQueries({ queryKey: ['getCampaignListForPreview'] });
       queryClient.invalidateQueries({ queryKey: ['campaignListForKpis'] });
     },
+  });
+
+  /* Supervisor actions. Both are refused by the server unless the person's role
+     allows them; the buttons only show with the take-over permission. */
+  const serverMessage = (error: any, fallback: string) =>
+    error?.response?.status === 404
+      ? 'This action is not installed on the server yet.'
+      : error?.response?.data?.error?.message || error?.response?.data?.message || error?.message || fallback;
+  const { mutate: mutateReset, isPending: isResetting } = useMutation({
+    mutationFn: resetCampaignResults,
+    onSuccess: (response: any) => {
+      const r = response?.data?.data?.result;
+      handleAlert({
+        text: r ? `Results reset: ${r.leadsReset} lead(s) re-armed. Call logs are kept.` : 'Results reset.',
+        type: 'info',
+      });
+      queryClient.invalidateQueries({ queryKey: ['campaignDetail', resolvedCampaignId] });
+      queryClient.invalidateQueries({ queryKey: ['campaignOutcomeStates', resolvedCampaignId] });
+      if (resolvedCampaignId) refreshAnalytics({ campaignId: resolvedCampaignId });
+    },
+    onError: (error: any) =>
+      handleAlert({ text: serverMessage(error, 'Could not reset the results.'), type: 'warning' }),
+  });
+  const { mutate: mutateForceWrap, isPending: isForcingWrap } = useMutation({
+    mutationFn: forceWrapCampaignAgent,
+    onSuccess: (_response: any, vars: any) =>
+      handleAlert({ text: `Wrap-up ended for extension ${vars?.extension}.`, type: 'info' }),
+    onError: (error: any) =>
+      handleAlert({ text: serverMessage(error, 'Could not end the wrap-up.'), type: 'warning' }),
   });
 
   /* ── live feed from the dialer engine ─────────────────────────────── */
@@ -876,6 +913,30 @@ const CampaignRecord = () => {
                   Stop
                 </button>
               ) : null}
+              {/* Reset results: every lead goes back to the start and the figures
+                  start from zero; call logs and recordings stay (billing, legal).
+                  Only while the campaign is not running, and it always asks. */}
+              {mayRescue && !isRunning && String(campaign?.dialMethod).toUpperCase() !== 'INBOUND' ? (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={isResetting || !resolvedCampaignId}
+                  title="Re-arm every lead and clear the figures. Call logs are kept."
+                  onClick={() => {
+                    if (!resolvedCampaignId) return;
+                    if (
+                      !window.confirm(
+                        'Reset this campaign\'s results?\n\nEvery lead goes back to "not called yet" and the figures start from zero. Call logs and recordings are kept.',
+                      )
+                    )
+                      return;
+                    mutateReset({ campaignId: resolvedCampaignId });
+                  }}
+                >
+                  <Ic n="refresh" size={13} />
+                  {isResetting ? 'Resetting…' : 'Reset results'}
+                </button>
+              ) : null}
               {campaignAccess?.edit ? (
                 <button
                   type="button"
@@ -1217,6 +1278,30 @@ const CampaignRecord = () => {
                                       ),
                                     )}
                                   </td>
+                                  <td>
+                                    {/* A call the board has shown in flight for too long is
+                                        holding a lead and an agent. A supervisor with the
+                                        take-over permission may end it from here; the switch
+                                        books the outcome and the log names who did it. */}
+                                    {mayRescue && (call.callUuid || call.sipCallId) ? (
+                                      <button
+                                        type="button"
+                                        className="btn ghost sm"
+                                        title="End this call now (supervisor). The lead is released and the action is logged."
+                                        onClick={() => {
+                                          if (!socketEventsManager) return;
+                                          if (!window.confirm(`End the call with ${call.contactName || call.phone}?`)) return;
+                                          socketEventsManager.emit('call-hangup', {
+                                            data: { uuid: call.callUuid || undefined, sipCallId: call.sipCallId || undefined, rescue: true },
+                                          });
+                                          handleAlert({ text: 'Ending the call…', type: 'info' });
+                                        }}
+                                      >
+                                        <Ic n="x" size={12} />
+                                        End call
+                                      </button>
+                                    ) : null}
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>
@@ -1527,6 +1612,7 @@ const CampaignRecord = () => {
                         <th style={{ width: 150 }}>Now</th>
                         <th>On the line with</th>
                         <th style={{ width: 100 }}>For</th>
+                        <th style={{ width: 130 }} />
                       </tr>
                     </thead>
                     <tbody>
@@ -1551,6 +1637,26 @@ const CampaignRecord = () => {
                           </td>
                           <td className="num">
                             {agent?.since ? mmss(secondsSince(agent.since)) : '—'}
+                          </td>
+                          <td>
+                            {/* A wrap-up that is holding an agent may be ended by a supervisor
+                                with the take-over permission; the picker and the log record it. */}
+                            {mayRescue && agent?.duty === 'wrap_up' && agent?.extension ? (
+                              <button
+                                type="button"
+                                className="btn ghost sm"
+                                disabled={isForcingWrap}
+                                title="End this agent's wrap-up now (supervisor). The action is logged."
+                                onClick={() => {
+                                  if (!resolvedCampaignId) return;
+                                  if (!window.confirm(`End the wrap-up for ${agent?.name || agent.extension}?`)) return;
+                                  mutateForceWrap({ campaignId: resolvedCampaignId, extension: String(agent.extension) });
+                                }}
+                              >
+                                <Ic n="x" size={12} />
+                                End wrap-up
+                              </button>
+                            ) : null}
                           </td>
                         </tr>
                       ))}

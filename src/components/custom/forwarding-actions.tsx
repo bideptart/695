@@ -144,7 +144,11 @@ const ForwardingActions = ({
     if (!blocked.length) return base;
     return base.map((option: any) =>
       blocked.includes(option.value)
-        ? { ...option, label: `${option.label} — not followed here yet` }
+        /* Short on purpose. The full sentence - "not followed here yet" - made
+           these labels three lines tall in a dropdown sized to its control, so
+           the list wrapped and the options below it were cut off. "not yet"
+           says the same thing and fits. */
+        ? { ...option, label: `${option.label} — not yet` }
         : option,
     );
   }, [mode, unsupportedTypes]);
@@ -357,16 +361,21 @@ const ForwardingActions = ({
 
   return (
     <div className={`flex flex-col ${mainClasses} ${mainGapClasses}`}>
-      <div className="flex items-center gap-1">
-        {label && (
+      {/* Only when there is a label. This row rendered unconditionally, so
+          every caller that passes no label - Forward All Calls, When Already On
+          A Call, the after-ring and closed-hours actions - got an empty flex box
+          here AND the container's `gap-4` on both sides of it. That was the
+          stack of dead space above the description on each of those cards. */}
+      {label && (
+        <div className="flex items-center gap-1">
           <h6
             className={`font-semibold truncate text-md text-gray-900 ${errorResponse ? 'text-red' : ''}`}
           >
             {label}
           </h6>
-        )}
-      </div>
-      {description && <p className="text-gray-800 text-sm">{description} </p>}
+        </div>
+      )}
+      {description && <p className="text-sm leading-relaxed text-gray-700">{description}</p>}
       <div className={`flex sm:flex-row flex-col w-full  items-start ${gap}`}>
         <div className={`flex w-full sm:w-auto ${mainTypeDivClass}`}>
           <CustomSelect

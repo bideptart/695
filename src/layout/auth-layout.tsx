@@ -7,6 +7,7 @@ import { useAreaNav } from '@/components/custom/use-area-nav';
 import AgentRunningCampignOuter from '@/components/running-campaign-outer';
 import CampaignAutoJoiner from '@/components/running-campaign-outer/campaign-auto-joiner';
 import DialpadGlobalOverlay from '@/components/dialpad/dialpad-global-overlay';
+import DialpadIncomingCallAlert from '@/components/dialpad/dialpad-incoming-call-alert';
 import { useAvCall } from '@/hooks/use-av-call';
 import { useCampaign } from '@/hooks/use-campaign';
 import { useDialpad } from '@/hooks/use-dialpad';
@@ -22,6 +23,7 @@ import { handleAlert } from '@/lib/utils';
 import { HoursNotice, hoursStopNotice } from '@/lib/campaign-window';
 
 import { useIdleTimeout } from '@/hooks/use-idle-timeout';
+import './mobile-layout.css';
 
 const AuthLayout = () => {
   /* Signs an unattended console out after the idle time the company set. Placed
@@ -165,13 +167,13 @@ const AuthLayout = () => {
   }, []);
 
   return (
-    <div className="flex h-full w-full">
+    <div className="mcm-app-shell flex h-full min-w-0 w-full">
       <Sidebar />
       {/* The rail's gutter goes when the rail does, so Home is not left with an
           empty column beside it. */}
-      <div className={`h-full w-full p-0 ${hasRail ? 'md:pl-20' : ''}`}>
+      <div className={`h-full min-w-0 w-full p-0 ${hasRail ? 'md:pl-20' : ''}`}>
         <Header />
-        <div className="flex h-full min-h-0 w-full pt-16">
+        <div className="mcm-app-content flex h-full min-h-0 min-w-0 w-full">
           <SuspenseOutlet />
         </div>
       </div>
@@ -189,6 +191,7 @@ const AuthLayout = () => {
         />
       ) : null}
       <DialpadGlobalOverlay />
+      <DialpadIncomingCallAlert />
       {/* <PowerDialerCampaign /> */}
       <UpgradePlanWidget />
       <GlobalCallbackReminder />

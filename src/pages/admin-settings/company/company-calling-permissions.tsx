@@ -743,7 +743,7 @@ const CompanyCallingPermissions = () => {
               checked={form.allow_ivr_external_forwarding}
               onCheckedChange={(checked) => setIvrExternalForwarding(checked)}
               enforced
-              enforcementNote="Active. Off stops an outside number being set on a menu key. Existing menus keep working."
+              enforcementNote="Active. Off means no menu key reaches an outside number, existing menus included: the call switch refuses it."
             />
             <PermissionRow
               isChild
@@ -756,7 +756,7 @@ const CompanyCallingPermissions = () => {
                 updateForm({ ivr_external_forwarding_domestic_only: checked })
               }
               enforced
-              enforcementNote="Active. Numbers outside your country cannot be chosen for a menu key."
+              enforcementNote="Active. A menu key cannot reach a number outside your country: the call switch refuses it."
             />
           </SettingCard>
 

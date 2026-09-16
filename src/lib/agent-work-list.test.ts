@@ -87,6 +87,25 @@ test('a waiting caller never gets a button, because nothing can carry it', () =>
   assert.equal(action.label, '');
 });
 
+/* Two buttons a finger apart used to read "Take the call". One answers a call
+   already ringing on this device; the other asks the switch to move a caller it
+   has not offered yet. An agent who pressed the wrong one saw nothing happen. */
+test('the four actions never share a label', () => {
+  const labels = [
+    workRowAction(row({ kind: 'ringing' }), ready).label,
+    workRowAction(row({ kind: 'held' }), ready).label,
+    workRowAction(row({ kind: 'parked', parkSlot: '73' }), ready).label,
+    workRowAction(row({ kind: 'waiting', callId: 'abc' }), ready).label,
+  ];
+  assert.equal(new Set(labels).size, labels.length, `labels collide: ${labels.join(' / ')}`);
+});
+
+test('a waiting caller the switch names by id can be brought to this phone', () => {
+  const action = workRowAction(row({ kind: 'waiting', callId: 'abc' }), ready);
+  assert.equal(action.kind, 'take');
+  assert.notEqual(action.label, 'Take the call');
+});
+
 test('the reason a waiting call is not reaching you is the true one, most actionable first', () => {
   const reason = (over: Partial<AgentReadiness>) => {
     const action = workRowAction(row({}), { ...ready, ...over });

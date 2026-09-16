@@ -73,6 +73,20 @@ export const AGENT_STATES = [
 
 export type AgentState = (typeof AGENT_STATES)[number];
 
+/** The pill styling for each state, shared by every screen that renders one —
+    a status shown with its own local copy of this map is exactly how a Busy
+    or Do Not Disturb agent used to read as plain "Available" on one screen
+    and correctly on another. */
+export const AGENT_STATUS_STYLES: Record<AgentState, string> = {
+  'On Call': 'state busy',
+  Ringing: 'state acw',
+  'On Hold': 'state hold',
+  Available: 'state q',
+  Busy: 'state acw',
+  'Do Not Disturb': 'state nr',
+  Offline: 'state away',
+};
+
 export type LiveAgentRow = {
   name: string;
   extension: string | undefined;

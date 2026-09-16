@@ -20,6 +20,7 @@ import { Ic } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
 import CallRecord from './call-record';
+import ParkedCallsStrip from './parked-calls-strip';
 import { isTerminalSession, mmss, type ConsoleCallState } from './use-console-call';
 import {
   buildEnrichment,
@@ -989,6 +990,19 @@ const StageColumn = ({
           className="card card-pad"
           style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
         >
+          {/* Parked calls in the company lot, with a pick-up button, so nobody
+              has to be told a slot number by voice (built 14 Sep 2026). */}
+          <ParkedCallsStrip
+            socketEventsManager={socketEventsManager}
+            ownExtension={String(user?.user_info?.extension || '').trim()}
+            onPickup={(code) => {
+              if (!dialpad.makeCall(code)) toast.error('Could not start the pick-up call.');
+            }}
+            onTaken={(ok, error) => {
+              if (ok) toast.info('Taking the call. Your phone will ring; answer it to talk to the caller.');
+              else toast.error(error || 'That call could not be taken.');
+            }}
+          />
           <div className="controls">
             <button
               type="button"
@@ -1063,7 +1077,7 @@ const StageColumn = ({
             </button>
             {/* Park: the switch puts the other party on hold in the company's
                 lot, reads the slot number to you (71-79) and releases your leg.
-                Anyone picks it up by dialling *7 and that number. Built 5 Sep
+                Anyone picks it up from the Parked calls bar or by dialling * and that number (*71). Built 5 Sep
                 2026 in place of the Transcribe control, which duplicated the Transcript tab on the right. */}
             <button
               type="button"
@@ -1080,7 +1094,7 @@ const StageColumn = ({
                   },
                 });
                 toast.info(
-                  'Parking. Listen for the slot number, then a colleague dials *7 and that number to pick up.',
+                  'Parking. The slot shows in the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for example *71).',
                 );
               }}
             >

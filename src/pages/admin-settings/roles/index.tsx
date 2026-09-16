@@ -12,6 +12,7 @@ import { handleAlert } from '@/lib/utils';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
 import { useUser } from '@/hooks/use-user';
 import AssignUsersModal from './assign-users-modal';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 
 const UserRoles = () => {
   const [drawerState, setDrawerState] = useState<boolean>(false);
@@ -19,6 +20,10 @@ const UserRoles = () => {
   const [roleData, setRoleData] = useState<any>(null);
   const [isDeleteRole, setIsDeleteRole] = useState<boolean>(false);
   const [isAssignUsersModalOpen, setIsAssignUsersModalOpen] = useState<boolean>(false);
+  /* The form (add-new-role/index.tsx) knows when its own fields have moved
+     away from what the drawer opened with; it cannot see the drawer's own X
+     or its outside-click/Escape, both of which live here instead. */
+  const [isRoleFormDirty, setIsRoleFormDirty] = useState(false);
   const { user = {} } = useUser();
   const { company_info } = user || {};
   const isTrial = company_info?.is_trial === 'Y';
@@ -39,7 +44,18 @@ const UserRoles = () => {
     setRoleData(null);
     setDrawerState(false);
     setViewPermissions(false);
+    setIsRoleFormDirty(false);
   };
+
+  const { attemptClose: attemptCloseRoleDrawer, discardConfirmProps: roleDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: isRoleFormDirty && !viewPermission,
+      onClose: handleCloseDrawer,
+      headerText: roleData ? 'Discard these changes?' : 'Discard this role?',
+      message: roleData
+        ? "What you've changed on this role hasn't been saved."
+        : "What you've entered for this role hasn't been saved.",
+    });
 
   const getRolePillClass = (name: string) => {
     const normalized = String(name || '').toUpperCase();
@@ -335,17 +351,21 @@ const UserRoles = () => {
           }
           isTab={false}
           enableResponsive
-          handleClose={handleCloseDrawer}
+          handleClose={attemptCloseRoleDrawer}
           content={
             <AddEditUserRole
               drawerState={drawerState}
               setDrawerState={handleCloseDrawer}
+              onCancel={attemptCloseRoleDrawer}
+              onDirtyChange={setIsRoleFormDirty}
               roleData={roleData}
               viewPermission={viewPermission}
             />
           }
         />
       )}
+
+      <AlertConfirm {...roleDiscardConfirmProps} />
 
       {isAssignUsersModalOpen && (
         <AssignUsersModal

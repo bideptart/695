@@ -59,6 +59,8 @@ const AddDncModal: FC<DispositionProps> = ({ modalState, setModalState, editdata
 
   const onSubmit = (data: any) => {
     const payload = {
+      /* Optional: the entry lapses on this day (blank = permanent). */
+      expires_at: data?.expires_at ? new Date(data.expires_at).toISOString() : null,
       phone: data?.phone,
       name: data?.name,
       ...(data?.email ? { email: data?.email } : {}),
@@ -106,6 +108,12 @@ const AddDncModal: FC<DispositionProps> = ({ modalState, setModalState, editdata
                 label="Email"
                 {...register('email')}
                 error={(errors?.email as any)?.message}
+              />
+              <Input
+                type="date"
+                label="Expires on (optional)"
+                {...register('expires_at')}
+                min={new Date().toISOString().slice(0, 10)}
               />
             </div>
             <div className="flex flex-col gap-4 w-full">

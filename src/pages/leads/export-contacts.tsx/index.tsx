@@ -12,6 +12,7 @@ import CustomSelect from '@/components/custom/custom-select';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { LeadsTableRow } from '../lead-group-list';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { defaultKindForLocation, isLeadKind } from '@/lib/contact-kind';
 
 interface IExportContactsProps {
   drawerState: boolean;
@@ -24,7 +25,10 @@ const ExportContacts: FC<IExportContactsProps> = ({
   setDrawerState,
   drawerState,
 }) => {
-  const isLead = window.location.pathname.includes('leads');
+  /* Export only reads, so a wrong guess here downloads the wrong lists rather
+     than mistyping anyone — but it was a fifth different spelling of the same
+     rule. See src/lib/contact-kind.ts. */
+  const isLead = isLeadKind(defaultKindForLocation());
   const { data: groupList = [], refetch: refetchGroupList } = useGetGroupList({
     type: !isLead ? 'CONTACT' : 'LEAD',
     generatedBy: !isLead ? 'COMPANY' : null,

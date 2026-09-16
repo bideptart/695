@@ -9,6 +9,8 @@ import { useUser } from '@/hooks/use-user';
 import ErrorTooltip from './error-tooltip';
 import SideDrawer from './side-drawer';
 import ReadyAudio from './ready-audio';
+import AlertConfirm from './alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 
 interface IGREETINGPROPS {
   options: ISELECTVALUE[];
@@ -72,6 +74,16 @@ const SelectGreeting: FC<IGREETINGPROPS> = ({
     addGreeting: false,
     greetingType: '',
   });
+  const [isAddGreetingDirty, setIsAddGreetingDirty] = useState(false);
+  const closeAddGreetingDrawer = () =>
+    setDrawerState((prev) => ({ ...prev, addGreeting: false, greetingType: '' }));
+  const { attemptClose: attemptCloseAddGreeting, discardConfirmProps: addGreetingDiscardProps } =
+    useDiscardConfirm({
+      isDirty: isAddGreetingDirty,
+      onClose: closeAddGreetingDrawer,
+      headerText: 'Discard this recording?',
+      message: "What you've recorded, uploaded or typed hasn't been saved.",
+    });
   const selectedGreeting = options.find((option) => option.value === value?.value) as
     GreetingSelectValue | undefined;
   const selectedValue = value as GreetingSelectValue | null;
@@ -167,9 +179,7 @@ const SelectGreeting: FC<IGREETINGPROPS> = ({
           /* It uploads, records from the microphone, and reads typed text
              aloud. "Upload File" named one of the three. */
           title="Add a recording"
-          handleClose={() =>
-            setDrawerState((prev) => ({ ...prev, addGreeting: false, greetingType: '' }))
-          }
+          handleClose={attemptCloseAddGreeting}
           isHeader
           content={
             <AddGreeting
@@ -177,6 +187,8 @@ const SelectGreeting: FC<IGREETINGPROPS> = ({
               setDrawerState={(val) =>
                 setDrawerState((prev) => ({ ...prev, addGreeting: val, greetingType: '' }))
               }
+              onCancel={attemptCloseAddGreeting}
+              onDirtyChange={setIsAddGreetingDirty}
               greetingType={name}
               refetch={() => {
                 refetch();
@@ -191,6 +203,8 @@ const SelectGreeting: FC<IGREETINGPROPS> = ({
           }
         />
       )}
+
+      <AlertConfirm {...addGreetingDiscardProps} />
     </>
   );
 };

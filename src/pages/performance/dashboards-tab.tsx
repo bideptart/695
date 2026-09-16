@@ -1,4 +1,4 @@
-import { useContext, useEffect } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Bot, Headset, Megaphone, PhoneCall, Timer as TimerIcon, Users } from 'lucide-react';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -11,13 +11,31 @@ import { useCallStats } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
 import PerfStatCard from './stat-card';
 
-const TODAY_RANGE = handleDate('Today');
+/* Recomputed on an interval, not a module constant. This is a board meant to
+   be left running on a screen — a module-level `handleDate('Today')` was
+   evaluated once, the moment the page first loaded, and then never again:
+   "Answered Today" and "Avg Handle Time" would keep quoting the day the tab
+   was opened, forever, past midnight, until somebody manually reloaded. */
+const useTodayRange = () => {
+  const [range, setRange] = useState(() => handleDate('Today'));
+  useEffect(() => {
+    const id = setInterval(() => {
+      setRange((prev) => {
+        const next = handleDate('Today');
+        return next.from === prev.from ? prev : next;
+      });
+    }, 60000);
+    return () => clearInterval(id);
+  }, []);
+  return range;
+};
 
 const DashboardsTab = () => {
   const { usersOnlineStatus } = useSocketEvents();
   const { campaignAiLiveCallData, getAiLiveWallboardData, isSocketConnected } =
     useContext(SocketEvents);
   const { user } = useUser();
+  const todayRange = useTodayRange();
 
   const canRefreshAi = Boolean(
     user?.sip_credentials?.domain &&
@@ -51,7 +69,7 @@ const DashboardsTab = () => {
 
   // "Answered Today" / AHT previously summed callLogQueueList across all time
   // and labelled it "today". The call log is the real per-day source.
-  const callStats = useCallStats(TODAY_RANGE);
+  const callStats = useCallStats(todayRange);
 
   const activeCampaignsCount = campaigns.filter((c: any) =>
     ['ACTIVE', 'PROCESSING', 'RUNNING'].includes(String(c?.campaignStatus || '').toUpperCase()),

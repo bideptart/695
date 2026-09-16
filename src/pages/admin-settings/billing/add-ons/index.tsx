@@ -1,19 +1,22 @@
 /* The extras you can have on top of your plan, and which you already have.
  *
- * An add-on here is a licence bought per seat, not a switch on this page. So
- * this screen tells you what each one does, what it saves you doing, and
- * whether your plan already includes it — and it is honest that buying one is
- * not something this screen can do yet.
+ * An add-on here is a licence - bought per seat, per number or per account -
+ * not a switch on this page. So this screen tells you what each one does, what
+ * it saves you doing, and whether your plan already includes it, grouped the
+ * way the bill groups them: per user licence, per number, and for the whole
+ * account.
  *
- * Prices appear only where the product owner has actually set one, and those
- * come from the plan catalogue that the plan comparison reads, so the two
- * cannot disagree. Everything else says "Not available yet" rather than
- * carrying a number invented here — a number somebody would budget against.
+ * Prices come from the add-on catalogue the pricing page reads, and for the
+ * two AI agents from their plan records on the live plan list, so the three
+ * screens cannot disagree. Where neither source has a price the card says
+ * "Not available yet" rather than carrying a number invented here - a number
+ * somebody would budget against.
  *
- * There is no purchase button, because the only endpoint that buys licences
- * charges the amount the browser sends it rather than the amount it works out
- * itself — a button here would be a button that trusts the browser with a
- * price.
+ * There is no purchase button. Not because of pricing - the licence endpoint
+ * prices what it sells - but because there is still no self-serve flow for
+ * add-ons in this UI: the only buying endpoint buys seats of the plan and takes
+ * no add-on id. Until there is one, adding or removing an add-on goes through
+ * your account manager, and the page says so.
  *
  * What IS real is the badge on each card. Whether your plan includes an add-on
  * is read from the plan the platform reports for your company, so it is the
@@ -21,19 +24,29 @@
  */
 
 import { useMemo, useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { Button } from '@/components/ui/button';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
+import { ABSOLUTE } from '@/pages/admin-settings/billing/billing-sections';
 import { moneyOrUnavailable } from '@/lib/billing-money';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import { useGetPlans } from '@/hooks/common';
+import { getAddonCatalogueQuiet, listCompanyAddonsQuiet, cancelAddon } from '@/services/api';
+import { heldQty, type HeldAddon } from '@/lib/addon-purchase';
+import { getFullFormateDate, handleAlert } from '@/lib/utils';
+import { AddonBuyDialog } from './buy-dialog';
 import {
-  ADD_ONS,
+  GROUP_LABEL,
+  GROUP_ORDER,
   STATE_LABEL,
   addOnState,
+  addOnsInGroup,
   countByState,
   priceText,
+  pricedAddOns,
   type AddOn,
   type AddOnState,
 } from '@/lib/addons';
@@ -42,19 +55,60 @@ const PILL: Record<AddOnState, string> = {
   included: 'border-green-200 bg-green-50 text-green-800',
   'not-included': 'border-gray-200 bg-gray-50 text-gray-600',
   unknown: 'border-amber-200 bg-amber-50 text-amber-800',
+  unavailable: 'border-gray-200 bg-gray-100 text-gray-500',
 };
 
-const AddOnCard = ({ addOn, state }: { addOn: AddOn; state: AddOnState }) => {
+/* What the server's catalogue says about selling this add-on here. Undefined
+   while the catalogue has not loaded (or the endpoint is not live yet), and
+   then the card offers no purchase rather than a button that would fail. */
+export interface SellInfo {
+  purchasable: boolean;
+  reason: string | null;
+  max_qty: number;
+}
+
+const AddOnCard = ({
+  addOn,
+  state,
+  pricePending,
+  sell,
+  held,
+  onAdd,
+  onStop,
+}: {
+  addOn: AddOn;
+  state: AddOnState;
+  pricePending: boolean;
+  sell?: SellInfo;
+  held: HeldAddon[];
+  onAdd?: () => void;
+  onStop?: (row: HeldAddon) => void;
+}) => {
   const [open, setOpen] = useState(false);
+  const holding = heldQty(held, addOn.id);
+
+  /* What the price line prints, in order of honesty: not built → no price;
+     priced from a plan record we have not read yet → say it is loading rather
+     than "not available"; no price on the source → say so. */
+  const price = !addOn.available ? (
+    <span className="text-xs text-gray-500">{priceText()}</span>
+  ) : addOn.monthlyPrice === undefined ? (
+    <span className="text-xs text-gray-500">
+      {pricePending && addOn.source.kind === 'plan' ? 'Loading price…' : priceText()}
+    </span>
+  ) : (
+    <span className="text-sm font-semibold tabular-nums text-gray-900">
+      {moneyOrUnavailable(addOn.monthlyPrice)}
+      <span className="ml-1 text-xs font-normal text-gray-500">per {addOn.per ?? 'month'}</span>
+    </span>
+  );
 
   return (
     <SettingCard
       title={addOn.name}
       description={addOn.summary}
       aside={
-        <span
-          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${PILL[state]}`}
-        >
+        <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${PILL[state]}`}>
           {STATE_LABEL[state]}
         </span>
       }
@@ -62,20 +116,46 @@ const AddOnCard = ({ addOn, state }: { addOn: AddOn; state: AddOnState }) => {
       <SettingRow label="What it saves you" description={addOn.replaces} />
       <SettingRow
         label="How it is charged"
-        description={addOn.billing}
-        control={
-          addOn.monthlyPrice === undefined ? (
-            /* Still no price for this one. Better a plain admission than a
-               figure somebody budgets against. */
-            <span className="text-xs text-gray-500">{priceText()}</span>
-          ) : (
-            <span className="text-sm font-semibold tabular-nums text-gray-900">
-              {moneyOrUnavailable(addOn.monthlyPrice)}
-              <span className="ml-1 text-xs font-normal text-gray-500">a month</span>
-            </span>
-          )
-        }
+        description={addOn.available ? addOn.billing : 'Not built yet, so it cannot be bought or charged.'}
+        control={price}
       />
+
+      {sell && addOn.available ? (
+        <SettingRow
+          label={holding > 0 ? `On your plan: ${holding}` : 'Add to your plan'}
+          description={
+            !sell.purchasable
+              ? sell.reason ?? 'Not sold from this screen.'
+              : holding > 0
+                ? 'Bought and paid for this period. Add more, or stop one; a stopped add-on ends with the period.'
+                : 'Charged today for the rest of this period, then on the plan bill each month.'
+          }
+          control={
+            sell.purchasable ? (
+              <div className="flex items-center gap-2">
+                {held
+                  .filter((r) => r.addon_id === addOn.id && r.status === 'ACTIVE')
+                  .slice(0, 1)
+                  .map((r) => (
+                    <Button key={r.uuid} type="button" variant="outline" size="sm" onClick={() => onStop?.(r)}>
+                      Stop
+                    </Button>
+                  ))}
+                {sell.max_qty === 1 && holding > 0 ? null : (
+                  <Button type="button" size="sm" onClick={onAdd}>
+                    Add
+                  </Button>
+                )}
+              </div>
+            ) : undefined
+          }
+        />
+      ) : null}
+      {held.some((r) => r.addon_id === addOn.id && r.status === 'CANCELLED' && r.ends_at) ? (
+        <p className="text-[11px] text-gray-500">
+          Stopping: {held.filter((r) => r.addon_id === addOn.id && r.status === 'CANCELLED').map((r) => `${r.qty} end${r.qty === 1 ? 's' : ''} ${getFullFormateDate(r.ends_at)}`).join(', ')}.
+        </p>
+      ) : null}
 
       {addOn.included !== undefined ? (
         <SettingRow
@@ -84,8 +164,7 @@ const AddOnCard = ({ addOn, state }: { addOn: AddOn; state: AddOnState }) => {
           control={
             addOn.overageRate !== undefined ? (
               <span className="text-xs text-gray-600 tabular-nums">
-                then {moneyOrUnavailable(addOn.overageRate)} per{' '}
-                {(addOn.includedUnit ?? 'unit').replace(/s$/, '')}
+                then {moneyOrUnavailable(addOn.overageRate)} per {(addOn.includedUnit ?? 'unit').replace(/s$/, '')}
               </span>
             ) : undefined
           }
@@ -124,11 +203,48 @@ const AddOns = () => {
   const { companyPlanFeatures } = useCompanyFeatures();
   const planFeatures = companyPlanFeatures;
 
-  const counts = useMemo(() => countByState(planFeatures), [planFeatures]);
-  const unreadable = counts.unknown === ADD_ONS.length;
+  /* The plan list prices the AI agents; the catalogue prices everything else. */
+  const { data: planRows = [], isPending: plansPending } = useGetPlans();
+  const addOns = useMemo(() => pricedAddOns(planRows), [planRows]);
+
+  /* The server's say on what can be sold here. If the endpoint is not live
+     yet the query fails quietly and the page shows no purchase controls. */
+  const { data: sellable } = useQuery({
+    queryKey: ['addonCatalogue'],
+    queryFn: getAddonCatalogueQuiet,
+    select: (d) => {
+      const rows: any[] = d?.data?.data?.result?.addons ?? [];
+      const map: Record<string, SellInfo> = {};
+      for (const r of rows) map[String(r.id)] = { purchasable: Boolean(r.purchasable), reason: r.reason ?? null, max_qty: Number(r.max_qty) || 0 };
+      return map;
+    },
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const { data: held = [] } = useQuery({
+    queryKey: ['companyAddons'],
+    queryFn: () => listCompanyAddonsQuiet({}),
+    select: (d) => (d?.data?.data?.result?.addons ?? []) as HeldAddon[],
+    retry: false,
+  });
+  const [buying, setBuying] = useState<AddOn | null>(null);
+  const queryClient = useQueryClient();
+  const { mutate: stop } = useMutation({
+    mutationFn: cancelAddon,
+    onSuccess: ({ data }) => {
+      handleAlert({ text: data?.data?.message || 'The add-on will end with the current plan period.', type: 'success' });
+      queryClient.invalidateQueries({ queryKey: ['companyAddons'] });
+    },
+  });
+  const shopOpen = Boolean(sellable);
+
+  const counts = useMemo(() => countByState(planFeatures, addOns), [planFeatures, addOns]);
+  const built = addOns.length - counts.unavailable;
+  const unreadable = counts.unknown === built;
 
   return (
     <AdminPage
+      section="Billing"
       title="Add-ons"
       description="Extras you can have on top of your plan, and which ones you already have."
     >
@@ -138,14 +254,29 @@ const AddOns = () => {
           description={
             unreadable
               ? 'Your plan could not be read just now, so none of the cards below can say whether you have that add-on.'
-              : `${counts.included} of ${ADD_ONS.length} are on your plan already.`
+              : `${counts.included} of ${built} are on your plan already.${counts.unavailable ? ` ${counts.unavailable} more are not built yet.` : ''}`
           }
           status="coming-soon"
-          note="Where a price is shown it is the current monthly price. Add-ons cannot be bought from here yet — to add or remove one, speak to your account manager. They take effect as licences on your plan."
+          note={
+            shopOpen
+              ? 'Where a price is shown it is the current monthly list price. Add-ons are bought here per seat, per number or per account, charged today for the rest of the period and then on the plan bill. Numbers and storage have their own pages.'
+              : 'Where a price is shown it is the current monthly list price. Add-ons cannot be added or removed from this screen just now, so speak to your account manager. They take effect as licences on your plan.'
+          }
         >
           <SettingRow
             label="An add-on is a licence, not a switch"
-            description="Each one is bought per seat, the same way your plan is, and changes what that person's line can do. Adding one is a change to your bill, not a setting you turn on."
+            description="Each one is bought per seat, per number or per account, the same way your plan is. Adding one is a change to your bill, not a setting you turn on."
+          />
+          <SettingRow
+            label="Looking for the modules your plan already includes?"
+            description="Campaigns, monitoring, reports and the other parts of the product come with the plan rather than as add-ons. Modules & access shows which of them this account has."
+            control={
+              <Link to={ABSOLUTE('modules')}>
+                <Button type="button" variant="outline">
+                  Modules & access
+                </Button>
+              </Link>
+            }
           />
           <SettingRow
             label="Looking for what a call abroad costs?"
@@ -160,10 +291,34 @@ const AddOns = () => {
           />
         </SettingCard>
 
-        {ADD_ONS.map((addOn) => (
-          <AddOnCard key={addOn.id} addOn={addOn} state={addOnState(planFeatures, addOn)} />
-        ))}
+        {/* Grouped the way the bill nests them, so what is read here matches
+            what is charged there. */}
+        {GROUP_ORDER.map((group) => {
+          const members = addOnsInGroup(addOns, group);
+          if (!members.length) return null;
+          return (
+            <section key={group} className="mt-2">
+              <div className="px-1 pb-2 pt-3">
+                <h2 className="text-sm font-bold text-gray-900">{GROUP_LABEL[group].title}</h2>
+                <p className="text-xs text-gray-600">{GROUP_LABEL[group].blurb}</p>
+              </div>
+              {members.map((addOn) => (
+                <AddOnCard
+                  key={addOn.id}
+                  addOn={addOn}
+                  state={addOnState(planFeatures, addOn)}
+                  pricePending={plansPending}
+                  sell={sellable?.[addOn.id]}
+                  held={held}
+                  onAdd={() => setBuying(addOn)}
+                  onStop={(row) => stop({ uuid: row.uuid })}
+                />
+              ))}
+            </section>
+          );
+        })}
       </div>
+      <AddonBuyDialog addOn={buying} maxQty={buying ? (sellable?.[buying.id]?.max_qty ?? 1) : 1} onClose={() => setBuying(null)} />
     </AdminPage>
   );
 };

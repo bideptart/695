@@ -93,15 +93,29 @@ test('an unregistered tab is never claimed to hold the ring', () => {
   assert.equal(result.action, 'ring_here');
 });
 
-test('working another campaign disables Join rather than hiding the reason', () => {
+test('being on another campaign offers a switch rather than a dead end', () => {
   const result = describeCampaignJoin({
     campaignId: 'c1',
     joinedCampaignId: 'c2',
     myContact: TAB_A,
   });
   assert.equal(result.state, 'joined_other_campaign');
-  assert.equal(result.action, 'none');
+  /* It used to be 'none' - a sentence telling the agent to go and do something
+     elsewhere, with no button. One press is the whole ask. */
+  assert.equal(result.action, 'switch');
+  assert.equal(result.buttonLabel, 'Switch to this campaign');
   assert.match(result.note, /another campaign/i);
+});
+
+test('the switch note names the campaign that currently holds the ring', () => {
+  const result = describeCampaignJoin({
+    campaignId: 'c1',
+    joinedCampaignId: 'c2',
+    otherCampaignName: 'DILSE1234',
+    myContact: TAB_A,
+  });
+  assert.match(result.note, /DILSE1234/);
+  assert.equal(result.action, 'switch');
 });
 
 test('a request in flight parks the button so a second press cannot fire', () => {

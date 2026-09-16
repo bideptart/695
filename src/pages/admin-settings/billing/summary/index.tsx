@@ -1,501 +1,474 @@
-/* What you are paying, what is next, and what you have paid — on one page.
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { getInvoice } from '@/services/api';
+import { fetchAllPages } from '@/lib/fetch-all-pages';
+import { useGetMyPlanDetails, useGetPlans, useGetSavedCards } from '@/hooks/common';
+import { useUser } from '@/hooks/use-user';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import Loader from '@/components/custom/loader';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AdminPage } from '@/pages/admin-settings/page-shell';
+import { UNAVAILABLE, dateOrUnavailable, moneyOrUnavailable } from '@/lib/billing-money';
+import { billingAlert } from '@/lib/billing-alerts';
+import { buildStatement, exampleStatement, type BillLine, type Statement } from '@/lib/statement';
+import {
+  examplePaymentMethodOf,
+  invoiceRowsFromStatement,
+  invoiceRowsOf,
+  paymentMethodOf,
+  summaryOf,
+  type InvoiceRow,
+  type PaymentMethod,
+} from '@/lib/billing-summary';
+import { ABSOLUTE } from '../billing-sections';
+import '@/components/mcm/mcm-page.css';
+
+/**
+ * Billing ▸ Summary.
  *
- * Billing is nine menu items. Everything a customer needs is in there somewhere,
- * but the three questions they actually arrive with —
+ * Two tabs, the way a phone-system billing summary is expected to read:
  *
- *   what am I paying for
- *   what will I be charged next, and when
- *   what have I been charged before
+ *   Current billing   the plan (name, seats, price a seat per period), the
+ *                     billing period, the next bill date and estimate, the
+ *                     licences, the add-ons on the plan, and the card on file
+ *                     with a way to change it.
+ *   Invoice history   one row per ledger row — date, amount, Paid / Owing /
+ *                     Failed, description, reference — opening to Invoices.
  *
- * — are spread across three of those pages, and nothing answers them together.
- * Somebody checking their bill is not browsing, so this page answers all three
- * before a single click.
+ * Nothing here is a new figure. The plan card is the same `Statement` the
+ * Statement of account prints, the history is the same ledger the Invoices
+ * page lists, and the card comes through the same `useGetSavedCards` hook the
+ * Credit & payment screen uses — same query key, so adding a card there
+ * refreshes this page too. The shaping lives in `lib/billing-summary.ts` and
+ * is tested there; this file only prints it.
  *
- * Nothing here is a new figure. Every number comes from the same endpoints the
- * other billing pages use — and, importantly, under the same query keys. An
- * earlier version of this page fetched the plan and the cards under keys of its
- * own, which meant adding a card on the Credit & payment screen refreshed that
- * screen and left this one showing the old card indefinitely. Sharing the hooks
- * fixes that: one cache, one answer, everywhere.
+ * Where a figure has no source the screen says "Not available yet" rather than
+ * printing a zero. On a billing page a zero is not a neutral placeholder — it
+ * is a claim the customer will plan around, and then ask for a refund over.
  *
- * Where a figure has no source the screen says so rather than printing a zero.
- * On a billing page a zero is not a neutral placeholder — it is a claim the
- * customer will plan around, and then ask for a refund over.
+ * THE EXAMPLE. Administrators can switch to a sample built from the live plan
+ * records and the add-on catalogue, watermarked on the page. While an account
+ * has no charges this period the example is what an administrator sees first.
+ * On the example, every figure — licences, next bill, the card — comes from
+ * the sample bill alone; the real plan detail and cards are not consulted.
  */
 
-import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+const TAB_CURRENT = 'current';
+const TAB_HISTORY = 'history';
 
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
-import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
-import { AdminPage } from '@/pages/admin-settings/page-shell';
-import { callList, getInvoice } from '@/services/api';
-import { useGetMyPlanDetails, useGetSavedCards } from '@/hooks/common';
-import { readTotals } from '@/lib/spend-breakdown';
-import { UNAVAILABLE, dateOrUnavailable, knownNumber, moneyOrUnavailable } from '@/lib/billing-money';
-import { describeBillingInterval, describeStoredAllowance } from '@/lib/plan-catalogue';
-import { billingAlert } from '@/lib/billing-alerts';
-import { ABSOLUTE, CALL_HISTORY_PATH } from '../billing-sections';
+const TABS = [
+  { value: TAB_CURRENT, label: 'Current billing' },
+  { value: TAB_HISTORY, label: 'Invoice history' },
+];
 
-/* Both allowances on one line, or an honest blank.
- *
- * A plan record with a zero next to a missing figure has not been filled in -
- * every plan sold includes minutes - so "0 minutes · Not available yet" is a
- * claim, not a fact. Figures that are known are printed; a zero standing next
- * to an unknown is treated as unknown too. */
-const describeIncludedAllowances = (minutes: unknown, texts: unknown): string => {
-  const parts = [
-    describeStoredAllowance(minutes, 'minutes'),
-    describeStoredAllowance(texts, 'texts'),
-  ];
-  const known = parts.filter((part) => part !== UNAVAILABLE);
-  if (known.length === parts.length) return parts.join(' · ');
-  const meaningful = known.filter((part) => !/^0 /.test(part));
-  return meaningful.length ? meaningful.join(' · ') : UNAVAILABLE;
+/* Same tab strip as Credit & payment, so the two billing screens with tabs
+   look like the same product. The accent literal is the fallback for screens
+   rendered outside the themed scope. */
+const TAB_TRIGGER =
+  'data-[state=active]:border-b-2 data-[state=active]:!border-b-[var(--accent,#2563eb)] data-[state=active]:bg-transparent data-[state=active]:!text-[var(--accent,#2563eb)] border-b-2 border-b-transparent px-6 text-gray-700 cursor-pointer h-full rounded-none relative flex gap-1 bg-transparent font-semibold data-[state=active]:shadow-2xs';
+
+const badge = (status: InvoiceRow['status']) =>
+  status === 'Paid' ? 'tag pos' : status === 'Failed' ? 'tag neg' : status === 'Owing' ? 'tag warn' : 'tag';
+
+/* Today as a plain calendar date, for the "is this card about to expire"
+   check in the alert. */
+const isoToday = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-/* Today and the first of this month, as plain calendar dates. Used both for the
-   "this month" tile and for every "is this soon?" decision on the page, so the
-   whole screen agrees about what day it is. */
-const isoDay = (d: Date): string =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-/* One tile: a big number with a small label beneath it.
- *
- * The number is what somebody is scanning for, so it leads and the label
- * explains it — the other way round makes a row of tiles read as a list of
- * headings. `hint` carries the second fact that makes the first one useful
- * ("7 unassigned" next to 43 of 50). */
-const Tile = ({
-  value,
-  label,
-  hint,
-  loading,
-  tone,
-}: {
-  value: string;
-  label: string;
-  hint?: string;
-  loading?: boolean;
-  tone?: 'warning';
-}) => (
-  <div className="rounded-lg border border-gray-200 bg-white p-4">
-    {loading ? (
-      <Skeleton className="h-7 w-24 bg-gray-200" />
-    ) : (
-      <p
-        className={`text-2xl font-semibold tabular-nums leading-tight ${
-          tone === 'warning' ? 'text-amber-600' : 'text-gray-900'
-        }`}
-      >
-        {value}
-      </p>
-    )}
-    <p className="mt-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-      {label}
-    </p>
-    {hint ? <p className="mt-0.5 text-xs text-gray-600">{hint}</p> : null}
-  </div>
+const AddOnRow = ({ line }: { line: BillLine }) => (
+  <tr>
+    <td>
+      <span className="font-medium">{line.label}</span>
+      {line.detail ? <span className="block text-xs text-gray-600">{line.detail}</span> : null}
+    </td>
+    <td className="num">
+      {line.qty !== undefined && line.qty !== null && line.rate !== undefined && line.rate !== null
+        ? `${line.qty} × ${moneyOrUnavailable(line.rate)}`
+        : ''}
+    </td>
+    <td className="num">{moneyOrUnavailable(line.amount)}</td>
+  </tr>
 );
 
 const BillingSummary = () => {
-  const today = useMemo(() => isoDay(new Date()), []);
-  const monthStart = useMemo(() => {
-    const d = new Date();
-    return isoDay(new Date(d.getFullYear(), d.getMonth(), 1));
-  }, []);
+  const navigate = useNavigate();
+  const { user } = useUser();
+  const { IS_ADMIN } = useCompanyFeatures();
+  const [tab, setTab] = useState(TAB_CURRENT);
 
-  const {
-    data: plan,
-    isLoading: planLoading,
-    isError: planFailed,
-  } = useGetMyPlanDetails(undefined, true) as any;
-
-  const { data: cards = [], isLoading: cardsLoading } = useGetSavedCards() as any;
-
-  const {
-    data: invoiceData,
-    isLoading: invoicesLoading,
-    isError: invoicesFailed,
-  } = useQuery({
-    queryKey: ['getInvoice', 'summary'],
-    queryFn: () => getInvoice({ page: 1, limit: 5 } as any),
-    staleTime: 60 * 1000,
-    retry: false,
+  const { data: planData = {}, isPending: isPlanPending, isError: isPlanError } = useGetMyPlanDetails(undefined, true);
+  /* Walks every page: the list endpoints cap `limit` at 200 and reject a larger
+     request rather than truncating it. A history that quietly omitted older
+     invoices would understate what has been paid. Same key as the Statement,
+     so the two screens share one fetch. */
+  const { data: transactions = [], isPending: isTxnPending, isError: isTxnError } = useQuery({
+    queryKey: ['billingList', 'statement'],
+    queryFn: () => fetchAllPages(getInvoice),
   });
+  /* The plan list carries this company's own plan (even one taken off sale) and
+     every plan on sale — the example is built from those same records. */
+  const { data: planRows = [] } = useGetPlans();
+  const { data: cards = [], isPending: isCardsPending, isError: isCardsError } = useGetSavedCards();
 
-  /* This month's calling, from the server's own totals for the period so the
-     tile cannot disagree with the Usage page or the invoice. */
-  const { data: monthData, isLoading: monthLoading } = useQuery({
-    queryKey: ['usage-totals', monthStart, today],
-    queryFn: () =>
-      callList({
-        page: 1,
-        limit: 1,
-        filter: [],
-        filter_date: { from: monthStart, to: today },
-        sort: {},
-      }),
-    staleTime: 60 * 1000,
-    retry: false,
-  });
+  const planDetail = (planData as any)?.current_plan_details || {};
+  const licenceDetail = (planData as any)?.license_detail || {};
+  const nextBilling = (planData as any)?.next_billing_details || {};
+  const ownPlanUuid = planDetail?.plan_uuid || (user as any)?.company_info?.plan_uuid;
+  const rows = useMemo(() => (Array.isArray(planRows) ? (planRows as any[]) : []), [planRows]);
+  const planRecord = useMemo(() => rows.find((row) => row?.uuid === ownPlanUuid), [rows, ownPlanUuid]);
 
-  const current = plan?.current_plan_details ?? {};
-  const next = plan?.next_billing_details ?? {};
-  const licences = plan?.license_detail ?? {};
-  const lastBilling = plan?.last_billing ?? null;
+  const real = useMemo<Statement>(
+    () => buildStatement({ planDetail, licenceDetail, nextBilling, planRecord, transactions: transactions as any[], wallet: (user as any)?.company_info?.amount }),
+    [planDetail, licenceDetail, nextBilling, planRecord, transactions, user],
+  );
+  const nothingCharged = real.sections.every((s) => s.lines.length === 0);
 
-  const monthTotals = useMemo(
-    () => readTotals((monthData as any)?.data?.data?.result?.call_stats),
-    [monthData],
+  /* Off by default for everyone; an administrator with nothing charged this
+     period lands on the example first, since an empty page reviews nothing.
+     Their choice is remembered for the session. */
+  const [showExample, setShowExample] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (showExample === null && !isPlanPending && !isTxnPending) setShowExample(IS_ADMIN && nothingCharged);
+  }, [showExample, isPlanPending, isTxnPending, IS_ADMIN, nothingCharged]);
+  const exampleOn = IS_ADMIN && showExample === true;
+
+  const statement = useMemo<Statement>(() => (exampleOn ? exampleStatement(rows) : real), [exampleOn, rows, real]);
+
+  /* The summary ignores `nextBilling` and `licenceDetail` when the statement is
+     the example — see lib/billing-summary — so real figures cannot leak in. */
+  const summary = useMemo(() => summaryOf(statement, { nextBilling, licenceDetail }), [statement, nextBilling, licenceDetail]);
+  const history = useMemo<InvoiceRow[]>(
+    () => (statement.example ? invoiceRowsFromStatement(statement) : invoiceRowsOf(transactions as any[])),
+    [statement, transactions],
+  );
+  const method = useMemo<PaymentMethod | null>(
+    () => (statement.example ? examplePaymentMethodOf(statement) : paymentMethodOf(cards)),
+    [statement, cards],
   );
 
-  /* The card that will actually be charged. Showing "a card is saved" when three
-     are saved and the wrong one is primary would be worse than showing none. */
-  const primaryCard = useMemo(() => {
-    const list = Array.isArray(cards) ? cards : [];
-    return list.find((c: any) => c?.is_primary === 'Y' || c?.is_primary === true) ?? list[0];
-  }, [cards]);
-
-  const invoices = useMemo(() => {
-    const rows =
-      (invoiceData as any)?.data?.data?.result?.rows ?? (invoiceData as any)?.data?.data?.rows ?? [];
-    return Array.isArray(rows) ? rows.slice(0, 5) : [];
-  }, [invoiceData]);
-
   /* One banner, only when something is actually wrong, and it names the
-     consequence rather than the status. The rules live in billing-alerts so they
-     can be tested — deciding whether an account is in trouble is not something
-     to work out inside a ternary. */
+     consequence rather than the status. Real view only: the sample bill has
+     nothing to warn about, and a real warning on the example would be a mix. */
   const alert = useMemo(() => {
-    if (planLoading || cardsLoading) return null;
+    if (statement.example || isPlanPending || isCardsPending) return null;
+    const list = Array.isArray(cards) ? (cards as any[]) : [];
+    const primary = list.find((c) => c?.is_primary === 'Y' || c?.is_primary === true) ?? list[0];
     return billingAlert({
-      planStatus: current?.plan_status,
-      isTrial: current?.is_trial,
-      planExpiryISO: current?.plan_expiration_date,
-      lastPaymentStatus: lastBilling?.status,
-      hasPaymentMethod: Boolean(primaryCard),
-      cardExpMonth: primaryCard?.exp_month,
-      cardExpYear: primaryCard?.exp_year,
-      todayISO: today,
+      planStatus: planDetail?.plan_status,
+      isTrial: planDetail?.is_trial,
+      planExpiryISO: planDetail?.plan_expiration_date,
+      lastPaymentStatus: (planData as any)?.last_billing?.status,
+      hasPaymentMethod: Boolean(primary),
+      cardExpMonth: primary?.exp_month,
+      cardExpYear: primary?.exp_year,
+      todayISO: isoToday(),
     });
-  }, [planLoading, cardsLoading, current, lastBilling, primaryCard, today]);
+  }, [statement.example, isPlanPending, isCardsPending, cards, planDetail, planData]);
 
-  const isTrial = String(current?.is_trial ?? '').toUpperCase() === 'Y';
-  const expired = String(current?.plan_status ?? '').toUpperCase() === 'EXPIRED';
+  if (isPlanPending || isTxnPending) {
+    return (
+      <div className="flex h-full w-full items-center justify-center p-5">
+        <Loader variant="blue" size="lg" />
+      </div>
+    );
+  }
 
-  const perSeat = current?.discount_enabled ? current?.discount_price : current?.original_price;
+  /* A summary that could not be loaded must say so. Rendering the page anyway
+     would fill every figure with "Not available yet" and read as though the
+     account had no plan and no invoices — both untrue. */
+  if (isPlanError || isTxnError) {
+    return (
+      <AdminPage section="Billing" title="Billing summary" description="What you are paying for, what is due next, and what you have paid before.">
+        <div className="mcm-soa">
+          <section className="mcm-soa-card">
+            <div className="mcm-soa-card-h">
+              <div>
+                <h2>Your billing summary could not be loaded</h2>
+                <p>Nothing is wrong with your account and no payment has been affected. Reload the page — if it keeps happening, the Plan and Invoices screens show the same details.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </AdminPage>
+    );
+  }
 
-  const purchased = knownNumber(licences?.total_licenses);
-  const assigned = knownNumber(licences?.used_licenses);
-  const spare = knownNumber(licences?.free_licenses);
+  const expired = String(planDetail?.plan_status ?? '').toUpperCase() === 'EXPIRED' && !statement.example;
+  const { plan, period, licences } = summary;
+  const periodText =
+    period.start && period.end ? `${dateOrUnavailable(period.start)} – ${dateOrUnavailable(period.end)}` : UNAVAILABLE;
 
   return (
     <AdminPage
       section="Billing"
       title="Billing summary"
       description="What you are paying for, what is due next, and what you have paid before."
+      actions={
+        IS_ADMIN ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowExample(!exampleOn)}>
+            {exampleOn ? 'Show my real billing' : 'Show an example'}
+          </Button>
+        ) : undefined
+      }
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
-        {/* Only on screen when there is something to do. A banner that is always
-            there is wallpaper, and people scroll past the one time it matters. */}
-        {alert ? (
-          <div
-            role="status"
-            className={`mb-3 flex flex-wrap items-start gap-3 rounded-lg border p-3.5 ${
-              alert.tone === 'danger'
-                ? 'border-red-200 bg-red-50'
-                : 'border-amber-200 bg-amber-50'
-            }`}
-          >
-            <div className="min-w-[16rem] flex-1">
-              <p
-                className={`text-sm font-semibold ${
-                  alert.tone === 'danger' ? 'text-red-800' : 'text-amber-900'
-                }`}
-              >
-                {alert.title}
-              </p>
-              <p
-                className={`mt-0.5 text-xs ${
-                  alert.tone === 'danger' ? 'text-red-700' : 'text-amber-800'
-                }`}
-              >
-                {alert.detail}
-              </p>
-            </div>
-            <Link to={alert.actionHref}>
-              <Button type="button" variant="outline">
-                {alert.actionLabel}
-              </Button>
-            </Link>
+      <div className="mcm-soa">
+        {statement.example ? (
+          <div className="mcm-soa-example" role="status">
+            <strong>Example only.</strong> A sample account: {plan.seats} seats of {plan.name} with every add-on, priced from the real plans and catalogue with invented quantities. Not your charges, and not your card.
           </div>
         ) : null}
 
-        {/* The hero. Everything above the fold answers "what am I paying, and
-            when" without a click, which is the whole point of the page. */}
-        <SettingCard
-          title="Your plan"
-          description={
-            planFailed
-              ? 'Your plan could not be loaded just now.'
-              : expired
-                ? 'This plan has expired. Renewing puts your numbers and settings straight back into service.'
-                : isTrial
-                  ? 'You are on a trial. Choosing a plan before it ends keeps your numbers.'
-                  : 'What you are paying for at the moment.'
-          }
-          aside={
-            <Link to={ABSOLUTE('plan')}>
-              <Button type="button" variant="outline">
-                {expired || isTrial ? 'Choose a plan' : 'Change plan'}
-              </Button>
-            </Link>
-          }
-        >
-          {planFailed ? (
-            <SettingRow
-              label="Nothing is wrong with your account"
-              description="This screen could not read your plan. Reload the page; if it keeps happening the Plan screen shows the same details."
-            />
-          ) : planLoading ? (
-            <>
-              <SettingRow label="Plan" description="" control={<Skeleton className="h-4 w-32 bg-gray-200" />} />
-              <SettingRow label="Included each month" description="" control={<Skeleton className="h-4 w-40 bg-gray-200" />} />
-              <SettingRow label="Per licence" description="" control={<Skeleton className="h-4 w-20 bg-gray-200" />} />
-              <SettingRow label="Next bill" description="" control={<Skeleton className="h-4 w-24 bg-gray-200" />} />
-            </>
-          ) : (
-            <>
-              <SettingRow
-                label="Plan"
-                description={current?.plan_name || 'No plan chosen yet'}
-                control={
-                  <span className="text-sm font-semibold text-gray-900">
-                    {describeBillingInterval(current?.plan_duration) ?? UNAVAILABLE}
-                  </span>
-                }
-              />
-              {/* What the plan actually includes, which is half of "what am I
-                  paying for" and used to be missing from the page that asks it.
-                  Printed through the catalogue's own formatter: an unlimited
-                  allowance is held as a very large number on the plan record, and
-                  a customer who reads "999,999,999 minutes" learns nothing except
-                  that we cannot be trusted with numbers. */}
-              <SettingRow
-                label="Included each month"
-                description="Per seat. Past an allowance the service keeps working and each further minute or text comes off your credit."
-                control={
-                  <span className="text-sm font-semibold tabular-nums text-gray-900">
-                    {describeIncludedAllowances(current?.call_duration, current?.sms)}
-                  </span>
-                }
-              />
-              <SettingRow
-                label="Per licence"
-                description="What one seat costs for a full billing cycle."
-                control={
-                  <span className="text-sm font-semibold tabular-nums text-gray-900">
-                    {moneyOrUnavailable(perSeat)}
-                  </span>
-                }
-              />
-              <SettingRow
-                label="Licences on the bill"
-                description="Seats you are charged for. Removed seats stop being charged from the next cycle."
-                control={
-                  <span className="text-sm font-semibold tabular-nums text-gray-900">
-                    {knownNumber(licences?.payable_licenses) === null
-                      ? UNAVAILABLE
-                      : String(licences.payable_licenses)}
-                  </span>
-                }
-              />
-              <SettingRow
-                label="Next bill"
-                description={
-                  expired
-                    ? 'Nothing is scheduled while the plan is expired.'
-                    : `You'll be charged on ${dateOrUnavailable(next?.next_billing_date ?? current?.plan_expiration_date)}.`
-                }
-                control={
-                  <span className="text-base font-semibold tabular-nums text-gray-900">
-                    {expired ? UNAVAILABLE : moneyOrUnavailable(next?.next_billing_amount)}
-                  </span>
-                }
-              />
-            </>
-          )}
-        </SettingCard>
-
-        {/* Four figures somebody wants at a glance. Auto-fitting rather than a
-            fixed four across, so they stay readable on a narrow window instead
-            of squeezing into unreadable slivers. */}
-        <div
-          className="mb-3 grid gap-3"
-          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}
-        >
-          <Tile
-            loading={planLoading}
-            value={
-              purchased === null || assigned === null ? UNAVAILABLE : `${assigned}/${purchased}`
-            }
-            label="Licences"
-            hint={
-              spare === null
-                ? undefined
-                : spare === 0
-                  ? 'None spare'
-                  : `${spare} unassigned`
-            }
-          />
-          <Tile
-            loading={planLoading}
-            value={moneyOrUnavailable(current?.credits)}
-            label="Credit balance"
-            hint="Shared across the whole company."
-          />
-          <Tile
-            loading={monthLoading}
-            value={moneyOrUnavailable(monthTotals.amount)}
-            label="This month's calling"
-            hint="So far this month. An estimate until the month closes."
-          />
-          <Tile
-            loading={planLoading}
-            value={expired ? UNAVAILABLE : moneyOrUnavailable(next?.next_billing_amount)}
-            label="Next payment"
-            hint={
-              expired
-                ? 'Nothing scheduled.'
-                : `Due ${dateOrUnavailable(next?.next_billing_date ?? current?.plan_expiration_date)}`
-            }
-          />
-        </div>
-
-        <SettingCard
-          title="How it gets paid"
-          description="The card charged when your plan renews or you buy a number."
-          aside={
-            <Link to={ABSOLUTE('purchase')}>
-              <Button type="button" variant="outline">
-                {primaryCard ? 'Replace card' : 'Add a card'}
-              </Button>
-            </Link>
-          }
-        >
-          {cardsLoading ? (
-            <SettingRow label="Card" description="" control={<Skeleton className="h-4 w-40 bg-gray-200" />} />
-          ) : primaryCard ? (
-            <>
-              <SettingRow
-                label={`${String(primaryCard?.brand ?? 'Card').toUpperCase()} ending ${primaryCard?.last4 ?? '••••'}`}
-                description={
-                  cards.length > 1
-                    ? `This is the one that gets charged. ${cards.length - 1} other ${cards.length === 2 ? 'card is' : 'cards are'} saved.`
-                    : 'This is the one that gets charged.'
-                }
-                control={
-                  <span className="text-sm tabular-nums text-gray-700">
-                    {primaryCard?.exp_month && primaryCard?.exp_year
-                      ? `Expires ${String(primaryCard.exp_month).padStart(2, '0')}/${primaryCard.exp_year}`
-                      : UNAVAILABLE}
-                  </span>
-                }
-              />
-              <SettingRow
-                label="Changing card"
-                description="A replacement card is saved alongside this one and made primary — cards are never edited in place, so a mistyped number cannot leave you with no working card."
-              />
-            </>
-          ) : (
-            /* Said plainly rather than left blank: no card means a renewal will
-               fail, and that is worth knowing before it happens rather than
-               after the calls stop. */
-            <SettingRow
-              label="No card saved"
-              description="Add one so your plan can renew and numbers can be bought without interruption."
-            />
-          )}
-        </SettingCard>
-
-        <SettingCard
-          title="Where the charges came from"
-          description="Your allowances against what has been used, and which people and destinations the charges went to."
-          aside={
-            <Link to={ABSOLUTE('usage')}>
-              <Button type="button" variant="outline">
-                Usage
-              </Button>
-            </Link>
-          }
-        >
-          <SettingRow
-            label="Looking for one particular charge?"
-            description="Usage groups the charges by person and destination. The call history lists them one by one."
-          />
-          <SettingRow
-            label="Call history"
-            description="Every call with its length and what it cost."
-            control={
-              <Link to={CALL_HISTORY_PATH}>
-                <Button type="button" variant="outline">
-                  Open
-                </Button>
-              </Link>
-            }
-          />
-        </SettingCard>
-
-        <SettingCard
-          title="What you have paid"
-          description="Your five most recent charges."
-          aside={
-            <Link to={ABSOLUTE('invoices')}>
-              <Button type="button" variant="outline">
-                View all invoices
-              </Button>
-            </Link>
-          }
-        >
-          {invoicesFailed ? (
-            <SettingRow
-              label="Your invoices could not be loaded"
-              description="Reload the page. Nothing about your account has changed and no payment has been affected."
-            />
-          ) : invoicesLoading ? (
-            <>
-              {[0, 1, 2].map((i) => (
-                <SettingRow
-                  key={i}
-                  label="Invoice"
-                  description=""
-                  control={<Skeleton className="h-4 w-16 bg-gray-200" />}
-                />
+        <Tabs value={tab} onValueChange={setTab} className="flex w-full flex-col">
+          <div className="border-b border-gray-200 w-full">
+            <TabsList className="flex text-sm font-semibold text-center p-0 rounded-none min-h-10 bg-transparent">
+              {TABS.map((t) => (
+                <TabsTrigger key={t.value} value={t.value} className={TAB_TRIGGER}>
+                  {t.label}
+                </TabsTrigger>
               ))}
-            </>
-          ) : invoices.length === 0 ? (
-            <SettingRow
-              label="No invoices yet"
-              description="Charges appear here once your first payment goes through."
-            />
-          ) : (
-            invoices.map((inv: any, i: number) => (
-              <SettingRow
-                key={inv?.uuid || inv?.bill_no || i}
-                label={inv?.bill_no ? `Invoice ${inv.bill_no}` : 'Charge'}
-                description={`${dateOrUnavailable(inv?.created_at)}${inv?.desc ? ` — ${inv.desc}` : ''}`}
-                control={
-                  <span className="text-sm font-semibold tabular-nums text-gray-900">
-                    {moneyOrUnavailable(inv?.tax_detail?.total_amount ?? inv?.total_amount)}
-                  </span>
-                }
-              />
-            ))
-          )}
-        </SettingCard>
+            </TabsList>
+          </div>
+
+          <TabsContent value={TAB_CURRENT}>
+            <div className="mcm-soa pt-3">
+              {alert ? (
+                <div
+                  role="status"
+                  className={`flex flex-wrap items-start gap-3 rounded-lg border p-3.5 ${alert.tone === 'danger' ? 'border-red-200 bg-red-50' : 'border-amber-200 bg-amber-50'}`}
+                >
+                  <div className="min-w-[16rem] flex-1">
+                    <p className={`text-sm font-semibold ${alert.tone === 'danger' ? 'text-red-800' : 'text-amber-900'}`}>{alert.title}</p>
+                    <p className={`mt-0.5 text-xs ${alert.tone === 'danger' ? 'text-red-700' : 'text-amber-800'}`}>{alert.detail}</p>
+                  </div>
+                  <Link to={alert.actionHref}>
+                    <Button type="button" variant="outline">
+                      {alert.actionLabel}
+                    </Button>
+                  </Link>
+                </div>
+              ) : null}
+
+              {/* The plan, and the four figures that answer "what am I paying,
+                  and when" before a single click. */}
+              <section className="mcm-soa-card">
+                <div className="mcm-soa-card-h">
+                  <div>
+                    <h2>Current plan</h2>
+                    <p>
+                      {plan.name}
+                      {plan.seats !== null ? ` · ${plan.seats} seats` : ''}
+                      {plan.price !== null ? ` · ${moneyOrUnavailable(plan.price)} a seat per ${plan.per}` : ''}
+                      {plan.trial ? ' · trial' : ''}
+                      {expired ? ' · expired' : ''}
+                    </p>
+                  </div>
+                  <Link to={ABSOLUTE('plan')}>
+                    <Button type="button" variant="outline" size="sm">
+                      {expired || plan.trial ? 'Choose a plan' : 'Change plan'}
+                    </Button>
+                  </Link>
+                </div>
+                <div className="mcm-soa-figures">
+                  <div className={`mcm-soa-fig${(summary.totalDue ?? 0) > 0 ? ' warn' : ''}`}>
+                    <span className="mcm-soa-fig-l">Next bill estimate</span>
+                    <span className="mcm-soa-fig-v">{expired ? UNAVAILABLE : moneyOrUnavailable(summary.nextBillEstimate)}</span>
+                    <span className="mcm-soa-fig-s">
+                      {expired
+                        ? 'Nothing is scheduled while the plan is expired'
+                        : summary.nextBillPerSeat !== null && summary.licences?.billed
+                          ? `${summary.licences.billed} seats × ${moneyOrUnavailable(summary.nextBillPerSeat)} a seat`
+                          : summary.nextBillPerSeat !== null
+                            ? `${moneyOrUnavailable(summary.nextBillPerSeat)} a seat`
+                            : 'Licences and add-ons; usage beyond the plan comes off your credit'}
+                    </span>
+                  </div>
+                  <div className="mcm-soa-fig">
+                    <span className="mcm-soa-fig-l">Next bill date</span>
+                    <span className="mcm-soa-fig-v">{expired ? UNAVAILABLE : dateOrUnavailable(summary.nextBillDate)}</span>
+                    <span className="mcm-soa-fig-s">When the card on file is charged</span>
+                  </div>
+                  <div className="mcm-soa-fig">
+                    <span className="mcm-soa-fig-l">Billing period</span>
+                    <span className="mcm-soa-fig-v" style={{ fontSize: 15 }}>{periodText}</span>
+                    <span className="mcm-soa-fig-s">Billed every {plan.per}</span>
+                  </div>
+                  <div className="mcm-soa-fig">
+                    <span className="mcm-soa-fig-l">Licences</span>
+                    <span className="mcm-soa-fig-v">
+                      {licences.purchased === null || licences.assigned === null ? UNAVAILABLE : `${licences.assigned} of ${licences.purchased}`}
+                    </span>
+                    <span className="mcm-soa-fig-s">
+                      {licences.spare === null
+                        ? 'Assigned, of those bought'
+                        : licences.spare === 0
+                          ? 'Assigned; none spare'
+                          : `Assigned; ${licences.spare} spare`}
+                      {licences.billed !== null ? ` · ${licences.billed} on the bill` : ''}
+                    </span>
+                  </div>
+                </div>
+                {/* The wallet and anything still owing sit under the figures
+                    rather than among them: a prepaid balance is context for the
+                    bill, not a line of it. */}
+                <p className="mcm-soa-note" style={{ padding: '0 18px 14px' }}>
+                  Credit balance {moneyOrUnavailable(summary.wallet)} available, shared across the company
+                  {(summary.pending ?? 0) > 0 ? ` · ${moneyOrUnavailable(summary.pending)} still processing` : ''}
+                  {(summary.failed ?? 0) > 0 ? ` · ${moneyOrUnavailable(summary.failed)} in failed payments needs another attempt` : ''}
+                </p>
+              </section>
+
+              {/* Add-ons: what hangs off the licences, and the services not tied
+                  to one. On the real view these are the ledger's add-on rows
+                  this period, so an add-on the ledger has not billed yet does
+                  not appear — the Add-ons screen lists what can be bought. */}
+              <section className="mcm-soa-card">
+                <div className="mcm-soa-card-h">
+                  <div>
+                    <h2>Add-ons on the plan</h2>
+                    <p>Charged this period alongside the licences. Numbers, storage, AI and per-seat extras.</p>
+                  </div>
+                  <Link to={ABSOLUTE('add-ons')}>
+                    <Button type="button" variant="outline" size="sm">
+                      Add-ons
+                    </Button>
+                  </Link>
+                </div>
+                <div className="tbl-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Add-on</th>
+                        <th className="num">Quantity × rate</th>
+                        <th className="num">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.addOns.length ? (
+                        summary.addOns.map((line, i) => <AddOnRow key={`${line.ref ?? 'a'}-${i}`} line={line} />)
+                      ) : (
+                        <tr>
+                          <td colSpan={3}>
+                            <p className="mcm-soa-note">No add-ons have been charged on this plan this period.</p>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* Read-only: brand, last four and expiry, nothing more. Changing
+                  the card happens on Credit & payment, which is where the
+                  card-entry form and its safeguards live. */}
+              <section className="mcm-soa-card">
+                <div className="mcm-soa-card-h">
+                  <div>
+                    <h2>Payment details</h2>
+                    {statement.example ? (
+                      <p>{method ? `${method.summary} · a sample card, not yours` : 'No card on the sample bill.'}</p>
+                    ) : isCardsPending ? (
+                      <p>Checking the card on file…</p>
+                    ) : isCardsError ? (
+                      <p>Your saved cards could not be read just now. Nothing about your account has changed.</p>
+                    ) : method ? (
+                      <p>
+                        {method.summary} · expires {method.expiry ?? UNAVAILABLE}
+                        {method.others > 0 ? ` · ${method.others} other ${method.others === 1 ? 'card is' : 'cards are'} saved` : ''}
+                        . This is the card that gets charged.
+                      </p>
+                    ) : (
+                      /* Said plainly rather than left blank: no card means a
+                         renewal will fail, and that is worth knowing before it
+                         happens rather than after the calls stop. */
+                      <p>No card saved. Add one so your plan can renew and numbers can be bought without interruption.</p>
+                    )}
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={() => navigate(ABSOLUTE('purchase'))}>
+                    Edit payment details
+                  </Button>
+                </div>
+              </section>
+            </div>
+          </TabsContent>
+
+          <TabsContent value={TAB_HISTORY}>
+            <div className="mcm-soa pt-3">
+              <section className="mcm-soa-card">
+                <div className="mcm-soa-card-h">
+                  <div>
+                    <h2>Invoice history</h2>
+                    <p>
+                      Every charge and payment on the account, newest first.
+                      {statement.example ? ' Sample rows do not open.' : ' Open a row for the full invoice.'}
+                    </p>
+                  </div>
+                  <Link to={ABSOLUTE('invoices')}>
+                    <Button type="button" variant="outline" size="sm">
+                      Invoices
+                    </Button>
+                  </Link>
+                </div>
+                <div className="tbl-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th className="num">Amount</th>
+                        <th>Status</th>
+                        <th>Description</th>
+                        <th>Reference</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {history.length ? (
+                        history.map((row) => (
+                          /* The detail lives on Invoices; a row is a doorway to
+                             it. Example rows stay put — the Invoices page shows
+                             real data, and opening it from a sample would mix
+                             the two. */
+                          <tr
+                            key={row.id}
+                            tabIndex={statement.example ? undefined : 0}
+                            style={statement.example ? undefined : { cursor: 'pointer' }}
+                            onClick={statement.example ? undefined : () => navigate(ABSOLUTE('invoices'))}
+                            onKeyDown={
+                              statement.example
+                                ? undefined
+                                : (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      navigate(ABSOLUTE('invoices'));
+                                    }
+                                  }
+                            }
+                          >
+                            <td>{dateOrUnavailable(row.date)}</td>
+                            <td className="num">{moneyOrUnavailable(row.amount)}</td>
+                            <td>
+                              <span className={badge(row.status)}>{row.status ?? '—'}</span>
+                            </td>
+                            <td>{row.description}</td>
+                            <td className="num">{row.reference ?? '—'}</td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={5}>
+                            <p className="mcm-soa-note">No invoices yet. Charges appear here once your first payment goes through.</p>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </TabsContent>
+        </Tabs>
       </div>
     </AdminPage>
   );

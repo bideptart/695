@@ -4,8 +4,7 @@ import type { IconType } from '@/assets/icons/type';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 // import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import { Fragment, useEffect, useState, type MouseEvent } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Fragment, type MouseEvent } from 'react';
 import { getRoutePrefetchHandlers, prefetchRoute } from '@/router/route-prefetch';
 
 export interface NavItem {
@@ -183,12 +182,6 @@ const Sidebar = () => {
   const firstViewKey = (visibleNavList[0] as any)?.viewKey;
   const currentView = new URLSearchParams(search).get('view') || firstViewKey;
 
-  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-
-  useEffect(() => {
-    setIsMobileSidebarOpen(false);
-  }, [pathname]);
-
   const handleSidebarLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,
     link: string,
@@ -198,8 +191,6 @@ const Sidebar = () => {
       event.preventDefault();
       return;
     }
-
-    setIsMobileSidebarOpen(false);
 
     if (event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) {
       return;
@@ -216,37 +207,9 @@ const Sidebar = () => {
 
   return (
     <>
-      <button
-        type="button"
-        className={`fixed top-4 z-40 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-ucass-active bg-ucass-active text-white shadow-sm transition-all duration-200 hover:bg-ucass-primary-200 hover:text-primary md:hidden ${
-          isMobileSidebarOpen ? 'left-[5.25rem]' : 'left-3'
-        }`}
-        onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
-        aria-label={isMobileSidebarOpen ? 'Close sidebar menu' : 'Open sidebar menu'}
-        aria-expanded={isMobileSidebarOpen}
-        aria-controls="mobile-sidebar-nav"
-      >
-        {isMobileSidebarOpen ? (
-          <ChevronLeft className="w-4.5 h-4.5" />
-        ) : (
-          <ChevronRight className="w-4.5 h-4.5" />
-        )}
-      </button>
-
-      {isMobileSidebarOpen && (
-        <button
-          type="button"
-          className="fixed inset-0 z-[25] bg-black/20 md:hidden"
-          onClick={() => setIsMobileSidebarOpen(false)}
-          aria-label="Close sidebar menu"
-        />
-      )}
-
       <section
-        id="mobile-sidebar-nav"
-        className={`fixed left-0 top-16 z-20 h-[calc(100vh-4rem)] w-20 border-r border-gray-200 bg-white transition-transform duration-200 ${
-          isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } md:translate-x-0`}
+        aria-label="Section navigation"
+        className="mcm-desktop-rail fixed left-0 z-20 hidden w-20 border-r border-gray-200 bg-white md:block"
       >
         {/* This wrapper had no height, so the scroller's `h-full` below
             resolved against auto and never constrained anything — the views
@@ -291,11 +254,17 @@ const Sidebar = () => {
                            whole rail lights up. A view item is lit by
                            `activeLink`, which checks the view, and nothing else. */
                         const lit = viewKey ? activeLink : activeLink || isActive;
-                        return `min-h-13 w-16 flex items-center justify-center rounded-lg relative py-1.5 ${
-                          lit ? 'bg-ucass-active-bg text-ucass-active' : 'bg-transparent'
-                        } hover:bg-ucass-active-bg hover:text-ucass-active ${
-                          !isEnabled ? 'text-gray-400' : 'text-gray-700'
-                        } ${!isEnabled ? 'cursor-not-allowed' : ''}`;
+                        /* Hover is the same quiet grey as the header's area
+                           buttons (.mcm-areanav-btn:hover, #f1f5f9 / #0f172a),
+                           so both bars answer a pointer the same way. Blue is
+                           kept for the page you are on only. */
+                        return `min-h-13 w-16 flex items-center justify-center rounded-lg relative py-1.5 transition-colors ${
+                          lit
+                            ? 'bg-ucass-active-bg text-ucass-active'
+                            : !isEnabled
+                              ? 'bg-transparent text-gray-400 cursor-not-allowed'
+                              : 'bg-transparent text-gray-700 hover:bg-[#f1f5f9] hover:text-[#0f172a]'
+                        }`;
                       }}
                       // className={({ isActive }) =>
                       //   `h-14 w-17 flex items-center justify-center rounded-lg hover:bg-ucass-primary-200 relative ${
@@ -361,11 +330,11 @@ const Sidebar = () => {
                     {...getRoutePrefetchHandlers(link)}
                     onClick={(e) => handleSidebarLinkClick(e, link)}
                     className={({ isActive }) =>
-                      `h-14 w-17 flex items-center justify-center rounded-lg hover:bg-ucass-primary-200  ${
+                      `h-14 w-17 flex items-center justify-center rounded-lg transition-colors ${
                         link && isActive
-                          ? 'bg-ucass-primary-200 text-primary hover:text-primary'
-                          : 'bg-white text-gray-700'
-                      } hover:${link && isActive ? 'text-gray-700 bg-primary' : 'text-primary'}`
+                          ? 'bg-ucass-primary-200 text-primary'
+                          : 'bg-white text-gray-700 hover:bg-[#f1f5f9] hover:text-[#0f172a]'
+                      }`
                     }
                   >
                     <div className="flex flex-col items-center justify-center gap-1">

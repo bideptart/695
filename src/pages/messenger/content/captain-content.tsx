@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import TextEditor, { defaultEditorValue } from '@/pages/messenger/chat/editor';
-
-const CAPTAIN_API_BASE = '/captain-api/api/captain';
+import { FormattedMessage } from '@/components/captain/FormattedMessage';
+import { CAPTAIN_API_BASE } from '@/lib/captain-api';
 
 type CaptainMessage = { id: string; role: 'visitor' | 'assistant' | 'agent'; content: string; created_at: string };
 
@@ -129,8 +129,8 @@ const CaptainContent = ({ selectedChat, onBackToList }: { selectedChat: any; onB
                   <span className="font-medium text-gray-600">{senderName}</span>
                   <span>{moment(m.created_at).format('h:mm A')}</span>
                 </div>
-                <div className={`rounded-2xl px-3.5 py-2 text-sm whitespace-pre-wrap break-words ${bubbleClass(m.role)}`}>
-                  {m.content}
+                <div className={`rounded-2xl px-3.5 py-2 text-sm break-words ${bubbleClass(m.role)}`}>
+                  <FormattedMessage content={m.content} isUser={isVisitor || m.role === 'agent'} />
                 </div>
               </div>
             </div>

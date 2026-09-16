@@ -154,6 +154,25 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
      strip. The field-to-step map is src/lib/campaign-wizard-tabs.ts. */
   const tabsHoldingErrors = tabsWithErrors(formErrors);
 
+  /* Screening for answering machines is OFF unless the admin turns it on.
+     Owner's decision, 15 Sep 2026, and the reason is measured rather than
+     assumed.
+
+     This used to be forced on for every new server-dialled campaign, because
+     an agent handed an answering machine loses the call and the next thirty
+     seconds. That cost is real. What was not known then is the cost on the
+     other side: the switch listens to the CUSTOMER for about three and a half
+     seconds before anybody is connected, so with screening on the person who
+     said hello waits ~4.4 s for an agent, and with it off ~0.9 s. Regulators
+     count a call not answered by a person within about two seconds as an
+     abandoned call, capped at 3%. Screening on therefore puts every answered
+     call over that bar; screening off keeps it under.
+
+     Neither answer is right for every campaign, so the campaign chooses and
+     the control on the Settings step explains both costs. The default is off,
+     which is the compliant one - an agent hearing a voicemail greeting is a
+     wasted minute, a customer left waiting is a breach. */
+
   /* A new campaign's dates follow its zone until somebody types a date. The
      zone is chosen on the Hours step (src/lib/campaign-timezone.ts), which
      may be after this form was created, and may change again; each time,

@@ -18,6 +18,9 @@ const PASSWORD_OPTIONS = [
     icon: Mail,
     title: 'Send them an invite link',
     blurb:
+      /* "3 days" is not a guess: default-api's helpers/inviteToken.ts has
+         INVITE_TTL_HOURS = 72, in source and in the deployed build. If that
+         constant ever changes, this sentence has to change with it. */
       'They get an e-mail with a link to choose their own password. The link works for 3 days. You can send it again from the People list.',
     tag: 'Recommended',
   },
@@ -71,6 +74,14 @@ const SetupOption = ({
               onSuccess3dsPayment={paymentProps?.handle3DSSuccess}
               onFailure3dsPayment={paymentProps?.handle3DSFailure}
               isApiLoad={paymentProps?.isApiLoad}
+              /* The amount on the button that charges it. It was just "Pay",
+                 with the figure only in the summary beside it and the footer.
+                 Falls back to "Pay" until the price has been worked out. */
+              submitButtonText={
+                paymentProps?.totalDue
+                  ? `Pay $${Number(paymentProps.totalDue).toFixed(2)} USD`
+                  : 'Pay'
+              }
             />
           </section>
           <OrderSummary
@@ -132,6 +143,8 @@ const SetupOption = ({
                   {selected && option.value === 'common' ? (
                     <div className="mcm-choice-panel grid grid-cols-1 gap-4 md:grid-cols-2">
                       <Input
+                        required
+                        aria-required="true"
                         type="password"
                         label="Password"
                         placeholder="Password"
@@ -140,6 +153,8 @@ const SetupOption = ({
                         showEye={true}
                       />
                       <Input
+                        required
+                        aria-required="true"
                         type="password"
                         label="Confirm password"
                         placeholder="Confirm password"
@@ -147,11 +162,22 @@ const SetupOption = ({
                         error={errors?.confirm_password?.message}
                         showEye={true}
                       />
+                      {/* The rules, before they are broken. They were only ever
+                          shown as errors, one rule at a time, so setting a password
+                          could fail five times running. 30 is the server's limit. */}
+                      <p className="text-xs text-gray-500 md:col-span-2">
+                        8 to 30 characters, with an upper and a lower case letter, a number and one
+                        of @ $ ! % * ? &amp;. No spaces.
+                      </p>
                     </div>
                   ) : null}
 
                   {selected && option.value === 'individual' ? (
                     <div className="mcm-choice-panel flex flex-col gap-3">
+                      <p className="text-xs text-gray-500">
+                        Each password: 8 to 30 characters, with an upper and a lower case letter, a
+                        number and one of @ $ ! % * ? &amp;. No spaces.
+                      </p>
                       {watchUsers?.map((field: typeof userInitialState, index: number) => (
                         <div
                           className="grid grid-cols-1 gap-3 md:grid-cols-3"
@@ -167,6 +193,8 @@ const SetupOption = ({
                             disabled
                           />
                           <Input
+                            required={index === 0}
+                            aria-required="true"
                             showEye={true}
                             label={index === 0 ? 'Password' : undefined}
                             placeholder="Password"
@@ -175,6 +203,8 @@ const SetupOption = ({
                             error={errors?.users?.[index]?.password?.message}
                           />
                           <Input
+                            required={index === 0}
+                            aria-required="true"
                             showEye={true}
                             label={index === 0 ? 'Confirm password' : undefined}
                             placeholder="Confirm password"
@@ -190,6 +220,25 @@ const SetupOption = ({
               );
             })}
           </RadioGroup>
+          {/* What this will cost, before the button that leads to paying -
+              the same component the payment view uses, on the same cached
+              lookup, so the two cannot show different numbers. It sits after
+              the sign-in choice, under its own heading, so the price no longer
+              reads as part of the question above it. */}
+          {orderSummary?.totalPayableUnit > 0 ? (
+            <div className="mt-2 flex flex-col gap-2 border-t border-gray-100 pt-4">
+              <div className="mcm-step-lede">
+                <h3>What you&apos;ll pay</h3>
+              </div>
+              <OrderSummary
+                orderSummary={orderSummary}
+                dataGetMyPlanDetails={dataGetMyPlanDetails}
+                customClass="w-full"
+                mainCustomClass="w-full"
+                onCalculationChange={setPaymentCalculation}
+              />
+            </div>
+          ) : null}
         </>
       )}
     </div>

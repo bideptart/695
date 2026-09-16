@@ -329,6 +329,25 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             error={(errors?.dialerSetting as any)?.max_attempt_per_record?.message}
             menuPlacement="auto"
           />
+          <Input
+            type="number"
+            min={0}
+            label="Max attempts per day (0 = no daily cap)"
+            placeholder="0"
+            disabled={isCampaignLocked(campaignStatus, dialMethod)}
+            {...register('dialerSetting.max_attempts_per_day')}
+            error={(errors?.dialerSetting as any)?.max_attempts_per_day?.message}
+          />
+          <Input
+            type="number"
+            min={1}
+            max={10}
+            label="Priority (1 low – 10 high)"
+            placeholder="5"
+            disabled={isCampaignLocked(campaignStatus, dialMethod)}
+            {...register('dialerSetting.priority')}
+            error={(errors?.dialerSetting as any)?.priority?.message}
+          />
           </>) : null}
         </div>
 
@@ -752,11 +771,20 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               ) : null}
             </div>
             ) : null}
+            {/* Off by default, and the switch says what each answer costs.
+                Measured on this platform 15 Sep 2026: screening listens to the
+                customer for ~3.5 s before anyone can be connected, so the wait
+                after someone says hello is ~4.4 s with it on and ~0.9 s with it
+                off. The rule most regulators apply is that a call not reaching
+                a person within about 2 s counts as abandoned, capped at 3%. So
+                "on" trades compliance for agent time and "off" trades agent
+                time for compliance; neither is right for every campaign, which
+                is why this is a choice and not a platform setting. */}
             <div className="w-full flex items-start gap-2 flex-col">
               <div className="flex items-center gap-2">
-                <p className="text-gray-900 font-medium text-sm">Answering Machine Detection</p>
+                <p className="text-gray-900 font-medium text-sm">Screen out answering machines</p>
                 <span
-                  className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                  className="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-600"
                   title="The switch listens for about three seconds after the call is answered. A short greeting followed by silence is a person; a greeting that keeps going is a machine. When unsure it treats the call as a person."
                 >
                   on server-dialled calls
@@ -765,10 +793,29 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   disabled={isCampaignLocked(campaignStatus, dialMethod)}
                   onCheckedChange={(checked) => {
                     setValue(`dialerSetting.answering_detection_machine.enabled`, checked);
+                    setValue(`dialerSetting.answering_detection_machine.enable`, checked);
                   }}
                   checked={watch('dialerSetting.answering_detection_machine.enabled')}
                 />
               </div>
+              <p className="text-xs text-gray-500 max-w-[62ch]">
+                {watch('dialerSetting.answering_detection_machine.enabled') ? (
+                  <>
+                    <span className="font-medium text-amber-700">On.</span> Machines are caught
+                    before they reach anyone, and your agents never listen to a voicemail greeting.
+                    The cost is that everyone who answers waits about 4.4 seconds for an agent while
+                    the switch listens, which is over the two seconds regulators allow. Choose this
+                    when agent time matters more than that.
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium text-emerald-700">Off.</span> Whoever answers
+                    reaches an agent in about 0.9 seconds, inside the two seconds regulators allow.
+                    Your agents hear an answering machine themselves and hang up. This is the
+                    default because a wasted minute for an agent is cheaper than a breach.
+                  </>
+                )}
+              </p>
               {watch('dialerSetting.answering_detection_machine.enabled') ? (
                 <div className="flex w-full gap-4 h-10">
                   <div className="flex w-full gap-4 items-end">

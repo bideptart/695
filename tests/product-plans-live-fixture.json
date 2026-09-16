@@ -1,0 +1,2094 @@
+[
+ {
+  "uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789abc",
+  "plan_name": "Starter",
+  "description": "Start communicating effectively with reliable phone, HD video, and messaging essentials for small organizations.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "5.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 1000,
+  "free_sms": 100,
+  "licenses": 5,
+  "ai_message_free_reply": 500,
+  "ai_call_free_minutes": 50,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "Y",
+  "pricing_bullets": [],
+  "product_line": "BUSINESS",
+  "tier": "Starter",
+  "tier_rank": 2,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 18,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 54,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 108,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 216,
+    "discount_enabled": true,
+    "discount_price": 162,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {
+   "plan_features": {
+    "ai": {
+     "access": {
+      "CHAT": true,
+      "VOICE": true
+     },
+     "action": {
+      "agent": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "domain": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "knowledge_base": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "chat": {
+     "access": {
+      "CHAT_VIDEO": true,
+      "TEAM_MESSAGE": true,
+      "UPLOAD_FILES": true,
+      "DIRECT_MESSAGE": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "reply": true,
+      "delete": true,
+      "reaction": true,
+      "create_note": false,
+      "create_folder": false
+     },
+     "IS_SHOW": true
+    },
+    "video": {
+     "access": {
+      "CHAT": true,
+      "GRID_VIEW": true,
+      "RECORDING": false,
+      "RAISE_HAND": true,
+      "TEAM_INVITE": true,
+      "CONFERENCING": true,
+      "SHARED_VIDEO": true,
+      "TRANSCRIPTION": false,
+      "SCREEN_SHARING": true
+     },
+     "action": {
+      "edit": true,
+      "view": true,
+      "create": true,
+      "delete": true,
+      "invite": true
+     },
+     "IS_SHOW": true
+    },
+    "billing": {
+     "action": {
+      "view": true,
+      "renew_plan": true,
+      "cancel_plan": true,
+      "change_plan": true,
+      "request_plan": true,
+      "invoice_download": true
+     },
+     "IS_SHOW": true
+    },
+    "contact": {
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "delete": true
+     },
+     "IS_SHOW": true
+    },
+    "reports": {
+     "action": {
+      "sms": true,
+      "call": true,
+      "note": true,
+      "call_recording_listen": false,
+      "sms_report_permission": {
+       "all": true,
+       "team": true,
+       "himself": true
+      },
+      "call_report_permission": {
+       "all": true,
+       "team": true,
+       "himself": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "campaign": {
+     "access": {
+      "POWER_DIALER": false,
+      "PREDICTIVE_DIALER": false,
+      "PROGRESSIVE_DIALER": false
+     },
+     "action": {
+      "add": false,
+      "edit": false,
+      "view": false,
+      "pause": false,
+      "delete": false,
+      "summary": false
+     },
+     "IS_SHOW": false
+    },
+    "messages": {
+     "access": {
+      "FAX": false,
+      "MMS": true,
+      "SMS": true
+     },
+     "action": {
+      "send_fax": false,
+      "send_mms": true,
+      "send_message": true
+     },
+     "IS_SHOW": true
+    },
+    "settings": {
+     "action": {
+      "greeting": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true,
+       "greeting_report_permission": {
+        "all": true,
+        "himself": true
+       }
+      }
+     },
+     "IS_SHOW": true
+    },
+    "monitoring": {
+     "action": {
+      "view": false
+     },
+     "IS_SHOW": true
+    },
+    "integration": {
+     "access": {
+      "ZOHO": false,
+      "ZAPIER": {
+       "mms": false,
+       "sms": false,
+       "google_sheet": false,
+       "google_contact": false
+      },
+      "HUBSPOT": false
+     },
+     "action": {
+      "view": false,
+      "action_performed": false
+     },
+     "IS_SHOW": false
+    },
+    "omni_channel": {
+     "access": {
+      "VIBER": true,
+      "FACEBOOK": true,
+      "TELEGRAM": true,
+      "WHATSAPP": true,
+      "INSTAGRAM": true,
+      "upload_files": true
+     },
+     "action": {
+      "edit": false,
+      "send": false,
+      "view": false,
+      "reply": false,
+      "delete": false,
+      "add_team": false,
+      "reaction": false
+     },
+     "IS_SHOW": true
+    },
+    "calling_rates": {
+     "action": {
+      "view": true
+     },
+     "IS_SHOW": true
+    },
+    "account_setting": {
+     "access": {
+      "SITE": {
+       "action": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "USER": {
+       "action": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "is_call": true,
+        "is_chat": true
+       }
+      }
+     },
+     "IS_SHOW": true
+    },
+    "virtual_numbers": {
+     "action": {
+      "buy": true,
+      "view": true,
+      "release": true,
+      "assign_number": true,
+      "set_forwarding": true,
+      "remove_forwarding": true,
+      "update_forwarding": true
+     },
+     "IS_SHOW": true
+    },
+    "monitoring_features": {
+     "access": {
+      "BARGE": false,
+      "HANGUP": false,
+      "LISTEN": false,
+      "WHISPER": false,
+      "INTERCEPT": false
+     },
+     "action": {
+      "barge": false,
+      "hangup": false,
+      "listen": false,
+      "whisper": false,
+      "intercept": false
+     },
+     "IS_SHOW": false
+    },
+    "phone_system_action": {
+     "access": {
+      "IVR": true,
+      "QUEUE": true,
+      "DEPARTMENT": true,
+      "ANNOUNCEMENT": true
+     },
+     "action": {
+      "add": false,
+      "edit": false,
+      "view": false,
+      "delete": false
+     },
+     "IS_SHOW": true
+    },
+    "advance_call_management": {
+     "access": {
+      "MERGE": true,
+      "REALTIME": true,
+      "TRANSFER": true,
+      "RECORDING": false,
+      "CONFERENCE": true,
+      "TRANSCRIPTION": false
+     },
+     "IS_SHOW": true
+    }
+   }
+  }
+ },
+ {
+  "uuid": "b7b0c1d2-e3f4-5678-g9h0-abcdefg01234",
+  "plan_name": "Professional",
+  "description": "Elevate customer experiences with automation, superior service tools, and multi-site management solutions.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 50,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 1,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "BUSINESS",
+  "tier": "Professional",
+  "tier_rank": 3,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Mobile",
+   "Local",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 30,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 90,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 180,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 360,
+    "discount_enabled": true,
+    "discount_price": 270,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {
+   "plan_features": {
+    "ai": {
+     "access": {
+      "CHAT": true,
+      "VOICE": true
+     },
+     "action": {
+      "agent": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "domain": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "knowledge_base": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "chat": {
+     "access": {
+      "CHAT_VIDEO": true,
+      "TEAM_MESSAGE": true,
+      "UPLOAD_FILES": true,
+      "DIRECT_MESSAGE": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "reply": true,
+      "delete": true,
+      "reaction": true,
+      "create_note": true,
+      "create_folder": true
+     },
+     "IS_SHOW": true
+    },
+    "video": {
+     "access": {
+      "CHAT": true,
+      "GRID_VIEW": true,
+      "RECORDING": false,
+      "RAISE_HAND": true,
+      "TEAM_INVITE": true,
+      "CONFERENCING": true,
+      "SHARED_VIDEO": true,
+      "TRANSCRIPTION": false,
+      "SCREEN_SHARING": true
+     },
+     "action": {
+      "edit": true,
+      "view": true,
+      "create": true,
+      "delete": true,
+      "invite": true
+     },
+     "IS_SHOW": true
+    },
+    "billing": {
+     "action": {
+      "view": true,
+      "renew_plan": true,
+      "cancel_plan": true,
+      "change_plan": true,
+      "request_plan": true,
+      "invoice_download": true
+     },
+     "IS_SHOW": true
+    },
+    "contact": {
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "delete": true
+     },
+     "IS_SHOW": true
+    },
+    "reports": {
+     "action": {
+      "sms": true,
+      "call": true,
+      "note": true,
+      "call_recording_listen": false,
+      "sms_report_permission": {
+       "all": true,
+       "team": true,
+       "himself": true
+      },
+      "call_report_permission": {
+       "all": true,
+       "team": true,
+       "himself": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "campaign": {
+     "access": {
+      "POWER_DIALER": false,
+      "PREDICTIVE_DIALER": false,
+      "PROGRESSIVE_DIALER": false
+     },
+     "action": {
+      "add": false,
+      "edit": false,
+      "view": false,
+      "pause": false,
+      "delete": false,
+      "summary": false
+     },
+     "IS_SHOW": false
+    },
+    "messages": {
+     "access": {
+      "FAX": false,
+      "MMS": true,
+      "SMS": true
+     },
+     "action": {
+      "send_fax": false,
+      "send_mms": true,
+      "send_message": true
+     },
+     "IS_SHOW": true
+    },
+    "settings": {
+     "action": {
+      "greeting": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true,
+       "greeting_report_permission": {
+        "all": true,
+        "himself": true
+       }
+      }
+     },
+     "IS_SHOW": true
+    },
+    "monitoring": {
+     "action": {
+      "view": true
+     },
+     "IS_SHOW": true
+    },
+    "integration": {
+     "access": {
+      "ZOHO": true,
+      "ZAPIER": {
+       "mms": true,
+       "sms": true,
+       "google_sheet": false,
+       "google_contact": false
+      },
+      "HUBSPOT": true
+     },
+     "action": {
+      "view": true,
+      "action_performed": true
+     },
+     "IS_SHOW": true
+    },
+    "omni_channel": {
+     "access": {
+      "VIBER": true,
+      "FACEBOOK": true,
+      "TELEGRAM": true,
+      "WHATSAPP": true,
+      "INSTAGRAM": true,
+      "upload_files": true
+     },
+     "action": {
+      "edit": true,
+      "send": true,
+      "view": true,
+      "reply": true,
+      "delete": true,
+      "add_team": true,
+      "reaction": true
+     },
+     "IS_SHOW": true
+    },
+    "calling_rates": {
+     "action": {
+      "view": true
+     },
+     "IS_SHOW": true
+    },
+    "account_setting": {
+     "access": {
+      "SITE": {
+       "action": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "USER": {
+       "action": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "is_call": true,
+        "is_chat": true
+       }
+      }
+     },
+     "IS_SHOW": true
+    },
+    "virtual_numbers": {
+     "action": {
+      "buy": true,
+      "view": true,
+      "release": true,
+      "assign_number": true,
+      "set_forwarding": true,
+      "remove_forwarding": true,
+      "update_forwarding": true
+     },
+     "IS_SHOW": true
+    },
+    "monitoring_features": {
+     "access": {
+      "BARGE": true,
+      "HANGUP": true,
+      "LISTEN": true,
+      "WHISPER": true,
+      "INTERCEPT": true
+     },
+     "action": {
+      "barge": true,
+      "hangup": true,
+      "listen": true,
+      "whisper": true,
+      "intercept": true
+     },
+     "IS_SHOW": true
+    },
+    "phone_system_action": {
+     "access": {
+      "IVR": true,
+      "QUEUE": true,
+      "DEPARTMENT": true,
+      "ANNOUNCEMENT": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "delete": true
+     },
+     "IS_SHOW": true
+    },
+    "advance_call_management": {
+     "access": {
+      "MERGE": true,
+      "REALTIME": true,
+      "TRANSFER": true,
+      "RECORDING": false,
+      "CONFERENCE": true,
+      "TRANSCRIPTION": false
+     },
+     "IS_SHOW": true
+    }
+   }
+  }
+ },
+ {
+  "uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789xyz",
+  "plan_name": "Contact centre Premium",
+  "description": "Leverage extensive functionality with added storage, analytics, and advanced tools for large organizations.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "100.00",
+  "did_count": 4,
+  "credits": "20.0000",
+  "free_calls": 999999999,
+  "free_sms": 1000,
+  "licenses": 3000,
+  "ai_message_free_reply": 8000,
+  "ai_call_free_minutes": 750,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "Y",
+  "pricing_bullets": [],
+  "product_line": "SUPPORT",
+  "tier": "Premium",
+  "tier_rank": 3,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 149,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 447,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 894,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 1788,
+    "discount_enabled": true,
+    "discount_price": 1341,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {
+   "plan_features": {
+    "ai": {
+     "access": {
+      "CHAT": true,
+      "VOICE": true
+     },
+     "action": {
+      "agent": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "domain": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "knowledge_base": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "chat": {
+     "access": {
+      "CHAT_VIDEO": true,
+      "TEAM_MESSAGE": true,
+      "UPLOAD_FILES": true,
+      "DIRECT_MESSAGE": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "reply": true,
+      "delete": true,
+      "reaction": true,
+      "create_note": true,
+      "create_folder": true
+     },
+     "IS_SHOW": true
+    },
+    "video": {
+     "access": {
+      "CHAT": true,
+      "GRID_VIEW": true,
+      "RECORDING": true,
+      "RAISE_HAND": true,
+      "TEAM_INVITE": true,
+      "CONFERENCING": true,
+      "SHARED_VIDEO": true,
+      "TRANSCRIPTION": true,
+      "SCREEN_SHARING": true
+     },
+     "action": {
+      "edit": true,
+      "view": true,
+      "create": true,
+      "delete": true,
+      "invite": true
+     },
+     "IS_SHOW": true
+    },
+    "billing": {
+     "action": {
+      "view": true,
+      "renew_plan": true,
+      "cancel_plan": true,
+      "change_plan": true,
+      "request_plan": true,
+      "invoice_download": true
+     },
+     "IS_SHOW": true
+    },
+    "contact": {
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "delete": true
+     },
+     "IS_SHOW": true
+    },
+    "reports": {
+     "action": {
+      "sms": true,
+      "call": true,
+      "note": true,
+      "call_recording_listen": true,
+      "sms_report_permission": {
+       "all": false,
+       "team": false,
+       "himself": true
+      },
+      "call_report_permission": {
+       "all": false,
+       "team": false,
+       "himself": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "campaign": {
+     "access": {
+      "POWER_DIALER": true,
+      "PREDICTIVE_DIALER": true,
+      "PROGRESSIVE_DIALER": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "pause": true,
+      "delete": true,
+      "summary": true
+     },
+     "IS_SHOW": true
+    },
+    "messages": {
+     "access": {
+      "FAX": true,
+      "MMS": true,
+      "SMS": true
+     },
+     "action": {
+      "send_fax": true,
+      "send_mms": true,
+      "send_message": true
+     },
+     "IS_SHOW": true
+    },
+    "settings": {
+     "action": {
+      "greeting": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true,
+       "greeting_report_permission": {
+        "all": false,
+        "himself": true
+       }
+      }
+     },
+     "IS_SHOW": true
+    },
+    "monitoring": {
+     "action": {
+      "view": true
+     },
+     "IS_SHOW": true
+    },
+    "integration": {
+     "access": {
+      "ZOHO": true,
+      "ZAPIER": {
+       "mms": true,
+       "sms": true,
+       "google_sheet": true,
+       "google_contact": true
+      },
+      "HUBSPOT": true
+     },
+     "action": {
+      "view": true,
+      "action_performed": true
+     },
+     "IS_SHOW": true
+    },
+    "omni_channel": {
+     "access": {
+      "VIBER": true,
+      "FACEBOOK": true,
+      "TELEGRAM": true,
+      "WHATSAPP": true,
+      "INSTAGRAM": true,
+      "upload_files": true
+     },
+     "action": {
+      "edit": true,
+      "send": true,
+      "view": true,
+      "reply": true,
+      "delete": true,
+      "add_team": true,
+      "reaction": true
+     },
+     "IS_SHOW": true
+    },
+    "calling_rates": {
+     "action": {
+      "view": true
+     },
+     "IS_SHOW": true
+    },
+    "account_setting": {
+     "access": {
+      "SITE": {
+       "action": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "USER": {
+       "action": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "is_call": true,
+        "is_chat": true
+       }
+      }
+     },
+     "IS_SHOW": true
+    },
+    "virtual_numbers": {
+     "action": {
+      "buy": true,
+      "view": true,
+      "release": true,
+      "assign_number": true,
+      "set_forwarding": true,
+      "remove_forwarding": true,
+      "update_forwarding": true
+     },
+     "IS_SHOW": true
+    },
+    "monitoring_features": {
+     "access": {
+      "BARGE": true,
+      "HANGUP": true,
+      "LISTEN": true,
+      "WHISPER": true,
+      "INTERCEPT": true
+     },
+     "action": {
+      "barge": true,
+      "hangup": true,
+      "listen": true,
+      "whisper": true,
+      "intercept": true
+     },
+     "IS_SHOW": true
+    },
+    "phone_system_action": {
+     "access": {
+      "IVR": true,
+      "QUEUE": true,
+      "DEPARTMENT": true,
+      "ANNOUNCEMENT": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "delete": true
+     },
+     "IS_SHOW": true
+    },
+    "advance_call_management": {
+     "access": {
+      "MERGE": true,
+      "REALTIME": true,
+      "TRANSFER": true,
+      "RECORDING": true,
+      "CONFERENCE": true,
+      "TRANSCRIPTION": true
+     },
+     "IS_SHOW": true
+    }
+   }
+  }
+ },
+ {
+  "uuid": "f14e3ce4-abe1-47fc-9b9e-b366759a38bf",
+  "plan_name": "Enterprise",
+  "description": "This is a custom demo plan",
+  "is_trial": 1,
+  "trial_period": 7,
+  "free_storage": "2.00",
+  "did_count": 10,
+  "credits": "5.0000",
+  "free_calls": 0,
+  "free_sms": 0,
+  "licenses": 0,
+  "ai_message_free_reply": 200,
+  "ai_call_free_minutes": 20,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "BUSINESS",
+  "tier": "Enterprise",
+  "tier_rank": 4,
+  "billing_model": "QUOTE",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 25,
+    "discount_enabled": true,
+    "discount_price": 19.99,
+    "discount": 20
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 75,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 150,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 300,
+    "discount_enabled": true,
+    "discount_price": 17.99,
+    "discount": 94
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "United Arab Emirates",
+    "country_code_iso2": "AE"
+   },
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United Kingdom",
+    "country_code_iso2": "GB"
+   },
+   {
+    "country_name": "India",
+    "country_code_iso2": "IN"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {
+   "plan_features": {
+    "ai": {
+     "access": {
+      "CHAT": true,
+      "VOICE": true
+     },
+     "action": {
+      "agent": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "domain": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "knowledge_base": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "chat": {
+     "access": {
+      "CHAT_VIDEO": true,
+      "TEAM_MESSAGE": true,
+      "UPLOAD_FILES": true,
+      "DIRECT_MESSAGE": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "reply": true,
+      "delete": true,
+      "reaction": true,
+      "create_note": true,
+      "create_folder": true
+     },
+     "IS_SHOW": true
+    },
+    "video": {
+     "access": {
+      "CHAT": true,
+      "GRID_VIEW": true,
+      "RECORDING": true,
+      "RAISE_HAND": true,
+      "TEAM_INVITE": true,
+      "CONFERENCING": true,
+      "SHARED_VIDEO": true,
+      "TRANSCRIPTION": true,
+      "SCREEN_SHARING": true
+     },
+     "action": {
+      "edit": true,
+      "view": true,
+      "create": true,
+      "delete": true,
+      "invite": true
+     },
+     "IS_SHOW": true
+    },
+    "billing": {
+     "action": {
+      "view": true,
+      "renew_plan": true,
+      "cancel_plan": true,
+      "change_plan": true,
+      "request_plan": true,
+      "invoice_download": true
+     },
+     "IS_SHOW": true
+    },
+    "contact": {
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "delete": true
+     },
+     "IS_SHOW": true
+    },
+    "reports": {
+     "action": {
+      "sms": true,
+      "call": true,
+      "note": true,
+      "call_recording_listen": true,
+      "sms_report_permission": {
+       "all": false,
+       "team": false,
+       "himself": true
+      },
+      "call_report_permission": {
+       "all": false,
+       "team": false,
+       "himself": true
+      }
+     },
+     "IS_SHOW": true
+    },
+    "campaign": {
+     "lead": {
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true
+      }
+     },
+     "access": {
+      "POWER_DIALER": true,
+      "PREDICTIVE_DIALER": true,
+      "PROGRESSIVE_DIALER": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "pause": true,
+      "delete": true,
+      "summary": true
+     },
+     "script": {
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true
+      }
+     },
+     "IS_SHOW": true,
+     "disposition": {
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true
+      }
+     }
+    },
+    "messages": {
+     "access": {
+      "FAX": true,
+      "MMS": true,
+      "SMS": true
+     },
+     "action": {
+      "send_fax": true,
+      "send_mms": true,
+      "send_message": true
+     },
+     "IS_SHOW": true
+    },
+    "settings": {
+     "action": {
+      "greeting": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true,
+       "greeting_report_permission": {
+        "all": false,
+        "himself": true
+       }
+      }
+     }
+    },
+    "monitoring": {
+     "action": {
+      "view": true
+     }
+    },
+    "integration": {
+     "access": {
+      "ZOHO": true,
+      "ZAPIER": {
+       "mms": true,
+       "sms": true,
+       "google_sheet": true,
+       "google_contact": true
+      },
+      "HUBSPOT": true
+     },
+     "action": {
+      "view": true,
+      "action_performed": true
+     },
+     "IS_SHOW": true
+    },
+    "omni_channel": {
+     "access": {
+      "VIBER": true,
+      "FACEBOOK": true,
+      "TELEGRAM": true,
+      "WHATSAPP": true,
+      "INSTAGRAM": true,
+      "upload_files": true
+     },
+     "action": {
+      "edit": true,
+      "send": true,
+      "view": true,
+      "reply": true,
+      "delete": true,
+      "add_team": true,
+      "reaction": true
+     },
+     "IS_SHOW": true
+    },
+    "calling_rates": {
+     "action": {
+      "view": true
+     },
+     "IS_SHOW": true
+    },
+    "account_setting": {
+     "SITE": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      }
+     },
+     "USER": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true,
+       "is_call": true,
+       "is_chat": true
+      }
+     }
+    },
+    "virtual_numbers": {
+     "action": {
+      "buy": true,
+      "view": true,
+      "release": true,
+      "assign_number": true,
+      "set_forwarding": true,
+      "remove_forwarding": true,
+      "update_forwarding": true
+     }
+    },
+    "monitoring_features": {
+     "access": {
+      "BARGE": true,
+      "HANGUP": true,
+      "LISTEN": true,
+      "WHISPER": true
+     },
+     "action": {
+      "barge": true,
+      "hangup": true,
+      "listen": true,
+      "whisper": true
+     },
+     "IS_SHOW": true
+    },
+    "phone_system_action": {
+     "access": {
+      "IVR": true,
+      "QUEUE": true,
+      "DEPARTMENT": true,
+      "ANNOUNCEMENT": true
+     },
+     "action": {
+      "add": true,
+      "edit": true,
+      "view": true,
+      "delete": true
+     },
+     "IS_SHOW": true
+    },
+    "advance_call_management": {
+     "access": {
+      "MERGE": true,
+      "REALTIME": true,
+      "TRANSFER": true,
+      "RECORDING": true,
+      "CONFERENCE": true,
+      "TRANSCRIPTION": true
+     }
+    }
+   }
+  }
+ },
+ {
+  "uuid": "9b443a78-c5d2-460a-a45d-bc8895a4b1ea",
+  "plan_name": "Basic",
+  "description": "No monthly fee. Pay for the numbers you keep and the calls you make.",
+  "is_trial": 0,
+  "trial_period": null,
+  "free_storage": "0.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 0,
+  "free_sms": 0,
+  "licenses": null,
+  "ai_message_free_reply": 0,
+  "ai_call_free_minutes": 0,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "BUSINESS",
+  "tier": "Basic",
+  "tier_rank": 1,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": null,
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": null
+ },
+ {
+  "uuid": "1cdcecc5-198c-478b-9aeb-71a198f07fc9",
+  "plan_name": "Contact centre Essentials",
+  "description": "Everything a small support team needs to answer, queue and route customer calls.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "SUPPORT",
+  "tier": "Essentials",
+  "tier_rank": 1,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 79,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 237,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 474,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 948,
+    "discount_enabled": true,
+    "discount_price": 711,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ },
+ {
+  "uuid": "d38453e1-8660-4b30-b5da-6c8ddddc6375",
+  "plan_name": "Contact centre Advanced",
+  "description": "Adds skills-based routing, coaching and deeper reporting for a growing support desk.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 1,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "SUPPORT",
+  "tier": "Advanced",
+  "tier_rank": 2,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 115,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 345,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 690,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 1380,
+    "discount_enabled": true,
+    "discount_price": 1035,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ },
+ {
+  "uuid": "9387007c-c40c-4201-a46d-55edd4b7d240",
+  "plan_name": "Sales dialer Essentials",
+  "description": "A simple outbound dialer for a small sales team working one list at a time.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "SELL",
+  "tier": "Essentials",
+  "tier_rank": 1,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 39,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 117,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 234,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 468,
+    "discount_enabled": true,
+    "discount_price": 351,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ },
+ {
+  "uuid": "3ccbe309-ddba-4428-ae4f-88ec694c08f4",
+  "plan_name": "Sales dialer Advanced",
+  "description": "Power and preview dialing with campaign pacing for a full sales floor.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 1,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "SELL",
+  "tier": "Advanced",
+  "tier_rank": 2,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 89,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 267,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 534,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 1068,
+    "discount_enabled": true,
+    "discount_price": 801,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ },
+ {
+  "uuid": "3e0bbb0d-b9ee-40e1-9a4e-8f48967c2f0c",
+  "plan_name": "Sales dialer Premium",
+  "description": "Predictive dialing, live monitoring and the full campaign toolkit.",
+  "is_trial": 1,
+  "trial_period": 14,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "Y",
+  "pricing_bullets": null,
+  "product_line": "SELL",
+  "tier": "Premium",
+  "tier_rank": 3,
+  "billing_model": "PER_SEAT",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 149,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 447,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 894,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 1788,
+    "discount_enabled": true,
+    "discount_price": 1341,
+    "discount": 25
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ },
+ {
+  "uuid": "42633350-223f-4a81-819a-1668682f1093",
+  "plan_name": "AI agent Starter pool",
+  "description": "An AI agent that handles a thousand customer conversations a month.",
+  "is_trial": 0,
+  "trial_period": 0,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "N",
+  "pricing_bullets": null,
+  "product_line": "AI",
+  "tier": "Starter pool",
+  "tier_rank": 1,
+  "billing_model": "POOL",
+  "pool_size": 1000,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 99,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 297,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 594,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 1188,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ },
+ {
+  "uuid": "b27d795a-d6b1-4c66-abbc-3171643edca7",
+  "plan_name": "AI agent Growth pool",
+  "description": "An AI agent pool sized for five thousand conversations a month.",
+  "is_trial": 0,
+  "trial_period": 0,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 1,
+  "trial_requires_card": "N",
+  "pricing_bullets": null,
+  "product_line": "AI",
+  "tier": "Growth pool",
+  "tier_rank": 2,
+  "billing_model": "POOL",
+  "pool_size": 5000,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 399,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 1197,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 2394,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 4788,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ },
+ {
+  "uuid": "a0ef42e4-9133-4c1c-9d80-c9072506dd78",
+  "plan_name": "AI agent Scale",
+  "description": "AI agents at any volume, priced for your own traffic.",
+  "is_trial": 0,
+  "trial_period": 0,
+  "free_storage": "25.00",
+  "did_count": 0,
+  "credits": "0.0000",
+  "free_calls": 999999999,
+  "free_sms": 500,
+  "licenses": 500,
+  "ai_message_free_reply": 2500,
+  "ai_call_free_minutes": 250,
+  "show_on_pricing": 1,
+  "sort_order": 0,
+  "is_popular": 0,
+  "trial_requires_card": "N",
+  "pricing_bullets": null,
+  "product_line": "AI",
+  "tier": "Scale",
+  "tier_rank": 3,
+  "billing_model": "QUOTE",
+  "pool_size": null,
+  "min_seats": 1,
+  "status": "A",
+  "did_number_type": [
+   "Local",
+   "Mobile",
+   "Toll Free"
+  ],
+  "cost": [
+   {
+    "type": "MONTHLY",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "QUARTERLY",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "SIX_MONTH",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   },
+   {
+    "type": "YEARLY",
+    "original_price": 0,
+    "discount_enabled": false,
+    "discount_price": 0,
+    "discount": 0
+   }
+  ],
+  "call_countries": [
+   {
+    "country_name": "Canada",
+    "country_code_iso2": "CA"
+   },
+   {
+    "country_name": "United States",
+    "country_code_iso2": "US"
+   }
+  ],
+  "features": {}
+ }
+]

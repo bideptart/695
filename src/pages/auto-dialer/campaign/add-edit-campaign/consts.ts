@@ -40,6 +40,10 @@ export const PREVIW_INITIALS = {
        filled in on screen and silently ignored. Three is the ordinary starting
        point for outbound calling; an existing campaign keeps whatever it saved. */
     max_attempt_per_record: 3,
+    /* At most this many attempts on one lead in one day; 0 = no daily cap. */
+    max_attempts_per_day: 0,
+    /* 1 (lowest) to 10 (highest): which campaign gets a free agent first when several want one. */
+    priority: 5,
     default_retry_period: 3,
     default_retry_period_type: {
       label: 'Minutes',

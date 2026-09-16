@@ -28,24 +28,18 @@
  * switched on at all.
  *
  * ---------------------------------------------------------------------------
- * HONESTY: THIS IS NOT FRAUD PROTECTION.
+ * WHAT ENFORCES IT. Since 13 Sep 2026 the call switch judges every menu key
+ * that dials out (router: menu_key_outside_refusal, on the "number" transfer
+ * context): a stored `allowed: false` refuses the call, `domestic_only: true`
+ * refuses a number outside the company's own country, and the same high-risk
+ * and international refusals an after-ring outside number gets apply. A tenant
+ * that never saved the setting is allowed, exactly as before.
  *
- * This hook runs in the browser. The save endpoint accepts a menu whose key
- * forwards to any number in the world whatever this file thinks — the IVR
- * payload is posted by `upsertIVR`
- * (src/pages/admin-settings/phone-systems/ivr-menus/add-edit-ivr/index.tsx:129-136,
- * :242) and nothing in that path consults these settings. Anyone who can open
- * dev tools, or call the API directly, can still create the route.
- *
- * What it actually buys is real but modest: an administrator who is not meant
- * to build a dial-out menu key stops being offered one, and if they type a
- * foreign number into a domestic-only account they are told why before they
- * save. It stops the accident, not the attacker.
- *
- * The gate that stops toll fraud has to live in the call switch, where the
- * outbound leg is set up, or at minimum in the save endpoint. Until it does, an
- * admin who turns this off is warned, not protected. Do not describe this hook
- * as enforcement anywhere a customer will read it.
+ * This hook is the browser half only: it withdraws the option so an admin who
+ * is not meant to build a dial-out key is not offered one, and it explains a
+ * foreign number before the save. The save endpoint still accepts any number,
+ * so a key can exist that the switch will refuse at call time; the switch, not
+ * this file, is the protection.
  * ---------------------------------------------------------------------------
  *
  * A MISSING COMPANY RECORD ALLOWS EVERYTHING. This is the part that could break

@@ -45,6 +45,12 @@ export interface CreateNewContactProps {
   prefillPhone?: string;
   /** Extra fields to pre-fill when creating a contact, e.g. captured by the browser extension. */
   prefill?: ContactPrefill;
+  /**
+   * The group the record should land in when the form opens on a new record.
+   * Set when the form is opened from inside a lead list, so a lead added there
+   * belongs to that list without the person having to pick it again.
+   */
+  defaultGroup?: { label: string; value: string } | null;
   hideCancelButton?: boolean;
 }
 

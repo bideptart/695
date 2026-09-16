@@ -20,6 +20,15 @@ const isTollFreeNumberType = (numberType: any) => {
   );
 };
 
+/* A number picked from the list is the whole answer to step 1. State, area
+   code and prefix only narrow a carrier search, and the form hides all three
+   once numbers come from our own stock - so requiring them then asks for a
+   field that is not on screen ("State is required." with no State box). They
+   still apply when nothing is picked, where the prefix is what gets ordered. */
+const hasPickedNumber = (schemaContext: any) =>
+  Array.isArray(schemaContext?.current?.virtualNumbers) &&
+  schemaContext.current.virtualNumbers.length > 0;
+
 const shouldRequireStateAndAreaCode = (location: any, numberType: any) => {
   if (!location?.region_available) {
     return false;
@@ -151,7 +160,7 @@ export const GETSCHEMA: Record<1 | 2 | 3, yup.ObjectSchema<any>> = {
     state: yup.mixed().when('$schemaContext', {
       is: (schemaContext: any) => {
         const { location, numberType } = schemaContext?.current || {};
-        return shouldRequireStateAndAreaCode(location, numberType);
+        return !hasPickedNumber(schemaContext) && shouldRequireStateAndAreaCode(location, numberType);
       },
       then: () =>
         yup.object({
@@ -162,7 +171,7 @@ export const GETSCHEMA: Record<1 | 2 | 3, yup.ObjectSchema<any>> = {
     areaCode: yup.mixed().when('$schemaContext', {
       is: (schemaContext: any) => {
         const { location, numberType } = schemaContext?.current || {};
-        return shouldRequireStateAndAreaCode(location, numberType);
+        return !hasPickedNumber(schemaContext) && shouldRequireStateAndAreaCode(location, numberType);
       },
       then: () =>
         yup.object({
@@ -170,8 +179,13 @@ export const GETSCHEMA: Record<1 | 2 | 3, yup.ObjectSchema<any>> = {
         }),
       otherwise: () => yup.mixed().nullable().notRequired(),
     }),
-    groupId: yup.object({
-      value: yup.string().required('Prefix is required'),
+    groupId: yup.mixed().when('$schemaContext', {
+      is: (schemaContext: any) => !hasPickedNumber(schemaContext),
+      then: () =>
+        yup.object({
+          value: yup.string().required('Prefix is required'),
+        }),
+      otherwise: () => yup.mixed().nullable().notRequired(),
     }),
     virtualNumbers: yup.array().when('$schemaContext', {
       is: (schemaContext: any) => {

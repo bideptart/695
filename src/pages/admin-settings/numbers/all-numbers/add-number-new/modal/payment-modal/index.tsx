@@ -65,6 +65,17 @@ const PaymentModal = ({
     mutationFn: didCompleteProcess,
   });
 
+  /* A declined 3DS challenge used to close this modal and stop there - no
+     toast, no message, nothing. The bookkeeping call below only tells the
+     server the charge didn't go through; it says nothing to the person who
+     was just declined, so that had to be said here regardless of whether the
+     bookkeeping call itself succeeds. */
+  const notifyPaymentFailed = () =>
+    handleAlert({
+      text: 'The payment was not completed, so no number was purchased. Please try again.',
+      type: 'error',
+    });
+
   const isApiLoad = [isPending, didCompletePending].some((v) => v);
 
   useEffect(() => {
@@ -91,6 +102,7 @@ const PaymentModal = ({
     const failedPaymentData = paymentData.current;
     paymentData.current = null;
     setModalState(false);
+    notifyPaymentFailed();
 
     if (!failedPaymentData) return;
 
@@ -191,8 +203,7 @@ const PaymentModal = ({
             <PaymentScreen
               ref={paymentRef}
               onSuccessPayment={onSuccessPayment}
-              submitButtonText={`Pay $${amount || 0}`}
-              // submitButtonText={`Pay $${getPriceWithTax()}`}
+              submitButtonText={`Pay $${amount || 0} due today`}
               isSavedPaymentCard={false}
               onSuccess3dsPayment={() => handle3DSSuccess()}
               onFailure3dsPayment={handle3DSFailure}
