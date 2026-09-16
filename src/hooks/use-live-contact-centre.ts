@@ -31,6 +31,12 @@ import {
  */
 
 export const KPI_REFRESH_MS = 2000;
+
+/* The per-agent day totals refresh on their own, slower clock. The report they
+   come from runs one database query per extension, so it cannot ride the
+   2-second live interval without putting the database under real load for a
+   figure that only counts whole days. See the query for the full reasoning. */
+export const AGENT_STATS_REFRESH_MS = 30000;
 /** The service-level series is a grouped query over the range; a slower beat is plenty. */
 const SERIES_REFRESH_MS = 30000;
 
@@ -137,38 +143,82 @@ export const useLiveContactCentre = (selectedRange: any) => {
     refetchInterval: KPI_REFRESH_MS,
   });
 
+  /* The report is computed one extension at a time and it will not guess:
+     `extensions` is REQUIRED by its schema, and a body without it is refused
+     with 422 "Extensions is required" before the request even reaches auth.
+     This screen never sent it, so the call failed on every load and every
+     per-agent figure below - handled, average handle time, incoming, outgoing,
+     talk time - has been showing zero for everyone. The failure was invisible
+     because the gateway answers 200 with an empty body rather than passing the
+     422 on, so nothing ever turned red. Proven against the running service on
+     16 Sep 2026: without this key 422, with it the request gets as far as auth. */
+  const rosterExtensions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          roster
+            .map((user: any) => String(user?.extension ?? '').trim())
+            .filter((extension: string) => extension.length > 0),
+        ),
+      ),
+    [roster],
+  );
+
   const { data: agentStatsRows = [] } = useQuery({
-    queryKey: ['performanceAgentReportList', selectedRange],
+    /* The extensions are part of the key: ask for a different set of people and
+       that is a different answer, not a cached one. */
+    queryKey: ['performanceAgentReportList', selectedRange, rosterExtensions],
+    /* Nothing to ask about until the roster has arrived, and an empty array is
+       refused by the same schema rule. */
+    enabled: rosterExtensions.length > 0,
     queryFn: () =>
       callReportAgentList({
         page: 1,
         limit: 200,
         timezone: browserTimezone,
         filter_date: selectedRange,
+        extensions: rosterExtensions,
         /* No `filter` key. The agents report rejects it outright - the screen
            showed a red '"filter" is not allowed' every time this view opened -
            and an empty array filtered nothing anyway. */
       }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
-    refetchInterval: KPI_REFRESH_MS,
+    /* NOT the 2-second KPI interval. The report runs ONE database query per
+       extension, so at 2 seconds a fifteen-person company would issue about
+       seven queries a second per open tab, and a two-hundred-person one about
+       a hundred - multiplied by every supervisor watching. These are whole-day
+       totals; they do not change meaningfully inside half a minute, and the
+       live part of this screen (who is on a call, who is available) comes from
+       the socket feed, not from here. Switching the call on at the KPI rate
+       would have turned a silently broken feature into a database problem. */
+    refetchInterval: AGENT_STATS_REFRESH_MS,
+    staleTime: AGENT_STATS_REFRESH_MS,
   });
 
-  const agentStatsByName = useMemo(() => {
+  /* Keyed by EXTENSION, which is what the report is computed per and what
+     uniquely identifies somebody. This used to key on the person's full name,
+     which is not unique: this one company has five accounts called "Test", so
+     all five collapsed onto one entry and showed each other's figures.
+
+     The report returns its numbers at the top level of the row. An older shape
+     nested them under `stats`, so both are read rather than assuming one and
+     silently reporting zero against the other. */
+  const agentStatsByExtension = useMemo(() => {
     const map: Record<string, any> = {};
     agentStatsRows.forEach((row: any) => {
-      const key = `${row?.first_name || ''} ${row?.last_name || ''}`.trim().toLowerCase();
-      if (key) map[key] = row?.stats || {};
+      const key = String(row?.extension ?? '').trim();
+      if (key) map[key] = row?.stats && typeof row.stats === 'object' ? row.stats : row;
     });
     return map;
   }, [agentStatsRows]);
 
   const agentRows = useMemo(
     () =>
-      roster.map((user: any) => {
-        const key = `${user?.first_name || ''} ${user?.last_name || ''}`.trim().toLowerCase();
-        return { ...user, stats: agentStatsByName[key] || {} };
-      }),
-    [roster, agentStatsByName],
+      roster.map((user: any) => ({
+        ...user,
+        stats: agentStatsByExtension[String(user?.extension ?? '').trim()] || {},
+      })),
+    [roster, agentStatsByExtension],
   );
   const isAgentsLoading = isRosterLoading;
 
