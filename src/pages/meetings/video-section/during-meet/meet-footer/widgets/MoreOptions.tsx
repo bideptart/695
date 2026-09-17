@@ -7,6 +7,7 @@ import {
   ImageIcon,
   LucideUserPlus,
   Subtitles,
+  Gauge,
   Lock,
   MonitorOff,
   MonitorUp,
@@ -16,6 +17,17 @@ import {
   View,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+
+const videoQualityOptions: Array<{
+  label: string;
+  hint: string;
+  value: 'auto' | 'low' | 'standard' | 'high';
+}> = [
+  { label: 'Auto', hint: 'Adjusts with meeting size', value: 'auto' },
+  { label: 'Low', hint: '180p · saves data', value: 'low' },
+  { label: 'Standard', hint: '360p', value: 'standard' },
+  { label: 'High', hint: '720p', value: 'high' },
+];
 
 const subtitleLanguageOptions: Array<{ label: string; value: 'en' | 'hi' | 'es' }> = [
   { label: 'English', value: 'en' },
@@ -59,6 +71,8 @@ const MoreOptions = ({
     isScreenShareRestricted,
     toggleScreenShareRestriction,
     clearPresentationFocus,
+    videoQualityPreference,
+    setVideoQualityPreference,
     isScreenShareEnabled,
     participantsListing,
   } = useJitsi();
@@ -322,6 +336,42 @@ const MoreOptions = ({
               </div>
             </div>
           </button>
+
+          <div className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left">
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-8 rounded-lg bg-violet-100 flex items-center justify-center">
+                <Gauge className="w-4 h-4 text-violet-700" />
+              </span>
+              <div>
+                <p className={labelClass}>Video quality</p>
+                <p className={descClass}>
+                  {videoQualityPreference === 'auto'
+                    ? 'Automatic — drops as the meeting grows'
+                    : `Fixed at ${videoQualityOptions.find((o) => o.value === videoQualityPreference)?.hint || ''}`}
+                </p>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5 pl-11">
+              {videoQualityOptions.map((option) => {
+                const isActive = videoQualityPreference === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    title={option.hint}
+                    className={`rounded-md border px-2 py-1 text-xs ${
+                      isActive
+                        ? 'border-violet-300 bg-violet-50 text-violet-700 font-medium'
+                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                    }`}
+                    onClick={() => setVideoQualityPreference(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {isHost && (
             <>

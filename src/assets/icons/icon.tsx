@@ -206,6 +206,7 @@ export const iconMap: Record<IconType, (typeof Icons)[keyof typeof Icons]> = {
   QuestionIcon: Icons.QuestionIcon,
   ApplyTemplates: Icons.ApplyTemplates,
   LocationIcon: Icons.LocationIcon,
+  LocationPinLine: Icons.LocationPinLine,
   ChangeSite: Icons.ChangeSite,
   PlayLine: Icons.PlayLine,
   Play: Icons.Play,

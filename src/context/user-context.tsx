@@ -1,6 +1,7 @@
 import { SESSION_NAME } from '@/lib/utils';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import { getUserDetails } from '@/services/api';
+import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -40,7 +41,10 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
 
   const [isConnectedToInternet, setIsConnectedToInternet] = useState<boolean>(navigator.onLine);
   const [isDialerEnable, setIsDialerEnable] = useState<boolean>(false);
-  const lastSyncedDataRef = useRef<unknown>(null);
+  const lastSyncedDataRef = useRef<{ userDetails: unknown; selfProfile: unknown }>({
+    userDetails: null,
+    selfProfile: null,
+  });
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['getUsersDetails'],
@@ -57,6 +61,18 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     // extension changes, and the relay password is read fresh for each new call.
     refetchInterval: TURN_CREDENTIAL_REFRESH_MS,
     refetchIntervalInBackground: true,
+  });
+
+  /* `getUserDetails` remains the broad session/bootstrap response, but it can
+     lag behind a profile edit. Overlay the central self-profile so every UI
+     consumer (including Jitsi) observes the authoritative name and version. */
+  const { data: selfProfile } = useQuery({
+    queryKey: SELF_PROFILE_QUERY_KEY,
+    queryFn: fetchSelfProfile,
+    enabled: Boolean(user?.token) || Boolean(localStorage.getItem(SESSION_NAME)),
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
   });
 
   const hasStoredSession = Boolean(localStorage.getItem(SESSION_NAME));
@@ -106,12 +122,28 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    if (data && lastSyncedDataRef.current !== data) {
-      lastSyncedDataRef.current = data;
-      handleSetUser({ ...data, token: localStorage.getItem(SESSION_NAME) });
+    const previous = lastSyncedDataRef.current;
+    if (data && (previous.userDetails !== data || previous.selfProfile !== selfProfile)) {
+      lastSyncedDataRef.current = { userDetails: data, selfProfile };
+      const centralIdentity = selfProfile?.uuid && selfProfile.uuid === (data as any)?.uuid
+        ? {
+            first_name: selfProfile.first_name,
+            last_name: selfProfile.last_name,
+            job_title: selfProfile.job_title,
+            pronouns: selfProfile.pronouns,
+            interface_language: selfProfile.interface_language,
+            profile_version: selfProfile.profile_version,
+          }
+        : {};
+      handleSetUser({
+        ...data,
+        user_info: { ...(data as any)?.user_info, ...centralIdentity },
+        profile_version: selfProfile?.profile_version ?? (data as any)?.profile_version,
+        token: localStorage.getItem(SESSION_NAME),
+      });
       setHasHydratedStoredUser(true);
     }
-  }, [data, isError, isFetching]);
+  }, [data, selfProfile, isError, isFetching]);
 
   return (
     <UserContext.Provider

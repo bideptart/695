@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useDebounce from '@/hooks/use-debounce';
 import { Ic } from '@/components/mcm/icons';
@@ -47,7 +47,30 @@ import AssignCallerIdModal from '@/pages/admin-settings/people/add-users/assign-
 import AddUsers from '@/pages/admin-settings/people/add-users';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
-import { UserPlus, X } from 'lucide-react';
+import {
+  History,
+  MoreHorizontal,
+  PauseCircle,
+  Pencil,
+  PhoneOff,
+  PhoneOutgoing,
+  PlayCircle,
+  Send,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { buildRosterCsv, rosterFileName, toExportRow } from '@/lib/user-roster-export';
 
@@ -135,6 +158,85 @@ const compareBy = (key: SortKey, desc: boolean) => (left: any, right: any) => {
  * whole-roster load, so the first name in the list is the first name in the
  * company rather than the first on page one.
  */
+type PersonAction = {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  onSelect: () => void;
+  /* A reason the action is not allowed on this person; shown on hover. */
+  lock?: string | null;
+  danger?: boolean;
+  separated?: boolean;
+};
+
+/* The account actions for one row, behind a "More" button after the four
+   contact ones. Falsy entries are the permission checks that did not pass.
+   Each item is labelled; a locked one stays in the list, greyed, with the
+   reason under it. Suspend/Reactivate and Remove sit below a divider, Remove
+   in red. `modal={false}` so the dialog an item opens is not left with the
+   page's pointer events switched off. */
+const PersonRowActions = ({
+  items,
+  name,
+}: {
+  items: Array<PersonAction | false | '' | null | undefined>;
+  name: string;
+}) => {
+  const list = items.filter((item): item is PersonAction => Boolean(item));
+  if (!list.length) return null;
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger
+        className="mcm-rowact mcm-rowact-more"
+        aria-label={`More actions for ${name}`}
+        title="More actions"
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        sideOffset={6}
+        collisionPadding={16}
+        className="max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.25)]"
+      >
+        <DropdownMenuLabel className="truncate px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+          {name}
+        </DropdownMenuLabel>
+        {list.map((item, index) => {
+          const ItemIcon = item.icon;
+          return (
+            <Fragment key={item.key}>
+              {item.separated && index > 0 && !list[index - 1]?.separated ? (
+                <DropdownMenuSeparator className="my-1 bg-gray-100" />
+              ) : null}
+              <DropdownMenuItem
+                disabled={Boolean(item.lock)}
+                onSelect={item.onSelect}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 text-[13px] ${
+                  item.danger
+                    ? 'text-red-600 focus:bg-red-50 focus:text-red-700'
+                    : 'text-gray-700 focus:bg-gray-100 focus:text-gray-900'
+                }`}
+              >
+                <ItemIcon
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${item.danger ? 'text-red-500' : 'text-gray-400'}`}
+                  strokeWidth={1.75}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block">{item.label}</span>
+                  {item.lock ? (
+                    <span className="block text-[11.5px] leading-snug text-gray-400">{item.lock}</span>
+                  ) : null}
+                </span>
+              </DropdownMenuItem>
+            </Fragment>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
 const SortHeader = ({
   sortKey,
   label,
@@ -652,17 +754,13 @@ const People = () => {
 
         {/* Two views of the same roster: the people here now, and the people
             removed in the last 72 hours who can still be brought back. */}
-        <div
-          className="flex items-center gap-1"
-          role="tablist"
-          aria-label="People or removed people"
-          style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}
-        >
+        <div className="mcm-people-tabsrow">
+        <div className="mcm-segtabs" role="tablist" aria-label="People or removed people">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'people'}
-            className={tab === 'people' ? 'mini solid' : 'mini'}
+            className={tab === 'people' ? 'is-on' : ''}
             onClick={() => setTab('people')}
           >
             <Ic n="users" size={12} />
@@ -672,7 +770,7 @@ const People = () => {
             type="button"
             role="tab"
             aria-selected={tab === 'removed'}
-            className={tab === 'removed' ? 'mini solid' : 'mini'}
+            className={tab === 'removed' ? 'is-on' : ''}
             title="People removed in the last 72 hours, who can still be restored"
             onClick={() => setTab('removed')}
           >
@@ -680,37 +778,48 @@ const People = () => {
             Removed
           </button>
         </div>
+        </div>
 
         {/* What can be done to several people at once. It appears only when
             something is selected, and it names the number so nobody acts on a
             selection they have forgotten about. */}
         {tab === 'people' && canBulk && selected.size ? (
-          <div className="mcm-bulkbar">
-            <span className="num" style={{ fontWeight: 800 }}>
-              {selected.size} selected
+          <div className="mcm-bulkbar mcm-bulkbar-v2">
+            <span className="mcm-bulk-count">
+              <span className="mcm-bulk-num">{selected.size}</span>
+              selected
             </span>
+            <span className="mcm-bulk-sep" aria-hidden="true" />
             {canEdit ? (
-              <button type="button" className="mini" onClick={() => setBulkAction('role')}>
+              <button type="button" className="mcm-bulk-btn" onClick={() => setBulkAction('role')}>
+                <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.9} />
                 Change role
               </button>
             ) : null}
             {canEdit ? (
-              <button type="button" className="mini" onClick={() => setBulkAction('suspend')}>
+              <button type="button" className="mcm-bulk-btn" onClick={() => setBulkAction('suspend')}>
+                <PauseCircle className="h-3.5 w-3.5" strokeWidth={1.9} />
                 Suspend
               </button>
             ) : null}
             {canDelete ? (
-              <button type="button" className="mini danger" onClick={() => setBulkAction('delete')}>
+              <button
+                type="button"
+                className="mcm-bulk-btn is-danger"
+                onClick={() => setBulkAction('delete')}
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} />
                 Remove
               </button>
             ) : null}
             <button
               type="button"
-              className="mini"
+              className="mcm-bulk-btn is-quiet"
               style={{ marginLeft: 'auto' }}
               onClick={() => setSelected(new Set())}
             >
-              Clear
+              <X className="h-3.5 w-3.5" strokeWidth={1.9} />
+              Clear selection
             </button>
           </div>
         ) : null}
@@ -718,17 +827,19 @@ const People = () => {
         {tab === 'removed' ? (
           <RemovedPeople canRestore={canDelete} />
         ) : (
-        <table>
+        <table className="mcm-people-table">
           <thead>
             <tr>
               {canBulk ? (
-                <th style={{ width: 34 }}>
-                  <input
-                    type="checkbox"
-                    aria-label={allOnPageSelected ? 'Clear selection' : 'Select everyone on this page'}
-                    checked={allOnPageSelected}
-                    onChange={togglePage}
-                  />
+                <th className="mcm-checkcell">
+                  <label className="mcm-rowcheck">
+                    <input
+                      type="checkbox"
+                      aria-label={allOnPageSelected ? 'Clear selection' : 'Select everyone on this page'}
+                      checked={allOnPageSelected}
+                      onChange={togglePage}
+                    />
+                  </label>
                 </th>
               ) : null}
               <SortHeader sortKey="name" label="Person" sort={sort} onSort={toggleSort} />
@@ -737,10 +848,10 @@ const People = () => {
               <SortHeader sortKey="department" label="Groups" sort={sort} onSort={toggleSort} />
               <SortHeader sortKey="location" label="Location" sort={sort} onSort={toggleSort} />
               <th>Numbers</th>
-              <th>Queues</th>
-              <th>Skills</th>
+              <th className="mcm-col-center">Queues</th>
+              <th className="mcm-col-center">Skills</th>
               <SortHeader sortKey="presence" label="Presence" sort={sort} onSort={toggleSort} />
-              <th>Contact</th>
+              <th className="mcm-people-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -750,27 +861,37 @@ const People = () => {
               visible.map((row: PersonRow) => (
                 <tr key={row.uuid}>
                   {canBulk ? (
-                    <td onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${row.name}`}
-                        checked={selected.has(row.uuid)}
-                        onChange={() => toggleOne(row.uuid)}
-                      />
+                    /* The whole cell is the target, not the 13px box. A light
+                       tap that landed a few pixels off the box, or moved a
+                       little as it clicked, did nothing; only a firm click
+                       squarely on it registered. */
+                    <td className="mcm-checkcell" onClick={(event) => event.stopPropagation()}>
+                      <label className="mcm-rowcheck">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.name}`}
+                          checked={selected.has(row.uuid)}
+                          onChange={() => toggleOne(row.uuid)}
+                        />
+                      </label>
                     </td>
                   ) : null}
                   <td>
                     <span className="flex items-center gap-2.5">
-                      <CustomAvatar name={row.name} image={row.image} size="30" />
+                      <CustomAvatar name={row.name} image={row.image} size="34" />
                       <span style={{ minWidth: 0 }}>
-                        <span style={{ fontWeight: 700, display: 'block' }}>{row.name}</span>
+                        <span className="mcm-cell-main" style={{ fontWeight: 650 }}>
+                          {row.name}
+                        </span>
                         {row.jobTitle ? (
-                          <span style={{ fontSize: 11, color: 'var(--ink-3)', display: 'block' }}>
+                          <span className="mcm-cell-sub" style={{ color: 'var(--ink-3)' }}>
                             {row.jobTitle}
                           </span>
                         ) : null}
                         {row.email ? (
-                          <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>{row.email}</span>
+                          <span className="mcm-cell-sub mcm-cell-email" title={row.email}>
+                            {row.email}
+                          </span>
                         ) : null}
                       </span>
                     </span>
@@ -781,9 +902,12 @@ const People = () => {
                       when nothing is stored: "Location admin · Mumbai",
                       "Group admin · Sales, Support", "Group admin · no groups yet". */}
                   <td>
-                    {row.roleLabel}
+                    {/* The role on one line and its reach under it. Run
+                        together they wrapped into a five-line column:
+                        "Custom / Sub- / Admin · / no groups / yet". */}
+                    <span className="mcm-cell-main mcm-nowrap">{row.roleLabel}</span>
                     {row.scopeSuffix ? (
-                      <span style={{ fontSize: 11, color: 'var(--ink-4)' }}> · {row.scopeSuffix}</span>
+                      <span className="mcm-cell-sub mcm-nowrap">{row.scopeSuffix}</span>
                     ) : null}
                   </td>
                   {/* The account's state, not their presence. The note on the
@@ -803,23 +927,21 @@ const People = () => {
                   </td>
                   <td>{row.department}</td>
                   <td>
-                    <span style={{ display: 'block' }}>{row.location}</span>
+                    <span className="mcm-cell-main mcm-nowrap">{row.location}</span>
                     {row.locationPlace ? (
-                      <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>
-                        {row.locationPlace}
-                      </span>
+                      <span className="mcm-cell-sub mcm-nowrap">{row.locationPlace}</span>
                     ) : null}
                   </td>
                   {/* Extension is the internal number, caller ID the outbound
                       one people outside the org actually see. Both belong here;
                       the personal phone stays in the drawer. */}
                   <td className="num">
-                    <span style={{ display: 'block' }}>{row.extension || '—'}</span>
+                    <span className="mcm-cell-main mcm-nowrap">{row.extension || '—'}</span>
                     {row.callerId ? (
-                      <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>{row.callerId}</span>
+                      <span className="mcm-cell-sub mcm-nowrap">{row.callerId}</span>
                     ) : null}
                   </td>
-                  <td>
+                  <td className={row.queues.length ? '' : 'mcm-col-center'}>
                     {row.queues.length ? (
                       row.queues.join(', ')
                     ) : (
@@ -828,7 +950,7 @@ const People = () => {
                   </td>
                   {/* Rated skills from the Skills feature, best first, on the
                       same one-to-five scale the drawer's Skills tab uses. */}
-                  <td>
+                  <td className={row.skills.length ? '' : 'mcm-col-center'}>
                     {row.skills.length ? (
                       <span className="flex flex-wrap items-center gap-1">
                         {row.skills.map((skill) => (
@@ -871,11 +993,17 @@ const People = () => {
                       </select>
                     ) : null}
                   </td>
-                  <td>
-                    <span className="flex items-center gap-1">
+                  {/* The four ways to reach someone stay on the row; the account
+                      actions (edit, invite, activity, role, caller ID, suspend,
+                      remove) are behind "More". Twelve buttons made this column
+                      wider than the screen and scrolled the table sideways.
+                      Every item runs the same handler, with the same permission
+                      checks and lock reasons, as the button it replaces. */}
+                  <td className="mcm-people-actions" onClick={(event) => event.stopPropagation()}>
+                    <span className="mcm-rowacts">
                       <button
                         type="button"
-                        className={`mini${isFavourite('person', row.uuid) ? ' mcm-fav-on' : ''}`}
+                        className={`mcm-rowact${isFavourite('person', row.uuid) ? ' mcm-fav-on' : ''}`}
                         title={
                           isFavourite('person', row.uuid)
                             ? `Remove ${row.name} from favourites`
@@ -889,32 +1017,32 @@ const People = () => {
                         aria-pressed={isFavourite('person', row.uuid)}
                         onClick={() => toggleFavourite('person', row.uuid)}
                       >
-                        <Ic n="star" size={12} fill={isFavourite('person', row.uuid)} />
+                        <Ic n="star" size={14} fill={isFavourite('person', row.uuid)} />
                       </button>
                       <button
                         type="button"
-                        className="mini"
-                        title={`Call ${row.name}`}
+                        className="mcm-rowact"
+                        title={row.extension ? `Call ${row.name}` : `${row.name} has no extension to call`}
                         aria-label={`Call ${row.name}`}
                         disabled={!row.extension}
                         onClick={() =>
                           row.extension && dial(row.extension, { forceRefreshContactInfo: true })
                         }
                       >
-                        <Ic n="phone" size={12} />
+                        <Ic n="phone" size={14} />
                       </button>
                       <button
                         type="button"
-                        className="mini"
+                        className="mcm-rowact"
                         title={`Message ${row.name}`}
                         aria-label={`Message ${row.name}`}
                         onClick={() => navigate(`/messenger?chatId=${row.uuid}&chatType=chat`)}
                       >
-                        <Ic n="chat" size={12} />
+                        <Ic n="chat" size={14} />
                       </button>
                       <button
                         type="button"
-                        className="mini"
+                        className="mcm-rowact"
                         title={`Start video with ${row.name}`}
                         aria-label={`Start video with ${row.name}`}
                         disabled={isStarting}
@@ -925,116 +1053,86 @@ const People = () => {
                           )
                         }
                       >
-                        <Ic n="video" size={12} />
+                        <Ic n="video" size={14} />
                       </button>
-                      {canEdit ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={locksOn(row).edit || `Edit ${row.name}`}
-                          aria-label={`Edit ${row.name}`}
-                          disabled={Boolean(locksOn(row).edit)}
-                          onClick={() => setEditing(row)}
-                        >
-                          <Ic n="sliders" size={12} />
-                        </button>
-                      ) : null}
-                      {canResendInvite && row.state === 'PENDING' ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={`Resend invite to ${row.name}`}
-                          aria-label={`Resend invite to ${row.name}`}
-                          disabled={isResendingInvite && resendingUuid === row.uuid}
-                          onClick={() => resendInviteTo(row.uuid)}
-                        >
-                          <Ic n="send" size={12} />
-                        </button>
-                      ) : null}
-                      {canViewActivity ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={`${row.name}'s activity`}
-                          aria-label={`${row.name}'s activity`}
-                          onClick={() => navigate(`/activity/${row.uuid}`)}
-                        >
-                          <Ic n="clock" size={12} />
-                        </button>
-                      ) : null}
-                      {canChangeRoleOf(row) ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={locksOn(row).identity || `Change ${row.name}'s role`}
-                          aria-label={`Change ${row.name}'s role`}
-                          disabled={Boolean(locksOn(row).identity)}
-                          onClick={() => setChangingRole(row)}
-                        >
-                          <Ic n="shield" size={12} />
-                        </button>
-                      ) : null}
-                      {canSuspendOf(row) && row.state !== 'SUSPENDED' ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={locksOn(row).identity || `Suspend ${row.name}`}
-                          aria-label={`Suspend ${row.name}`}
-                          disabled={Boolean(locksOn(row).identity)}
-                          onClick={() => setSuspending(row)}
-                        >
-                          <Ic n="pause" size={12} />
-                        </button>
-                      ) : null}
-                      {canSuspendOf(row) && row.state === 'SUSPENDED' ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={locksOn(row).identity || `Reactivate ${row.name}`}
-                          aria-label={`Reactivate ${row.name}`}
-                          disabled={Boolean(locksOn(row).identity)}
-                          onClick={() => setReactivating(row)}
-                        >
-                          <Ic n="play" size={12} />
-                        </button>
-                      ) : null}
-                      {canAssignCallerId && row.callerId ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={`Remove ${row.name}'s caller ID`}
-                          aria-label={`Remove ${row.name}'s caller ID`}
-                          onClick={() => setUnassigning(row)}
-                        >
-                          <Ic n="x" size={12} />
-                        </button>
-                      ) : null}
-                      {/* Anyone with the delete permission can remove a person;
-                          never yourself. The server refuses to delete the
-                          owner whoever asks. Browser-side gate, like the rest. */}
-                      {canDelete && row.uuid !== myUuid ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={locksOn(row).identity || `Remove ${row.name}`}
-                          aria-label={`Remove ${row.name}`}
-                          disabled={Boolean(locksOn(row).identity)}
-                          onClick={() => setDeleting(row)}
-                        >
-                          <Ic n="trash" size={12} />
-                        </button>
-                      ) : null}
-                      {canAssignCallerId ? (
-                        <button
-                          type="button"
-                          className="mini"
-                          title={`Assign a caller ID to ${row.name}`}
-                          aria-label={`Assign a caller ID to ${row.name}`}
-                          onClick={() => setAssigningCallerId(row)}
-                        >
-                          <Ic n="vm" size={12} />
-                        </button>
-                      ) : null}
+                      <PersonRowActions
+                        items={[
+                          canEdit && {
+                            key: 'edit',
+                            label: 'Edit person',
+                            icon: Pencil,
+                            lock: locksOn(row).edit,
+                            onSelect: () => setEditing(row),
+                          },
+                          canResendInvite &&
+                            row.state === 'PENDING' && {
+                              key: 'resend',
+                              label: 'Resend invite',
+                              icon: Send,
+                              lock:
+                                isResendingInvite && resendingUuid === row.uuid ? 'Sending…' : '',
+                              onSelect: () => resendInviteTo(row.uuid),
+                            },
+                          canViewActivity && {
+                            key: 'activity',
+                            label: 'View activity',
+                            icon: History,
+                            onSelect: () => navigate(`/activity/${row.uuid}`),
+                          },
+                          canChangeRoleOf(row) && {
+                            key: 'role',
+                            label: 'Change role',
+                            icon: ShieldCheck,
+                            lock: locksOn(row).identity,
+                            onSelect: () => setChangingRole(row),
+                          },
+                          canAssignCallerId && {
+                            key: 'callerid',
+                            label: row.callerId ? 'Change caller ID' : 'Assign caller ID',
+                            icon: PhoneOutgoing,
+                            onSelect: () => setAssigningCallerId(row),
+                          },
+                          canAssignCallerId &&
+                            row.callerId && {
+                              key: 'callerid-remove',
+                              label: 'Remove caller ID',
+                              icon: PhoneOff,
+                              onSelect: () => setUnassigning(row),
+                            },
+                          canSuspendOf(row) &&
+                            row.state !== 'SUSPENDED' && {
+                              key: 'suspend',
+                              label: 'Suspend',
+                              icon: PauseCircle,
+                              lock: locksOn(row).identity,
+                              separated: true,
+                              onSelect: () => setSuspending(row),
+                            },
+                          canSuspendOf(row) &&
+                            row.state === 'SUSPENDED' && {
+                              key: 'reactivate',
+                              label: 'Reactivate',
+                              icon: PlayCircle,
+                              lock: locksOn(row).identity,
+                              separated: true,
+                              onSelect: () => setReactivating(row),
+                            },
+                          /* Anyone with the delete permission can remove a
+                             person; never yourself. The server refuses to
+                             delete the owner whoever asks. */
+                          canDelete &&
+                            row.uuid !== myUuid && {
+                              key: 'remove',
+                              label: 'Remove person',
+                              icon: Trash2,
+                              lock: locksOn(row).identity,
+                              danger: true,
+                              separated: true,
+                              onSelect: () => setDeleting(row),
+                            },
+                        ]}
+                        name={row.name}
+                      />
                     </span>
                   </td>
                 </tr>
@@ -1290,60 +1388,192 @@ const People = () => {
           single-person removal shows what would break, and this cannot (it
           would be one impact check per person), so the least it can do is make
           the admin read the list before it acts. */}
-      <AlertConfirm
-        {...{
-          apiLoading: bulkBusy,
-          open: Boolean(bulkAction),
-          setOpen: (value: boolean) => !value && setBulkAction(null),
-          onConfirm: runBulk,
-          onCancel: () => setBulkAction(null),
-          onClose: () => setBulkAction(null),
-          confirmBtnText:
-            bulkAction === 'delete'
-              ? `Remove ${selectedRows.length}`
-              : bulkAction === 'suspend'
-                ? `Suspend ${selectedRows.length}`
-                : `Change ${selectedRows.length}`,
-          closeBtnText: 'Cancel',
-          confirmBtnDisabled: bulkAction === 'role' && !bulkRole,
-          className: 'w-full sm:w-2/3 md:w-1/2 lg:w-2/5 p-3',
-          descriptionTextComp: (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontWeight: 700 }}>
-                {bulkAction === 'delete'
-                  ? `Remove ${selectedRows.length} ${selectedRows.length === 1 ? 'person' : 'people'}?`
-                  : bulkAction === 'suspend'
-                    ? `Suspend ${selectedRows.length} ${selectedRows.length === 1 ? 'person' : 'people'}?`
-                    : `Give ${selectedRows.length} ${selectedRows.length === 1 ? 'person' : 'people'} a new role`}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5 }}>
-                {selectedRows.map((row) => row.name).join(', ')}
-              </div>
-              {bulkAction === 'role' ? (
-                <select
-                  className="mcm-input"
-                  value={bulkRole}
-                  onChange={(event) => setBulkRole(event.target.value)}
-                >
-                  <option value="">Choose a role…</option>
-                  {bulkRoleOptions.map((option: any) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-              <div style={{ fontSize: 11.5, color: 'var(--ink-4)' }}>
-                {bulkAction === 'delete'
-                  ? 'Removed people can be restored from the Removed tab for 72 hours. The server still refuses anyone it protects — the last administrator, or yourself.'
-                  : bulkAction === 'suspend'
-                    ? 'Suspending blocks their login immediately; their phone stops once the switch update is applied. The server refuses to suspend you or the account owner.'
-                    : 'Roles cannot be changed for anyone who has not accepted their invite yet; the server refuses those.'}
-              </div>
-            </div>
-          ),
+      {/* Several people at once, in a window of its own design. It was the
+          generic confirm box: "Confirm" as the title, the names as one run-on
+          line and a bare browser <select> for the role. Now: what will happen
+          as the title, the people as chips, the roles as a list to pick from,
+          the caveat in a note, and a red button when it removes people. The
+          action it runs (runBulk) and what it sends are unchanged. */}
+      <Dialog
+        open={Boolean(bulkAction)}
+        onOpenChange={(open) => {
+          if (!open && !bulkBusy) {
+            setBulkAction(null);
+            setBulkRole('');
+          }
         }}
-      />
+      >
+        <DialogContent
+          showCloseButton={false}
+          overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+          className="mcm-dialog flex w-[min(520px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+        >
+          {(() => {
+            const count = selectedRows.length;
+            const noun = count === 1 ? 'person' : 'people';
+            const meta =
+              bulkAction === 'delete'
+                ? {
+                    Icon: Trash2,
+                    tone: 'bg-red-50 text-red-600',
+                    title: `Remove ${count} ${noun}?`,
+                    blurb: 'They lose access straight away.',
+                    note: 'Removed people can be restored from the Removed tab for 72 hours. The server still refuses anyone it protects — the last administrator, or yourself.',
+                    confirm: `Remove ${count}`,
+                  }
+                : bulkAction === 'suspend'
+                  ? {
+                      Icon: PauseCircle,
+                      tone: 'bg-amber-50 text-amber-600',
+                      title: `Suspend ${count} ${noun}?`,
+                      blurb: 'They stay in the list and can be reactivated later.',
+                      note: 'Suspending blocks their login immediately; their phone stops once the switch update is applied. The server refuses to suspend you or the account owner.',
+                      confirm: `Suspend ${count}`,
+                    }
+                  : {
+                      Icon: ShieldCheck,
+                      tone: 'bg-primary/10 text-primary',
+                      title: `Change role for ${count} ${noun}`,
+                      blurb: 'Everyone selected gets the role you pick.',
+                      note: 'Roles cannot be changed for anyone who has not accepted their invite yet; the server refuses those.',
+                      confirm: `Change ${count}`,
+                    };
+            const { Icon } = meta;
+            return (
+              <>
+                <div className="flex items-start gap-3 border-b border-gray-100 px-5 pb-4 pt-5">
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${meta.tone}`}
+                    aria-hidden="true"
+                  >
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <DialogTitle className="text-[16px] font-semibold text-gray-900">
+                      {meta.title}
+                    </DialogTitle>
+                    <DialogDescription className="mt-0.5 text-[13px] text-gray-500">
+                      {meta.blurb}
+                    </DialogDescription>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (bulkBusy) return;
+                      setBulkAction(null);
+                      setBulkRole('');
+                    }}
+                    aria-label="Close"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800"
+                  >
+                    <X className="h-[18px] w-[18px]" />
+                  </button>
+                </div>
+
+                <div className="flex max-h-[min(60vh,520px)] flex-col gap-4 overflow-y-auto px-5 py-4">
+                  <div>
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                      Selected ({count})
+                    </p>
+                    <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                      {selectedRows.map((row) => (
+                        <span
+                          key={row.uuid}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 py-0.5 pl-0.5 pr-2.5 text-[12.5px] text-gray-700"
+                        >
+                          <CustomAvatar name={row.name} image={row.image} size="22" isActivityInfo={false} />
+                          {row.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {bulkAction === 'role' ? (
+                    <div>
+                      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                        New role
+                      </p>
+                      {bulkRoleOptions.length ? (
+                        <div
+                          role="radiogroup"
+                          aria-label="New role"
+                          className="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-xl border border-gray-200 p-1"
+                        >
+                          {bulkRoleOptions.map((option: any) => {
+                            const chosen = bulkRole === option.value;
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={chosen}
+                                onClick={() => setBulkRole(option.value)}
+                                className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${
+                                  chosen
+                                    ? 'bg-primary/10 font-medium text-gray-900'
+                                    : 'text-gray-700 hover:bg-gray-50'
+                                }`}
+                              >
+                                <span className="truncate">{option.label}</span>
+                                <span
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                                    chosen ? 'border-primary' : 'border-gray-300'
+                                  }`}
+                                  aria-hidden="true"
+                                >
+                                  {chosen ? <span className="h-2 w-2 rounded-full bg-primary" /> : null}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="rounded-xl border border-dashed border-gray-200 px-3 py-4 text-center text-[13px] text-gray-500">
+                          Loading roles…
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+
+                  <p
+                    className={`rounded-lg px-3 py-2.5 text-[12.5px] leading-relaxed ${
+                      bulkAction === 'delete'
+                        ? 'bg-red-50 text-red-700'
+                        : bulkAction === 'suspend'
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'bg-gray-50 text-gray-600'
+                    }`}
+                  >
+                    {meta.note}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-3.5">
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={bulkBusy}
+                    onClick={() => {
+                      setBulkAction(null);
+                      setBulkRole('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className={bulkAction === 'delete' ? 'btn danger' : 'btn primary'}
+                    disabled={bulkBusy || !count || (bulkAction === 'role' && !bulkRole)}
+                    onClick={runBulk}
+                  >
+                    {bulkBusy ? 'Working…' : meta.confirm}
+                  </button>
+                </div>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       <AlertConfirm
         {...{

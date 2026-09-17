@@ -24,7 +24,7 @@ import {
   fetchSelfProfile,
   getSelfProfileStore,
   updateSelfProfile,
-} from './profile-self-api';
+} from '@/services/profile-self';
 import { DEFAULT_INTERFACE_LANGUAGE, PRONOUNS_MAX, cleanPronouns } from './interface-languages';
 import { requestProfilePhotoUploadUrl } from './profile-photo-upload';
 import {
@@ -109,7 +109,10 @@ const BasicInfoSettings = () => {
        still fires onChange; the File object above is kept. */
     if (input) input.value = '';
     if (!file) {
-      return handleAlert({ text: 'No file was chosen. Pick an image and try again.', type: 'error' });
+      return handleAlert({
+        text: 'No file was chosen. Pick an image and try again.',
+        type: 'error',
+      });
     }
     if (!validateFileSize(MAX_FILE_SIZE, file)) return;
     if (!file.type.startsWith('image/')) {
@@ -222,7 +225,10 @@ const BasicInfoSettings = () => {
             /* The five fields are already on the record; say what did and did
                not happen rather than reporting the whole save as failed. The
                request layer has already shown the server's message. */
-            afterSave('Your details were saved, but the photo was not. Try the photo again.', 'warning');
+            afterSave(
+              'Your details were saved, but the photo was not. Try the photo again.',
+              'warning',
+            );
             return;
           }
         }
@@ -233,7 +239,9 @@ const BasicInfoSettings = () => {
       const legacy: any = await mutateProfileUpdate(legacyPayload);
       /* sendSuccess puts the text at data.data.message; the older shape had it
          one level up. Read both so the toast is the server's own words. */
-      afterSave(legacy?.data?.data?.message || legacy?.data?.message || 'Profile updated successfully!');
+      afterSave(
+        legacy?.data?.data?.message || legacy?.data?.message || 'Profile updated successfully!',
+      );
       if (pronouns || interfaceLanguage !== DEFAULT_INTERFACE_LANGUAGE) {
         handleAlert({
           text: 'Name and job title saved. Pronouns and language are not saved on this server yet.',

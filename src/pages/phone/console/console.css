@@ -1772,7 +1772,10 @@
   display: grid;
   place-items: center;
   margin-top: 1px;
-  background: var(--live);
+  /* Blue, not the call-is-up teal: a finished enrichment row is a fact we
+     already had, not a live call. Keeps green scarce enough that the Answer
+     button is the only thing on the ringing screen wearing it. */
+  background: var(--accent);
   color: #fff;
 }
 .mcm-console .edot.wait {

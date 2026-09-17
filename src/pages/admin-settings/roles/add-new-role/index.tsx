@@ -215,7 +215,7 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
                   }
                 />
 
-                {roleData?.company_uuid === 'PREDEFINED' ? null : (
+                {viewPermission || roleData?.predefined_key || roleData?.company_uuid === 'PREDEFINED' ? null : (
                   <Button
                     type="submit"
                     variant={'primary'}

@@ -63,6 +63,69 @@ export const buildStarterWidgetConfig = (): WidgetConfig => ({
   ],
 });
 
+export const SAMPLE_WIDGET_TITLE = 'Book a callback (sample)';
+export const SAMPLE_WIDGET_DESCRIPTION =
+  'Sample: asks the customer for a name, number and a good time, then submits it so a person can call them back.';
+
+// A finished example to learn the builder from: a form with a required text
+// field, a required phone field, a select, a submit button, a close button,
+// and a line that only appears once a time has been picked (visibleWhen).
+// Opens in the builder like any new widget; nothing is saved until Save.
+export const buildSampleWidgetConfig = (): WidgetConfig => ({
+  schema: [
+    { key: 'name', label: 'Your name', type: 'text', required: true, placeholder: 'Jane Smith' },
+    { key: 'phone', label: 'Phone number', type: 'text', required: true, placeholder: '+1 415 555 0100' },
+    {
+      key: 'best_time',
+      label: 'Best time to call',
+      type: 'select',
+      required: false,
+      options: [
+        { value: 'asap', label: 'As soon as possible' },
+        { value: 'morning', label: 'Morning (9–12)' },
+        { value: 'afternoon', label: 'Afternoon (12–5)' },
+        { value: 'evening', label: 'Evening (5–8)' },
+      ],
+    },
+  ],
+  layout: [
+    {
+      type: 'card',
+      id: 'sample_callback_card',
+      title: 'Book a callback',
+      titleStyle: { fontSize: '18px', fontWeight: '700' },
+      children: [
+        {
+          type: 'text',
+          id: 'sample_callback_intro',
+          content: 'Leave your number and one of our team will call you back.',
+        },
+        { type: 'form', id: 'sample_callback_form', fields: ['name', 'phone', 'best_time'] },
+        {
+          type: 'text',
+          id: 'sample_callback_asap_note',
+          content: 'We aim to call within 15 minutes during business hours.',
+          visibleWhen: { field: 'best_time', op: 'eq', value: 'asap' },
+        },
+        {
+          type: 'button',
+          id: 'sample_callback_submit',
+          label: 'Request callback',
+          align: 'left',
+          onClick: { type: 'submit' },
+        },
+        {
+          type: 'button',
+          id: 'sample_callback_close',
+          label: 'No thanks',
+          align: 'left',
+          onClick: { type: 'dismiss' },
+        },
+      ],
+    },
+  ],
+});
+
 type DerivableTool = {
   id?: number | null;
   kind?: string;

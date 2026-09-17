@@ -130,6 +130,40 @@
 }
 .mcm-app-side-drawer--full { height: 100dvh; }
 
+/* The console's late desktop height rule otherwise squeezes the call list
+   and dial pad into two tiny rows above its 640px Copilot panel. Keep each
+   panel usable and scroll the whole phone page on phones and small tablets. */
+@media (max-width: 1279px) {
+  .mcm-app-content .mcm-console {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .mcm-app-content .mcm-console .phone-grid {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    height: auto;
+    min-width: 0;
+    overflow: visible;
+  }
+  .mcm-app-content .mcm-console .col { flex: none; min-width: 0; }
+  .mcm-app-content .mcm-console .col + .col {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .mcm-app-content .mcm-console .col.calls {
+    height: min(380px, 60dvh);
+    min-height: 280px;
+  }
+  .mcm-app-content .mcm-console .col.stage { height: auto; overflow: visible; }
+  .mcm-app-content .mcm-console .stage-inner { flex: none; overflow: visible; }
+  .mcm-app-content .mcm-console .col.panel-col {
+    height: min(640px, 80dvh);
+    min-height: 400px;
+  }
+}
+
 @media (max-width: 639px) {
   .mcm-app-content .mcm-page .page,
   .mcm-app-content .mcm-page.home-v2 .page {

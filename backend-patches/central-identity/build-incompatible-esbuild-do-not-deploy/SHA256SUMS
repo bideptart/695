@@ -1,0 +1,4 @@
+22874b178377b505d8cbed218d79b2a59001f569be58bad60b506407daae5ed0  /home/ucaas/mycountrymobile-web/backend-patches/central-identity/build/dist/services/identityProfileEvent.js
+f055a21c43c256aae22349e4b186607c461e93ba35e0dbea2c58de3398e696f6  /home/ucaas/mycountrymobile-web/backend-patches/central-identity/build/dist/services/ProfileSelfService.js
+6d5d65a2eded8114106f2b9ec44b6e9a2fc1a75230837ef91af65285eea33bf7  /home/ucaas/mycountrymobile-web/backend-patches/central-identity/build/dist/controllers/ProfileSelfController.js
+e493cf795752843ebdcdc833dc9a20145f3703d73852690d0197e06a5c6b0f25  /home/ucaas/mycountrymobile-web/backend-patches/central-identity/build/migrations/20260916120000-central-identity-profile-outbox.js

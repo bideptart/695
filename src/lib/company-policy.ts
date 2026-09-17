@@ -30,21 +30,8 @@ import {
 } from '@/lib/company-defaults';
 import { readRuleFlags } from '@/lib/company-rule-flags';
 
-/* The settings a company rule can be set on, and where the flag sits in the
-   stored record. Keys are the names callers use; paths are what the company page
-   writes. Anything absent from this map is not governed and stays editable. */
-export const POLICY_FIELDS = {
-  voicemail: 'voicemail_pin.override',
-  recording: 'recording.override',
-  transcription: 'transcription.override',
-  ai_call_monitoring: 'ai_call_monitoring.override',
-  display_number: 'display_number.override',
-  business_hours: 'operational_hours.override',
-  regional: 'operational_hours.regional.override',
-  role: 'role.override',
-} as const;
-
-export type PolicyField = keyof typeof POLICY_FIELDS;
+export { POLICY_FIELDS, type PolicyField } from '@/lib/company-policy-fields';
+import type { PolicyField } from '@/lib/company-policy-fields';
 
 /* The four recordings on the company's greetings record. Their lock flags sit
    on the greeting's own node (`greetings.voicemail.override` and friends), not

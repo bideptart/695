@@ -1,4 +1,11 @@
 import type { ReactNode } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 
 /**
@@ -48,6 +55,11 @@ export const DirectoryPage = ({
 );
 
 /** A filter chip that wraps a native control, so the chip is the whole hit area. */
+/* A filter as a chip that opens a proper menu. It was a native <select>, so
+   the list that opened was the operating system's - a plain box with a
+   bright blue highlight that matched nothing else on the page. Same props,
+   same values handed back; only the list is ours now: right under the chip,
+   a tick on the current choice, and a scroll when there are many. */
 export const FilterChip = ({
   label,
   value,
@@ -59,20 +71,35 @@ export const FilterChip = ({
   options: string[];
   onChange: (value: string) => void;
 }) => (
-  <label className="fchip">
-    {label}:
-    <select
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      style={{ border: 0, background: 'transparent', fontWeight: 700, outline: 'none' }}
+  <DropdownMenu modal={false}>
+    <DropdownMenuTrigger className="fchip mcm-filterchip" aria-label={`${label}: ${value}`}>
+      <span className="mcm-filterchip-label">{label}:</span>
+      <span className="mcm-filterchip-value">{value}</span>
+      <ChevronDown className="mcm-filterchip-chev" aria-hidden="true" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent
+      align="start"
+      sideOffset={6}
+      collisionPadding={16}
+      className="max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.25)]"
     >
-      {options.map((option) => (
-        <option key={option} value={option}>
-          {option}
-        </option>
-      ))}
-    </select>
-  </label>
+      {options.map((option) => {
+        const active = option === value;
+        return (
+          <DropdownMenuItem
+            key={option}
+            onSelect={() => onChange(option)}
+            className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-[13px] ${
+              active ? 'bg-primary/5 font-medium text-gray-900' : 'text-gray-700'
+            }`}
+          >
+            <span className="truncate">{option}</span>
+            {active ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
+          </DropdownMenuItem>
+        );
+      })}
+    </DropdownMenuContent>
+  </DropdownMenu>
 );
 
 export const SearchChip = ({

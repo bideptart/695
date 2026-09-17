@@ -50,6 +50,7 @@
  *   answer and a list of roles, get back a decision.
  */
 
+import { roleDisplayName } from '../pages/admin-settings/roles/role-names';
 import { TIERS, tierForRoleName, tierInfo, type RoleTier } from './role-permission-defaults';
 
 /**
@@ -242,7 +243,7 @@ export const decideInviteRole = ({
       return {
         role: picked,
         source: 'company-choice',
-        reason: `Your company starts new people on “${picked.name}”. Change it here for this person, or change it for everybody under Default permissions.`,
+        reason: `Your company starts new people on “${roleDisplayName(picked.name)}”. Change it here for this person, or change it for everybody under Default permissions.`,
         warning: roleWarning(picked),
       };
     }
@@ -254,7 +255,7 @@ export const decideInviteRole = ({
       return {
         role: fallback,
         source: 'safest-match',
-        reason: `The role your company chose for new people no longer exists, so this falls back to “${fallback.name}” — our safest option, with the least access. Pick a new default under Default permissions.`,
+        reason: `The role your company chose for new people no longer exists, so this falls back to “${roleDisplayName(fallback.name)}” — our safest option, with the least access. Pick a new default under Default permissions.`,
         warning: roleWarning(fallback),
       };
     }
@@ -272,7 +273,7 @@ export const decideInviteRole = ({
     return {
       role: safest,
       source: 'safest-match',
-      reason: `Nobody has set a default role for new people yet, so this starts them on “${safest.name}” — our safest option, with the least access. Set your own default once under Default permissions and every invite after this one starts there instead.`,
+      reason: `Nobody has set a default role for new people yet, so this starts them on “${roleDisplayName(safest.name)}” — our safest option, with the least access. Set your own default once under Default permissions and every invite after this one starts there instead.`,
       warning: roleWarning(safest),
     };
   }

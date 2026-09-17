@@ -97,7 +97,7 @@ const IncomingCallRow = ({ session, now, onAnswer, onDecline, onShow }: Incoming
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#1f9c4b]">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#1d4ed8]">
               Incoming call
             </span>
             <span className="font-mono text-[11px] font-semibold text-[#557095] tabular-nums">
@@ -342,7 +342,7 @@ const DialpadIncomingCallAlert = () => {
           <button
             type="button"
             onClick={() => setIsCollapsed(false)}
-            className="dialpad-incoming-alert__card pointer-events-auto mx-auto flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-[#10203a] shadow-[0_10px_30px_rgba(16,32,58,0.25)] ring-2 ring-[#1f9c4b]"
+            className="dialpad-incoming-alert__card pointer-events-auto mx-auto flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-[#10203a] shadow-[0_10px_30px_rgba(16,32,58,0.25)] ring-1 ring-[#c3d6ff]"
           >
             <span className="dialpad-incoming-alert__icon flex h-6 w-6 items-center justify-center rounded-full bg-[#e7f8ee] text-[#1f9c4b]">
               <Phone className="h-3.5 w-3.5" />
@@ -351,16 +351,22 @@ const DialpadIncomingCallAlert = () => {
             <ChevronDown className="h-4 w-4 text-[#557095]" />
           </button>
         ) : (
-          <div className="dialpad-incoming-alert__card pointer-events-auto overflow-hidden rounded-2xl bg-white shadow-[0_18px_50px_rgba(16,32,58,0.32)] ring-2 ring-[#1f9c4b]">
-            <div className="flex items-center justify-between bg-[#1f9c4b] px-4 py-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white">
+          /* White card, light-blue edge and header — the app's own palette.
+             Green is spent only where it means something: the ringing dot,
+             the handset, and the Answer button. A solid green header made the
+             whole banner read as one big green block and buried the one green
+             thing the agent actually has to hit. */
+          <div className="dialpad-incoming-alert__card pointer-events-auto overflow-hidden rounded-2xl bg-white shadow-[0_18px_50px_rgba(16,32,58,0.32)] ring-1 ring-[#c3d6ff]">
+            <div className="flex items-center justify-between border-b border-[#dbe5fb] bg-[#eef4ff] px-4 py-1.5">
+              <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#1d4ed8]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#1f9c4b]" aria-hidden="true" />
                 {waitingCount > 1 ? `${waitingCount} calls ringing` : 'Call ringing now'}
               </span>
               <button
                 type="button"
                 onClick={() => setIsCollapsed(true)}
                 title="Shrink this banner (the call keeps ringing)"
-                className="flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-semibold text-white/90 transition hover:bg-white/20 hover:text-white"
+                className="flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-semibold text-[#3f6ad0] transition hover:bg-white hover:text-[#1d4ed8]"
               >
                 Shrink
                 <ChevronUp className="h-3.5 w-3.5" />

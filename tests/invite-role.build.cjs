@@ -35,6 +35,45 @@ __export(invite_role_exports, {
 });
 module.exports = __toCommonJS(invite_role_exports);
 
+// src/pages/admin-settings/roles/role-names.ts
+var ROLE_DISPLAY = {
+  ADMIN: {
+    name: "Account owner",
+    description: "Runs the whole account. Everything the company has, including billing."
+  },
+  MANAGER: {
+    name: "Location admin",
+    description: "Runs a location day to day: its people, numbers and call handling."
+  },
+  SUPERVISOR: {
+    name: "Supervisor",
+    description: "Watches and helps the people in their groups. Configures nothing."
+  },
+  AGENT: {
+    name: "Agent",
+    description: "Answers calls from queues and groups, and handles their own phone."
+  },
+  "SUB-ADMIN": {
+    name: "Group admin",
+    description: "Looks after one group of people: adds them, removes them, sets their phones."
+  }
+};
+var normalise = (stored) => String(stored ?? "").trim().toUpperCase().replace(/[\s_]+/g, "-");
+var looksLikeUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+var roleDisplayName = (stored) => {
+  const raw = String(stored ?? "").trim();
+  if (!raw) return "No role";
+  if (looksLikeUuid(raw)) return "Unknown role";
+  return ROLE_DISPLAY[normalise(raw)]?.name ?? raw;
+};
+var ROLE_NAMES = [
+  ROLE_DISPLAY.ADMIN.name,
+  ROLE_DISPLAY.MANAGER.name,
+  ROLE_DISPLAY["SUB-ADMIN"].name,
+  ROLE_DISPLAY.SUPERVISOR.name,
+  ROLE_DISPLAY.AGENT.name
+];
+
 // src/lib/role-permission-defaults.ts
 var TIERS = [
   {
@@ -72,16 +111,20 @@ var TIERS = [
     tier: "supervisor",
     label: "Supervisor",
     scope: "department",
-    description: "Watches a department while it works \u2014 sees who is on a call, listens in, whispers, takes a call over, and reads the department\u2019s reports.",
+    description: "Watches and helps the people in their groups: sees their duty and reports, can change their duty when the company allows it. Configures nothing.",
     boundary: "Changes no settings at all. No call handling, no hours, no adding people. Watching, not configuring.",
-    aliases: ["supervisor", "floor supervisor", "team supervisor"]
+    aliases: ["supervisor", "group supervisor", "floor supervisor", "team supervisor"]
   },
   {
     tier: "agent",
     label: "Agent",
     scope: "self",
-    description: "Takes and makes calls as part of a department, with the tools that go with it \u2014 the dialler, campaigns, messaging and the shared inbox.",
-    boundary: "Sees their own calls and nobody else\u2019s. No live supervision, no other people\u2019s recordings, no settings.",
+    /* Two sentences, not four clauses and a list. The dialler, campaigns,
+       messaging and the shared inbox are what "a department's tools" means, and
+       naming all four under every Role dropdown on a form of ten people is more
+       words than the choice needs. */
+    description: "Takes and makes calls with a department\u2019s tools.",
+    boundary: "Sees only their own calls. No supervision, recordings or settings.",
     aliases: ["agent", "contact centre agent", "contact center agent", "operator"]
   },
   {
@@ -165,7 +208,7 @@ var decideInviteRole = ({
       return {
         role: picked,
         source: "company-choice",
-        reason: `Your company starts new people on \u201C${picked.name}\u201D. Change it here for this person, or change it for everybody under Default permissions.`,
+        reason: `Your company starts new people on \u201C${roleDisplayName(picked.name)}\u201D. Change it here for this person, or change it for everybody under Default permissions.`,
         warning: roleWarning(picked)
       };
     }
@@ -174,7 +217,7 @@ var decideInviteRole = ({
       return {
         role: fallback,
         source: "safest-match",
-        reason: `The role your company chose for new people no longer exists, so this falls back to \u201C${fallback.name}\u201D \u2014 the narrowest role on the account. Pick a new default under Default permissions.`,
+        reason: `The role your company chose for new people no longer exists, so this falls back to \u201C${roleDisplayName(fallback.name)}\u201D \u2014 our safest option, with the least access. Pick a new default under Default permissions.`,
         warning: roleWarning(fallback)
       };
     }
@@ -190,7 +233,7 @@ var decideInviteRole = ({
     return {
       role: safest,
       source: "safest-match",
-      reason: `Nobody has chosen what new people start on, so this uses \u201C${safest.name}\u201D \u2014 the narrowest role on the account. Set the answer once under Default permissions and everybody added after that starts there.`,
+      reason: `Nobody has set a default role for new people yet, so this starts them on \u201C${roleDisplayName(safest.name)}\u201D \u2014 our safest option, with the least access. Set your own default once under Default permissions and every invite after this one starts there instead.`,
       warning: roleWarning(safest)
     };
   }

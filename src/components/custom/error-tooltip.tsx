@@ -7,7 +7,12 @@ const ErrorTooltip = ({ text }: any) => {
       <TooltipTrigger className="flex items-center cursor-pointer">
         <NoticeLine className="w-3.5 h-3.5 text-red-500 cursor-pointer" />
       </TooltipTrigger>
-      <TooltipContent side="right">{text}</TooltipContent>
+      {/* The app's dark info tip, at a readable width and above the icon. It
+          ran as one line off to the right - a registered e-mail's warning was
+          wider than the form. */}
+      <TooltipContent side="top" className="mcm-infotip">
+        {text}
+      </TooltipContent>
     </Tooltip>
   );
 };

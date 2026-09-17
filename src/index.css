@@ -1650,26 +1650,43 @@
 }
 
 .mcm-areanav-btn:hover {
-  color: #0f172a;
-  background: #f1f5f9;
+  /* A neutral light grey behind a slightly darker grey label; the blue is
+     kept for the line along the bottom (and for the selected tab). #f1f5f9
+     has a blue cast that read as a pale selected tab. */
+  color: #374151;
+  background: #f3f4f6;
 }
 
-/* A dark line under the word on hover, in the header and the side bar alike,
-   so pointing at a menu says which one you are on. On the label, not the
-   button, so it is exactly as wide as the word. */
-.mcm-areanav-btn:hover span,
-a:not([aria-disabled='true']):hover .mcm-rail-label {
-  text-decoration-line: underline;
-  text-decoration-color: #0f172a;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
+/* On hover, a dark line along the bottom edge of the menu item itself - a
+   border on the tab, not an underline under the word (the text underline read
+   as a link). Drawn with ::after so it adds no height and does not shift the
+   label; inset from the corners so it sits flat on the rounded tab. Header area
+   tabs and side bar items alike. */
+.mcm-areanav-btn {
+  position: relative;
 }
-/* The rail label clips to two lines, which would cut the line off - give it
-   the room below the text. */
-a:not([aria-disabled='true']):hover .mcm-rail-label {
-  text-underline-offset: 2px;
-  padding-bottom: 3px;
-  margin-bottom: -3px;
+.mcm-areanav-btn::after,
+a:has(> div > .mcm-rail-label)::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.mcm-areanav-btn:hover::after,
+a:not([aria-disabled='true']):has(> div > .mcm-rail-label):hover::after {
+  opacity: 1;
+}
+/* The side bar's selected blue is its own token (a tenant can set it), so its
+   line follows that, matching the hovered text. */
+a:has(> div > .mcm-rail-label)::after {
+  background: var(--color-ucass-active);
 }
 
 .mcm-areanav-btn.is-active {
@@ -2204,12 +2221,12 @@ a:not([aria-disabled='true']):hover .mcm-rail-label {
   100% {
     box-shadow:
       0 18px 50px rgba(16, 32, 58, 0.32),
-      0 0 0 0 rgba(31, 156, 75, 0.45);
+      0 0 0 0 rgba(37, 99, 235, 0.45);
   }
   50% {
     box-shadow:
       0 18px 50px rgba(16, 32, 58, 0.32),
-      0 0 0 12px rgba(31, 156, 75, 0);
+      0 0 0 12px rgba(37, 99, 235, 0);
   }
 }
 
@@ -2233,10 +2250,10 @@ a:not([aria-disabled='true']):hover .mcm-rail-label {
 @keyframes dialpadIncomingAlertEdge {
   0%,
   100% {
-    box-shadow: inset 0 0 0 0 rgba(31, 156, 75, 0);
+    box-shadow: inset 0 0 0 0 rgba(37, 99, 235, 0);
   }
   50% {
-    box-shadow: inset 0 0 0 5px rgba(31, 156, 75, 0.5);
+    box-shadow: inset 0 0 0 5px rgba(37, 99, 235, 0.5);
   }
 }
 
@@ -2262,6 +2279,6 @@ a:not([aria-disabled='true']):hover .mcm-rail-label {
   }
 
   .dialpad-incoming-alert__glow {
-    box-shadow: inset 0 0 0 5px rgba(31, 156, 75, 0.45);
+    box-shadow: inset 0 0 0 5px rgba(37, 99, 235, 0.4);
   }
 }

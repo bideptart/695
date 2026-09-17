@@ -8,10 +8,23 @@ import { clockText, longDateText } from '@/lib/platform-clock';
    this zone, so the reader looks up here and knows how far back it was. */
 const HeaderClock = () => {
   const { now, timeZone, short, label } = usePlatformClock();
-  const why =
-    label.replace(/^times in /, '') + '. Every time on the platform is shown in this zone.';
+  const zone = label.replace(/^times in /, '');
+  /* The date on its own line, then the zone and what it means underneath, in
+     the app's dark info tip. It was one long white-on-black sentence running
+     wider than the header controls it hung under. */
   return (
-    <CustomTooltip text={`${longDateText(now, timeZone)} · ${why}`} side="bottom">
+    <CustomTooltip
+      side="bottom"
+      className="mcm-infotip"
+      text={
+        <>
+          <span className="block font-semibold">{longDateText(now, timeZone)}</span>
+          <span className="mcm-infotip-sub">
+            {zone}. Every time on the platform is shown in this zone.
+          </span>
+        </>
+      }
+    >
       <div
         className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-gray-100 px-3 text-gray-700"
         data-testid="platform-clock"

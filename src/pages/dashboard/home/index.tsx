@@ -20,6 +20,7 @@ import {
 } from '@/pages/monitoring/live-call-helpers';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { buildAttentionItems } from './attention';
+import MissedCallsWidget from './missed-calls-widget';
 import '@/components/mcm/mcm-page.css';
 import '@/pages/dashboard/dashboard.css';
 
@@ -630,6 +631,14 @@ const Home = () => {
             </div>
           </div>
         </div>
+
+        {/* ── Missed calls today — sample widget ─────────────────────────── */}
+        <MissedCallsWidget
+          from={today?.from}
+          to={today?.to}
+          dial={dial}
+          isRegistered={isRegistered}
+        />
 
         {/* ── Queues ──────────────────────────────────────────────────────
             The whole floor, worst first — Home answers "where is it hurting"

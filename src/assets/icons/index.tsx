@@ -4885,6 +4885,22 @@ export const ChangeSite = ({ className }: IconProps) => {
     </svg>
   );
 };
+/* An outlined map pin in the rail's 1.5 line weight, to sit with the other
+   outlined rail icons. LocationIcon is a solid pin and read heavier than its
+   neighbours. */
+export const LocationPinLine = ({ className }: IconProps) => {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" className={className}>
+      <path
+        d="M10 18.125C10 18.125 16.25 12.8125 16.25 8.125C16.25 4.67322 13.4518 1.875 10 1.875C6.54822 1.875 3.75 4.67322 3.75 8.125C3.75 12.8125 10 18.125 10 18.125Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="10" cy="8.125" r="2.5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+};
 export const LocationIcon = ({ className }: IconProps) => {
   return (
     <svg

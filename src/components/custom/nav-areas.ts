@@ -152,13 +152,16 @@ export type AreaView = {
 export const DIRECTORY_VIEWS: AreaView[] = [
   /* Contacts lead: outside people are what most users come here to look up.
      The key stays `external` so every saved link keeps working. */
-  { key: 'external', label: 'Contacts', icon: 'ContactIcon' },
+  /* One icon per item. Contacts and People both used ContactIcon, and Roles
+     and Blocked both used AdminIcon, so two pairs of rail items looked the
+     same; Locations used the integrations link icon. */
+  { key: 'external', label: 'Contacts', icon: 'PhoneBookLine' },
   { key: 'people', label: 'People', icon: 'ContactIcon' },
   { key: 'groups', label: 'Groups', icon: 'DepartmentIcon' },
   { key: 'roles', label: 'Roles', icon: 'AdminIcon' },
-  { key: 'locations', label: 'Locations', icon: 'IntegrationIcon' },
+  { key: 'locations', label: 'Locations', icon: 'LocationPinLine' },
   { key: 'favourites', label: 'Favourites', icon: 'Star' },
-  { key: 'blocked', label: 'Blocked', icon: 'AdminIcon' },
+  { key: 'blocked', label: 'Blocked', icon: 'UserBlockLine' },
 ];
 
 export const PERFORMANCE_VIEWS: AreaView[] = [
@@ -203,7 +206,10 @@ export const PERFORMANCE_VIEWS: AreaView[] = [
  */
 export const AREA_EXTRA_PATHS: Partial<Record<AreaId, string[]>> = {
   performance: ['/monitoring', '/activity'],
-  activity: ['/calendar', '/my-campaigns'],
+  /* /video-meet is the meeting itself, reached from the Video rail item but
+     routed outside /video, so without this the top nav reads "Dashboard" and
+     the Interactions rail disappears on the one page you got to from it. */
+  activity: ['/calendar', '/my-campaigns', '/video-meet'],
 };
 
 /** The views an area carries in its rail, if it carries any. */

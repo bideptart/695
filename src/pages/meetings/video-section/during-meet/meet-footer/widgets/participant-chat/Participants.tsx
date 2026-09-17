@@ -3,6 +3,7 @@ import { useJitsi } from '@/hooks/use-jitsi';
 import { Button } from '@/components/ui/button';
 import {
   Hand,
+  ShieldPlus,
   LucideExternalLink,
   LucideMic,
   LucideMicOff,
@@ -27,6 +28,7 @@ const Participants = () => {
     muteParticipantCam,
     muteParticipantMic,
     muteEveryone,
+    assignCoHost,
     roomAccessRequests,
     approveRoomAccessFromLobby,
     declineRoomAccessFromLobby,
@@ -154,6 +156,17 @@ const Participants = () => {
                     </div>
                     {/* {isHost && ( */}
                     <div className="flex items-center gap-2.5">
+                      {isHost && !isParticipantHost && (
+                        <CustomTooltip text="Make co-host" side="top">
+                          <div
+                            className="cursor-pointer"
+                            onClick={() => assignCoHost(_id)}
+                            title="Make co-host"
+                          >
+                            <ShieldPlus className="text-gray-900 hover:opacity-80 w-5 h-5" />
+                          </div>
+                        </CustomTooltip>
+                      )}
                       {isHost && !isParticipantHost && (
                         <CustomTooltip text="Kick out" side="top">
                           <div

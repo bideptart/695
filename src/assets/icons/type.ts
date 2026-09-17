@@ -194,6 +194,7 @@ export type IconType =
   | 'QuestionIcon'
   | 'ApplyTemplates'
   | 'LocationIcon'
+  | 'LocationPinLine'
   | 'ChangeSite'
   | 'PlayLine'
   | 'Play'

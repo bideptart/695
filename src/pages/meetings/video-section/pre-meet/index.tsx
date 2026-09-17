@@ -30,12 +30,12 @@ const PreMeetLayout = ({ meetState, setMeetState }: { meetState: any; setMeetSta
       {!meetState.isLocked &&
         !isPasswordGateRequired &&
         waitingScreenEnabled &&
-        waitingRoomJoined && <WaitingScreen />}
+        waitingRoomJoined && <WaitingScreen meetState={meetState} />}
       {!meetState.isLocked &&
         !isPasswordGateRequired &&
         !waitingRoomJoined &&
         isLobbyEnabled &&
-        isLobbyJoined && <LobbyScreen />}
+        isLobbyJoined && <LobbyScreen meetState={meetState} />}
     </>
   );
 };

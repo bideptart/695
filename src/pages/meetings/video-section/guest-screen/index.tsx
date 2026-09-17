@@ -17,6 +17,7 @@ import {
 } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import MeetingShell from '../meeting-shell';
 const initialValues = {
   name: '',
   email: '',
@@ -24,6 +25,7 @@ const initialValues = {
 };
 
 const GuestScreen = ({
+  meetState,
   isPasswordRequired,
   setMeetState,
   setReadyForMeet,
@@ -232,65 +234,51 @@ const GuestScreen = ({
   const isNameDisabled = !!nameFromUrl;
 
   return (
-    <>
-      {/* <MeetingHeader /> */}
-      <div className="w-full sm:h-screen xs:h-auto flex flex-col justify-center ">
-        <div className="flex max-w-[85%] mx-auto xxl:h-[calc(100%_-_14rem)] xl:h-[calc(100%_-_13.6rem)] lg:h-[calc(100%_-_12.9rem)] md:h-[calc(100%_-_12.6rem)] sm:h-[calc(100%_-_12.6rem)] xs:h-[calc(100%_-_12.6rem)] p-4">
-          <div className="w-full flex items-center gap-4">
-            <div className="w-1/2  flex items-center justify-center p-5">
-              <form
-                onSubmit={handleSubmit(handleSubmitForm)}
-                className="flex flex-col gap-4 w-full bg-white  rounded-xl p-8"
-              >
-                {/* {isGuest && ( */}
-                <>
-                  <h2 className="mb-3 text-2xl font-semibold text-gray-900 leading-snug">
-                    Just one step away from your meeting
-                  </h2>
-                </>
-                {/* )} */}
-                <Input
-                  {...register('name')}
-                  label="Name"
-                  type="text"
-                  placeholder="Enter name"
-                  value={name}
-                  error={errors?.name?.message}
-                  disabled={isNameDisabled || user?.uuid || disabledField?.name}
-                  maxLength={50}
-                />
-                <Input
-                  {...register('email')}
-                  label="Email"
-                  type="email"
-                  placeholder="Enter email"
-                  value={email}
-                  error={errors?.email?.message}
-                  disabled={isEmailDisabled || user?.uuid || disabledField?.email}
-                />
-                {/* {isPasswordRequired && (
-                  <Input
-                    {...register('password')}
-                    label="Password"
-                    type="text"
-                    placeholder="Enter password"
-                    value={watch('password')}
-                    error={errors?.password?.message}
-                    maxLength={13}
-                  />
-                )} */}
-                <Button variant={'primary'} type="submit">
-                  {isPending || isGuestLoginPending ? 'Please Wait..' : 'Join'}
-                </Button>
-              </form>
-            </div>
-            <div className="w-1/2 flex justify-end p-5">
-              <img src={MeetingImg} className="w-full" />
-            </div>
+    <MeetingShell
+      status="Join meeting"
+      meetingName={meetState?.meetName}
+      hostName={meetState?.hostName}
+      meetingCode={searchParams.get('meetCode') || ''}
+    >
+      <div className="grid gap-5 overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm md:grid-cols-2 md:items-center">
+        <form onSubmit={handleSubmit(handleSubmitForm)} className="flex w-full flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-lg font-semibold leading-snug text-gray-900">
+              Just one step away from your meeting
+            </h2>
+            <p className="text-xs text-gray-500">
+              Tell the host who is joining. Your camera and microphone are checked on the next
+              screen.
+            </p>
           </div>
+          <Input
+            {...register('name')}
+            label="Name"
+            type="text"
+            placeholder="Enter name"
+            value={name}
+            error={errors?.name?.message}
+            disabled={isNameDisabled || user?.uuid || disabledField?.name}
+            maxLength={50}
+          />
+          <Input
+            {...register('email')}
+            label="Email"
+            type="email"
+            placeholder="Enter email"
+            value={email}
+            error={errors?.email?.message}
+            disabled={isEmailDisabled || user?.uuid || disabledField?.email}
+          />
+          <Button variant={'primary'} type="submit">
+            {isPending || isGuestLoginPending ? 'Please Wait..' : 'Join'}
+          </Button>
+        </form>
+        <div className="hidden justify-end md:flex">
+          <img src={MeetingImg} className="w-full max-w-sm" alt="" />
         </div>
       </div>
-    </>
+    </MeetingShell>
   );
 };
 

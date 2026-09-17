@@ -109,7 +109,7 @@ is(
 const chosen = decideInviteRole({ savedRoleId: 'r-mgr', roles: SHIPPED });
 is('the saved answer is used', chosen.role.name, 'MANAGER');
 is('and is reported as the company saying so', chosen.source, 'company-choice');
-ok('with a reason naming the role', chosen.reason.includes('MANAGER'));
+ok('with a reason naming the role', chosen.reason.includes('Location admin'));
 ok('and a caution, because a manager administers other people', chosen.warning);
 
 const chosenNarrow = decideInviteRole({ savedRoleId: 'r-user', roles: SHIPPED });

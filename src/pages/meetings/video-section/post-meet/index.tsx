@@ -8,9 +8,9 @@ import { useMutation } from '@tanstack/react-query';
 import { Star, Check } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import LogoIcon from '@/assets/images/LogoIcon.svg';
+import MeetingShell from '../meeting-shell';
 
-const PostMeetLayout = () => {
+const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
   const { isMeetingEnded, userName, userEmail } = useJitsi();
   const [rating, setRating] = useState<number>(5);
   const [comment, setComment] = useState('');
@@ -53,23 +53,24 @@ const PostMeetLayout = () => {
     mutate(payload);
   };
   return (
-    <div className="flex h-full min-h-screen w-full flex-col bg-gray-50">
-      <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-gray-200 bg-white px-5">
-        <img src={LogoIcon} alt="" className="h-6 w-6" />
-        <span className="text-sm font-medium text-gray-700">Meeting ended</span>
-      </header>
-      <div className="flex flex-1 items-center justify-center overflow-y-auto p-4">
-        <div className="flex w-full max-w-md flex-col items-center gap-3 rounded-2xl border border-gray-200 bg-white p-7 text-center shadow-sm">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-500">
-            <Check className="h-6 w-6" />
-          </div>
-          <h5 className="text-lg font-semibold text-gray-900">Your meeting has ended</h5>
-          {isMeetingEnded?.reason && (
-            <div className="text-sm font-medium text-gray-700">{getReasonMessage()}</div>
-          )}
-          <p className="text-center text-sm text-gray-600">
-            How was the call? Your rating and feedback help us improve.
-          </p>
+    <MeetingShell
+      status="Meeting ended"
+      meetingName={meetState?.meetName}
+      hostName={meetState?.hostName}
+      meetingCode={meetState?.meetUniqueKey || meetingId}
+      width="narrow"
+    >
+      <div className="flex w-full flex-col items-center gap-3 rounded-xl border border-gray-200 bg-white p-7 text-center shadow-sm">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-ucass-primary-100 text-primary">
+          <Check className="h-6 w-6" />
+        </div>
+        <h5 className="text-lg font-semibold text-gray-900">Your meeting has ended</h5>
+        {isMeetingEnded?.reason && (
+          <div className="text-sm font-medium text-gray-700">{getReasonMessage()}</div>
+        )}
+        <p className="text-center text-sm text-gray-600">
+          How was the call? Your rating and feedback help us improve.
+        </p>
         {!isSubmit ? (
           <>
             <div className="flex gap-3 my-4">
@@ -126,9 +127,8 @@ const PostMeetLayout = () => {
             </Button>
           </>
         )}
-        </div>
       </div>
-    </div>
+    </MeetingShell>
   );
 };
 

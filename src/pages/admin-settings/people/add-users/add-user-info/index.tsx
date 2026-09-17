@@ -22,6 +22,7 @@ import { ROLE_TEMPLATES_KEY, describeStarter, readRoleTemplates, type StarterTem
 import { templateList } from '@/services/api';
 import { decideInviteRole, describeRole, roleWarning, toRoleChoice } from '@/lib/invite-role';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
+import { storedRoleSelection, displayedRoleSelection } from '@/lib/role-selection';
 import {
   blocksInvite,
   clashForField,
@@ -769,7 +770,7 @@ const AddUserInfo = ({
                 <div className="mcm-invitee-id">
                   <p className="mcm-invitee-name">{rowName(index)}</p>
                   <p className="mcm-invitee-meta">
-                    <span>{chosen?.name || (users as any[])?.[index]?.role?.label || 'No role yet'}</span>
+                    <span>{roleDisplayName(chosen?.name || (users as any[])?.[index]?.role?.label) || 'No role yet'}</span>
                     {extension ? (
                       <>
                         <span aria-hidden="true">·</span>
@@ -870,7 +871,7 @@ const AddUserInfo = ({
                   <CustomSelect
                     required
                     label="Role"
-                    value={watch(`users.${index}.role`)}
+                    value={displayedRoleSelection(watch(`users.${index}.role`))}
                     options={roleList.map(
                       (role: { name: string; role_uuid: string; type: string; uuid: string }) => ({
                         /* The same friendly name every other People screen shows
@@ -881,9 +882,6 @@ const AddUserInfo = ({
                       }),
                     )}
                     handleChange={(e: ISELECTVALUE | null) => {
-                      setValue(`users.${index}.role`, e || { label: '', value: '' }, {
-                        shouldValidate: true,
-                      });
                       /* Branch on the role's `type`, not on its display name: a custom
                          role may legitimately be called "ADMIN", and the old test
                          would then have written it into role_uuid. Both fields are
@@ -895,6 +893,9 @@ const AddUserInfo = ({
                         (item: any) =>
                           (item?.type === 'custom' ? item?.uuid : item?.role_uuid) === e?.value,
                       );
+                      setValue(`users.${index}.role`, storedRoleSelection(picked), {
+                        shouldValidate: true,
+                      });
                       const isCustomRole = picked?.type === 'custom';
                       setValue(`users.${index}.role_uuid`, isCustomRole ? '' : e?.value || '', {
                         shouldValidate: true,

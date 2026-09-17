@@ -263,7 +263,7 @@ const Sidebar = () => {
                             ? 'bg-ucass-active-bg text-ucass-active'
                             : !isEnabled
                               ? 'bg-transparent text-gray-400 cursor-not-allowed'
-                              : 'bg-transparent text-gray-700 hover:bg-[#f1f5f9] hover:text-[#0f172a]'
+                              : 'bg-transparent text-gray-700 hover:bg-[#f3f4f6] hover:text-[#374151]'
                         }`;
                       }}
                       // className={({ isActive }) =>
@@ -306,6 +306,19 @@ const Sidebar = () => {
                           {unreadTaskCount > 9 ? '9+' : unreadTaskCount}
                         </span>
                       )}
+                      {/* A meeting is the one place the rail can be reached from
+                          a page that is not a rail page at all (/video-meet),
+                          so Video carries a live dot as well as the blue tile -
+                          the tile alone reads as "this section", the dot reads
+                          as "you are in it right now". */}
+                      {isEnabled &&
+                        navItem?.name === 'Video' &&
+                        pathname?.startsWith('/video') && (
+                          <span
+                            aria-hidden="true"
+                            className="bg-emerald-500 absolute rounded-full -top-[1px] left-[22px] h-2.5 w-2.5 border-2 border-white"
+                          />
+                        )}
                       {!isEnabled && (
                         <span
                           className={`absolute top-1 right-1 text-xs ${!isEnabled ? 'opacity-60' : ''}`}

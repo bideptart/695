@@ -8,13 +8,11 @@ import {
   didGroupTypes,
   didRegionList,
   // getAreaCode,
-  getAvailableDid,
   getDidCountryList,
   getFaxAvailableDid,
   getFaxDidCountryList,
   getDidGroup,
   getDidPrefixes,
-  getInventoryOptions
 } from '@/services/api';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
@@ -106,6 +104,9 @@ const StepOne = ({
 
   const hideStateAreaCode =
     ['US', 'CA', 'GB'].includes(watchLocation?.value) && isTollFreeNumberType(watchNumberType);
+  /* Voice numbers come only from our own stock (16 Sep 2026). There is no
+     carrier search any more, so nothing to narrow by State or Area Code. */
+  const stockOnly = !isFaxNumber;
   /* The area code actually in force: only local numbers have geography, so a
      code left over from a local search must not narrow a toll-free one. The
      search and the empty-state message both read this, so they cannot
@@ -185,16 +186,14 @@ const StepOne = ({
           'getAvailableDid',
           watchLocation?.value,
           watchNumberType?.value,
-          watchStateProvince?.label,
-          watchGroupId?.value,
+          stockOnly ? 'stock' : watchStateProvince?.label,
+          stockOnly ? 'stock' : watchGroupId?.value,
           isFaxNumber,
           typedFaxAreaCode,
         ],
-        /* Our own stock first, the carrier only when a state has run dry.
-           Numbers we already own can be handed over instantly; asking DIDWW
-           means a search now and an order inside the customer's checkout, which
-           is where purchases used to fail because the number had gone by the
-           time they confirmed. The fallback keeps every state buyable. */
+        /* Voice numbers come from our own stock and nowhere else. Numbers we
+           already own are handed over instantly; the old carrier fallback
+           searched DIDWW and ordered inside the customer's checkout. */
         queryFn: async () => {
           if (isFaxNumber) {
             /* Three digits narrow a national shelf to the customer's own town.
@@ -224,25 +223,15 @@ const StepOne = ({
                a state we hold nothing for - is what sent these lookups to
                the carrier. The five come back spread across our states. */
             regionName: null,
+            /* Local is pre-selected; should the type ever be blank, show
+               local rather than a spread across both kinds. */
+            noTypeMeans: 'local',
           });
-          if (stock.source === 'inventory') {
-            /* Shaped like a carrier response so `select` below, the table and
-               the selection handlers need no branch of their own. */
-            return { data: { data: { result: { rows: stock.rows } } } };
-          }
-
-          /* Nothing on the shelf. The carrier search needs an area code, so if
-             one has not been chosen yet there is nothing to ask for - the
-             screen keeps its existing prompt instead of erroring. */
-          if (!watchGroupId?.value) {
-            return { data: { data: { result: { rows: [] } } } };
-          }
-          return getAvailableDid({
-            country_iso: watchLocation?.value,
-            region_id: watchStateProvince?.value,
-            group_type_id: [watchNumberType?.value],
-            group_id: watchGroupId?.value,
-          });
+          /* Stock only. An empty shelf is answered with an empty list - the
+             screen then tells the customer to contact support - rather than a
+             live carrier search and order, which is how numbers were bought
+             outside the stock we control. */
+          return { data: { data: { result: { rows: stock.rows } } } };
         },
         select: (data: any) => {
           const result = data?.data?.data?.result ?? data?.data?.result ?? data?.result;
@@ -386,7 +375,7 @@ const StepOne = ({
      area-code pickers exist only to narrow a carrier search; with stock there
      is nothing to narrow, so they are hidden and the table shows immediately. */
   const servedFromStock = Boolean((didAvailableData || [])[0]?.from_inventory);
-  const hideLocationPickers = hideStateAreaCode || servedFromStock;
+  const hideLocationPickers = hideStateAreaCode || servedFromStock || stockOnly;
 
   const availableDidSignature = useMemo(
     () =>
@@ -436,7 +425,7 @@ const StepOne = ({
      the real one. It belongs only to the carrier fallback. */
   const isShowTable = isFaxNumber
     ? false
-    : servedFromStock
+    : servedFromStock || stockOnly
       ? false
       : hideStateAreaCode
         ? true
@@ -507,30 +496,18 @@ const StepOne = ({
       );
   }, [isFaxNumber, locationData]);
 
-  /* We stock the United States and nothing else, so the country picker is a
-     question with one answer. Ask the shelf once on mount: if we hold anything,
-     United States is selected for the customer and the picker is not shown. An
-     empty shelf brings it straight back, because then the carrier - which does
-     sell other countries - is doing the work. */
-  const { data: inventoryOptions } = useQuery({
-    queryKey: ['didInventoryOptions', 'US'],
-    queryFn: () => getInventoryOptions({ country_iso: 'US' }),
-    select: (res: any) => res?.data?.data?.result ?? res?.data?.result ?? null,
-    enabled: !isFaxNumber,
-    staleTime: 60000,
-  });
-  const hasUsStock = Boolean(
-    (inventoryOptions?.types || []).some((t: any) => Number(t?.total || 0) > 0),
-  );
+  /* We stock the United States and nothing else, and voice numbers now come
+     only from that stock, so for voice the country is always the United States
+     and the picker is not shown. */
   const usOption = useMemo(
     () => (locationOptions || []).find((o: any) => o?.value === 'US'),
     [locationOptions],
   );
 
   useEffect(() => {
-    if (!hasUsStock || !usOption || watchLocation?.value) return;
+    if (isFaxNumber || !usOption || watchLocation?.value) return;
     setValue('location', usOption, { shouldValidate: true });
-  }, [hasUsStock, usOption, watchLocation?.value, setValue]);
+  }, [isFaxNumber, usOption, watchLocation?.value, setValue]);
 
   /* Hidden only while the United States is the selection and we have stock for
      it - never hidden in a way that could strand somebody on a country they
@@ -541,7 +518,8 @@ const StepOne = ({
      ever a leftover cached answer from the last time this wizard was open in
      ordinary mode. Hiding the picker on that basis stranded the step with no
      country control and no way to change it. */
-  const hideCountryPicker = !isFaxNumber && hasUsStock && watchLocation?.value === 'US';
+  /* Stock is US-only, so for voice the country is not a question either way. */
+  const hideCountryPicker = !isFaxNumber && watchLocation?.value === 'US';
 
   /* We sell fax in one country, so the country is not a question. Choose it and
      take the control off the screen - but only while it really is the single
@@ -620,6 +598,24 @@ const StepOne = ({
       })) || [],
     [isFaxNumber, numberTypesData, watchLocation?.fax_number_types],
   );
+
+  /* Open on Local, the ordinary number; the cards still switch to toll-free.
+     Without a type chosen the stock lookup has nothing to ask for. Fax also
+     needs the group set, exactly as picking the type by hand does. */
+  useEffect(() => {
+    if (watchNumberType?.value || !numberTypeOptions.length) return;
+    const initial =
+      numberTypeOptions.find((o: any) => /local/i.test(String(o?.label || ''))) ||
+      numberTypeOptions[0];
+    setValue('numberType', initial, { shouldValidate: false });
+    if (isFaxNumber) {
+      setValue(
+        'groupId',
+        { value: initial.value, needs_registration: false },
+        { shouldValidate: false },
+      );
+    }
+  }, [isFaxNumber, numberTypeOptions, setValue, watchNumberType?.value]);
 
   const hasNoFaxNumbersForLocation =
     isFaxNumber &&
@@ -998,7 +994,7 @@ const StepOne = ({
                         ? typedFaxAreaCode
                           ? `No fax numbers are free in area code ${typedFaxAreaCode} right now. Try another area code, or clear it to see numbers from anywhere.`
                           : 'No fax number is available for this selection.'
-                        : 'No number is available for this selection.'
+                        : 'No numbers are available in our inventory right now. Please contact support to get a number.'
                     }
                   />
                 </>

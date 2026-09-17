@@ -46,7 +46,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getMeetingDetails, startStopRecording } from '@/services/api';
-import { secondsToHHMMSS } from '@/lib/utils';
+import { handleAlert, secondsToHHMMSS } from '@/lib/utils';
 import Loader from '@/components/custom/loader';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -176,7 +176,16 @@ const MeetFooter = ({
       clearInterval(recordingInterval);
       recordingInterval = null;
     } else {
-      startRecording();
+      /* startRecording resolves with {status:'error'} rather than rejecting, so
+         dropping the result on the floor made a failed recording look like a
+         no-op: the spinner cleared and nothing else happened. */
+      const result: any = await startRecording();
+      if (result?.status === 'error') {
+        handleAlert({
+          type: 'error',
+          text: 'Could not start recording. The recording service did not respond.',
+        });
+      }
     }
   };
 

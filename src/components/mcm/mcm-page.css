@@ -3085,9 +3085,13 @@
 /* 3. Radio dots were a hairline ring that all but vanished against the
       card. Same ink as body text, so they read as controls. */
 .mcm-page [data-slot='radio-group-item'] {
-  width: 17px;
-  height: 17px;
-  border-width: 1.5px;
+  /* Whole pixels. At 17px with a 1.5px border the browser rounds each side
+     of the border differently, so the space inside came out uneven and the
+     8px dot sat half a pixel off - visibly off-centre at this size. 18px with
+     a 2px border leaves exactly 14px, 3px either side of the dot. */
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
   border-color: var(--ink-4);
 }
 .mcm-page [data-slot='radio-group-item'][data-state='checked'] {
@@ -3163,7 +3167,11 @@
      against the panel rather than inside this row — with the title block
      tightened it now hangs down level with the seat readings, and "N to buy"
      was running underneath it. */
-  padding: 0 34px 11px 0;
+  /* The right edge lines up with the fields below (their scroll gutter is
+     about 6px). The 34px here was clearance for the old drawer's close
+     button, which now sits in the window's own header, so the info icon up
+     here stood well left of the one beside the People count. */
+  padding: 0 6px 11px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -3234,8 +3242,13 @@
   text-decoration: none;
 }
 .mcm-invite .mcm-crumb-num {
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* line-height 1 so the digit is centred on its own box, not on the taller
+     line box it inherited, which sat it a pixel high. */
+  line-height: 1;
+  flex: none;
   width: 20px;
   height: 20px;
   border-radius: 999px;
@@ -5644,3 +5657,324 @@
 .mcm-page .mcm-soa-nested td { background: #fafafa; }
 .mcm-page .mcm-soa-nested-l { padding-left: 18px; color: #374151; }
 .mcm-page .mcm-soa-nested-l::before { content: '└ '; color: #9ca3af; }
+
+/* ------------------------------------------------------------------ People
+   The roster table. Twelve bordered action buttons in one line made the last
+   column wider than the screen, so the whole table scrolled sideways; roles
+   and their reach ran together and wrapped into five-line cells.
+   -------------------------------------------------------------------------- */
+.mcm-page .mcm-people-tabsrow {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.mcm-page .mcm-segtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface-2, #f1f5f9);
+}
+.mcm-page .mcm-segtabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.mcm-page .mcm-segtabs button:hover {
+  color: var(--ink);
+}
+.mcm-page .mcm-segtabs button.is-on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.mcm-page .mcm-segtabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.mcm-page .mcm-people-table th {
+  padding: 11px 10px;
+  background: var(--surface);
+}
+.mcm-page .mcm-people-table td {
+  padding: 11px 10px;
+  font-size: 13px;
+}
+/* Two-line cells: the value, and a quieter detail under it. */
+.mcm-page .mcm-people-table .mcm-cell-main {
+  display: block;
+  color: var(--ink);
+}
+.mcm-page .mcm-people-table .mcm-cell-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.mcm-page .mcm-people-table .mcm-cell-email {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Actions: four plain icons and a "More" menu, borderless until pointed at. */
+.mcm-page .mcm-people-table .mcm-people-actions {
+  width: 1%;
+}
+.mcm-page .mcm-rowacts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.mcm-page .mcm-rowact-more[data-state='open'] {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.mcm-page .mcm-rowact {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.mcm-page .mcm-rowact:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--accent-ink);
+}
+.mcm-page .mcm-rowact.is-danger {
+  color: var(--crit);
+}
+.mcm-page .mcm-rowact.is-danger:hover:not(:disabled) {
+  border-color: var(--crit);
+  background: var(--crit-wash, #fef2f2);
+  color: var(--crit);
+}
+.mcm-page .mcm-rowact:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mcm-page .mcm-rowact:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.mcm-page .mcm-rowact .ic {
+  width: 14px;
+  height: 14px;
+}
+.mcm-page .mcm-rowact.mcm-fav-on {
+  color: #f59e0b;
+}
+
+/* Filter chips: a button that opens our own menu (see page-shell FilterChip). */
+.mcm-page .mcm-filterchip {
+  cursor: pointer;
+  gap: 5px;
+}
+.mcm-page .mcm-filterchip-label {
+  color: var(--ink-3);
+}
+.mcm-page .mcm-filterchip-value {
+  color: var(--ink);
+  font-weight: 650;
+}
+.mcm-page .mcm-filterchip-chev {
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+  color: var(--ink-4);
+  transition: transform 0.15s;
+}
+.mcm-page .mcm-filterchip[data-state='open'] {
+  /* A plain border, no glow: the soft ring outside it read as a gradient. */
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.mcm-page .mcm-filterchip[data-state='open'] .mcm-filterchip-chev {
+  transform: rotate(180deg);
+}
+.mcm-page .mcm-filterchip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Row checkboxes: the whole cell is the click target, and the box itself is
+   a size you can hit without aiming. */
+.mcm-page .mcm-people-table .mcm-checkcell {
+  width: 44px;
+  padding: 0;
+}
+.mcm-page .mcm-rowcheck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+  user-select: none;
+}
+.mcm-page .mcm-rowcheck input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+/* The roster fits its card, so there is no sideways scroll at desktop
+   widths: tighter padding, columns that wrap where a value has spaces, and
+   only the email (cut with an ellipsis) and the action buttons held to one
+   line. The wrapper keeps overflow-x: auto only as a last resort on a very
+   narrow window, where clipping the table would hide columns instead. */
+.mcm-page .mcm-people-table {
+  width: 100%;
+  table-layout: auto;
+}
+.mcm-page .mcm-people-table th {
+  white-space: normal;
+}
+.mcm-page .mcm-people-table th .mcm-sort {
+  white-space: nowrap;
+}
+
+/* The bar that appears when rows are ticked: a count, then the actions as
+   proper buttons with icons, Remove in red, Clear quietly at the end. */
+.mcm-page .mcm-bulkbar-v2 {
+  gap: 6px;
+  padding: 8px 14px;
+  background: color-mix(in oklab, var(--accent) 6%, var(--surface));
+}
+.mcm-page .mcm-bulk-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mcm-page .mcm-bulk-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-page .mcm-bulk-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--line);
+}
+.mcm-page .mcm-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.mcm-page .mcm-bulk-btn:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: var(--ink);
+}
+.mcm-page .mcm-bulk-btn.is-danger {
+  color: var(--crit);
+}
+.mcm-page .mcm-bulk-btn.is-danger:hover {
+  border-color: var(--crit);
+  background: var(--crit-wash, #fef2f2);
+  color: var(--crit);
+}
+.mcm-page .mcm-bulk-btn.is-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-bulk-btn.is-quiet:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+.mcm-page .mcm-bulk-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* One line each for role, location and numbers: there is room for them, and
+   "Custom Sub-Admin" broke into three lines. Queues and Skills are short
+   columns that mostly hold a dash, so the dash sits centred under its heading. */
+.mcm-page .mcm-people-table .mcm-nowrap {
+  white-space: nowrap;
+}
+.mcm-page .mcm-people-table .mcm-col-center {
+  text-align: center;
+}
+.mcm-page .mcm-people-table td,
+.mcm-page .mcm-people-table th {
+  vertical-align: middle;
+}
+
+/* The first step's number lines up with the Location field's left edge; the
+   tab keeps its padding for the hover background, pulled back by the same. */
+.mcm-invite .mcm-crumbs > .mcm-crumb-wrap:first-child .mcm-crumb {
+  margin-left: -8px;
+}
+/* Both info icons: centred on their line, same size, same colour. */
+.mcm-invite .mcm-seatline > svg,
+.mcm-invite .mcm-seatline [data-state] svg,
+.mcm-invite .mcm-count-info {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.mcm-invite .mcm-count {
+  align-items: center;
+}
+/* Password rules: under the fields, with a line above them. */
+.mcm-invite .mcm-pw-rules {
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.5;
+}

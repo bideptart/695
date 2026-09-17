@@ -28,7 +28,7 @@ const PASSWORD_OPTIONS = [
     value: 'common',
     id: 'password-common',
     icon: Users,
-    title: 'Set one password for everyone now',
+    title: 'Set one password for everyone',
     blurb:
       'You tell them the password yourself. They also get the invite link, in case they want to choose their own.',
     tag: '',
@@ -37,7 +37,7 @@ const PASSWORD_OPTIONS = [
     value: 'individual',
     id: 'password-individual',
     icon: KeyRound,
-    title: 'Set a password for each person now',
+    title: 'Set a password for each person',
     blurb: 'You tell each person their password yourself. They also get the invite link.',
     tag: '',
   },
@@ -165,7 +165,7 @@ const SetupOption = ({
                       {/* The rules, before they are broken. They were only ever
                           shown as errors, one rule at a time, so setting a password
                           could fail five times running. 30 is the server's limit. */}
-                      <p className="text-xs text-gray-500 md:col-span-2">
+                      <p className="mcm-pw-rules md:col-span-2">
                         8 to 30 characters, with an upper and a lower case letter, a number and one
                         of @ $ ! % * ? &amp;. No spaces.
                       </p>
@@ -174,10 +174,6 @@ const SetupOption = ({
 
                   {selected && option.value === 'individual' ? (
                     <div className="mcm-choice-panel flex flex-col gap-3">
-                      <p className="text-xs text-gray-500">
-                        Each password: 8 to 30 characters, with an upper and a lower case letter, a
-                        number and one of @ $ ! % * ? &amp;. No spaces.
-                      </p>
                       {watchUsers?.map((field: typeof userInitialState, index: number) => (
                         <div
                           className="grid grid-cols-1 gap-3 md:grid-cols-3"
@@ -214,6 +210,13 @@ const SetupOption = ({
                           />
                         </div>
                       ))}
+                      {/* The rules under the fields, set off by a line, so they
+                          read as a note about the passwords rather than running
+                          into the Person / Password labels above them. */}
+                      <p className="mcm-pw-rules">
+                        Each password: 8 to 30 characters, with an upper and a lower case letter, a
+                        number and one of @ $ ! % * ? &amp;. No spaces.
+                      </p>
                     </div>
                   ) : null}
                 </div>

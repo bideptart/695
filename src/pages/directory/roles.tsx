@@ -44,6 +44,7 @@ type Role = {
   description?: string;
   company_uuid?: string;
   type?: string;
+  predefined_key?: string | null;
   user_count?: number;
   users_count?: number;
   total_users?: number;
@@ -61,7 +62,7 @@ const usersOn = (role: Role) =>
   0;
 
 /** A predefined role belongs to the platform and cannot be edited or removed. */
-const isSystemRole = (role: Role) => role?.company_uuid === 'PREDEFINED';
+const isSystemRole = (role: Role) => role?.company_uuid === 'PREDEFINED' || Boolean(role?.predefined_key);
 
 const Roles = () => {
   const queryClient = useQueryClient();
@@ -171,7 +172,8 @@ const Roles = () => {
             role's permissions on the People routes, media, devices and company settings, and
             checks admin scope on remove, edit, role change, restore and suspend. Roles themselves
             can only be managed by the <b>Account owner</b> and admins; the owner role is built in
-            and cannot be changed here.
+            and cannot be changed here. The five predefined roles are available to every company;
+            duplicate one if you need different permissions.
           </>
         }
         actions={
@@ -226,7 +228,7 @@ const Roles = () => {
                     </td>
                     <td>
                       <span className={system ? 'tag neu' : 'tag acc'}>
-                        {owner ? 'Built in · owner' : system ? 'Built in' : 'Custom'}
+                        {owner ? 'Built in · owner' : role.predefined_key ? 'Predefined' : system ? 'Built in' : 'Custom'}
                       </span>
                     </td>
                     <td className="num">
@@ -310,6 +312,7 @@ const Roles = () => {
                                   role?.description,
                                 ),
                                 permission: (role as any)?.permission,
+                                role_uuid: role?.role_uuid,
                               } as Role)
                             }
                           >
@@ -378,7 +381,7 @@ const Roles = () => {
                   an admin whether they are about to change a role people hold. */}
               <DialogTitle className="text-base font-semibold">
                 {editing?.uuid
-                  ? `Update role (${editing?.name || ''})`
+                  ? `${isSystemRole(editing) ? 'View' : 'Update'} role (${roleDisplayName(editing?.name)})`
                   : editing
                     ? `New role (from ${editing?.name || ''})`
                     : 'New role'}
@@ -388,6 +391,7 @@ const Roles = () => {
               <AddNewRole
                 drawerState={creating || Boolean(editing)}
                 roleData={editing || null}
+                viewPermission={Boolean(editing && isSystemRole(editing))}
                 setDrawerState={closeForm}
                 onCancel={attemptCloseRoleForm}
                 onDirtyChange={setIsRoleFormDirty}

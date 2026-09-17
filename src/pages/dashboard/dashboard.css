@@ -476,3 +476,99 @@
 .mcm-page.home-v2 .rosterbar > span:only-child {
   border-radius: 99px;
 }
+
+/* ── Missed calls today (sample Home widget) ─────────────────────────── */
+.mcm-page.home-v2 .missed-widget .mw-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 20px;
+}
+@media (max-width: 900px) {
+  .mcm-page.home-v2 .missed-widget .mw-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.mcm-page.home-v2 .missed-widget .mw-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.mcm-page.home-v2 .missed-widget .mw-total .num {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--ink);
+}
+.mcm-page.home-v2 .missed-widget .mw-total small {
+  color: var(--ink-4);
+  font-size: 12px;
+}
+.mcm-page.home-v2 .missed-widget .mw-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 72px;
+  margin-top: 14px;
+}
+.mcm-page.home-v2 .missed-widget .mw-bars > span {
+  flex: 1;
+  min-width: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--line);
+}
+.mcm-page.home-v2 .missed-widget .mw-bars > span.peak {
+  background: var(--accent);
+}
+.mcm-page.home-v2 .missed-widget .mw-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--ink-4);
+}
+.mcm-page.home-v2 .missed-widget .mw-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.mcm-page.home-v2 .missed-widget .mw-list {
+  display: flex;
+  flex-direction: column;
+}
+.mcm-page.home-v2 .missed-widget .mw-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line-2);
+}
+.mcm-page.home-v2 .missed-widget .mw-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.mcm-page.home-v2 .missed-widget .mw-row > div {
+  flex: 1;
+}
+.mcm-page.home-v2 .missed-widget .mw-ic {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  color: var(--crit);
+  background: var(--crit-wash);
+}
+.mcm-page.home-v2 .missed-widget .mw-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mcm-page.home-v2 .missed-widget .mw-meta {
+  font-size: 11px;
+  color: var(--ink-4);
+}

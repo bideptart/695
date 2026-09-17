@@ -55,6 +55,16 @@ async function enableNoiseSuppression(track: any = null) {
 window.enableNoiseSuppression = enableNoiseSuppression;
 
 type SubtitleLanguage = 'en' | 'hi' | 'es';
+type VideoQualityPreference = 'auto' | 'low' | 'standard' | 'high';
+
+/* The automatic ladder drops everyone to 180p once a meeting passes four
+   people, which is the right default on a poor link and far too aggressive on
+   a good one. These let someone override it for their own send and receive. */
+const VIDEO_QUALITY_HEIGHTS: Record<Exclude<VideoQualityPreference, 'auto'>, number> = {
+  low: 180,
+  standard: 360,
+  high: 720,
+};
 
 const P_NAME_REQUESTING_TRANSCRIPTION = 'requestingTranscription';
 const P_NAME_TRANSLATION_LANGUAGE = 'translation_language';
@@ -157,6 +167,7 @@ interface InitialStateType {
   isConnectionInterrupted: boolean;
   isRoomLocked: boolean;
   isScreenShareRestricted: boolean;
+  videoQualityPreference: VideoQualityPreference;
 }
 interface JitsiContextType extends InitialStateType {
   isJitsiLoaded: boolean;
@@ -190,6 +201,8 @@ interface JitsiContextType extends InitialStateType {
   muteParticipantCam: (val: string) => void;
   muteEveryone: () => void;
   toggleSelfView: () => void;
+  assignCoHost: (id: string) => void;
+  setVideoQualityPreference: (preference: VideoQualityPreference) => void;
   toggleRoomLock: () => Promise<void>;
   toggleScreenShareRestriction: () => void;
   clearPresentationFocus: () => void;
@@ -271,6 +284,8 @@ export const JitsiContext = createContext<JitsiContextType>({
   muteParticipantCam: () => void 0,
   muteEveryone: () => void 0,
   toggleSelfView: () => void 0,
+  assignCoHost: () => void 0,
+  setVideoQualityPreference: () => void 0,
   toggleRoomLock: async () => void 0,
   toggleScreenShareRestriction: () => void 0,
   clearPresentationFocus: () => void 0,
@@ -378,7 +393,27 @@ export const JitsiContext = createContext<JitsiContextType>({
   isConnectionInterrupted: false,
   isRoomLocked: false,
   isScreenShareRestricted: false,
+  videoQualityPreference: 'auto',
 });
+
+/* hostID holds whoever most recently announced isHost, so once a second host
+   exists it names only one of them. Anything addressed to "the host" has to go
+   to all of them or a co-host silently swallows it. Falls back to hostID when
+   the roster is not populated - a lobby client may not have one yet. */
+const getHostParticipantIds = (participantsListing: any[], fallbackHostId = ''): string[] => {
+  const ids = new Set<string>();
+  (participantsListing || []).forEach((participant: any) => {
+    try {
+      if (participant?.getProperty?.('isHost') === 'true' && participant?._id) {
+        ids.add(participant._id);
+      }
+    } catch {
+      /* a participant that has left can throw on property access */
+    }
+  });
+  if (!ids.size && fallbackHostId) ids.add(fallbackHostId);
+  return Array.from(ids);
+};
 
 const handleHandRaised = (state: any, user: any, val: string) => {
   const handRaisedIds = [...(state.remoteHandRaised || [])];
@@ -682,6 +717,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     isConnectionInterrupted: false,
     isRoomLocked: false,
     isScreenShareRestricted: false,
+    videoQualityPreference: 'auto',
   });
   const [audioLevels, setAudioLevels] = useState<Record<string, number>>({});
   const {
@@ -862,14 +898,17 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     setState((prev) => ({ ...prev, isLobbyEnabled: value }));
   }, []);
   const requestRoomAccessFromLobby = useCallback(() => {
-    const { hostID } = state;
+    const { hostID, participantsListing } = state;
     try {
-      state.roomInstance.sendMessage({ msg: 'REQUESTED', type: 'LOBBY_APPROVED' }, hostID, false);
+      const hostIds = getHostParticipantIds(participantsListing, hostID);
+      hostIds.forEach((id) => {
+        state.roomInstance.sendMessage({ msg: 'REQUESTED', type: 'LOBBY_APPROVED' }, id, false);
+      });
       counter.current = counter.current + 1;
     } catch (e) {
       console.error('requestRoomAccessFromLobby', e);
     }
-  }, [state.hostID, state.roomInstance]);
+  }, [state.hostID, state.participantsListing, state.roomInstance]);
 
   // Function to request notification permission
   const requestNotificationPermission = useCallback(async () => {
@@ -1100,7 +1139,11 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     }
     let newMaxFrameHeight;
 
-    if (participants === 1) {
+    const preference = state.videoQualityPreference;
+    if (preference && preference !== 'auto') {
+      // An explicit choice wins over the participant-count ladder below.
+      newMaxFrameHeight = VIDEO_QUALITY_HEIGHTS[preference];
+    } else if (participants === 1) {
       newMaxFrameHeight = 2160;
     } else {
       if (participants <= 2) {
@@ -1776,13 +1819,20 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const setDisplayName = useCallback((name: string = '') => {
-    if (!name || !state.roomInstance) return;
+    const room = latestStateRef.current?.roomInstance;
+    if (!name || !room) return;
     try {
-      state.roomInstance.setDisplayName(name);
+      room.setDisplayName(name);
     } catch (e) {
       console.log('setting display name', e);
     }
   }, []);
+
+  // A profile refresh can arrive after joining. Publish the current name to
+  // the conference as well as the local UI; no reconnect is needed.
+  useEffect(() => {
+    if (state.userName && state.roomInstance) setDisplayName(state.userName);
+  }, [state.userName, state.roomInstance, setDisplayName]);
 
   const initializeSystemAVConfig = () => {
     return new Promise(async (resolve) => {
@@ -2219,22 +2269,32 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
               updateRecordingSessionData(recorderSession);
             }
             if (error) {
-              switch (recorderSession) {
+              /* This switched on recorderSession, which is the session object and
+                 never equal to an error constant, so every failure fell through to
+                 the generic message. The recorder being absent altogether is the
+                 case worth naming, since it is a deployment problem rather than
+                 something the person pressing the button can fix. */
+              switch (error) {
                 case window.JitsiMeetJS.constants.recording.error.SERVICE_UNAVAILABLE:
-                  message = 'Recorder Unavailable';
+                  message = 'Recording is unavailable — no recorder is connected to this server.';
                   break;
                 case window.JitsiMeetJS.constants.recording.error.RESOURCE_CONSTRAINT:
-                  message = 'All recorders are busy';
+                  message = 'Every recorder is busy right now. Please try again shortly.';
                   break;
                 case window.JitsiMeetJS.constants.recording.error.UNEXPECTED_REQUEST:
-                  message = 'Recorder already active';
+                  message = 'This meeting is already being recorded.';
+                  break;
+                case window.JitsiMeetJS.constants.recording.error.POLICY_VIOLATION:
+                  message = 'Recording is not permitted for this meeting.';
                   break;
                 default:
-                  message = 'Failed to start recording';
+                  message = 'Could not start recording. Please try again.';
                   break;
               }
-              setState((prev) => ({ ...prev, recordingLoader: false }));
-              console.error(message);
+              setState((prev) => ({ ...prev, recordingLoader: false, isActiveRecording: false }));
+              console.error('Recording failed:', error, message);
+              // Was only logged, so the button appeared to do nothing at all.
+              handleAlert({ type: 'error', text: message });
             }
           }
         },
@@ -2968,6 +3028,57 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       handleAlert({ type: 'error', text: 'Could not mute participants. Please try again.' });
     }
   }, [state.roomInstance, state.participantsIds]);
+
+  /* The ASSIGN_HOST receiver was already written and working - it sets the
+     recipient's isHost property and flips their local role - but nothing ever
+     sent the message. This is the missing half. */
+  const assignCoHost = useCallback(
+    (id = '') => {
+      if (!state.roomInstance || !state.roomInstance.isJoined?.() || !id) return;
+
+      try {
+        state.roomInstance.sendMessage({ type: 'ASSIGN_HOST', msg: 'ASSIGN' }, id);
+        handleAlert({
+          type: 'success',
+          text: 'Co-host added. They can admit people from the lobby and manage the meeting.',
+        });
+      } catch (err) {
+        console.error('Failed to send ASSIGN_HOST', id, err);
+        handleAlert({ type: 'error', text: 'Could not add a co-host. Please try again.' });
+      }
+    },
+    [state.roomInstance],
+  );
+
+  /* Applied immediately as well as stored, so the change is visible without
+     waiting for the next participant join to re-run the ladder. */
+  const setVideoQualityPreference = useCallback(
+    (preference: VideoQualityPreference) => {
+      setState((prev) => ({ ...prev, videoQualityPreference: preference }));
+
+      const room = state.roomInstance;
+      if (!room || !room.isJoined?.()) return;
+
+      if (preference === 'auto') {
+        handleAlert({ type: 'success', text: 'Video quality set to automatic.' });
+        return;
+      }
+
+      const height = VIDEO_QUALITY_HEIGHTS[preference];
+      try {
+        if (room.getLocalTracks().some((t: any) => t.getType() === 'video')) {
+          room.setSenderVideoConstraint(height);
+        }
+        room.setReceiverVideoConstraint(height);
+        setState((prev) => ({ ...prev, currentMaxFrameHeight: height }));
+        handleAlert({ type: 'success', text: `Video quality set to ${height}p.` });
+      } catch (err) {
+        console.error('Failed to set video quality', err);
+        handleAlert({ type: 'error', text: 'Could not change video quality.' });
+      }
+    },
+    [state.roomInstance],
+  );
 
   const toggleSelfView = useCallback(() => {
     setState((prev) => ({ ...prev, isSelfViewHidden: !prev.isSelfViewHidden }));
@@ -3846,6 +3957,8 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         muteParticipantCam,
         muteEveryone,
         toggleSelfView,
+        assignCoHost,
+        setVideoQualityPreference,
         toggleRoomLock,
         toggleScreenShareRestriction,
         clearPresentationFocus,
