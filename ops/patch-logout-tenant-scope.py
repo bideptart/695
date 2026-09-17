@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Scope admin force-logout to the admin's own company.
 
-Run ON 142.93.121.121:   python3 patch-logout-tenant-scope.py
+Run ON the unified API box — 104.194.8.181 (mcm-api-new). NOT 142.93.121.121: that is the
+PBX box, a separate product:   python3 patch-logout-tenant-scope.py
 
 Background
 ----------

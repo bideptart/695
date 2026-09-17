@@ -149,3 +149,111 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 }
 /* The Stripe element and its button must never overflow a narrow card. */
 .gs-stripe, .gs-stripe > * { max-width: 100%; min-width: 0; }
+
+/* --- polish pass: motion and feedback -----------------------------------
+   Pure presentation: a soft brand wash behind the flow, a sticky frosted
+   header, an entrance for every card (each step is a fresh DOM node, so this
+   plays on every step change with no extra state), livelier selection and
+   button feedback, and a genuine success moment at the end. Nothing here
+   changes what a click does — only how it feels. Keyframes are prefixed
+   `gs-` to match this file's own class prefix. */
+
+.gs-page {
+  background:
+    radial-gradient(900px 480px at 12% -8%, var(--accent-wash) 0%, transparent 60%),
+    radial-gradient(760px 420px at 100% 0%, var(--live-wash) 0%, transparent 55%),
+    var(--ground);
+}
+.gs-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+@keyframes gs-fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes gs-pop { 0% { transform: scale(0.85); } 60% { transform: scale(1.06); } 100% { transform: scale(1); } }
+@keyframes gs-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+@keyframes gs-spin { to { transform: rotate(360deg); } }
+@keyframes gs-breathe { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-wash); } 50% { box-shadow: 0 0 0 5px var(--accent-wash); } }
+@keyframes gs-draw { to { stroke-dashoffset: 0; } }
+@keyframes gs-ring-pulse { 0% { transform: scale(0.8); opacity: 0.7; } 70%, 100% { transform: scale(1.55); opacity: 0; } }
+@keyframes gs-spark-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) rotate(calc(var(--i) * 60deg)) translateY(-6px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(calc(var(--i) * 60deg)) translateY(-38px) scale(0.3); }
+}
+
+.gs-card, .gs-resumed { animation: gs-fade-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Rail: the connector ahead of a finished step colours in, and the current
+   step breathes gently so the flow never feels static. */
+.gs-rail li::before { transition: background-color 0.4s ease; }
+.gs-rail li.done + li::before { background: var(--live); }
+.gs-dot { transition: border-color 0.3s ease, background-color 0.3s ease, transform 0.3s ease; }
+.gs-rail li.current .gs-dot { animation: gs-breathe 2.4s ease-in-out infinite; }
+.gs-rail li.done .gs-dot svg { animation: gs-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+/* Fields: a small lift on focus, a shared shake when a value is rejected. */
+.gs-field { transition: transform 0.15s ease; }
+.gs-field:focus-within { transform: translateY(-1px); }
+.mcm-page .mcm-field, .gs-otp { transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease; }
+.mcm-page .mcm-field.invalid, .gs-otp.invalid { animation: gs-shake 0.4s ease; }
+
+/* Selectable tiles: lift on hover, settle on press, pop when chosen. */
+.gs-choice, .gs-pick, .gs-plan, .gs-number {
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.gs-choice:hover, .gs-pick:hover, .gs-plan:hover, .gs-number:hover { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+.gs-choice:active, .gs-pick:active, .gs-plan:active, .gs-number:active { transform: translateY(0) scale(0.98); }
+.gs-pick.on, .gs-plan.on, .gs-number.on { animation: gs-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+/* Buttons: a lift on hover, a settle on press, a spinner in place of the
+   arrow while a submit is in flight (aria-busy is set only on the buttons
+   that actually trigger the pending call, never on ones disabled for other
+   reasons). */
+.gs-page .btn { transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+.gs-page .btn.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 22px -10px var(--accent), var(--shadow-sm); }
+.gs-page .btn.ghost:hover:not(:disabled) { transform: translateY(-1px); }
+.gs-page .btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+.gs-page .btn[aria-busy='true'] { pointer-events: none; }
+.gs-page .btn[aria-busy='true'] .ic { display: none; }
+.gs-page .btn[aria-busy='true']::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  opacity: 0.9;
+  animation: gs-spin 0.6s linear infinite;
+}
+
+/* "Setting things up": a spinning ring while working, a mini version of the
+   same spinner inline in the checklist. */
+.gs-working-badge { width: 46px; height: 46px; margin: 2px auto 4px; }
+.gs-spin-ring { display: block; width: 100%; height: 100%; border-radius: 50%; border: 3px solid var(--accent-wash); border-top-color: var(--accent); animation: gs-spin 0.9s linear infinite; }
+.gs-mini-spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-wash); border-top-color: var(--accent); animation: gs-spin 0.7s linear infinite; }
+
+/* The finish line: a drawn checkmark, a soft pulse ring behind it, and a
+   brief scatter of sparks - the one moment the flow is allowed to celebrate. */
+.gs-success-badge { position: relative; width: 64px; height: 64px; margin: 2px auto 4px; display: flex; align-items: center; justify-content: center; }
+.gs-success-ring { position: absolute; inset: 0; border-radius: 50%; background: var(--live-wash); animation: gs-ring-pulse 1.8s ease-out infinite; }
+.gs-success-check { position: relative; width: 56px; height: 56px; }
+.gs-success-check circle { fill: none; stroke: var(--live); stroke-width: 2.5; stroke-dasharray: 151; stroke-dashoffset: 151; animation: gs-draw 0.6s ease-out forwards; }
+.gs-success-check path { fill: none; stroke: var(--live); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 36; stroke-dashoffset: 36; animation: gs-draw 0.35s 0.55s ease-out forwards; }
+.gs-spark { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; border-radius: 50%; background: var(--live); opacity: 0; transform: translate(-50%, -50%); animation: gs-spark-burst 0.9s ease-out forwards; animation-delay: calc(var(--i) * 0.05s + 0.5s); }
+.gs-spark:nth-child(3n+1) { background: var(--accent); }
+.gs-spark:nth-child(3n+2) { background: var(--warn); }
+.gs-main-number { animation: gs-fade-up 0.4s 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Respect a reduced-motion preference: everything above becomes an instant
+   state change instead of a moving one. */
+@media (prefers-reduced-motion: reduce) {
+  .gs-page, .gs-page * , .gs-page *::before, .gs-page *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

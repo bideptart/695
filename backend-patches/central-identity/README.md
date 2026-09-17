@@ -1,10 +1,9 @@
 # Central identity foundation — profile version, audit and transactional outbox
 
 Status: profile owner/audit/outbox deployed to production on 2026-09-16. The
-dispatcher files and delivery ledger are also installed on the production API.
-The dispatcher is dormant: no consumer endpoint is configured and no deliveries
-have been sent. Worker delivery behavior still needs integration testing before
-activation.
+campaign, PBX and billing consumers, dispatcher and recurring reconciliation safety net
+were activated on 2026-09-17. Production verification finished with all 146
+current users synchronized in all three consumers and all deliveries published.
 
 This is the first central-data foundation for Unified. It upgrades the existing
 `/api/profile/self` owner introduced by `backend-patches/trusted-devices-profile`.
@@ -179,5 +178,44 @@ change audit. It is dry-run by default and requires `--apply`.
 `reconcile-campaign-identity.js` compares every current owner version with the
 campaign consumer's applied version and embedded queue/agent projections; it
 returns a non-zero exit status when any user is behind or cannot be checked.
-With `--repair`, it queues the matching current-version delivery for replay;
-the consumer then fills only missing or older embedded projections.
+With `--repair`, it replays drifted current-version events sequentially so
+concurrent writes to the same embedded queue document cannot hide one another;
+the consumer then fills only missing or older projections.
+
+`run-identity-maintenance.sh` is a supervised safety net for all existing and
+future companies. Every cycle creates missing current-version bootstrap events,
+allows the dispatcher to deliver them, then reconciles and repairs campaign
+projections. Normal profile edits still propagate immediately through the
+transactional outbox; the maintenance loop covers legacy writers and user
+creation paths that do not yet emit the event themselves.
+
+## Phase 4: PBX/SIP receipt and integrity consumer
+
+PBX identity is deliberately not another copied-name projection. The live
+FreeSWITCH directory, desk-phone provisioning, browser SIP headers and
+call-history labels already derive names from the central user. The
+`pbx-identity-consumer/` service acknowledges each profile version and stores
+only a version receipt plus device-integrity counts in
+`pbx_identity_receipts`.
+
+The PBX reconciliation endpoint verifies receipt version, company ownership,
+device login/extension alignment, and orphaned assigned devices. This makes
+PBX independently observable while retaining one name owner. It never changes
+extensions, credentials, device assignment, caller-ID numbers, routing, or
+historical calls. `reconcile-pbx-identity.js` supports a sequential `--repair`
+replay for missing receipts and is included in the supervised maintenance loop.
+
+## Phase 5: billing receipt and transaction-integrity consumer
+
+Billing transactions already point to immutable `user_uuid` and `company_uuid`
+and historical purchase snapshots contain product, price and license fields—not
+copied person names. `billing-identity-consumer/` therefore stores only the
+acknowledged profile version and transaction-integrity counts in
+`billing_identity_receipts`.
+
+Reconciliation verifies every person-linked billing row still belongs to the
+same company and reports references to users that do not exist. It never edits
+historical financial records, cards, payment intents, tax evidence or Stripe.
+Company legal name, tax address, invoice email and Stripe customer identity are
+company-level settings and require a separate company-profile event contract;
+they are intentionally not overwritten by a person's profile rename.

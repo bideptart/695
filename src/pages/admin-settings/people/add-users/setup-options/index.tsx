@@ -69,6 +69,11 @@ const SetupOption = ({
           <section className="mcm-pay-card w-full xl:w-1/2">
             <PaymentScreen
               ref={paymentProps?.paymentRef}
+              /* Pay is in the window's footer, next to Back, where it can
+                 always be seen; at the bottom of this form it sat below the
+                 fold and looked missing. */
+              hideSubmitButton
+              onPayStateChange={paymentProps?.onPayStateChange}
               onSuccessPayment={paymentProps?.onSuccessPayment}
               isSavedPaymentCard={false}
               onSuccess3dsPayment={paymentProps?.handle3DSSuccess}

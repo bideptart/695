@@ -108,81 +108,95 @@ const MeetingShell = ({
       )}
     >
       {hasAppChrome ? null : (
-      <header className="mcm-app-header sticky top-0 z-30 flex min-h-16 w-full shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-3 py-2 sm:px-4">
-        {/* The same mark, in the same tile, as the console header — this is one
+        <header className="mcm-app-header sticky top-0 z-30 flex min-h-16 w-full shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-3 py-2 sm:px-4">
+          {/* The same mark, in the same tile, as the console header — this is one
             product, and the join page is the first screen an invited guest
             ever sees of it. */}
-        <div className="flex shrink-0 items-center gap-2.5">
-          <button
-            type="button"
-            className="mcm-brand"
-            onClick={() => (isPortalUser ? navigate('/video') : null)}
-            aria-label={isPortalUser ? 'Go to Meetings' : brandName}
-            style={{ cursor: isPortalUser ? 'pointer' : 'default' }}
-          >
-            <span className="mcm-brand-mark" title={brandName}>
-              {siteBrand.small_logo ? (
-                <img src={`${getEnv().VITE_API_BASE_URL}/${siteBrand.small_logo}`} alt="" />
-              ) : (
-                <span className="mcm-brand-initial">{brandName.charAt(0).toUpperCase()}</span>
-              )}
-            </span>
-          </button>
-          <div className="hidden flex-col leading-tight sm:flex">
-            <span className="text-sm font-semibold text-gray-900">{brandName}</span>
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500">
-              <Video className="h-3 w-3 text-primary" />
-              Video Meetings
-            </span>
+          <div className="flex shrink-0 items-center gap-2.5">
+            {/* Only a mark somebody can actually follow is a button. A guest has
+              nowhere to go from here, and a focusable control that does nothing
+              on Enter is worse than a picture. */}
+            {isPortalUser ? (
+              <button
+                type="button"
+                className="mcm-brand cursor-pointer"
+                onClick={() => navigate('/video')}
+                aria-label="Go to Meetings"
+              >
+                <span className="mcm-brand-mark" title={brandName}>
+                  {siteBrand.small_logo ? (
+                    <img src={`${getEnv().VITE_API_BASE_URL}/${siteBrand.small_logo}`} alt="" />
+                  ) : (
+                    <span className="mcm-brand-initial">{brandName.charAt(0).toUpperCase()}</span>
+                  )}
+                </span>
+              </button>
+            ) : (
+              <span className="mcm-brand">
+                <span className="mcm-brand-mark" title={brandName}>
+                  {siteBrand.small_logo ? (
+                    <img src={`${getEnv().VITE_API_BASE_URL}/${siteBrand.small_logo}`} alt="" />
+                  ) : (
+                    <span className="mcm-brand-initial">{brandName.charAt(0).toUpperCase()}</span>
+                  )}
+                </span>
+              </span>
+            )}
+            <div className="hidden flex-col leading-tight sm:flex">
+              <span className="text-sm font-semibold text-gray-900">{brandName}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500">
+                <Video className="h-3 w-3 text-primary" />
+                Video Meetings
+              </span>
+            </div>
           </div>
-        </div>
 
-        {/* Where this screen sits in the console, for anyone who can actually
+          {/* Where this screen sits in the console, for anyone who can actually
             go there. A guest has nowhere to navigate to and is not offered
             links that would only bounce them off a protected route. */}
-        {isPortalUser ? (
-          <nav
-            aria-label="Meetings"
-            className="ml-2 hidden items-center gap-1 border-l border-gray-200 pl-3 lg:flex"
-          >
-            {PORTAL_LINKS.map((link) => (
-              <button
-                key={link.to}
-                type="button"
-                onClick={() => navigate(link.to)}
-                className="cursor-pointer rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 transition-colors hover:bg-ucass-primary-100 hover:text-primary"
-              >
-                {link.label}
-              </button>
-            ))}
-          </nav>
-        ) : null}
-
-        <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
           {isPortalUser ? (
-            <div className="hidden md:block">
-              <HeaderClock />
-            </div>
+            <nav
+              aria-label="Meetings"
+              className="ml-2 hidden items-center gap-1 border-l border-gray-200 pl-3 lg:flex"
+            >
+              {PORTAL_LINKS.map((link) => (
+                <button
+                  key={link.to}
+                  type="button"
+                  onClick={() => navigate(link.to)}
+                  className="cursor-pointer rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 transition-colors hover:bg-ucass-primary-100 hover:text-primary"
+                >
+                  {link.label}
+                </button>
+              ))}
+            </nav>
           ) : null}
-          <div className="flex min-w-0 items-center gap-2 rounded-lg bg-gray-100 px-2 py-1.5">
-            <CustomAvatar
-              name={displayName}
-              image={isPortalUser ? user?.user_info?.profile : ''}
-              isActivityInfo={false}
-              disablePreview
-              size="28"
-            />
-            <div className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate text-[13px] font-semibold text-gray-900">
-                {displayName}
-              </span>
-              <span className="text-[11px] font-medium text-gray-500">
-                {isPortalUser ? 'Joining as you' : 'Guest'}
-              </span>
+
+          <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
+            {isPortalUser ? (
+              <div className="hidden md:block">
+                <HeaderClock />
+              </div>
+            ) : null}
+            <div className="flex min-w-0 items-center gap-2 rounded-lg bg-gray-100 px-2 py-1.5">
+              <CustomAvatar
+                name={displayName}
+                image={isPortalUser ? user?.user_info?.profile : ''}
+                isActivityInfo={false}
+                disablePreview
+                size="28"
+              />
+              <div className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate text-[13px] font-semibold text-gray-900">
+                  {displayName}
+                </span>
+                <span className="text-[11px] font-medium text-gray-500">
+                  {isPortalUser ? 'Joining as you' : 'Guest'}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      </header>
+        </header>
       )}
 
       <div className="flex min-h-0 w-full flex-1 flex-col items-center overflow-auto px-3 py-5 sm:px-5">

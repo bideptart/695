@@ -67,10 +67,7 @@ export const SAMPLE_WIDGET_TITLE = 'Book a callback (sample)';
 export const SAMPLE_WIDGET_DESCRIPTION =
   'Sample: asks the customer for a name, number and a good time, then submits it so a person can call them back.';
 
-// A finished example to learn the builder from: a form with a required text
-// field, a required phone field, a select, a submit button, a close button,
-// and a line that only appears once a time has been picked (visibleWhen).
-// Opens in the builder like any new widget; nothing is saved until Save.
+// Sample widget: a callback request form.
 export const buildSampleWidgetConfig = (): WidgetConfig => ({
   schema: [
     { key: 'name', label: 'Your name', type: 'text', required: true, placeholder: 'Jane Smith' },

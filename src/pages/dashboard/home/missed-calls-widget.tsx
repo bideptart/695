@@ -6,17 +6,7 @@ import { fetchPhone } from '@/services/api';
 import { Ic } from '@/components/mcm/icons';
 import { KPI_REFRESH_MS } from '@/hooks/use-live-contact-centre';
 
-/**
- * Home widget — Missed calls today.
- *
- * A sample of the shape a Home widget takes: one query of its own, a headline
- * figure, a picture of the day, and the action the figure asks for. Here that
- * is "who did we miss, when, and call them back".
- *
- * The hour strip is drawn from the most recent 200 missed calls (the call-log
- * page limit). On a day with more than that the headline still shows the true
- * total and the strip says it is a sample, rather than quietly undercounting.
- */
+// Home widget: missed calls today.
 
 const PAGE_LIMIT = 200;
 const SHOW_CALLERS = 5;
@@ -58,7 +48,7 @@ const MissedCallsWidget = ({ from, to, dial, isRegistered }: Props) => {
       }),
     select: (res: any) => ({
       rows: (res?.data?.data?.result?.rows || []) as MissedRow[],
-      total: Number(res?.data?.data?.result?.totalRecords) || 0,
+      total: Number(res?.data?.data?.result?.totalItems ?? res?.data?.data?.result?.totalRecords) || 0,
     }),
     refetchInterval: KPI_REFRESH_MS * 15,
   });
@@ -67,7 +57,6 @@ const MissedCallsWidget = ({ from, to, dial, isRegistered }: Props) => {
   const total = data?.total ?? 0;
   const sampled = total > rows.length;
 
-  /* One bar per hour from midnight to now. */
   const hours = useMemo(() => {
     const lastHour = new Date().getHours();
     const counts = Array.from({ length: lastHour + 1 }, () => 0);
@@ -80,7 +69,6 @@ const MissedCallsWidget = ({ from, to, dial, isRegistered }: Props) => {
   const peak = Math.max(0, ...hours);
   const peakHour = peak ? hours.indexOf(peak) : -1;
 
-  /* Latest missed call per number, newest first, with how many times they tried. */
   const callers = useMemo(() => {
     const byNumber = new Map<string, { row: MissedRow; tries: number }>();
     rows.forEach((row) => {
@@ -96,9 +84,9 @@ const MissedCallsWidget = ({ from, to, dial, isRegistered }: Props) => {
     <div className="panel-card missed-widget" style={{ marginTop: 16 }}>
       <div className="pc-head">
         <h3>Missed calls today</h3>
-        <button type="button" className="btn sm ghost pc-right" onClick={() => navigate('/phone')}>
+        <button type="button" className="btn sm ghost pc-right" onClick={() => navigate('/reports/call-history')}>
           <Ic n="phone" />
-          Call log
+          Call history
         </button>
       </div>
 

@@ -10,8 +10,12 @@ const { sequelize } = require("../dist/config/database");
 dotenv.config({ path: process.env.IDENTITY_OUTBOX_ENV_FILE || "/etc/unified/identity-outbox.env" });
 const SECRET = process.env.IDENTITY_CONSUMER_SECRET_CAMPAIGN || "";
 const URL = process.env.IDENTITY_CAMPAIGN_RECONCILE_URL || "http://127.0.0.1:3031/reconcile/identity-profile";
+const consumers = JSON.parse(process.env.IDENTITY_OUTBOX_CONSUMERS_JSON || "[]");
+const EVENT_URL = consumers.find((consumer) => consumer?.key === "campaign")?.url
+  || "http://127.0.0.1:3031/events/identity-profile";
 const TYPE = "identity.profile.reconcile.v1";
 const REPAIR = process.argv.includes("--repair");
+const DETAILS = process.argv.includes("--details");
 
 if (SECRET.length < 16) throw new Error("campaign identity consumer secret is missing");
 
@@ -38,20 +42,35 @@ const check = async (row) => {
   return response.data;
 };
 
-const queueReplay = async (row) => {
-  const [result, metadata] = await sequelize.query(
-    `update domain_outbox_deliveries d
-       join domain_outbox o on o.event_id = d.event_id
-        set d.status = 'retry', d.available_at = now(), d.locked_at = null,
-            d.lock_token = null, d.delivered_at = null, d.response_code = null,
-            d.last_error = null, d.updated_at = now()
-      where d.consumer_key = 'campaign'
-        and o.event_type = 'identity.profile.updated.v1'
-        and binary o.aggregate_id = binary ?
-        and o.aggregate_version = ?`,
-    { replacements: [String(row.uuid), Number(row.profile_version || 1)] },
+const replayCurrentEvent = async (row) => {
+  const events = await sequelize.query(
+    `select event_id, event_type, payload
+       from domain_outbox
+      where event_type = 'identity.profile.updated.v1'
+        and binary aggregate_id = binary ?
+        and aggregate_version = ?
+      order by id desc
+      limit 1`,
+    {
+      replacements: [String(row.uuid), Number(row.profile_version || 1)],
+      type: QueryTypes.SELECT,
+    },
   );
-  return Number(metadata?.affectedRows || result?.affectedRows || metadata || 0);
+  const event = events[0];
+  if (!event) throw new Error(`current identity event is missing for user ${row.uuid}`);
+  const body = typeof event.payload === "string" ? event.payload : JSON.stringify(event.payload);
+  const signature = `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
+  const response = await axios.post(EVENT_URL, body, {
+    timeout: 10000,
+    headers: {
+      "content-type": "application/json",
+      "x-unified-event-id": String(event.event_id),
+      "x-unified-event-type": String(event.event_type),
+      "x-unified-delivery-consumer": "campaign",
+      "x-unified-signature": signature,
+    },
+  });
+  return response.data;
 };
 
 const run = async () => {
@@ -68,7 +87,10 @@ const run = async () => {
     behind: 0,
     errors: 0,
     behind_reasons: { stored_version: 0, queues_members: 0, queues_manager: 0, agents: 0 },
-    repair_queued: 0,
+    repair_attempted: 0,
+    repair_applied: 0,
+    repair_errors: 0,
+    ...(DETAILS ? { behind_details: [] } : {}),
   };
   for (let index = 0; index < rows.length; index += 10) {
     const settled = await Promise.allSettled(rows.slice(index, index + 10).map(check));
@@ -83,12 +105,30 @@ const run = async () => {
         for (const key of ["queues_members", "queues_manager", "agents"]) {
           if (Number(value.behind?.[key] || 0) > 0) summary.behind_reasons[key] += 1;
         }
-        if (REPAIR) summary.repair_queued += await queueReplay(rows[index + resultIndex]);
+        if (DETAILS) {
+          summary.behind_details.push({
+            user_uuid: String(rows[index + resultIndex].uuid),
+            company_uuid: String(rows[index + resultIndex].company_uuid),
+            expected_version: Number(value.expected_version || rows[index + resultIndex].profile_version || 1),
+            stored_version: Number(value.stored_version || 0),
+            behind: value.behind || {},
+          });
+        }
+        if (REPAIR) {
+          summary.repair_attempted += 1;
+          try {
+            await replayCurrentEvent(rows[index + resultIndex]);
+            summary.repair_applied += 1;
+          } catch (error) {
+            summary.repair_errors += 1;
+            console.warn(`[campaign-reconcile] repair failed for ${rows[index + resultIndex].uuid}: ${error?.message || error}`);
+          }
+        }
       }
     }
   }
   console.log(JSON.stringify(summary));
-  if (summary.errors || (summary.behind && !REPAIR)) process.exitCode = 2;
+  if (summary.errors || summary.repair_errors || (summary.behind && !REPAIR)) process.exitCode = 2;
 };
 
 run()

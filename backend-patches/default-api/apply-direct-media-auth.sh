@@ -39,7 +39,9 @@
 # source - see F8 in docs/admin-audit-tracker.md.
 #
 set -euo pipefail
-HOSTS="${*:-mcm-new mcm-ucaas3 mcm-switch}"
+# 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
+# 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.
+HOSTS="${*:-mcm-api-new mcm-ucaas3 mcm-switch}"
 F=/var/www/prod/default-api/dist/routers/mediaRoute.js
 PATCHER="$(cd "$(dirname "$0")" && pwd)/patch_direct_media_auth.py"
 

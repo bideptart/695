@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Stop a signed-in user from giving themselves — or a colleague — a higher role.
  *
- * Run ON 142.93.121.121:   node fix-role-escalation.js
+ * Run ON the unified API box — 104.194.8.181 (mcm-api-new). NOT 142.93.121.121:
+ * that is the PBX box, a separate product:   node fix-role-escalation.js
  *
  * THE HOLE
  * --------

@@ -103,7 +103,10 @@
 # dialplan_service.py and systemctl restart fs-xml-api.
 set -euo pipefail
 
-HOST="${1:-mcm-new}"
+# 17 Sep 2026: 142.93.121.121 (mcm-new) is the PBX box - a separate product with its own
+# backend and scoped developer access. It is not a unified target. No default host here:
+# pass it as an argument or set MCM_TARGET_HOST.
+HOST="${1:-${MCM_TARGET_HOST:?not set - 142.93.121.121 is the PBX box, not a unified target; name the host}}"
 DIR=/opt/fs-xml-api-1.2.5
 STAGE="/root/mcm-patches-$(date +%d%b | tr 'A-Z' 'a-z')/person-rules"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -168,10 +171,10 @@ ssh "$HOST" "md5sum $DIR/dialplan_service.py $STAGE/dialplan_service.py"
 
 echo "backup: $DIR/dialplan_service.py.bak-person-rules-$STAMP"
 echo "staged: $HOST:$STAGE/dialplan_service.py"
-cat <<'NEXT'
+cat <<NEXT
 
 NEXT: watch the log for a minute -
-  ssh mcm-new "journalctl -u fs-xml-api -n 200 --no-pager | grep -c 'person rules lookup failed'"
+  ssh "$HOST" "journalctl -u fs-xml-api -n 200 --no-pager | grep -c 'person rules lookup failed'"
 must stay at 0, then run the VERIFY steps at the top of this file - the
 CONTROL first, so a pass on the test person means something. A queue the
 person answers must show no change at all.

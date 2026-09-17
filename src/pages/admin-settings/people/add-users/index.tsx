@@ -24,6 +24,7 @@ import {
 import { yupResolver } from '@hookform/resolvers/yup';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import MultipleAssignNumber from './multiple-assign-number';
+import AssignUsNumbers from './assign-us-numbers';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
@@ -61,6 +62,9 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   const [alertAssignNumber, setAlertAssignNumber] = useState(false);
   const [showAssignNumber, setShowAssignNumber] = useState(false);
   const [newUsers, setNewUsers] = useState([]);
+  /* Step 4, after a paid invite: give the new people US numbers the company
+     already owns, in this window. */
+  const [assignStep, setAssignStep] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   const [status, setStatus] = useState('');
@@ -151,8 +155,11 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
 
     const users = data?.data?.result?.createdUsers || [];
     if (users?.length > 0) {
-      setAlertAssignNumber(true);
       setNewUsers(users);
+      /* A paid invite goes straight on to step 4 in this window. An invite
+         that needed no payment keeps the "assign now / later" prompt. */
+      if (isPaymentRequired) setAssignStep(true);
+      else setAlertAssignNumber(true);
     }
   };
 
@@ -201,16 +208,25 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     onDirtyChange?.(hasUnsavedInput);
   }, [hasUnsavedInput]);
 
+  /* Payment is a step of its own when seats have to be bought: it used to
+     replace the Setup options panel while the header still said step 2. */
+  const needsPaymentStep = (orderSummary?.totalPayableUnit ?? 0) > 0;
   const StepContent = [
-    {
-      number: 1,
-      title: 'Add user info',
-    },
-    {
-      number: 2,
-      title: 'Setup options',
-    },
+    { number: 1, title: 'Add user info' },
+    { number: 2, title: 'Setup options' },
+    ...(needsPaymentStep
+      ? [
+          { number: 3, title: 'Payment' },
+          { number: 4, title: 'Assign numbers' },
+        ]
+      : []),
   ];
+  const shownStep = assignStep ? 4 : status === 'show_payment' ? 3 : currentStep;
+  const [payState, setPayState] = useState<{ disabled: boolean; loading: boolean; label: string }>({
+    disabled: true,
+    loading: false,
+    label: 'Pay',
+  });
 
   /* Seats, said once along the top rather than in a panel of its own. The
      numbers come from the step that computes them, so the two cannot disagree;
@@ -368,6 +384,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           paymentProps: {
             onSuccessPayment,
             paymentRef,
+            onPayStateChange: setPayState,
             /* So the button that charges the card can name the amount. */
             totalDue: paymentCalculation?.total_amount,
             isApiLoad: isPendingAddMember,
@@ -390,8 +407,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           <div className="mcm-invite-head">
             <nav className="mcm-crumbs" aria-label="Progress">
               {StepContent.map((step, index) => {
-                const done = currentStep > step.number;
-                const current = currentStep === step.number;
+                const done = shownStep > step.number;
+                const current = shownStep === step.number;
 
                 return (
                   <span key={step.number} className="mcm-crumb-wrap">
@@ -409,11 +426,21 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                         nothing. The next step is a submit button for this
                         form, so it runs exactly what "Save & Continue" runs -
                         the same checks, and it stops on the same errors. */}
-                    {done ? (
+                    {/* Once people have been created (step 4) the earlier steps
+                        are finished for good, so they are no longer buttons. */}
+                    {done && assignStep ? (
+                      <span className="mcm-crumb is-done">
+                        <span className="mcm-crumb-num" aria-hidden="true">
+                          {step.number}
+                        </span>
+                        {step.title}
+                      </span>
+                    ) : done ? (
                       <button
                         type="button"
                         className="mcm-crumb is-done"
                         onClick={() => {
+                          if (status === 'show_payment') paymentRef.current?.resetPaymentState?.();
                           setCurrentStep(step.number);
                           setStatus('');
                         }}
@@ -430,7 +457,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                         </span>
                         {step.title}
                       </span>
-                    ) : step.number === currentStep + 1 && !isPendingAddMember ? (
+                    ) : step.number === shownStep + 1 && !isPendingAddMember && step.number < 4 ? (
                       <button type="submit" form="mcm-invite-form" className="mcm-crumb is-next">
                         <span className="mcm-crumb-num" aria-hidden="true">
                           {step.number}
@@ -478,6 +505,11 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               </div>
             ) : null}
           </div>
+          {assignStep ? (
+            <div className="mcm-invite-scroll min-h-0 flex-1 overflow-y-auto pr-1">
+              <AssignUsNumbers users={newUsers} onDone={() => setDrawerState(false)} />
+            </div>
+          ) : (
           <form
             id="mcm-invite-form"
             onSubmit={handleSubmit(onSubmit)}
@@ -487,7 +519,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                 centred window a long list pushed Back / Continue a whole
                 scroll away, and the cost line with them. The scroll area ends
                 above the footer, so nothing sits underneath it. */}
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <div className="mcm-invite-scroll min-h-0 flex-1 overflow-y-auto pr-1">
               {stepLookUp?.[currentStep]}
             </div>
               <div className="mcm-invite-foot">
@@ -526,11 +558,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                     On the payment view it sits inside the card form instead,
                     so the only button in this corner was Back - exactly where
                     somebody who had clicked forward twice would click again. */}
-                {status === 'show_payment' ? (
-                  <span className="self-center text-xs text-gray-500">
-                    Enter your card above, then press Pay.
-                  </span>
-                ) : null}
+
                 <button
                   onClick={() => {
                     if (currentStep === 1) {
@@ -559,6 +587,17 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                 >
                   {currentStep === 1 ? 'Cancel' : 'Back'}
                 </button>
+                {status === 'show_payment' ? (
+                  <button
+                    type="button"
+                    className="btn primary shrink-0"
+                    disabled={payState.disabled}
+                    title={payState.disabled && !payState.loading ? 'Enter the card details above first' : undefined}
+                    onClick={() => paymentRef.current?.pay?.()}
+                  >
+                    {payState.loading ? <Loader variant="white" /> : payState.label}
+                  </button>
+                ) : null}
                 {status !== 'show_payment' && (
                   <button
                     type="submit"
@@ -594,6 +633,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                 </div>
               </div>
           </form>
+          )}
 
           {/* Two real choices, not one button that goes nowhere.
               This had `singleButton: true`, and AlertConfirm then draws ONLY the

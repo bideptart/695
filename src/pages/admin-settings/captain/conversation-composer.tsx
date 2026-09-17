@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Smile, Paperclip, PenLine, Maximize2, Minimize2, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Smile, Paperclip, PenLine, Maximize2, Minimize2, Sparkles, Loader2 } from 'lucide-react';
 import EmojiPicker, { EmojiStyle, Theme } from 'emoji-picker-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -11,17 +11,46 @@ type Props = {
   disabled?: boolean;
   onSend: (message: string, isPrivate: boolean) => Promise<void> | void;
   signatureName?: string;
+  draft?: { text: string; key: number } | null;
+  onSuggest?: () => Promise<string | null>;
 };
 
-const ConversationComposer = ({ disabled, onSend, signatureName }: Props) => {
+const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSuggest }: Props) => {
   const [mode, setMode] = useState<Mode>('reply');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [useSignature, setUseSignature] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   const isNote = mode === 'note';
+
+  const fillReply = (value: string) => {
+    setMode('reply');
+    setText(value);
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(value.length, value.length);
+    });
+  };
+
+  useEffect(() => {
+    if (draft?.text) fillReply(draft.text);
+  }, [draft?.key]);
+
+  const suggestReply = async () => {
+    if (!onSuggest || suggesting) return;
+    setSuggesting(true);
+    try {
+      const reply = await onSuggest();
+      if (reply) fillReply(reply);
+    } finally {
+      setSuggesting(false);
+    }
+  };
 
   const submit = async () => {
     const body = useSignature && signatureName && !isNote ? `${text.trim()}\n\n— ${signatureName}` : text.trim();
@@ -84,11 +113,17 @@ const ConversationComposer = ({ disabled, onSend, signatureName }: Props) => {
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <button type="button" disabled className="cursor-not-allowed rounded-md p-1 text-violet-500 opacity-70">
-                  <Sparkles className="size-4" />
+                <button
+                  type="button"
+                  onClick={suggestReply}
+                  disabled={!onSuggest || suggesting || disabled}
+                  aria-label="Suggest a reply"
+                  className="rounded-md p-1 text-violet-500 hover:bg-violet-500/10 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {suggesting ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
                 </button>
               </TooltipTrigger>
-              <TooltipContent>AI assist — coming soon</TooltipContent>
+              <TooltipContent>{suggesting ? 'Drafting a reply…' : 'Suggest a reply'}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
           <button

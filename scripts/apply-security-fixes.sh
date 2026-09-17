@@ -13,7 +13,9 @@
 # touching anything.
 
 set -uo pipefail
-HOST=mcm-new
+# 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
+# 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.
+HOST=mcm-api-new
 APPLY=0
 [ "${1:-}" = "--apply" ] && APPLY=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -15,6 +15,7 @@ type Props = {
   onSetLabels: (labels: string[]) => void;
   onToggleResolved: () => void;
   onClose: () => void;
+  assist?: React.ReactNode;
 };
 
 const Section = ({
@@ -40,7 +41,7 @@ const selectClass =
   'h-8 w-full rounded-lg border border-gray-200 bg-gray-50 px-2 text-xs text-foreground outline-none focus:border-primary dark:focus:border-primary dark:border-gray-600 dark:bg-gray-700';
 
 const ConversationInfoPanel = (props: Props) => {
-  const { conversation: c, isAllScope, agents, onAssignAgent, onAssignToMe, onSetPriority, onSetLabels, onToggleResolved, onClose } = props;
+  const { conversation: c, isAllScope, agents, onAssignAgent, onAssignToMe, onSetPriority, onSetLabels, onToggleResolved, onClose, assist } = props;
   const [labelDraft, setLabelDraft] = useState('');
 
   if (!c) {
@@ -70,6 +71,8 @@ const ConversationInfoPanel = (props: Props) => {
           <X className="size-3.5" />
         </button>
       </div>
+
+      {assist && <Section title="Copilot">{assist}</Section>}
 
       <div className="border-b border-gray-200 px-4 py-5 text-center dark:border-gray-700">
         <div className="relative mx-auto flex size-14 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary">

@@ -44,7 +44,9 @@ import {
   Globe2,
   Loader2,
   MapPin,
+  SlidersHorizontal,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
@@ -113,6 +115,7 @@ const STATE_LABEL: Record<string, string> = {
 
 const LocationManagement = () => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
   const [country, setCountry] = useState('All');
@@ -543,12 +546,13 @@ const LocationManagement = () => {
                   <th>People</th>
                   <th>Numbers</th>
                   <th>To complete</th>
+                  {canEdit ? <th>Rules</th> : null}
                 </tr>
               </thead>
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={canEdit ? 9 : 8}>
+                    <td colSpan={canEdit ? 10 : 8}>
                       <div className="flex justify-center p-6">
                         <Loader variant="blue" size="md" />
                       </div>
@@ -556,7 +560,7 @@ const LocationManagement = () => {
                   </tr>
                 ) : !visible.length ? (
                   <tr>
-                    <td colSpan={canEdit ? 9 : 8}>
+                    <td colSpan={canEdit ? 10 : 8}>
                       <div className="p-6 text-center text-sm text-gray-600">
                         {rows.length
                           ? 'No locations match those filters.'
@@ -639,6 +643,21 @@ const LocationManagement = () => {
                           </span>
                         )}
                       </td>
+                      {canEdit ? (
+                        <td>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              navigate(`/admin-settings/company/locations/${row.uuid}/policies`)
+                            }
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            Office rules
+                          </Button>
+                        </td>
+                      ) : null}
                     </tr>
                   ))
                 )}

@@ -35,6 +35,12 @@ const PaymentScreen = forwardRef(
       enableSaveCard = true,
       showIsSaveCard = true,
       showIsStaticSaveCard = false,
+      /* For a screen with its own fixed footer: the form's Pay button is not
+         drawn, the footer draws it and calls `pay()` on the ref, and learns
+         whether it can be pressed from onPayStateChange. Every other screen
+         that uses this form is unchanged. */
+      hideSubmitButton = false,
+      onPayStateChange,
       // staticSavedCards = []
     }: any,
     ref,
@@ -68,6 +74,18 @@ const PaymentScreen = forwardRef(
     const isLoading = [loader, isApiLoad].includes(true);
     const hasSavedCards = Boolean(dataGetSavedCards?.length);
     const shouldShowSubmitButton = paymentType === PAYMENT_TYPES.NEW_CARD || hasSavedCards;
+    const payLabel =
+      paymentType === PAYMENT_TYPES.SAVED_CARD && selectedCard?.last4
+        ? `${submitButtonText} with •••• ${selectedCard.last4}`
+        : submitButtonText;
+    useEffect(() => {
+      onPayStateChange?.({
+        disabled: !shouldShowSubmitButton || isDisabled || isLoading,
+        loading: isLoading,
+        label: payLabel,
+      });
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [shouldShowSubmitButton, isDisabled, isLoading, payLabel]);
 
     /* Open on New Card when there is nothing saved to pick.
        Every screen that pays passes `isSavedPaymentCard={false}`, which starts
@@ -144,6 +162,7 @@ const PaymentScreen = forwardRef(
         return handle3DS(clientSecret);
       },
       resetPaymentState,
+      pay: () => handlePay(),
     }));
 
     const handlePay = async () => {
@@ -256,7 +275,7 @@ const PaymentScreen = forwardRef(
 
           <TabsContent value={paymentType}>{RenderCardComponents[paymentType]}</TabsContent>
         </Tabs>
-        {shouldShowSubmitButton ? (
+        {shouldShowSubmitButton && !hideSubmitButton ? (
           <div className="flex justify-end">
             <Button
               variant={'outline'}

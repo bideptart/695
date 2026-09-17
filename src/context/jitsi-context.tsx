@@ -175,7 +175,7 @@ interface JitsiContextType extends InitialStateType {
   createConnection: () => void;
   setWaitingScreen: (val: boolean) => void;
   setLobbyRequestNotification: (data: any) => void;
-  joinMeetHandler: (subject: string, options?: { withVideo?: boolean }) => Promise<void>;
+  joinMeetHandler: (subject: string, options?: { withVideo?: boolean }) => Promise<boolean>;
   handleTestMic: () => void;
   updateLocalVideoTrack: (explicitDeviceId?: string) => void;
   updateLocalAudioTrack: (explicitDeviceId?: string) => void;
@@ -259,7 +259,7 @@ export const JitsiContext = createContext<JitsiContextType>({
   createConnection: () => void 0,
   setWaitingScreen: () => void 0,
   setLobbyRequestNotification: () => void 0,
-  joinMeetHandler: async () => void 0,
+  joinMeetHandler: async () => false,
   handleTestMic: () => void 0,
   updateLocalVideoTrack: () => void 0,
   updateLocalAudioTrack: () => void 0,
@@ -3170,12 +3170,20 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
           !state.jitsiConnection ||
           typeof state.jitsiConnection.initJitsiConference !== 'function'
         ) {
+          /* This returned silently, which is what "I press Join and nothing
+             happens" was: the button is enabled off the app's presence socket,
+             but joining needs the XMPP connection, and the two are not the same
+             thing. The caller now hears about it and so does the person. */
           console.warn('Jitsi connection not ready yet. Skipping join attempt.', {
             roomCode,
             hasConnection: Boolean(state.jitsiConnection),
             isJitsiConnection: state.isJitsiConnection,
           });
-          return;
+          handleAlert({
+            type: 'error',
+            text: 'Not connected to the meeting server yet. Wait a moment and try again, or reload.',
+          });
+          return false;
         }
         // room = state.jitsiConnection.initJitsiConference(roomCode, config);
         room = state.jitsiConnection.initJitsiConference(
@@ -3202,7 +3210,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
           } catch {
             // The conference was invalidated before it finished joining.
           }
-          return;
+          return false;
         }
         if (room) {
           room.join();
@@ -3224,9 +3232,16 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
             roomInstance: room,
             userID: room.myUserId(),
           }));
+          return true;
         }
+        return false;
       } catch (err) {
-        console.log('Joining conference error', err);
+        console.error('Joining conference error', err);
+        handleAlert({
+          type: 'error',
+          text: 'Could not join the meeting. Please try again, or reload the page.',
+        });
+        return false;
       }
     },
     [
@@ -3582,7 +3597,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
   );
 
   async function joinMeetHandler(subject: string, options?: { withVideo?: boolean }) {
-    await initConference(subject, options);
+    return Boolean(await initConference(subject, options));
   }
 
   // Simplified endMeeting for AV call components (backward compat with AvCallJitsiContext)

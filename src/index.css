@@ -1051,6 +1051,17 @@
 
 .global-search-root {
   position: relative;
+  /* Measured by its own width: when the bar is crowded (duty chip, wallet,
+     clock) the box narrows down to just its icon instead of sliding under the
+     bell. The 140px floor it had was wider than the bar could spare once the
+     duty chip arrived, and the bell ended up on top of the search text. */
+  container-type: inline-size;
+  /* Fills the space between the tabs and the icons, so the bar has no empty
+     gap for any role: wider for an admin, narrower when an agent's duty chip
+     is there, on every screen width. Never under 150px. */
+  flex: 1 1 240px;
+  min-width: 150px;
+  max-width: none;
   /* width: 430px; */
   /* Allowed to shrink. `flex-shrink: 0` held the box at its full size even
      when its slot in the header was narrower, so on a tight bar it overflowed
@@ -1634,7 +1645,7 @@
   align-items: center;
   gap: 6px;
   height: 36px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 700;
@@ -1700,7 +1711,18 @@ a:has(> div > .mcm-rail-label)::after {
 }
 
 /* Below the widest breakpoint the labels go and the icons carry it. */
-@media (max-width: 1279px) {
+/* Laptop widths (1180-1439px): icon AND name on every tab, set a little
+   tighter so five tabs, the search box, the clock, wallet and the duty chip
+   all fit on a 1280px bar. */
+@media (min-width: 1180px) and (max-width: 1439px) {
+  .mcm-areanav-btn {
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+}
+/* Narrower than that, icons only; the name stays the tooltip and label. */
+@media (max-width: 1179px) {
   .mcm-areanav-btn span {
     display: none;
   }
@@ -2280,5 +2302,15 @@ a:has(> div > .mcm-rail-label)::after {
 
   .dialpad-incoming-alert__glow {
     box-shadow: inset 0 0 0 5px rgba(37, 99, 235, 0.4);
+  }
+}
+
+/* A narrow search box keeps only its icon; typing still works and Ctrl K
+   still opens it. */
+
+/* A narrowed search box drops its Ctrl K hint so the text field keeps room. */
+@container (max-width: 200px) {
+  .global-search-kbd {
+    display: none;
   }
 }

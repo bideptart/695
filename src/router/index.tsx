@@ -51,6 +51,7 @@ const CompanyInfo = lazy(() => import('@/pages/admin-settings/company'));
    a view of the locations themselves, so it is guarded by the same location
    permission the list is, not by the phone-system one. */
 const LocationManagement = lazy(() => import('@/pages/admin-settings/company/location-management'));
+const OfficePolicy = lazy(() => import('@/pages/admin-settings/company/office-policy'));
 const CaptainPlayground = lazy(() => import('@/pages/admin-settings/captain/playground'));
 const CaptainAssistants = lazy(() => import('@/pages/admin-settings/captain/assistants'));
 const CaptainDocuments = lazy(() => import('@/pages/admin-settings/captain/documents'));
@@ -689,6 +690,18 @@ export const router = createBrowserRouter([
                   <ProtectedRoute
                     element={<CompanyInfo />}
                     guard={{ permission: 'account_setting.access.SITE.action.view' }}
+                  />
+                ),
+              },
+              {
+                /* The middle policy level has its own linkable page. Editing it
+                   requires the same site permission as editing the location;
+                   the API repeats both the admin and edit checks. */
+                path: 'locations/:locationId/policies',
+                element: (
+                  <ProtectedRoute
+                    element={<OfficePolicy />}
+                    guard={{ permission: 'account_setting.access.SITE.action.edit' }}
                   />
                 ),
               },

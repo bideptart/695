@@ -169,7 +169,7 @@ const Performance = () => {
       sub: 'per answered call',
     },
     {
-      label: 'On queue agents',
+      label: 'Online now',
       value: String(Math.round(onlineAgentsAnimated)),
       sub: `of ${agentRows.length} active`,
     },
@@ -213,7 +213,7 @@ const Performance = () => {
     },
     {
       key: 'onqueue',
-      label: 'On queue agents',
+      label: 'Online now',
       value: String(onlineAgentsCount),
     },
   ];
@@ -338,7 +338,7 @@ const Performance = () => {
         !(activeTab === 'queues-activity' && selectedQueueUuid) && (
           <div className="page-band">
             <p className="page-note">
-              Waiting, Longest wait, Service level, On queue agents and On a call now are live right
+              Waiting, Longest wait, Service level, Online now and On a call now are live right
               now. Answered, Abandon rate and Avg handle time cover the selected date range.
             </p>
             {/* The design system's auto-fit grid left the 8th tile alone on a

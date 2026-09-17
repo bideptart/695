@@ -38,7 +38,10 @@
 # moment this runs. Queues are added afterwards, deliberately.
 set -euo pipefail
 
-HOST=mcm-new
+# 17 Sep 2026: 142.93.121.121 (mcm-new) is the PBX box - a separate product with its own
+# backend and scoped developer access. It is not a unified target. No default host here:
+# pass it as an argument or set MCM_TARGET_HOST.
+HOST=${MCM_TARGET_HOST:?not set - 142.93.121.121 is the PBX box, not a unified target; name the host}
 TPL=/opt/fs-configuration-manager/templates/callcenter.conf.xml
 LOCAL=/etc/freeswitch/autoload_configs/callcenter.conf.xml
 STAMP=$(date +%Y%m%d-%H%M%S)

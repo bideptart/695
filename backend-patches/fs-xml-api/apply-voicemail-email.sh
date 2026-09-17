@@ -43,7 +43,10 @@
 # in here.
 set -euo pipefail
 
-HOST="${1:-mcm-new}"
+# 17 Sep 2026: 142.93.121.121 (mcm-new) is the PBX box - a separate product with its own
+# backend and scoped developer access. It is not a unified target. No default host here:
+# pass it as an argument or set MCM_TARGET_HOST.
+HOST="${1:-${MCM_TARGET_HOST:?not set - 142.93.121.121 is the PBX box, not a unified target; name the host}}"
 CONTAINER=mcm-freeswitch
 SCRIPTS=/etc/freeswitch/scripts
 DIR=/opt/fs-xml-api-1.2.5

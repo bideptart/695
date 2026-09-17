@@ -325,7 +325,12 @@ const NewContact: FC = () => {
                     {openGroupId ? 'Add Contact' : 'Add Person'}
                   </Button>
                   {!isListOpen ? (
-                    <Button type="button" variant="outline" onClick={handleAddLeadGroup}>
+                    /* The page's own secondary button, beside its own primary
+                       one. The shared "outline" variant turns its text white on
+                       hover and expects a blue fill underneath, which this page's
+                       button reset removes - so hovering left an empty white
+                       box with the label invisible. */
+                    <Button type="button" className="btn ghost" onClick={handleAddLeadGroup}>
                       <Icon name="Plus" className="h-3 w-3 shrink-0" />
                       New Group
                     </Button>

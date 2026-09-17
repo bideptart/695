@@ -10,7 +10,9 @@
 # come back. Running it twice changes nothing the second time.
 set -euo pipefail
 
-HOST=mcm-new
+# 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
+# 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.
+HOST=mcm-api-new
 DIR=/var/www/prod/tenant-api
 STAMP=$(date +%Y%m%d-%H%M%S)
 HERE="$(cd "$(dirname "$0")" && pwd)"

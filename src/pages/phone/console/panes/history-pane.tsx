@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { callList } from '@/services/api';
 import Loader from '@/components/custom/loader';
@@ -10,6 +10,8 @@ import type { ConsoleCallRow } from '../call-list-column';
 import { durationSeconds } from '../copilot-adapter';
 import { DEMO_ENABLED, demoInteractions } from '../demo-data';
 import DemoChip from './demo-chip';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { callOutcome, callTimeText, type CallOutcomeKey } from '@/lib/call-log-outcome';
 
 /**
  * History — every previous interaction with this number, as the artifact's
@@ -29,6 +31,10 @@ type Item = {
   relative: string;
   duration: string;
   direction: string;
+  outcome: CallOutcomeKey;
+  outcomeLabel: string;
+  outcomeDetail: string;
+  outcomeTone: 'pos' | 'neu' | 'neg';
   queue: string;
   agent: string;
   mood: 'pos' | 'neg' | 'neu' | 'acc';
@@ -62,17 +68,42 @@ const HistoryPane = ({
 }) => {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const { dial } = useConsoleDialer();
+  const { timeZone } = useCompanyTimeZone();
 
   const phone = String(session?.remoteNumber || selectedCall?.number || selectedNumber || '')
     .trim()
     .replace(/\s+/g, '');
 
-  const { data: rows = [], isLoading } = useQuery({
+  const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['console-history-by-phone', phone],
-    queryFn: () => callList({ page: 1, limit: 50, filter: [{ key: 'phone', value: phone }] }),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
+    queryFn: ({ pageParam = 1 }) =>
+      callList({
+        page: pageParam,
+        limit: 100,
+        filter: [{ key: 'phone', value: phone }],
+        sort: { key: 'start_stamp', desc: true },
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage: any) => {
+      const result = lastPage?.data?.data?.result;
+      if (!result?.currentPage || !result?.totalPages || result.currentPage >= result.totalPages) {
+        return undefined;
+      }
+      return result.currentPage + 1;
+    },
     enabled: Boolean(phone),
   });
+
+  /* A person's history is one logical list. Continue through the API pages so
+     "All calls with this number" means all, rather than an unexplained first 50. */
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const rows = useMemo(
+    () => data?.pages.flatMap((page: any) => page?.data?.data?.result?.rows || []) || [],
+    [data],
+  );
 
   const items: Item[] = useMemo(() => {
     const narrative = DEMO_ENABLED ? demoInteractions(phone, Math.max(4, rows.length)) : [];
@@ -82,31 +113,36 @@ const HistoryPane = ({
       /* Same shape problem as the call list: billsec/duration are "HH:MM:SS"
          strings, so Number() was NaN and every call here read "not answered". */
       const billsec = durationSeconds(row);
-      const direction = String(row?.direction || '').trim() || 'Inbound';
-      const missed =
-        direction === 'Missed' || String(row?.hangup_cause || '').toUpperCase() === 'NO_ANSWER';
+      const outcome = callOutcome(row);
+      const direction = outcome.direction;
       const at = start && moment(start).isValid() ? moment(start) : null;
       return {
         id: String(row?.uuid || row?.sipcall_id || `${i}`),
         when: at ? at.format('DD MMM YYYY · HH:mm') : '—',
-        dateLabel: at ? at.format('ddd, DD MMM YYYY') : '—',
-        timeLabel: at ? at.format('HH:mm:ss') : '—',
+        dateLabel: at
+          ? callTimeText(start, timeZone, { withYear: true, withSeconds: true, withZone: true })
+          : '—',
+        timeLabel: '',
         relative: at ? at.fromNow() : '',
         duration: humanDuration(billsec),
         direction,
+        outcome: outcome.key,
+        outcomeLabel: outcome.label,
+        outcomeDetail: outcome.detail,
+        outcomeTone: outcome.tone,
         queue: String(row?.queue_name || demo?.queue || '—'),
         agent: String(row?.caller_id_name || demo?.agent || '—'),
-        mood: missed ? 'neg' : billsec > 120 ? 'pos' : 'neu',
-        title: missed ? 'Missed call' : demo?.title || 'Call',
+        mood: outcome.tone === 'neg' ? 'neg' : billsec > 120 ? 'pos' : 'neu',
+        title: outcome.key === 'missed' ? 'Missed call' : `${outcome.label} call`,
         code: demo?.code || '—',
-        summary: missed
-          ? 'The call was not answered. No conversation to summarise.'
+        summary: !['connected', 'completed'].includes(outcome.key)
+          ? `The call was ${outcome.label.toLowerCase()} (${outcome.detail}). No conversation to summarise.`
           : demo?.summary || '',
-        items: missed ? [] : demo?.items || [],
-        isDemoNarrative: !missed && DEMO_ENABLED,
+        items: ['connected', 'completed'].includes(outcome.key) ? demo?.items || [] : [],
+        isDemoNarrative: ['connected', 'completed'].includes(outcome.key) && DEMO_ENABLED,
       };
     });
-  }, [rows, phone]);
+  }, [rows, phone, timeZone]);
 
   if (!phone) {
     return (
@@ -168,11 +204,10 @@ const HistoryPane = ({
                       <div className="tl-sub">
                         <span className="num">{item.dateLabel}</span>
                         <span className="tl-dot">·</span>
-                        <span className="num">{item.timeLabel}</span>
-                        <span className="tl-dot">·</span>
                         <span className={`tag ${item.direction === 'Outbound' ? 'acc' : 'neu'}`}>
                           {item.direction}
                         </span>
+                        <span className={`tag ${item.outcomeTone}`}>{item.outcomeLabel}</span>
                       </div>
                     </div>
                     <div className="tl-right">
@@ -185,6 +220,10 @@ const HistoryPane = ({
                   </button>
 
                   <div className="tl-detail">
+                    <div className="kv">
+                      <span className="k">Result</span>
+                      <span className="v">{item.outcomeDetail}</span>
+                    </div>
                     <div className="kv">
                       <span className="k">Handled by</span>
                       <span className="v">{item.agent}</span>

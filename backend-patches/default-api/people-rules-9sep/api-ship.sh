@@ -6,7 +6,9 @@ set -euo pipefail
 SRC=/root/UCAAS/mcm-repos/default-api
 SCR=/tmp/claude-0/-root-mycountrymobile-web/4a836743-9abd-4ebe-b184-a1c8e2107b2e/scratchpad
 OUT=$SCR/api-stage
-HOST=mcm-new
+# 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
+# 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.
+HOST=mcm-api-new
 DIST_ROOT=/var/www/prod/default-api
 FILES=${FILES:-$SCR/api-ship-files.txt}   # relative dist paths to ship, one per line
 case "${1:-}" in

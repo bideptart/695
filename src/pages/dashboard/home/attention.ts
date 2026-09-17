@@ -2,6 +2,7 @@ import type { McmIconName } from '@/components/mcm/icons';
 import { isMonitoringCallForForwardValue } from '@/pages/monitoring/live-call-helpers';
 import { formatSecsToClock } from '@/pages/performance/format';
 import type { LiveQueue } from '@/hooks/use-live-contact-centre';
+import { SERVICE_LEVEL_DEFAULTS } from '@/lib/queue-service-target';
 
 /**
  * "Needs you now" — the artifact's Home opens with a ranked list of things
@@ -25,10 +26,22 @@ export type AttentionItem = {
   action: { label: string; to: string; primary?: boolean };
 };
 
-/** Service-level target the queue tables elsewhere in the app score against. */
-const SLA_TARGET = 80;
-/** Longest-wait threshold the Performance KPI band already calls "breaching". */
-const LONGEST_WAIT_BREACH_SECS = 120;
+/* Each queue is judged against its OWN target, from its settings - the same
+   one the Service level tile uses. A fixed 80% here meant a queue that asked
+   for 90% and ran at 85% was red on the tile and "all clear" in this list.
+   The platform default stands in only for a queue that set no target. */
+const targetPercentOf = (queue: LiveQueue) =>
+  queue.target?.percent ?? SERVICE_LEVEL_DEFAULTS.percent;
+
+/* How long a caller may wait before it is worth a supervisor's attention: the
+   strictest answer-time goal any queue has set, else the platform default.
+   It was a flat 120 s whatever the queues asked for. */
+export const waitGoalSecs = (queues: LiveQueue[]) => {
+  const seconds = queues
+    .map((queue) => queue.target?.seconds)
+    .filter((value): value is number => typeof value === 'number' && value > 0);
+  return seconds.length ? Math.min(...seconds) : SERVICE_LEVEL_DEFAULTS.seconds;
+};
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -53,24 +66,28 @@ export const buildAttentionItems = ({
 
   // 1. Queues under the service-level target, worst first.
   const breaching = queues
-    .map((queue) => ({ queue, sla: liveSlaByName[String(queue.name || '').toLowerCase()] }))
+    .map((queue) => ({
+      queue,
+      sla: liveSlaByName[String(queue.name || '').toLowerCase()],
+      target: targetPercentOf(queue),
+    }))
     .filter(
-      (entry): entry is { queue: LiveQueue; sla: number } =>
-        typeof entry.sla === 'number' && entry.sla < SLA_TARGET,
+      (entry): entry is { queue: LiveQueue; sla: number; target: number } =>
+        typeof entry.sla === 'number' && entry.sla < entry.target,
     )
-    .sort((a, b) => a.sla - b.sla);
+    .sort((a, b) => a.sla - a.target - (b.sla - b.target));
 
-  breaching.forEach(({ queue, sla }) => {
+  breaching.forEach(({ queue, sla, target }) => {
     const queueCalls = activeQueueCalls.filter((call: any) =>
       isMonitoringCallForForwardValue(call, queue.uuid),
     );
     const queueWaiting = queueCalls.filter((call: any) => call?.status === 'waiting').length;
     items.push({
       id: `sla-${queue.uuid}`,
-      level: sla < SLA_TARGET / 2 ? 'crit' : 'warn',
+      level: sla < target / 2 ? 'crit' : 'warn',
       icon: 'trend',
-      title: `${queue.name} is breaching service level`,
-      detail: `${Math.round(sla)}% against an ${SLA_TARGET}% target, with ${plural(
+      title: `${queue.name} is below its service level goal`,
+      detail: `${Math.round(sla)}% answered in time against a ${target}% goal, with ${plural(
         queueWaiting,
         'call',
       )} waiting and ${plural(queue.membersCount, 'agent')} assigned.`,
@@ -78,16 +95,18 @@ export const buildAttentionItems = ({
     });
   });
 
-  // 2. Somebody has been holding longer than the breach threshold.
-  if (longestWaitSecs > LONGEST_WAIT_BREACH_SECS) {
+  // 2. Somebody has been holding longer than the answer-time goal.
+  const waitGoal = waitGoalSecs(queues);
+  if (longestWaitSecs > waitGoal) {
     items.push({
       id: 'longest-wait',
-      level: 'crit',
+      /* Past the goal is worth a look; past twice the goal is urgent. With
+         the goal now the queue's own (often 20 s) rather than a flat 120 s,
+         one tier would have made every short wait an emergency. */
+      level: longestWaitSecs > waitGoal * 2 ? 'crit' : 'warn',
       icon: 'clock',
       title: `Someone has been waiting ${formatSecsToClock(longestWaitSecs)}`,
-      detail: `${plural(waitingCalls.length, 'caller')} in queue right now. The longest is past the ${formatSecsToClock(
-        LONGEST_WAIT_BREACH_SECS,
-      )} breach mark.`,
+      detail: `${plural(waitingCalls.length, 'caller')} in queue right now. The longest is past the ${waitGoal} s answer goal.`,
       action: { label: 'Watch live', to: '/performance', primary: true },
     });
   }

@@ -161,8 +161,6 @@ const AskDock = ({ session }: { session: DialpadSession | null }) => {
           : null}
       </div>
       <div className="askdock">
-        {/* Ask goes to captain's /copilot/ask, which answers from the call itself
-            and takes no agent — so there is no agent to pick or to be missing. */}
         <div className="scope">
           <span className="scopebtn">Answers from this call</span>
         </div>
@@ -271,6 +269,9 @@ const CopilotPane = ({
         when: selectedLeg.when || '—',
         duration: selectedLeg.duration || '—',
         by: String(selectedLeg.by || '').replace(/^—$/, ''),
+        status: selectedLeg.outcomeLabel || '—',
+        reason: selectedLeg.outcomeDetail || '—',
+        statusTone: selectedLeg.outcomeTone || 'neu',
       };
     }
 
@@ -279,6 +280,9 @@ const CopilotPane = ({
       when: selectedCall?.time || '—',
       duration: selectedCall?.duration || '—',
       by: '',
+      status: selectedCall?.outcomeLabel || '—',
+      reason: selectedCall?.outcomeDetail || '—',
+      statusTone: selectedCall?.outcomeTone || 'neu',
     };
   }, [selectedLeg, selectedCall]);
 
@@ -307,6 +311,16 @@ const CopilotPane = ({
                 <div className="kv">
                   <span className="k">Direction</span>
                   <span className="v">{callFacts.direction}</span>
+                </div>
+                <div className="kv">
+                  <span className="k">Status</span>
+                  <span className="v">
+                    <span className={`tag ${callFacts.statusTone}`}>{callFacts.status}</span>
+                  </span>
+                </div>
+                <div className="kv">
+                  <span className="k">Result</span>
+                  <span className="v">{callFacts.reason}</span>
                 </div>
                 <div className="kv">
                   <span className="k">When</span>

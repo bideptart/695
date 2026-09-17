@@ -1,17 +1,23 @@
 # Live end-to-end proof for the monitor patch (ran green 10 Sep 2026 17:03 UTC, all 4 modes).
 # Needs: the SIP harness at /root/mcm-patches-10sep/kamailio-bye/tests (ua.py/run.py), room-phone
 # fixtures 2002_p1 + temporary 2003_p1/2004_p1 in sip_devices (see run.py CREDS), and nats_req.cjs
-# copied to mcm-new:/root/mcm-patches-10sep/monitor/. Run from the harness directory.
+# copied to $MCM_TARGET_HOST:/root/mcm-patches-10sep/monitor/. Run from the harness directory.
 """End-to-end: A(2002) calls B(2003), then supervisor C(2004) is attached by the
 call manager (esl-manager MonitorController over NATS) in each mode.
 Proof = `show channels` on the switch shows C's leg running eavesdrop/intercept
 against A's uuid, and the supervisor channel carries monitor_mode=<mode>."""
-import json, subprocess, sys, time
+import json, os, subprocess, sys, time
+
+# 17 Sep 2026: this harness used to ssh to mcm-new (142.93.121.121), which is the PBX
+# box and not a unified target. Name the box running esl-manager.
+NATS_HOST = os.environ.get("MCM_TARGET_HOST", "")
+if not NATS_HOST:
+    sys.exit("set MCM_TARGET_HOST to the box running esl-manager - 142.93.121.121 is the PBX box")
 sys.path.insert(0, "/root/mcm-patches-10sep/kamailio-bye/tests")
 from run import phones, hangup_all, call, fs, EXT, REALM
 
 def nats(subj, payload):
-    out = subprocess.run(["ssh", "mcm-new", "node /root/mcm-patches-10sep/monitor/nats_req.cjs %s '%s'" % (subj, json.dumps(payload))],
+    out = subprocess.run(["ssh", NATS_HOST, "node /root/mcm-patches-10sep/monitor/nats_req.cjs %s '%s'" % (subj, json.dumps(payload))],
                          capture_output=True, text=True, timeout=40).stdout.strip()
     try: return json.loads(out).get("response", json.loads(out))
     except Exception: return {"raw": out}

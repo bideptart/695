@@ -35,7 +35,9 @@ const HeaderClock = () => {
             loudest thing in the pill. */}
         <Clock className="h-[13px] w-[13px] shrink-0 text-primary" />
         <span className="text-[13px] font-semibold tabular-nums">{clockText(now, timeZone)}</span>
-        <span className="text-[11px] font-medium text-gray-500">{short}</span>
+        {/* The zone name gives way below 1440px so the bar fits; the tooltip
+            still names it in full. */}
+        <span className="hidden text-[11px] font-medium text-gray-500 min-[1440px]:inline">{short}</span>
       </div>
     </CustomTooltip>
   );

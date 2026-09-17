@@ -21,17 +21,23 @@ under the coach's own role: an AGENT-role coach still sees only their own calls 
 (`utils/callHistoryFilter.js`, dist-only). No retention rule of its own (retention is excluded by
 the owner). No screen recording (see the screen-capture item).
 
-## Deploy (mcm-new)
+## Deploy (mcm-api-new — 104.194.8.181)
+
+> **17 Sep 2026.** These commands used to name `mcm-new` (142.93.121.121). That box is the
+> PBX deployment — a separate product with its own backend and scoped developer access —
+> and has nothing to do with unified. The unified backend, tenant-api and default-api both,
+> is `mcm-api-new` (104.194.8.181). The switch half below still needs its own host named:
+> it is neither the unified API box nor 121.
 
 tenant-api is deployed **surgically** (a full dist replacement deletes three prod-only files —
 see memory `tenant-api-build-drops-live-code`): build from source, copy only the three new files,
 patch the router in place, restart, check `pm2 ls` twice.
 
     cd /root/UCAAS/mcm-repos/tenant-api && npx tsc -p tsconfig.json; npx tsc-alias -p tsconfig.json
-    scp dist/controllers/CoachingTeamController.js dist/repositories/CoachingTeamRepository.js dist/models/CoachingTeamModel.js mcm-new:/tmp/
-    scp /root/mycountrymobile-web/backend-patches/tenant-api/patch_coaching_team_routes.py mcm-new:/tmp/
-    ssh mcm-new 'install -o www-data -g www-data -m 0644 /tmp/CoachingTeamController.js /var/www/prod/tenant-api/dist/controllers/ && install -o www-data -g www-data -m 0644 /tmp/CoachingTeamRepository.js /var/www/prod/tenant-api/dist/repositories/ && install -o www-data -g www-data -m 0644 /tmp/CoachingTeamModel.js /var/www/prod/tenant-api/dist/models/ && python3 /tmp/patch_coaching_team_routes.py --check && python3 /tmp/patch_coaching_team_routes.py && pm2 restart tenant-api && sleep 8 && pm2 ls | grep tenant-api'
-    ssh mcm-new 'python3 /tmp/patch_coaching_recording.py --check && python3 /tmp/patch_coaching_recording.py && [ "$(docker exec mcm-freeswitch fs_cli -x "show channels count" | grep -o "^[0-9]*")" = 0 ] && systemctl restart fs-xml-api && sleep 3 && systemctl is-active fs-xml-api'
+    scp dist/controllers/CoachingTeamController.js dist/repositories/CoachingTeamRepository.js dist/models/CoachingTeamModel.js mcm-api-new:/tmp/
+    scp /home/ucaas/mycountrymobile-web/backend-patches/tenant-api/patch_coaching_team_routes.py mcm-api-new:/tmp/
+    ssh mcm-api-new 'install -o www-data -g www-data -m 0644 /tmp/CoachingTeamController.js /var/www/prod/tenant-api/dist/controllers/ && install -o www-data -g www-data -m 0644 /tmp/CoachingTeamRepository.js /var/www/prod/tenant-api/dist/repositories/ && install -o www-data -g www-data -m 0644 /tmp/CoachingTeamModel.js /var/www/prod/tenant-api/dist/models/ && python3 /tmp/patch_coaching_team_routes.py --check && python3 /tmp/patch_coaching_team_routes.py && pm2 restart tenant-api && sleep 8 && pm2 ls | grep tenant-api'
+    ssh "$SWITCH_HOST" 'python3 /tmp/patch_coaching_recording.py --check && python3 /tmp/patch_coaching_recording.py && [ "$(docker exec mcm-freeswitch fs_cli -x "show channels count" | grep -o "^[0-9]*")" = 0 ] && systemctl restart fs-xml-api && sleep 3 && systemctl is-active fs-xml-api'
 
 Proof: `curl -X POST http://127.0.0.1:3001/api/v1/coaching-team/list` → 401 (mounted, needs the
 gateway headers); from the site, create a team and reload; on the switch, a call straight to a

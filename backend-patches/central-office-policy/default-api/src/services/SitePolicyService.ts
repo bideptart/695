@@ -1,0 +1,296 @@
+/* Versioned office policy sections in the main database.
+ * Every save, history row and propagation event commits in one transaction. */
+
+import { QueryTypes, Transaction } from "sequelize";
+import { v4 as uuidv4 } from "uuid";
+import { sequelize } from "../config/database";
+import { lockedFieldViolations, PolicyField } from "../helpers/companyRuleFlags";
+import {
+    OfficePolicySection,
+    SITE_POLICY_AGGREGATE_TYPE,
+    SITE_POLICY_EVENT_TYPE,
+    SitePolicySnapshot,
+    acceptedSitePolicyCorrelationId,
+    buildSitePolicyEvent,
+    canonicalPolicyJson,
+    isOfficePolicySection,
+    isSectionSettings,
+    parsePolicyJson,
+    toSitePolicySnapshot,
+} from "./sitePolicyEvent";
+
+const ROW_COLUMNS = "uuid, company_uuid, site_uuid, section, settings, version, updated_by, updated_by_name, updated_at";
+
+export class SitePolicyError extends Error {
+    public data?: any;
+
+    constructor(message: string, public status: number, data?: any) {
+        super(message);
+        this.name = "SitePolicyError";
+        this.data = data;
+    }
+}
+
+export interface SitePolicyRow extends SitePolicySnapshot {
+    updated_by: string | null;
+    updated_by_name: string | null;
+}
+
+const toRow = (raw: any): SitePolicyRow => ({
+    ...toSitePolicySnapshot(raw),
+    updated_by: raw?.updated_by ?? null,
+    updated_by_name: raw?.updated_by_name ?? null,
+});
+
+const requireSection = (section: unknown): OfficePolicySection => {
+    if (!isOfficePolicySection(section)) {
+        throw new SitePolicyError(
+            "Office policy section is not allowed. Company-only security, roles, permissions and billing settings cannot be set at office level.",
+            400,
+        );
+    }
+    return section;
+};
+
+const assertSite = async (
+    companyUuid: string,
+    siteUuid: string,
+    transaction?: Transaction,
+    forUpdate: boolean = false,
+): Promise<void> => {
+    const rows: any[] = await sequelize.query(
+        `select uuid from sites where uuid = ? and company_uuid = ? and deleted_at is null limit 1${forUpdate ? " for update" : ""}`,
+        { replacements: [siteUuid, companyUuid], type: QueryTypes.SELECT, transaction },
+    );
+    if (!rows[0]) throw new SitePolicyError("Office could not be found in your company.", 404);
+};
+
+const selectOne = async (
+    companyUuid: string,
+    siteUuid: string,
+    section: OfficePolicySection,
+    transaction?: Transaction,
+    forUpdate: boolean = false,
+): Promise<SitePolicyRow | null> => {
+    const rows: any[] = await sequelize.query(
+        `select ${ROW_COLUMNS} from site_policy_sections where company_uuid = ? and site_uuid = ? and section = ?${forUpdate ? " for update" : ""}`,
+        {
+            replacements: [companyUuid, siteUuid, section],
+            type: QueryTypes.SELECT,
+            transaction,
+        },
+    );
+    return rows[0] ? toRow(rows[0]) : null;
+};
+
+export interface EffectiveSitePolicy {
+    source: "site_policy_sections" | "none";
+    settings: Record<string, any>;
+    versions: Record<string, number>;
+}
+
+export default class SitePolicyService {
+    static list = async (companyUuid: string, siteUuid: string): Promise<Record<string, SitePolicyRow>> => {
+        await assertSite(companyUuid, siteUuid);
+        const rows: any[] = await sequelize.query(
+            `select ${ROW_COLUMNS} from site_policy_sections where company_uuid = ? and site_uuid = ? order by section`,
+            { replacements: [companyUuid, siteUuid], type: QueryTypes.SELECT },
+        );
+        const sections: Record<string, SitePolicyRow> = {};
+        rows.forEach((raw) => {
+            const row = toRow(raw);
+            sections[row.section] = row;
+        });
+        return sections;
+    };
+
+    static get = async (
+        companyUuid: string,
+        siteUuid: string,
+        section: unknown,
+    ): Promise<SitePolicyRow | null> => {
+        const safeSection = requireSection(section);
+        await assertSite(companyUuid, siteUuid);
+        return selectOne(companyUuid, siteUuid, safeSection);
+    };
+
+    static effective = async (companyUuid: string, siteUuid?: string | null): Promise<EffectiveSitePolicy> => {
+        if (!companyUuid || !siteUuid) return { source: "none", settings: {}, versions: {} };
+        const rows: any[] = await sequelize.query(
+            `select ${ROW_COLUMNS} from site_policy_sections where company_uuid = ? and site_uuid = ? order by section`,
+            { replacements: [companyUuid, siteUuid], type: QueryTypes.SELECT },
+        );
+        if (!rows.length) return { source: "none", settings: {}, versions: {} };
+        const settings: Record<string, any> = {};
+        const versions: Record<string, number> = {};
+        rows.forEach((raw) => {
+            const row = toRow(raw);
+            settings[row.section] = row.settings;
+            versions[row.section] = row.version;
+        });
+        return { source: "site_policy_sections", settings, versions };
+    };
+
+    static lockedViolations = async (
+        companyUuid: string,
+        siteUuid: string | null | undefined,
+        storedSettings: any,
+        incomingSettings: any,
+    ): Promise<PolicyField[]> => {
+        const policy = await SitePolicyService.effective(companyUuid, siteUuid);
+        if (policy.source === "none") return [];
+        return lockedFieldViolations(policy.settings, storedSettings, incomingSettings);
+    };
+
+    static history = async (
+        companyUuid: string,
+        siteUuid: string,
+        section: unknown,
+        limit: unknown = 50,
+    ): Promise<any[]> => {
+        const safeSection = requireSection(section);
+        await assertSite(companyUuid, siteUuid);
+        const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 500);
+        const rows: any[] = await sequelize.query(
+            `select event_id, section_uuid, company_uuid, site_uuid, section, version,
+                    actor_uuid, actor_name, correlation_id, before_state, after_state, created_at
+               from site_policy_history
+              where company_uuid = ? and site_uuid = ? and section = ?
+              order by id desc limit ${safeLimit}`,
+            { replacements: [companyUuid, siteUuid, safeSection], type: QueryTypes.SELECT },
+        );
+        return rows.map((row) => ({
+            ...row,
+            version: Number(row.version || 0),
+            before_state: parsePolicyJson(row.before_state),
+            after_state: parsePolicyJson(row.after_state),
+        }));
+    };
+
+    static save = async (input: {
+        companyUuid: string;
+        siteUuid: string;
+        section: unknown;
+        settings: any;
+        expectedVersion: unknown;
+        actorUuid: string;
+        actorName?: string | null;
+        correlationId?: string | null;
+    }): Promise<{ row: SitePolicyRow; changed: boolean; event_id: string | null; correlation_id: string | null }> => {
+        const section = requireSection(input.section);
+        if (!isSectionSettings(input.settings)) {
+            throw new SitePolicyError("settings must be a JSON object or array.", 400);
+        }
+        const expectedVersion = Number(input.expectedVersion);
+        if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
+            throw new SitePolicyError("version is required and must be a non-negative integer.", 400);
+        }
+
+        return sequelize.transaction(async (transaction) => {
+            await assertSite(input.companyUuid, input.siteUuid, transaction, true);
+            const current = await selectOne(input.companyUuid, input.siteUuid, section, transaction, true);
+            const currentVersion = current?.version ?? 0;
+            if (expectedVersion !== currentVersion) {
+                throw new SitePolicyError(
+                    `This office policy was changed by someone else (you have version ${expectedVersion}, the server has ${currentVersion}). Reload and try again.`,
+                    409,
+                    { conflict: true, current },
+                );
+            }
+
+            if (current && canonicalPolicyJson(current.settings) === canonicalPolicyJson(input.settings)) {
+                return { row: current, changed: false, event_id: null, correlation_id: null };
+            }
+
+            const sectionUuid = current?.uuid || uuidv4();
+            const version = currentVersion + 1;
+            const actorUuid = String(input.actorUuid || "").slice(0, 36) || null;
+            const actorName = String(input.actorName || "").trim().slice(0, 120) || null;
+            const json = JSON.stringify(input.settings);
+
+            if (current) {
+                await sequelize.query(
+                    `update site_policy_sections set settings = ?, version = ?, updated_by = ?,
+                            updated_by_name = ?, updated_at = now()
+                      where uuid = ? and company_uuid = ? and site_uuid = ?`,
+                    {
+                        replacements: [json, version, actorUuid, actorName, sectionUuid, input.companyUuid, input.siteUuid],
+                        transaction,
+                    },
+                );
+            } else {
+                await sequelize.query(
+                    `insert into site_policy_sections
+                        (uuid, company_uuid, site_uuid, section, settings, version,
+                         updated_by, updated_by_name, created_at, updated_at)
+                     values (?, ?, ?, ?, ?, ?, ?, ?, now(), now())`,
+                    {
+                        replacements: [sectionUuid, input.companyUuid, input.siteUuid, section, json, version, actorUuid, actorName],
+                        transaction,
+                    },
+                );
+            }
+
+            const saved = await selectOne(input.companyUuid, input.siteUuid, section, transaction);
+            if (!saved) throw new SitePolicyError("Saved office policy could not be read back.", 500);
+            const eventId = uuidv4();
+            const correlationId = acceptedSitePolicyCorrelationId(input.correlationId, uuidv4());
+            const occurredAt = new Date().toISOString();
+            const event = buildSitePolicyEvent({
+                eventId,
+                correlationId,
+                actorId: actorUuid,
+                actorName,
+                before: current,
+                after: saved,
+                occurredAt,
+            });
+
+            await sequelize.query(
+                `insert into site_policy_history
+                    (event_id, section_uuid, company_uuid, site_uuid, section, version,
+                     actor_uuid, actor_name, correlation_id, before_state, after_state, created_at)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                {
+                    replacements: [
+                        eventId,
+                        sectionUuid,
+                        input.companyUuid,
+                        input.siteUuid,
+                        section,
+                        version,
+                        actorUuid,
+                        actorName,
+                        correlationId,
+                        current ? JSON.stringify(current) : null,
+                        JSON.stringify(saved),
+                        occurredAt,
+                    ],
+                    transaction,
+                },
+            );
+            await sequelize.query(
+                `insert into domain_outbox
+                    (event_id, event_type, tenant_id, aggregate_type, aggregate_id,
+                     aggregate_version, correlation_id, payload, status, attempts,
+                     available_at, created_at, updated_at)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, now(), now(), now())`,
+                {
+                    replacements: [
+                        eventId,
+                        SITE_POLICY_EVENT_TYPE,
+                        input.companyUuid,
+                        SITE_POLICY_AGGREGATE_TYPE,
+                        sectionUuid,
+                        version,
+                        correlationId,
+                        JSON.stringify(event),
+                    ],
+                    transaction,
+                },
+            );
+
+            return { row: saved, changed: true, event_id: eventId, correlation_id: correlationId };
+        });
+    };
+}

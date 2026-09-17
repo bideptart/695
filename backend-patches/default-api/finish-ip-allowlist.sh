@@ -30,7 +30,9 @@
 # and have no "@/" left in them - verified before upload.
 set -euo pipefail
 
-HOST="${1:-mcm-new}"
+# 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
+# 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.
+HOST="${1:-mcm-api-new}"
 DIST_ROOT=/var/www/prod/default-api/dist
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"

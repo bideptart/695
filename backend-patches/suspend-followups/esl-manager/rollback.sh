@@ -2,7 +2,10 @@
 # Put esl-manager back the way apply.sh found it.  bash rollback.sh <stamp> [host]
 set -euo pipefail
 STAMP=${1:?stamp, e.g. 20260903-120000}
-HOST=${2:-mcm-new}
+# 17 Sep 2026: 142.93.121.121 (mcm-new) is the PBX box - a separate product with its own
+# backend and scoped developer access. It is not a unified target. No default host here:
+# pass it as an argument or set MCM_TARGET_HOST.
+HOST=${2:-${MCM_TARGET_HOST:?not set - 142.93.121.121 is the PBX box, not a unified target; name the host}}
 DIR=/opt/esl-manager
 ssh "$HOST" "cd $DIR \
   && mv src/app.ts.bak-$STAMP src/app.ts \

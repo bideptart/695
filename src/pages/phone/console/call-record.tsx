@@ -4,7 +4,6 @@ import { listScreenRecordings } from '@/services/api';
 import { createPortal } from 'react-dom';
 import { QuickContactDrawer } from '@/components/custom/contact-number';
 import { useContactForNumber } from '@/hooks/use-contact-suggestions';
-import moment from 'moment';
 import { AuthenticatedAudio, AuthenticatedVideo } from '@/components/custom/authenticated-media';
 import { handleDownloadFile, isExtensionNumber, MEDIA_URL } from '@/lib/utils';
 import { useGetExtensions } from '@/hooks/common';
@@ -17,6 +16,8 @@ import { DialNumber, useConsoleDialer } from './dial-number';
 import VoicemailWorkflow from './voicemail-workflow';
 import { formatDuration, initialsOf, isNumberLike, talkSeconds } from './copilot-adapter';
 import type { ConsoleCallRow } from './call-list-column';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { callOutcome, callTimeText, type CallOutcomeKey } from '@/lib/call-log-outcome';
 
 /**
  * A past call, rendered in the console's own language.
@@ -48,6 +49,10 @@ export type RecordLeg = {
   id: string;
   raw: any;
   direction: 'in' | 'out' | 'miss';
+  outcome: CallOutcomeKey;
+  outcomeLabel: string;
+  outcomeDetail: string;
+  outcomeTone: 'pos' | 'neu' | 'neg';
   when: string;
   duration: string;
   by: string;
@@ -73,6 +78,7 @@ const CallRecord = ({
   const { user } = useUser();
   const { features } = useCompanyFeatures();
   const { dial } = useConsoleDialer();
+  const { timeZone } = useCompanyTimeZone();
   const contactFor = useContactForNumber();
   const savedContact = row.number ? contactFor(row.number) : null;
   const [contactOpen, setContactOpen] = useState(false);
@@ -106,10 +112,7 @@ const CallRecord = ({
   const legs: RecordLeg[] = useMemo(() => {
     const source = row.logData?.acc_logs?.length ? row.logData.acc_logs : [row.raw];
     return source.filter(Boolean).map((log: any, i: number) => {
-      const direction = String(log?.direction || '').trim();
-      const isOutbound = direction === 'Outbound';
-      const isMissed =
-        direction === 'Missed' || String(log?.hangup_cause || '').toUpperCase() === 'NO_ANSWER';
+      const outcome = callOutcome(log);
       const recordingFile = String(log?.recording_file_url ?? '').trim();
       const transcriptFile = String(log?.transcript_file ?? '').trim();
       const selectedUser = extensionList?.find(
@@ -140,8 +143,13 @@ const CallRecord = ({
            The row index makes each leg's id its own. */
         id: `${String(log?.uuid || log?.sipcall_id || log?.xml_cdr_uuid || 'leg')}#${i}`,
         raw: log,
-        direction: isMissed ? 'miss' : isOutbound ? 'out' : 'in',
-        when: start && moment(start).isValid() ? moment(start).format('DD MMM, h:mm A') : '—',
+        direction:
+          outcome.key === 'missed' ? 'miss' : outcome.direction === 'Outbound' ? 'out' : 'in',
+        outcome: outcome.key,
+        outcomeLabel: outcome.label,
+        outcomeDetail: outcome.detail,
+        outcomeTone: outcome.tone,
+        when: start ? callTimeText(start, timeZone, { withSeconds: true, withZone: true }) : '—',
         duration: clock(log),
         by,
         viaDid: isMeaningful(log?.via_did) ? String(log.via_did).trim() : '',
@@ -159,7 +167,7 @@ const CallRecord = ({
           log?.is_voicemail === true || log?.is_voicemail === 1 || log?.is_voicemail === '1',
       };
     });
-  }, [row, extensionList, companyUuid]);
+  }, [row, extensionList, companyUuid, timeZone]);
 
   /* Agent screen recordings (10 Sep 2026): stored in their own table keyed by
      the call id the agent's browser had (the switch's X-cid, which is the
@@ -313,6 +321,10 @@ const CallRecord = ({
                       </span>
                     ) : null}
                     <span className="num">{leg.duration}</span>
+                    <span className={`tag ${leg.outcomeTone}`} title={leg.outcomeDetail}>
+                      {leg.outcomeLabel}
+                    </span>
+                    <span style={{ color: 'var(--ink-4)' }}>{leg.outcomeDetail}</span>
                     {/* One badge, matching the list on the left: a voicemail
                         IS a recording, so saying both was saying the same
                         thing twice. This panel showed neither before - a leg

@@ -511,12 +511,24 @@ export const callVolumeList = (data: any) => {
   });
 };
 
+/* The *Quiet versions are for screens that poll these every few seconds and say so on the
+   page themselves: a failing report otherwise raised the same red toast on
+   every poll, and closing it did nothing because the next poll brought it
+   straight back. Callers that ask once keep the toast. */
 export const callReportAgentList = (data: any) => {
   return apiClient({
     method: routes.CALL_REPORT_AGENT_LIST.METHOD,
     url: routes.CALL_REPORT_AGENT_LIST.URL,
     data,
   });
+};
+export const callReportAgentListQuiet = (data: any) => {
+  return apiClient({
+    method: routes.CALL_REPORT_AGENT_LIST.METHOD,
+    url: routes.CALL_REPORT_AGENT_LIST.URL,
+    data,
+    hideToastOnError: true,
+  } as any);
 };
 
 export const callLogQueueList = (data: any) => {
@@ -525,6 +537,14 @@ export const callLogQueueList = (data: any) => {
     url: routes.CALL_LOG_QUEUE_LIST.URL,
     data,
   });
+};
+export const callLogQueueListQuiet = (data: any) => {
+  return apiClient({
+    method: routes.CALL_LOG_QUEUE_LIST.METHOD,
+    url: routes.CALL_LOG_QUEUE_LIST.URL,
+    data,
+    hideToastOnError: true,
+  } as any);
 };
 
 export const callQueueSeries = (data: any) => {

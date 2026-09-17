@@ -104,8 +104,7 @@ const StepOne = ({
 
   const hideStateAreaCode =
     ['US', 'CA', 'GB'].includes(watchLocation?.value) && isTollFreeNumberType(watchNumberType);
-  /* Voice numbers come only from our own stock (16 Sep 2026). There is no
-     carrier search any more, so nothing to narrow by State or Area Code. */
+  // Voice numbers come only from our own stock.
   const stockOnly = !isFaxNumber;
   /* The area code actually in force: only local numbers have geography, so a
      code left over from a local search must not narrow a toll-free one. The
@@ -191,9 +190,7 @@ const StepOne = ({
           isFaxNumber,
           typedFaxAreaCode,
         ],
-        /* Voice numbers come from our own stock and nowhere else. Numbers we
-           already own are handed over instantly; the old carrier fallback
-           searched DIDWW and ordered inside the customer's checkout. */
+        // Voice numbers come from our own stock only.
         queryFn: async () => {
           if (isFaxNumber) {
             /* Three digits narrow a national shelf to the customer's own town.
@@ -223,14 +220,8 @@ const StepOne = ({
                a state we hold nothing for - is what sent these lookups to
                the carrier. The five come back spread across our states. */
             regionName: null,
-            /* Local is pre-selected; should the type ever be blank, show
-               local rather than a spread across both kinds. */
             noTypeMeans: 'local',
           });
-          /* Stock only. An empty shelf is answered with an empty list - the
-             screen then tells the customer to contact support - rather than a
-             live carrier search and order, which is how numbers were bought
-             outside the stock we control. */
           return { data: { data: { result: { rows: stock.rows } } } };
         },
         select: (data: any) => {
@@ -496,9 +487,6 @@ const StepOne = ({
       );
   }, [isFaxNumber, locationData]);
 
-  /* We stock the United States and nothing else, and voice numbers now come
-     only from that stock, so for voice the country is always the United States
-     and the picker is not shown. */
   const usOption = useMemo(
     () => (locationOptions || []).find((o: any) => o?.value === 'US'),
     [locationOptions],
@@ -518,7 +506,6 @@ const StepOne = ({
      ever a leftover cached answer from the last time this wizard was open in
      ordinary mode. Hiding the picker on that basis stranded the step with no
      country control and no way to change it. */
-  /* Stock is US-only, so for voice the country is not a question either way. */
   const hideCountryPicker = !isFaxNumber && watchLocation?.value === 'US';
 
   /* We sell fax in one country, so the country is not a question. Choose it and
@@ -599,9 +586,7 @@ const StepOne = ({
     [isFaxNumber, numberTypesData, watchLocation?.fax_number_types],
   );
 
-  /* Open on Local, the ordinary number; the cards still switch to toll-free.
-     Without a type chosen the stock lookup has nothing to ask for. Fax also
-     needs the group set, exactly as picking the type by hand does. */
+  // Pre-select Local.
   useEffect(() => {
     if (watchNumberType?.value || !numberTypeOptions.length) return;
     const initial =

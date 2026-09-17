@@ -847,7 +847,7 @@ const GetStarted = () => {
             </div>
             <div className="gs-captcha"><Turnstile key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
             <div className="gs-actions">
-              <button type="submit" className="btn primary" disabled={busy}>
+              <button type="submit" className="btn primary" disabled={busy} aria-busy={checking || sendingOtp}>
                 {checking || sendingOtp ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
@@ -879,7 +879,7 @@ const GetStarted = () => {
             {resentNote ? <p className="gs-ok" role="status">{resentNote}</p> : null}
             <div className="gs-actions">
               <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
-              <button type="submit" className="btn primary" disabled={otp.length !== 6 || verifying}>
+              <button type="submit" className="btn primary" disabled={otp.length !== 6 || verifying} aria-busy={verifying}>
                 {verifying ? 'Checking…' : 'Verify'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
@@ -909,7 +909,7 @@ const GetStarted = () => {
             </div>
             <div className="gs-actions">
               <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
-              <button type="submit" className="btn primary" disabled={!plan || creatingTrial || quoting}>
+              <button type="submit" className="btn primary" disabled={!plan || creatingTrial || quoting} aria-busy={!trialNeedsCard(plan) && (creatingTrial || quoting)}>
                 {trialNeedsCard(plan) ? 'Continue: add a card' : creatingTrial || quoting ? 'Starting…' : 'Start my trial'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
@@ -1034,6 +1034,7 @@ const GetStarted = () => {
 
         {step === 'creating' && !setupExpired && (
           <section className="gs-card gs-narrow">
+            {provision === 'working' ? <div className="gs-working-badge" aria-hidden="true"><span className="gs-spin-ring" /></div> : null}
             <h1>{provision === 'ready' ? 'Your workspace is ready' : provision === 'stuck' ? 'This is taking longer than it should' : 'Setting things up'}</h1>
             <p className="gs-sub">
               {provision === 'ready'
@@ -1044,12 +1045,12 @@ const GetStarted = () => {
             </p>
             <ul className="gs-progress">
               <li className="done"><Ic n="check" size={12} /> Account and sign-in created</li>
-              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <Ic n="check" size={12} /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.min(polls, PROVISION_MAX_POLLS) * 3}s)`}</li>
+              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <Ic n="check" size={12} /> : provision === 'working' ? <span className="gs-mini-spin" aria-hidden="true" /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.min(polls, PROVISION_MAX_POLLS) * 3}s)`}</li>
               <li className={status?.numbers ? 'done' : ''}>{status?.numbers ? <Ic n="check" size={12} /> : null} Main number {status?.numbers ? 'active' : 'next step'}</li>
             </ul>
             {pollError ? <p className="gs-fine" style={{ color: 'var(--crit)' }}>Last check: {pollError}</p> : null}
             <div className="gs-actions">
-              {provision === 'stuck' ? <button type="button" className="btn ghost" disabled={retrying} onClick={() => retry()}>{retrying ? 'Trying…' : 'Try again'}</button> : null}
+              {provision === 'stuck' ? <button type="button" className="btn ghost" disabled={retrying} aria-busy={retrying} onClick={() => retry()}>{retrying ? 'Trying…' : 'Try again'}</button> : null}
               <button type="button" className="btn primary" disabled={provision !== 'ready'} onClick={() => setStep('number')}>Choose my main number <Ic n="arrow-in" size={14} /></button>
             </div>
           </section>
@@ -1147,7 +1148,7 @@ const GetStarted = () => {
             {buyError ? <p className="gs-fault">{buyError}</p> : null}
             <div className="gs-actions">
               <button type="button" className="btn ghost" onClick={() => setStep('done')}>Do this later</button>
-              <button type="submit" className="btn primary" disabled={!pick || buying}>
+              <button type="submit" className="btn primary" disabled={!pick || buying} aria-busy={buying}>
                 {buying ? 'Adding…' : pick ? `Add ${prettyNumber(pick.number)} as my main number` : 'Pick a number'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
@@ -1157,6 +1158,16 @@ const GetStarted = () => {
 
         {step === 'done' && (
           <section className="gs-card gs-narrow">
+            <div className="gs-success-badge" aria-hidden="true">
+              <span className="gs-success-ring" />
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <i key={i} className="gs-spark" style={{ ['--i' as any]: i }} />
+              ))}
+              <svg className="gs-success-check" viewBox="0 0 52 52">
+                <circle cx="26" cy="26" r="24" />
+                <path d="M14 27l7 7 17-17" />
+              </svg>
+            </div>
             <h1>{mainNumber ? 'You are on the phone network' : 'Your workspace is ready'}</h1>
             <p className="gs-sub">{mainNumber ? 'Your main number is live. Calls to it reach you as soon as you log in.' : 'Add your main number any time under Numbers; until then the workspace has no number to ring.'}</p>
             {mainNumber ? <div className="gs-main-number num">{prettyNumber(mainNumber) || mainNumber}</div> : null}

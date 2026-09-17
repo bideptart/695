@@ -27,7 +27,9 @@ OUT="$OUT_DIR/secrets.tar.gz.gpg"
 DESTS="mcm-switch mcm-ucaas3"
 REMOTE_DIR=/var/backups/mcm-web-repo
 LOG=/var/log/mcm-secrets-backup.log
-API_HOSTS="mcm-new mcm-switch"
+# 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
+# 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.
+API_HOSTS="mcm-api-new mcm-switch"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
 

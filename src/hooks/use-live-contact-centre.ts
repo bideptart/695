@@ -10,7 +10,7 @@ import {
   serviceLevelOf,
 } from '@/lib/queue-series';
 import { serviceLevelTargetOf, type ServiceLevelTarget } from '@/lib/queue-service-target';
-import { callLogQueueList, callQueueCallbacksList, callQueueList, callReportAgentList, getUserList } from '@/services/api';
+import { callLogQueueListQuiet, callQueueCallbacksList, callQueueList, callReportAgentListQuiet, getUserList } from '@/services/api';
 import {
   getMonitoringCallTimestamp,
   getMonitoringLiveCalls,
@@ -164,7 +164,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
     [roster],
   );
 
-  const { data: agentStatsRows = [] } = useQuery({
+  const { data: agentStatsRows = [], isError: agentReportFailed } = useQuery({
     /* The extensions are part of the key: ask for a different set of people and
        that is a different answer, not a cached one. */
     queryKey: ['performanceAgentReportList', selectedRange, rosterExtensions],
@@ -172,7 +172,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
        refused by the same schema rule. */
     enabled: rosterExtensions.length > 0,
     queryFn: () =>
-      callReportAgentList({
+      callReportAgentListQuiet({
         page: 1,
         limit: 200,
         timezone: browserTimezone,
@@ -222,10 +222,10 @@ export const useLiveContactCentre = (selectedRange: any) => {
   );
   const isAgentsLoading = isRosterLoading;
 
-  const { data: queueStatsRows = [] } = useQuery({
+  const { data: queueStatsRows = [], isError: queueReportFailed } = useQuery({
     queryKey: ['performanceQueueStatsList', selectedRange],
     queryFn: () =>
-      callLogQueueList({
+      callLogQueueListQuiet({
         page: 1,
         limit: 200,
         timezone: browserTimezone,
@@ -394,6 +394,10 @@ export const useLiveContactCentre = (selectedRange: any) => {
     queues,
     agentRows,
     queueStatsByUuid,
+    /* Polled quietly (no toast per poll), so screens can say on the page that
+       the report did not load. */
+    queueReportFailed,
+    agentReportFailed,
     liveSlaByName,
     liveQueueStatsByName,
     // slices

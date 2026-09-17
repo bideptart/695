@@ -142,8 +142,6 @@ export default function CaptainWidgets() {
     navigate(`${BUILDER_PATH}/new`);
   };
 
-  // Opens the builder on a finished example (a callback request form). Saved
-  // only if the user presses Save there, exactly like a custom widget.
   const goToSample = () => {
     draftStore.set({
       id: null,

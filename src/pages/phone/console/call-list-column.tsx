@@ -16,6 +16,8 @@ import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { callOutcome, callTimeText, type CallOutcomeKey } from '@/lib/call-log-outcome';
 
 /** The three call-log sources the old phone page exposed, same `tabType` values. */
 export type ConsoleLogSource = 'call' | 'recording' | 'voicemail';
@@ -24,6 +26,10 @@ export type ConsoleCallRow = {
   id: string;
   raw: any;
   direction: 'in' | 'out' | 'miss';
+  outcome: CallOutcomeKey;
+  outcomeLabel: string;
+  outcomeDetail: string;
+  outcomeTone: 'pos' | 'neu' | 'neg';
   name: string;
   number: string;
   time: string;
@@ -116,12 +122,7 @@ const secondsToClock = (raw: any) => {
   return seconds > 0 ? formatDuration(seconds) : '—';
 };
 
-const timeLabel = (stamp: unknown) => {
-  if (!stamp) return '';
-  const m = moment(stamp as any);
-  if (!m.isValid()) return String(stamp);
-  return m.isSame(moment(), 'day') ? m.format('HH:mm') : m.format('DD MMM');
-};
+const timeLabel = (stamp: unknown, timeZone: string) => callTimeText(stamp, timeZone);
 
 const getEntryLogs = (main: any = {}) => {
   const callLogs = Array.isArray(main?.call_logs)
@@ -173,6 +174,7 @@ export const toCallRow = (
      place a colleague's name lives, so without this every internal call in the
      list read "Not in contacts". */
   resolveName?: (number: string) => string,
+  timeZone = 'UTC',
 ): ConsoleCallRow => {
   const accLogs = getEntryLogs(raw);
   /* One row stands for every call to this number, and what it says about "the
@@ -180,18 +182,10 @@ export const toCallRow = (
      entry's own fields are aggregates across the whole group. */
   const latest = newestLog(raw, accLogs);
 
-  const rawDirection = String(latest?.direction || raw?.direction || '').toLowerCase();
-  const isMissed =
-    rawDirection === 'missed' ||
-    String(latest?.hangup_cause || raw?.hangup_cause || '').toUpperCase() === 'NO_ANSWER' ||
-    /* Talk time, not total: an unanswered call still has a `duration`, which is
-       how long it rang, so testing that never found a missed call. */
-    (rawDirection === 'inbound' && talkSeconds(latest) === 0);
-  const direction: ConsoleCallRow['direction'] = isMissed
-    ? 'miss'
-    : rawDirection === 'outbound'
-      ? 'out'
-      : 'in';
+  const outcome = callOutcome(latest);
+  const rawDirection = outcome.direction.toLowerCase();
+  const direction: ConsoleCallRow['direction'] =
+    outcome.key === 'missed' ? 'miss' : outcome.direction === 'Outbound' ? 'out' : 'in';
 
   const number = getEntryNumber(raw);
   const contact = findContact(contactsByNumber, getEntryRawNumber(raw)) || {};
@@ -223,9 +217,13 @@ export const toCallRow = (
     id: String(raw?.uuid || raw?.id || raw?.sip_call_id || `${number}-${raw?.start_stamp}`),
     raw,
     direction,
+    outcome: outcome.key,
+    outcomeLabel: outcome.label,
+    outcomeDetail: outcome.detail,
+    outcomeTone: outcome.tone,
     name: contactName || 'Unknown Contact',
     number,
-    time: timeLabel(latest?.start_stamp || raw?.start_stamp),
+    time: timeLabel(latest?.start_stamp || raw?.start_stamp, timeZone),
     /* The LATEST call's talk time, not the group's total. A call nobody
        answered has no length worth showing — printing its ring time reads as a
        conversation that never happened. */
@@ -275,6 +273,7 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
   }));
   const { data: contactsByNumber } = useFetchContact();
   const { resolveName } = useCallerName();
+  const { timeZone } = useCompanyTimeZone();
   const { features } = useCompanyFeatures();
   const callAccess = features?.plan_features?.advance_call_management?.access;
 
@@ -370,7 +369,7 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
        right already renders. */
     const mapped = flat
       .map((raw: any, index: number) => {
-        const row = toCallRow(raw, contactsByNumber || {}, resolveName);
+        const row = toCallRow(raw, contactsByNumber || {}, resolveName, timeZone);
         /* Two groups can share every field the id is built from. A positional
            suffix keeps React keys unique so neither row disappears. */
         return { ...row, id: `${row.id}#${index}` };
@@ -383,7 +382,7 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
     return visible.filter((r) =>
       `${r.name} ${r.number} ${r.topic}`.toLowerCase().includes(q.replace(/^\+/, '')),
     );
-  }, [data, contactsByNumber, search, filterMissedLocally, resolveName]);
+  }, [data, contactsByNumber, search, filterMissedLocally, resolveName, timeZone]);
 
   /* liveNumber is just the other party's number on the in-progress session —
      it has no call id to match against, so every past call to/from that same
@@ -560,7 +559,12 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
                       </div>
                     ) : null}
                     <div className="cr-tags">
-                      {row.direction === 'miss' ? <span className="tag neg">Missed</span> : null}
+                      <span
+                        className={`tag ${row.outcomeTone}`}
+                        title={row.outcomeDetail}
+                      >
+                        {row.outcomeLabel}
+                      </span>
                       {/* One badge, not two. A voicemail IS a recording - the
                           message is the recording - so a row carrying both said
                           the same thing twice and buried the part that matters.

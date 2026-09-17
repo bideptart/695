@@ -8,12 +8,17 @@ lives, and which was empty on this platform until today.
 
   mwi_watch.py <user> <password> <realm> <local-ip> <local-port> [seconds]
 """
-import hashlib, random, re, select, socket, sys, time
+import hashlib, os, random, re, select, socket, sys, time
 
 user, password, realm = sys.argv[1], sys.argv[2], sys.argv[3]
 ip, port = sys.argv[4], int(sys.argv[5])
 seconds = float(sys.argv[6]) if len(sys.argv) > 6 else 120.0
-PROXY = ("142.93.121.121", 5060)
+# 17 Sep 2026: this used to default to 142.93.121.121, which is the PBX box and not a
+# unified target. There is no safe default proxy any more - name it.
+proxy_host = os.environ.get("MCM_SIP_PROXY", "")
+if not proxy_host:
+    sys.exit("set MCM_SIP_PROXY to the SIP proxy host - 142.93.121.121 is the PBX box, not a unified target")
+PROXY = (proxy_host, 5060)
 
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(("0.0.0.0", port))

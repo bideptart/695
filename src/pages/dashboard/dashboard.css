@@ -572,3 +572,57 @@
   font-size: 11px;
   color: var(--ink-4);
 }
+
+/* ---- the figures in whole rows ----
+   Eight tiles in an auto-fit grid wrapped 6 + 2 at 1280px and left most of
+   the second row empty. Four to a row splits eight into two full rows, and the
+   four call-log figures shown when there are no queues into one. Two to a row
+   on narrow screens. The hairline before the first tile of a row is dropped. */
+.mcm-page.home-v2 .kpis.kpis-8,
+.mcm-page.home-v2 .kpis.kpis-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.mcm-page.home-v2 .kpis.kpis-8 .kpi:nth-child(4n + 1)::before,
+.mcm-page.home-v2 .kpis.kpis-4 .kpi:nth-child(4n + 1)::before {
+  display: none;
+}
+@media (max-width: 900px) {
+  .mcm-page.home-v2 .kpis.kpis-8,
+  .mcm-page.home-v2 .kpis.kpis-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mcm-page.home-v2 .kpis.kpis-8 .kpi:nth-child(odd)::before,
+  .mcm-page.home-v2 .kpis.kpis-4 .kpi:nth-child(odd)::before {
+    display: none;
+  }
+}
+
+/* Urgent / Heads up, in words above the item title. */
+.mcm-page.home-v2 .attn-level {
+  margin-bottom: 1px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.mcm-page.home-v2 .attn.crit .attn-level {
+  color: var(--crit);
+}
+.mcm-page.home-v2 .attn.warn .attn-level {
+  color: var(--warn);
+}
+
+/* The one-line note where the AI summary will go. */
+.mcm-page.home-v2 .home-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+.mcm-page.home-v2 .qd:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

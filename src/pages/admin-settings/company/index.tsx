@@ -188,6 +188,11 @@ const CompanyInfo = () => {
     setRowData(site);
   };
 
+  const handleOfficeRules = (site: any) => {
+    if (!canEditSites || !site?.uuid) return;
+    navigate(`/admin-settings/company/locations/${site.uuid}/policies`);
+  };
+
   const handleDeleteSite = (site: any, isDefault: boolean) => {
     if (isDefault || !canDeleteSites) return;
     setRowData(site);
@@ -289,6 +294,16 @@ const CompanyInfo = () => {
                           Location ID:{' '}
                           {defaultSite?.site_id || defaultSite?.id || defaultSite?.uuid || '---'}
                         </p>
+                        {!isTrial && canEditSites && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-8 rounded-full px-3 text-xs"
+                            onClick={() => handleOfficeRules(defaultSite)}
+                          >
+                            Office rules
+                          </Button>
+                        )}
                         {!isTrial && canEditSites && (
                           <button
                             type="button"
@@ -461,6 +476,16 @@ const CompanyInfo = () => {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
+                          {!isTrial && canEditSites && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-8 rounded-full px-3 text-xs"
+                              onClick={() => handleOfficeRules(site)}
+                            >
+                              Office rules
+                            </Button>
+                          )}
                           {!isTrial && canEditSites && !isDefault && (
                             <button
                               type="button"

@@ -163,6 +163,7 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     speakerDeviceId,
     isAVVideoMuted,
     isHost,
+    isJitsiConnection,
   } = useJitsi();
 
   useEffect(() => {
@@ -252,11 +253,15 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
   };
 
   const proceedToJoinMeeting = async ({ withVideo = false }: { withVideo?: boolean }) => {
-    if (isJoining || !isSocketConnected || !meetingActorUuid || !isSetupComplete) return;
+    if (isJoining || !isSocketConnected || !isJitsiConnection || !meetingActorUuid || !isSetupComplete)
+      return;
     try {
       setIsJoining(true);
-      await joinMeetHandler(meetState?.meetName, { withVideo });
-      destroyAVTracks();
+      const didJoin = await joinMeetHandler(meetState?.meetName, { withVideo });
+      /* Only tear the preview down once we are actually in. Doing it
+         unconditionally meant a failed join also killed the camera, so the
+         screen you were left on could no longer show you yourself either. */
+      if (didJoin) destroyAVTracks();
     } finally {
       setIsJoining(false);
     }
@@ -314,9 +319,14 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     setPendingJoinAction(null);
   };
 
-  const isJoinBlocked = isJoining || !isSocketConnected || !meetingActorUuid || !isSetupComplete;
+  /* isSocketConnected is the app's own presence socket. Joining needs the XMPP
+     connection to the meeting server, which is a different thing entirely, and
+     was never checked - so the buttons went live while a join could still do
+     nothing at all. */
+  const isReadyToJoin = isSocketConnected && isJitsiConnection && meetingActorUuid && isSetupComplete;
+  const isJoinBlocked = isJoining || !isReadyToJoin;
   const joinButtonLabel = (fallback: string) =>
-    !isSocketConnected || !meetingActorUuid || !isSetupComplete
+    !isReadyToJoin
       ? 'Connecting…'
       : isJoining
         ? 'Joining…'
@@ -461,6 +471,8 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
               <p className="text-sm text-amber-800">
                 {!isSocketConnected
                   ? 'Still connecting to the server. Check your network, then reload.'
+                  : !isJitsiConnection
+                    ? 'Still connecting to the meeting server. Check your network, then reload.'
                   : !meetingActorUuid
                     ? 'Your session could not be read. Reload, and sign in again if this continues.'
                     : 'This is taking longer than usual. Reload to try again.'}

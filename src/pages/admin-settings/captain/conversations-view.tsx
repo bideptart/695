@@ -6,6 +6,8 @@ import ConversationList from './conversation-list';
 import ConversationThread from './conversation-thread';
 import ConversationComposer from './conversation-composer';
 import ConversationInfoPanel from './conversation-info-panel';
+import ConversationAssistPanel from './conversation-assist-panel';
+import { useConversationAssist } from './use-conversation-assist';
 import { ConfirmDialog, TranscriptDialog, ConfirmOptions } from './conversation-dialogs';
 import {
   Conversation, ThreadMessage, InboxOption, ListMeta, Agent, Priority,
@@ -36,6 +38,8 @@ const ConversationsView = (props: Props) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_META);
   const [thread, setThread] = useState<ThreadMessage[]>([]);
+  const [threadFor, setThreadFor] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState<{ text: string; key: number } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -90,6 +94,7 @@ const ConversationsView = (props: Props) => {
         const pending = prev.filter((m) => m.pending && !serverIds.has(m.id));
         return [...server, ...pending];
       });
+      setThreadFor(activeConversationId);
     } catch {
       /* keep last thread on transient error */
     }
@@ -132,6 +137,9 @@ const ConversationsView = (props: Props) => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [fetchList, fetchThread]);
+
+  const assist = useConversationAssist(activeConversationId, threadFor === activeConversationId ? thread : null);
+  const applyReply = (text: string) => setReplyDraft({ text, key: Date.now() });
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) || null,
@@ -442,7 +450,9 @@ const ConversationsView = (props: Props) => {
             onToggleBlock={toggleBlock}
             onSendTranscript={() => setTranscriptOpen(true)}
           />
-          {activeConversation && <ConversationComposer onSend={handleSend} signatureName={actor} />}
+          {activeConversation && (
+            <ConversationComposer onSend={handleSend} signatureName={actor} draft={replyDraft} onSuggest={assist.bestReply} />
+          )}
         </div>
 
         {infoOpen && (
@@ -456,6 +466,17 @@ const ConversationsView = (props: Props) => {
             onSetLabels={setLabels}
             onToggleResolved={toggleResolved}
             onClose={() => setInfoOpen(false)}
+            assist={
+              activeConversation && threadFor === activeConversationId ? (
+                <ConversationAssistPanel
+                  entry={assist.entry}
+                  thread={thread}
+                  onSummarize={assist.summarize}
+                  onSuggest={() => assist.suggest()}
+                  onUseReply={applyReply}
+                />
+              ) : null
+            }
           />
         )}
       </div>

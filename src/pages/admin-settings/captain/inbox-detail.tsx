@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { buildEmbedSnippet } from './widget/helpers/embed-snippet';
 import { handleAlert } from '@/lib/utils';
 import { getUserList } from '@/services/api';
 import TimezoneCombobox from './timezone-combobox';
@@ -332,23 +333,7 @@ const InboxDetail = ({ inboxId, assistants, onBack }: { inboxId: string; assista
   const [isPreviewChatOpen, setIsPreviewChatOpen] = useState(true);
 
   const embedOrigin = typeof window !== 'undefined' ? `${window.location.origin}` : '';
-  const token = inbox?.legacy_assistant_id || inboxId;
-  const embedSnippet = `<script>
-  window.floatchatSettings = {"position":"${inbox?.widget_position === 'left' ? 'left' : 'right'}","type":"${inbox?.widget_type === 'expanded_bubble' ? 'expanded_bubble' : 'standard'}","launcherTitle":"${(inbox?.launcher_title || '').replace(/"/g, '\\"')}"};
-  (function(d,t) {
-    var BASE_URL="${embedOrigin}";
-    var g=d.createElement(t),s=d.getElementsByTagName(t)[0];
-    g.src=BASE_URL+"/packs/js/sdk.js";
-    g.async = true;
-    s.parentNode.insertBefore(g,s);
-    g.onload=function(){
-      window.floatchatSDK.run({
-        websiteToken: '${token}',
-        baseUrl: BASE_URL
-      })
-    }
-  })(document,"script");
-</script>`;
+  const embedSnippet = buildEmbedSnippet({ ...inbox, id: inboxId }, embedOrigin);
 
   // Same mechanism floatchat-web-app's widget builder uses (dashboard/components/Code.vue):
   // a plain HTML form POST to CodePen's public "Define API" that opens a new pen

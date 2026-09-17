@@ -26,7 +26,10 @@
 # REVERT: cp callcenter-queue.lua.bak-position-<stamp> back. Nothing to restart.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-HOST=${1:-mcm-new}
+# 17 Sep 2026: 142.93.121.121 (mcm-new) is the PBX box - a separate product with its own
+# backend and scoped developer access. It is not a unified target. No default host here:
+# pass it as an argument or set MCM_TARGET_HOST.
+HOST=${1:-${MCM_TARGET_HOST:?not set - 142.93.121.121 is the PBX box, not a unified target; name the host}}
 PROMPTS="$HERE/sounds/deploy"
 SCRIPT=/etc/freeswitch/scripts/callcenter-queue.lua
 STAMP=$(date +%Y%m%d-%H%M%S)
