@@ -179,12 +179,14 @@ const AgentChatFooter = ({
   };
 
   return (
-    <div className="relative flex w-full flex-col gap-2 border-t border-gray-200 bg-white px-2 py-2 sm:px-3">
+    <div className="ac-composer relative flex w-full flex-col gap-2 border-t border-gray-200 bg-white px-2 py-2 sm:px-3">
       {typingText ? (
-        <div className="px-1 text-[11px] text-ucass-active sm:text-xs">{typingText}</div>
+        <div className="ac-composer__typing px-1 text-[11px] text-ucass-active sm:text-xs">
+          {typingText}
+        </div>
       ) : null}
 
-      <div className="relative w-full rounded-xl border border-border bg-white shadow-sm">
+      <div className="ac-composer__card relative w-full rounded-xl border border-border bg-white shadow-sm">
         <textarea
           value={text}
           onChange={(event) => onTextChange(event.target.value)}
@@ -195,14 +197,14 @@ const AgentChatFooter = ({
             }
           }}
           placeholder="Type a message..."
-          className="w-full min-h-[74px] resize-none rounded-xl border-0 bg-transparent px-3 py-2.5 pr-24 text-[13px] leading-5 text-foreground outline-none sm:min-h-[90px] sm:px-4 sm:py-3 sm:pr-28 sm:text-[14px] sm:leading-6"
+          className="ac-composer__input w-full min-h-[74px] resize-none rounded-xl border-0 bg-transparent px-3 py-2.5 pr-24 text-[13px] leading-5 text-foreground outline-none sm:min-h-[90px] sm:px-4 sm:py-3 sm:pr-28 sm:text-[14px] sm:leading-6"
         />
 
-        <div className="absolute bottom-2 right-2 flex items-center gap-1.5 sm:right-3 sm:gap-2">
+        <div className="ac-composer__actions absolute bottom-2 right-2 flex items-center gap-1.5 sm:right-3 sm:gap-2">
           <div className="relative">
             <button
               type="button"
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted sm:h-8 sm:w-8"
+              className="ac-tool inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted sm:h-8 sm:w-8"
               onClick={() => setIsEmojiPickerOpen((prev) => !prev)}
               title="Emoji"
             >
@@ -223,7 +225,7 @@ const AgentChatFooter = ({
             hasAiAssistAgent ? (
               <button
                 type="button"
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted sm:h-8 sm:w-8"
+                className="ac-tool inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted sm:h-8 sm:w-8"
                 onClick={() => setIsAiAssistOpen((prev) => !prev)}
                 title="AI Assist"
               >
@@ -234,7 +236,7 @@ const AgentChatFooter = ({
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted sm:h-8 sm:w-8"
+                    className="ac-tool inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted sm:h-8 sm:w-8"
                     aria-label="Set up AI assist agent"
                     title="AI Assist setup required"
                   >
@@ -277,7 +279,7 @@ const AgentChatFooter = ({
             type="button"
             onClick={sendMessage}
             className={cn(
-              'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-ucass-active bg-ucass-active text-white hover:bg-ucass-active sm:h-8 sm:w-8',
+              'ac-send inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-ucass-active bg-ucass-active text-white hover:bg-ucass-active sm:h-8 sm:w-8',
               text.trim().length ? '' : 'opacity-50 cursor-not-allowed',
             )}
           >

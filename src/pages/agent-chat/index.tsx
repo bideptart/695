@@ -17,6 +17,7 @@ import { useSearchParams } from 'react-router-dom';
 import AgentChat from './components/agent-chat';
 import VisitorProfile from './components/visitor-profile';
 import CustomSelect from '@/components/custom/custom-select';
+import './agent-chat-polish.css';
 
 type AgentChatTab = 'unassigned' | 'active' | 'missed' | 'resolved';
 type AgentChatDateRange = 'today' | '7_days' | '30_days';
@@ -255,7 +256,7 @@ const getPinnedAtTimestampForUser = (chat: any, userId?: string) => {
 const NotificationBadge = ({ count = 0 }: { count?: number }) => {
   if (!count) return null;
   return (
-    <span className="bg-destructive min-w-[14px] h-[14px] px-1 rounded-full flex items-center justify-center text-white text-[9px] font-bold border-2 border-white leading-none">
+    <span className="ac-unread-badge bg-destructive min-w-[14px] h-[14px] px-1 rounded-full flex items-center justify-center text-white text-[9px] font-bold border-2 border-white leading-none">
       {count > 99 ? '99+' : count}
     </span>
   );
@@ -324,8 +325,8 @@ const PendingRequestItem = ({
       <button
         type="button"
         onClick={() => onSelect(request)}
-        className={`min-h-[84px] w-full cursor-pointer rounded-[12px] px-3 py-[10px] text-left transition-colors duration-200 ${
-          isSelected ? 'bg-ucass-active-bg' : 'bg-transparent hover:bg-muted'
+        className={`ac-row ${activeTab === 'missed' ? 'ac-row--missed' : 'ac-row--waiting'} min-h-[84px] w-full cursor-pointer rounded-[12px] px-3 py-[10px] text-left transition-colors duration-200 ${
+          isSelected ? 'ac-row--selected bg-ucass-active-bg' : 'bg-transparent hover:bg-muted'
         }`}
       >
         <div className="flex items-start gap-3">
@@ -340,20 +341,20 @@ const PendingRequestItem = ({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
-              <div className="truncate text-[15px] leading-[18px] font-bold text-foreground">
+              <div className="ac-row__name truncate text-[15px] leading-[18px] font-bold text-foreground">
                 {displayName}
               </div>
-              <div className="shrink-0 text-[11px] font-semibold leading-[18px] text-ucass-active">
+              <div className="ac-row__time shrink-0 text-[11px] font-semibold leading-[18px] text-ucass-active">
                 {relativeTime}
               </div>
             </div>
 
-            <div className="mt-0.5 truncate text-[14px] leading-[18px] text-foreground">
+            <div className="ac-row__preview mt-0.5 truncate text-[14px] leading-[18px] text-foreground">
               Waiting for an available agent...
             </div>
 
             {activeTab === 'missed' ? null : (
-              <div className="mt-2 inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-[2px] text-[11px] leading-none font-semibold text-destructive">
+              <div className="ac-chip ac-chip--danger mt-2 inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-[2px] text-[11px] leading-none font-semibold text-destructive">
                 <CircleAlert className="h-3 w-3" />
                 <span>Response Overdue</span>
               </div>
@@ -449,9 +450,9 @@ const ListItem = ({
   return (
     <div key={chat?.chatId} className="px-3" onClick={() => handleClickItem(chat)}>
       <div
-        className={`min-h-[68px] w-full cursor-pointer rounded-[12px] px-3 py-[10px] transition-colors duration-200 ${
+        className={`ac-row ${unreadMsgCount > 0 ? 'ac-row--unread' : ''} min-h-[68px] w-full cursor-pointer rounded-[12px] px-3 py-[10px] transition-colors duration-200 ${
           chatIdFromQuery === chat?.chatId || chatWindows?.includes(chat?.chatId)
-            ? 'bg-ucass-active-bg'
+            ? 'ac-row--selected bg-ucass-active-bg'
             : 'bg-transparent hover:bg-muted'
         }`}
       >
@@ -460,7 +461,7 @@ const ListItem = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex items-center gap-1.5">
-                <div className="truncate text-[15px] leading-[18px] font-bold text-foreground">
+                <div className="ac-row__name truncate text-[15px] leading-[18px] font-bold text-foreground">
                   {nameToShow || ''}
                 </div>
                 {isConversationPinned ? (
@@ -469,7 +470,7 @@ const ListItem = ({
               </div>
               {(chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp) && (
                 <div
-                  className={`shrink-0 text-[12px] font-medium leading-[18px] ${getSidebarRelativeTime(chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp) === 'Just now' ? 'text-ucass-active' : 'text-muted-foreground'}`}
+                  className={`ac-row__time shrink-0 text-[12px] font-medium leading-[18px] ${getSidebarRelativeTime(chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp) === 'Just now' ? 'text-ucass-active' : 'text-muted-foreground'}`}
                 >
                   {getSidebarRelativeTime(
                     chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp,
@@ -478,18 +479,18 @@ const ListItem = ({
               )}
             </div>
             {isOwnChat ? (
-              <div className="mt-1 truncate text-[13px] leading-[18px] text-muted-foreground italic">
+              <div className="ac-row__preview mt-1 truncate text-[13px] leading-[18px] text-muted-foreground italic">
                 (You)
               </div>
             ) : (
               <div
-                className={`mt-1 truncate text-[13px] leading-[18px] ${isTyping ? 'text-ucass-active' : 'text-foreground'}`}
+                className={`ac-row__preview mt-1 truncate text-[13px] leading-[18px] ${isTyping ? 'text-ucass-active' : 'text-foreground'}`}
               >
                 {isTyping ? typingText : lastMessageText || 'No message yet'}
               </div>
             )}
             {showOverdueBadge && (
-              <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-[2px] text-[11px] leading-none font-semibold text-destructive">
+              <div className="ac-chip ac-chip--danger mt-1.5 inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-[2px] text-[11px] leading-none font-semibold text-destructive">
                 <CircleAlert className="h-3 w-3" />
                 <span>Response Overdue</span>
               </div>
@@ -798,16 +799,16 @@ const SidebarContent = ({
   ]);
 
   return (
-    <div className="w-full h-full bg-white">
-      <div className="min-h-16 flex items-center px-3 sm:px-4 justify-between border-b border-gray-200">
-        <div className="text-xl font-semibold w-full min-w-0 truncate text-gray-900">
+    <div className="ac-sidebar w-full h-full bg-white">
+      <div className="ac-sidebar__head min-h-16 flex items-center px-3 sm:px-4 justify-between border-b border-gray-200">
+        <div className="ac-sidebar__title text-xl font-semibold w-full min-w-0 truncate text-gray-900">
           Web Chat Manager
         </div>
       </div>
 
-      <div className="px-4 pt-4 pb-5 border-b border-border bg-white">
-        <div className="h-12 rounded-[14px] bg-muted p-[5px]">
-          <div className="grid h-full grid-cols-[1.5fr_1fr_1fr_1.15fr] gap-1.5">
+      <div className="ac-sidebar__controls px-4 pt-4 pb-5 border-b border-border bg-white">
+        <div className="ac-tabs h-12 rounded-[14px] bg-muted p-[5px]">
+          <div className="ac-tabs__grid grid h-full grid-cols-[1.5fr_1fr_1fr_1.15fr] gap-1.5">
             {tabOptions.map((tab) => {
               const count = tabCounts[tab.value as AgentChatTab] || 0;
               const isActive = activeTab === tab.value;
@@ -822,7 +823,8 @@ const SidebarContent = ({
               return (
                 <button
                   key={tab.value}
-                  className={`h-[38px] min-w-0 rounded-[12px] px-1 text-[10px] sm:text-[11px] font-semibold cursor-pointer ${
+                  data-tab={tab.value}
+                  className={`ac-tab ${isActive ? 'is-active' : ''} h-[38px] min-w-0 rounded-[12px] px-1 text-[10px] sm:text-[11px] font-semibold cursor-pointer ${
                     isActive
                       ? `${styles.activeBg} ${styles.activeText} ${styles.activeDecoration || ''}`
                       : `${styles.inactiveText} hover:text-foreground`
@@ -847,7 +849,7 @@ const SidebarContent = ({
                     <span>{tab.label}</span>
                     {count > 0 && (
                       <span
-                        className={`inline-flex h-[16px] min-w-[16px] shrink-0 items-center justify-center rounded-full ${badgeBg} px-1 text-[9px] font-bold ${badgeText}`}
+                        className={`ac-tab__badge inline-flex h-[16px] min-w-[16px] shrink-0 items-center justify-center rounded-full ${badgeBg} px-1 text-[9px] font-bold ${badgeText}`}
                       >
                         {count}
                       </span>
@@ -859,19 +861,19 @@ const SidebarContent = ({
           </div>
         </div>
 
-        <div className="mt-3 flex items-center gap-2">
-          <div className="min-w-0 flex-1">
+        <div className="ac-search__row mt-3 flex items-center gap-2">
+          <div className="ac-search min-w-0 flex-1">
             <Input
               Icon={<SearchLine className="text-muted-foreground" />}
               IconPosition="left-0 pl-4 inset-y-0"
-              className="  rounded-[12px] border-0 bg-muted pl-11 text-[14px] shadow-none placeholder:text-muted-foreground hover:border-transparent focus:border-transparent focus:shadow-none focus:ring-0"
+              className="ac-search__input rounded-[12px] border-0 bg-muted pl-11 text-[14px] shadow-none placeholder:text-muted-foreground hover:border-transparent focus:border-transparent focus:shadow-none focus:ring-0"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chats, users..."
             />
           </div>
           {shouldUseDateFilter && (
-            <div className="w-28 shrink-0">
+            <div className="filters w-28 shrink-0">
               <CustomSelect
                 options={AGENT_CHAT_DATE_OPTIONS}
                 value={AGENT_CHAT_DATE_OPTIONS.find((option) => option.value === dateRange)}
@@ -886,19 +888,21 @@ const SidebarContent = ({
         </div>
       </div>
 
-      <div className="w-full h-full overflow-auto max-h-[calc(100vh-220px)] pb-8 bg-white">
+      <div className="ac-list w-full h-full overflow-auto max-h-[calc(100vh-220px)] pb-8 bg-white">
         {emptyMessenger ? (
           <div className="w-full h-full flex justify-center items-center">
             <div className="flex items-center justify-center px-4">
-              <div className="max-w-md w-full text-center px-4 pb-11">
-                <div className="flex items-center justify-center w-20 h-20 mx-auto rounded-full bg-muted mb-6">
-                  <div className="flex items-center justify-center w-9 h-9 rounded-full border-2 border-border">
+              <div className="ac-empty max-w-md w-full text-center px-4 pb-11">
+                <div className="ac-empty__tile flex items-center justify-center w-20 h-20 mx-auto rounded-full bg-muted mb-6">
+                  <div className="ac-empty__tile-inner flex items-center justify-center w-9 h-9 rounded-full border-2 border-border">
                     <CircleCheck className="h-5 w-5 text-muted-foreground" />
                   </div>
                 </div>
 
-                <div className="text-sm font-semibold text-muted-foreground">All caught up!</div>
-                <div className="text-muted-foreground mt-1 text-xs">
+                <div className="ac-empty__title text-sm font-semibold text-muted-foreground">
+                  All caught up!
+                </div>
+                <div className="ac-empty__body text-muted-foreground mt-1 text-xs">
                   No conversations in this queue.
                 </div>
               </div>
@@ -1062,9 +1066,9 @@ const AgentChatMessenger = () => {
   );
 
   return (
-    <div className="w-full h-full min-h-0 flex overflow-hidden bg-white">
+    <div className="ac-polish w-full h-full min-h-0 flex overflow-hidden bg-white">
       <section
-        className={`${activeChatId ? 'hidden md:block' : 'w-full'} h-full min-h-0 border-r border-gray-200 bg-white lg:w-[23rem] lg:min-w-[23rem] lg:max-w-[23rem]`}
+        className={`ac-col ac-col--list ${activeChatId ? 'hidden md:block' : 'w-full'} h-full min-h-0 border-r border-gray-200 bg-white lg:w-[23rem] lg:min-w-[23rem] lg:max-w-[23rem]`}
       >
         <SidebarContent
           activeTab={activeTab}
@@ -1075,7 +1079,7 @@ const AgentChatMessenger = () => {
         />
       </section>
       <section
-        className={`${activeChatId ? 'block' : 'hidden lg:block'} h-full min-h-0 w-full min-w-0 flex-1 bg-white`}
+        className={`ac-col ac-col--main ${activeChatId ? 'block' : 'hidden lg:block'} h-full min-h-0 w-full min-w-0 flex-1 bg-white`}
       >
         <AgentChat
           chatId={activeChatId}
@@ -1102,7 +1106,7 @@ const AgentChatMessenger = () => {
       <VisitorProfile activeChatId={activeChatId} chat={selectedChat} currentUserId={user?.uuid} />
       {isCompactLayout ? (
         <Drawer direction="right" open={isProfileDrawerOpen} onOpenChange={setIsProfileDrawerOpen}>
-          <DrawerContent className="w-full max-w-none p-0 sm:w-[22rem] sm:max-w-[22rem]">
+          <DrawerContent className="ac-polish w-full max-w-none p-0 sm:w-[22rem] sm:max-w-[22rem]">
             <DrawerHeader className="border-b border-border px-4 py-3">
               <div className="flex items-center justify-between">
                 <DrawerTitle className="text-sm font-semibold text-foreground">

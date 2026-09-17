@@ -90,6 +90,14 @@ const buildDraft = (
     const fallback = (settingsInitialState as any)?.[section];
     let node = asRuleNode(saved ?? inherited ?? fallback);
 
+    /* An office governs voicemail-to-text, never a person's secret PIN or
+       shared-mailbox recipients. Company defaults contain those keys, so
+       remove them before they can enter an office draft or save payload. */
+    if (section === 'voicemail_pin') {
+      const { value: _pin, users: _users, ...officeVoicemail } = node;
+      node = officeVoicemail;
+    }
+
     /* The location record owns the timezone. An office-hours rule owns the
        schedule only; copying company regional data here would create a second,
        conflicting owner for the same location clock. */
@@ -109,6 +117,10 @@ const buildDraft = (
 
 const sectionValue = (settings: Record<string, any>, section: OfficePolicySection): any => {
   const node = clone(settings?.[section] || {});
+  if (section === 'voicemail_pin') {
+    const { value: _pin, users: _users, ...officeVoicemail } = node;
+    return officeVoicemail;
+  }
   if (section !== 'operational_hours') return node;
   const { regional: _regional, ...hours } = node;
   return hours;

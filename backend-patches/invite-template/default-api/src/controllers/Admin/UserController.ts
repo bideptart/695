@@ -52,7 +52,7 @@ export default class UserController extends BaseController {
             const typedPassword = String(value.password ?? "").trim();
             const inviteOnly = !typedPassword;
             if (!inviteOnly && (await CommonHelper.isBreachedPassword(typedPassword))) {
-                return super.sendError(res, "This password has been found in a data breach. Please choose a different password.");
+                return super.sendError(res, "This password is not allowed. Please choose a different password.");
             }
 
             const salt = await genSalt(10);

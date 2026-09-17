@@ -44,6 +44,7 @@ export const notificationIconLookup: any = {
   account_invitation: <Invite className="text-gray-700 w-full h-full" />,
   change_plan_request: <StarCircleLine className="text-gray-700 w-full h-full" />,
   event_task_reminder: <ListIcon className="text-gray-700 w-full h-full" />,
+  calendar_task: <ListIcon className="text-gray-700 w-full h-full" />,
   meeting_reminder: <VideocameraAdd className="text-gray-700 w-full h-full" />,
   meeting_invite: <InvitedIcon className="text-gray-700 w-full h-full" />,
   meeting_update: <EditIcon className="text-gray-700 w-full h-full" />,
@@ -93,30 +94,32 @@ export const notificationFilters: any = [
   {
     id: 6,
     label: 'Event & Tasks',
-    value: ['event_reminder'],
+    /* The server sends calendar reminders as `calendar_task`; filtering on
+       `event_reminder` alone showed an empty list. */
+    value: ['event_reminder', 'calendar_task'],
     icon: <ListIcon className="text-gray-700 w-full h-full" />,
   },
   {
     id: 6,
     label: 'Meetings & Invites',
-    value: ['meeting_invite', 'meeting_update', 'meeting_delete', 'meeting_reminder'],
+    value: ['meeting_invite', 'meeting_update', 'meeting_delete', 'meeting_reminder', 'meeting_cancel'],
     icon: <VideoIcon className="text-gray-700 w-full h-full" />,
   },
   {
     id: 7,
     label: 'Payments',
-    value: ['payment_event_socket'],
+    value: ['payment_event_socket', 'did_purchase', 'change_plan_request'],
     icon: <CreditCardIcon className="text-gray-700 w-full h-full" />,
   },
   {
     id: 8,
-    label: 'Group',
+    label: 'Groups',
     value: ['department_create'],
     icon: <DepartmentIcon1 className="text-gray-700 w-full h-full" />,
   },
   {
     id: 9,
-    label: 'Call Queue',
+    label: 'Call queues',
     value: ['call_queue_create'],
     icon: <CallQueue className="text-gray-700 w-full h-full" />,
   },
@@ -127,3 +130,33 @@ export const notificationFilters: any = [
     icon: <DialerIcon className="text-gray-700 w-full h-full" />,
   },
 ];
+
+/* Where a notification came from, in the product's own words, and the page
+   that holds it. The record carries no sender (`from` is always "INTERNAL"),
+   so the source is the area of the product that raised it. `adminOnly` pages
+   are only linked for administrators, so nobody is sent to a locked screen. */
+export const notificationSources: Record<
+  string,
+  { label: string; to?: string; adminOnly?: boolean; page?: string }
+> = {
+  sms: { label: 'SMS', to: '/inbox', page: 'Inbox' },
+  voicemail: { label: 'Voicemail', to: '/phone', page: 'Phone' },
+  voicemailgroup: { label: 'Group voicemail', to: '/phone', page: 'Phone' },
+  missedcall: { label: 'Missed call', to: '/phone', page: 'Phone' },
+  campaign_callback_scheduled: { label: 'Campaign callback', to: '/calendar', page: 'Calendar' },
+  calendar_task: { label: 'Calendar', to: '/calendar', page: 'Calendar' },
+  event_reminder: { label: 'Calendar', to: '/calendar', page: 'Calendar' },
+  event_task_reminder: { label: 'Calendar', to: '/calendar', page: 'Calendar' },
+  meeting_invite: { label: 'Meetings', to: '/video', page: 'Meetings' },
+  meeting_update: { label: 'Meetings', to: '/video', page: 'Meetings' },
+  meeting_delete: { label: 'Meetings', to: '/video', page: 'Meetings' },
+  meeting_cancel: { label: 'Meetings', to: '/video', page: 'Meetings' },
+  meeting_reminder: { label: 'Meetings', to: '/video', page: 'Meetings' },
+  payment_event_socket: { label: 'Billing', to: '/admin-settings/billing', adminOnly: true, page: 'Billing' },
+  did_purchase: { label: 'Numbers', to: '/admin-settings/numbers/all', adminOnly: true, page: 'Numbers' },
+  change_plan_request: { label: 'Plan', to: '/admin-settings/billing', adminOnly: true, page: 'Billing' },
+  account_invitation: { label: 'Invitation' },
+  new_campaign: { label: 'Campaigns', to: '/campaign', page: 'Campaigns' },
+  department_create: { label: 'Groups', to: '/directory?view=groups', page: 'Groups' },
+  call_queue_create: { label: 'Call queues', to: '/admin-settings/phone/queues', adminOnly: true, page: 'Call queues' },
+};

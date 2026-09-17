@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Country, State, City } from 'country-state-city';
+import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 import {
   buyVirtualDID,
   countryList,
@@ -14,6 +15,7 @@ import {
   getPlanInfo,
   getSignupStatus,
   getTaxesAndFeesQuiet,
+  googleLogin,
   retrySignupProvision,
   sendOtpForSignUPQuiet,
   signup,
@@ -33,6 +35,7 @@ import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { getDeviceId, getEnv, handleAlert } from '@/lib/utils';
 import countryListJson from '@/lib/countries.json';
 import LogoIcon from '@/assets/images/LogoIcon.svg';
+import packageJson from '../../../package.json';
 import {
   CYCLE_LABELS,
   CYCLE_TO_DURATION,
@@ -194,7 +197,7 @@ const GetStarted = () => {
   const stepOptions = { trialNeedsCard: trialNeedsCard(plan) };
 
   const stepParam = stepFromParam(params.get('step'));
-  const [step, setStepRaw] = useState<StartStep>(saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'account');
+  const [step, setStepRaw] = useState<StartStep>(saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome');
   const [form, setForm] = useState<AccountForm>(saved?.form ? { ...EMPTY_FORM, ...saved.form } : EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AccountField, string>>>({});
   const set = <K extends keyof AccountForm>(key: K, value: AccountForm[K]) => {
@@ -211,6 +214,26 @@ const GetStarted = () => {
   const [resentNote, setResentNote] = useState('');
   const [resendAt, setResendAt] = useState(0);
   const [verifiedEmail, setVerifiedEmail] = useState(saved?.verifiedEmail || '');
+  /* Set only when the account step was reached via "Continue with Google":
+     the email is already Google-verified, so the code step is skipped, and
+     this rides along on the final sign-up call as proof of identity. */
+  const [googleCredential, setGoogleCredential] = useState('');
+  const [googleNote, setGoogleNote] = useState('');
+  /* Google's own button takes a pixel width, not a percentage; this tracks
+     the wrapper so it fills the card on every screen size instead of the
+     library's fixed default. */
+  const googleBtnWrapRef = useRef<HTMLDivElement>(null);
+  const [googleBtnWidth, setGoogleBtnWidth] = useState(320);
+  useEffect(() => {
+    if (step !== 'welcome') return;
+    const el = googleBtnWrapRef.current;
+    if (!el) return;
+    const measure = () => setGoogleBtnWidth(Math.max(220, Math.min(400, Math.round(el.clientWidth))));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [step]);
   const [team, setTeam] = useState<Record<string, string>>(saved?.team || { size: TEAM_SIZES[1], use: TEAM_USES[0], today: TEAM_TODAY[0] });
   const [cycle, setCycle] = useState<BillingCycle>(saved?.cycle || 'YEARLY');
   const [seats, setSeats] = useState(saved?.seats || 1);
@@ -234,7 +257,7 @@ const GetStarted = () => {
   /* Back or Forward changed the address: show the step it names, or the
      nearest one that is safe to show. */
   useEffect(() => {
-    const target = stepParam || 'account';
+    const target = stepParam || 'welcome';
     if (target === step) return;
     toast.dismiss();
     setStepRaw(safeStep(target, { verifiedEmail, token: String(result?.token || '') }));
@@ -347,6 +370,45 @@ const GetStarted = () => {
     focusField('otp');
   };
 
+  /* "Continue with Google" on the welcome gate. A NEW identity (SSO_NEW_USER)
+     is exactly this flow's job: the email is already Google-verified, so it
+     is carried straight into the account form and the code step is skipped.
+     An identity that already has an account is not signed in from here - this
+     screen is for new customers - it is handed off to the sign-in page instead,
+     where the same Google button completes the sign-in properly (including the
+     plan/payment branching that page already handles). */
+  const googleCredentialRef = useRef('');
+  const { mutate: mutateGoogleLogin, isPending: googleChecking } = useMutation({
+    mutationFn: googleLogin,
+    onSuccess: () => {
+      handleAlert({ text: 'That Google account already has a sign-in. Continue there.', type: 'success' });
+      navigate('/');
+    },
+    onError: (error: any) => {
+      const data = error?.response?.data;
+      if (data?.code === 'SSO_NEW_USER') {
+        const email = String(data?.email || '').trim();
+        const [first, ...rest] = String(data?.name || '').trim().split(/\s+/).filter(Boolean);
+        setGoogleCredential(googleCredentialRef.current);
+        setForm((f) => ({ ...f, email: email || f.email, first_name: first || f.first_name, last_name: rest.join(' ') || f.last_name }));
+        if (email) setVerifiedEmail(email);
+        setGoogleNote('Verified with Google - just a few more details.');
+        setStep('account');
+        return;
+      }
+      handleAlert({ text: errorText(error, 'Google sign-in failed.'), type: 'error' });
+    },
+  });
+  const handleGoogleCredential = (credentialResponse: CredentialResponse) => {
+    const credential = credentialResponse?.credential;
+    if (!credential) {
+      handleAlert({ text: 'Google sign-in was cancelled.', type: 'error' });
+      return;
+    }
+    googleCredentialRef.current = credential;
+    mutateGoogleLogin({ credential, device_type: 'W', device_id: getDeviceId(), version: packageJson.version });
+  };
+
   const { mutate: checkAccount, isPending: checking } = useMutation({
     mutationFn: validateAccountQuiet,
     onSuccess: () => {
@@ -424,8 +486,11 @@ const GetStarted = () => {
     setStep('creating');
   };
   const onSignupError = (error: any) => handleAlert({ text: errorText(error, 'The account could not be created.'), type: 'error' });
-  const { mutate: createTrial, isPending: creatingTrial } = useMutation({ mutationFn: (p: any) => signupOnTrial(p, QUIET), onSuccess: onSignedUp, onError: onSignupError });
-  const { mutate: createPaid, isPending: creatingPaid } = useMutation({ mutationFn: (p: any) => signup(p, QUIET), onSuccess: onSignedUp, onError: onSignupError });
+  /* The credential from "Continue with Google" rides along here as proof of
+     identity, the same header the existing sign-up's payment step sends. */
+  const signupConfig = useMemo(() => ({ ...QUIET, ...(googleCredential ? { headers: { 'x-google-credential': googleCredential } } : {}) }), [googleCredential]);
+  const { mutate: createTrial, isPending: creatingTrial } = useMutation({ mutationFn: (p: any) => signupOnTrial(p, signupConfig), onSuccess: onSignedUp, onError: onSignupError });
+  const { mutate: createPaid, isPending: creatingPaid } = useMutation({ mutationFn: (p: any) => signup(p, signupConfig), onSuccess: onSignedUp, onError: onSignupError });
 
   /* Setting things up: poll until the workspace exists, then hand over to the
      number screen. Stuck after PROVISION_MAX_POLLS; the retry button asks the
@@ -785,17 +850,87 @@ const GetStarted = () => {
         </span>
       </header>
 
-      <main className="gs-main">
-        <ol className="gs-rail" aria-label="Steps">
-          {rail.map((s, i) => (
-            <li key={s} className={i < railIndex ? 'done' : i === railIndex ? 'current' : ''}>
-              <span className="gs-dot">{i < railIndex ? <Ic n="check" size={12} /> : i + 1}</span>
-              {RAIL_LABELS[s]}
-            </li>
-          ))}
-        </ol>
+      <main className={`gs-main${step === 'welcome' ? ' gs-main-welcome' : ''}`}>
+        {step !== 'welcome' && (
+          <ol className="gs-rail" aria-label="Steps">
+            {rail.map((s, i) => (
+              <li key={s} className={i < railIndex ? 'done' : i === railIndex ? 'current' : ''}>
+                <span className="gs-dot">{i < railIndex ? <Ic n="check" size={12} /> : i + 1}</span>
+                {RAIL_LABELS[s]}
+              </li>
+            ))}
+          </ol>
+        )}
 
-        {resumedNote && step !== 'account' ? <div className="gs-note gs-resumed">{resumedNote}</div> : null}
+        {resumedNote && step !== 'account' && step !== 'welcome' ? <div className="gs-note gs-resumed">{resumedNote}</div> : null}
+
+        {step === 'welcome' && (
+          <section className="gs-welcome">
+            <div className="gs-welcome-left">
+              <span className="gs-eyebrow">Smarter business communications</span>
+              <h1>{path === 'trial' ? trialHeading(plan) : 'Create your account'}</h1>
+              <p className="gs-sub gs-welcome-sub">
+                Built-in AI transcribes calls, takes notes, and tracks action items - so your team works smarter, not harder.
+              </p>
+              <div className="gs-oauth-wrap" ref={googleBtnWrapRef}>
+                <GoogleLogin
+                  onSuccess={handleGoogleCredential}
+                  onError={() => handleAlert({ text: 'Google sign-in failed.', type: 'error' })}
+                  theme="outline"
+                  size="large"
+                  shape="pill"
+                  text="continue_with"
+                  width={googleBtnWidth}
+                />
+                {googleChecking ? <p className="gs-sub gs-oauth-status">Checking your Google account…</p> : null}
+              </div>
+              <button type="button" className="gs-email-link" onClick={() => setStep('account')}>
+                Sign up with your email <Ic n="arrow-in" size={13} />
+              </button>
+              <p className="gs-fine gs-welcome-fine">
+                By creating an account you agree to our <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms of Service</a> and{' '}
+                <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a>.
+              </p>
+            </div>
+            <div className="gs-welcome-right" aria-hidden="true">
+              <div className="gs-hero-panel">
+                <div className="gs-hero-card gs-hero-dialer">
+                  <div className="gs-hero-dial-display num">+1 415 805 1929</div>
+                  <div className="gs-hero-keypad">
+                    {[
+                      ['1', ''], ['2', 'ABC'], ['3', 'DEF'],
+                      ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'],
+                      ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ'],
+                      ['*', ''], ['0', '+'], ['#', ''],
+                    ].map(([n, letters]) => (
+                      <span className="gs-hero-key" key={n}>
+                        {n}
+                        {letters ? <small>{letters}</small> : null}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="gs-hero-callbtn"><Ic n="phone" size={15} /></span>
+                </div>
+                <div className="gs-hero-card gs-hero-video">
+                  <div className="gs-hero-live"><span className="gs-hero-dot" />Live</div>
+                  <div className="gs-hero-vtile speaking">
+                    <span className="gs-hero-avatar" data-tone="b">JC</span>
+                    <span className="gs-hero-vname"><Ic n="mic" size={10} /> Jason Carter</span>
+                  </div>
+                  <div className="gs-hero-vtile">
+                    <span className="gs-hero-avatar" data-tone="c">AL</span>
+                    <span className="gs-hero-vname"><Ic n="mic" size={10} /> Amara Lee</span>
+                  </div>
+                  <div className="gs-hero-controls">
+                    <span><Ic n="mic" size={12} /></span>
+                    <span><Ic n="video" size={12} /></span>
+                    <span><Ic n="users" size={12} /></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
         {step === 'account' && !exists && (
           <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!busy) submitAccount(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!busy) submitAccount(); } }}>
@@ -810,6 +945,7 @@ const GetStarted = () => {
                   : `${plan?.plan_name || 'Your plan'} · you choose seats and pay on the next screens.`}
             </p>
             {planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath) ? <p className="gs-warn">{planLinkNote(planIdParam, plans as PlanRow[], plan, linkPath)}</p> : null}
+            {googleNote ? <p className="gs-ok">{googleNote}</p> : null}
             <div className="gs-grid2">
               <label className="gs-field"><span>First name</span><input name="gs-first_name" className={fieldClass('first_name')} value={form.first_name} onChange={(e) => set('first_name', e.target.value)} autoComplete="given-name" />{fieldErr('first_name')}</label>
               <label className="gs-field"><span>Last name</span><input name="gs-last_name" className="mcm-field" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" /></label>

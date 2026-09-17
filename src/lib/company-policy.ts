@@ -38,7 +38,12 @@ import type { PolicyField } from '@/lib/company-policy-fields';
    in the settings blob POLICY_FIELDS indexes, so they are read separately. The
    bare name `voicemail` is already a settings rule pointing at `voicemail_pin`,
    which is why these are never folded into POLICY_FIELDS. */
-export const GREETING_SLOTS = ['welcome_greeting', 'on_hold_music', 'voicemail', 'ring_tone'] as const;
+export const GREETING_SLOTS = [
+  'welcome_greeting',
+  'on_hold_music',
+  'voicemail',
+  'ring_tone',
+] as const;
 
 export type GreetingSlot = (typeof GREETING_SLOTS)[number];
 
@@ -56,6 +61,10 @@ export interface CompanyPolicy {
   applies: (field: PolicyField) => boolean;
   /* Whether the person may change this recording on their own Greetings page. */
   allowsGreeting: (slot: GreetingSlot) => boolean;
+  /* The company-wide minimum for a private voicemail PIN. The backend remains
+     authoritative; exposing it here lets self-service explain the same rule
+     before a person submits. */
+  voicemailPinMinimum: number;
 }
 
 export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPolicy => {
@@ -70,6 +79,11 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
 
   const settings = data?.settings;
   const isActive = enabled && !isLoading && !!data?.uuid && !!settings;
+  const storedPinMinimum = Number(settings?.company_policies?.voicemail?.min_pin_length);
+  const voicemailPinMinimum =
+    Number.isInteger(storedPinMinimum) && storedPinMinimum >= 4 && storedPinMinimum <= 10
+      ? storedPinMinimum
+      : 4;
 
   return {
     isActive,
@@ -98,5 +112,6 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
       if (!isActive) return true;
       return !readRuleFlags(data?.greetings, `${slot}.override`).locked;
     },
+    voicemailPinMinimum,
   };
 };

@@ -63,12 +63,12 @@ const TeamSkillRequirements = ({ dialMethod = DIALER_TYPE.PREVIEW }: TeamSkillRe
 
   return (
     <section
-      className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 flex flex-col gap-3"
+      className="mcm-cw-card mcm-cw-card--skills rounded-xl border border-gray-200 bg-gray-50/60 p-4 flex flex-col gap-3"
       data-testid="team-skill-requirements"
     >
-      <div>
-        <h3 className="text-gray-900 font-semibold text-sm">Who can take these calls</h3>
-        <p className="text-xs text-gray-500 mt-0.5">
+      <div className="mcm-cw-card-head">
+        <h3 className="mcm-cw-card-title text-gray-900 font-semibold text-sm">Who can take these calls</h3>
+        <p className="mcm-cw-card-help text-xs text-gray-500 mt-0.5">
           Add a category and the skills that count. A person is offered a call only when they
           meet every row. Leave it empty and anyone on the team is offered calls.
         </p>
@@ -83,7 +83,7 @@ const TeamSkillRequirements = ({ dialMethod = DIALER_TYPE.PREVIEW }: TeamSkillRe
       />
 
       {hasRows && (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="mcm-cw-order-row flex flex-wrap items-center gap-3">
           <div className="w-56">
             <CustomSelect
               label="Who rings first"
@@ -104,8 +104,8 @@ const TeamSkillRequirements = ({ dialMethod = DIALER_TYPE.PREVIEW }: TeamSkillRe
       )}
 
       {!isInbound && (
-        <div className="border-t border-gray-200 pt-3 flex flex-col gap-1">
-          <h4 className="text-gray-900 font-semibold text-xs">{PER_LEAD_TITLE}</h4>
+        <div className="mcm-cw-subsection border-t border-gray-200 pt-3 flex flex-col gap-1">
+          <h4 className="mcm-cw-subsection-title text-gray-900 font-semibold text-xs">{PER_LEAD_TITLE}</h4>
           <p className="text-xs text-gray-500">{PER_LEAD_TEXT}</p>
           <p className="text-xs text-gray-600 mt-1">{isPreview ? PREVIEW_NOTE : PACED_NOTE}</p>
         </div>

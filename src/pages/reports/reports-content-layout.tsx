@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router-dom';
+import '@/components/mcm/analytics-report-shell.css';
 
 export const ReportsPageLayout = ({
   children,
@@ -17,20 +18,27 @@ export const ReportsPageLayout = ({
   };
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-gray-200/15">
-      <div className="shrink-0 border-b border-gray-200 bg-white px-3 py-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <p className="flex min-w-0 shrink-0 items-center gap-1 text-lg font-semibold text-gray-900">
-            <span className="text-primary text-md">{formatTitle(activePage || '')}</span>
-          </p>
+    <section className="analytics-report-page">
+      <div className="analytics-report-page__canvas">
+        <header className="analytics-report-page__header">
+          <div className="analytics-report-page__heading">
+            <h1>{formatTitle(activePage || '')}</h1>
+            <p className="analytics-report-page__meta">
+              <span className="analytics-report-page__dot" aria-hidden="true" />
+              Reporting workspace
+            </p>
+            <p className="analytics-report-page__hint">
+              Use the filters to focus the report. Figures and tables use the same scale across Analytics.
+            </p>
+          </div>
           {filters && (
-            <div className="w-full min-w-0 lg:w-auto [&_.filters>*]:min-w-0 [&_.filters>button]:h-9 [&_.filters>button]:w-9 [&_.filters>button]:shrink-0 [&_.filters]:flex [&_.filters]:w-full [&_.filters]:flex-wrap [&_.filters]:items-center [&_.filters]:gap-2 lg:[&_.filters]:justify-end">
+            <div className="analytics-report-page__filters">
               {filters}
             </div>
           )}
-        </div>
+        </header>
+        <div className="analytics-report-page__body">{children}</div>
       </div>
-      {children}
     </section>
   );
 };

@@ -826,7 +826,7 @@ export const Messages = ({
           messageContainerRef.current.scrollTop = 150;
         }
       }}
-      className={`chatInnerSec relative w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex-1 ${isAgentChat ? 'bg-ucass-gray' : 'bg-gray-100'} ${
+      className={`chatInnerSec msgr-canvas relative w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex-1 ${isAgentChat ? 'bg-ucass-gray' : 'bg-gray-100'} ${
         shouldConstrainHeight ? 'max-h-[calc(100vh-300px)]' : ''
       }`}
       style={{ overflowAnchor: 'auto' }}
@@ -842,7 +842,7 @@ export const Messages = ({
       ) : null}
 
       <div
-        className={`w-full relative flex flex-col ${isAgentChat ? 'gap-4 px-6 py-5' : 'gap-1 p-4'}`}
+        className={`msgr-canvas-inner w-full relative flex flex-col ${isAgentChat ? 'gap-4 px-6 py-5' : 'gap-1 p-4'}`}
         style={{ overflowAnchor: 'auto' }}
       >
         {displayMessages.map((message: any, index: number, arr: any[]) => {
@@ -875,8 +875,8 @@ export const Messages = ({
           return (
             <div className="w-full flex flex-col" key={messageId || `msg-${index}`}>
               {showDateSeparator && currentDate.isValid() ? (
-                <div className="flex items-center justify-center my-4 mx-auto w-[25%]">
-                  <p className="bg-gray-200 rounded-full px-4 text-xs py-1">
+                <div className="msgr-date-divider flex items-center justify-center my-4 mx-auto w-[25%]">
+                  <p className="msgr-date-pill bg-gray-200 rounded-full px-4 text-xs py-1">
                     {currentDate.isSame(moment(), 'day')
                       ? 'Today'
                       : currentDate.isSame(moment().subtract(1, 'day'), 'day')
@@ -1433,7 +1433,7 @@ export const ChatHeader = ({
       return (
         <CustomTooltip text={'You are currently on another call'} side="top">
           <button
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed`}
+            className={`msgr-status-pill is-busy flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed`}
           >
             On Call
           </button>
@@ -1454,7 +1454,7 @@ export const ChatHeader = ({
               onClick={() => {
                 void handleJoinCall();
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer`}
+              className={`msgr-call-btn flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer`}
             >
               Join Meeting
             </button>
@@ -1477,7 +1477,7 @@ export const ChatHeader = ({
               onClick={() => {
                 void handleJoinCall();
               }}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer"
+              className="msgr-call-btn flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer"
             >
               Join Meeting
             </button>
@@ -1489,7 +1489,7 @@ export const ChatHeader = ({
         <CustomTooltip text={'User is already on this call'} side="top">
           <button
             disabled
-            className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed"
+            className="msgr-status-pill is-busy flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed"
           >
             <PhoneCall className="w-4 h-4" />
             Call In Progress
@@ -1525,7 +1525,7 @@ export const ChatHeader = ({
         >
           <button
             disabled
-            className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed"
+            className={`msgr-status-pill ${isUserOffline && !isGroupChat ? 'is-offline' : 'is-busy'} flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed`}
           >
             <PhoneCall className="w-4 h-4" />
             {isUserOffline && !isGroupChat ? 'User Unavailable' : 'Start Call'}
@@ -1541,7 +1541,7 @@ export const ChatHeader = ({
       >
         <button
           type="button"
-          className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-xs text-ucass-active hover:bg-ucass-active-bg cursor-pointer whitespace-nowrap"
+          className="msgr-call-btn flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-xs text-ucass-active hover:bg-ucass-active-bg cursor-pointer whitespace-nowrap"
         >
           <PhoneCall className="w-4 h-4" />
           Start Call
@@ -1549,7 +1549,7 @@ export const ChatHeader = ({
         </button>
 
         <div className="absolute right-0 top-full pt-1 opacity-0 scale-95 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto transition-all duration-150 origin-top-right z-50">
-          <div className="min-w-[220px] bg-white border border-gray-200 rounded-lg p-1 shadow-md">
+          <div className="msgr-call-menu min-w-[220px] bg-white border border-gray-200 rounded-lg p-1 shadow-md">
             <div className="px-2 py-1.5 text-[10px] uppercase tracking-wide text-gray-500 border-b border-gray-100 select-none">
               Select Call Type
             </div>
@@ -1605,12 +1605,12 @@ export const ChatHeader = ({
           }}
         />
       )}
-      <div className="w-full min-h-16 shrink-0 border-b border-gray-200 px-3 sm:px-4 flex items-center justify-between bg-white gap-2 sm:gap-3">
+      <div className="msgr-chat-head w-full min-h-16 shrink-0 border-b border-gray-200 px-3 sm:px-4 flex items-center justify-between bg-white gap-2 sm:gap-3">
         <div className="flex items-center gap-3 min-w-0 ">
           {onBackToList ? (
             <button
               type="button"
-              className="xl:hidden w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 text-gray-700 hover:bg-gray-200 shrink-0 z-1"
+              className="msgr-icon-btn xl:hidden w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 text-gray-700 hover:bg-gray-200 shrink-0 z-1"
               onClick={onBackToList}
               aria-label="Back to conversations"
             >
@@ -1643,11 +1643,11 @@ export const ChatHeader = ({
                 }
               />
               <div className="min-w-0">
-                <div className="text-sm font-semibold truncate text-gray-900 block sm:max-w-30 md:max-w-35 xl:max-w-60  xxl:max-w-120">
+                <div className="msgr-chat-title text-sm font-semibold truncate text-gray-900 block sm:max-w-30 md:max-w-35 xl:max-w-60  xxl:max-w-120">
                   {nameToShow}
                 </div>
                 {subtitle ? (
-                  <div className="text-xs text-gray-500 truncate block sm:max-w-40 md:max-w-42 xl:max-w-100 xxl:max-w-200">
+                  <div className="msgr-chat-sub text-xs text-gray-500 truncate block sm:max-w-40 md:max-w-42 xl:max-w-100 xxl:max-w-200">
                     {subtitle}
                   </div>
                 ) : null}
@@ -1658,7 +1658,7 @@ export const ChatHeader = ({
 
         {!showSearch && !fromMeetChat ? (
           <div className="flex min-w-0 flex-1 justify-end">
-            <div className="flex min-w-0 max-w-[52vw] sm:max-w-[62vw] xl:max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden md:overflow-visible sm:gap-2 scrollbar-hide">
+            <div className="msgr-head-actions flex min-w-0 max-w-[52vw] sm:max-w-[62vw] xl:max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden md:overflow-visible sm:gap-2 scrollbar-hide">
               {isMessageSelectionMode ? (
                 <>
                   <div className="text-xs font-semibold text-gray-700 px-2">
@@ -1715,7 +1715,7 @@ export const ChatHeader = ({
                   <AiConversationInsights
                     messages={conversationInsightMessages}
                     disabled={!conversationInsightMessages.length}
-                    className="w-9 h-9 rounded-full bg-gray-100 hover:bg-ucass-active hover:text-white"
+                    className="msgr-icon-btn w-9 h-9 rounded-full bg-gray-100 hover:bg-ucass-active hover:text-white"
                   />
                 </CustomTooltip>
               ) : null}
@@ -1724,7 +1724,7 @@ export const ChatHeader = ({
                 <CustomTooltip text="Search" side="top">
                   <button
                     type="button"
-                    className={`cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 text-gray-900/80 hover:bg-ucass-active hover:text-white transition-colors duration-200
+                    className={`msgr-icon-btn cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 text-gray-900/80 hover:bg-ucass-active hover:text-white transition-colors duration-200
                    `}
                     onClick={() => setShowSearch(true)}
                     aria-label="Search"
@@ -1741,8 +1741,8 @@ export const ChatHeader = ({
                       key={idx}
                       type="button"
                       onClick={onClick}
-                      className={`cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 text-gray-900/80 hover:bg-ucass-active hover:text-white transition-colors duration-200
-                    ${activeSidebarMode === type ? 'text-ucass-active bg-ucass-active-bg' : ''}`}
+                      className={`msgr-icon-btn cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 text-gray-900/80 hover:bg-ucass-active hover:text-white transition-colors duration-200
+                    ${activeSidebarMode === type ? 'is-active text-ucass-active bg-ucass-active-bg' : ''}`}
                       aria-label={tooltip}
                     >
                       {icon}
@@ -3487,7 +3487,7 @@ export const ChatFooter = ({
   );
 
   const baseComposerClasses =
-    'w-full flex flex-col border-t-2 border-r border-l border-t-primary/70 focus-visible:border-t-primary focus-within:border-t-primary border-r-gray-200 border-l-gray-200 rounded-md shadow-sm min-h-[120px] pb-8 relative';
+    'msgr-composer w-full flex flex-col border-t-2 border-r border-l border-t-primary/70 focus-visible:border-t-primary focus-within:border-t-primary border-r-gray-200 border-l-gray-200 rounded-md shadow-sm min-h-[120px] pb-8 relative';
   const attachmentPreviewMeta = [
     activeAttachment?.name,
     activeAttachment?.sizeLabel,
@@ -3507,7 +3507,7 @@ export const ChatFooter = ({
         'transition-colors',
         hasAttachmentPreview
           ? 'absolute inset-0 z-20 flex h-full min-h-0 w-full flex-col bg-[#edf1f6]'
-          : `w-full shrink-0 bg-white px-2 py-2 relative flex flex-col ${typingText ? 'gap-0' : 'gap-3'} border-t border-gray-200`,
+          : `msgr-composer-wrap w-full shrink-0 bg-white px-2 py-2 relative flex flex-col ${typingText ? 'gap-0' : 'gap-3'} border-t border-gray-200`,
         isDragOver ? 'bg-ucass-active-bg ring-2 ring-primary/20 ring-inset' : '',
       )}
     >
@@ -3710,7 +3710,7 @@ export const ChatFooter = ({
               ) : null}
 
               <div className={baseComposerClasses}>{renderComposerEditor()}</div>
-              <div className="absolute right-0 bottom-1 z-[12]">
+              <div className="msgr-composer-actions absolute right-0 bottom-1 z-[12]">
                 <div className="flex gap-1.5 items-center px-2  pointer-events-auto rounded-full">
                   {!isGuestRestrictedFooter && chatFeatures.canUseAttachmentAndRichComposer ? (
                     <>
@@ -3893,7 +3893,7 @@ export const ChatFooter = ({
                   <button
                     type="button"
                     className={cn(
-                      'min-w-7 max-h-7 max-w-7 min-h-7 flex justify-center items-center text-ucass-active border-l border-gray-200 pl-2 transition-colors',
+                      'msgr-send-btn min-w-7 max-h-7 max-w-7 min-h-7 flex justify-center items-center text-ucass-active border-l border-gray-200 pl-2 transition-colors',
                       !canSend || isComposerBusy
                         ? 'cursor-not-allowed opacity-50'
                         : 'cursor-pointer hover:text-primary',
@@ -5288,7 +5288,7 @@ const ChatWorkspace = ({
 
   if (isCurrentChatDeleted) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
+      <div className="msgr-empty w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
         <div className="text-center px-6">
           <div className="text-base font-semibold text-gray-800">This chat has been deleted</div>
           <div className="text-sm text-gray-500 mt-1">Select a new chat to continue messaging.</div>
@@ -5298,7 +5298,7 @@ const ChatWorkspace = ({
   }
   if (!currentChat?.chatId) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
+      <div className="msgr-empty w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
         <div className="text-center px-6">
           <div className="text-base font-semibold text-gray-800">Select a chat</div>
           <div className="text-sm text-gray-500 mt-1">

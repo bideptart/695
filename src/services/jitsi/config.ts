@@ -12,6 +12,7 @@ export const MUC = `conference.${JITSI_HOST}`;
 export const FOCUS = `focus.${JITSI_HOST}`;
 export const SERVICEURL = `wss://${JITSI_HOST}/xmpp-websocket`;
 export const WEBSOCKETKEEPALIVEURL = `https://${JITSI_HOST}/_unlock`;
+export const CONFERENCE_REQUEST_URL = `https://${JITSI_HOST}/conference-request/v1`;
 export const DEFAULT_MEETING_URL = `https://${JITSI_HOST}`;
 
 interface JitsiConfig {
@@ -52,6 +53,7 @@ interface JitsiConfig {
   bosh: string;
   websocket: string;
   websocketKeepAliveUrl: string;
+  conferenceRequestUrl: string;
   clientNode: string;
   desktopSharingSources: string[];
   desktopSharingChromeSources: string[];
@@ -143,7 +145,8 @@ export const config: JitsiConfig = {
   bosh: 'https://' + DOMAIN + '/http-bind',
   websocket: SERVICEURL,
   websocketKeepAliveUrl: WEBSOCKETKEEPALIVEURL,
-  clientNode: WEBSOCKETKEEPALIVEURL,
+  conferenceRequestUrl: CONFERENCE_REQUEST_URL,
+  clientNode: 'http://jitsi.org/jitsimeet',
   desktopSharingSources: ['screen', 'window'],
   desktopSharingChromeSources: ['screen', 'window', 'tab'],
   enableLipSync: false,

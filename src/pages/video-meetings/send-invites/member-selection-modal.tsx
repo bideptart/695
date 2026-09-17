@@ -13,6 +13,7 @@ import type { CheckedState } from '@radix-ui/react-checkbox';
 import { Search, X } from 'lucide-react';
 import { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import { SCHEDULEMEETING } from '../Calender/constants';
+import './invites-polish.css';
 
 interface MemberSelectionModalProps {
   isPending?: boolean;
@@ -417,14 +418,14 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && closeModal()}>
       <DialogContent
-        className="h-[92vh] max-h-[860px] w-[96vw] max-w-5xl overflow-hidden p-0"
+        className="mcm-video-dialog mcm-video-dialog--members h-[92vh] max-h-[860px] w-[96vw] max-w-5xl overflow-hidden p-0"
         showCloseButton={false}
       >
         <section className="flex h-full min-h-0 flex-col bg-white">
-          <header className="shrink-0 border-b border-gray-200 px-4 py-4 sm:px-6">
+          <header className="mcm-vd-mhead shrink-0 border-b border-gray-200 px-4 py-4 sm:px-6">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
+                <h3 className="mcm-vd-title text-lg font-semibold text-gray-900">{title}</h3>
                 <p className="mt-1 text-sm text-gray-700">
                   Search the directory and choose members across pages.
                 </p>
@@ -432,7 +433,7 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
               <button
                 type="button"
                 onClick={closeModal}
-                className="cursor-pointer text-gray-500 opacity-70 transition-opacity hover:opacity-100"
+                className="mcm-vd-close-btn cursor-pointer text-gray-500 opacity-70 transition-opacity hover:opacity-100"
                 aria-label={`Close ${title}`}
               >
                 <CloseIcon className="h-3.5 w-3.5" />
@@ -442,7 +443,7 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
 
           <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[1.6fr_1fr] lg:grid-rows-1">
             <div className="flex min-h-0 flex-col border-b border-gray-200 lg:border-r lg:border-b-0">
-              <div className="shrink-0 space-y-3 border-b border-gray-200 px-4 py-4 sm:px-6">
+              <div className="mcm-vd-msearch shrink-0 space-y-3 border-b border-gray-200 px-4 py-4 sm:px-6">
                 <Input
                   placeholder="Search by name, email, or extension"
                   onChange={(event) => setSearchTerm(event.target.value)}
@@ -466,13 +467,13 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
                     />
                     <Label className="text-sm text-gray-900">Select current page</Label>
                   </div>
-                  <span className="text-xs text-gray-700">
+                  <span className="mcm-vd-pagecount text-xs text-gray-700">
                     {checkedCurrentPageCount}/{currentPageUsers.length} selected on this page
                   </span>
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 space-y-2 overflow-auto p-3">
+              <div className="mcm-vd-table min-h-0 flex-1 space-y-2 overflow-auto p-3">
                 <TableManager
                   columns={columns}
                   fetcherKey="inviteMembersUserList"
@@ -490,12 +491,14 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
               </div>
             </div>
 
-            <aside className="flex min-h-0 flex-col bg-white">
+            <aside className="mcm-vd-aside flex min-h-0 flex-col bg-white">
               <div className="shrink-0 border-b border-gray-200 px-4 py-4 sm:px-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs uppercase tracking-wide text-gray-500">Selection</p>
-                    <p className="mt-1 text-2xl font-semibold text-gray-900">
+                    <p className="mcm-vd-kpi-label text-xs uppercase tracking-wide text-gray-500">
+                      Selection
+                    </p>
+                    <p className="mcm-vd-kpi mt-1 text-2xl font-semibold text-gray-900">
                       {localSelected.length}
                     </p>
                   </div>
@@ -503,7 +506,7 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
                     <Button
                       type="button"
                       variant="transparent"
-                      className="text-red-500 hover:text-red-600"
+                      className="mcm-vd-clear text-red-500 hover:text-red-600"
                       onClick={() => setLocalSelected([])}
                     >
                       Clear all
@@ -517,13 +520,13 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
 
               <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
                 {localSelected.length > 0 ? (
-                  <ul className="space-y-2">
+                  <ul className="mcm-vd-chips space-y-2">
                     {localSelected.map((member) => {
                       const memberKey = getMemberKey(member);
                       return (
                         <li
                           key={memberKey}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5"
+                          className="mcm-vd-chip flex items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5"
                         >
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium text-gray-900">
@@ -534,7 +537,7 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleRemoveSelected(memberKey)}
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                            className="mcm-vd-chip-x inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-800"
                             aria-label={`Remove ${member?.name || member?.email}`}
                           >
                             <X className="h-3.5 w-3.5" />
@@ -544,7 +547,7 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
                     })}
                   </ul>
                 ) : (
-                  <div className="flex min-h-[190px] flex-col items-center justify-center px-4 text-center">
+                  <div className="mcm-vd-empty flex min-h-[190px] flex-col items-center justify-center px-4 text-center">
                     <p className="mt-3 text-sm text-gray-700">No members selected yet</p>
                     <p className="mt-1 text-xs text-gray-500">
                       Choose users from the table to build your final list.
@@ -553,11 +556,11 @@ const MemberSelectionModal: FC<MemberSelectionModalProps> = ({
                 )}
               </div>
 
-              <div className="mt-auto shrink-0 border-t border-gray-200 bg-white px-4 py-4 sm:px-6">
+              <div className="mcm-vd-mfoot mt-auto shrink-0 border-t border-gray-200 bg-white px-4 py-4 sm:px-6">
                 {errors?.members?.message ? (
                   <small className="mb-2 block text-red-500">{errors.members.message}</small>
                 ) : null}
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <div className="mcm-vd-actions flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <Button
                     type="button"
                     variant="transparent"

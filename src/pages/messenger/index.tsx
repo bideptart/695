@@ -44,6 +44,7 @@ import { canUseOmniChannel, getAllowedOmniChannels } from './omni-permissions';
 import useDebounce from '@/hooks/use-debounce';
 import { useLoadMoreUsersObserver, useMessengerUsers } from './hooks/use-messenger-users';
 import '@/components/mcm/mcm-page.css';
+import './messenger-polish.css';
 
 type ChannelType = keyof typeof CHANNELS_ICON;
 
@@ -267,7 +268,7 @@ const NotificationBadge = ({
     <>
       {isMuted && <BellOff className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
       {count > 0 && (
-        <span className="bg-primary min-w-5 h-5 px-1 rounded-full flex items-center justify-center text-white text-[11px]">
+        <span className="msgr-unread-badge bg-primary min-w-5 h-5 px-1 rounded-full flex items-center justify-center text-white text-[11px]">
           {count > 99 ? '99+' : count}
         </span>
       )}
@@ -362,7 +363,10 @@ const ListItem = ({
   // Handle available user case
   if (chat?.isAvailableUser) {
     return (
-      <div className="flex hover:bg-gray cursor-pointer" onClick={() => onChatSelect(chat)}>
+      <div
+        className="msgr-row msgr-row--new flex hover:bg-gray cursor-pointer"
+        onClick={() => onChatSelect(chat)}
+      >
         <div className="flex items-center w-full px-3 h-16 gap-2">
           <div className="relative">
             <CustomAvatar
@@ -375,15 +379,17 @@ const ListItem = ({
           <div className="flex flex-col justify-between text-sm w-[calc(100%_-_3rem)] gap-1">
             <div className="flex justify-between gap-2">
               <div className="flex items-center gap-1 w-full ">
-                <LucideUser className="w-4 min-w-4 h-4 text-gray-700" />
-                <p className="text-gray-900 truncate font-medium">
+                <LucideUser className="msgr-row-person-icon w-4 min-w-4 h-4 text-gray-700" />
+                <p className="msgr-row-name text-gray-900 truncate font-medium">
                   {otherUserData?.first_name}&nbsp;
                   {otherUserData?.last_name}
                 </p>
               </div>
             </div>
             <div className="flex justify-between">
-              <p className="text-primary truncate pr-12 text-xs">Click to start a new chat</p>
+              <p className="msgr-row-hint text-primary truncate pr-12 text-xs">
+                Click to start a new chat
+              </p>
               {/* <div className="flex gap-0.5 justify-end items-center">
                 <span className="bg-ucass-active text-white text-xs px-2 py-1 rounded-full">
                   New
@@ -451,8 +457,8 @@ const ListItem = ({
     >
       <div className="w-full flex flex-col gap-1 ">
         <div
-          className={`flex justify-between w-full items-center pl-3 pr-2 min-h-[60px] group relative  transition-all border-b border-gray-200 duration-200 
-             ${isChatOpened ? 'bg-gray-100  ' : 'bg-transparent hover:bg-gray-100 '}`}
+          className={`msgr-row flex justify-between w-full items-center pl-3 pr-2 min-h-[60px] group relative  transition-all border-b border-gray-200 duration-200
+             ${isChatOpened ? 'is-selected bg-gray-100  ' : 'bg-transparent hover:bg-gray-100 '}${unreadMsgCount > 0 ? ' is-unread' : ''}`}
         >
           <div className="flex w-full min-w-0 items-center gap-2">
             <div className="text-xs font-medium flex items-center gap-1">
@@ -466,7 +472,7 @@ const ListItem = ({
             </div>
             <div className="flex w-full min-w-0 flex-col gap-1">
               <div className="flex min-w-0 items-center gap-2 text-sm">
-                <div className=" min-w-0 truncate">{nameToShow || ''}</div>
+                <div className="msgr-row-name min-w-0 truncate">{nameToShow || ''}</div>
                 {isFavorited ? (
                   <Star className="w-3.5 h-3.5 text-yellow-500 fill-yellow-500 shrink-0" />
                 ) : null}
@@ -479,7 +485,7 @@ const ListItem = ({
                 <div className="text-gray-500 italic">(You)</div>
               ) : (
                 <div
-                  className={`truncate text-xs ${isTyping ? 'text-primary' : shouldShowDraftPreview ? 'text-amber-600 font-medium' : 'text-gray-500'}`}
+                  className={`msgr-row-preview truncate text-xs ${isTyping ? 'text-primary' : shouldShowDraftPreview ? 'text-amber-600 font-medium' : 'text-gray-500'}`}
                 >
                   {isTyping
                     ? typingText
@@ -579,7 +585,7 @@ const ListItem = ({
             )}
 
             {(chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp) && (
-              <div className="text-xs whitespace-nowrap text-gray-500">
+              <div className="msgr-row-time text-xs whitespace-nowrap text-gray-500">
                 {getSimpleDateString(
                   chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp,
                 )}
@@ -1070,8 +1076,8 @@ const SidebarContent = ({
   ]);
 
   return (
-    <div className="w-full h-full min-h-0 bg-white flex flex-col">
-      <div className="min-h-16 flex items-center px-3 sm:px-4 justify-between border-b border-gray-200">
+    <div className="msgr-sidebar w-full h-full min-h-0 bg-white flex flex-col">
+      <div className="msgr-sidebar-head min-h-16 flex items-center px-3 sm:px-4 justify-between border-b border-gray-200">
         <div className="flex gap-3 w-full">
           {searchOpen ? (
             <div className="w-full h-full flex items-center justify-between gap-2">
@@ -1095,7 +1101,7 @@ const SidebarContent = ({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 w-full">
-              <div className="text-xl font-semibold w-full min-w-0 truncate text-gray-900">
+              <div className="msgr-sidebar-title text-xl font-semibold w-full min-w-0 truncate text-gray-900">
                 {pageTitle}
               </div>
               {!isAgentChat ? (
@@ -1104,7 +1110,7 @@ const SidebarContent = ({
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button
-                          className="flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 text-gray-700 hover:bg-primary hover:text-white"
+                          className="msgr-head-btn msgr-head-btn--add flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 text-gray-700 hover:bg-primary hover:text-white"
                           aria-label="Add"
                         >
                           <Plus width={18} height={18} />
@@ -1136,15 +1142,15 @@ const SidebarContent = ({
                     </DropdownMenu>
                   ) : (
                     <button
-                      className="flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 text-gray-700 hover:bg-primary hover:text-white"
+                      className="msgr-head-btn msgr-head-btn--add flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 text-gray-700 hover:bg-primary hover:text-white"
                       aria-label="Add"
                     >
                       <Plus width={18} height={18} />
                     </button>
                   )}
                   <DropdownMenu>
-                    <DropdownMenuTrigger>
-                      <div className="cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white">
+                    <DropdownMenuTrigger className="msgr-head-trigger">
+                      <div className="msgr-head-btn cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white">
                         <FilterIcon className="w-6 h-6" />
                       </div>
                     </DropdownMenuTrigger>
@@ -1186,14 +1192,14 @@ const SidebarContent = ({
       </div>
 
       {!isAgentChat ? (
-        <div className="border-b border-gray-200 px-2">
-          <div className="flex min-h-10 items-center gap-2 overflow-x-auto">
+        <div className="msgr-tabs border-b border-gray-200 px-2">
+          <div className="msgr-tabs-track flex min-h-10 items-center gap-2 overflow-x-auto">
             {tabOptions.map((tab) => (
               <button
                 key={tab.value}
-                className={`px-2 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                className={`msgr-tab px-2 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                   activeTab === tab.value
-                    ? 'text-primary border-primary'
+                    ? 'is-active text-primary border-primary'
                     : 'text-gray-700 border-transparent hover:text-primary'
                 }`}
                 onClick={() => {
@@ -1213,7 +1219,7 @@ const SidebarContent = ({
         </div>
       ) : null}
 
-      <div className="px-3 py-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-gray-100">
+      <div className="msgr-filterbar px-3 py-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-gray-100">
         <Input
           Icon={<SearchLine className="text-gray-500" />}
           IconPosition="left-0 pl-3 inset-y-0"
@@ -1225,7 +1231,7 @@ const SidebarContent = ({
         {!isAgentChat ? (
           <div className="w-full sm:min-w-28 sm:w-28">
             <select
-              className="border border-gray-300 rounded-xl px-3 min-h-10 text-sm w-full text-gray-700 bg-white"
+              className="msgr-select border border-gray-300 rounded-xl px-3 min-h-10 text-sm w-full text-gray-700 bg-white"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as MessageStatus)}
             >
@@ -1257,13 +1263,13 @@ const SidebarContent = ({
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 py-2 pb-[45px] overflow-auto">
+          <div className="msgr-groups flex flex-col gap-3 py-2 pb-[45px] overflow-auto">
             {groupList.map((group: any) => {
               if (!group?.shouldVisible || !group?.data?.length) return null;
               return (
                 <div key={group?.label} className="w-full">
                   {group?.label && !isAgentChat ? (
-                    <div className="text-xs uppercase tracking-wider font-medium text-gray-500 flex gap-2 py-0 items-center bg-transparent min-h-9 justify-start max-h-9 px-2">
+                    <div className="msgr-group-label text-xs uppercase tracking-wider font-medium text-gray-500 flex gap-2 py-0 items-center bg-transparent min-h-9 justify-start max-h-9 px-2">
                       {group?.label}
                     </div>
                   ) : null}
@@ -1456,13 +1462,13 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
   };
 
   return (
-    <div className="mcm-page mcm-admin">
+    <div className="mcm-page mcm-admin mcm-messenger">
       <div className="w-full h-full min-h-0 flex overflow-hidden bg-white">
         {chatType === 'chat' ? (
           <>
             <section
               className={cn(
-                'h-full min-h-0 border-r border-gray-200 bg-white lg:w-[22rem] lg:min-w-[22rem] lg:max-w-[22rem]',
+                'msgr-list-col h-full min-h-0 border-r border-gray-200 bg-white lg:w-[22rem] lg:min-w-[22rem] lg:max-w-[22rem]',
                 activeChatId ? 'hidden lg:block' : 'w-full',
               )}
             >

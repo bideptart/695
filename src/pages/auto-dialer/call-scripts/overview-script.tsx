@@ -20,12 +20,12 @@ const OverviewScript = ({ modalState, setModalState }: { modalState: any; setMod
       isHeader={true}
       handleClose={() => setModalState({ isModalOpen: false, selectedCampaign: null })}
       content={
-        <div className="flex h-full min-h-0 flex-col gap-2">
+        <div className="mcm-cadm-drawer flex h-full min-h-0 flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-gray-500">
               Sample details stand in for the real caller, agent and company.
             </p>
-            <label className="flex items-center gap-2 text-xs text-gray-600">
+            <label className="mcm-cadm-preview-note flex items-center gap-2 text-xs text-gray-600">
               Pretend the disposition is
               <input
                 value={disposition}
@@ -35,7 +35,7 @@ const OverviewScript = ({ modalState, setModalState }: { modalState: any; setMod
               />
             </label>
           </div>
-          <div className="min-h-0 flex-1">
+          <div className="mcm-cadm-preview min-h-0 flex-1">
             <ScriptPagesViewer
               pages={pages}
               values={sampleScriptValues()}

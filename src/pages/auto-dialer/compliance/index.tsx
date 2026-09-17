@@ -5,6 +5,7 @@ import { dropdownList, getCampaignComplianceReport } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { useMemo, useState } from 'react';
+import '../campaign-admin-polish.css';
 
 /**
  * The figures a regulator asks for, read from the campaign call log:
@@ -103,32 +104,32 @@ const Compliance = () => {
   const head = 'px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 text-left whitespace-nowrap';
 
   return (
-    <div className="flex flex-col w-full">
-      <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white flex-wrap gap-2">
-        <div>
-          <p className="text-gray-900 font-semibold text-lg">Compliance</p>
-          <p className="text-xs text-gray-500">
+    <div className="mcm-cadm mcm-cadm--compliance flex flex-col w-full">
+      <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white flex-wrap gap-2">
+        <div className="mcm-cadm-titlewrap">
+          <p className="mcm-cadm-title text-gray-900 font-semibold text-lg">Compliance</p>
+          <p className="mcm-cadm-sub text-xs text-gray-500">
             Abandon rate per campaign against the {ABANDON_CAP_PERCENT}% cap, and calls per outgoing number. Days in {timezone}.
           </p>
         </div>
         <div className="flex items-center gap-2 filters flex-wrap">
-          <input type="date" className="h-9 rounded-md border border-gray-200 px-2 text-sm" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+          <input type="date" className="mcm-cadm-date h-9 rounded-md border border-gray-200 px-2 text-sm" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
           <span className="text-gray-400 text-sm">to</span>
-          <input type="date" className="h-9 rounded-md border border-gray-200 px-2 text-sm" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+          <input type="date" className="mcm-cadm-date h-9 rounded-md border border-gray-200 px-2 text-sm" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           <div className="min-w-[220px]">
             <CustomSelect isClearable placeholder="All campaigns" options={campaignOptions} handleChange={(e: ISELECTVALUE) => setCampaign(e || undefined)} value={campaign} inputClass="team_chat" />
           </div>
         </div>
       </div>
 
-      <div className="p-3 flex flex-col gap-4 overflow-auto">
+      <div className="mcm-cadm-body p-3 flex flex-col gap-4 overflow-auto">
         {isError ? (
-          <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <div className="mcm-cadm-alert rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             Could not load the report: {(error as any)?.response?.data?.error?.message || (error as any)?.message || 'unknown error'}
           </div>
         ) : null}
 
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+        <div className="mcm-cadm-kpis grid grid-cols-2 md:grid-cols-6 gap-2">
           {[
             ['Calls', totals?.calls ?? '—'],
             ['Answered by a person', totals?.answeredLive ?? '—'],
@@ -137,15 +138,15 @@ const Compliance = () => {
             ['Answering machines', totals?.machine ?? '—'],
             ['Days over the cap', data?.daysOverCap ?? '—'],
           ].map(([label, value]) => (
-            <div key={String(label)} className="rounded-md border border-gray-200 bg-white p-3">
-              <p className="text-[11px] uppercase tracking-wide text-gray-500">{label}</p>
-              <p className={`text-xl font-semibold tabular-nums ${label === 'Abandon rate' && totals?.overCap ? 'text-red-600' : 'text-gray-900'}`}>{isLoading ? '…' : String(value)}</p>
+            <div key={String(label)} className="mcm-cadm-kpi rounded-md border border-gray-200 bg-white p-3">
+              <p className="mcm-cadm-kpi-k text-[11px] uppercase tracking-wide text-gray-500">{label}</p>
+              <p className={`mcm-cadm-kpi-v text-xl font-semibold tabular-nums ${label === 'Abandon rate' && totals?.overCap ? 'text-red-600' : 'text-gray-900'}`}>{isLoading ? '…' : String(value)}</p>
             </div>
           ))}
         </div>
 
-        <section className="rounded-md border border-gray-200 bg-white">
-          <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
+        <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
+          <div className="mcm-cadm-card-head flex items-center justify-between px-3 py-2 border-b border-gray-100">
             <p className="text-sm font-semibold text-gray-900">Per campaign, whole window</p>
             <Button variant="secondary" size="sm" type="button" disabled={!byCampaign.length} onClick={() => download(`abandon-by-campaign-${from}-${to}.csv`, toCsv(byCampaign, ['campaignName', 'dialMethod', 'calls', 'answeredLive', 'abandoned', 'abandonRatePercent', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']))}>
               Download CSV
@@ -179,8 +180,8 @@ const Compliance = () => {
           </div>
         </section>
 
-        <section className="rounded-md border border-gray-200 bg-white">
-          <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
+        <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
+          <div className="mcm-cadm-card-head flex items-center justify-between px-3 py-2 border-b border-gray-100">
             <p className="text-sm font-semibold text-gray-900">Per campaign, per day</p>
             <Button variant="secondary" size="sm" type="button" disabled={!byDay.length} onClick={() => download(`abandon-by-day-${from}-${to}.csv`, toCsv(byDay, ['day', 'campaignName', 'dialMethod', 'calls', 'answeredLive', 'abandoned', 'abandonRatePercent', 'overCap', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']))}>
               Download CSV
@@ -213,8 +214,8 @@ const Compliance = () => {
           </div>
         </section>
 
-        <section className="rounded-md border border-gray-200 bg-white">
-          <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
+        <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
+          <div className="mcm-cadm-card-head flex items-center justify-between px-3 py-2 border-b border-gray-100">
             <div>
               <p className="text-sm font-semibold text-gray-900">Per outgoing number, per day</p>
               <p className="text-xs text-gray-500">Complaints are not tracked yet; that column will appear once the carrier feed is in.</p>

@@ -222,7 +222,7 @@ const getVisitorProfileData = (chat: any, currentUserId?: string): VisitorProfil
 };
 
 const SectionTitle = ({ title }: { title: string }) => (
-  <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+  <div className="ac-section-title flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
     <span>{title}</span>
     <Info className="h-3.5 w-3.5 text-muted-foreground" />
   </div>
@@ -239,13 +239,13 @@ const ProfileRow = ({
   isMuted?: boolean;
   action?: ReactNode;
 }) => (
-  <div className="flex items-center justify-between group">
+  <div className="ac-prow flex items-center justify-between group">
     <div className="flex items-center gap-3">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
+      <div className="ac-prow__icon flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
         {icon}
       </div>
       <div
-        className={`${isMuted ? 'italic text-muted-foreground' : 'text-foreground'} text-[15px] font-medium`}
+        className={`ac-prow__value ${isMuted ? 'italic text-muted-foreground' : 'text-foreground'} text-[15px] font-medium`}
       >
         {value}
       </div>
@@ -264,11 +264,11 @@ const SessionRow = ({
   isPage?: boolean;
 }) => (
   <div className="space-y-1">
-    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className="ac-session__label text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
       {label}
     </div>
     <div
-      className={`text-[13px] font-semibold leading-relaxed break-all ${
+      className={`ac-session__value text-[13px] font-semibold leading-relaxed break-all ${
         isPage ? 'text-ucass-active hover:underline cursor-pointer' : 'text-foreground'
       }`}
     >
@@ -287,9 +287,12 @@ const VisitorProfile = ({
 
   const emptyState = (
     <div className="flex h-full items-center justify-center px-8 text-center">
-      <div className="max-w-[250px]">
-        <UserRound className="mx-auto mb-5 h-11 w-11 text-muted-foreground" strokeWidth={1.9} />
-        <p className="text-[13px] font-normal text-muted-foreground">
+      <div className="ac-empty max-w-[250px]">
+        <span className="ac-empty__tile">
+          <UserRound className="mx-auto mb-5 h-11 w-11 text-muted-foreground" strokeWidth={1.9} />
+        </span>
+        <div className="ac-empty__title">No contact selected</div>
+        <p className="ac-empty__body text-[13px] font-normal text-muted-foreground">
           Select a contact to view their profile and session details.
         </p>
       </div>
@@ -301,7 +304,7 @@ const VisitorProfile = ({
       return <div className="h-full bg-white">{emptyState}</div>;
     }
     return (
-      <aside className="hidden h-full min-w-[21rem] max-w-[21rem] border-l border-border bg-white lg:block">
+      <aside className="ac-profile hidden h-full min-w-[21rem] max-w-[21rem] border-l border-border bg-white lg:block">
         {emptyState}
       </aside>
     );
@@ -325,10 +328,10 @@ const VisitorProfile = ({
   const initials = getInitials(profileData.name);
   const shouldShowImage = Boolean(profileData.image) && isAbsoluteImage(profileData.image);
   const profileContent = (
-    <div className="h-full overflow-y-auto">
-      <div className="border-b border-border px-6 py-8">
+    <div className="ac-profile__scroll h-full overflow-y-auto">
+      <div className="ac-profile__hero border-b border-border px-6 py-8">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-[36px] font-semibold tracking-wide text-muted-foreground">
+          <div className="ac-profile__avatar flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-[36px] font-semibold tracking-wide text-muted-foreground">
             {shouldShowImage ? (
               <img
                 src={profileData.image}
@@ -342,19 +345,19 @@ const VisitorProfile = ({
             )}
           </div>
 
-          <h2 className="mt-5 text-3xl font-semibold tracking-tight text-foreground">
+          <h2 className="ac-profile__name mt-5 text-3xl font-semibold tracking-tight text-foreground">
             {profileData?.name || 'Unknown Visitor'}
           </h2>
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <div className="ac-profile__chips mt-4 flex flex-wrap items-center justify-center gap-2">
             {profileData.page && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-ucass-active/20 bg-ucass-active-bg px-3 py-1 text-xs font-semibold text-ucass-active">
+              <span className="ac-chip ac-chip--primary inline-flex items-center gap-1 rounded-full border border-ucass-active/20 bg-ucass-active-bg px-3 py-1 text-xs font-semibold text-ucass-active">
                 <Globe className="h-3.5 w-3.5" />
                 {profileData?.page?.replace(/^https?:\/\//, '').split('/')[0]}
               </span>
             )}
             {/* {profileData.visitorType && ( */}
-            <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+            <span className="ac-chip ac-chip--neutral inline-flex items-center rounded-full border border-border bg-muted px-3 py-1 text-xs font-semibold uppercase tracking-[0.05em] text-muted-foreground">
               {profileData?.visitorType || 'Website Visitor'}
             </span>
             {/* )} */}
@@ -362,7 +365,7 @@ const VisitorProfile = ({
         </div>
       </div>
 
-      <div className="space-y-8 px-6 py-6">
+      <div className="ac-profile__body space-y-8 px-6 py-6">
         <section className="space-y-4">
           <SectionTitle title="Contact Profile" />
           <ProfileRow
@@ -386,7 +389,7 @@ const VisitorProfile = ({
                       ].filter(Boolean) as string[],
                     });
                   }}
-                  className=" cursor-pointer flex h-8 w-8 items-center justify-center rounded-full bg-ucass-active-bg text-primary transition-colors hover:bg-primary hover:text-white"
+                  className="ac-call cursor-pointer flex h-8 w-8 items-center justify-center rounded-full bg-ucass-active-bg text-primary transition-colors hover:bg-primary hover:text-white"
                   title="Call Visitor"
                 >
                   <PhoneCall className="h-4 w-4" />
@@ -405,7 +408,7 @@ const VisitorProfile = ({
         {(profileData.device || profileData.ipAddress || profileData.page) && (
           <section className="space-y-4">
             <SectionTitle title="Active Session" />
-            <div className="rounded-2xl border border-border bg-muted/40 p-5 shadow-sm space-y-5">
+            <div className="ac-session rounded-2xl border border-border bg-muted/40 p-5 shadow-sm space-y-5">
               {profileData.device && <SessionRow label="Device" value={profileData.device} />}
               {profileData.ipAddress && (
                 <SessionRow label="IP Address" value={profileData.ipAddress} />
@@ -425,25 +428,25 @@ const VisitorProfile = ({
                 profileData.pastTickets.map((ticket, index) => (
                   <div
                     key={`${ticket.label}-${ticket.date}-${index}`}
-                    className="rounded-2xl border border-border bg-white p-4 shadow-sm hover:border-ucass-active/30 transition-colors"
+                    className="ac-ticket rounded-2xl border border-border bg-white p-4 shadow-sm hover:border-ucass-active/30 transition-colors"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="text-sm font-semibold text-foreground">
+                      <div className="ac-ticket__label text-sm font-semibold text-foreground">
                         {ticket.label || '#1234 - Resolved'}
                       </div>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground shrink-0">
+                      <span className="ac-ticket__date rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground shrink-0">
                         {ticket.date || 'Oct 12'}
                       </span>
                     </div>
 
-                    <div className="mt-3 flex items-center gap-2 text-sm font-medium text-emerald-600">
+                    <div className="ac-ticket__status mt-3 flex items-center gap-2 text-sm font-medium text-emerald-600">
                       <CircleCheck className="h-4 w-4" />
                       <span>{ticket.status || 'Successfully closed'}</span>
                     </div>
                   </div>
                 ))
               ) : (
-                <div className="rounded-2xl border border-dashed border-border p-6 text-center">
+                <div className="ac-ticket-empty rounded-2xl border border-dashed border-border p-6 text-center">
                   <p className="text-[13px] text-muted-foreground">No past tickets found</p>
                 </div>
               )}
@@ -458,7 +461,7 @@ const VisitorProfile = ({
     return <div className="h-full bg-white">{profileContent}</div>;
   }
   return (
-    <aside className="hidden h-full min-w-[21rem] max-w-[21rem] border-l border-border bg-white lg:block">
+    <aside className="ac-profile hidden h-full min-w-[21rem] max-w-[21rem] border-l border-border bg-white lg:block">
       {profileContent}
     </aside>
   );

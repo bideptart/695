@@ -8,6 +8,7 @@ import DispositionModal from './add-edit-dispositions';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import '../campaign-admin-polish.css';
 
 const DispositionsList = () => {
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState<any>(null);
@@ -47,7 +48,14 @@ const DispositionsList = () => {
       accessorKey: 'name',
       cell: ({ row }: any) => {
         const data = row?.original;
-        return <div>{data?.disposition?.name}</div>;
+        return (
+          <div
+            className="mcm-cadm-dname"
+            style={{ '--dispo': data?.disposition?.colorCode } as any}
+          >
+            {data?.disposition?.name}
+          </div>
+        );
       },
     },
 
@@ -115,9 +123,9 @@ const DispositionsList = () => {
   ];
   return (
     <>
-      <section className="w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden  h-full">
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
+      <section className="mcm-cadm mcm-cadm--dispositions w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden  h-full">
+        <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
+          <p className="mcm-cadm-title text-gray-900 font-semibold text-lg flex items-center gap-1">
             Dispositions
           </p>
           {dispositionAccess?.add && (
@@ -125,14 +133,14 @@ const DispositionsList = () => {
               <Button
                 variant={'outline'}
                 onClick={() => setModalState((prev) => ({ ...prev, isModalOpen: true }))}
-                className="min-h-9"
+                className="mcm-cadm-primary min-h-9"
               >
                 Add Disposition
               </Button>
             </div>
           )}
         </div>
-        <div className="w-full  p-3 flex flex-col gap-2 ">
+        <div className="mcm-cadm-body w-full  p-3 flex flex-col gap-2 ">
           <TableManager
             {...{
               columns,
@@ -156,6 +164,7 @@ const DispositionsList = () => {
       {!!showDeleteConfirmation && (
         <AlertConfirm
           {...{
+            className: 'mcm-campaign-admin-dialog',
             apiLoading: isPendingDeleteCampaign,
             onConfirm: () => {
               mutateDeleteDisposition({ uuid: showDeleteConfirmation?._id });

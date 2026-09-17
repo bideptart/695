@@ -102,9 +102,9 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
   };
 
   return (
-    <div className="flex w-full flex-col gap-5 overflow-auto h-[calc(100vh_-_22.5rem)] pr-1">
-      <div className="rounded-md border border-blue-100 bg-blue-50/60 p-3 text-sm text-gray-700">
-        <p className="font-medium text-gray-900">Your campaign already has a team line.</p>
+    <div className="mcm-cw-body mcm-cw-body--inbound flex w-full flex-col gap-5 overflow-auto h-[calc(100vh_-_22.5rem)] pr-1">
+      <div className="mcm-cw-info rounded-md border border-blue-100 bg-blue-50/60 p-3 text-sm text-gray-700">
+        <p className="mcm-cw-info-title font-medium text-gray-900">Your campaign already has a team line.</p>
         <p className="mt-1">
           When a lead calls the campaign number back, the call goes to this campaign's team and is
           tagged with their record. Nothing to set up for that. Below is what to do with everyone
@@ -112,9 +112,9 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
         </p>
       </div>
 
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <p className="text-gray-900 font-medium text-sm">Send all calls to the campaign number to this team while it runs</p>
+      <section className="mcm-cw-card flex flex-col gap-2">
+        <div className="mcm-cw-switch-head flex items-center gap-2">
+          <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">Send all calls to the campaign number to this team while it runs</p>
           <Switch
             disabled={locked || numberRows.length === 0}
             checked={routeNumber}
@@ -122,9 +122,9 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
           />
         </div>
         {numberRows.length === 0 ? (
-          <p className="text-xs text-gray-500">Pick an outgoing number on the Campaign step first.</p>
+          <p className="mcm-cw-card-help text-xs text-gray-500">Pick an outgoing number on the Campaign step first.</p>
         ) : (
-          <ul className="text-xs text-gray-600 flex flex-col gap-1">
+          <ul className="mcm-cw-number-list text-xs text-gray-600 flex flex-col gap-1">
             {numberRows.map((n) => (
               <li key={n.number}>
                 <span className="font-medium text-gray-800">{n.number}</span> today {describeRule(n.currentRule)}.
@@ -137,8 +137,8 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
       </section>
 
       {isInboundCampaign ? (
-        <section className="flex flex-col gap-2">
-          <p className="text-gray-900 font-medium text-sm">What callers hear</p>
+        <section className="mcm-cw-card mcm-cw-greetings flex flex-col gap-2">
+          <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">What callers hear</p>
           <CommonGreetingNotification
             mediaOptionsGreetingNotifications={slots}
             optionsData={optionsData}
@@ -146,18 +146,18 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
           />
         </section>
       ) : (
-        <section className="flex flex-col gap-2">
-          <p className="text-gray-900 font-medium text-sm">What callers hear</p>
-          <p className="text-xs text-gray-500">
+        <section className="mcm-cw-card flex flex-col gap-2">
+          <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">What callers hear</p>
+          <p className="mcm-cw-card-help text-xs text-gray-500">
             Set on the Hours &amp; recording step, together with the message played when nobody is
             free to take an answered call.
           </p>
         </section>
       )}
 
-      <section className="flex flex-col gap-2">
-        <p className="text-gray-900 font-medium text-sm">How the team is rung</p>
-        <p className="text-xs text-gray-500">Applies to callers waiting for this team. The deeper queue controls are under Admin, Call queues.</p>
+      <section className="mcm-cw-card flex flex-col gap-2">
+        <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">How the team is rung</p>
+        <p className="mcm-cw-card-help text-xs text-gray-500">Applies to callers waiting for this team. The deeper queue controls are under Admin, Call queues.</p>
         <div className="max-w-md">
           <CustomSelect
             isDisabled={locked}
@@ -168,9 +168,9 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
         </div>
       </section>
 
-      <section className="flex flex-col gap-2">
-        <p className="text-gray-900 font-medium text-sm">Outside the calling hours</p>
-        <p className="text-xs text-gray-500">
+      <section className="mcm-cw-card flex flex-col gap-2">
+        <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">Outside the calling hours</p>
+        <p className="mcm-cw-card-help text-xs text-gray-500">
           The hours on the previous step apply to callers too. When the team is closed, send callers to:
         </p>
         <div className="max-w-md">
@@ -189,7 +189,7 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
           />
         </div>
         {memberOptions.length === 0 ? (
-          <p className="text-xs text-gray-500">Add people on the Team step to offer their voicemail here.</p>
+          <p className="mcm-cw-field-note text-xs text-gray-500">Add people on the Team step to offer their voicemail here.</p>
         ) : null}
       </section>
     </div>

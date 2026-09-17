@@ -179,7 +179,7 @@ const AgentChatMessageItem = ({ msgObj, currentChat }: { msgObj: any; currentCha
       messageText;
     return (
       <div className="my-3 flex w-full justify-center text-xs">
-        <div className="inline-flex max-w-[95%] items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1.5 text-[11px] text-muted-foreground shadow-sm sm:max-w-none sm:gap-2 sm:px-4 sm:text-[13px]">
+        <div className="ac-sys-pill inline-flex max-w-[95%] items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1.5 text-[11px] text-muted-foreground shadow-sm sm:max-w-none sm:gap-2 sm:px-4 sm:text-[13px]">
           <CircleAlert size={13} className="shrink-0 text-muted-foreground" />
           <span className="truncate font-normal text-ucass-active">{content}</span>
           {formattedTime ? (
@@ -196,13 +196,15 @@ const AgentChatMessageItem = ({ msgObj, currentChat }: { msgObj: any; currentCha
         <div
           className={`${isRightAligned ? 'items-end max-w-[86%] sm:max-w-[74%]' : 'items-start max-w-[86%] sm:max-w-[52%]'} flex flex-col gap-1`}
         >
-          <div className="flex items-center gap-2 text-[11px] sm:text-[12px]">
-            <span className={`font-semibold ${isMine ? 'text-ucass-active' : 'text-foreground'}`}>
+          <div className="ac-msg-meta flex items-center gap-2 text-[11px] sm:text-[12px]">
+            <span
+              className={`ac-msg-meta__name font-semibold ${isMine ? 'text-ucass-active' : 'text-foreground'}`}
+            >
               {senderDisplayName}
             </span>
-            <span className="text-muted-foreground">{formattedTime}</span>
+            <span className="ac-msg-meta__time text-muted-foreground">{formattedTime}</span>
           </div>
-          <div className="rounded-t-[16px] rounded-bl-[10px] rounded-br-[16px] border border-border bg-white px-3 py-2 text-[13px] italic text-muted-foreground sm:px-4 sm:text-[14px]">
+          <div className="ac-bubble ac-bubble--deleted rounded-t-[16px] rounded-bl-[10px] rounded-br-[16px] border border-border bg-white px-3 py-2 text-[13px] italic text-muted-foreground sm:px-4 sm:text-[14px]">
             {isMine ? 'You deleted this message' : 'This message was deleted'}
           </div>
         </div>
@@ -215,25 +217,25 @@ const AgentChatMessageItem = ({ msgObj, currentChat }: { msgObj: any; currentCha
       <div
         className={`flex flex-col gap-1 ${isRightAligned ? 'items-end max-w-[86%] sm:max-w-[74%]' : 'items-start max-w-[86%] sm:max-w-[52%]'}`}
       >
-        <div className="flex items-center gap-2 text-[11px] sm:text-[12px]">
+        <div className="ac-msg-meta flex items-center gap-2 text-[11px] sm:text-[12px]">
           {isBotMessage ? (
             <Bot className="h-3 w-3 text-muted-foreground sm:h-3.5 sm:w-3.5" />
           ) : null}
           <span
-            className={`font-semibold ${isBotMessage ? 'text-ucass-active' : isMine ? 'text-ucass-active' : 'text-foreground'}`}
+            className={`ac-msg-meta__name font-semibold ${isBotMessage ? 'text-ucass-active' : isMine ? 'text-ucass-active' : 'text-foreground'}`}
           >
             {senderDisplayName}
           </span>
-          <span className="text-muted-foreground">{formattedTime}</span>
+          <span className="ac-msg-meta__time text-muted-foreground">{formattedTime}</span>
         </div>
 
         <div
-          className={`w-fit px-3 py-2.5 sm:px-4 sm:py-3 break-words ${
+          className={`ac-bubble w-fit px-3 py-2.5 sm:px-4 sm:py-3 break-words ${
             isMine
-              ? 'rounded-t-[16px] rounded-bl-[16px] rounded-br-[0px] border border-ucass-active bg-ucass-active text-white'
+              ? 'ac-bubble--mine rounded-t-[16px] rounded-bl-[16px] rounded-br-[0px] border border-ucass-active bg-ucass-active text-white'
               : isBotMessage
-                ? 'rounded-t-[16px] rounded-bl-[16px] rounded-br-[0px] border border-border bg-muted text-foreground'
-                : 'rounded-t-[16px] rounded-bl-[0px] rounded-br-[16px] border border-border bg-white text-foreground'
+                ? 'ac-bubble--bot rounded-t-[16px] rounded-bl-[16px] rounded-br-[0px] border border-border bg-muted text-foreground'
+                : 'ac-bubble--customer rounded-t-[16px] rounded-bl-[0px] rounded-br-[16px] border border-border bg-white text-foreground'
           }`}
         >
           <div
@@ -273,7 +275,7 @@ const AgentChatMessageItem = ({ msgObj, currentChat }: { msgObj: any; currentCha
                 </div>
                 {!isMessageExpanded && isMessageOverflowing ? (
                   <div
-                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t ${isMine ? 'from-ucass-active to-transparent' : isBotMessage ? 'from-muted to-transparent' : 'from-white to-transparent'}`}
+                    className={`ac-bubble__fade pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t ${isMine ? 'from-ucass-active to-transparent' : isBotMessage ? 'from-muted to-transparent' : 'from-white to-transparent'}`}
                   />
                 ) : null}
               </div>

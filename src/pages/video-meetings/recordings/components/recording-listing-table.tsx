@@ -335,7 +335,7 @@ const RecordingListingTable = ({
       >
         <button
           type="button"
-          className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-ucass-active px-1.5 text-[10px] font-semibold text-white"
+          className="mcm-rec-members inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-ucass-active px-1.5 text-[10px] font-semibold text-white"
         >
           {record.memberNames.length}
         </button>
@@ -352,13 +352,13 @@ const RecordingListingTable = ({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="cursor-pointer inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] hover:bg-[#f1f5f9]"
+            className="mcm-rec-more cursor-pointer inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] hover:bg-[#f1f5f9]"
             aria-label="Recording actions"
           >
             <MoreVertical className="h-4 w-4" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44 border border-[#d7dbe2]">
+        <DropdownMenuContent align="end" className="mcm-video-menu w-44 border border-[#d7dbe2]">
           <DropdownMenuItem
             onClick={() => handleDownloadRecording(record)}
             disabled={isDownloading}
@@ -393,9 +393,9 @@ const RecordingListingTable = ({
   };
 
   return (
-    <div className="flex min-h-[calc(100svh-320px)] max-h-[calc(100svh-180px)] flex-1 flex-col overflow-hidden rounded-2xl border border-[#d9dde4] bg-white shadow-[0_1px_2px_rgba(2,6,23,0.04)]">
-      <div className="flex flex-col gap-3 border-b border-[#e5e7eb] p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-        <div className="relative w-full sm:max-w-[380px]">
+    <div className="mcm-rec-card flex min-h-[calc(100svh-320px)] max-h-[calc(100svh-180px)] flex-1 flex-col overflow-hidden rounded-2xl border border-[#d9dde4] bg-white shadow-[0_1px_2px_rgba(2,6,23,0.04)]">
+      <div className="mcm-rec-toolbar flex flex-col gap-3 border-b border-[#e5e7eb] p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+        <div className="mcm-rec-search relative w-full sm:max-w-[380px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94a3b8]" />
           <input
             value={searchText}
@@ -409,12 +409,17 @@ const RecordingListingTable = ({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#d7dbe2] bg-[#f8fafc] text-[#64748b] hover:bg-[#f1f5f9]"
+                aria-label="Filters"
+                data-active={videosOnly || sharedOnly || largeFilesOnly}
+                className="mcm-rec-tool-btn inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#d7dbe2] bg-[#f8fafc] text-[#64748b] hover:bg-[#f1f5f9]"
               >
                 <SlidersHorizontal className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52 border border-[#d7dbe2]">
+            <DropdownMenuContent
+              align="end"
+              className="mcm-video-menu w-52 border border-[#d7dbe2]"
+            >
               <DropdownMenuLabel>Filters</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuCheckboxItem
@@ -445,12 +450,17 @@ const RecordingListingTable = ({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#d7dbe2] bg-[#f8fafc] text-[#64748b] hover:bg-[#f1f5f9]"
+                aria-label="Sort"
+                data-active={sortBy !== 'modified_desc'}
+                className="mcm-rec-tool-btn inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#d7dbe2] bg-[#f8fafc] text-[#64748b] hover:bg-[#f1f5f9]"
               >
                 <ArrowUpDown className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52 border border-[#d7dbe2]">
+            <DropdownMenuContent
+              align="end"
+              className="mcm-video-menu w-52 border border-[#d7dbe2]"
+            >
               <DropdownMenuLabel>Sort by</DropdownMenuLabel>
               <DropdownMenuSeparator />
               {sortOptions.map((option) => (
@@ -468,7 +478,7 @@ const RecordingListingTable = ({
         </div>
       </div>
 
-      <div className="hidden grid-cols-[minmax(0,2.8fr)_0.95fr_1fr_0.95fr_0.7fr_56px] gap-4 border-b border-[#e5e7eb] px-5 py-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#64748b] sm:grid">
+      <div className="mcm-rec-thead hidden grid-cols-[minmax(0,2.8fr)_0.95fr_1fr_0.95fr_0.7fr_56px] gap-4 border-b border-[#e5e7eb] px-5 py-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#64748b] sm:grid">
         <div>Name</div>
         <div>Size</div>
         <div>Recorded On</div>
@@ -477,9 +487,9 @@ const RecordingListingTable = ({
         <div className="text-center">Actions</div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+      <div className="mcm-rec-body flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
         {isLoading ? (
-          <div className="flex items-center justify-center p-8 text-sm text-[#64748b]">
+          <div className="mcm-rec-loading flex items-center justify-center p-8 text-sm text-[#64748b]">
             Loading recordings...
           </div>
         ) : isError ? (
@@ -490,15 +500,18 @@ const RecordingListingTable = ({
           />
         ) : filteredRecords.length ? (
           <>
-            <div className="flex flex-col gap-3 p-3 sm:hidden">
+            <div className="mcm-rec-mlist flex flex-col gap-3 p-3 sm:hidden">
               {filteredRecords.map((record) => (
                 <div
                   key={record?._id}
-                  className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3 shadow-[0_1px_2px_rgba(2,6,23,0.04)]"
+                  className="mcm-rec-mcard rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3 shadow-[0_1px_2px_rgba(2,6,23,0.04)]"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ucass-active-bg text-ucass-active">
+                      <div
+                        data-kind={record.fileType}
+                        className="mcm-rec-thumb flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ucass-active-bg text-ucass-active"
+                      >
                         {record.fileType === 'video' ? (
                           <FileVideo2 className="h-4 w-4" />
                         ) : (
@@ -507,19 +520,26 @@ const RecordingListingTable = ({
                       </div>
                       <div className="min-w-0">
                         <p
-                          className="block max-w-full truncate text-sm font-semibold text-[#0f172a]"
+                          className="mcm-rec-name block max-w-full truncate text-sm font-semibold text-[#0f172a]"
                           title={record?.meeting?.name ?? record.displayName}
                         >
                           {record?.meeting?.name ?? record.displayName}
                         </p>
-                        <div className="flex min-w-0 items-center gap-1 text-xs text-[#64748b]">
+                        <div className="mcm-rec-meta flex min-w-0 items-center gap-1 text-xs text-[#64748b]">
                           <p className="truncate min-w-0">
-                            {record.durationLabel !== '--' ? `${record.durationLabel} - ` : ''}
+                            {record.durationLabel !== '--' ? (
+                              <span className="mcm-rec-dur">
+                                {record.durationLabel}
+                                <span className="mcm-rec-dur-sep"> - </span>
+                              </span>
+                            ) : (
+                              ''
+                            )}
                             <span className="break-all">{record.meetingId || 'Meeting'}</span>
                           </p>
                           {record?.isSharedWithMeNonAdmin ? (
                             <CustomTooltip text="Shared with you" side="top">
-                              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ucass-active-bg text-ucass-active">
+                              <span className="mcm-rec-shared inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ucass-active-bg text-ucass-active">
                                 <Share2 className="h-3 w-3" />
                               </span>
                             </CustomTooltip>
@@ -530,7 +550,7 @@ const RecordingListingTable = ({
                     {renderActionsMenu(record)}
                   </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                  <div className="mcm-rec-mgrid mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                     <div className="min-w-0">
                       <p className="text-[#64748b]">Size</p>
                       <p className="truncate font-medium text-[#0f172a]">
@@ -554,14 +574,17 @@ const RecordingListingTable = ({
               ))}
             </div>
 
-            <div className="hidden sm:flex sm:flex-col">
+            <div className="mcm-rec-rows hidden sm:flex sm:flex-col">
               {filteredRecords.map((record) => (
                 <div
                   key={record?._id}
-                  className="grid grid-cols-[minmax(0,2.8fr)_0.95fr_1fr_0.95fr_0.7fr_56px] items-center gap-4 border-b border-[#edf0f4] px-5 py-4 last:border-b-0"
+                  className="mcm-rec-row grid grid-cols-[minmax(0,2.8fr)_0.95fr_1fr_0.95fr_0.7fr_56px] items-center gap-4 border-b border-[#edf0f4] px-5 py-4 last:border-b-0"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ucass-active-bg text-ucass-active">
+                    <div
+                      data-kind={record.fileType}
+                      className="mcm-rec-thumb flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ucass-active-bg text-ucass-active"
+                    >
                       {record.fileType === 'video' ? (
                         <FileVideo2 className="h-4 w-4" />
                       ) : (
@@ -570,19 +593,26 @@ const RecordingListingTable = ({
                     </div>
                     <div className="min-w-0">
                       <p
-                        className="block max-w-full truncate text-base font-medium text-[#0f172a]"
+                        className="mcm-rec-name block max-w-full truncate text-base font-medium text-[#0f172a]"
                         title={record?.meeting?.name ?? record.displayName}
                       >
                         {record?.meeting?.name ?? record.displayName}
                       </p>
-                      <div className="flex min-w-0 items-center gap-1 text-xs text-[#64748b]">
+                      <div className="mcm-rec-meta flex min-w-0 items-center gap-1 text-xs text-[#64748b]">
                         <p className="truncate min-w-0">
-                          {record.durationLabel !== '--' ? `${record.durationLabel} - ` : ''}
+                          {record.durationLabel !== '--' ? (
+                            <span className="mcm-rec-dur">
+                              {record.durationLabel}
+                              <span className="mcm-rec-dur-sep"> - </span>
+                            </span>
+                          ) : (
+                            ''
+                          )}
                           {record.meetingId || 'Meeting'}
                         </p>
                         {record?.isSharedWithMeNonAdmin ? (
                           <CustomTooltip text="Shared with you" side="top">
-                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ucass-active-bg text-ucass-active">
+                            <span className="mcm-rec-shared inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ucass-active-bg text-ucass-active">
                               <Share2 className="h-3 w-3" />
                             </span>
                           </CustomTooltip>
@@ -591,13 +621,19 @@ const RecordingListingTable = ({
                     </div>
                   </div>
 
-                  <div className="min-w-0 text-sm text-[#475569]">
+                  <div className="mcm-rec-cell mcm-rec-num min-w-0 text-sm text-[#475569]">
                     {formatFileSize(record?.recordingSize || record.sizeBytes || 0)}
                   </div>
-                  <div className="min-w-0 text-sm text-[#475569]">{record.modifiedLabel}</div>
-                  <div className="min-w-0 text-sm text-[#0f172a]">{record.ownerLabel}</div>
-                  <div className="text-sm text-[#0f172a] ml-4">{renderMembersBadge(record)}</div>
-                  <div className="flex items-center justify-center">
+                  <div className="mcm-rec-cell mcm-rec-num min-w-0 text-sm text-[#475569]">
+                    {record.modifiedLabel}
+                  </div>
+                  <div className="mcm-rec-cell mcm-rec-owner min-w-0 text-sm text-[#0f172a]">
+                    {record.ownerLabel}
+                  </div>
+                  <div className="mcm-rec-cell text-sm text-[#0f172a] ml-4">
+                    {renderMembersBadge(record)}
+                  </div>
+                  <div className="mcm-rec-actions flex items-center justify-center">
                     {renderActionsMenu(record)}
                   </div>
                 </div>
@@ -605,7 +641,7 @@ const RecordingListingTable = ({
             </div>
           </>
         ) : (
-          <div className="flex min-h-64 flex-col items-center justify-center gap-2 p-8">
+          <div className="mcm-rec-empty flex min-h-64 flex-col items-center justify-center gap-2 p-8">
             {records.length ? (
               <>
                 <p className="text-base font-medium text-[#0f172a]">No matching results</p>
@@ -613,7 +649,7 @@ const RecordingListingTable = ({
               </>
             ) : (
               <>
-                <img src={NotFound} alt="" className="w-24 min-w-24" />
+                <img src={NotFound} alt="" className="mcm-rec-empty-img w-24 min-w-24" />
                 <p className="text-base font-medium text-[#0f172a]">{emptyTitle}</p>
                 <p className="text-sm text-[#64748b]">{emptyDescription}</p>
               </>

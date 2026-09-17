@@ -165,21 +165,22 @@ export const DIRECTORY_VIEWS: AreaView[] = [
 ];
 
 export const PERFORMANCE_VIEWS: AreaView[] = [
+  /* One icon per view - several used to share Phone, Dialer or Analytics icons,
+     so neighbours in the rail looked the same. */
   // the five the console leads with
-  { key: 'queues-activity', label: 'Queues', icon: 'ReportsLineIcon' },
+  { key: 'queues-activity', label: 'Queues', icon: 'CallQueue' },
   { key: 'agents', label: 'Agents', icon: 'ContactIcon' },
   { key: 'interactions', label: 'Calls', icon: 'PhoneIcon' },
   { key: 'flows', label: 'Flows', icon: 'IntegrationIcon' },
-  { key: 'dashboards', label: 'Boards', icon: 'AnalyticsIcon' },
+  { key: 'dashboards', label: 'Boards', icon: 'Grid' },
   // everything the platform has that the console does not
-  { key: 'live-interactions', label: 'Live', icon: 'PhoneIcon', sep: true },
-  { key: 'callbacks', label: 'Callbacks', icon: 'DialerIcon' },
+  { key: 'live-interactions', label: 'Live', icon: 'PhoneCallingLine', sep: true },
+  { key: 'callbacks', label: 'Callbacks', icon: 'CallBackReschuledStrokeIcon' },
   { key: 'campaign-activity', label: 'Campaigns', icon: 'DialerIcon' },
-  { key: 'speech-text', label: 'Speech', icon: 'MessageIcon' },
+  { key: 'speech-text', label: 'Speech', icon: 'TranscriptLineIcon' },
   { key: 'reports', label: 'Reports', icon: 'ReportsLineIcon' },
-  { key: 'live-wallboard', label: 'Wallboard', icon: 'AnalyticsIcon' },
-  { key: 'ai-wallboard', label: 'AI Wall', icon: 'AnalyticsIcon', feature: 'ai' },
-  { key: 'call-queue', label: 'Queue', icon: 'PhoneIcon', feature: 'queue' },
+  { key: 'ai-wallboard', label: 'AI Wall', icon: 'AIBrainIcon', feature: 'ai' },
+  { key: 'call-queue', label: 'Queue', icon: 'PieChart', feature: 'queue' },
   { key: 'video-dashboard', label: 'Video', icon: 'VideoIcon', feature: 'video' },
   // These two used to live behind the header's "+" quick menu. They are
   // performance surfaces — watching live calls, reviewing your own activity

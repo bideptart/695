@@ -202,25 +202,25 @@ const OngoingMeetings = () => {
     return () => observer.disconnect();
   }, [handleObserver]);
   return (
-    <section className="flex h-full min-h-0 w-full flex-1 flex-col gap-3 overflow-auto bg-gray-200/15 p-3 sm:p-4">
-      <div className="mx-auto max-w-250 flex h-full min-h-0 w-full flex-col justify-start gap-6 sm:gap-8">
+    <section className="vm-list-page vm-page-ongoing flex h-full min-h-0 w-full flex-1 flex-col gap-3 overflow-auto bg-gray-200/15 p-3 sm:p-4">
+      <div className="vm-list-wrap mx-auto max-w-250 flex h-full min-h-0 w-full flex-col justify-start gap-6 sm:gap-8">
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="flex justify-between items-center">
-            <h4 className="text-gray-900 font-semibold text-lg flex items-center gap-1">
-              Ongoing Meetings <InfoIcon className="w-3 h-3 text-gray-600" />
+          <div className="vm-section-head flex justify-between items-center">
+            <h4 className="vm-section-title text-gray-900 font-semibold text-lg flex items-center gap-1">
+              Ongoing Meetings <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
             </h4>
             <Button
               variant="outline"
-              className="justify-center shadow-none sm:w-auto hover:bg-gray-50 hover:text-gray-600 border-gray-200 bg-white/80 h-9 min-h-9 text-xs text-gray-600"
+              className="vm-count justify-center shadow-none sm:w-auto hover:bg-gray-50 hover:text-gray-600 border-gray-200 bg-white/80 h-9 min-h-9 text-xs text-gray-600"
               type="button"
             >
-              <span className="text-ucass-active">{ongoingMeetingList?.length || 0}</span>
+              <span className="vm-count-num text-ucass-active">{ongoingMeetingList?.length || 0}</span>
               meeting(s)
             </Button>
           </div>
-          <div ref={scrollContainerRef} className="flex flex-1 min-h-0 flex-col gap-3 ">
+          <div ref={scrollContainerRef} className="vm-list flex flex-1 min-h-0 flex-col gap-3 ">
             {isPendingOnglingMeeting ? (
-              <div className="flex items-center justify-center p-5">
+              <div className="vm-loading flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
             ) : isErrorOngoingMeeting ? (
@@ -279,27 +279,27 @@ const OngoingMeetings = () => {
                 return (
                   <div
                     key={meeting?.meetingId}
-                    className="flex flex-col gap-3 rounded-xl border border-gray-100 bg-white p-5 shadow-[1px_1px_5px_rgba(0,0,0,0.05)] sm:flex-row sm:items-center sm:justify-between"
+                    className={`vm-card ${isActive ? 'is-live' : ''} flex flex-col gap-3 rounded-xl border border-gray-100 bg-white p-5 shadow-[1px_1px_5px_rgba(0,0,0,0.05)] sm:flex-row sm:items-center sm:justify-between`}
                     onClick={() => setSelectedMeeting(meeting)}
                   >
-                    <div className="flex w-full min-w-0 items-start">
-                      <div className="flex gap-4 items-center">
-                        <div className="rounded-lg min-h-11 min-w-11 max-w-11 max-h-11 flex flex-col justify-center items-center text-ucass-active bg-ucass-active-bg">
-                          <div className="text-[11px] uppercase font-medium ">
+                    <div className="vm-card-main flex w-full min-w-0 items-start">
+                      <div className="vm-card-lead flex gap-4 items-center">
+                        <div className="vm-date rounded-lg min-h-11 min-w-11 max-w-11 max-h-11 flex flex-col justify-center items-center text-ucass-active bg-ucass-active-bg">
+                          <div className="vm-date-month text-[11px] uppercase font-medium ">
                             {formattedDate?.month || ''}
                           </div>
-                          <div className="text-sm uppercase font-extrabold leading-4">
+                          <div className="vm-date-day text-sm uppercase font-extrabold leading-4">
                             {formattedDate?.day}
                           </div>
                         </div>
-                        <div className="flex min-w-0 flex-col gap-1">
-                          <div className="flex items-center flex-wrap gap-2">
-                            <h4 className="min-w-0 text-md font-semibold break-words">
+                        <div className="vm-card-body flex min-w-0 flex-col gap-1">
+                          <div className="vm-card-titlerow flex items-center flex-wrap gap-2">
+                            <h4 className="vm-card-title min-w-0 text-md font-semibold break-words">
                               {meeting?.name || 'Meeting Name'}
                             </h4>
                           </div>
-                          <div className="flex flex-wrap gap-2 w-full items-center text-gray-600">
-                            <div className="flex items-center gap-1 text-[11px]">
+                          <div className="vm-meta flex flex-wrap gap-2 w-full items-center text-gray-600">
+                            <div className="vm-meta-time flex items-center gap-1 text-[11px]">
                               <Clock4Icon className="w-3 h-3" />
                               <div className="flex">
                                 {getAbbreviationByTimeZone(meeting?.timezone)}{' '}
@@ -308,7 +308,7 @@ const OngoingMeetings = () => {
                               </div>
                             </div>
                             <div
-                              className="flex items-center cursor-pointer"
+                              className="vm-avatars flex items-center cursor-pointer"
                               onClick={() => {
                                 if (!meetingMembers.length) return;
                                 setModalState({ meetingInvites: true });
@@ -319,7 +319,7 @@ const OngoingMeetings = () => {
                                 ? previewMembers?.map((member: any, memberIndex: number) => (
                                     <div
                                       key={`${member?.userId || member?.user_uuid || member?.email || memberIndex}`}
-                                      className={`min-w-6 min-h-6 max-w-6 max-h-6 flex justify-center items-center rounded-full font-medium text-[10px] border-2 border-white ${MEMBER_AVATAR_TONE_CLASSES[memberIndex % MEMBER_AVATAR_TONE_CLASSES.length]} ${memberIndex === 0 ? '' : '-ml-2'}`}
+                                      className={`vm-avatar min-w-6 min-h-6 max-w-6 max-h-6 flex justify-center items-center rounded-full font-medium text-[10px] border-2 border-white ${MEMBER_AVATAR_TONE_CLASSES[memberIndex % MEMBER_AVATAR_TONE_CLASSES.length]} ${memberIndex === 0 ? '' : '-ml-2'}`}
                                       title={getMemberName(member)}
                                     >
                                       {getMemberInitial(member)}
@@ -327,12 +327,12 @@ const OngoingMeetings = () => {
                                   ))
                                 : null}
                               {remainingMembersCount > 0 && (
-                                <div className="min-w-6 min-h-6 max-w-6 max-h-6 flex justify-center items-center rounded-full text-gray-600 font-medium bg-gray-200 text-[10px] border-2 border-white -ml-2">
+                                <div className="vm-avatar vm-avatar-more min-w-6 min-h-6 max-w-6 max-h-6 flex justify-center items-center rounded-full text-gray-600 font-medium bg-gray-200 text-[10px] border-2 border-white -ml-2">
                                   +{remainingMembersCount}
                                 </div>
                               )}
                             </div>
-                            <div className="flex items-center gap-1 text-[11px]">
+                            <div className="vm-meta-count flex items-center gap-1 text-[11px]">
                               <div className="flex">
                                 {formatMemberCountLabel(
                                   nonGuestMembers.length,
@@ -342,9 +342,9 @@ const OngoingMeetings = () => {
                                 , {formatMemberCountLabel(guestMembers.length, 'guest', 'guests')}
                               </div>
                             </div>
-                            <div className="flex items-center gap-1 text-[11px] ml-2">
-                              <div className="flex text-gray-500">Host :</div>
-                              <div className="min-w-6 min-h-6 max-h-6 flex justify-center items-center rounded-sm text-primary font-medium bg-ucass-active-bg text-[10px] border border-ucass-active/20 px-2">
+                            <div className="vm-host flex items-center gap-1 text-[11px] ml-2">
+                              <div className="vm-host-label flex text-gray-500">Host :</div>
+                              <div className="vm-host-pill min-w-6 min-h-6 max-h-6 flex justify-center items-center rounded-sm text-primary font-medium bg-ucass-active-bg text-[10px] border border-ucass-active/20 px-2">
                                 {hostLabel}
                               </div>
                             </div>
@@ -352,7 +352,7 @@ const OngoingMeetings = () => {
                         </div>
                       </div>
                     </div>
-                    <div className="flex w-full items-center justify-start gap-2 sm:w-auto sm:justify-end">
+                    <div className="vm-actions flex w-full items-center justify-start gap-2 sm:w-auto sm:justify-end">
                       {/* <Button
                         variant="outline"
                         className="h-8 min-h-8 rounded-xl border-primary px-4 text-primary hover:bg-primary/5"
@@ -370,7 +370,7 @@ const OngoingMeetings = () => {
                       {shouldShowEndMeeting ? (
                         <Button
                           variant="destructiveOutline"
-                          className="h-9 min-h-9 rounded-xl border-[#9a2438] bg-white px-4 text-[#9a2438] hover:bg-[#9a2438]/5"
+                          className="vm-btn vm-btn-danger h-9 min-h-9 rounded-xl border-[#9a2438] bg-white px-4 text-[#9a2438] hover:bg-[#9a2438]/5"
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -389,7 +389,7 @@ const OngoingMeetings = () => {
                         </Button>
                       ) : shouldShowJoinMeeting ? (
                         <Button
-                          className="h-9 min-h-9 rounded-xl bg-[#12b981] border border-[#12b981] px-6 text-white hover:bg-[#0fa271]"
+                          className="vm-btn vm-btn-go h-9 min-h-9 rounded-xl bg-[#12b981] border border-[#12b981] px-6 text-white hover:bg-[#0fa271]"
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
@@ -402,7 +402,7 @@ const OngoingMeetings = () => {
                       ) : null}
                       <DropdownMenu>
                         <DropdownMenuTrigger
-                          className="focus:outline-0 border border-gray-200 cursor-pointer flex items-center justify-center rounded-xl w-9 h-9 min-h-9 bg-[#f7f9fc] text-gray-900/80 hover:bg-gray-100 hover:text-gray-600"
+                          className="vm-kebab focus:outline-0 border border-gray-200 cursor-pointer flex items-center justify-center rounded-xl w-9 h-9 min-h-9 bg-[#f7f9fc] text-gray-900/80 hover:bg-gray-100 hover:text-gray-600"
                           onClick={(event) => event.stopPropagation()}
                         >
                           <Icon name="MenuDots" className="w-5 h-5 " />
@@ -410,7 +410,7 @@ const OngoingMeetings = () => {
                         <DropdownMenuContent
                           align="end"
                           sideOffset={8}
-                          className="min-w-[142px] overflow-hidden rounded-[12px] border border-[#e5e7eb] bg-white p-0 shadow-[0_6px_14px_rgba(15,23,42,0.12)]"
+                          className="mcm-video-area vm-menu min-w-[142px] overflow-hidden rounded-[12px] border border-[#e5e7eb] bg-white p-0 shadow-[0_6px_14px_rgba(15,23,42,0.12)]"
                         >
                           <DropdownMenuItem
                             className="h-10 rounded-none px-4 text-[15px] font-normal leading-none text-[#1f2937] hover:bg-[#f3f4f6] focus:bg-[#f3f4f6]"
@@ -449,17 +449,17 @@ const OngoingMeetings = () => {
                 );
               })
             ) : (
-              <div className="w-full max-w-96 min-h-52  p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
-                <img src={NotFound} alt="" className="min-w-28 w-28" />
-                <p className="flex items-center justify-center text-gray-900 font-medium">
+              <div className="vm-empty w-full max-w-96 min-h-52  p-4 rounded-lg   m-auto border border-gray-100 flex flex-col items-center justify-center gap-2">
+                <img src={NotFound} alt="" className="vm-empty-art min-w-28 w-28" />
+                <p className="vm-empty-title flex items-center justify-center text-gray-900 font-medium">
                   No active meetings right now
                 </p>
-                <p className="text-sm text-gray-700">Start a meeting to begin a video call.</p>
+                <p className="vm-empty-desc text-sm text-gray-700">Start a meeting to begin a video call.</p>
               </div>
             )}
             {/* Loading indicator for next page */}
             {isFetchingNextPage && (
-              <div className="flex items-center justify-center p-5">
+              <div className="vm-loading flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
             )}

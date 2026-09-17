@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import TableManager from '@/components/custom/table-manager.tsx';
 import '@/components/custom/calendar-component/styles.css';
+import './calendar-page.css';
 import CustomTuiCalendar from '@/components/custom/calendar-component/CustomTuiCalendar.tsx';
 import { CalendarRef } from '@/components/custom/calendar-component/constants.ts';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.js';
@@ -33,7 +34,7 @@ import {
 import moment from 'moment';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { handleAlert } from '@/lib/utils.ts';
+import { capitalizeFirstLetter, handleAlert } from '@/lib/utils.ts';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import ScheduleModal from './Modal/index.tsx';
 
@@ -686,7 +687,7 @@ const CalendarPage = () => {
           const createdAt = row.original?.createdAt;
           return (
             <div
-              className="flex flex-col cursor-pointer"
+              className="mcm-cal__cell-stack flex flex-col cursor-pointer"
               // onClick={() => handleTodayTaskClick(row.original)}
             >
               <span className="text-xs text-slate-600">
@@ -704,7 +705,8 @@ const CalendarPage = () => {
         accessorKey: 'name',
         cell: ({ row }: any) => (
           <span
-            className="min-w-0 truncate inline-block sm:max-w-25 xl:max-w-40 xxl:max-w-50 text-xs font-medium text-slate-900 cursor-pointer"
+            className="mcm-cal__cell-title cursor-pointer"
+            title={row.original.name}
             // onClick={() => handleTodayTaskClick(row.original)}
           >
             {row.original.name}
@@ -716,10 +718,14 @@ const CalendarPage = () => {
         accessorKey: 'category',
         cell: ({ row }: any) => (
           <span
-            className="text-xs text-slate-600 cursor-pointer"
+            className="mcm-cal__pill cursor-pointer"
+            data-tone={
+              String(row.original?.category || '').toUpperCase() === 'EVENT' ? 'primary' : 'success'
+            }
             // onClick={() => handleTodayTaskClick(row.original)}
           >
-            {String(row.original?.category || '-')?.toUpperCase()}
+            {/* Display text only - the stored category stays upper case. */}
+            {capitalizeFirstLetter(String(row.original?.category || '-'))}
           </span>
         ),
       },
@@ -752,7 +758,7 @@ const CalendarPage = () => {
           const isToday = start?.isSame(moment(), 'day');
           return (
             <div
-              className="flex flex-col cursor-pointer"
+              className="mcm-cal__cell-stack flex flex-col cursor-pointer"
               // onClick={() => handleTodayTaskClick(row.original)}
             >
               <span className="text-xs font-medium text-slate-700">
@@ -827,7 +833,7 @@ const CalendarPage = () => {
                     e.stopPropagation();
                     onOpenAssignMember(row.original);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--primary)]/10 text-[var(--primary)] text-[11px] font-bold uppercase tracking-wider hover:bg-[var(--primary)]/20 transition-all active:scale-95 border border-[var(--primary)]/20"
+                  className="mcm-cal__assign inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--primary)]/10 text-[var(--primary)] text-[11px] font-bold uppercase tracking-wider hover:bg-[var(--primary)]/20 transition-all active:scale-95 border border-[var(--primary)]/20"
                 >
                   <Plus className="w-3 h-3" />
                   Assign
@@ -850,13 +856,8 @@ const CalendarPage = () => {
           return (
             <div>
               <span
-                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                  isCompleted
-                    ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
-                    : isOverdue
-                      ? 'bg-rose-50 text-rose-600 border border-rose-100'
-                      : 'bg-amber-50 text-amber-600 border border-amber-100'
-                }`}
+                className="mcm-cal__pill mcm-cal__pill--dot"
+                data-tone={isCompleted ? 'success' : isOverdue ? 'danger' : 'amber'}
               >
                 {isCompleted ? 'Completed' : isOverdue ? 'Overdue' : 'Scheduled'}
               </span>
@@ -906,6 +907,7 @@ const CalendarPage = () => {
             >
               <button
                 disabled={isDisabled}
+                aria-label="Make call"
                 onClick={() => {
                   if (schedule.details?.contactPhone) {
                     makeCall(schedule?.details?.contactPhone, {
@@ -915,7 +917,7 @@ const CalendarPage = () => {
                     handleAlert({ text: 'Phone number not available', type: 'error' });
                   }
                 }}
-                className={`cursor-pointer h-8 w-8 inline-flex items-center justify-center rounded-full transition-all shadow-sm ${
+                className={`mcm-cal__call-btn cursor-pointer h-8 w-8 inline-flex items-center justify-center rounded-full transition-all shadow-sm ${
                   isDisabled
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-60'
                     : 'bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20 active:scale-90'
@@ -937,7 +939,10 @@ const CalendarPage = () => {
             <div className="text-right" onClick={(e) => e.stopPropagation()}>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-slate-100 text-slate-500">
+                  <button
+                    aria-label="More actions"
+                    className="mcm-cal__icon-btn mcm-cal__icon-btn--ghost h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-slate-100 text-slate-500"
+                  >
                     <MoreHorizontal className="h-4 w-4" />
                   </button>
                 </DropdownMenuTrigger>
@@ -1049,151 +1054,163 @@ const CalendarPage = () => {
     ],
   );
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto overflow-x-hidden p-3 lg:overflow-hidden">
-      <div className="rounded-lg bg-white border border-slate-200 overflow-visible lg:overflow-hidden">
+    <div className="mcm-cal flex h-full min-h-0 w-full flex-col overflow-y-auto overflow-x-hidden p-3 lg:overflow-hidden">
+      <div className="mcm-cal__shell rounded-lg bg-white border border-slate-200 overflow-visible lg:overflow-hidden">
         {/* 260px fit the month/year picker only for short names ("May 2026") -
             "September" and "November" pushed the nav arrows past this
             column's own right border. 288px gives the longest month name
             room without a fight over a handful of pixels every month. */}
-        <div className="grid grid-cols-1 lg:grid-cols-[288px_1fr] min-h-[calc(100vh-88px)] overflow-visible lg:overflow-hidden">
-          <aside className="border-r border-slate-200 bg-slate-50 p-4">
-            <div className="relative mb-3">
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={handleMiniMonthClick}
-                    className="cursor-pointer inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-sm font-semibold text-slate-900 hover:bg-slate-100"
-                  >
-                    {miniCurrentDate.format('MMMM')}
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleMiniYearClick}
-                    className="cursor-pointer inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-sm font-semibold text-slate-900 hover:bg-slate-100"
-                  >
-                    {miniCurrentDate.format('YYYY')}
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
-                  </button>
+        <div className="mcm-cal__grid grid grid-cols-1 lg:grid-cols-[288px_1fr] min-h-[calc(100vh-88px)] overflow-visible lg:overflow-hidden">
+          <aside className="mcm-cal__side border-r border-slate-200 bg-slate-50 p-4">
+            <div className="mcm-cal__card mcm-cal__mini">
+              <div className="mcm-cal__mini-head relative mb-3">
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleMiniMonthClick}
+                      className="mcm-cal__select cursor-pointer inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                    >
+                      {miniCurrentDate.format('MMMM')}
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleMiniYearClick}
+                      className="mcm-cal__select cursor-pointer inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                    >
+                      {miniCurrentDate.format('YYYY')}
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Previous month"
+                      className="mcm-cal__icon-btn h-7 w-7 rounded-md border border-slate-200 bg-white grid place-items-center hover:bg-slate-100 cursor-pointer"
+                      onClick={() => {
+                        syncBigCalendarToDate(miniCurrentDate.clone().subtract(1, 'month'));
+                        setMiniPickerOpen(false);
+                      }}
+                    >
+                      <ArrowLeft className="w-4 h-4 text-slate-700" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next month"
+                      className="mcm-cal__icon-btn h-7 w-7 rounded-md border border-slate-200 bg-white grid place-items-center hover:bg-slate-100 cursor-pointer"
+                      onClick={() => {
+                        syncBigCalendarToDate(miniCurrentDate.clone().add(1, 'month'));
+                        setMiniPickerOpen(false);
+                      }}
+                    >
+                      <ArrowRight className="w-4 h-4 text-slate-700" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    className="h-7 w-7 rounded-md border border-slate-200 bg-white grid place-items-center hover:bg-slate-100 cursor-pointer"
-                    onClick={() => {
-                      syncBigCalendarToDate(miniCurrentDate.clone().subtract(1, 'month'));
-                      setMiniPickerOpen(false);
-                    }}
-                  >
-                    <ArrowLeft className="w-4 h-4 text-slate-700" />
-                  </button>
-                  <button
-                    type="button"
-                    className="h-7 w-7 rounded-md border border-slate-200 bg-white grid place-items-center hover:bg-slate-100 cursor-pointer"
-                    onClick={() => {
-                      syncBigCalendarToDate(miniCurrentDate.clone().add(1, 'month'));
-                      setMiniPickerOpen(false);
-                    }}
-                  >
-                    <ArrowRight className="w-4 h-4 text-slate-700" />
-                  </button>
-                </div>
+
+                {miniPickerOpen && (
+                  <div className="mcm-cal__picker absolute z-30 mt-2 w-full rounded-xl border border-slate-200 bg-white shadow-lg">
+                    {miniPickerMode === 'year' ? (
+                      <div className="p-2">
+                        <p className="px-1 pb-2 text-sm font-semibold text-slate-500  tracking-wide">
+                          Select Year
+                        </p>
+                        <div className="grid grid-cols-3 gap-1 max-h-48 overflow-y-auto pr-1">
+                          {miniYearOptions.map((year) => (
+                            <button
+                              key={year}
+                              type="button"
+                              onClick={() => handleMiniYearSelect(year)}
+                              className={`mcm-cal__picker-opt cursor-pointer rounded-md px-2 py-1.5 text-sm font-medium transition ${
+                                miniPickerSelectedYear === year
+                                  ? 'is-active bg-[var(--primary)] text-white'
+                                  : 'text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              {year}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-2">
+                        <div className="mb-2 flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={() => setMiniPickerMode('year')}
+                            className="cursor-pointer text-sm font-semibold text-slate-600 hover:text-slate-900"
+                          >
+                            Change Year
+                          </button>
+                          <span className="text-sm font-semibold text-slate-800">
+                            {miniPickerSelectedYear}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {miniMonthOptions.map((monthName, monthIndex) => (
+                            <button
+                              key={monthName}
+                              type="button"
+                              onClick={() => handleMiniMonthSelect(monthIndex)}
+                              className={`mcm-cal__picker-opt cursor-pointer rounded-md px-2 py-1.5 text-sm font-medium transition ${
+                                miniCurrentDate.year() === miniPickerSelectedYear &&
+                                miniCurrentDate.month() === monthIndex
+                                  ? 'is-active bg-[var(--primary)] text-white'
+                                  : 'text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              {monthName.slice(0, 3)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {miniPickerOpen && (
-                <div className="absolute z-30 mt-2 w-full rounded-xl border border-slate-200 bg-white shadow-lg">
-                  {miniPickerMode === 'year' ? (
-                    <div className="p-2">
-                      <p className="px-1 pb-2 text-sm font-semibold text-slate-500  tracking-wide">
-                        Select Year
-                      </p>
-                      <div className="grid grid-cols-3 gap-1 max-h-48 overflow-y-auto pr-1">
-                        {miniYearOptions.map((year) => (
-                          <button
-                            key={year}
-                            type="button"
-                            onClick={() => handleMiniYearSelect(year)}
-                            className={`cursor-pointer rounded-md px-2 py-1.5 text-sm font-medium transition ${
-                              miniPickerSelectedYear === year
-                                ? 'bg-[var(--primary)] text-white'
-                                : 'text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            {year}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-2">
-                      <div className="mb-2 flex items-center justify-between">
-                        <button
-                          type="button"
-                          onClick={() => setMiniPickerMode('year')}
-                          className="cursor-pointer text-sm font-semibold text-slate-600 hover:text-slate-900"
-                        >
-                          Change Year
-                        </button>
-                        <span className="text-sm font-semibold text-slate-800">
-                          {miniPickerSelectedYear}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {miniMonthOptions.map((monthName, monthIndex) => (
-                          <button
-                            key={monthName}
-                            type="button"
-                            onClick={() => handleMiniMonthSelect(monthIndex)}
-                            className={`cursor-pointer rounded-md px-2 py-1.5 text-sm font-medium transition ${
-                              miniCurrentDate.year() === miniPickerSelectedYear &&
-                              miniCurrentDate.month() === monthIndex
-                                ? 'bg-[var(--primary)] text-white'
-                                : 'text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            {monthName.slice(0, 3)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-7 gap-1 text-[11px] text-slate-500 mb-2">
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-                <span key={day} className="text-center font-medium">
-                  {day}
-                </span>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 gap-1 mb-5">
-              {miniCalendarDays.map((item) => {
-                const isDisabled = isMiniDateDisabled(item.date);
-                return (
-                  <button
-                    key={item.date.format('YYYY-MM-DD')}
-                    type="button"
-                    disabled={isDisabled}
-                    onClick={() => handleMiniDateClick(item.date)}
-                    className={`h-7 w-7 rounded-full grid place-items-center text-xs transition ${
-                      item.isToday
-                        ? 'bg-[var(--primary)] text-white font-semibold'
-                        : item.isCurrentMonth
-                          ? 'text-slate-800'
-                          : 'text-slate-400'
-                    } ${
-                      isDisabled
-                        ? 'opacity-45 cursor-not-allowed'
-                        : 'cursor-pointer hover:bg-[var(--primary)]/10 hover:text-[var(--primary)]'
-                    }`}
-                  >
-                    {item.date.date()}
-                  </button>
-                );
-              })}
+              <div className="mcm-cal__dow grid grid-cols-7 gap-1 text-[11px] text-slate-500 mb-2">
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                  <span key={day} className="text-center font-medium">
+                    {day}
+                  </span>
+                ))}
+              </div>
+              <div className="mcm-cal__days grid grid-cols-7 gap-1 mb-5">
+                {miniCalendarDays.map((item) => {
+                  const isDisabled = isMiniDateDisabled(item.date);
+                  return (
+                    <button
+                      key={item.date.format('YYYY-MM-DD')}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => handleMiniDateClick(item.date)}
+                      /* Styling hooks only: these read the same values the
+                       classes below already use, plus the date the main
+                       calendar is showing, so the stylesheet can tell
+                       today, the shown day and other months apart. */
+                      data-today={item.isToday || undefined}
+                      data-outside={!item.isCurrentMonth || undefined}
+                      data-selected={item.date.isSame(miniCurrentDate, 'day') || undefined}
+                      aria-current={item.isToday ? 'date' : undefined}
+                      className={`mcm-cal__day h-7 w-7 rounded-full grid place-items-center text-xs transition ${
+                        item.isToday
+                          ? 'bg-[var(--primary)] text-white font-semibold'
+                          : item.isCurrentMonth
+                            ? 'text-slate-800'
+                            : 'text-slate-400'
+                      } ${
+                        isDisabled
+                          ? 'opacity-45 cursor-not-allowed'
+                          : 'cursor-pointer hover:bg-[var(--primary)]/10 hover:text-[var(--primary)]'
+                      }`}
+                    >
+                      {item.date.date()}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <button
@@ -1204,55 +1221,70 @@ const CalendarPage = () => {
                   return prev;
                 });
               }}
-              className="mt-4 flex w-full items-center justify-between rounded-xl bg-[var(--primary)]  px-4 py-3 text-sm font-semibold text-white shadow-lg transition-all hover:opacity-90 active:scale-95 cursor-pointer"
+              className="mcm-cal__tasks-btn mt-4 flex w-full items-center justify-between rounded-xl bg-[var(--primary)]  px-4 py-3 text-sm font-semibold text-white shadow-lg transition-all hover:opacity-90 active:scale-95 cursor-pointer"
             >
-              <span>Tasks List View</span>
+              <span className="mcm-cal__tasks-btn-label">
+                <ListTodo className="h-4 w-4" aria-hidden />
+                Tasks List View
+              </span>
               <ArrowRight className="h-4 w-4" />
             </button>
 
-            <div className="flex items-center justify-between mb-3 mt-4">
-              <p className="text-sm font-semibold text-slate-800">Today Events</p>
-              <span className="text-xs text-slate-500">{todayEventSchedules?.length || 0}</span>
-            </div>
-            <div className="space-y-2 max-h-[calc(100vh-474px)] overflow-y-auto pr-1">
-              {todayEventSchedules?.map((schedule: Schedule) => {
-                const itemCategory = String(schedule?.raw?.category || '')?.toUpperCase();
-                const isEvent = itemCategory === 'EVENT';
-                return (
-                  <button
-                    key={schedule.id}
-                    type="button"
-                    onClick={() => handleTodayTaskClick(schedule)}
-                    className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 text-left hover:border-[var(--primary)] hover:shadow-md transition-all duration-200 group"
-                  >
-                    <div className="flex items-start gap-2">
-                      {isEvent ? (
-                        <CalendarClock className="w-4 h-4 mt-0.5 text-[var(--primary)] shrink-0" />
-                      ) : (
-                        <ListTodo className="w-4 h-4 mt-0.5 text-[var(--primary)] shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 truncate">
-                          {schedule.title}
-                        </p>
-                        <p className="text-[11px] text-[var(--primary)]">
-                          {moment(schedule.start).format('hh:mm A')} -{' '}
-                          {moment(schedule.end).format('hh:mm A')}
-                        </p>
+            <div className="mcm-cal__card mcm-cal__today">
+              <div className="mcm-cal__section-head flex items-center justify-between mb-3 mt-4">
+                <p className="mcm-cal__section-title text-sm font-semibold text-slate-800">
+                  Today Events
+                </p>
+                <span
+                  className="mcm-cal__count text-xs text-slate-500"
+                  data-empty={!todayEventSchedules?.length || undefined}
+                >
+                  {todayEventSchedules?.length || 0}
+                </span>
+              </div>
+              <div className="mcm-cal__events space-y-2 max-h-[calc(100vh-474px)] overflow-y-auto pr-1">
+                {todayEventSchedules?.map((schedule: Schedule) => {
+                  const itemCategory = String(schedule?.raw?.category || '')?.toUpperCase();
+                  const isEvent = itemCategory === 'EVENT';
+                  return (
+                    <button
+                      key={schedule.id}
+                      type="button"
+                      onClick={() => handleTodayTaskClick(schedule)}
+                      className="mcm-cal__event w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 text-left hover:border-[var(--primary)] hover:shadow-md transition-all duration-200 group"
+                    >
+                      <div className="flex items-start gap-2">
+                        {isEvent ? (
+                          <CalendarClock className="w-4 h-4 mt-0.5 text-[var(--primary)] shrink-0" />
+                        ) : (
+                          <ListTodo className="w-4 h-4 mt-0.5 text-[var(--primary)] shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {schedule.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--primary)]">
+                            {moment(schedule.start).format('hh:mm A')} -{' '}
+                            {moment(schedule.end).format('hh:mm A')}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                );
-              })}
-              {!isTodayTaskListLoading && todayEventSchedules?.length === 0 && (
-                <div className="rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-500 text-center bg-white">
-                  No events for today.
-                </div>
-              )}
+                    </button>
+                  );
+                })}
+                {!isTodayTaskListLoading && todayEventSchedules?.length === 0 && (
+                  <div className="mcm-cal__empty rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-500 text-center bg-white">
+                    <span className="mcm-cal__empty-icon" aria-hidden>
+                      <CalendarClock className="h-4 w-4" />
+                    </span>
+                    <span>No events for today.</span>
+                  </div>
+                )}
+              </div>
             </div>
           </aside>
 
-          <section className="min-h-0 p-2">
+          <section className="mcm-cal__main min-h-0 p-2">
             <div
               className={
                 mainView === 'calendar' ? 'block h-auto lg:h-full' : 'hidden h-auto lg:h-full'
@@ -1283,13 +1315,20 @@ const CalendarPage = () => {
               />
             </div>
 
-            <div className={mainView === 'task-list' ? 'block p-1 pt-0' : 'hidden p-3'}>
+            <div
+              className={
+                mainView === 'task-list'
+                  ? 'mcm-cal__tasks block p-1 pt-0'
+                  : 'mcm-cal__tasks hidden p-3'
+              }
+            >
               <div className="">
-                <div className="flex flex-col sm:flex-row gap-4 sm:items-center sm:justify-between pb-1">
+                <div className="mcm-cal__tasks-head flex flex-col sm:flex-row gap-4 sm:items-center sm:justify-between pb-1">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        aria-label="Back to calendar"
                         onClick={() => {
                           setMainView('calendar');
                           setSearchParams((prev) => {
@@ -1297,11 +1336,11 @@ const CalendarPage = () => {
                             return prev;
                           });
                         }}
-                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition cursor-pointer"
+                        className="mcm-cal__icon-btn p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition cursor-pointer"
                       >
                         <ArrowLeft className="h-4 w-4 text-slate-600" />
                       </button>
-                      <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                      <h2 className="mcm-cal__title text-xl font-bold text-slate-900 tracking-tight">
                         Task Listing
                       </h2>
                     </div>
@@ -1313,7 +1352,7 @@ const CalendarPage = () => {
                         setEvent({ category: 'task', start: new Date() });
                         setModal(true);
                       }}
-                      className="cursor-pointer flex items-center justify-center gap-1.5 px-4 h-9 bg-[var(--primary)] hover:bg-[var(--primary)]/90 text-white rounded-lg text-sm font-semibold shadow-sm transition-all"
+                      className="mcm-cal__btn-primary cursor-pointer flex items-center justify-center gap-1.5 px-4 h-9 bg-[var(--primary)] hover:bg-[var(--primary)]/90 text-white rounded-lg text-sm font-semibold shadow-sm transition-all"
                     >
                       <Plus className="w-4 h-4 shrink-0" />
                       <span>Add Task</span>
@@ -1322,21 +1361,24 @@ const CalendarPage = () => {
                     <Button
                       type="button"
                       variant="outline"
+                      aria-label="Filter tasks"
+                      aria-pressed={showFilter}
                       onClick={() => setShowFilter(!showFilter)}
-                      className="cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
+                      className="mcm-cal__icon-btn mcm-cal__icon-btn--lg cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
                     >
                       <FilterIcon className="w-5 h-5" />
                     </Button>
 
-                    <div className="inline-flex h-11 items-center rounded-xl border border-slate-200 bg-white p-1">
+                    <div className="mcm-cal__segmented inline-flex h-11 items-center rounded-xl border border-slate-200 bg-white p-1">
                       <button
                         type="button"
                         aria-label="List view"
                         title="List view"
+                        aria-pressed={taskViewMode === 'list'}
                         onClick={() => setTaskViewMode('list')}
                         className={`cursor-pointer inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm font-medium transition ${
                           taskViewMode === 'list'
-                            ? 'bg-[var(--primary)] text-white'
+                            ? 'is-active bg-[var(--primary)] text-white'
                             : 'text-slate-700 hover:bg-slate-100'
                         }`}
                       >
@@ -1346,10 +1388,11 @@ const CalendarPage = () => {
                         type="button"
                         aria-label="Grid view"
                         title="Grid view"
+                        aria-pressed={taskViewMode === 'grid'}
                         onClick={() => setTaskViewMode('grid')}
                         className={`cursor-pointer inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm font-medium transition ${
                           taskViewMode === 'grid'
-                            ? 'bg-[var(--primary)] text-white'
+                            ? 'is-active bg-[var(--primary)] text-white'
                             : 'text-slate-700 hover:bg-slate-100'
                         }`}
                       >
@@ -1373,10 +1416,10 @@ const CalendarPage = () => {
                 </div>
               )} */}
               {showFilter ? (
-                <div className="flex flex-wrap items-center justify-end gap-3 pb-3">
+                <div className="mcm-cal__filters flex flex-wrap items-center justify-end gap-3 pb-3">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-slate-500">Created On:</span>
-                    <div className="sm:h-11 flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/30 px-4 py-1.5 sm:py-0 transition-all hover:border-[var(--primary)]/30 hover:bg-white">
+                    <div className="mcm-cal__range sm:h-11 flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/30 px-4 py-1.5 sm:py-0 transition-all hover:border-[var(--primary)]/30 hover:bg-white">
                       <div className="inline-flex items-center gap-2.5">
                         <label
                           className="text-[10px] font-bold uppercase tracking-widest text-slate-400"
@@ -1436,7 +1479,7 @@ const CalendarPage = () => {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-slate-500">Schedule Date:</span>
-                    <div className="sm:h-11 flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/30 px-4 py-1.5 sm:py-0 transition-all hover:border-[var(--primary)]/30 hover:bg-white">
+                    <div className="mcm-cal__range sm:h-11 flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/30 px-4 py-1.5 sm:py-0 transition-all hover:border-[var(--primary)]/30 hover:bg-white">
                       <div className="inline-flex items-center gap-2.5">
                         <label
                           className="text-[10px] font-bold uppercase tracking-widest text-slate-400"
@@ -1498,7 +1541,7 @@ const CalendarPage = () => {
                         setTaskListDateRange({ from: '', to: '' });
                         setCreatedDateRange({ from_created: '', to_created: '' });
                       }}
-                      className="h-11 inline-flex items-center gap-1.5 px-4 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 text-xs font-semibold hover:bg-slate-100 hover:text-slate-900 transition-all active:scale-95 cursor-pointer animate-fade-in"
+                      className="mcm-cal__reset h-11 inline-flex items-center gap-1.5 px-4 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 text-xs font-semibold hover:bg-slate-100 hover:text-slate-900 transition-all active:scale-95 cursor-pointer animate-fade-in"
                     >
                       <X className="w-3.5 h-3.5" />
                       Reset
@@ -1507,7 +1550,7 @@ const CalendarPage = () => {
                 </div>
               ) : null}
 
-              <div className={taskViewMode === 'list' ? '' : 'hidden'}>
+              <div className={taskViewMode === 'list' ? 'mcm-cal__table' : 'mcm-cal__table hidden'}>
                 <TableManager
                   {...{
                     columns,
@@ -1536,9 +1579,9 @@ const CalendarPage = () => {
                     getRowClassName: (row: any) => {
                       const isNotCompleted = row.original?.status?.toUpperCase() !== 'COMPLETED';
                       if (isNotCompleted) {
-                        return 'bg-ucass-active-bg/50 hover:bg-ucass-active-bg/50 transition-colors';
+                        return 'mcm-cal__row bg-ucass-active-bg/50 hover:bg-ucass-active-bg/50 transition-colors';
                       }
-                      return 'hover:bg-slate-50/80 transition-colors';
+                      return 'mcm-cal__row mcm-cal__row--done hover:bg-slate-50/80 transition-colors';
                     },
                   }}
                 />
@@ -1556,7 +1599,7 @@ const CalendarPage = () => {
                           e.preventDefault();
                           setDetailsModal(transformEventTaskToSchedule(schedule));
                         }}
-                        className={`cursor-pointer rounded-xl border border-slate-200  p-4 text-left hover:border-cyan-300 hover:shadow-sm transition ${schedule?.category === 'TASK' && schedule?.status?.toUpperCase() !== 'COMPLETED' ? 'bg-ucass-active-bg/50 hover:bg-ucass-active-bg/5' : ''}`}
+                        className={`mcm-cal__task-card cursor-pointer rounded-xl border border-slate-200  p-4 text-left hover:border-cyan-300 hover:shadow-sm transition ${schedule?.category === 'TASK' && schedule?.status?.toUpperCase() !== 'COMPLETED' ? 'bg-ucass-active-bg/50 hover:bg-ucass-active-bg/5' : ''}`}
                       >
                         <div className="mb-3 flex items-start justify-between gap-2">
                           <h3 className="text-sm font-semibold text-slate-900 line-clamp-2">
@@ -1679,13 +1722,10 @@ const CalendarPage = () => {
                         </div>
                         <div className="mt-3 flex items-center justify-between">
                           <span
-                            className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold ${
-                              isEventItem
-                                ? 'bg-[var(--primary)]/10 text-[var(--primary)]'
-                                : 'bg-emerald-100 text-emerald-700'
-                            }`}
+                            className="mcm-cal__pill"
+                            data-tone={isEventItem ? 'primary' : 'success'}
                           >
-                            {itemCategory}
+                            {capitalizeFirstLetter(itemCategory)}
                           </span>
                           {/* <span className="text-[11px] font-medium text-slate-500">
                             Open details

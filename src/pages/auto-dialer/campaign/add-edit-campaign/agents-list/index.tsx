@@ -83,7 +83,7 @@ const FitChip = memo(({ rated, routing }: { rated?: RatedSkill[]; routing: any }
   return (
     <span
       title={title}
-      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${FIT_CLASS[stage]}`}
+      className={`mcm-cw-fit mcm-cw-fit--${stage} inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${FIT_CLASS[stage]}`}
     >
       {FIT_LABEL[stage]}
     </span>
@@ -214,8 +214,8 @@ MemberCheckboxCell.displayName = 'MemberCheckboxCell';
 const MemberNameCell = memo(({ data }: { data: IMEMBER }) => {
   const fullName = `${data?.first_name}${data?.last_name ? ` ${data?.last_name}` : ''}`;
   return (
-    <div className="flex items-center gap-2 w-full">
-      <div className="flex ">
+    <div className="mcm-cw-agent flex items-center gap-2 w-full">
+      <div className="mcm-cw-agent-avatar flex ">
         <CustomAvatar
           name={fullName}
           showPresence
@@ -226,17 +226,17 @@ const MemberNameCell = memo(({ data }: { data: IMEMBER }) => {
       <div className="flex flex-col w-full">
         <div className="flex items-center justify-between  gap-2">
           <div className="flex flex-col items-start ">
-            <p className="capitalize">{fullName}</p>
-            <small className="text-primary text-[10px]">
+            <p className="mcm-cw-agent-name capitalize">{fullName}</p>
+            <small className="mcm-cw-agent-role text-primary text-[10px]">
               {data?.custom_role_data?.name || data?.role_data?.name || data?.role}
             </small>
           </div>
-          <div className="flex items-center gap-1 text-gray-500">
+          <div className="mcm-cw-agent-ext flex items-center gap-1 text-gray-500">
             <Icon name="Grid" className="w-4 h-4 " />
             <div>{data?.extension}</div>
           </div>
         </div>
-        <p className="text-gray-500 flex justify-between">
+        <p className="mcm-cw-agent-email text-gray-500 flex justify-between">
           <div>{data?.email}</div>
         </p>
       </div>
@@ -416,14 +416,14 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
       .map((script: any) => ({ label: script?.name, value: script?._id }));
   }, [scriptList, dialMethod]);
   return (
-    <div className="flex h-[calc(100vh_-_22.5rem)] flex-col overflow-auto">
+    <div className="mcm-cw-body mcm-cw-body--team flex h-[calc(100vh_-_22.5rem)] flex-col overflow-auto">
       <div className="w-full mb-4">
         <TeamSkillRequirements dialMethod={dialMethod} />
       </div>
-      <div className="w-full">
-        <div className="w-full flex flex-row items-end gap-6 flex-wrap ">
+      <div className="mcm-cw-card mcm-cw-toolbar w-full">
+        <div className="mcm-cw-toolbar-row w-full flex flex-row items-end gap-6 flex-wrap ">
           {dialMethod === DIALER_TYPE.PREVIEW && (
-            <div className="flex items-center gap-3 pb-1">
+            <div className="mcm-cw-toggle flex items-center gap-3 pb-1">
               <h3 className="text-gray-900 font-semibold text-sm whitespace-nowrap" title="Agents may skip a lead without calling it">
                 Allow skipping a lead
               </h3>
@@ -436,7 +436,7 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
             </div>
           )}
           {dialMethod === DIALER_TYPE.PREVIEW && (
-            <div className="flex items-center gap-3 pb-1">
+            <div className="mcm-cw-toggle flex items-center gap-3 pb-1">
               <h3
                 className="text-gray-900 font-semibold text-sm whitespace-nowrap"
                 title="A lead whose contact names an owning agent is shown only to that agent. Leads with no owner go to anyone."
@@ -453,7 +453,7 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
           )}
 
           <div className="flex items-end gap-3 flex-wrap">
-            <div className="flex items-center gap-3 pb-1">
+            <div className="mcm-cw-toggle flex items-center gap-3 pb-1">
               <h3 className="text-gray-900 font-semibold text-sm whitespace-nowrap" title="Show the team a script to read during the call">
                 Show a script on calls
               </h3>
@@ -488,7 +488,7 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
           </div>
 
           {/* Skill filter and search on the right side */}
-          <div className="flex items-end gap-3 ml-auto flex-wrap">
+          <div className="mcm-cw-toolbar-filters flex items-end gap-3 ml-auto flex-wrap">
             <div className="w-[200px] sm:w-[230px]" title="Only people rated on this skill, best rated first">
               <CustomSelect
                 className="w-full"
@@ -500,7 +500,7 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
                 menuPlacement="auto"
               />
             </div>
-            <div className="relative w-full max-w-sm pb-0.5">
+            <div className="mcm-cw-search relative w-full max-w-sm pb-0.5">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
               <Input
                 type="text"
@@ -513,20 +513,20 @@ const AgentsList: FC<any> = ({ scriptList = [], dialMethod = DIALER_TYPE.PREVIEW
           </div>
         </div>
         {skillFilter?.value ? (
-          <p className="mt-2 text-xs text-gray-500">
+          <p className="mcm-cw-field-note mt-2 text-xs text-gray-500">
             Showing only people rated on this skill, best rated first. People already ticked stay on the team even when hidden by the filter.
           </p>
         ) : null}
       </div>
       {(errors?.members as any)?.message && (
-        <div className="flex gap-2 mt-2 mb-1">
+        <div className="mcm-cw-error flex gap-2 mt-2 mb-1">
           {errors?.members && (
             <p className="text-red-500 text-sm font-medium">{(errors?.members as any)?.message} </p>
           )}
         </div>
       )}
 
-      <div className="mt-3 flex-grow">
+      <div className="mcm-cw-table mt-3 flex-grow">
         <TableManager
           {...{
             columns,

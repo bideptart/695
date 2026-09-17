@@ -48,17 +48,17 @@ export const passwordValidationSchema = yup.object().shape({
   password: yup
     .string()
     .required('Password is required')
-    .min(8, 'Password must be at least 8 characters long')
+    .min(12, 'Password must be at least 12 characters long')
     /* The server's create validator refuses anything over 30
        (default-api UserValidator: `password: Joi.string().min(6).max(30)`).
        Without this the form accepted a 31-character password and the whole
        invite then failed on the server. */
     .max(30, 'Password can be at most 30 characters')
-    .matches(/^(?=.*[a-z])/, 'Password must contain at least one lowercase letter')
-    .matches(/^(?=.*[A-Z])/, 'Password must contain at least one uppercase letter')
-    .matches(/^(?=.*\d)/, 'Password must contain at least one number')
-    .matches(/^(?=.*[@$!%*?&])/, 'Password must contain at least one special character')
-    .matches(/^\S*$/, 'Password must not contain spaces'),
+    .test(
+      'no-edge-spaces',
+      'Password cannot start or end with a space',
+      (value) => !value || value === value.trim(),
+    ),
   confirm_password: yup
     .string()
     .required('Confirm password is required')
@@ -73,14 +73,22 @@ export const schemaValidationForAddIndividualPassword = yup.object().shape({
         password: yup
           .string()
           .required('Password is required')
-          .min(8, 'Password must be at least 8 characters long')
+          .min(12, 'Password must be at least 12 characters long')
           /* Same 30-character server ceiling as the shared password above. */
           .max(30, 'Password can be at most 30 characters')
-          .matches(/^(?=.*[a-z])/, 'Password must contain at least one lowercase letter')
-          .matches(/^(?=.*[A-Z])/, 'Password must contain at least one uppercase letter')
-          .matches(/^(?=.*\d)/, 'Password must contain at least one number')
-          .matches(/^(?=.*[@$!%*?&])/, 'Password must contain at least one special character')
-          .matches(/^\S*$/, 'Password must not contain spaces'),
+          .test(
+            'no-edge-spaces',
+            'Password cannot start or end with a space',
+            (value) => !value || value === value.trim(),
+          )
+          .test(
+            'not-email',
+            'Password cannot be the person\'s e-mail address',
+            function (value) {
+              const email = String(this.parent?.email || '').trim().toLowerCase();
+              return !value || !email || value.toLowerCase() !== email;
+            },
+          ),
         confirm_password: yup
           .string()
           .required('Confirm password is required')

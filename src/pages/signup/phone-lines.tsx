@@ -38,6 +38,12 @@ import NumberPicker from '@/components/numbers/number-picker';
 
 const PURCHASE_WINDOW_SECONDS = 2 * 60;
 
+/* The shelf hands out five, so five is the most sign-up can take in one pass.
+   Same number as `lookupInventory`'s default limit and the picker's - if one of
+   them moves they all have to, which is why it is named in each place rather
+   than left as a bare 5 in a JSX prop. */
+const MAX_SIGNUP_NUMBERS = 5;
+
 export const phoneLinesValidationSchema = yup.object({
   did_type: yup
     .object({
@@ -67,6 +73,14 @@ const initialValues = {
   region: { label: 'Select', value: '' },
   city: { label: 'Select', value: '' },
   did_number: { label: '', value: '' },
+  /* Every number the customer is taking. `did_number` stays as it was and holds
+     the first of them - it is the main number, the one that becomes the account
+     caller ID, and a good deal of this screen (the submit gate, the carrier
+     path, the confirm dialog) was written against it. Keeping it authoritative
+     for "the main one" and adding a list beside it is a smaller change than
+     rewriting those, and it keeps the single-number carrier flow working
+     untouched. */
+  did_numbers: [] as { label: string; value: string }[],
   groupId: { label: '', value: '', sku_id: '' },
   quantity: { label: 1, value: 1 },
   isQuantity: false,
@@ -135,6 +149,7 @@ const PhoneLines = () => {
     watchGroupId,
     watchQuantity,
     watchIsQuantity,
+    watchDIDNumbers,
   ] = watch([
     'location',
     'did_type',
@@ -144,7 +159,15 @@ const PhoneLines = () => {
     'groupId',
     'quantity',
     'isQuantity',
+    'did_numbers',
   ]);
+
+  /* Read through this everywhere rather than `watchDIDNumbers` directly: the
+     field starts undefined on the very first render and a `.length` on that is
+     a white screen at the top of sign-up. */
+  const selectedNumbers: { label: string; value: string }[] = Array.isArray(watchDIDNumbers)
+    ? watchDIDNumbers
+    : [];
 
   const planUuid = String(
     state?.planUuid ||
@@ -421,6 +444,7 @@ const PhoneLines = () => {
         }
 
         setValue('did_number', { label: '', value: '' }, { shouldValidate: false });
+        setValue('did_numbers', [], { shouldValidate: false });
         await refetchAvailableDids();
 
         if (isCancelled) return;
@@ -502,6 +526,24 @@ const PhoneLines = () => {
       // Straight to the confirm step - no reservation, for the reason above.
       setIsDIDBuy(true);
     }
+  };
+
+  /* Adding and removing from the chosen list, and keeping `did_number` pointed
+     at whichever one is currently first. Dropping the main number promotes the
+     next one rather than leaving the account without a caller ID. */
+  const toggleNumber = (item: { id: string; number: string }) => {
+    const id = String(item.id);
+    const already = selectedNumbers.some((n) => String(n.value) === id);
+    const next = already
+      ? selectedNumbers.filter((n) => String(n.value) !== id)
+      : selectedNumbers.length >= MAX_SIGNUP_NUMBERS
+        ? selectedNumbers
+        : [...selectedNumbers, { label: String(item.number), value: id }];
+
+    if (next === selectedNumbers) return;
+
+    setValue('did_numbers', next, { shouldValidate: true });
+    setValue('did_number', next[0] ?? { label: '', value: '' }, { shouldValidate: true });
   };
 
   const columns = [
@@ -590,10 +632,16 @@ const PhoneLines = () => {
   ];
 
   const isShowTable = selectedCountryIso && watchRegion?.value && watchCity?.value;
-  const showSubmitBtn = watchDIDNumber.value || (watchGroupId && watchIsQuantity);
+  /* One chosen number is enough to continue. The old gate also opened on the
+     quantity path, whose button could never be pressed because it required a
+     `did_number` that path never sets - so it only ever rendered a dead
+     control. It is gone; the quantity reservation is unreachable from this
+     screen and is not what "take five numbers" means here. */
+  const showSubmitBtn = selectedNumbers.length > 0;
 
   useEffect(() => {
     setValue('did_number', { label: '', value: '' });
+    setValue('did_numbers', []);
     if (didAvailableData?.length === 0) {
       setValue('isQuantity', true);
     } else {
@@ -615,6 +663,7 @@ const PhoneLines = () => {
     setValue('city', { label: 'Select', value: '' }, { shouldValidate: false });
     setValue('groupId', { label: '', value: '', sku_id: '' }, { shouldValidate: false });
     setValue('did_number', { label: '', value: '' }, { shouldValidate: false });
+    setValue('did_numbers', [], { shouldValidate: false });
     setFeatures([]);
   }, [locationOptions, setValue, watchLocation?.value]);
 
@@ -638,6 +687,7 @@ const PhoneLines = () => {
                     setValue('city', { label: 'Select', value: '' });
                     setValue('groupId', { label: '', value: '', sku_id: '' });
                     setValue('did_number', { label: '', value: '' });
+                    setValue('did_numbers', []);
                     setFeatures([]);
                   }}
                   value={watchLocation}
@@ -659,6 +709,7 @@ const PhoneLines = () => {
                     setValue('city', { label: 'Select', value: '' });
                     setValue('groupId', { label: '', value: '', sku_id: '' });
                     setValue('did_number', { label: '', value: '' });
+                    setValue('did_numbers', []);
                     setFeatures([]);
                   }}
                   error={errors?.did_type?.message || errors?.did_type?.value?.message}
@@ -684,6 +735,7 @@ const PhoneLines = () => {
                     setValue('city', { label: 'Select', value: '' });
                     setValue('groupId', { label: '', value: '', sku_id: '' });
                     setValue('did_number', { label: '', value: '' });
+                    setValue('did_numbers', []);
                     setFeatures([]);
                   }}
                   error={errors?.region?.message || errors?.region?.value?.message}
@@ -707,6 +759,7 @@ const PhoneLines = () => {
 
                       setValue('groupId', { label: '', value: '', sku_id: '' });
                       setValue('did_number', { label: '', value: '' });
+                      setValue('did_numbers', []);
                     }}
                     error={errors?.city?.message || errors?.city?.value?.message}
                     value={watchCity}
@@ -784,9 +837,10 @@ const PhoneLines = () => {
                               screen they signed up on. */}
                           <NumberPicker
                             loading={isPendingAvailableDID || isFetchingAvailableDID}
-                            heading="Choose your main number"
+                            heading="Choose your numbers"
                             subheadings={[
-                              'The number your customers call and see. It is yours as soon as you add it, and you can add more later under Numbers.',
+                              `Pick up to ${MAX_SIGNUP_NUMBERS}. They are yours as soon as you add them, and you can add more later under Numbers.`,
+                              'The first one you pick is your main number - the one your customers see when you call out.',
                             ]}
                             numbers={(didAvailableData || []).map((item: any) => ({
                               id: String(item?.id),
@@ -796,9 +850,13 @@ const PhoneLines = () => {
                               region_name: item?.region_name ?? null,
                               from_inventory: Boolean(item?.from_inventory),
                             }))}
-                            selectedId={watchDIDNumber?.value ? String(watchDIDNumber.value) : null}
+                            selectedIds={selectedNumbers.map((n) => String(n.value))}
+                            maxSelectable={MAX_SIGNUP_NUMBERS}
+                            onToggle={(item) => toggleNumber({ id: String(item.id), number: String(item.number) })}
+                            /* Required by the picker's single-select contract and
+                               unused while `selectedIds` is passed. */
                             onSelect={(item) => {
-                              setValue('did_number', { label: item.number, value: item.id });
+                              toggleNumber({ id: String(item.id), number: String(item.number) });
                             }}
                             /* The United States only - we hold stock nowhere
                                else, and a list of countries we cannot fill is a
@@ -844,10 +902,12 @@ const PhoneLines = () => {
             <Button
               onClick={() => onSubmit()}
               className="m"
-              disabled={isLoading || !watchDIDNumber?.value}
+              disabled={isLoading || selectedNumbers.length === 0}
               variant={'outline'}
             >
-              Add Number
+              {selectedNumbers.length > 1
+                ? `Add ${selectedNumbers.length} numbers`
+                : 'Add number'}
             </Button>
           )}
         </div>
@@ -870,8 +930,10 @@ const PhoneLines = () => {
             }
 
             const payload = {
+              /* The account's outbound caller ID is the main number - the first
+                 one picked - even when several are being bought. */
               caller_id: String(watchDIDNumber?.label),
-              did_id: [String(watchDIDNumber?.value)],
+              did_id: selectedNumbers.map((n) => String(n.value)),
               uuid: signUpResponseData?.current?.uuid || user?.uuid,
               company_uuid: onboardingCompanyUuid,
               type: isLoginFlow ? 'login' : 'signup',
@@ -888,9 +950,31 @@ const PhoneLines = () => {
           },
           open: !!isDIDBuy,
           setOpen: setIsDIDBuy,
-          headerText: 'Confirm Number',
+          headerText: selectedNumbers.length > 1 ? 'Confirm numbers' : 'Confirm number',
+          /* Buying five at once is the point at which "proceed with this DID
+             number?" stops being an honest question - it names one thing and
+             charges for several. List them, and mark which one becomes the
+             caller ID. */
           descriptionTextComp: (
-            <div className="text-md">Do you want to proceed with this DID number?</div>
+            <div className="text-md">
+              {selectedNumbers.length > 1 ? (
+                <>
+                  <p>Add these {selectedNumbers.length} numbers to your account?</p>
+                  <ul className="mt-2 flex flex-col gap-1">
+                    {selectedNumbers.map((n, i) => (
+                      <li key={n.value} className="font-medium">
+                        {n.label}
+                        {i === 0 ? (
+                          <span className="ml-2 text-xs font-normal text-gray-500">main number</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <>Do you want to proceed with this DID number?</>
+              )}
+            </div>
           ),
         }}
       />

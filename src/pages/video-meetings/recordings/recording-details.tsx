@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AuthenticatedVideo } from '@/components/custom/authenticated-media';
 import { fetchAuthenticatedMedia } from '@/hooks/use-authenticated-media';
+import './recordings-polish.css';
 
 const RecordingDetails = () => {
   const { user } = useUser();
@@ -151,9 +152,9 @@ const RecordingDetails = () => {
 
   return (
     <>
-      <div className="w-full flex h-full">
+      <div className="mcm-rec-details w-full flex h-full">
         <div className="fixed w-full h-16 z-1">
-          <header className="bg-primary px-3 py-2 flex items-center h-full">
+          <header className="mcm-rd-topbar bg-primary px-3 py-2 flex items-center h-full">
             <nav className="flex justify-between w-full" aria-label="Global">
               <div className="gap-2 flex items-center">
                 <CustomAvatar
@@ -171,7 +172,7 @@ const RecordingDetails = () => {
         </div>
         <div className="flex flex-col min-h-full w-full pt-16 h-full">
           <div className="p-3 flex flex-col gap-3">
-            <div className="flex items-center w-full px-3 h-16 gap-2 bg-gray-100 rounded-xl border border-gray-200">
+            <div className="mcm-rd-titlebar flex items-center w-full px-3 h-16 gap-2 bg-gray-100 rounded-xl border border-gray-200">
               <div className="flex flex-col">
                 <h5 className="font-semibold text-gray-900 truncate text-md">
                   {meetingDetailInfo?.name || 'Instant Meeting'}
@@ -185,7 +186,7 @@ const RecordingDetails = () => {
                     <div
                       ref={videoContainerRef}
                       className={cn(
-                        'overflow-hidden rounded-xl bg-black w-full aspect-video px-3 flex items-center justify-center relative text-white',
+                        'mcm-rd-player overflow-hidden rounded-xl bg-black w-full aspect-video px-3 flex items-center justify-center relative text-white',
                         isFullScreen &&
                           'fixed top-0 left-0 w-screen h-screen z-50 aspect-auto px-0',
                       )}
@@ -196,7 +197,7 @@ const RecordingDetails = () => {
                         src={recordingData?.fileUrl}
                         className="max-w-full max-h-full h-full object-contain"
                       />
-                      <div className="absolute top-0 lef-0 border-b border-gray-600 w-full py-2 px-4">
+                      <div className="mcm-rd-rec absolute top-0 lef-0 border-b border-gray-600 w-full py-2 px-4">
                         <div className="flex items-center gap-2">
                           <h6 className="flex items-center gap-1">
                             [<span className="w-1.5 h-1.5 bg-red-500 rounded-full">&nbsp;</span>
@@ -205,7 +206,7 @@ const RecordingDetails = () => {
                           <small>{formatRecordingTime(videoRef.current?.duration || 0)}</small>
                         </div>
                       </div>
-                      <div className="absolute bottom-0 lef-0 w-full py-2 px-4  bg-black/70 text-white">
+                      <div className="mcm-rd-controls absolute bottom-0 lef-0 w-full py-2 px-4  bg-black/70 text-white">
                         <div
                           className="h-1 bg-gray-600 rounded cursor-pointer relative group mb-2"
                           onClick={handleSeek}
@@ -229,10 +230,10 @@ const RecordingDetails = () => {
                         </div>
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-3">
-                            <div onClick={togglePlayback} className="cursor-pointer">
+                            <div onClick={togglePlayback} className="mcm-rd-ctrl cursor-pointer">
                               {playing ? <PauseCircle /> : <PlayCircleLine className="w-6 h-6" />}
                             </div>
-                            <div onClick={toggleVolume} className="cursor-pointer">
+                            <div onClick={toggleVolume} className="mcm-rd-ctrl cursor-pointer">
                               {muted ? (
                                 <VolumeLoudOff className="w-6 h-6" />
                               ) : (
@@ -244,10 +245,13 @@ const RecordingDetails = () => {
                             </p>
                           </div>
                           <div className="flex items-center gap-4">
-                            <div onClick={togglePictureInPicture} className="cursor-pointer">
+                            <div
+                              onClick={togglePictureInPicture}
+                              className="mcm-rd-ctrl cursor-pointer"
+                            >
                               <PipLine className="w-6 h-6" />
                             </div>
-                            <div onClick={toggleFullScreen} className="cursor-pointer">
+                            <div onClick={toggleFullScreen} className="mcm-rd-ctrl cursor-pointer">
                               <MaximizeLine className="w-6 h-6" />
                             </div>
                           </div>
@@ -257,7 +261,7 @@ const RecordingDetails = () => {
                   </div>
                 </div>
               </div>
-              <div className="w-2/4 bg-white p-10">
+              <div className="mcm-rd-panel w-2/4 bg-white p-10">
                 <div className="flex flex-col gap-3">
                   <Tabs defaultValue={'Perticipents'} className="flex w-full">
                     <div className="border-b border-gray-200 w-full">
@@ -280,7 +284,7 @@ const RecordingDetails = () => {
                     <TabsContent value={'Perticipents'}>
                       <div className="flex items-center justify-between pb-3 border-b border-gray-200">
                         <div className="flex gap-2.5 flex-col">
-                          <div className="flex items-center gap-3.5">
+                          <div className="mcm-rd-person flex items-center gap-3.5">
                             <CustomAvatar name={meetingDetailInfo?.hostName} size="40" />
                             <div className="flex items-center gap-1">
                               <h5 className="font-semibold text-gray-900 truncate text-md">
@@ -293,7 +297,7 @@ const RecordingDetails = () => {
                             const isGuest = participant?.type === 'GUEST';
                             const isNameExist = participant?.name !== 'Guest';
                             return (
-                              <div className="flex items-center gap-3.5">
+                              <div className="mcm-rd-person flex items-center gap-3.5">
                                 <CustomAvatar
                                   name={
                                     isGuest
@@ -501,7 +505,10 @@ const Transcript = ({ transcriptData, isLoading }: { transcriptData: any; isLoad
             // const confidence = event.transcript?.[0]?.confidence || 0;
 
             return (
-              <div key={index} className="p-4 flex items-center justify-between hover:bg-gray">
+              <div
+                key={index}
+                className="mcm-rd-line p-4 flex items-center justify-between hover:bg-gray"
+              >
                 <div className="flex flex-col gap-1 w-full">
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between">
@@ -514,7 +521,7 @@ const Transcript = ({ transcriptData, isLoading }: { transcriptData: any; isLoad
                           )} */}
                         </div>
                       </div>
-                      <small>{timestamp}</small>
+                      <small className="mcm-rd-time">{timestamp}</small>
                     </div>
                     <p className="mb-2 ml-10">{transcriptText}</p>
                   </div>

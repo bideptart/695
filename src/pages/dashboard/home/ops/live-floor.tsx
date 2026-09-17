@@ -1,18 +1,23 @@
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import moment from 'moment';
 import Timer from '@/components/timer';
-import { useCallStats, callTalkSeconds, isMissedCall } from '@/hooks/use-call-stats';
+import { Ic } from '@/components/mcm/icons';
+import type { McmIconName } from '@/components/mcm/icons';
+import { useCallStats, isMissedCall } from '@/hooks/use-call-stats';
 import { useAnimatedNumber } from '@/pages/performance/use-animated-number';
-import { formatSecsToClock } from '@/pages/performance/format';
 import { getMonitoringMemberValue, isMonitoringCallForMember } from '@/pages/monitoring/live-call-helpers';
-import { handleDate } from '@/components/custom/date-dropdown/constant';
-import FloorChart, { useLiveSamples, zoomBy, zoomReadout, ZOOM_DEFAULT, ZOOM_LIMITS } from './floor-chart';
+import FloorChart, { useLiveSamples, ZOOM_DEFAULT } from './floor-chart';
 import type { ChartPoint } from './floor-chart';
+import { dayKey, rangeOf, RANGE_WORD, useOpsAccess } from './range';
+import type { Range } from './range';
+
+const RANGE_LABEL: Record<Range, string> = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days' };
 
 /**
- * Live floor board (sheet 3): floor stats, live chart, four KPI cells and the
- * queue table in ONE card, separated by 1px rules.
+ * Live floor board (sheet 3): live tiles, live chart and the queue table in
+ * ONE card, separated by 1px rules. The range KPIs sit above it as cards.
  *
  * Data rules (sheet 1), all from data the page already loads:
  *  - Waiting = sum of the queue rows' waiting column; Longest wait = the
@@ -24,51 +29,57 @@ import type { ChartPoint } from './floor-chart';
  *  - "—" where there is no value, never a made-up 0.
  */
 
-type Range = 'today' | '7d' | '30d';
-
-const RANGE_WORD: Record<Range, string> = { today: 'today', '7d': '7 days', '30d': '30 days' };
-
-const rangeOf = (range: Range) =>
-  handleDate(range === 'today' ? 'Today' : range === '7d' ? 'Last 7 Days' : 'Last 30 Days');
-
-/* The same length of time, immediately before. */
-const previousOf = (current: { from: string; to: string; timezone?: string }) => {
-  const from = moment(current.from, 'YYYY-MM-DD');
-  const to = moment(current.to, 'YYYY-MM-DD');
-  const days = to.diff(from, 'days') + 1;
-  return {
-    ...current,
-    from: from.clone().subtract(days, 'days').format('YYYY-MM-DD'),
-    to: from.clone().subtract(1, 'days').format('YYYY-MM-DD'),
-  };
-};
-
-const dayKey = (stamp: string, timeZone: string) => {
-  const d = new Date(stamp);
-  if (Number.isNaN(d.getTime())) return '';
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-  } catch {
-    return moment(d).format('YYYY-MM-DD');
-  }
-};
-
 const slTone = (sla: number | null) => (sla === null ? 'none' : sla >= 90 ? 'ok' : sla >= 75 ? 'warn' : 'bad');
-
-type Delta = { text: string; tone: 'up' | 'down' | 'neutral' } | null;
-
-const deltaOf = (cur: number | null, prev: number | null, unit: (n: number) => string, lowerIsBetter = false): Delta => {
-  if (cur === null || prev === null) return { text: '—', tone: 'neutral' };
-  const diff = Math.round(cur - prev);
-  if (!diff) return { text: '—', tone: 'neutral' };
-  const good = lowerIsBetter ? diff < 0 : diff > 0;
-  return { text: `${diff > 0 ? '+' : '-'}${unit(Math.abs(diff))}`, tone: good ? 'up' : 'down' };
-};
 
 const Eased = ({ value, format }: { value: number | null; format?: (n: number) => string }) => {
   const shown = useAnimatedNumber(value, 900);
   if (value === null) return <>—</>;
   return <>{format ? format(shown) : Math.round(shown)}</>;
+};
+
+/* One live figure. Opens the page behind it when you are allowed there. */
+const Tile = ({
+  icon,
+  tone,
+  label,
+  foot,
+  to,
+  busy,
+  children,
+}: {
+  icon: McmIconName;
+  tone: 'blue' | 'amber' | 'slate' | 'green' | 'violet';
+  label: string;
+  foot: ReactNode;
+  to?: string;
+  busy?: boolean;
+  children: ReactNode;
+}) => {
+  const navigate = useNavigate();
+  const body = (
+    <>
+      <span className={`ops-tile-icon${busy ? ' is-busy' : ''}`} aria-hidden="true">
+        <Ic n={icon} size={17} />
+      </span>
+      <span className="ops-tile-main">
+        <span className="ops-tile-label">{label}</span>
+        <span className="ops-tile-value">{children}</span>
+        <span className="ops-tile-foot">{foot}</span>
+      </span>
+      {to ? (
+        <span className="ops-tile-go" aria-hidden="true">
+          <Ic n="chev" size={12} />
+        </span>
+      ) : null}
+    </>
+  );
+  return to ? (
+    <button type="button" className={`ops-tile tone-${tone} is-link`} onClick={() => navigate(to)}>
+      {body}
+    </button>
+  ) : (
+    <div className={`ops-tile tone-${tone}`}>{body}</div>
+  );
 };
 
 type Props = {
@@ -99,7 +110,8 @@ const LiveFloor = ({
   serviceGoalPercent,
 }: Props) => {
   const navigate = useNavigate();
-  const [zoom, setZoom] = useState(ZOOM_DEFAULT);
+  /* A fixed window: the chart does not zoom. */
+  const zoom = ZOOM_DEFAULT;
 
   /* ── floor stats ─────────────────────────────────────────────────────── */
   const inProgress = activeCalls.length;
@@ -111,16 +123,11 @@ const LiveFloor = ({
 
   const liveSamples = useLiveSamples(inProgress, waiting);
 
-  /* ── KPI row, for the selected range, against the range before it ─────── */
+  /* ── the selected range, for the day chart ───────────────────────────── */
+  const access = useOpsAccess();
+  const [hidden, setHidden] = useState<{ a?: boolean; b?: boolean }>({});
   const current = useMemo(() => rangeOf(range), [range]);
-  const previous = useMemo(() => previousOf(current), [current]);
   const now = useCallStats(current);
-  const before = useCallStats(previous);
-  const talkMin = (rows: any[]) => rows.reduce((sum, row) => sum + callTalkSeconds(row), 0) / 60;
-  const curTalk = now.isPending ? null : talkMin(now.rows);
-  const prevTalk = before.isPending ? null : talkMin(before.rows);
-  const curAht = now.avgHandleSec;
-  const prevAht = before.avgHandleSec;
 
   /* ── day series for 7 / 30 days ──────────────────────────────────────── */
   const dayPoints: ChartPoint[] = useMemo(() => {
@@ -172,10 +179,14 @@ const LiveFloor = ({
           available: Math.max(0, Math.min(staffing, online.length - busy)),
           sla: typeof row.sla === 'number' ? row.sla : null,
           abandoned: typeof row.abandoned === 'number' ? row.abandoned : null,
+          offered: typeof row.offered === 'number' ? row.offered : null,
         };
       }),
     [queueRows, queues, onlineExtensions, activeCalls],
   );
+  const legendA = range === 'today' ? inProgress : dayPoints.reduce((sum, p) => sum + p.a, 0);
+  const legendB = range === 'today' ? waiting : dayPoints.reduce((sum, p) => sum + p.b, 0);
+
   const withSla = rows.filter((row: any) => row.sla !== null);
   const headerSla = withSla.length
     ? withSla.reduce((sum: number, row: any) => sum + row.sla, 0) / withSla.length
@@ -184,6 +195,7 @@ const LiveFloor = ({
   const VISIBLE = 6;
 
   return (
+    <>
     <section className="ops-board h4-span-12 h3-rise" aria-label="Live floor">
       {/* ── header + stats ───────────────────────────────────────────────── */}
       <div className="ops-board-top">
@@ -198,68 +210,98 @@ const LiveFloor = ({
           <div className="ops-board-sub">
             <span>
               {range === 'today'
-                ? 'Sampled every 5 seconds · hover for detail, scroll to zoom'
+                ? 'Sampled every 5 seconds · hover for detail'
                 : `Calls per day · last ${RANGE_WORD[range]} · hover for detail`}
             </span>
-            {range === 'today' ? (
-              <span className="ops-zoom">
-                <button
-                  type="button"
-                  aria-label="Shorter window"
-                  disabled={zoom <= ZOOM_LIMITS.MIN_ZOOM}
-                  onClick={() => setZoom((z) => zoomBy(z, 0.7))}
-                >
-                  −
-                </button>
-                <span className="ops-mono">{zoomReadout(zoom)}</span>
-                <button
-                  type="button"
-                  aria-label="Longer window"
-                  disabled={zoom >= ZOOM_LIMITS.MAX_ZOOM}
-                  onClick={() => setZoom((z) => zoomBy(z, 1.4))}
-                >
-                  +
-                </button>
-              </span>
-            ) : null}
           </div>
         </div>
 
-        <dl className="ops-stats">
-          <div>
-            <dt>Calls in progress</dt>
-            <dd className="is-blue">
-              <Eased value={inProgress} />
-            </dd>
-          </div>
-          <div>
-            <dt>Waiting</dt>
-            <dd className={waiting > 0 ? 'is-warn' : ''}>
-              <Eased value={waiting} />
-              <small>{waiting === 1 ? 'caller' : 'callers'}</small>
-            </dd>
-          </div>
-          <div>
-            <dt>Longest wait</dt>
-            <dd>{longestStart ? <Timer startTime={longestStart} /> : '—'}</dd>
-          </div>
-          <div>
-            <dt>Online now</dt>
-            <dd>
-              <Eased value={onlineCount} />
-              <span className="ops-slash"> / </span>
-              {rosterCount}
-              <small>people</small>
-            </dd>
-          </div>
-          <div>
-            <dt>Voicemails</dt>
-            <dd className="is-amber">
-              <Eased value={voicemailsToday} />
-              <small>today</small>
-            </dd>
-          </div>
-        </dl>
+        <div className="ops-legend" role="group" aria-label="Lines on the chart">
+          {(
+            [
+              ['a', range === 'today' ? 'In progress' : 'Calls', legendA],
+              ['b', range === 'today' ? 'Waiting' : 'Missed', legendB],
+            ] as const
+          ).map(([key, label, value]) => {
+            const off = Boolean(hidden[key]);
+            const other = key === 'a' ? 'b' : 'a';
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`${key}${off ? ' is-off' : ''}`}
+                aria-pressed={!off}
+                title={off ? `Show ${label.toLowerCase()} on the chart` : `Hide ${label.toLowerCase()} from the chart`}
+                onClick={() =>
+                  setHidden((h) => (h[key] ? { ...h, [key]: false } : h[other] ? { [other]: false, [key]: true } : { ...h, [key]: true }))
+                }
+              >
+                <i aria-hidden="true" />
+                {label}
+                <b className="ops-mono">{value}</b>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── live tiles ───────────────────────────────────────────────────── */}
+      <div className="ops-tiles">
+        <Tile
+          icon="phone"
+          tone="blue"
+          label="Calls in progress"
+          busy={inProgress > 0}
+          to={access.monitoring ? '/monitoring' : undefined}
+          foot={inProgress > 0 ? 'Live right now' : 'No live calls'}
+        >
+          <Eased value={inProgress} />
+        </Tile>
+        <Tile
+          icon="users"
+          tone={waiting > 0 ? 'amber' : 'slate'}
+          label="Waiting"
+          busy={waiting > 0}
+          to={access.monitoring ? '/monitoring' : undefined}
+          foot={waiting > 0 ? 'Callers in a queue' : 'Nobody in a queue'}
+        >
+          <Eased value={waiting} />
+          <small>{waiting === 1 ? 'caller' : 'callers'}</small>
+        </Tile>
+        <Tile
+          icon="clock"
+          tone={longestStart ? 'amber' : 'slate'}
+          label="Longest wait"
+          foot={longestStart ? 'Oldest caller waiting' : 'No one waiting'}
+        >
+          {longestStart ? <Timer startTime={longestStart} /> : '—'}
+        </Tile>
+        <Tile
+          icon="user"
+          tone="green"
+          label="Online now"
+          to="/directory?view=people"
+          foot={
+            <span className="ops-tile-meter" title={`${onlineCount} of ${rosterCount} people online`}>
+              <span style={{ width: rosterCount ? `${Math.min(100, (onlineCount / rosterCount) * 100)}%` : '0%' }} />
+            </span>
+          }
+        >
+          <Eased value={onlineCount} />
+          <span className="ops-slash">/</span>
+          {rosterCount}
+          <small>people</small>
+        </Tile>
+        <Tile
+          icon="vm"
+          tone="violet"
+          label="Voicemails"
+          to={access.reports ? '/reports/voicemail' : undefined}
+          foot={voicemailsToday > 0 ? 'Left today' : 'None today'}
+        >
+          <Eased value={voicemailsToday} />
+          <small>today</small>
+        </Tile>
       </div>
 
       {/* ── chart ────────────────────────────────────────────────────────── */}
@@ -269,77 +311,31 @@ const LiveFloor = ({
         aLabel={range === 'today' ? 'In progress' : 'Calls'}
         bLabel={range === 'today' ? 'Waiting' : 'Missed'}
         zoom={zoom}
-        onZoom={setZoom}
+        onZoom={() => undefined}
+        zoomable={false}
+        hidden={hidden}
       />
 
-      {/* ── KPI row ──────────────────────────────────────────────────────── */}
-      <dl className="ops-kpis">
-        {(
-          [
-            {
-              key: 'handled',
-              label: 'Handled',
-              value: now.isPending ? null : now.answeredCalls,
-              unit: RANGE_WORD[range],
-              format: undefined,
-              delta: deltaOf(
-                now.isPending ? null : now.answeredCalls,
-                before.isPending ? null : before.answeredCalls,
-                (n) => String(n),
-              ),
-            },
-            {
-              key: 'aht',
-              label: 'Avg handle time',
-              value: now.isPending ? null : curAht,
-              unit: '',
-              format: (n: number) => formatSecsToClock(Math.round(n)),
-              delta: deltaOf(curAht, prevAht, (n) => `${n}s`, true),
-            },
-            {
-              key: 'talk',
-              label: 'Talk time',
-              value: curTalk === null ? null : Math.round(curTalk),
-              unit: 'min',
-              format: undefined,
-              delta: deltaOf(curTalk, prevTalk, (n) => `${n}m`),
-            },
-          ] as const
-        ).map((kpi) => (
-          <div key={kpi.key}>
-            <dt>{kpi.label}</dt>
-            <dd>
-              <span className="v">
-                <Eased value={kpi.value as number | null} format={kpi.format} />
-                {kpi.unit && kpi.value !== null ? <small>{kpi.unit}</small> : null}
-              </span>
-              {kpi.delta ? <span className={`ops-delta ${kpi.delta.tone}`}>{kpi.delta.text}</span> : null}
-            </dd>
-          </div>
-        ))}
-        <div>
-          <dt>Inbound / outbound</dt>
-          <dd>
-            <span className="v">
-              {now.isPending ? (
-                '—'
-              ) : (
-                <>
-                  <Eased value={now.inboundCalls} />
-                  <span className="ops-slash"> / </span>
-                  <Eased value={now.outboundCalls} />
-                </>
-              )}
-            </span>
-            <span className="ops-delta neutral">—</span>
-          </dd>
-        </div>
-      </dl>
+    </section>
 
-      {/* ── queues ───────────────────────────────────────────────────────── */}
+      {/* ── queues: its own card, not part of the live floor board ─────────── */}
+      <section className="ops-board ops-queues-card h4-span-12 h3-rise" aria-label="Queues">
       <div className="ops-queues">
         <div className="ops-queues-head">
-          <h3>Queues</h3>
+          <div>
+            <h3 className="ops-qtitle">
+              <span className="ops-qicon" aria-hidden="true">
+                <Ic n="users" size={15} />
+              </span>
+              Queues
+              {rows.length ? <span className="ops-qcount">{rows.length}</span> : null}
+              <span className="ops-qscope">{RANGE_LABEL[range]}</span>
+            </h3>
+            <p className="ops-qcaption">
+              Waiting, longest and available are live · service level and abandoned cover{' '}
+              {range === 'today' ? 'today' : `the last ${RANGE_WORD[range]}`}
+            </p>
+          </div>
           <div className="ops-queues-meta">
             <span>
               Service level{' '}
@@ -387,15 +383,25 @@ const LiveFloor = ({
                       <span className="ops-slash"> / </span>
                       {row.staffing}
                     </span>
-                    <span className="ops-sl" role="cell">
-                      <span className="track">
-                        <span className={`fill sl-${tone}`} style={{ width: `${row.sla ?? 0}%` }} />
+                    {row.offered === 0 ? (
+                      <span className="ops-qnone" role="cell" title="No calls reached this queue in the selected range">
+                        No calls {range === 'today' ? 'today' : `in the last ${RANGE_WORD[range]}`}
                       </span>
-                      <span className={`ops-mono v sl-${tone}`}>{row.sla === null ? '—' : `${Math.round(row.sla)}%`}</span>
-                    </span>
-                    <span className="ops-mono" role="cell">
-                      {row.abandoned === null ? '—' : row.abandoned}
-                    </span>
+                    ) : (
+                      <>
+                        <span className="ops-sl" role="cell">
+                          <span className="track">
+                            <span className={`fill sl-${tone}`} style={{ width: `${row.sla ?? 0}%` }} />
+                          </span>
+                          <span className={`ops-mono v sl-${tone}`}>
+                            {row.sla === null ? '—' : `${Math.round(row.sla)}%`}
+                          </span>
+                        </span>
+                        <span className="ops-mono" role="cell">
+                          {row.abandoned === null ? '—' : row.abandoned}
+                        </span>
+                      </>
+                    )}
                   </div>
                 );
               })}
@@ -408,6 +414,9 @@ const LiveFloor = ({
           </>
         ) : (
           <div className="ops-qempty">
+            <span className="ops-qempty-icon" aria-hidden="true">
+              <Ic n="users" size={20} />
+            </span>
             <p className="t">No call queues yet</p>
             <p className="d">
               Waiting callers, service level and agent availability show up here once you create a queue.
@@ -419,6 +428,7 @@ const LiveFloor = ({
         )}
       </div>
     </section>
+    </>
   );
 };
 

@@ -223,7 +223,7 @@ export default class UserInviteService {
             throw new UserInviteError(check.message ?? "Please choose a different password.");
         }
         if (await CommonHelper.isBreachedPassword(String(password))) {
-            throw new UserInviteError("This password has been found in a data breach. Please choose a different password.");
+            throw new UserInviteError("This password is not allowed. Please choose a different password.");
         }
 
         const tokenHash = hashInviteToken(token as string);

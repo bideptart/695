@@ -84,9 +84,15 @@ type Props = {
   bLabel: string;
   zoom: number;
   onZoom: (next: number) => void;
+  /** Series switched off from the legend. */
+  hidden?: { a?: boolean; b?: boolean };
+  /** false: a fixed window with no wheel zoom. */
+  zoomable?: boolean;
 };
 
-const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom }: Props) => {
+const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom, hidden = {}, zoomable = true }: Props) => {
+  const showA = !hidden.a;
+  const showB = !hidden.b;
   const plotRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   /* While hovering the reading holds still: the points on screen are frozen at
@@ -101,12 +107,13 @@ const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom }: Props) => {
   const slots = mode === 'live' ? Math.max(zoom, 2) : Math.max(view.length, 2);
   const step = W / (slots - 1);
   const offset = slots - view.length;
-  const yMax = niceMax(Math.max(0, ...view.map((p) => Math.max(p.a, p.b))));
+  const yMax = niceMax(Math.max(0, ...view.map((p) => Math.max(showA ? p.a : 0, showB ? p.b : 0))));
   const yOf = (v: number) => BASE - (Math.max(0, v) / yMax) * (BASE - TOP);
   const xOf = (i: number) => (offset + i) * step;
 
   const aPts = view.map((p, i) => ({ x: xOf(i), y: yOf(p.a) }));
-  const bPts = view.map((p, i) => ({ x: xOf(i), y: yOf(Math.min(p.b, p.a)) }));
+  const bOf = (p: ChartPoint) => (showA ? Math.min(p.b, p.a) : p.b);
+  const bPts = view.map((p, i) => ({ x: xOf(i), y: yOf(bOf(p)) }));
   const aPath = curve(aPts);
   const bPath = curve(bPts);
   const area = aPts.length
@@ -116,7 +123,7 @@ const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom }: Props) => {
   /* Wheel zoom must be non-passive so the page does not scroll. */
   useEffect(() => {
     const el = plotRef.current;
-    if (!el || mode !== 'live') return undefined;
+    if (!el || mode !== 'live' || !zoomable) return undefined;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const next = Math.round(zoom * (event.deltaY > 0 ? 1.25 : 0.8));
@@ -126,7 +133,7 @@ const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom }: Props) => {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [mode, zoom, onZoom]);
+  }, [mode, zoom, onZoom, zoomable]);
 
   const onMove = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!view.length) return;
@@ -198,9 +205,9 @@ const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom }: Props) => {
             <line key={y} x1="0" x2={W} y1={y} y2={y} className="grid" vectorEffect="non-scaling-stroke" />
           ))}
           <line x1="0" x2={W} y1={BASE} y2={BASE} className="base" vectorEffect="non-scaling-stroke" />
-          {area ? <path d={area} fill="url(#opsArea)" /> : null}
-          {bPath ? <path d={bPath} className="wait" vectorEffect="non-scaling-stroke" /> : null}
-          {aPath ? <path d={aPath} className="line" vectorEffect="non-scaling-stroke" /> : null}
+          {area && showA ? <path d={area} fill="url(#opsArea)" /> : null}
+          {bPath && showB ? <path d={bPath} className="wait" vectorEffect="non-scaling-stroke" /> : null}
+          {aPath && showA ? <path d={aPath} className="line" vectorEffect="non-scaling-stroke" /> : null}
           {hovered ? (
             <line x1={hoverX} x2={hoverX} y1={0} y2={BASE} className="cross" vectorEffect="non-scaling-stroke" />
           ) : null}
@@ -208,14 +215,14 @@ const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom }: Props) => {
         {/* Dots are HTML so they stay round on a stretched SVG. */}
         {last && hover === null ? (
           <>
-            <span className="ops-now a" style={{ left: '100%', top: yOf(last.a) }} />
-            <span className="ops-now b" style={{ left: '100%', top: yOf(Math.min(last.b, last.a)) }} />
+            {showA ? <span className="ops-now a" style={{ left: '100%', top: yOf(last.a) }} /> : null}
+            {showB ? <span className="ops-now b" style={{ left: '100%', top: yOf(bOf(last)) }} /> : null}
           </>
         ) : null}
         {hovered ? (
           <>
-            <span className="ops-hdot a" style={{ left: `${hoverPct}%`, top: yOf(hovered.a) }} />
-            <span className="ops-hdot b" style={{ left: `${hoverPct}%`, top: yOf(Math.min(hovered.b, hovered.a)) }} />
+            {showA ? <span className="ops-hdot a" style={{ left: `${hoverPct}%`, top: yOf(hovered.a) }} /> : null}
+            {showB ? <span className="ops-hdot b" style={{ left: `${hoverPct}%`, top: yOf(bOf(hovered)) }} /> : null}
             <div
               className="ops-tip"
               style={{
@@ -228,16 +235,20 @@ const FloorChart = ({ mode, points, aLabel, bLabel, zoom, onZoom }: Props) => {
                 <span>{stamp(hover as number)}</span>
                 <span>{view.length} pts in view</span>
               </div>
-              <div className="ops-tip-row">
-                <i className="a" />
-                {aLabel}
-                <b>{hovered.a}</b>
-              </div>
-              <div className="ops-tip-row">
-                <i className="b" />
-                {bLabel}
-                <b>{hovered.b}</b>
-              </div>
+              {showA ? (
+                <div className="ops-tip-row">
+                  <i className="a" />
+                  {aLabel}
+                  <b>{hovered.a}</b>
+                </div>
+              ) : null}
+              {showB ? (
+                <div className="ops-tip-row">
+                  <i className="b" />
+                  {bLabel}
+                  <b>{hovered.b}</b>
+                </div>
+              ) : null}
             </div>
           </>
         ) : null}

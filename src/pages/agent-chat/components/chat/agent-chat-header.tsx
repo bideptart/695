@@ -80,14 +80,14 @@ const AgentChatHeader = ({
   };
 
   return (
-    <div className="w-full min-h-16 border-b border-gray-200 bg-white px-3 sm:px-4 md:px-5">
-      <div className="flex min-h-16 items-center justify-between gap-2 sm:min-h-[74px] sm:gap-3">
+    <div className="ac-chat-head w-full min-h-16 border-b border-gray-200 bg-white px-3 sm:px-4 md:px-5">
+      <div className="ac-chat-head__inner flex min-h-16 items-center justify-between gap-2 sm:min-h-[74px] sm:gap-3">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {onBackToList ? (
             <button
               type="button"
               onClick={onBackToList}
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 md:hidden"
+              className="ac-btn-icon inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 md:hidden"
               aria-label="Back to chat list"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -97,16 +97,16 @@ const AgentChatHeader = ({
 
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">
-              <div className="truncate text-sm font-semibold text-foreground sm:text-[15px]">
+              <div className="ac-chat-head__name truncate text-sm font-semibold text-foreground sm:text-[15px]">
                 {displayName}
               </div>
               {pendingTopic ? (
-                <span className="hidden shrink-0 rounded-md bg-ucass-active-bg px-2 py-0.5 text-[11px] font-semibold text-ucass-active sm:inline-flex">
+                <span className="ac-chip ac-chip--primary hidden shrink-0 rounded-md bg-ucass-active-bg px-2 py-0.5 text-[11px] font-semibold text-ucass-active sm:inline-flex">
                   {pendingTopic}
                 </span>
               ) : null}
             </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground sm:gap-2 sm:text-xs">
+            <div className="ac-chat-head__meta mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground sm:gap-2 sm:text-xs">
               <span className="inline-flex items-center gap-1">
                 <Monitor className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                 Windows
@@ -123,7 +123,7 @@ const AgentChatHeader = ({
               <button
                 type="button"
                 onClick={onOpenProfile}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-[12px] font-semibold text-foreground hover:bg-muted sm:h-10 sm:gap-2 sm:rounded-xl sm:px-4 sm:text-sm"
+                className="ac-btn ac-btn--ghost inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-[12px] font-semibold text-foreground hover:bg-muted sm:h-10 sm:gap-2 sm:rounded-xl sm:px-4 sm:text-sm"
               >
                 <UserRound className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 <span className="hidden sm:inline">Profile</span>
@@ -142,7 +142,7 @@ const AgentChatHeader = ({
               <button
                 type="button"
                 onClick={handleResolve}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-ucass-active px-3 text-[12px] font-semibold text-white shadow-sm hover:bg-ucass-active sm:h-10 sm:gap-2 sm:rounded-xl sm:px-4 sm:text-sm"
+                className="ac-btn ac-btn--primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-ucass-active px-3 text-[12px] font-semibold text-white shadow-sm hover:bg-ucass-active sm:h-10 sm:gap-2 sm:rounded-xl sm:px-4 sm:text-sm"
               >
                 <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 <span className="hidden sm:inline">Resolve</span>

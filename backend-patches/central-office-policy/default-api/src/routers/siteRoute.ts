@@ -37,6 +37,20 @@ siteRoute.post(
   catchErrors(policy.effective),
 );
 siteRoute.post("/policy/list/:site_uuid", auth, RequireAdminRole, catchErrors(policy.list));
+siteRoute.post(
+  "/policy/company",
+  auth,
+  RequireAdminRole,
+  RequirePermission(`${SITES}.view`, shadow),
+  catchErrors(policy.listCompany),
+);
+siteRoute.post(
+  "/policy/propagation",
+  auth,
+  RequireAdminRole,
+  RequirePermission(`${SITES}.view`, shadow),
+  catchErrors(policy.propagation),
+);
 siteRoute.post("/policy/get/:site_uuid", auth, RequireAdminRole, catchErrors(policy.get));
 siteRoute.post(
   "/policy/save/:site_uuid",
@@ -44,6 +58,13 @@ siteRoute.post(
   RequireAdminRole,
   RequirePermission(`${SITES}.edit`, shadow),
   catchErrors(policy.save),
+);
+siteRoute.post(
+  "/policy/bulk",
+  auth,
+  RequireAdminRole,
+  RequirePermission(`${SITES}.edit`, shadow),
+  catchErrors(policy.bulkSave),
 );
 siteRoute.post("/policy/history/:site_uuid", auth, RequireAdminRole, catchErrors(policy.history));
 

@@ -8,6 +8,7 @@ import { FORWARDING_TAB_CONSTANT, settingsInitialState } from '@/pages/admin-set
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
 import { updateUserSettings } from '@/services/api';
 import { buildPreferencesPayload, parseSettings } from './preferences-payload';
+import { VoicemailPinSettings } from './voicemail-pin-settings';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -64,6 +65,13 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
   }, [watch]);
 
   const { data: userInfoData } = useUserDetails();
+  const currentVoicemailPin = String(
+    parseSettings(userInfoData?.settings)?.voicemail_pin?.value || '',
+  ).trim();
+  const voicemailPinConfigured =
+    /^\d+$/.test(currentVoicemailPin) &&
+    currentVoicemailPin.length >= companyPolicy.voicemailPinMinimum &&
+    currentVoicemailPin.length <= 10;
 
   const { mutate: mutateGeneralSettings, isPending: PendingGeneralSettings } = useMutation({
     mutationFn: updateUserSettings,
@@ -72,6 +80,27 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
         text: 'General Settings updated successfully!',
         type: 'success',
       });
+      invalidateUserDetails(queryClient);
+      invalidateGlobalUsersDirectory(queryClient);
+    },
+  });
+
+  const { mutateAsync: saveVoicemailPin, isPending: savingVoicemailPin } = useMutation({
+    mutationFn: (pin: string) => {
+      const storedSettings = parseSettings(userInfoData?.settings);
+      return updateUserSettings({
+        key: 'settings',
+        value: {
+          ...storedSettings,
+          voicemail_pin: {
+            ...parseSettings(storedSettings?.voicemail_pin),
+            value: pin,
+          },
+        },
+      });
+    },
+    onSuccess: () => {
+      handleAlert({ text: 'Voicemail PIN updated successfully.', type: 'success' });
       invalidateUserDetails(queryClient);
       invalidateGlobalUsersDirectory(queryClient);
     },
@@ -135,7 +164,9 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
       setValue('settings.role', settingInfo?.role || { label: '', value: '' });
       setValue('settings.group', settingInfo?.group || { label: '', value: '' });
 
-      setValue('settings.voicemail_pin.value', settingInfo?.voicemail_pin?.value || '');
+      /* The secret is never hydrated into a rendered form control. Its empty
+         placeholder is preserved safely by buildPreferencesPayload. */
+      setValue('settings.voicemail_pin.value', '');
       setValue('settings.voicemail_pin.users', settingInfo?.voicemail_pin?.users || []);
       setValue(
         'settings.voicemail_pin.voicemail_to_text',
@@ -198,9 +229,10 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     so the personal copies saved here are not read. */}
                 <div className="mb-3 flex flex-col gap-2">
                   <LiveNote title="Business Hours and Display Number: Active">
-                    Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The display
-                    number you pick here is shown on calls you make, unless your company has locked
-                    it — then the field is greyed out and the company's number is shown instead.
+                    Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
+                    display number you pick here is shown on calls you make, unless your company has
+                    locked it — then the field is greyed out and the company's number is shown
+                    instead.
                   </LiveNote>
                   <NotAppliedNote title={NOT_APPLIED_WORDING}>
                     Covers Recording, Transcription and AI Monitoring — set under{' '}
@@ -209,6 +241,14 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     </Link>
                     .
                   </NotAppliedNote>
+                </div>
+                <div className="mb-3">
+                  <VoicemailPinSettings
+                    configured={voicemailPinConfigured}
+                    minimumLength={companyPolicy.voicemailPinMinimum}
+                    saving={savingVoicemailPin}
+                    onSave={saveVoicemailPin}
+                  />
                 </div>
                 <CommonSettingPermission
                   type={'GENERAL_SETTING'}

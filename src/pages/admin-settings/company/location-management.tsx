@@ -22,16 +22,16 @@
  *                  (src/lib/location-readiness.ts), gathered so the incomplete
  *                  locations can be filtered to in one click.
  *
- *   Timezone       The one field here that changes behaviour: assigning somebody
- *                  to a location fills their working-hours timezone from it. It
- *                  is therefore also the one thing this screen will write, and it
- *                  can be set for several locations at once, because a company
- *                  that added six branches in an afternoon left all six blank.
+ *   Timezone       Assigning somebody to a location fills their working-hours
+ *                  timezone from it. Several locations can be corrected together.
  *
- * Everything is written through the ordinary site save, echoing the record back
- * field for field with one value changed. That endpoint replaces rather than
- * patches, so a payload assembled from assumptions is how an address goes
- * missing.
+ *   Phone policies Recording, transcription and AI are the same versioned office
+ *                  sections used by the individual Office rules page. Bulk actions
+ *                  use one API command and retain per-section conflicts and history.
+ *
+ * Timezones are written through the ordinary site save, echoing the record back
+ * field for field with one value changed. Phone policies never pass through that
+ * replacing endpoint, so an address edit cannot overwrite a calling rule.
  */
 
 import { useMemo, useState } from 'react';
@@ -78,6 +78,18 @@ import {
   resolveOpenState,
   type HolidayEntry,
 } from '@/lib/location-hours';
+import {
+  bulkSaveOfficePolicies,
+  listCompanyOfficePolicies,
+  type BulkOfficePolicyChange,
+  type CompanyOfficePolicyRows,
+  type OfficePolicyRows,
+} from '@/lib/site-policy-api';
+import {
+  readRuleFlags,
+  writeRuleFlags,
+  type PolicyField,
+} from '@/lib/company-rule-flags';
 
 /* Saves run one at a time with a breath between them. The site endpoint is
    shared with the rest of the platform, and a dozen parallel writes from a bulk
@@ -87,6 +99,86 @@ const BATCH_PAUSE_MS = 150;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type StatusFilter = 'all' | 'attention' | 'complete';
+type PolicyFeature = 'recording' | 'transcription' | 'ai_call_monitoring';
+type PolicyFilter = 'all' | 'recording_on' | 'recording_off' | 'transcription_on' | 'ai_on';
+
+const POLICY_FIELD: Record<PolicyFeature, PolicyField> = {
+  recording: 'recording',
+  transcription: 'transcription',
+  ai_call_monitoring: 'ai_call_monitoring',
+};
+
+const POLICY_LABEL: Record<PolicyFeature, string> = {
+  recording: 'Automatic recording',
+  transcription: 'Transcription',
+  ai_call_monitoring: 'AI monitoring',
+};
+
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value ?? {}));
+
+const featureEnabled = (feature: PolicyFeature, value: any): boolean =>
+  feature === 'recording' ? Boolean(value?.automatic?.enabled) : Boolean(value?.enabled ?? value);
+
+const officeFeatureState = (
+  companySettings: Record<string, any>,
+  officeRows: OfficePolicyRows,
+  feature: PolicyFeature,
+) => {
+  const companyFlags = readRuleFlags(companySettings, POLICY_FIELD[feature]);
+  const officeRow = officeRows?.[feature];
+  const officeFlags = readRuleFlags(
+    officeRow ? { [feature]: officeRow.settings } : null,
+    POLICY_FIELD[feature],
+  );
+  const companyNode = companySettings?.[feature];
+
+  if (companyFlags.locked) {
+    return {
+      enabled: featureEnabled(feature, companyNode),
+      source: 'Company locked',
+      locked: true,
+    };
+  }
+  if (officeRow && officeFlags.apply) {
+    return {
+      enabled: featureEnabled(feature, officeRow.settings),
+      source: 'Office',
+      locked: officeFlags.locked,
+    };
+  }
+  return {
+    enabled: featureEnabled(feature, companyNode),
+    source: companyNode == null ? 'Not set' : 'Company',
+    locked: false,
+  };
+};
+
+const nextFeatureSettings = (
+  companySettings: Record<string, any>,
+  officeRows: OfficePolicyRows,
+  feature: PolicyFeature,
+  enabled: boolean,
+) => {
+  const current = officeRows?.[feature]?.settings;
+  const base = clone(current ?? companySettings?.[feature] ?? {});
+  const next =
+    feature === 'recording'
+      ? {
+          ...base,
+          automatic: {
+            ...(base?.automatic || {}),
+            enabled,
+            value: base?.automatic?.value || 'incoming',
+            label: base?.automatic?.label || 'Incoming',
+          },
+        }
+      : { ...base, enabled };
+  const currentFlags = readRuleFlags({ [feature]: base }, POLICY_FIELD[feature]);
+  return writeRuleFlags({ [feature]: next }, POLICY_FIELD[feature], {
+    apply: true,
+    locked: currentFlags.locked,
+  })[feature];
+};
 
 /* A cell that may be empty reads better as a dash than as nothing at all. */
 const orDash = (value: unknown) => {
@@ -113,6 +205,17 @@ const STATE_LABEL: Record<string, string> = {
   holiday: 'Holiday',
 };
 
+const PolicyBadge = ({ state }: { state: { enabled: boolean; source: string; locked: boolean } }) => (
+  <span
+    className={`inline-flex min-w-[72px] items-center justify-center rounded-full px-2 py-1 text-[11px] font-semibold ${
+      state.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'
+    }`}
+    title={`${state.enabled ? 'On' : 'Off'} · ${state.source}${state.locked ? ' · locked' : ''}`}
+  >
+    {state.enabled ? 'On' : 'Off'} · {state.source}
+  </span>
+);
+
 const LocationManagement = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -120,8 +223,11 @@ const LocationManagement = () => {
   const [search, setSearch] = useState('');
   const [country, setCountry] = useState('All');
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [policyFilter, setPolicyFilter] = useState<PolicyFilter>('all');
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [bulkZone, setBulkZone] = useState<{ label: string; value: string } | null>(null);
+  const [bulkFeature, setBulkFeature] = useState<PolicyFeature>('recording');
+  const [bulkFeatureValue, setBulkFeatureValue] = useState<'on' | 'off'>('on');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   const { features } = useCompanyFeatures();
@@ -143,6 +249,16 @@ const LocationManagement = () => {
     queryFn: fetchCompanyDefaults,
     enabled: canView,
     staleTime: 5 * 60 * 1000,
+  });
+
+  const {
+    data: companyOfficePolicies = {},
+    isLoading: policiesLoading,
+    isError: policiesError,
+  } = useQuery<CompanyOfficePolicyRows>({
+    queryKey: ['companyOfficePolicies'],
+    queryFn: listCompanyOfficePolicies,
+    enabled: canView,
   });
 
   const companyHours = useMemo(
@@ -228,9 +344,36 @@ const LocationManagement = () => {
         ownHours,
         people: counts[uuid],
         numbers: (bySite[uuid] || []).length,
+        policies: {
+          recording: officeFeatureState(
+            companyDefaults?.settings || {},
+            companyOfficePolicies[uuid] || {},
+            'recording',
+          ),
+          transcription: officeFeatureState(
+            companyDefaults?.settings || {},
+            companyOfficePolicies[uuid] || {},
+            'transcription',
+          ),
+          ai_call_monitoring: officeFeatureState(
+            companyDefaults?.settings || {},
+            companyOfficePolicies[uuid] || {},
+            'ai_call_monitoring',
+          ),
+        },
       };
     });
-  }, [sites, companyHours, companyHolidays, siteHours, counts, bySite, now]);
+  }, [
+    sites,
+    companyHours,
+    companyHolidays,
+    siteHours,
+    counts,
+    bySite,
+    now,
+    companyDefaults,
+    companyOfficePolicies,
+  ]);
 
   const countries = useMemo(() => {
     const found = new Set<string>();
@@ -244,17 +387,23 @@ const LocationManagement = () => {
       if (country !== 'All' && row.site?.country !== country) return false;
       if (status === 'attention' && row.readiness.isComplete) return false;
       if (status === 'complete' && !row.readiness.isComplete) return false;
+      if (policyFilter === 'recording_on' && !row.policies.recording.enabled) return false;
+      if (policyFilter === 'recording_off' && row.policies.recording.enabled) return false;
+      if (policyFilter === 'transcription_on' && !row.policies.transcription.enabled) return false;
+      if (policyFilter === 'ai_on' && !row.policies.ai_call_monitoring.enabled) return false;
       if (!needle) return true;
       return [row.site?.name, row.site?.city, row.site?.state, row.site?.country, row.site?.address]
         .filter(Boolean)
         .some((value: any) => `${value}`.toLowerCase().includes(needle));
     });
-  }, [rows, search, country, status]);
+  }, [rows, search, country, status, policyFilter]);
 
   const selectedRows = useMemo(
     () => visible.filter((row: any) => selected[row.uuid]),
     [visible, selected],
   );
+
+  const allVisibleSelected = Boolean(visible.length) && visible.every((row: any) => selected[row.uuid]);
 
   /* Only the zones belonging to the countries of the locations being changed. A
      full world list invites picking a zone that has nothing to do with where the
@@ -287,6 +436,12 @@ const LocationManagement = () => {
       'People',
       'Numbers',
       'Right now',
+      'Automatic recording',
+      'Recording source',
+      'Transcription',
+      'Transcription source',
+      'AI monitoring',
+      'AI monitoring source',
       'To complete',
     ];
     /* The whole list, not the filtered view. An export that silently honoured a
@@ -306,6 +461,12 @@ const LocationManagement = () => {
           row.people ?? '',
           row.numbers,
           STATE_LABEL[row.open.state],
+          row.policies.recording.enabled ? 'On' : 'Off',
+          row.policies.recording.source,
+          row.policies.transcription.enabled ? 'On' : 'Off',
+          row.policies.transcription.source,
+          row.policies.ai_call_monitoring.enabled ? 'On' : 'Off',
+          row.policies.ai_call_monitoring.source,
           row.readiness.issues.map((issue: any) => issue.label).join('; '),
         ]
           .map(csvCell)
@@ -384,6 +545,72 @@ const LocationManagement = () => {
     },
   });
 
+  const companyLocksBulkFeature = readRuleFlags(
+    companyDefaults?.settings,
+    POLICY_FIELD[bulkFeature],
+  ).locked;
+
+  const buildBulkPolicyChanges = (
+    feature: PolicyFeature,
+    enabled: boolean,
+  ): BulkOfficePolicyChange[] => {
+    const changes = new Map<string, BulkOfficePolicyChange>();
+    const add = (siteUuid: string, section: PolicyFeature, value: boolean) => {
+      const officeRows = companyOfficePolicies[siteUuid] || {};
+      const row = officeRows[section];
+      changes.set(`${siteUuid}:${section}`, {
+        site_uuid: siteUuid,
+        section,
+        settings: nextFeatureSettings(
+          companyDefaults?.settings || {},
+          officeRows,
+          section,
+          value,
+        ),
+        version: row?.version || 0,
+      });
+    };
+
+    selectedRows.forEach((row: any) => {
+      add(row.uuid, feature, enabled);
+      /* AI cannot run without transcription. Turning AI on therefore makes the
+         dependency explicit in the same command. Turning transcription off
+         also turns AI off so an impossible state is never written. */
+      if (feature === 'ai_call_monitoring' && enabled) add(row.uuid, 'transcription', true);
+      if (feature === 'transcription' && !enabled) add(row.uuid, 'ai_call_monitoring', false);
+    });
+
+    return Array.from(changes.values());
+  };
+
+  const { mutate: applyBulkPolicy, isPending: isApplyingPolicy } = useMutation({
+    mutationFn: ({ feature, enabled }: { feature: PolicyFeature; enabled: boolean }) =>
+      bulkSaveOfficePolicies(buildBulkPolicyChanges(feature, enabled)),
+    onSuccess: async (result) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['companyOfficePolicies'] }),
+        queryClient.invalidateQueries({ queryKey: ['officePolicies'] }),
+      ]);
+      const changed = result.results.filter((item) => item.ok && item.changed).length;
+      const unchanged = result.results.filter((item) => item.ok && !item.changed).length;
+      const failed = result.results.filter((item) => !item.ok).length;
+      const conflicts = result.results.filter((item) => item.conflict).length;
+      if (!failed) setSelected({});
+      handleAlert({
+        text: failed
+          ? `${changed} updates saved; ${failed} failed${conflicts ? ` (${conflicts} changed by another admin)` : ''}. Refresh and review the selected offices.`
+          : `${changed} updates saved${unchanged ? `; ${unchanged} already matched` : ''}. Every change is versioned and audited.`,
+        type: failed ? 'error' : 'success',
+      });
+    },
+    onError: () => {
+      handleAlert({
+        text: 'The bulk office-policy command could not be completed. No successful result was reported.',
+        type: 'error',
+      });
+    },
+  });
+
   if (!canView) {
     return (
       <AdminPage
@@ -444,6 +671,30 @@ const LocationManagement = () => {
                 value: status,
               }}
               handleChange={(option: any) => setStatus((option?.value as StatusFilter) || 'all')}
+            />
+          </div>
+          <div className="min-w-[210px]">
+            <CustomSelect
+              placeholder="Phone-policy filter"
+              options={[
+                { label: 'All phone policies', value: 'all' },
+                { label: 'Recording on', value: 'recording_on' },
+                { label: 'Recording off', value: 'recording_off' },
+                { label: 'Transcription on', value: 'transcription_on' },
+                { label: 'AI monitoring on', value: 'ai_on' },
+              ]}
+              value={
+                [
+                  { label: 'All phone policies', value: 'all' },
+                  { label: 'Recording on', value: 'recording_on' },
+                  { label: 'Recording off', value: 'recording_off' },
+                  { label: 'Transcription on', value: 'transcription_on' },
+                  { label: 'AI monitoring on', value: 'ai_on' },
+                ].find((option) => option.value === policyFilter) || null
+              }
+              handleChange={(option: any) =>
+                setPolicyFilter((option?.value as PolicyFilter) || 'all')
+              }
             />
           </div>
           <span className="ml-auto text-xs font-medium text-gray-500">
@@ -528,6 +779,75 @@ const LocationManagement = () => {
                 ) : null}
               </div>
             </SettingRow>
+            <SettingRow
+              label="Phone and AI policy"
+              description="Apply one versioned office rule to every selected location in a single command. Enabling AI also enables transcription; disabling transcription also disables AI. Company locks are never bypassed."
+            >
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[220px]">
+                  <CustomSelect
+                    label="Setting"
+                    options={(Object.keys(POLICY_LABEL) as PolicyFeature[]).map((value) => ({
+                      label: POLICY_LABEL[value],
+                      value,
+                    }))}
+                    value={{ label: POLICY_LABEL[bulkFeature], value: bulkFeature }}
+                    handleChange={(option: any) =>
+                      setBulkFeature((option?.value as PolicyFeature) || 'recording')
+                    }
+                  />
+                </div>
+                <div className="min-w-[140px]">
+                  <CustomSelect
+                    label="Set to"
+                    options={[
+                      { label: 'On', value: 'on' },
+                      { label: 'Off', value: 'off' },
+                    ]}
+                    value={{
+                      label: bulkFeatureValue === 'on' ? 'On' : 'Off',
+                      value: bulkFeatureValue,
+                    }}
+                    handleChange={(option: any) =>
+                      setBulkFeatureValue(option?.value === 'off' ? 'off' : 'on')
+                    }
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={
+                    !selectedRows.length ||
+                    policiesLoading ||
+                    policiesError ||
+                    companyLocksBulkFeature ||
+                    isApplyingPolicy
+                  }
+                  onClick={() =>
+                    applyBulkPolicy({ feature: bulkFeature, enabled: bulkFeatureValue === 'on' })
+                  }
+                >
+                  {isApplyingPolicy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  Apply to {selectedRows.length}{' '}
+                  {selectedRows.length === 1 ? 'location' : 'locations'}
+                </Button>
+                {companyLocksBulkFeature ? (
+                  <span className="max-w-[360px] text-xs font-medium text-amber-700">
+                    The company has locked {POLICY_LABEL[bulkFeature].toLowerCase()}, so offices
+                    cannot override it.
+                  </span>
+                ) : policiesError ? (
+                  <span className="text-xs font-medium text-red-700">
+                    Office policy versions could not be loaded. Bulk saving is disabled.
+                  </span>
+                ) : (
+                  <span className="max-w-[360px] text-xs text-gray-500">
+                    Changes apply immediately and appear in each office&rsquo;s history with one shared
+                    correlation ID.
+                  </span>
+                )}
+              </div>
+            </SettingRow>
           </SettingCard>
         ) : null}
 
@@ -537,12 +857,32 @@ const LocationManagement = () => {
           <table>
               <thead>
                 <tr>
-                  {canEdit ? <th style={{ width: 36 }} /> : null}
+                  {canEdit ? (
+                    <th style={{ width: 36 }}>
+                      <Checkbox
+                        checked={allVisibleSelected}
+                        onCheckedChange={(checked: boolean | 'indeterminate') => {
+                          const next = Boolean(checked);
+                          setSelected((previous) => {
+                            const updated = { ...previous };
+                            visible.forEach((row: any) => {
+                              updated[row.uuid] = next;
+                            });
+                            return updated;
+                          });
+                        }}
+                        aria-label="Select all visible locations"
+                      />
+                    </th>
+                  ) : null}
                   <th>Location</th>
                   <th>Where</th>
                   <th>Timezone</th>
                   <th>Hours</th>
                   <th>Right now</th>
+                  <th>Recording</th>
+                  <th>Transcription</th>
+                  <th>AI monitoring</th>
                   <th>People</th>
                   <th>Numbers</th>
                   <th>To complete</th>
@@ -550,9 +890,9 @@ const LocationManagement = () => {
                 </tr>
               </thead>
               <tbody>
-                {isLoading ? (
+                {isLoading || policiesLoading ? (
                   <tr>
-                    <td colSpan={canEdit ? 10 : 8}>
+                    <td colSpan={canEdit ? 13 : 11}>
                       <div className="flex justify-center p-6">
                         <Loader variant="blue" size="md" />
                       </div>
@@ -560,7 +900,7 @@ const LocationManagement = () => {
                   </tr>
                 ) : !visible.length ? (
                   <tr>
-                    <td colSpan={canEdit ? 10 : 8}>
+                    <td colSpan={canEdit ? 13 : 11}>
                       <div className="p-6 text-center text-sm text-gray-600">
                         {rows.length
                           ? 'No locations match those filters.'
@@ -620,6 +960,15 @@ const LocationManagement = () => {
                         >
                           {STATE_LABEL[row.open.state]}
                         </span>
+                      </td>
+                      <td>
+                        <PolicyBadge state={row.policies.recording} />
+                      </td>
+                      <td>
+                        <PolicyBadge state={row.policies.transcription} />
+                      </td>
+                      <td>
+                        <PolicyBadge state={row.policies.ai_call_monitoring} />
                       </td>
                       <td>{row.people === undefined ? '—' : row.people}</td>
                       <td>{row.numbers}</td>

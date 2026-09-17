@@ -185,7 +185,7 @@ const ScriptForm = ({
   const published = isEdit && isPublished(data);
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-auto xl:overflow-hidden">
+    <div className="mcm-cadm-drawer flex h-full min-h-0 w-full flex-col overflow-auto xl:overflow-hidden">
       <div className="h-full min-h-0">
         <div className="flex h-full min-h-0 w-full flex-col gap-4 rounded-xl bg-white">
           <form
@@ -249,7 +249,7 @@ const ScriptForm = ({
                   </div>
                 ) : null}
               </div>
-              <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
+              <div className="mcm-cadm-pagetabs no-scrollbar flex items-center gap-1 overflow-x-auto">
                 {pages.map((page, index) => (
                   <button
                     key={page.id}
@@ -257,7 +257,7 @@ const ScriptForm = ({
                     onClick={() => setActivePageId(page.id)}
                     className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
                       page.id === activePage?.id
-                        ? 'border-primary bg-primary text-white'
+                        ? 'is-on border-primary bg-primary text-white'
                         : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
                     }`}
                   >
@@ -276,7 +276,7 @@ const ScriptForm = ({
 
               {activePage ? (
                 <div
-                  className={`flex min-h-0 flex-1 flex-col gap-2 rounded-xl border p-2 ${
+                  className={`mcm-cadm-pagecard flex min-h-0 flex-1 flex-col gap-2 rounded-xl border p-2 ${
                     pagesError ? 'border-red-500' : 'border-gray-200'
                   }`}
                 >
@@ -292,7 +292,7 @@ const ScriptForm = ({
                         maxLength={80}
                       />
                     </div>
-                    <div className="flex items-center gap-1 pb-0.5">
+                    <div className="mcm-cadm-pageacts flex items-center gap-1 pb-0.5">
                       <button
                         type="button"
                         title="Move up"
@@ -323,7 +323,7 @@ const ScriptForm = ({
                     </div>
                   </div>
 
-                  <div className="flex min-h-[180px] flex-1 overflow-hidden rounded-xl border p-2 md:min-h-[220px]">
+                  <div className="mcm-cadm-editor flex min-h-[180px] flex-1 overflow-hidden rounded-xl border p-2 md:min-h-[220px]">
                     <TextEditor
                       key={`${editorKey}-${activePage.id}`}
                       initialValue={activePage.body}
@@ -357,7 +357,7 @@ const ScriptForm = ({
                   />
 
                   {pages.length > 1 ? (
-                    <div className="flex flex-col gap-1.5">
+                    <div className="mcm-cadm-rules flex flex-col gap-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-gray-700">
                           Where the call goes next
@@ -487,7 +487,7 @@ const ScriptForm = ({
               )}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2">
+            <div className="mcm-cadm-formfoot flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2">
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
@@ -552,8 +552,8 @@ const ScriptForm = ({
       {/* Preview: the script exactly as the agent's panel shows it, with
           sample details where a live call would fill in names and numbers. */}
       <Dialog open={previewOpen} onOpenChange={(open) => !open && setPreviewOpen(false)}>
-        <DialogContent className="flex h-[80vh] w-full flex-col p-4 sm:w-2/3 md:w-1/2" showCloseButton={true}>
-          <div className="flex flex-wrap items-end justify-between gap-2">
+        <DialogContent className="mcm-campaign-admin-dialog flex h-[80vh] w-full flex-col p-4 sm:w-2/3 md:w-1/2" showCloseButton={true}>
+          <div className="mcm-cadm-dialog-head flex flex-wrap items-end justify-between gap-2">
             <div>
               <p className="font-semibold text-gray-900">Preview</p>
               <p className="text-xs text-gray-500">
@@ -561,7 +561,7 @@ const ScriptForm = ({
                 and company.
               </p>
             </div>
-            <label className="flex items-center gap-2 text-xs text-gray-600">
+            <label className="mcm-cadm-preview-note flex items-center gap-2 text-xs text-gray-600">
               Pretend the disposition is
               <input
                 value={previewDisposition}
@@ -571,7 +571,7 @@ const ScriptForm = ({
               />
             </label>
           </div>
-          <div className="min-h-0 flex-1">
+          <div className="mcm-cadm-preview min-h-0 flex-1">
             <ScriptPagesViewer
               pages={normalizeScriptPages(pages)}
               values={sampleScriptValues()}

@@ -96,13 +96,13 @@ const UploadDnc: FC<{ drawerState: boolean; setDrawerState: (state: boolean) => 
   return (
     <>
       <Dialog open={drawerState} onOpenChange={(val) => setDrawerState(val)}>
-        <DialogContent className="w-1/4 p-3  max-h-[99%] overflow-y-auto" showCloseButton={false}>
+        <DialogContent className="mcm-campaign-admin-dialog w-1/4 p-3  max-h-[99%] overflow-y-auto" showCloseButton={false}>
           <form
             onSubmit={handleSubmit(onSubmit)}
             className="w-full flex flex-col gap-3 justify-between h-full"
           >
             <div className="flex flex-col gap-1.5  text-900/80 ">
-              <div className="font-semibold truncate text-md flex items-center justify-between">
+              <div className="mcm-cadm-dialog-title font-semibold truncate text-md flex items-center justify-between">
                 Upload DNC
                 <div
                   onClick={() => setDrawerState(false)}
@@ -167,7 +167,7 @@ const UploadDnc: FC<{ drawerState: boolean; setDrawerState: (state: boolean) => 
               <div className="flex gap-4 flex-row">
                 <label
                   htmlFor="file-upload"
-                  className="flex flex-col items-center justify-center w-full h-44 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400"
+                  className="mcm-cadm-drop flex flex-col items-center justify-center w-full h-44 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400"
                 >
                   <div className="flex flex-col items-center">
                     <UploadIcon className="w-5 h-5" />

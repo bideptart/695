@@ -6,7 +6,6 @@ import { fetchPhone } from '@/services/api';
 import { useFetchContact } from '@/hooks/common';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import Loader from '@/components/custom/loader';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { dropdownCallInitialVal, handleDate } from '@/components/custom/date-dropdown/constant';
 import NumberWithFlag from '@/components/custom/number-with-flag';
@@ -18,6 +17,8 @@ import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
 import { callOutcome, callTimeText, type CallOutcomeKey } from '@/lib/call-log-outcome';
+import type { DialpadSession } from '@/context/dialpad-context';
+import { getDialpadSessionState } from '@/components/dialpad/session-status';
 
 /** The three call-log sources the old phone page exposed, same `tabType` values. */
 export type ConsoleLogSource = 'call' | 'recording' | 'voicemail';
@@ -134,6 +135,112 @@ const getEntryLogs = (main: any = {}) => {
 const getEntryRawNumber = (main: any = {}) => pickCounterpartNumber(main);
 
 const getEntryNumber = (main: any = {}) => getEntryRawNumber(main).replace(/ /g, '');
+
+const optimisticStatus = (session: DialpadSession) => {
+  if (session.hasAnswered) {
+    return { status: 'SUCCESS', hangup_cause: 'NORMAL_CLEARING' };
+  }
+  if (session.direction === 'incoming') {
+    return { status: 'CANCEL', hangup_cause: 'ORIGINATOR_CANCEL' };
+  }
+
+  const label = getDialpadSessionState(session).label.toLowerCase();
+  if (label.includes('busy')) return { status: 'BUSY', hangup_cause: 'USER_BUSY' };
+  if (label.includes('declined') || label.includes('rejected')) {
+    return { status: 'REJECTED', hangup_cause: 'CALL_REJECTED' };
+  }
+  if (
+    label.includes('no answer') ||
+    label.includes('unavailable') ||
+    label.includes('timeout')
+  ) {
+    return { status: 'NO_ANSWER', hangup_cause: 'NO_ANSWER' };
+  }
+  if (label.includes('cancel') || session.eventOriginator === 'local') {
+    return { status: 'CANCEL', hangup_cause: 'ORIGINATOR_CANCEL' };
+  }
+  return { status: 'FAILED', hangup_cause: 'NORMAL_TEMPORARY_FAILURE' };
+};
+
+/** A terminal WebRTC session rendered while the switch is still writing CDR. */
+const optimisticLog = (session: DialpadSession) => {
+  const outgoing = session.direction === 'outgoing';
+  const startedAt = session.startedAt || session.endedAt || Date.now();
+  const endedAt = session.endedAt || Date.now();
+  const billsec = session.hasAnswered
+    ? Math.max(0, Math.floor((endedAt - (session.connectedAt || startedAt)) / 1000))
+    : 0;
+  const terminal = optimisticStatus(session);
+  return {
+    id: `webrtc-${session.id}`,
+    uuid: `webrtc-${session.id}`,
+    sip_call_id: session.id,
+    direction: outgoing ? 'Outbound' : 'Inbound',
+    caller_id_number: outgoing ? session.extension || '' : session.remoteNumber,
+    destination_number: outgoing ? session.remoteNumber : session.extension || '',
+    start_stamp: new Date(startedAt).toISOString(),
+    answer_stamp: session.hasAnswered
+      ? new Date(session.connectedAt || startedAt).toISOString()
+      : null,
+    end_stamp: new Date(endedAt).toISOString(),
+    billsec,
+    billsectotal: billsec,
+    ...terminal,
+    __optimistic_webrtc: true,
+  };
+};
+
+const logIdentity = (log: any) =>
+  String(log?.sip_call_id || log?.uuid || log?.call_uuid || log?.id || '').trim();
+
+const containsAuthoritativeCall = (raw: any, pending: DialpadSession) => {
+  const ids = new Set(
+    [
+      pending.id,
+      pending.liveCallData?.sip_call_id,
+      pending.liveCallData?.call_uuid,
+      pending.liveCallData?.uuid,
+    ]
+      .map((value) => String(value || '').trim())
+      .filter(Boolean),
+  );
+  const pendingNumber = digitsOf(pending.remoteNumber);
+  const pendingStartedAt = Number(pending.startedAt) || 0;
+
+  return getEntryLogs(raw).some((log: any) => {
+    const identity = logIdentity(log);
+    if (identity && ids.has(identity)) return true;
+    if (!pendingNumber || digitsOf(getEntryRawNumber(log)) !== pendingNumber) return false;
+    const stamp = sortStamp(log);
+    return Boolean(stamp && pendingStartedAt && Math.abs(stamp - pendingStartedAt) <= 8_000);
+  });
+};
+
+const withOptimisticCalls = (rows: any[], pendingCalls: DialpadSession[]) => {
+  const next = [...rows];
+  pendingCalls.forEach((pending) => {
+    if (next.some((raw) => containsAuthoritativeCall(raw, pending))) return;
+    const pendingNumber = digitsOf(pending.remoteNumber);
+    const groupIndex = next.findIndex(
+      (raw) => pendingNumber && digitsOf(getEntryRawNumber(raw)) === pendingNumber,
+    );
+    const log = optimisticLog(pending);
+
+    if (groupIndex < 0) {
+      next.unshift({ ...log, count: 1, call_logs: [log] });
+      return;
+    }
+
+    const group = next[groupIndex];
+    const existingLogs = getEntryLogs(group);
+    next[groupIndex] = {
+      ...group,
+      count: Math.max(Number(group?.count) || existingLogs.length || 0, existingLogs.length) + 1,
+      call_logs: [...existingLogs, log],
+    };
+  });
+  return next;
+};
 
 /**
  * The contact map is keyed by whatever the call log stored, which is not always
@@ -253,13 +360,25 @@ export const toCallRow = (
 
 type Props = {
   selectedId: string | null;
+  selectedCall: ConsoleCallRow | null;
   onSelect: (row: ConsoleCallRow) => void;
+  onSelectedRefresh: (row: ConsoleCallRow) => void;
   source: ConsoleLogSource;
   onSourceChange: (source: ConsoleLogSource) => void;
   liveNumber?: string;
+  pendingCalls?: DialpadSession[];
 };
 
-const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumber }: Props) => {
+const CallListColumn = ({
+  selectedId,
+  selectedCall,
+  onSelect,
+  onSelectedRefresh,
+  source,
+  onSourceChange,
+  liveNumber,
+  pendingCalls = [],
+}: Props) => {
   const { dial } = useConsoleDialer();
   const [direction, setDirection] = useState<'all' | 'in' | 'out' | 'miss'>('all');
   const [search, setSearch] = useState('');
@@ -345,6 +464,19 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
       },
     });
 
+  /* While the log loads, show the shape of the list instead of one spinner, and
+     after a few seconds say plainly that the server is slow - otherwise a slow
+     response reads as a broken page. */
+  const [slowLoad, setSlowLoad] = useState(false);
+  useEffect(() => {
+    if (!isPending) {
+      setSlowLoad(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setSlowLoad(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [isPending]);
+
   /* Live update: cdr-ingest (server 121) pushes one event per call it writes
      or merges. Re-running the existing query on that signal - rather than
      splicing the pushed row into the cache by hand - means pagination and
@@ -358,8 +490,18 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
   }, [callHistoryLiveUpdate?.receivedAt]);
 
   const rows = useMemo(() => {
-    const flat =
+    const fetched =
       data?.pages.flatMap((page: any) => page?.data?.data?.result?.rows || []) || ([] as any[]);
+    const visiblePending =
+      source !== 'call'
+        ? []
+        : pendingCalls.filter((session) => {
+            if (direction === 'all') return true;
+            if (direction === 'out') return session.direction === 'outgoing';
+            if (direction === 'in') return session.direction === 'incoming';
+            return session.direction === 'incoming' && !session.hasAnswered;
+          });
+    const flat = withOptimisticCalls(fetched, visiblePending);
 
     /* The API already groups repeat calls: one entry per number, carrying its
        `call_logs` and a `count`. Keep that grouping. Ringing the same person
@@ -376,13 +518,52 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
       })
       .sort((a, b) => sortStamp(b.raw) - sortStamp(a.raw));
 
-    const visible = filterMissedLocally ? mapped.filter((row) => row.direction === 'miss') : mapped;
+    const visible = filterMissedLocally
+      ? mapped.filter((row) => row.direction === 'miss' || row.outcome === 'abandoned')
+      : mapped;
     const q = search.trim().toLowerCase();
     if (!q) return visible;
     return visible.filter((r) =>
       `${r.name} ${r.number} ${r.topic}`.toLowerCase().includes(q.replace(/^\+/, '')),
     );
-  }, [data, contactsByNumber, search, filterMissedLocally, resolveName, timeZone]);
+  }, [
+    data,
+    contactsByNumber,
+    search,
+    filterMissedLocally,
+    resolveName,
+    timeZone,
+    pendingCalls,
+    source,
+    direction,
+  ]);
+
+  /* A selected row is a snapshot from the moment it was clicked. Socket
+     refreshes replace `rows`, but React will not replace that snapshot by
+     itself. Reconcile it by id first and by normalized phone number as a
+     fallback (the grouped row id can change when a newer CDR becomes the
+     representative row). Only publish a real revision, avoiding a render
+     loop and leaving an opened call alone when unrelated numbers update. */
+  useEffect(() => {
+    if (!selectedCall) return;
+    const selectedDigits = digitsOf(selectedCall.number);
+    const fresh =
+      rows.find((row) => row.id === selectedId) ||
+      rows.find((row) => selectedDigits && digitsOf(row.number) === selectedDigits);
+    if (!fresh) return;
+
+    const oldLegs = selectedCall.logData?.acc_logs?.length || 0;
+    const freshLegs = fresh.logData?.acc_logs?.length || 0;
+    const changed =
+      fresh.callCount !== selectedCall.callCount ||
+      freshLegs !== oldLegs ||
+      fresh.time !== selectedCall.time ||
+      fresh.duration !== selectedCall.duration ||
+      fresh.outcome !== selectedCall.outcome ||
+      fresh.outcomeDetail !== selectedCall.outcomeDetail;
+
+    if (changed) onSelectedRefresh(fresh);
+  }, [rows, selectedId, selectedCall, onSelectedRefresh]);
 
   /* liveNumber is just the other party's number on the in-progress session —
      it has no call id to match against, so every past call to/from that same
@@ -465,8 +646,22 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
 
       <div className="list">
         {isPending ? (
-          <div className="empty" style={{ height: 200 }}>
-            <Loader />
+          <div className="cr-skel-list" role="status" aria-live="polite" aria-label="Loading calls">
+            {slowLoad ? (
+              <p className="cr-skel-note">
+                The server is taking longer than usual to send your calls. They will appear here as soon as it answers.
+              </p>
+            ) : null}
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="cr-skel-row" aria-hidden="true">
+                <span className="cr-skel av" />
+                <span className="cr-skel-body">
+                  <span className="cr-skel line" style={{ width: `${58 - ((i * 9) % 22)}%` }} />
+                  <span className="cr-skel line short" style={{ width: `${40 - ((i * 7) % 14)}%` }} />
+                  <span className="cr-skel pill" />
+                </span>
+              </div>
+            ))}
           </div>
         ) : !rows.length ? (
           <div className="empty" style={{ height: 200 }}>
@@ -485,6 +680,11 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
           <>
             {rows.map((row) => {
               const isLive = !!liveRowId && row.id === liveRowId;
+              /* The grouped row is the contact's completed-call history. While
+                 a new session with that contact is active, present the session
+                 as the newest call instead of mixing its live badge with the
+                 previous leg's Failed/Completed result, time and duration. */
+              const displayedCallCount = row.callCount + (isLive ? 1 : 0);
               return (
                 <div
                   key={row.id}
@@ -533,12 +733,12 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
                           ellipsis, and a badge inside it was truncated too — "92"
                           arrived on screen as "9". One row stands for every call to
                           this number; opening it lists them all. */}
-                      {row.callCount > 1 ? (
-                        <span className="cr-count" title={`${row.callCount} calls`}>
-                          {row.callCount}
+                      {displayedCallCount > 1 ? (
+                        <span className="cr-count" title={`${displayedCallCount} calls`}>
+                          {displayedCallCount}
                         </span>
                       ) : null}
-                      <span className="cr-time num">{row.time}</span>
+                      <span className="cr-time num">{isLive ? 'Now' : row.time}</span>
                     </div>
                     <div className="cr-num">
                       {row.contactId || row.isDirectoryMatch ? (
@@ -546,7 +746,7 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
                       ) : (
                         <span style={{ color: 'var(--ink-4)' }}>Not in contacts</span>
                       )}
-                      {row.duration !== '—' ? (
+                      {!isLive && row.duration !== '—' ? (
                         <span style={{ color: 'var(--ink-4)' }}> · {row.duration}</span>
                       ) : null}
                     </div>
@@ -559,37 +759,42 @@ const CallListColumn = ({ selectedId, onSelect, source, onSourceChange, liveNumb
                       </div>
                     ) : null}
                     <div className="cr-tags">
-                      <span
-                        className={`tag ${row.outcomeTone}`}
-                        title={row.outcomeDetail}
-                      >
-                        {row.outcomeLabel}
-                      </span>
-                      {/* One badge, not two. A voicemail IS a recording - the
-                          message is the recording - so a row carrying both said
-                          the same thing twice and buried the part that matters.
-                          Voicemail wins when it applies, because "they left a
-                          message" is what you act on; "Recorded" is what a call
-                          somebody actually answered has. */}
-                      {row.hasVoicemail ? (
-                        <span className="tag warn">
-                          <Ic n="vm" size={9} /> Voicemail
-                        </span>
-                      ) : row.hasRecording ? (
-                        <span className="tag acc">
-                          <Ic n="rec" size={9} /> Recorded
-                        </span>
-                      ) : null}
-                      {/* `ai`, not `neu`: a transcript is produced by the
-                          speech service, and the console already has a palette
-                          for that. Grey read as "disabled" beside the
-                          Recorded badge and the two were hard to tell apart. */}
-                      {row.hasTranscript ? (
-                        <span className="tag ai">
-                          <Ic n="transcript" size={9} /> Transcript
-                        </span>
-                      ) : null}
-                      {isLive ? <span className="tag pos">Live now</span> : null}
+                      {isLive ? (
+                        <span className="tag pos">Live now</span>
+                      ) : (
+                        <>
+                          <span
+                            className={`tag ${row.outcomeTone}`}
+                            title={row.outcomeDetail}
+                          >
+                            {row.outcomeLabel}
+                          </span>
+                          {/* One badge, not two. A voicemail IS a recording - the
+                              message is the recording - so a row carrying both said
+                              the same thing twice and buried the part that matters.
+                              Voicemail wins when it applies, because "they left a
+                              message" is what you act on; "Recorded" is what a call
+                              somebody actually answered has. */}
+                          {row.hasVoicemail ? (
+                            <span className="tag warn">
+                              <Ic n="vm" size={9} /> Voicemail
+                            </span>
+                          ) : row.hasRecording ? (
+                            <span className="tag acc">
+                              <Ic n="rec" size={9} /> Recorded
+                            </span>
+                          ) : null}
+                          {/* `ai`, not `neu`: a transcript is produced by the
+                              speech service, and the console already has a palette
+                              for that. Grey read as "disabled" beside the
+                              Recorded badge and the two were hard to tell apart. */}
+                          {row.hasTranscript ? (
+                            <span className="tag ai">
+                              <Ic n="transcript" size={9} /> Transcript
+                            </span>
+                          ) : null}
+                        </>
+                      )}
                     </div>
                   </div>
                   {row.number ? (

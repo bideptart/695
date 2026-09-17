@@ -2,6 +2,7 @@ import NumberWithFlag from '@/components/custom/number-with-flag';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import PageSidebarLayout from '@/layout/page-sidebar-layout';
 import './inbox-theme.css';
+import './inbox-polish.css';
 import ListItem from './list-item';
 import CustomSelect from '@/components/custom/custom-select';
 import {

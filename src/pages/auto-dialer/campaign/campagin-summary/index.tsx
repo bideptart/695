@@ -76,6 +76,7 @@ import SettingsTab from './tab-settings';
 import HistoryTab from './tab-history';
 import '@/components/mcm/mcm-page.css';
 import '../campaign.css';
+import './summary-polish.css';
 
 /**
  * MCM Unified Console — campaign monitor.
@@ -762,7 +763,7 @@ const CampaignRecord = () => {
           : 'neu';
 
   return (
-    <div className="mcm-page cmp">
+    <div className="mcm-page cmp mcm-campaign-record">
       <McmIconSprite />
       <div className="page">
         <div className="page-head">

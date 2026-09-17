@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# records-lane-installed 20260915-103346
 """Load FreeSWITCH CDR files into each tenant's call_history table.
 
 FreeSWITCH writes one .cdr.xml per call LEG to /opt/call-recordings/cdr — a
@@ -46,7 +47,8 @@ Design notes:
     xml_cdr_uuid OR b_leg_uuid is treated as done, so a re-run cannot
     double-count or double-merge. Safe to run on a timer.
   * Files are moved, never deleted - processed/ or skipped/ - so nothing is
-    lost and a bad run can be replayed.
+    lost and a bad run can be replayed. A file the database refuses goes to
+    poison/ (15 Sep 2026) instead of stopping every tenant's call history.
 
 Usage:  cdr_ingest.py [--apply] [--limit N]
         without --apply it parses and reports, writing nothing.
@@ -60,6 +62,7 @@ import json
 import shutil
 import socket as socketlib
 import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 
 import pymysql
@@ -67,6 +70,12 @@ import pymysql
 CDR_DIR = "/opt/call-recordings/cdr"
 DONE_DIR = os.path.join(CDR_DIR, "processed")
 SKIP_DIR = os.path.join(CDR_DIR, "skipped")
+# 15 Sep 2026: a file the database refuses (1406 "Data too long" and the like) or that
+# fails MAX_RETRIES runs in a row is moved here instead of aborting every run. Nothing is
+# deleted; poison.log next to the files says why each one is there.
+POISON_DIR = os.path.join(CDR_DIR, "poison")
+RETRY_FILE = os.path.join(CDR_DIR, ".retries.json")
+MAX_RETRIES = 3
 ENV_FILE = "/var/www/prod/default-api/.env"
 BASE_DOMAIN = "mycountrymobile.com"
 NATS_HOST, NATS_PORT = "127.0.0.1", 4222
@@ -113,6 +122,108 @@ def push_call_update(db, row_id, fields):
         "emitter": "call-history-updated",
         "payload": payload,
     })
+
+
+# MCM_MISSED_ALERT_V1 - tell default-api when a PERSON missed a call.
+MISSED_ALERT_URL = "http://127.0.0.1:3000/api/internal/missed-call"
+MISSED_ALERT_TIMEOUT = 4.0
+
+
+# MCM_MISSED_ALERT_V2 - which extension a leg rang, labelled or not.
+#
+# The switch sends X-ForwardType only on legs it routes itself. In production
+# an inbound leg carries either QUEUE or no label at all, and a call that rings
+# one person's phone arrives unlabelled with that person's number in the row's
+# `extension` column. V1 demanded forward_type == "EXTENSION", which no live
+# row has ever carried, so no alert could fire. Trust the label when there is
+# one; fall back to `extension` when there is none.
+#
+# `extension` is not always an extension - on some legs it holds the caller's
+# own number - so the value must look like one. A value that is not a person's
+# extension is harmless: default-api looks the person up and sends nothing when
+# there is no match.
+def person_extension(r):
+    """The extension of the one person this leg rang, or None."""
+    if not r:
+        return None
+    label = str(r.get("forward_type") or "").strip().upper()
+    if label in ("EXTENSION", "PERSON_DEVICE"):
+        candidate = str(r.get("forward_value") or "").strip()
+    elif label == "":
+        candidate = str(r.get("extension") or "").strip()
+    else:  # QUEUE, MENU, CAMPAIGN, VOICEMAIL, ... - never one person's call
+        return None
+    return candidate if re.match(r"^\d{2,7}$", candidate) else None
+
+
+def is_person_missed_call(r):
+    """True when this call_history row is an inbound call to one person's
+    extension that nobody answered. Queue / department / menu / campaign /
+    voicemail legs, blocked callers, hidden ring-group child legs and the
+    caller's own outbound calls all answer False."""
+    if not r:
+        return False
+    if str(r.get("direction") or "") != "Inbound":
+        return False
+    try:
+        if int(r.get("is_missed") or 0) != 1:
+            return False
+        if int(r.get("is_voicemail") or 0) == 1:
+            return False
+    except (TypeError, ValueError):
+        return False
+    if str(r.get("is_deleted") or "N").upper() == "Y":
+        return False
+    if person_extension(r) is None:
+        return False
+    if str(r.get("status") or "").upper() in ("BLOCKED", "SPAM"):
+        return False
+    return True
+
+
+def missed_alert_decision(before, after):
+    """The alert body for the row `after`, or None. `before` is what the row
+    said in the database before this write (None on a fresh insert): a call
+    that already counted as a person's missed call is not alerted twice."""
+    if not is_person_missed_call(after):
+        return None
+    if is_person_missed_call(before):
+        return None
+    return {
+        "company_uuid": str(after.get("accountcode") or ""),
+        "call_uuid": str(after.get("xml_cdr_uuid") or ""),
+        "extension": person_extension(after) or "",
+        "from": str(after.get("display_caller_number") or after.get("caller_id_number") or ""),
+        "from_name": str(after.get("contact_name") or ""),
+        "did": str(after.get("caller_destination") or after.get("destination_number") or ""),
+        "time": str(after.get("start_stamp") or ""),
+        "hangup_cause": str(after.get("hangup_cause") or ""),
+    }
+
+
+def missed_call_alert(env, before, after):
+    """POST the alert when the decision says so. Never raises."""
+    body = missed_alert_decision(before, after)
+    if not body:
+        return
+    tag = f"  [missed-call alert] {body['call_uuid']} ext={body['extension']} from={body['from'] or 'unknown'}:"
+    if not body["company_uuid"] or not body["call_uuid"]:
+        print(f"{tag} skipped, no company or call uuid on the row")
+        return
+    secret = (env or {}).get("PRIVATE_CALL_SECRET", "")
+    if not secret:
+        print(f"{tag} skipped, PRIVATE_CALL_SECRET is not in the env file")
+        return
+    try:
+        data = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(MISSED_ALERT_URL, data=data, method="POST")
+        req.add_header("Content-Type", "application/json")
+        req.add_header("Authorization", "Bearer " + secret)
+        with urllib.request.urlopen(req, timeout=MISSED_ALERT_TIMEOUT) as resp:
+            answer = resp.read(400).decode("utf-8", "replace")
+        print(f"{tag} posted, {answer[:200]}")
+    except Exception as exc:  # a lost alert is one line, never a lost row
+        print(f"{tag} not delivered ({exc})")
 
 # Signaling IPs of carriers this platform actually uses. A leg touching one of
 # these on either side is the carrier-facing leg of the pair. Extend this set
@@ -167,12 +278,117 @@ def cut(v, n):
     return v[:n]
 
 
+# Carrier routing prefixes the switch glues onto a dialled number
+# (mycountrymobile_db.providers.add_prefix). Defaults are the values on record
+# 14 Sep 2026; main() refreshes them from the table on every run.
+ROUTING_PREFIXES = ("77701", "6732")
+
+
+def load_routing_prefixes(main_db):
+    """Read providers.add_prefix so a new carrier prefix is picked up without a
+    code change. Keeps the defaults on any error."""
+    global ROUTING_PREFIXES
+    try:
+        with main_db.cursor() as cur:
+            cur.execute("select distinct add_prefix from providers where add_prefix is not null and add_prefix <> ''")
+            found = sorted({str(r["add_prefix"]).strip() for r in cur.fetchall() if str(r["add_prefix"]).strip()}, key=len, reverse=True)
+        if found:
+            ROUTING_PREFIXES = tuple(found)
+    except Exception as exc:
+        print(f"  routing prefixes: keeping defaults ({exc})")
+
+
+def strip_routing_prefix(number, dial_prefix=None):
+    """The number as dialled, with the carrier routing prefix taken back off.
+
+    The carrier is sent "77701916393805278"; the person dialled 916393805278.
+    Storing the carrier form made the call-log report group, search and export
+    on a number nobody recognises (14 Sep 2026, audit 10.1); the website hid it
+    on display, which is why it went unnoticed.
+
+    Two rules, in order. (1) When this leg recorded the prefix it used
+    (`dial_prefix`), remove exactly that, repeatedly for a re-processed leg,
+    never below 7 remaining digits. (2) Otherwise - the leg that stores the
+    number is often not the leg that dialled the carrier - remove a known
+    provider prefix only when the value is all digits and at least 10 digits
+    remain. A real number cannot satisfy (2): a Kazakh mobile is 77701 plus six
+    digits, Brunei is 673 plus seven. Anything else is returned unchanged."""
+    v = str(number or "").strip()
+    if not v:
+        return number
+    p = str(dial_prefix or "").strip()
+    if p:
+        while v.startswith(p) and len(v) - len(p) >= 7:
+            v = v[len(p):]
+    if v.isdigit():
+        for known in ROUTING_PREFIXES:
+            while v.startswith(known) and len(v) - len(known) >= 10:
+                v = v[len(known):]
+    return v if v != str(number or "").strip() else number
+
+
 def _epoch(v):
     """A CDR epoch is text, absent, or the literal "0" for "never happened"."""
     try:
         return int(float(v))
     except (TypeError, ValueError):
         return 0
+
+
+def quality_fields(g):
+    """Audio quality, as FreeSWITCH already measured it.
+
+    The RTP stack computes a MOS estimate, a quality percentage, jitter variance
+    and a skipped-packet count for every leg that carried audio, and
+    mod_xml_cdr has been writing them into every CDR all along - 1,507 of the
+    2,170 files in the archive carry them, 1,135 with a MOS. Nothing had ever
+    read them, so no screen could say why a call sounded bad.
+
+    Returns {} for a leg that carried no RTP - a loopback leg, a call that never
+    answered. The defaults in parse() then leave the columns NULL, which is the
+    honest answer: zero would read as total silence rather than as "not
+    measured", and would drag every average down.
+    """
+    def as_float(v):
+        try:
+            return round(float(v), 2)
+        except (TypeError, ValueError):
+            return None
+
+    def as_int(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+
+    mos = as_float(g("rtp_audio_in_mos"))
+    if mos is None:
+        return {}
+
+    received = as_int(g("rtp_audio_in_packet_count")) or 0
+    # Packets FreeSWITCH had to CONCEAL - the ones that were missing or too late
+    # to play. This is the loss the caller actually heard, and it tracks MOS and
+    # quality_percentage. `skip_packet_count`, used here until 15 Sep 2026, does
+    # NOT: it counts packets the jitter buffer skipped for legitimate reasons
+    # (comfort noise, silence suppression, DTMF), so it read 100% loss on 158
+    # flawless calls and understated the calls that genuinely sounded bad.
+    flaws = as_int(g("rtp_audio_in_flaw_total")) or 0
+    # No packets in this direction = not measured. NULL, never 100%.
+    loss = round(flaws * 100.0 / received, 2) if received else None
+
+    # quality figures clamped to their column ranges
+    def clamp(v, hi):
+        if v is None:
+            return None
+        return hi if v > hi else (0.0 if v < 0 else v)
+
+    return {
+        "mos": clamp(mos, 9.99),
+        "quality_percentage": clamp(as_float(g("rtp_audio_in_quality_percentage")), 100.0),
+        "jitter_ms": clamp(as_float(g("rtp_audio_in_jitter_max_variance")), 999999.99),
+        "packet_loss_pct": clamp(loss, 100.0),
+        "rtp_packets": min(received, 4294967295) or None,
+    }
 
 
 def queue_fields(g):
@@ -223,6 +439,14 @@ def queue_fields(g):
     else:
         waited = ended - joined if (joined and ended >= joined) else None
 
+    # A return call for an in-queue callback: the caller already waited on the
+    # original call, and that wait is part of this interaction. Only when the
+    # wait on THIS leg was measured - a missing measurement plus a number is
+    # still a missing measurement.
+    before = _epoch(g("cc_callback_wait_before"))
+    if waited is not None and before > 0 and str(g("cc_callback_return") or "") == "1":
+        waited += before
+
     # The lua falls back to the queue's own id when a queue has no name; a
     # 24-character hex string is not a name, so leave it blank and let the
     # screen look the real one up rather than print an id at people.
@@ -247,6 +471,63 @@ def queue_fields(g):
     }
 
 
+def queue_exit_kind(g):
+    """How a queue call left the queue without an agent, if it did.
+
+    None for an answered call, for a caller who hung up, and for a leg with
+    no hang-up disposition at all. Otherwise where the queue sent them:
+    "voicemail", "menu", "extension", or "timeout" when it gave up and the
+    call simply ended."""
+    if str(g("cc_queue_call") or "").lower() != "true":
+        return None
+    if str(g("cc_agent_bridged") or "").lower() == "true":
+        return None
+    if str(g("cc_callback_requested") or "").lower() == "true":
+        return "callback"
+    if str(g("is_voicemail") or "").upper() == "Y" or g("vm_target_extension"):
+        return "voicemail"
+    if str(g("last_app") or "").strip().lower() == "ivr" or g("ivr_menu_status"):
+        return "menu"
+    disposition = str(g("sip_hangup_disposition") or "").strip().lower()
+    if not disposition.startswith("send_"):
+        return None
+    if str(g("hangup_after_bridge") or "").lower() == "true" and \
+            str(g("last_bridge_hangup_cause") or "").upper() == "NORMAL_CLEARING":
+        return "extension"
+    return "timeout"
+
+
+def route_rows(raw):
+    """Per-requirement routing rows stamped by callcenter-queue.lua as JSON.
+    Cap the LIST, never the string: a truncated JSON string cannot be parsed.
+    lunajson encodes an empty Lua table as {} not [], so skills is normalised."""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    out = []
+    for row in parsed[:8]:
+        if not isinstance(row, dict):
+            continue
+        skills = row.get("skills")
+        try:
+            bar = int(row.get("bar"))
+        except Exception:
+            bar = None
+        out.append({
+            "category": str(row.get("category") or ""),
+            "skills": [str(s) for s in skills] if isinstance(skills, list) else [],
+            "bar": bar,
+            "state": str(row.get("state") or ""),
+            "caller": bool(row.get("caller")),
+        })
+    return out
+
+
 def routing_fields(g):
     """How the queue routed this call, as one JSON object for `call_flow`.
     Only a queue call that carries the picker's stamps gets one; everything
@@ -254,7 +535,8 @@ def routing_fields(g):
     if str(g("cc_queue_call") or "").lower() != "true":
         return {}
     polls = g("cc_route_polls")
-    if not polls:
+    exit_kind = queue_exit_kind(g)
+    if not polls and not exit_kind:
         return {}
 
     def as_int(v):
@@ -279,7 +561,222 @@ def routing_fields(g):
         "priority": as_int(g("cc_route_priority")),
         "reason": cut(g("cc_route_reason"), 200),
     }
+    rows = route_rows(g("cc_route_rows"))
+    if rows:
+        record["rows"] = rows
+    if exit_kind:
+        # Sent on rather than given up: its own class in every report.
+        record["flow_out"] = True
+        record["exit"] = exit_kind
+    callback = callback_record(g)
+    if callback:
+        record["callback"] = callback
     return {"call_flow": json.dumps(record, separators=(",", ":"))}
+
+
+def callback_record(g):
+    """The in-queue callback this leg belongs to, if any, as one small object.
+    {} for every other call."""
+    def as_int(v):
+        try:
+            return int(str(v).strip())
+        except Exception:
+            return None
+
+    if str(g("cc_callback_requested") or "").lower() == "true":
+        return {
+            "requested": True,
+            "id": cut(g("cc_callback_id"), 40),
+            "number": cut(g("cc_callback_number"), 20),
+            "position": as_int(g("cc_callback_position")),
+            "waited": as_int(g("cc_callback_waited")),
+        }
+    if str(g("cc_callback_return") or "") == "1":
+        accepted = str(g("cc_queue_call") or "").lower() == "true"
+        out = {"return": True, "id": cut(g("cc_callback_id"), 40), "accepted": accepted}
+        if accepted:
+            out["wait_before"] = as_int(g("cc_callback_wait_before")) or 0
+            joined = _epoch(g("cc_queue_joined_epoch"))
+            reached = _epoch(g("cc_bridge_answer_epoch"))
+            out["wait_after"] = reached - joined if (joined and reached >= joined) else None
+        else:
+            out["outcome"] = cut(g("cc_callback_outcome"), 20) or "no_input"
+        return out
+    return {}
+
+
+def callback_fields(g):
+    """A return call the customer did not accept never ran the queue script,
+    so routing_fields() has nothing for it; this gives it its callback mark
+    and nothing else. {} for every other call."""
+    if str(g("cc_callback_return") or "") != "1":
+        return {}
+    if str(g("cc_queue_call") or "").lower() == "true":
+        return {}
+    record = callback_record(g)
+    if not record:
+        return {}
+    return {"call_flow": json.dumps({"callback": record}, separators=(",", ":"))}
+
+
+def engine_leg(g):
+    """The customer's leg of a server-placed (engine) campaign call: outbound,
+    carrying the engine's own sip id (X-cid) and the originate's
+    forward_type=CAMPAIGN, and not spawned by another leg. The agent's leg
+    carries the same X-cid and campaign headers but never forward_type; a
+    browser-dialled carrier leg has no X-cid."""
+    return (str(g("direction") or "").lower() == "outbound"
+            and bool(g("sip_h_X-cid"))
+            and str(g("forward_type") or "").upper() == "CAMPAIGN"
+            and not g("originating_leg_uuid"))
+
+
+def billed_seconds(billsec, first_block, next_block):
+    """Seconds charged for a connected call under a rate card: the whole first
+    block as soon as the call connects, then whole progressive blocks."""
+    try:
+        billsec = int(billsec or 0)
+    except (TypeError, ValueError):
+        billsec = 0
+    if billsec <= 0:
+        return 0
+    first = _epoch(first_block) or 1
+    step = _epoch(next_block) or first
+    if billsec <= first:
+        return first
+    return first + (-(-(billsec - first) // step)) * step
+
+
+def campaign_cost(g):
+    """cost (buy side) and charge (sell side) from the rates the originate
+    exports on the leg. {} when the leg carries no rate."""
+    def as_rate(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    sell, buy = as_rate(g("sell_rate")), as_rate(g("buy_rate"))
+    if sell is None and buy is None:
+        return {}
+    billsec = _epoch(g("billsec"))
+    out = {}
+    if buy is not None:
+        out["cost"] = round(buy * billed_seconds(billsec, g("buy_billingblock"), g("buy_progbillingblock")) / 60.0, 3)
+    if sell is not None:
+        free = str(g("outbound_charge_type") or "").upper() == "FREE"
+        out["charge"] = 0.0 if free else round(sell * billed_seconds(billsec, g("sell_billingblock"), g("sell_prog_billingblock")) / 60.0, 3)
+    return out
+
+
+def campaign_fields(g, row):
+    """What a campaign leg records that an ordinary leg does not. {} for every
+    other leg, so nothing outside a campaign changes. `row` is the leg as
+    parsed so far (the queue and routing fields already applied)."""
+    campaign_uuid = g("sip_h_X-CampaignUuid")
+    if not campaign_uuid:
+        return {}
+    out = {
+        "campaign_number_uuid": cut(g("sip_h_X-CampaignNumberUuid"), 36),
+        "campaign_type": cut(g("sip_h_X-CampaignType"), 100),
+    }
+    if not engine_leg(g):
+        return out
+
+    bridged = _epoch(g("bridge_epoch")) > 0 or str(g("cc_agent_bridged") or "").lower() == "true"
+    agent = None
+    for candidate in (g("agent_extension"), g("cc_agent")):
+        candidate = re.sub(r"_web$|_hw$", "", str(candidate or "")).split("@")[0].strip()
+        if re.match(r"^\d{2,7}$", candidate):
+            agent = candidate
+            break
+    started = _epoch(g("bridge_epoch"))
+    ended = _epoch(g("end_epoch"))
+    talk = ended - started if (bridged and started and ended >= started) else 0
+
+    try:
+        flow = json.loads(row.get("call_flow") or "{}")
+        if not isinstance(flow, dict):
+            flow = {}
+    except Exception:
+        flow = {}
+    flow["campaign"] = {
+        "uuid": cut(campaign_uuid, 40),
+        "number_uuid": out["campaign_number_uuid"],
+        "type": out["campaign_type"],
+        "name": cut(g("sip_h_X-CampaignName"), 100),
+        "contact_uuid": cut(g("sip_h_X-ContactUuid"), 40),
+        "sip_call_id": cut(g("sip_h_X-cid"), 40),
+        "bridged": bridged,
+        "talk_sec": talk,
+        "amd": g("mcm_amd_result") or None,
+    }
+    if str(g("cc_queue_call") or "").lower() == "true" and g("cc_queue_id"):
+        flow["queue"] = {"uuid": cut(g("cc_queue_id"), 40), "name": cut(g("cc_queue_name"), 100)}
+
+    contact = g("sip_h_X-ContactNumber")
+    out.update({
+        "forward_type": "CAMPAIGN",
+        "forward_value": cut(campaign_uuid, 40),
+        "forward_name": cut(g("sip_h_X-CampaignName"), 25),
+        "caller_id_number": cut(g("effective_caller_id_number") or g("sip_h_X-DID") or row.get("caller_id_number"), 100),
+        "destination_number": cut(contact or row.get("destination_number"), 100),
+        "display_caller_number": cut(contact or row.get("display_caller_number"), 100),
+        "contact_name": cut(g("sip_h_X-ContactName") or row.get("contact_name"), 30),
+        "extension": cut(agent, 16) if bridged else None,
+        "call_flow": json.dumps(flow, separators=(",", ":")),
+        # not DB columns: for the merge with the agent's leg
+        "_campaign_engine": True,
+        **campaign_cost(g),
+    })
+    return out
+
+
+def campaign_cols(row):
+    """The campaign-only columns this row carries a value for, appended to an
+    insert or a merge. Empty for every other row, so their SQL does not change."""
+    return [c for c in CAMPAIGN_COLS if row.get(c) is not None]
+
+
+def campaign_merge_fields(carrier, user):
+    """What the merged row of a campaign pair keeps. For an engine call the
+    customer's leg (the carrier one) already carries the corrected numbers,
+    the lead's name, the campaign attribution and the cost; the agent's leg
+    names the person. {} when neither leg is a campaign leg."""
+    out = {}
+    for c in ("campaign_number_uuid", "campaign_type"):
+        value = carrier.get(c) if carrier.get(c) is not None else user.get(c)
+        if value is not None:
+            out[c] = value
+    engine = carrier if carrier.get("_campaign_engine") else (user if user.get("_campaign_engine") else None)
+    if not engine:
+        return out
+    other = user if engine is carrier else carrier
+    agent = None
+    for candidate in (other.get("_agent_extension"), other.get("caller_id_number"), engine.get("extension")):
+        candidate = re.sub(r"_web$|_hw$", "", str(candidate or "")).split("@")[0].strip()
+        if re.match(r"^\d{2,7}$", candidate):
+            agent = candidate
+            break
+    bridged = bool(engine.get("bridge_uuid")) or engine.get("extension") is not None
+    out.update({
+        "caller_id_number": engine["caller_id_number"],
+        "destination_number": engine["destination_number"],
+        "display_caller_number": engine["display_caller_number"],
+        "contact_name": engine["contact_name"],
+        "extension": cut(agent, 16) if bridged else None,
+        "forward_type": engine["forward_type"],
+        "forward_value": engine["forward_value"],
+        "forward_name": engine["forward_name"],
+        "waitsec": engine.get("waitsec"),
+        "call_flow": engine["call_flow"],
+    })
+    if engine.get("_campaign_queued"):
+        out["is_missed"] = engine["is_missed"]
+    for c in ("cost", "charge"):
+        if engine.get(c) is not None:
+            out[c] = engine[c]
+    return out
 
 
 def parse(path):
@@ -319,39 +816,80 @@ def parse(path):
     if direction == "Inbound" and re.match(r"^\d{1,6}(_web)?$", str(g("caller_id_number") or "")):
         direction = "Outbound"
 
+    # The router's target headers and the DID the call arrived on, resolved
+    # once here: the missed-call rule and the row both read them.
+    header_route = header_routing_fields(g)
+    entry_point = g("sip_h_X-DID") if direction == "Inbound" else None
+
     # The report screen groups calls by display_caller_number (the other
     # party's number). Leaving it null collapses every call into one row.
     # This is the single-leg fallback, used when a pair can't be merged.
+    # The carrier leg's destination carries the routing prefix the switch added
+    # (channel variable dial_prefix). Take it off here, once, so every later
+    # path - the single-leg row, merge_fields, the campaign merge - stores the
+    # number that was dialled.
+    destination_number = strip_routing_prefix(g("destination_number"), g("dial_prefix"))
+    # On some switch-originated legs the dialled party lands in caller_id_number
+    # instead (seen live: caller=7770116059713935). A caller ID never starts
+    # with a routing prefix, so the same strip is safe there.
+    caller_id_number = strip_routing_prefix(g("caller_id_number"), g("dial_prefix"))
+    # "1000_web" is a registration, not a number: the person is extension 1000.
+    if re.match(r"^\d{1,7}_web$", str(caller_id_number or "")):
+        caller_id_number = strip_web(caller_id_number)
+
     display_caller_number = None
     if direction == "Inbound":
-        display_caller_number = g("caller_id_number")
+        display_caller_number = caller_id_number
     elif direction == "Outbound":
-        display_caller_number = g("destination_number")
+        display_caller_number = destination_number
+
+    # A leg of a merged (three-way) call: its destination is the conference
+    # name, not a number. Stored as a CONFERENCE route; the other party is the
+    # leg's own number or extension. This 73-character name in a VARCHAR(16)
+    # column is what stopped every tenant's call history on 15 Sep 2026.
+    conference = conference_fields(destination_number, caller_id_number)
+    if conference:
+        display_caller_number = conference.pop("_display")
 
     # A call that never got an answer_stamp was not picked up.
     answered = bool(answer)
-    status = "COMPLETED" if answered else (hangup or "NO_ANSWER")
+    status = call_status(answered, hangup)
+    # blocked-numbers: a stopped call is BLOCKED/SPAM, not missed
+    # Only the block list's own stamps. The router also writes call_blocked
+    # for unknown extensions, high-risk ranges and barred international
+    # calls, and those are refusals of the company's OWN dialling, not a
+    # blocked caller.
+    blocked = str(g("call_blocked") or "").strip().lower()
+    if blocked.split("-")[0] not in ("reject", "voicemail", "spam", "blocked"):
+        blocked = ""
+    if blocked:
+        status = "SPAM" if blocked.startswith("spam") else "BLOCKED"
 
     bridge_uuid = cut(g("bridge_uuid"), 36)
     signal_bond = cut(g("signal_bond"), 36)
 
-    return {
+    row = {
         "xml_cdr_uuid": cut(uuid, 36),
         "domain_name": cut(domain, 50),
         "accountcode": cut(g("company_uuid") or g("accountcode"), 50),
         "context": cut(g("context"), 20),
         "direction": cut(direction, 10),
-        "caller_id_number": cut(g("caller_id_number"), 16),
-        "destination_number": cut(g("destination_number"), 100),
-        "extension": cut(g("caller_id_number"), 16),
+        "caller_id_number": cut(caller_id_number, 100),
+        "destination_number": cut(destination_number, 100),
+        "extension": cut(caller_id_number, 16),
         "start_stamp": start,
         "answer_stamp": answer,
         "end_stamp": end,
         "duration": int(g("duration") or 0),
         "billsec": int(g("billsec") or 0),
-        "hangup_cause": cut(hangup, 20),
+        "hangup_cause": cut(hangup, 30),
+        # Which keys the caller pressed in a menu. FreeSWITCH writes this on
+        # every leg, using the word "none" when nothing was pressed; stored
+        # verbatim because that is the convention the 8,545 rows before
+        # 9 Sep 2026 already use. Dropping it blinded menu reporting.
+        "digits_dialed": cut(g("digits_dialed"), 10),
         "sipcall_id": cut(g("sip_call_id") or uuid, 40),
-        "is_missed": 0 if answered else 1,
+        "is_missed": 0 if blocked else missed_flag(direction, answered, g("forward_type") or header_route.get("forward_type")),
         # save-voicemail.lua sets these on the leg that recorded a message:
         # is_voicemail=Y, vm_msgfile=msg_<uuid>.wav, vm_duration=<seconds>.
         # Without them every voicemail was ingested as an ordinary call and the
@@ -360,9 +898,19 @@ def parse(path):
         "recording_file": cut(g("vm_msgfile"), 50) if str(g("is_voicemail") or "").upper() == "Y" else None,
         # NOT NULL column: 0 when this leg recorded no message.
         "recording_duration": int(g("vm_duration") or 0) if str(g("is_voicemail") or "").upper() == "Y" else 0,
+        # Whose mailbox this message is in. The router sets vm_target_extension
+        # before it sends the caller to voicemail, and until 9 Sep 2026 nothing
+        # wrote it down: `extension` on one of these rows holds the CALLER's
+        # number and `destination_number` the DID, so neither says who the
+        # message belongs to. Without it the voicemail list cannot show a
+        # person only their own, and a desk phone's message light has no count
+        # to publish. Only set on a leg that actually recorded a message; NULL
+        # everywhere else means "not a voicemail", not "owner unknown".
+        "vm_target_extension": (cut(g("vm_target_extension"), 16)
+                                if str(g("is_voicemail") or "").upper() == "Y" else None),
         "status": cut(status, 30),
         "bridge_uuid": bridge_uuid,
-        "display_caller_number": cut(display_caller_number, 16),
+        "display_caller_number": cut(display_caller_number, 100),
         "contact_name": cut(g("caller_id_name"), 30),
         "b_leg_uuid": None,
         # not DB columns - used only for leg classification / correlation
@@ -385,32 +933,81 @@ def parse(path):
         "forward_name": None,
         "waitsec": None,
         "call_flow": None,
+        # Where the call came in (the DID dialled), varchar(16): E.164 fits.
+        "caller_destination": cut(entry_point, 16),
+        # The router's own statement of where it sent the call, when the leg
+        # is not a queue or campaign leg (those two verdicts, spread below,
+        # win). Fills the target for department / person / menu / voicemail /
+        # outside-number routes that used to be stored as NULL.
+        **header_route,
+        # A merged call's legs: CONFERENCE beats the router header (the leg was
+        # re-routed into the conference after the header was stamped).
+        **conference,
+        # Audio quality. Present on every row so the COLS-driven insert never
+        # raises KeyError, and NULL when the leg carried no RTP.
+        "mos": None,
+        "quality_percentage": None,
+        "jitter_ms": None,
+        "packet_loss_pct": None,
+        "rtp_packets": None,
         # Last, so a queue call's own verdict on missed/agent wins over
         # the general rules above.
         **queue_fields(g),
+        **callback_fields(g),
         **routing_fields(g),
+        **quality_fields(g),
     }
+    # Campaign legs last: the attribution, the corrected numbers and the cost
+    # sit on top of the general rules and the queue's verdict. {} elsewhere.
+    row["_campaign_queued"] = str(g("cc_queue_call") or "").lower() == "true"
+    row["_agent_extension"] = g("agent_extension") or g("cc_agent")
+    row.update(campaign_fields(g, row))
+    return row
 
 
 COLS = ["xml_cdr_uuid", "domain_name", "accountcode", "context", "direction",
         "caller_id_number", "destination_number", "extension", "start_stamp",
         "answer_stamp", "end_stamp", "duration", "billsec", "hangup_cause",
         "sipcall_id", "is_missed", "is_voicemail", "recording_file", "recording_duration",
-        "status", "bridge_uuid", "display_caller_number", "contact_name", "b_leg_uuid",
-        "forward_type", "forward_value", "forward_name", "waitsec", "call_flow"]
+        "vm_target_extension",
+        "status", "bridge_uuid", "display_caller_number", "contact_name", "b_leg_uuid", "caller_destination",
+        "forward_type", "forward_value", "forward_name", "waitsec", "call_flow",
+        "mos", "quality_percentage", "jitter_ms", "packet_loss_pct", "rtp_packets",
+        "digits_dialed"]
 
 # Fields a merge is allowed to overwrite on the already-inserted row.
 MERGE_COLS = ["direction", "caller_id_number", "destination_number",
               "display_caller_number", "extension", "contact_name",
               "start_stamp", "answer_stamp", "end_stamp", "duration",
               "billsec", "hangup_cause", "status", "is_missed",
-              "forward_type", "forward_value", "forward_name", "waitsec", "call_flow"]
+              "forward_type", "forward_value", "forward_name", "waitsec", "call_flow",
+              "mos", "quality_percentage", "jitter_ms", "packet_loss_pct", "rtp_packets",
+              "digits_dialed"]
+
+# Written only when the row carries a value (campaign legs), so the SQL for
+# every other row is exactly what it was.
+CAMPAIGN_COLS = ["campaign_number_uuid", "campaign_type", "cost", "charge"]
 
 
 def leg_role(leg):
     if leg["_sip_from_host"] in CARRIER_HOSTS or leg["_sip_to_host"] in CARRIER_HOSTS:
         return "carrier"
     return "user"
+
+
+def _worse_quality(a, b):
+    """The quality figures from whichever leg scored lower, kept together.
+
+    Legs without a reading are skipped rather than treated as zero; if neither
+    leg carried RTP the row keeps its NULLs."""
+    keys = ("mos", "quality_percentage", "jitter_ms", "packet_loss_pct", "rtp_packets")
+    scored = [leg for leg in (a, b) if leg.get("mos") is not None]
+    if not scored:
+        # Every MERGE_COLS key must exist on the merged row: "not measured"
+        # is NULL, not a missing key (that raised KeyError on the update).
+        return {k: None for k in keys}
+    worst = min(scored, key=lambda leg: leg["mos"])
+    return {k: worst.get(k) for k in keys}
 
 
 def merge_fields(carrier, user):
@@ -424,8 +1021,21 @@ def merge_fields(carrier, user):
         display_caller_number = carrier["caller_id_number"]
     else:  # Outbound
         caller_id_number = carrier["caller_id_number"]
-        destination_number = user["destination_number"]
-        display_caller_number = user["destination_number"]
+        # The user leg is preferred because the carrier leg has the routing
+        # prefix glued on. But when the switch ORIGINATED the call towards the
+        # browser, the user leg's "destination" is the WebRTC session token
+        # ("g9zhn984gj") - not a number anyone dialled, and it was being shown
+        # as one. The carrier leg holds the real number; the frontend's
+        # stripCarrierRoutingPrefix() already undoes the prefix on the way out.
+        dialled = user["destination_number"]
+        if is_conference_name(dialled) or is_conference_name(carrier["destination_number"]):
+            # A merged call: the outside number is the carrier leg's own caller
+            # (conference_fields put it in display_caller_number).
+            dialled = carrier.get("display_caller_number") or carrier["caller_id_number"]
+        elif not dialled or is_session_token(dialled):
+            dialled = carrier["destination_number"] or dialled
+        destination_number = dialled
+        display_caller_number = dialled
 
     extension = (user["caller_id_number"] or "").replace("_web", "") or None
     contact_name = user["contact_name"] or carrier["contact_name"]
@@ -449,23 +1059,31 @@ def merge_fields(carrier, user):
     else:
         hangup_cause = c_cause or u_cause
 
-    status = "COMPLETED" if answered else (hangup_cause or "NO_ANSWER")
+    status = call_status(answered, hangup_cause)
+    for leg in (carrier, user):
+        if leg.get("status") in ("BLOCKED", "SPAM"):
+            status = leg["status"]
     duration = max(carrier["duration"] or 0, user["duration"] or 0)
 
     # The queue is stamped on whichever leg entered it - the carrier's leg
     # for a call from outside. Carrying it through is what stops the merge
     # from nulling out the attribution the insert just wrote.
     queued = carrier if carrier.get("forward_type") else user
-    is_missed = 0 if answered else 1
+    is_missed = missed_flag(direction, answered, queued.get("forward_type"))
     if queued.get("forward_type") == "QUEUE":
         is_missed = queued.get("is_missed", is_missed)
+    if status in ("BLOCKED", "SPAM"):
+        is_missed = 0
     billsec = max(carrier["billsec"] or 0, user["billsec"] or 0)
 
     return {
         "direction": cut(direction, 10),
-        "caller_id_number": cut(caller_id_number, 16),
+        "caller_id_number": cut(caller_id_number, 100),
         "destination_number": cut(destination_number, 100),
-        "display_caller_number": cut(display_caller_number, 16),
+        "display_caller_number": cut(display_caller_number, 100),
+        # The DID the call arrived on lives on the carrier leg; keep it when
+        # the pair is merged (the insert reads every COLS key by name).
+        "caller_destination": carrier.get("caller_destination") or user.get("caller_destination"),
         "extension": cut(extension, 16),
         "contact_name": cut(contact_name, 30),
         "start_stamp": start_stamp,
@@ -473,7 +1091,17 @@ def merge_fields(carrier, user):
         "end_stamp": end_stamp,
         "duration": duration,
         "billsec": billsec,
-        "hangup_cause": cut(hangup_cause, 20),
+        "hangup_cause": cut(hangup_cause, 30),
+        # Menu key presses land on whichever leg was in the menu - the
+        # carrier leg for a call from outside. "none" is the switch's word
+        # for "nothing pressed", so a real entry on either leg beats it.
+        # This key must exist: it is in MERGE_COLS and the update reads
+        # every MERGE_COLS key by name.
+        "digits_dialed": (next((d for d in (carrier.get("digits_dialed"),
+                                            user.get("digits_dialed"))
+                                if d and d.lower() != "none"), None)
+                          or carrier.get("digits_dialed")
+                          or user.get("digits_dialed")),
         "status": cut(status, 30),
         "is_missed": is_missed,
         "forward_type": queued.get("forward_type"),
@@ -481,16 +1109,161 @@ def merge_fields(carrier, user):
         "forward_name": queued.get("forward_name"),
         "waitsec": queued.get("waitsec"),
         "call_flow": queued.get("call_flow"),
+        # A call is only as good as its worst hop, so the leg with the lower MOS
+        # is the one reported - a perfect user leg does not excuse a carrier leg
+        # the caller could not hear. Whichever leg is chosen supplies all five
+        # figures, so jitter and loss always describe the same leg as the score.
+        **_worse_quality(carrier, user),
+        # Last: a campaign pair's numbers, agent, attribution and cost.
+        **campaign_merge_fields(carrier, user),
     }
 
 
 EXTENSION_RE = re.compile(r"^\d{2,7}$")
 
-# A WebRTC session token ("13h65n26", "t1qt1rhg") - eight lower-case alphanumerics
-# with at least one letter, so a real 8-digit number is never mistaken for one.
-# FreeSWITCH uses it as the "destination" of a leg it originates towards a browser
-# endpoint; it is not a number anyone dialled and must never be shown as one.
-SESSION_TOKEN_RE = re.compile(r"^(?=.*[a-z])[a-z0-9]{8}$")
+# A three-way merge moves every leg into a conference named "<uuidA>_<uuidB>"
+# (esl-manager __createConferenceFromBridgedCalls: confId = `${callerUniqueId}_${childUniqueId}`,
+# then uuid_transfer <leg> <confId> XML conference). FreeSWITCH then reports that
+# name as the leg's destination_number. It is not a number anybody dialled.
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+CONFERENCE_NAME_RE = re.compile(rf"^{_UUID}_{_UUID}$", re.I)
+
+
+def is_conference_name(value):
+    return bool(CONFERENCE_NAME_RE.match(str(value or "").strip()))
+
+
+def conference_fields(destination_number, caller_id_number):
+    """The columns a conference leg carries instead of a dialled number. {} for
+    every other leg, so nothing outside a merged call changes.
+
+    The other party of such a leg is the leg's own caller: on the carrier leg
+    that is the outside number (with the routing prefix already taken off), on
+    the browser leg it is the extension. "_display" is consumed by parse()."""
+    dest = str(destination_number or "").strip()
+    if not is_conference_name(dest):
+        return {}
+    number = str(caller_id_number or "").strip()
+    display = number if (number.isdigit() and len(number) >= 7) else strip_web(number)
+    return {
+        "forward_type": "CONFERENCE",
+        "forward_value": cut(dest, 40),
+        "forward_name": "Merged call",
+        "call_flow": json.dumps({"conference": {"name": dest}}, separators=(",", ":")),
+        "_display": display or None,
+        "_conference": True,
+    }
+
+# A WebRTC session token is recognised by is_session_token() below, which is the
+# single source of truth: production carries both 8 ("atod1uh9") and 10
+# ("g9zhn984gj") character tokens, and it also strips carrier routing prefixes.
+# A hard-coded {8} regex used to live here; is_child_leg() called it and so never
+# hid the ten-character ones, which is how they reached the call list as numbers.
+
+
+# Literal words the switch writes into a number field. "anonymous" is a real,
+# displayable caller state and must never be mistaken for a session token.
+NON_TOKEN_WORDS = {"anonymous"}
+
+
+def is_session_token(value):
+    """True when this is a WebRTC contact token rather than a number.
+
+    The token is what FreeSWITCH uses as the "destination" of a leg it
+    originates towards a browser endpoint. It is NOT a fixed eight characters -
+    production carries both 8 ("atod1uh9") and 10 ("g9zhn984gj"), and the
+    hard-coded {8} regex that used to sit above this is exactly why the ten-character ones
+    reached the call list as if they were phone numbers.
+
+    A carrier routing prefix may be glued on the front (and, on a re-processed
+    leg, twice: "7770177701118po276"), so strip those first. Requiring at least
+    one letter is what keeps a real phone number - always all digits - out."""
+    v = str(value or "").strip().lower()
+    for prefix in ("77701", "6732"):
+        while v.startswith(prefix) and len(v) > len(prefix):
+            v = v[len(prefix):]
+    if v in NON_TOKEN_WORDS:
+        return False
+    return bool(re.match(r"^(?=.*[a-z])[a-z0-9]{8,10}$", v))
+
+
+# The call-log report filters on a vocabulary of its own (STATUS_TYPE in the
+# frontend: SUCCESS, CANCEL, NO ANSWER, VOICEMAIL, BLOCKED, SPAM...). The
+# switch's raw hangup cause is not that vocabulary.
+CAUSE_TO_STATUS = {"ORIGINATOR_CANCEL": "CANCEL"}
+
+# These are internal routing failures, not outcomes a person should see in the
+# call log.  A carrier may retry the same inbound attempt several times after
+# one of these, so exposing merged browser legs creates a burst of duplicate
+# "calls" even though the caller dialled only once.
+HIDDEN_TECHNICAL_MERGED_STATUSES = {"NUMBER_CHANGED"}
+
+
+def merged_call_is_visible(merged):
+    return str((merged or {}).get("status") or "").upper() not in HIDDEN_TECHNICAL_MERGED_STATUSES
+
+
+def call_status(answered, hangup_cause):
+    """The status a person should see for a call that ended this way."""
+    if answered:
+        # SUCCESS, not COMPLETED: this is the value the call-log filter and the
+        # screen's own label mapping already expect, and the one the 33 legacy
+        # rows use. COMPLETED matched no filter and no label.
+        return "SUCCESS"
+    mapped = CAUSE_TO_STATUS.get(str(hangup_cause or "").upper())
+    return mapped or hangup_cause or "NO_ANSWER"
+
+
+# The forward_type column is an ENUM; a header value outside it would make
+# the whole insert fail, so only these pass through. PERSON_DEVICE is the
+# device leg of a call to a person: to the reports that is an EXTENSION.
+FORWARD_TYPE_ENUM = {"IVR", "EXTENSION", "PHONE", "NUMBER", "GROUP", "DEPARTMENT", "VOICEMAIL",
+                     "CAMPAIGN", "QUEUE", "HANGUP", "CONFERENCE", "MESSAGE", "VOICEMAILGROUP", "AI"}
+FORWARD_TYPE_ALIAS = {"PERSON_DEVICE": "EXTENSION"}
+
+
+def header_routing_fields(g):
+    """The target the router stamped on the leg (sip_h_X-ForwardType /
+    -Value / -Name), as the forward_* columns.
+
+    The router has written these headers for every route it takes since the
+    department/queue work, but the ingest only ever filled forward_type from
+    a queue's cc_* stamps or a campaign's headers, so an inbound call that
+    went to a department, a person, a menu or voicemail was stored with no
+    target at all (audit 10.7 / 10.1: 156 inbound rows since 1 Sep with
+    forward_type NULL; 15 of the 94 sampled carried the header). Campaign is
+    left to campaign_fields(), which owns that verdict."""
+    raw = str(g("sip_h_X-ForwardType") or "").strip().upper()
+    kind = FORWARD_TYPE_ALIAS.get(raw, raw)
+    if not kind or kind == "CAMPAIGN" or kind not in FORWARD_TYPE_ENUM:
+        return {}
+    out = {"forward_type": kind}
+    value = g("sip_h_X-ForwardValue")
+    name = g("sip_h_X-ForwardName")
+    if value:
+        out["forward_value"] = cut(value, 40)
+    if name:
+        out["forward_name"] = cut(name, 25)
+    return out
+
+
+def missed_flag(direction, answered, forward_type):
+    """You cannot MISS a call you placed yourself.
+
+    is_missed was set from answered-ness alone, so every outbound call the
+    caller cancelled - or that the carrier rejected - was filed as a missed
+    call. The frontend already refuses to render those as missed (isMissedCall()
+    requires an inbound row), so the flag only ever misled whatever reads it
+    directly.
+
+    A queue keeps its own answer: an outbound call that entered a queue is a
+    dialer call, and there "missed" legitimately means no agent ever came on
+    the line."""
+    if answered:
+        return 0
+    if str(direction or "") == "Outbound" and str(forward_type or "").upper() != "QUEUE":
+        return 0
+    return 1
 
 
 def strip_web(v):
@@ -512,7 +1285,7 @@ def is_child_leg(leg):
     parent = leg.get("_parent_uuid")
     if not parent or parent == leg["xml_cdr_uuid"]:
         return False
-    if not SESSION_TOKEN_RE.match(leg["destination_number"] or ""):
+    if not is_session_token(leg["destination_number"]):
         return False
     # Only fragments of an EXTERNAL call, or of a transfer. The identical shape
     # in the "internal" context is the receiving leg of an extension-to-extension
@@ -525,7 +1298,9 @@ def is_child_leg(leg):
     # the colleague was offline or did not pick up and the caller's own row
     # already tells that story (it went to voicemail, or was a missed call).
     # Left visible it showed up as "5541 -> atod1uh9", a session token.
-    return leg["context"] == "internal" and not leg.get("answer_stamp")
+    # A campaign call rings every tab the agent has open; the tabs that lose
+    # (LOSE_RACE, NUMBER_CHANGED, NO_ANSWER) are the same fragment (16 Sep 2026).
+    return leg["context"] in ("internal", "campaign") and not leg.get("answer_stamp")
 
 
 def split_internal_legs(x, y):
@@ -554,6 +1329,29 @@ def split_internal_legs(x, y):
     if not EXTENSION_RE.match(a["destination_number"] or ""):
         return None
     return a, b
+
+
+def internal_receiving_leg(x, y):
+    """Of two legs of one extension-to-extension call, the leg the switch opened
+    towards the callee's browser - or None when x and y are not such a pair.
+
+    split_internal_legs() cannot pair them: parse() relabels the caller's leg
+    Outbound, so both legs read Outbound. Its receiving leg then landed as a
+    call of its own, "1000 -> 1lazxrznin" (16 Sep 2026). The caller's leg is
+    the call and already names the callee as destination_number, which is how
+    the callee's own list finds it, so the receiving leg is hidden, never lost.
+    """
+    if leg_role(x) != "user" or leg_role(y) != "user":
+        return None
+    if x["context"] != "internal" or y["context"] != "internal":
+        return None
+    for recv, caller in ((x, y), (y, x)):
+        if (is_session_token(recv["destination_number"])
+                and recv.get("_parent_uuid") == caller["xml_cdr_uuid"]
+                and recv["xml_cdr_uuid"] != caller["xml_cdr_uuid"]
+                and EXTENSION_RE.match(caller["destination_number"] or "")):
+            return recv
+    return None
 
 
 def merge_internal_fields(a, b):
@@ -588,11 +1386,12 @@ def merge_internal_fields(a, b):
 
     return {
         "direction": "Local",
-        "caller_id_number": cut(caller, 16),
+        "caller_destination": None,
+        "caller_id_number": cut(caller, 100),
         "destination_number": cut(callee, 100),
         # The caller's extension, matching how the existing Local rows are keyed
         # - never the receiving leg's session token.
-        "display_caller_number": cut(caller, 16),
+        "display_caller_number": cut(caller, 100),
         # Left blank on every Local row until now, which is why per-user report
         # filtering could never attribute an internal call to anybody.
         "extension": cut(caller, 16),
@@ -602,8 +1401,8 @@ def merge_internal_fields(a, b):
         "end_stamp": max(ends) if ends else None,
         "duration": max(a["duration"] or 0, b["duration"] or 0),
         "billsec": max(a["billsec"] or 0, b["billsec"] or 0),
-        "hangup_cause": cut(hangup_cause, 20),
-        "status": cut("COMPLETED" if answered else (hangup_cause or "NO_ANSWER"), 30),
+        "hangup_cause": cut(hangup_cause, 30),
+        "status": cut(call_status(answered, hangup_cause), 30),
         "is_missed": (queued.get("is_missed", 0 if answered else 1)
                       if queued.get("forward_type") == "QUEUE"
                       else (0 if answered else 1)),
@@ -620,6 +1419,126 @@ def find_leg_file(uuid):
     return matches[0] if matches else None
 
 
+# --- 15 Sep 2026: self-heal the tenant schema before writing -----------------
+# New tenant databases are created from migrations/tenant, which never carried the
+# columns added to call_history by hand since September (mailbox owner, QoS). The
+# first call of such a tenant fails the insert with "Unknown column", and because
+# one bad file aborts the run, EVERY tenant's call history stops until somebody adds
+# the column by hand. 11 databases were in that state on 15 Sep, 26 files waiting.
+CALL_HISTORY_COLUMNS = [
+    ("vm_target_extension", "varchar(16) NULL"),
+    ("mos", "decimal(3,2) NULL"),
+    ("quality_percentage", "decimal(5,2) NULL"),
+    ("jitter_ms", "decimal(8,2) NULL"),
+    ("packet_loss_pct", "decimal(5,2) NULL"),
+    ("rtp_packets", "int unsigned NULL"),
+]
+_columns_checked = set()
+
+
+def ensure_call_history_columns(conn, db):
+    """Add any column the insert needs that this tenant's call_history lacks. Once per run per db."""
+    if db in _columns_checked:
+        return
+    _columns_checked.add(db)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("select column_name as column_name from information_schema.columns "
+                        "where table_schema = %s and table_name = 'call_history'", (db,))
+            have = {str(r["column_name"]).lower() for r in cur.fetchall()}
+            if not have:
+                return
+            for col, ddl in CALL_HISTORY_COLUMNS:
+                if col not in have:
+                    cur.execute(f"alter table `{db}`.`call_history` add column `{col}` {ddl}")
+                    print(f"  [{db}] added call_history.{col}")
+    except Exception as e:  # never fatal: the insert will say what is wrong
+        print(f"  [{db}] could not check call_history columns: {e}")
+
+
+# --- 15 Sep 2026: never send a value wider than the column ---------------------
+# The fixed sizes in cut() describe the older tenants. 39 tenant databases created
+# since 12 Sep have caller_id_number / display_caller_number VARCHAR(16) and
+# hangup_cause VARCHAR(20) (the base tenant migration), so a value the old sizes
+# allowed raised 1406 "Data too long" there. The widths are read once per DB per run.
+_column_widths = {}
+
+
+def column_widths(conn, db):
+    """{column: character_maximum_length} for this tenant's call_history."""
+    if db in _column_widths:
+        return _column_widths[db]
+    widths = {}
+    try:
+        with conn.cursor() as cur:
+            cur.execute("select column_name as column_name, character_maximum_length as n "
+                        "from information_schema.columns where table_schema = %s "
+                        "and table_name = 'call_history' and character_maximum_length is not null", (db,))
+            for r in cur.fetchall():
+                widths[str(r["column_name"]).lower()] = int(r["n"])
+    except Exception as exc:  # never fatal: the insert will say what is wrong
+        print(f"  [{db}] could not read column widths: {exc}")
+    _column_widths[db] = widths
+    return widths
+
+
+def fit_to_columns(values, widths, db, uuid):
+    """Cut every text value to the real width of its column, saying so."""
+    out = {}
+    for col, v in values.items():
+        n = widths.get(col)
+        if n and isinstance(v, str) and len(v) > n:
+            print(f"  [{db}] {uuid}: {col} cut from {len(v)} to {n} chars: {v[:40]}...")
+            v = v[:n]
+        out[col] = v
+    return out
+
+
+# --- 15 Sep 2026: poison files ------------------------------------------------------
+# One file the database refused (1406 on a 73-character conference name) raised out
+# of main(), the unit failed, and every tenant's call history stopped for the whole
+# morning. A refused file is now set aside and the run goes on.
+def _read_retries():
+    try:
+        with open(RETRY_FILE) as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def note_failure(path):
+    """Count one failed attempt for this file; returns the count so far."""
+    data = _read_retries()
+    # forget files that are no longer waiting (processed, skipped, or quarantined)
+    waiting = {os.path.basename(p) for p in glob.glob(os.path.join(CDR_DIR, "*.cdr.xml"))}
+    data = {k: v for k, v in data.items() if k in waiting}
+    key = os.path.basename(path)
+    data[key] = int(data.get(key, 0)) + 1
+    try:
+        with open(RETRY_FILE, "w") as fh:
+            json.dump(data, fh)
+    except Exception:
+        pass
+    return data[key]
+
+
+def quarantine(path, reason, apply_):
+    """Move one file to poison/ with a line in poison.log. Nothing is deleted."""
+    name = os.path.basename(path)
+    print(f"  POISON {name}: {reason}")
+    if not apply_:
+        return
+    os.makedirs(POISON_DIR, exist_ok=True)
+    shutil.move(path, os.path.join(POISON_DIR, name))
+    try:
+        import datetime
+        with open(os.path.join(POISON_DIR, "poison.log"), "a") as fh:
+            fh.write(f"{datetime.datetime.utcnow().isoformat()}Z {name} {reason}\n")
+    except Exception:
+        pass
+
+
 def main():
     apply_ = "--apply" in sys.argv
     limit = None
@@ -628,6 +1547,7 @@ def main():
 
     env = load_env(ENV_FILE)
     main_db = connect(env)
+    load_routing_prefixes(main_db)
 
     with main_db.cursor() as cur:
         cur.execute("select uuid, db_name from companies where db_name is not null and db_name <> ''")
@@ -637,7 +1557,8 @@ def main():
     if limit:
         files = files[:limit]
 
-    stats = {"inserted": 0, "merged": 0, "internal": 0, "child_legs": 0, "already": 0, "no_tenant": 0, "bad": 0}
+    stats = {"inserted": 0, "merged": 0, "internal": 0, "child_legs": 0, "already": 0, "no_tenant": 0, "bad": 0,
+             "poison": 0, "failed": 0}
     conns = {}
 
     for path in files:
@@ -666,107 +1587,167 @@ def main():
 
         if db not in conns:
             conns[db] = connect(env, db)
+            if apply_:
+                ensure_call_history_columns(conns[db], db)
         conn = conns[db]
 
-        with conn.cursor() as cur:
-            cur.execute(
-                "select 1 from call_history where xml_cdr_uuid = %s or b_leg_uuid = %s limit 1",
-                (row["xml_cdr_uuid"], row["xml_cdr_uuid"]),
-            )
-            if cur.fetchone():
-                stats["already"] += 1
+        widths = column_widths(conn, db)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "select 1 from call_history where xml_cdr_uuid = %s or b_leg_uuid = %s limit 1",
+                    (row["xml_cdr_uuid"], row["xml_cdr_uuid"]),
+                )
+                if cur.fetchone():
+                    stats["already"] += 1
+                    if apply_:
+                        os.makedirs(DONE_DIR, exist_ok=True)
+                        shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
+                    continue
+
+                partner_row = None
+                partner_raw = None
+                hide_receiving = False
+                if row["_correlation_uuid"]:
+                    cur.execute(
+                        "select * from call_history where xml_cdr_uuid = %s limit 1",
+                        (row["_correlation_uuid"],),
+                    )
+                    partner_row = cur.fetchone()
+                    if partner_row:
+                        partner_path = find_leg_file(row["_correlation_uuid"])
+                        if partner_path:
+                            try:
+                                partner_raw = parse(partner_path)
+                            except Exception:
+                                partner_raw = None
+
+                # A leg that recorded a voicemail is an event of its own: it keeps
+                # its row (with the message as its recording) rather than being
+                # folded into the other party's row, where a call recording and
+                # the message would compete for the one recording_file column.
+                voicemail_leg = bool(row.get("is_voicemail")) or bool((partner_raw or {}).get("is_voicemail"))
+                if partner_row and partner_raw and not voicemail_leg:
+                    role_incoming = leg_role(row)
+                    role_partner = leg_role(partner_raw)
+                    if {role_incoming, role_partner} == {"carrier", "user"}:
+                        carrier = row if role_incoming == "carrier" else partner_raw
+                        user = row if role_incoming == "user" else partner_raw
+                        merged = fit_to_columns(merge_fields(carrier, user), widths, db, row["xml_cdr_uuid"])
+                        merge_cols = MERGE_COLS + campaign_cols(merged)
+                        if apply_:
+                            set_clause = ", ".join(f"`{c}` = %s" for c in merge_cols)
+                            # MCM_UNHIDE_MERGED_CALL_V2: the stored row may be a
+                            # browser/ring child that arrived first and was intentionally
+                            # hidden.  It is now the canonical merged call, so make it
+                            # visible.  Without this, real missed inbound calls remained
+                            # is_deleted='Y' forever and never appeared in Phone > Calls.
+                            visible = merged_call_is_visible(merged)
+                            cur.execute(
+                                f"update call_history set {set_clause}, `b_leg_uuid` = %s, `is_deleted` = %s where xml_cdr_uuid = %s",
+                                [merged[c] for c in merge_cols]
+                                + [row["xml_cdr_uuid"], "N" if visible else "Y", row["_correlation_uuid"]],
+                            )
+                            os.makedirs(DONE_DIR, exist_ok=True)
+                            shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
+                            if visible:
+                                push_call_update(db, partner_row["id"],
+                                                  {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
+                                                   "b_leg_uuid": row["xml_cdr_uuid"]})
+                                # MCM_MISSED_ALERT_V1: the merge may be what first says
+                                # "a person missed this"; the stored row is the before.
+                                missed_call_alert(env, partner_row,
+                                                  {**partner_row, **merged, "xml_cdr_uuid": row["_correlation_uuid"]})
+                        stats["merged"] += 1
+                        continue
+
+                    internal = split_internal_legs(row, partner_raw)
+                    if internal:
+                        merged = fit_to_columns(merge_internal_fields(*internal), widths, db, row["xml_cdr_uuid"])
+                        if apply_:
+                            set_clause = ", ".join(f"`{c}` = %s" for c in MERGE_COLS)
+                            # A receiving/ring leg can also be the row that
+                            # arrived first for an internal pair.  Once merged it is the
+                            # canonical local call and must no longer remain hidden.
+                            visible = merged_call_is_visible(merged)
+                            cur.execute(
+                                f"update call_history set {set_clause}, `b_leg_uuid` = %s, `is_deleted` = %s where xml_cdr_uuid = %s",
+                                [merged[c] for c in MERGE_COLS]
+                                + [row["xml_cdr_uuid"], "N" if visible else "Y", row["_correlation_uuid"]],
+                            )
+                            os.makedirs(DONE_DIR, exist_ok=True)
+                            shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
+                            if visible:
+                                push_call_update(db, partner_row["id"],
+                                                  {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
+                                                   "b_leg_uuid": row["xml_cdr_uuid"]})
+                        stats["internal"] += 1
+                        continue
+
+                    receiving = internal_receiving_leg(row, partner_raw)
+                    if receiving is row:
+                        hide_receiving = True
+                    elif receiving is partner_raw:
+                        if str(partner_row.get("is_deleted") or "N").upper() != "Y":
+                            if apply_:
+                                cur.execute("update call_history set is_deleted = 'Y' where xml_cdr_uuid = %s",
+                                            (partner_row["xml_cdr_uuid"],))
+                            stats["child_legs"] += 1
+
+                    # ambiguous role pairing (both carrier, or a user pair that is
+                    # not extension-to-extension) - fall through to a plain solo
+                    # insert rather than guess a merge
+
+                # b_leg_uuid stays NULL on a solo insert - pre-filling it with the
+                # expected partner's uuid made the idempotency check below treat
+                # the REAL partner's arrival as "already present" and skip the
+                # merge entirely, permanently stranding the call as two rows (or
+                # one row stuck with raw, unmerged leg data). xml_cdr_uuid alone
+                # already prevents a re-processed file from double-counting.
+                # Stored, never shown: keeping the row means nothing is lost and the
+                # decision is reversible, while every report already filters on
+                # is_deleted.
+                child = is_child_leg(row) or hide_receiving
+                if child:
+                    row = {**row, "is_deleted": "Y"}
+                    stats["child_legs"] += 1
+
+                row = fit_to_columns(row, widths, db, row["xml_cdr_uuid"])
                 if apply_:
+                    insert_cols = COLS + (["is_deleted"] if child else []) + campaign_cols(row)
+                    cols = ", ".join(f"`{c}`" for c in insert_cols)
+                    marks = ", ".join(["%s"] * len(insert_cols))
+                    cur.execute(f"insert into call_history ({cols}) values ({marks})",
+                                [row[c] for c in insert_cols])
                     os.makedirs(DONE_DIR, exist_ok=True)
                     shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
-                continue
-
-            partner_row = None
-            partner_raw = None
-            if row["_correlation_uuid"]:
-                cur.execute(
-                    "select * from call_history where xml_cdr_uuid = %s limit 1",
-                    (row["_correlation_uuid"],),
-                )
-                partner_row = cur.fetchone()
-                if partner_row:
-                    partner_path = find_leg_file(row["_correlation_uuid"])
-                    if partner_path:
-                        try:
-                            partner_raw = parse(partner_path)
-                        except Exception:
-                            partner_raw = None
-
-            # A leg that recorded a voicemail is an event of its own: it keeps
-            # its row (with the message as its recording) rather than being
-            # folded into the other party's row, where a call recording and
-            # the message would compete for the one recording_file column.
-            voicemail_leg = bool(row.get("is_voicemail")) or bool((partner_raw or {}).get("is_voicemail"))
-            if partner_row and partner_raw and not voicemail_leg:
-                role_incoming = leg_role(row)
-                role_partner = leg_role(partner_raw)
-                if {role_incoming, role_partner} == {"carrier", "user"}:
-                    carrier = row if role_incoming == "carrier" else partner_raw
-                    user = row if role_incoming == "user" else partner_raw
-                    merged = merge_fields(carrier, user)
-                    if apply_:
-                        set_clause = ", ".join(f"`{c}` = %s" for c in MERGE_COLS)
-                        cur.execute(
-                            f"update call_history set {set_clause}, `b_leg_uuid` = %s where xml_cdr_uuid = %s",
-                            [merged[c] for c in MERGE_COLS] + [row["xml_cdr_uuid"], row["_correlation_uuid"]],
-                        )
-                        os.makedirs(DONE_DIR, exist_ok=True)
-                        shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
-                        push_call_update(db, partner_row["id"],
-                                          {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
-                                           "b_leg_uuid": row["xml_cdr_uuid"]})
-                    stats["merged"] += 1
-                    continue
-
-                internal = split_internal_legs(row, partner_raw)
-                if internal:
-                    merged = merge_internal_fields(*internal)
-                    if apply_:
-                        set_clause = ", ".join(f"`{c}` = %s" for c in MERGE_COLS)
-                        cur.execute(
-                            f"update call_history set {set_clause}, `b_leg_uuid` = %s where xml_cdr_uuid = %s",
-                            [merged[c] for c in MERGE_COLS] + [row["xml_cdr_uuid"], row["_correlation_uuid"]],
-                        )
-                        os.makedirs(DONE_DIR, exist_ok=True)
-                        shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
-                        push_call_update(db, partner_row["id"],
-                                          {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
-                                           "b_leg_uuid": row["xml_cdr_uuid"]})
-                    stats["internal"] += 1
-                    continue
-
-                # ambiguous role pairing (both carrier, or a user pair that is
-                # not extension-to-extension) - fall through to a plain solo
-                # insert rather than guess a merge
-
-            # b_leg_uuid stays NULL on a solo insert - pre-filling it with the
-            # expected partner's uuid made the idempotency check below treat
-            # the REAL partner's arrival as "already present" and skip the
-            # merge entirely, permanently stranding the call as two rows (or
-            # one row stuck with raw, unmerged leg data). xml_cdr_uuid alone
-            # already prevents a re-processed file from double-counting.
-            # Stored, never shown: keeping the row means nothing is lost and the
-            # decision is reversible, while every report already filters on
-            # is_deleted.
-            child = is_child_leg(row)
-            if child:
-                row = {**row, "is_deleted": "Y"}
-                stats["child_legs"] += 1
-
-            if apply_:
-                insert_cols = COLS + (["is_deleted"] if child else [])
-                cols = ", ".join(f"`{c}`" for c in insert_cols)
-                marks = ", ".join(["%s"] * len(insert_cols))
-                cur.execute(f"insert into call_history ({cols}) values ({marks})",
-                            [row[c] for c in insert_cols])
-                os.makedirs(DONE_DIR, exist_ok=True)
-                shutil.move(path, os.path.join(DONE_DIR, os.path.basename(path)))
-                push_call_update(db, cur.lastrowid, row)
-            stats["inserted"] += 1
+                    push_call_update(db, cur.lastrowid, row)
+                    # MCM_MISSED_ALERT_V1: a fresh row that already says "a person
+                    # missed this" (a hidden child leg carries is_deleted and is not).
+                    missed_call_alert(env, None, row)
+                stats["inserted"] += 1
+        except pymysql.err.DataError as exc:
+            # The database refused the row (1406 Data too long, 1265/1366 bad value).
+            # Retrying would refuse it again every 10 seconds forever: set it aside.
+            quarantine(path, f"DataError {exc}", apply_)
+            stats["poison"] += 1
+            continue
+        except Exception as exc:
+            name = os.path.basename(path)
+            attempts = note_failure(path) if apply_ else 1
+            print(f"  failed {name} (attempt {attempts} of {MAX_RETRIES}): {type(exc).__name__}: {exc}")
+            if attempts >= MAX_RETRIES:
+                quarantine(path, f"{type(exc).__name__}: {exc}", apply_)
+                stats["poison"] += 1
+            else:
+                stats["failed"] += 1
+            # a broken connection must not take every later file down with it
+            try:
+                conn.close()
+            except Exception:
+                pass
+            conns.pop(db, None)
+            continue
 
     verb = "inserted" if apply_ else "would insert"
     mverb = "merged" if apply_ else "would merge"
@@ -779,6 +1760,8 @@ def main():
     print(f"  already present:   {stats['already']}")
     print(f"  no tenant (skipped): {stats['no_tenant']}")
     print(f"  unparsable:        {stats['bad']}")
+    print(f"  quarantined:       {stats['poison']}")
+    print(f"  failed (retry):    {stats['failed']}")
     if not apply_:
         print("  DRY RUN - nothing written, no files moved")
 

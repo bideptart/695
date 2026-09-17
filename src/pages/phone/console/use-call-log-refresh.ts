@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDialpad } from '@/hooks/use-dialpad';
+import type { DialpadSession } from '@/context/dialpad-context';
+import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
 import { isTerminalSession } from './use-console-call';
 
 /**
@@ -11,25 +13,40 @@ import { isTerminalSession } from './use-console-call';
  * when someone pressed the refresh button — so a call placed from this very
  * page did not appear afterwards, and looked like the log was simply slow.
  *
- * The delays are the point. The CDR is written server-side *after* the switch
- * tears the call down, so invalidating the instant the session ends usually
- * refetches a moment too early and shows the same stale list. Rather than pick
- * one delay and hope, it retries on a short schedule and stops as soon as the
- * call shows up.
+ * The WebRTC session ends before the switch has finished writing its CDR. The
+ * hook therefore returns a short-lived terminal-session snapshot for an
+ * immediate optimistic row, while refetches reconcile it with the CDR.
  */
 
 /* First attempt is quick because most CDRs land almost immediately; the later
    ones cover a slow write without making the common case wait for them. */
-const RETRY_DELAYS_MS = [1200, 4000, 10000];
+const RETRY_DELAYS_MS = [0, 250, 700, 1400, 2500, 4000, 8000];
+const OPTIMISTIC_LIFETIME_MS = 15_000;
 
 export const useCallLogRefresh = () => {
   const queryClient = useQueryClient();
   const { sessions } = useDialpad();
+  const [pendingCalls, setPendingCalls] = useState<DialpadSession[]>([]);
 
   /* Which sessions have already triggered a refresh, so a session sitting in
      'ended' across re-renders does not schedule the timers again. */
   const handledRef = useRef<Set<string>>(new Set());
   const timersRef = useRef<number[]>([]);
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+
+  const retainPendingCall = (session: DialpadSession) => {
+    const id = String(session.id || '');
+    if (!id) return;
+    setPendingCalls((current) => [
+      ...current.filter((pending) => pending.id !== id),
+      { ...session },
+    ]);
+    const expiryTimer = window.setTimeout(() => {
+      setPendingCalls((current) => current.filter((pending) => pending.id !== id));
+    }, OPTIMISTIC_LIFETIME_MS);
+    timersRef.current.push(expiryTimer);
+  };
 
   useEffect(() => {
     const all = Object.values(sessions || {});
@@ -47,6 +64,10 @@ export const useCallLogRefresh = () => {
       if (!isTerminalSession(session)) return;
 
       handledRef.current.add(id);
+      /* Paint the completed/cancelled call before the CDR pipeline finishes.
+         The list de-duplicates this snapshot against the real row, and this
+         timeout is only a safety net if the server event never arrives. */
+      retainPendingCall(session as DialpadSession);
 
       RETRY_DELAYS_MS.forEach((delay) => {
         const timer = window.setTimeout(() => {
@@ -63,6 +84,32 @@ export const useCallLogRefresh = () => {
     });
   }, [sessions, queryClient]);
 
+  useEffect(() => {
+    const onIncomingUnanswered = (event: Event) => {
+      const sessionId = String((event as CustomEvent)?.detail?.sessionId || '');
+      const session = sessionsRef.current?.[sessionId] as DialpadSession | undefined;
+      if (!session) return;
+      handledRef.current.add(sessionId);
+      retainPendingCall({
+        ...session,
+        status: 'ended',
+        endedAt: Date.now(),
+        cause: 'Cancelled',
+        eventOriginator: 'remote',
+      });
+      RETRY_DELAYS_MS.forEach((delay) => {
+        const timer = window.setTimeout(() => {
+          queryClient.invalidateQueries({
+            predicate: (query) => query.queryKey?.[0] === 'console-call-list',
+          });
+        }, delay);
+        timersRef.current.push(timer);
+      });
+    };
+    window.addEventListener(INCOMING_UNANSWERED_EVENT, onIncomingUnanswered);
+    return () => window.removeEventListener(INCOMING_UNANSWERED_EVENT, onIncomingUnanswered);
+  }, [queryClient]);
+
   useEffect(
     () => () => {
       timersRef.current.forEach((timer) => window.clearTimeout(timer));
@@ -70,6 +117,8 @@ export const useCallLogRefresh = () => {
     },
     [],
   );
+
+  return pendingCalls;
 };
 
 export default useCallLogRefresh;

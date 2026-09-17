@@ -5,7 +5,7 @@ import '@/components/mcm/mcm-page.css';
 
 const AutoDialer = () => {
   return (
-    <div className="mcm-page mcm-admin">
+    <div className="mcm-page mcm-admin mcm-campaign-area">
       <div className="flex h-full w-full min-w-0 flex-col overflow-x-hidden overflow-y-auto lg:flex-row lg:overflow-hidden xs:gap-1 lg:gap-0">
         <PageSidebarLayout isTab={false} title="Campaign" content={<CampaignSidebar />} />
         {/* `min-w-0` is the whole fix for the page running off the right of the

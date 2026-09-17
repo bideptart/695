@@ -278,6 +278,12 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: withAdmin(() => import('@/pages/admin-settings/company/location-management')),
   },
   {
+    prefix: '/admin-settings/company/voicemail-pin-rollout',
+    importers: withAdmin(
+      () => import('@/pages/admin-settings/company/voicemail-pin-rollout'),
+    ),
+  },
+  {
     prefix: '/admin-settings/company',
     importers: withAdmin(() => import('@/pages/admin-settings/company')),
   },

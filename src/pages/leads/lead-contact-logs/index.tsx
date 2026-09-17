@@ -3,6 +3,7 @@ import AllNewContactsList from '@/pages/new-contact/all-contacts-list';
 import { ArrowLeft } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CONTACT_TABS_CONST, LEAD_TABS_CONST } from '../const';
+import '../leads-polish.css';
 
 type LeadContactLogsProps = {
   groupData?: any;
@@ -59,13 +60,13 @@ function LeadContactLogs({
   };
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-gray-200/15">
+    <div className="mcm-lead-logs flex h-full min-h-0 w-full flex-col overflow-hidden bg-gray-200/15">
       {!embedded && (
-        <div className="flex min-h-[65px] w-full items-center justify-between border-b bg-white px-3 sm:px-4">
-          <div className="cursor-pointer" onClick={handleBack}>
+        <div className="mcm-lead-logs-head flex min-h-[65px] w-full items-center justify-between border-b bg-white px-3 sm:px-4">
+          <div className="mcm-lead-logs-back cursor-pointer" onClick={handleBack}>
             <div className="flex items-center gap-2">
               <ArrowLeft className="h-5 w-5 shrink-0" />
-              <h3 className="font-semibold text-gray-900 break-words">
+              <h3 className="mcm-lead-logs-title font-semibold text-gray-900 break-words">
                 {isLeadList ? 'Leads' : 'Contact'} - ({groupName})
               </h3>
             </div>

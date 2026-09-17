@@ -185,7 +185,7 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   100% { opacity: 0; transform: translate(-50%, -50%) rotate(calc(var(--i) * 60deg)) translateY(-38px) scale(0.3); }
 }
 
-.gs-card, .gs-resumed { animation: gs-fade-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.gs-card, .gs-resumed, .gs-welcome { animation: gs-fade-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
 
 /* Rail: the connector ahead of a finished step colours in, and the current
    step breathes gently so the flow never feels static. */
@@ -247,6 +247,131 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 .gs-spark:nth-child(3n+1) { background: var(--accent); }
 .gs-spark:nth-child(3n+2) { background: var(--warn); }
 .gs-main-number { animation: gs-fade-up 0.4s 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* --- the welcome gate: shown once, before the sign-up form itself -------- */
+/* align-items here (not stretch) is what actually centers the panel: stretch
+   pins a max-width child to the cross-start edge instead of centering it. */
+.gs-main-welcome { align-items: center; justify-content: center; padding: 56px 24px; }
+.gs-welcome {
+  display: flex;
+  align-items: center;
+  gap: 48px;
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 48px;
+}
+.gs-welcome-left { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.gs-eyebrow { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); }
+.gs-welcome-left h1 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
+.gs-welcome-sub { margin: 0; max-width: 46ch; }
+.gs-oauth-wrap { margin-top: 6px; min-height: 44px; }
+.gs-oauth-status { margin: 6px 0 0; }
+.gs-email-link {
+  align-self: flex-start;
+  margin-top: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gs-email-link:hover { color: var(--accent); }
+.gs-welcome-fine { text-align: left; margin-top: 8px; }
+
+.gs-welcome-right { flex: 1 1 380px; min-width: 260px; display: flex; align-items: center; justify-content: center; }
+.gs-hero-panel {
+  position: relative;
+  width: 100%;
+  min-height: 360px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, var(--accent) 0%, var(--ai) 100%);
+  overflow: hidden;
+}
+.gs-hero-card {
+  position: absolute;
+  background: var(--surface);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-lg);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--ink);
+}
+/* The phone dialer: the same key shape and letter groups as the product's
+   own dialpad (src/components/dialpad), scaled down for an illustration. */
+.gs-hero-dialer { top: 12%; left: 6%; width: 176px; align-items: stretch; animation: gs-float-a 5s ease-in-out infinite; }
+.gs-hero-dial-display { font-size: 12.5px; font-weight: 700; text-align: center; color: var(--ink-2); letter-spacing: 0.01em; }
+.gs-hero-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; justify-items: center; }
+.gs-hero-key {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.gs-hero-key small { margin-top: 1px; font-size: 5.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-4); }
+.gs-hero-callbtn { align-self: center; margin-top: 2px; width: 34px; height: 34px; border-radius: 50%; background: #16a34a; color: #fff; display: flex; align-items: center; justify-content: center; }
+/* The video tiles: 16:9, a centered avatar and a bottom-left name + mic
+   overlay, the same shape as the product's own video console tiles. */
+.gs-hero-video { bottom: 10%; right: 6%; width: 216px; background: var(--ink); color: #fff; animation: gs-float-b 6s ease-in-out infinite 0.3s; }
+.gs-hero-vtile { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-sm); background: #1b2436; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.gs-hero-vtile.speaking { box-shadow: 0 0 0 2px var(--live); }
+.gs-hero-vname { position: absolute; left: 6px; bottom: 5px; right: 6px; display: flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gs-hero-avatar { width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #fff; background: var(--accent); flex: none; }
+.gs-hero-avatar[data-tone='b'] { background: var(--live); }
+.gs-hero-avatar[data-tone='c'] { background: var(--ai); }
+.gs-hero-controls { display: flex; gap: 8px; margin-top: 4px; }
+.gs-hero-controls span { width: 26px; height: 26px; border-radius: 50%; background: rgba(255, 255, 255, 0.14); display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.gs-hero-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: #fff; }
+.gs-hero-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--crit); animation: gs-breathe-dot 1.6s ease-in-out infinite; }
+@keyframes gs-float-a { 0%, 100% { transform: rotate(-3deg) translateY(0); } 50% { transform: rotate(-3deg) translateY(-8px); } }
+@keyframes gs-float-b { 0%, 100% { transform: rotate(2deg) translateY(0); } 50% { transform: rotate(2deg) translateY(-10px); } }
+@keyframes gs-breathe-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+@media (max-width: 860px) {
+  .gs-welcome { flex-direction: column; padding: 32px 24px; gap: 32px; }
+  .gs-welcome-right { width: 100%; }
+  .gs-hero-panel {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 28px 20px;
+  }
+  /* Overlapping, rotated cards only read well with room to spare; below the
+     fold split they stack instead, plain and static. */
+  .gs-hero-dialer, .gs-hero-video { position: static; width: 190px; transform: none; animation: none; }
+}
+@media (max-width: 480px) {
+  .gs-main-welcome { padding: 40px 16px; }
+  .gs-welcome { padding: 24px 16px; border-radius: var(--r); gap: 24px; }
+  .gs-welcome-left h1 { font-size: 26px; }
+  .gs-hero-panel { padding: 22px 16px; }
+  .gs-hero-dialer, .gs-hero-video { width: 172px; }
+}
 
 /* Respect a reduced-motion preference: everything above becomes an instant
    state change instead of a moving one. */

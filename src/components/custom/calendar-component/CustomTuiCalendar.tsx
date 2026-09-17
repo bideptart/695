@@ -19,6 +19,24 @@ import { calendarFilterType } from '@/pages/video-meetings/Calender/constants';
 import { useUser } from '@/hooks/use-user';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 
+/* Display only. `renderRange` keeps its machine-friendly value ("2026-09",
+   "2026-09-17", "2026-09-13 ~ 2026-09-19"), and the from/to range handed to
+   the page is built separately, so this only changes what the title reads. */
+const formatRangeLabel = (value: string): string => {
+  if (/^\d{4}-\d{2}$/.test(value)) return moment(value, 'YYYY-MM').format('MMMM YYYY');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return moment(value, 'YYYY-MM-DD').format('ddd, MMMM D, YYYY');
+  }
+  const range = value.match(/^(\d{4}-\d{2}-\d{2}) ~ (\d{4}-\d{2}-\d{2})$/);
+  if (range) {
+    const start = moment(range[1], 'YYYY-MM-DD');
+    const end = moment(range[2], 'YYYY-MM-DD');
+    const startFormat = start.year() === end.year() ? 'MMM D' : 'MMM D, YYYY';
+    return `${start.format(startFormat)} – ${end.format('MMM D, YYYY')}`;
+  }
+  return value;
+};
+
 const CustomTuiCalendar = forwardRef<CalendarRef, CalendarProps>(
   (
     {
@@ -153,9 +171,9 @@ const CustomTuiCalendar = forwardRef<CalendarRef, CalendarProps>(
                   : '';
 
               return `
-                      <div class="flex flex-col leading-[1.2] gap-[2px]">
-                        <span class="font-semibold text-[13px] truncate block max-w-[180px]">${title}</span>
-                        <span class="text-[9px]">${startTime}${endTime}</span>
+                      <div class="mcm-cal-chip flex flex-col leading-[1.2] gap-[2px]">
+                        <span class="mcm-cal-chip__title font-semibold text-[13px] truncate block max-w-[180px]">${title}</span>
+                        <span class="mcm-cal-chip__time text-[9px]">${startTime}${endTime}</span>
                       </div>
                     `;
             },
@@ -370,8 +388,8 @@ const CustomTuiCalendar = forwardRef<CalendarRef, CalendarProps>(
 
     return (
       <div className="w-full">
-        <div className="flex flex-col gap-2 p-3">
-          <div className="flex justify-between items-center flex-col sm:flex-row">
+        <div className="mcm-cal-toolbar flex flex-col gap-2 p-3">
+          <div className="mcm-cal-toolbar__row flex justify-between items-center flex-col sm:flex-row">
             <div className="flex items-center gap-4 flex-wrap">
               {showMenu && (
                 <div>
@@ -529,7 +547,7 @@ const CustomTuiCalendar = forwardRef<CalendarRef, CalendarProps>(
                     </button>
                   </span>
                   <span id="renderRange" className="render-range ">
-                    {renderRange}
+                    {formatRangeLabel(renderRange)}
                   </span>
                 </div>
               )}
@@ -538,7 +556,7 @@ const CustomTuiCalendar = forwardRef<CalendarRef, CalendarProps>(
               <Button
                 size={'sm'}
                 variant={'outline'}
-                className="rounded-xl border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-white transition-all font-semibold px-4 shadow-sm"
+                className="mcm-cal-sync rounded-xl border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-white transition-all font-semibold px-4 shadow-sm"
                 disabled={isLoading || syncButtonClicked === SYNC_BUTTON_LABELS?.GOOGLE?.google}
                 onClick={() => handleOutlookOAuthPopup(SYNC_BUTTON_LABELS?.GOOGLE?.google)}
               >
@@ -552,7 +570,7 @@ const CustomTuiCalendar = forwardRef<CalendarRef, CalendarProps>(
               <Button
                 size={'sm'}
                 variant={'outline'}
-                className="rounded-xl border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-white transition-all font-semibold px-4 shadow-sm"
+                className="mcm-cal-sync rounded-xl border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-white transition-all font-semibold px-4 shadow-sm"
                 disabled={isLoading || syncButtonClicked === SYNC_BUTTON_LABELS?.OUTLOOK?.outlook}
                 onClick={() => handleOutlookOAuthPopup(SYNC_BUTTON_LABELS?.OUTLOOK?.outlook)}
               >

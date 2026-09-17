@@ -26,6 +26,7 @@ const {
   parseOfficePolicyReconcileRequest,
   compareCentralPolicy,
 } = require("./pbxOfficePolicyLogic");
+const companyProfile = require("./companyProfileLogic");
 
 const HOST = process.env.PBX_IDENTITY_CONSUMER_HOST || "127.0.0.1";
 const PORT = Math.max(1024, Math.min(65535, Number(process.env.PBX_IDENTITY_CONSUMER_PORT || 3032)));
@@ -67,6 +68,20 @@ CREATE TABLE IF NOT EXISTS pbx_office_policy_receipts (
   PRIMARY KEY (tenant_id, site_uuid, section),
   UNIQUE KEY pbx_office_policy_receipts_event_uq (event_id),
   KEY pbx_office_policy_receipts_status (integrity_status, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+const CREATE_COMPANY_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS pbx_company_profile_receipts (
+  tenant_id VARCHAR(36) NOT NULL PRIMARY KEY,
+  company_profile_version BIGINT UNSIGNED NOT NULL,
+  central_version BIGINT UNSIGNED NOT NULL,
+  event_id CHAR(36) NOT NULL,
+  integrity_status VARCHAR(16) NOT NULL DEFAULT 'ok',
+  verified_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY pbx_company_profile_event_uq (event_id),
+  KEY pbx_company_profile_status (integrity_status, updated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
 
 const readOwnerAndDevices = async (tenantId, userUuid, transaction) => {
@@ -260,6 +275,45 @@ const reconcileOfficePolicy = async (request) => {
   };
 };
 
+const readCentralCompany = async (event, transaction) => {
+  const rows = await sequelize.query(
+    `select uuid, name, address, city, state, country, postal_code, company_profile_version
+       from companies where deleted_at is null and binary uuid = binary ? limit 1`,
+    { replacements: [event.tenantId], type: QueryTypes.SELECT, transaction },
+  );
+  const central = rows[0];
+  if (!central) throw new Error("central company profile was not found");
+  const centralVersion = Number(central.company_profile_version || 0);
+  if (centralVersion < event.version) throw new Error("central company profile is behind the event");
+  const centralProfile = { name: String(central.name || "").trim(), address: central.address || null, city: central.city || null, state: central.state || null, country: central.country || null, postal_code: central.postal_code || null };
+  if (centralVersion === event.version && companyProfile.canonicalJson(centralProfile) !== companyProfile.canonicalJson(event.profile)) throw new Error("central company profile does not match the event");
+  return { centralVersion, integrity: centralVersion === event.version ? "ok" : "superseded" };
+};
+
+const applyCompanyEvent = async (event) => sequelize.transaction({
+  isolationLevel: Transaction.ISOLATION_LEVELS.READ_COMMITTED,
+}, async (transaction) => {
+  const existing = await sequelize.query(
+    `select company_profile_version from pbx_company_profile_receipts where binary tenant_id = binary ? limit 1`,
+    { replacements: [event.tenantId], type: QueryTypes.SELECT, transaction },
+  );
+  const disposition = companyProfile.versionDisposition(existing[0]?.company_profile_version, event.version);
+  if (disposition === "stale") return { outcome: "stale", company_profile_version: Number(existing[0].company_profile_version), direct_read: true };
+  const checked = await readCentralCompany(event, transaction);
+  await sequelize.query(
+    `insert into pbx_company_profile_receipts
+       (tenant_id, company_profile_version, central_version, event_id, integrity_status, verified_at, created_at, updated_at)
+     values (?, ?, ?, ?, ?, now(), now(), now())
+     on duplicate key update
+       event_id = if(company_profile_version <= values(company_profile_version), values(event_id), event_id),
+       integrity_status = if(company_profile_version <= values(company_profile_version), values(integrity_status), integrity_status),
+       company_profile_version = greatest(company_profile_version, values(company_profile_version)),
+       central_version = greatest(central_version, values(central_version)), verified_at = now(), updated_at = now()`,
+    { replacements: [event.tenantId, event.version, checked.centralVersion, event.eventId, checked.integrity], transaction },
+  );
+  return { outcome: disposition === "replay" ? "replayed_for_reconciliation" : "applied", company_profile_version: event.version, central_version: checked.centralVersion, integrity_status: checked.integrity, direct_read: true };
+});
+
 const signedJson = (type, parser, handler) => async (req, res) => {
   try {
     if (!verifySignature(req.body, req.get("x-unified-signature"), SECRET)) {
@@ -278,6 +332,7 @@ const start = async () => {
   await sequelize.authenticate();
   await sequelize.query(CREATE_TABLE_SQL);
   await sequelize.query(CREATE_OFFICE_POLICY_TABLE_SQL);
+  await sequelize.query(CREATE_COMPANY_TABLE_SQL);
   const app = express();
   const rawJson = express.raw({ type: "application/json", limit: "128kb" });
   app.disable("x-powered-by");
@@ -287,10 +342,11 @@ const start = async () => {
       return res.status(200).json({
         service: "pbx-central-consumer",
         status: "ok",
-        event_types: [EVENT_TYPE, OFFICE_POLICY_EVENT_TYPE],
+        event_types: [EVENT_TYPE, OFFICE_POLICY_EVENT_TYPE, companyProfile.EVENT_TYPE],
         reconciliation_types: [RECONCILE_TYPE, OFFICE_POLICY_RECONCILE_TYPE],
         identity_storage: "version_receipt_only",
         office_policy_storage: "version_receipt_only",
+        company_storage: "version_receipt_only",
       });
     } catch {
       return res.status(503).json({ service: "pbx-identity-consumer", status: "degraded" });
@@ -299,6 +355,7 @@ const start = async () => {
   app.post("/events/identity-profile", rawJson, signedJson("event", parseIdentityEvent, applyIdentityEvent));
   app.post("/reconcile/identity-profile", rawJson, signedJson("reconciliation", parseReconcileRequest, reconcileIdentity));
   app.post("/events/office-policy", rawJson, signedJson("office policy event", parseOfficePolicyEvent, applyOfficePolicyEvent));
+  app.post("/events/company-profile", rawJson, signedJson("company event", (body, headers) => companyProfile.parseCompanyEvent(body, headers, "pbx"), applyCompanyEvent));
   app.post("/reconcile/office-policy", rawJson, signedJson("office policy reconciliation", parseOfficePolicyReconcileRequest, reconcileOfficePolicy));
   const server = app.listen(PORT, HOST, () => console.log(`[pbx-identity] listening on http://${HOST}:${PORT}`));
 

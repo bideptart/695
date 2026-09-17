@@ -433,7 +433,7 @@ const Header = () => {
                   showing, this slot refused to shrink below it, overflowed its
                   column, and the search box ran underneath the bell, hiding
                   the bell's grey square against its own light fill. */}
-              <div className="flex min-w-0 flex-1 items-center justify-start">
+              <div className="flex min-w-0 flex-1 items-center justify-center">
                 <GlobalSearch />
               </div>
               <button

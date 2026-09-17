@@ -20,6 +20,7 @@ import { useCompanyFeatures } from '@/hooks/rbac.tsx';
 import CreateContactNew from '../new-contact/create-new-contact.tsx';
 import LeadContactLogs from './lead-contact-logs/index.tsx';
 import '@/components/mcm/mcm-page.css';
+import './leads-polish.css';
 
 interface IdrawerState {
   addContact: boolean;
@@ -130,41 +131,41 @@ const Leads: FC = () => {
   };
 
   const iconButtonClass =
-    'flex h-9 w-9 shrink-0 max-h-9 max-w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-primary bg-white text-primary hover:bg-primary hover:text-white';
+    'mcm-leads-iconbtn flex h-9 w-9 shrink-0 max-h-9 max-w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-primary bg-white text-primary hover:bg-primary hover:text-white';
 
   return (
     <>
-      <section className="mcm-page mcm-admin w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
-        <div className="flex flex-col gap-3 border-b border-gray-200 bg-white px-2 py-2 md:min-h-[65px] md:flex-row md:items-center md:justify-between md:px-3 md:py-0">
-          <div className="flex min-w-0 items-center gap-2">
+      <section className="mcm-page mcm-admin mcm-leads w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
+        <div className="mcm-leads-head flex flex-col gap-3 border-b border-gray-200 bg-white px-2 py-2 md:min-h-[65px] md:flex-row md:items-center md:justify-between md:px-3 md:py-0">
+          <div className="mcm-leads-heading flex min-w-0 items-center gap-2">
             {openGroupId ? (
               <>
                 <button
                   type="button"
                   onClick={handleBackToGroups}
-                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-gray-100"
+                  className="mcm-leads-back flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-gray-100"
                   title="Back to lead groups"
                 >
                   <ArrowLeft className="h-5 w-5" />
                 </button>
                 <div className="min-w-0">
-                  <h3 className="truncate text-sm font-semibold text-gray-900">{openGroupName}</h3>
-                  <p className="truncate text-xs text-gray-500">
+                  <h3 className="mcm-leads-title truncate text-sm font-semibold text-gray-900">{openGroupName}</h3>
+                  <p className="mcm-leads-sub truncate text-xs text-gray-500">
                     Leads in this group. Anything uploaded here is a lead.
                   </p>
                 </div>
               </>
             ) : (
               <div className="min-w-0">
-                <h3 className="truncate text-sm font-semibold text-gray-900">Lead Groups</h3>
-                <p className="truncate text-xs text-gray-500">
+                <h3 className="mcm-leads-title truncate text-sm font-semibold text-gray-900">Lead Groups</h3>
+                <p className="mcm-leads-sub truncate text-xs text-gray-500">
                   Open a group to see its leads and upload more.
                 </p>
               </div>
             )}
           </div>
-          <div className="filters flex w-full items-center gap-2 md:w-auto md:flex-nowrap md:justify-end">
-            <div className="min-w-0 flex-1 md:w-[240px] md:flex-none lg:w-[280px]">
+          <div className="filters mcm-leads-tools flex w-full items-center gap-2 md:w-auto md:flex-nowrap md:justify-end">
+            <div className="mcm-leads-search min-w-0 flex-1 md:w-[240px] md:flex-none lg:w-[280px]">
               <Input
                 placeholder={openGroupId ? 'Search leads' : 'Search groups'}
                 className="min-h-9 rounded-lg pl-10"
@@ -177,7 +178,7 @@ const Leads: FC = () => {
               />
             </div>
             <Button
-              className={iconButtonClass}
+              className={`${iconButtonClass} mcm-leads-iconbtn--upload`}
               type="button"
               onClick={() => setDrawerState((prev) => ({ ...prev, updateContacts: true }))}
               title={openGroupId ? `Upload leads into ${openGroupName}` : 'Upload leads'}
@@ -186,7 +187,7 @@ const Leads: FC = () => {
             </Button>
             {openGroupId && (
               <Button
-                className={iconButtonClass}
+                className={`${iconButtonClass} mcm-leads-iconbtn--export`}
                 type="button"
                 onClick={() => setDrawerState((prev) => ({ ...prev, exportContacts: true }))}
                 title="Export leads"
@@ -196,7 +197,7 @@ const Leads: FC = () => {
             )}
             {leadsAccess?.add && (
               <Button
-                className={iconButtonClass}
+                className={`${iconButtonClass} mcm-leads-iconbtn--add`}
                 type="button"
                 onClick={handleAdd}
                 title={openGroupId ? 'Add a lead to this group' : 'New lead group'}
@@ -206,7 +207,7 @@ const Leads: FC = () => {
             )}
           </div>
         </div>
-        <div className="flex w-full min-h-0 flex-1 flex-col gap-2">
+        <div className="mcm-leads-body flex w-full min-h-0 flex-1 flex-col gap-2">
           {openGroupId ? (
             <LeadContactLogs
               groupData={openGroup}

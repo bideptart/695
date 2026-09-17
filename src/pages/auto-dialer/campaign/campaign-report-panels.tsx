@@ -14,6 +14,9 @@ import {
   useCampaignLeads,
   useDispositionMix,
 } from './campaign-report-data';
+/* The panels also render on the campaign record page, which can be opened
+   directly without the list ever loading - so they bring the polish sheet. */
+import './campaign-list-polish.css';
 
 /**
  * The panels the campaign monitor shows when it is reporting rather than
@@ -86,7 +89,7 @@ export const CampaignWindowSummary = ({
   const abandonPct = num(totals?.abandonRatePercent);
 
   return (
-    <div className="panel-card">
+    <div className="panel-card cmp-rp">
       <div className="pc-head">
         <h3>Calls placed</h3>
         <span className="src pc-right">
@@ -181,7 +184,7 @@ export const CampaignDailyTable = ({
   const busiest = rows.reduce((most, row) => Math.max(most, num(row.calls)), 0);
 
   return (
-    <div className="panel-card">
+    <div className="panel-card cmp-rp">
       <div className="pc-head">
         <h3>Day by day</h3>
         <span className="src pc-right">{rows.length ? `${rows.length} days` : ''}</span>
@@ -263,7 +266,7 @@ export const CampaignNumberTable = ({ history }: { history?: CampaignHistory | n
     .sort((a, b) => b.calls - a.calls);
 
   return (
-    <div className="panel-card">
+    <div className="panel-card cmp-rp">
       <div className="pc-head">
         <h3>Outgoing numbers</h3>
         <span className="src pc-right">{rows.length ? `${rows.length} in use` : ''}</span>
@@ -332,7 +335,7 @@ export const CampaignLeadTable = ({ campaignId }: { campaignId: string }) => {
   const pages = Math.max(1, Math.ceil(total / limit));
 
   return (
-    <div className="panel-card">
+    <div className="panel-card cmp-rp">
       <div className="pc-head">
         <h3>Leads</h3>
         <span className="src pc-right">{isLoading ? 'loading…' : `${fmt(total)} matching`}</span>
@@ -458,7 +461,7 @@ export const CampaignDispositionMix = ({
   const counted = rows.reduce((total, row) => total + row.count, 0);
 
   return (
-    <div className="panel-card">
+    <div className="panel-card cmp-rp">
       <div className="pc-head">
         <h3>Disposition mix</h3>
         <span className="src pc-right">{isLoading ? 'counting…' : `${fmt(counted)} coded`}</span>
@@ -500,7 +503,7 @@ export const CampaignContactBreakdown = ({ states }: { states?: CampaignLeadStat
   const remaining = Math.max(0, total - dialed - dnc);
 
   return (
-    <div className="panel-card">
+    <div className="panel-card cmp-rp">
       <div className="pc-head">
         <h3>Contact list</h3>
         <span className="tag neu num">{pct(dialed + dnc, total)}% done</span>
@@ -572,7 +575,7 @@ export const CampaignAgentPerformance = ({
   );
 
   return (
-    <div className="panel-card">
+    <div className="panel-card cmp-rp">
       <div className="pc-head">
         <h3>Agent call figures</h3>
         <span className="src pc-right">

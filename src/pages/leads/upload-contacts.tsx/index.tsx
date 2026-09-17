@@ -29,6 +29,7 @@ import {
   toContactKind,
 } from '@/lib/contact-kind';
 import { readSavedContactGroupId } from '@/lib/contact-group-response';
+import '../leads-polish.css';
 
 interface IUploadContactProps extends DrowerProps {
   selectedGroupId?: string;
@@ -235,22 +236,22 @@ const UploadContacts: FC<IUploadContactProps> = ({
         }}
       >
         <DialogContent
-          className="sm:w-1/2 lg:w-1/4 p-3 min-h-[26rem] max-h-[99%] overflow-y-auto"
+          className="mcm-leads-dialog mcm-leads-upload sm:w-1/2 lg:w-1/4 p-3 min-h-[26rem] max-h-[99%] overflow-y-auto"
           showCloseButton={false}
         >
           <form
             onSubmit={handleSubmit(onSubmit)}
             className="w-full flex flex-col gap-3 justify-between h-full"
           >
-            <div className="flex flex-col gap-1.5  text-900/80 ">
-              <div className="font-semibold truncate text-md flex items-center justify-between">
+            <div className="mcm-ld-head flex flex-col gap-1.5  text-900/80 ">
+              <div className="mcm-ld-title font-semibold truncate text-md flex items-center justify-between">
                 Upload {isLead ? 'Lead' : 'Contact'}
                 <div
                   onClick={() => {
                     handleUploadModalClose();
                     reset();
                   }}
-                  className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+                  className="mcm-ld-close cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
                 >
                   <CloseIcon className="w-3 h-3" />
                 </div>
@@ -262,7 +263,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                   /* No list picker here — the list is the screen you opened.
                      Say so anyway, because the last thing a person sees before
                      they press Save should be where the rows land. */
-                  <div className="w-full rounded-md border border-gray-200 bg-gray-50 p-2.5">
+                  <div className="mcm-ld-info w-full rounded-md border border-gray-200 bg-gray-50 p-2.5">
                     <p className="text-xs text-gray-700">
                       These rows go into{' '}
                       <span className="font-medium">{selectedGroupLabel || 'this group'}</span> as{' '}
@@ -329,7 +330,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                       <div className="mt-2 flex flex-col gap-1">
                         <Label className="text-xs text-gray-600">or start a new list</Label>
                         <input
-                          className="h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                          className="mcm-ld-input h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
                           placeholder={
                             isLead ? 'New lead list name, e.g. October leads' : 'New list name'
                           }
@@ -368,7 +369,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                 />
                 {watchCountry?.value && (
                   <>
-                    <div className="w-full p-2.5 rounded-md bg-yellow-50 border border-amber-400/20">
+                    <div className="mcm-ld-note w-full p-2.5 rounded-md bg-yellow-50 border border-amber-400/20">
                       <p className="text-sm text-gray-500">
                         <span className="font-medium">Note:</span> add phone numbers with the
                         appropriate country prefix (e.g., {normalizedPrefix} XXXXXXXXXX).
@@ -404,15 +405,15 @@ const UploadContacts: FC<IUploadContactProps> = ({
               <div className="flex gap-4 flex-row">
                 <label
                   htmlFor="file-upload"
-                  className="flex flex-col items-center justify-center w-full h-44 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400"
+                  className={`mcm-ld-drop ${watch('file') ? 'has-file' : ''} flex flex-col items-center justify-center w-full h-44 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400`}
                 >
                   <div className="flex flex-col items-center">
-                    <UploadIcon className="w-5 h-5" />
+                    <UploadIcon className="mcm-ld-drop-icon w-5 h-5" />
 
-                    <p className="pt-2 text-sm text-gray-900">Upload File</p>
-                    <p className="mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
+                    <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">Upload File</p>
+                    <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
                     {watch('file') && (
-                      <p className="mt-2 text-sm text-primary">{watch('file')?.name}</p>
+                      <p className="mcm-ld-file mt-2 text-sm text-primary">{watch('file')?.name}</p>
                     )}
                   </div>
 
@@ -429,7 +430,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
               </div>
               {uploadMessage || uploadErrors.length ? (
                 <div
-                  className="w-full rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 flex flex-col gap-1"
+                  className="mcm-ld-error w-full rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 flex flex-col gap-1"
                   role="alert"
                 >
                   {uploadMessage ? <p className="font-medium">{uploadMessage}</p> : null}
@@ -447,7 +448,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                 </div>
               ) : null}
               <a
-                className="w-full text-right text-primary hover:text-primary/90 flex items-center justify-end"
+                className="mcm-ld-sample w-full text-right text-primary hover:text-primary/90 flex items-center justify-end"
                 href="javascript:void(0);"
                 onClick={handleDownload}
               >
@@ -458,7 +459,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                 </small>
               </a>
             </div>
-            <div className="justify-end flex gap-2">
+            <div className="mcm-ld-foot justify-end flex gap-2">
               <Button type="button" variant={'transparent'} onClick={handleUploadModalClose}>
                 Cancel
               </Button>

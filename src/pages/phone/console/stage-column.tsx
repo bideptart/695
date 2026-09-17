@@ -801,7 +801,7 @@ const StageColumn = ({
                 </button>
               ))}
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="dial-actions" style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
                 className="btn primary"

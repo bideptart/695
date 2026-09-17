@@ -8,7 +8,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import { notificationFilters, notificationIconLookup } from '../constants';
+import { notificationFilters, notificationIconLookup, notificationSources } from '../constants';
+import { useNavigate } from 'react-router-dom';
+import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
 import { NOTIFICATION_TYPE_CONST } from '@/constants/common-const';
 import moment from 'moment';
@@ -19,7 +21,7 @@ import { meetingList } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Icon as IconComponent } from '@/assets/icons/icon';
 import { useDialpad } from '@/hooks/use-dialpad';
-import { BellOff, Check, CheckCheck, X } from 'lucide-react';
+import { BellOff, Check, CheckCheck, ChevronRight, X } from 'lucide-react';
 
 const ALL_FILTER = notificationFilters?.[0];
 
@@ -38,6 +40,8 @@ const dayGroup = (createdAt: string) => {
 const NotificationContent = ({ setNotificationState }: { setNotificationState: any }) => {
   const { user } = useUser();
   const { makeCall } = useDialpad();
+  const navigate = useNavigate();
+  const { IS_ADMIN } = useCompanyFeatures();
   const {
     getNotifications,
     notificationArr = [],
@@ -277,9 +281,33 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
             lastGroup = group;
 
             const notificationtype =
-              notification?.type === NOTIFICATION_TYPE_CONST.EVENT_REMINDER
+              notification?.type === NOTIFICATION_TYPE_CONST.EVENT_REMINDER ||
+              notification?.type === 'calendar_task'
                 ? notification?.details?.category || NOTIFICATION_TYPE_CONST.EVENT
                 : notification?.type;
+
+            /* Where it came from: the product area that raised it, the
+               caller for calls and texts when the record names one, and a
+               link to that page. */
+            const source = notificationSources[notification?.type];
+            const sourceLabel =
+              notification?.type === 'calendar_task' || notification?.type === NOTIFICATION_TYPE_CONST.EVENT_REMINDER
+                ? notification?.details?.category === NOTIFICATION_TYPE_CONST.TASK
+                  ? 'Calendar · Task'
+                  : 'Calendar · Event'
+                : source?.label || 'Notification';
+            const senderRaw = ['sms', 'voicemail', 'voicemailgroup', 'missedcall'].includes(notification?.type)
+              ? String(notification?.name || notification?.value || '').trim()
+              : '';
+            const sender = senderRaw && senderRaw.toUpperCase() !== 'INTERNAL' ? senderRaw : '';
+            const sourceTo = source?.to && (!source.adminOnly || IS_ADMIN) ? source.to : undefined;
+            const openSource = (event: React.MouseEvent) => {
+              event.stopPropagation();
+              if (!sourceTo) return;
+              markOneRead(notification);
+              setNotificationState(false);
+              navigate(sourceTo);
+            };
             const Icon =
               notificationIconLookup?.[notificationtype] || notificationIconLookup?.['default'];
             const eventStartTime =
@@ -395,7 +423,7 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                 <div
                   role="button"
                   tabIndex={0}
-                  aria-label={`${unread ? 'Unread: ' : ''}${notification?.description || 'Notification'}`}
+                  aria-label={`${unread ? 'Unread: ' : ''}${sourceLabel}${sender ? ` from ${sender}` : ''}: ${notification?.description || 'Notification'}`}
                   onClick={() => markOneRead(notification)}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return;
@@ -420,6 +448,20 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                     {/* Room to read: a looser line height and a clear gap
                         before the time, which is set smaller and lighter so the
                         message is what the eye lands on. */}
+                    <p className="mb-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-[1.4]">
+                      <span
+                        className={`inline-flex h-[20px] items-center rounded-md px-1.5 font-semibold ${
+                          unread ? 'bg-primary/10 text-primary' : 'bg-gray-100 text-gray-600'
+                        }`}
+                      >
+                        {sourceLabel}
+                      </span>
+                      {sender ? (
+                        <span className="min-w-0 truncate text-gray-500">
+                          from <span className="font-medium tabular-nums text-gray-700">{sender}</span>
+                        </span>
+                      ) : null}
+                    </p>
                     <p
                       className={`break-words text-[13px] leading-[1.5] ${
                         unread ? 'font-medium text-gray-900' : 'text-gray-600'
@@ -427,8 +469,21 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                     >
                       {notification?.description}
                     </p>
-                    <p className="mt-1.5 text-[11.5px] tabular-nums text-gray-400">
-                      {formatNotificationDate(notification?.createdAt)}
+                    <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] tabular-nums text-gray-400">
+                      <span>{formatNotificationDate(notification?.createdAt)}</span>
+                      {sourceTo ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={openSource}
+                            className="inline-flex items-center gap-0.5 rounded font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                          >
+                            Open {source?.page}
+                            <ChevronRight className="h-3 w-3" />
+                          </button>
+                        </>
+                      ) : null}
                     </p>
                     {actionButton ? <div className="pt-2">{actionButton}</div> : null}
                   </div>

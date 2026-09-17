@@ -4,8 +4,21 @@ import { sendSuccess } from "../helpers/responseHelper";
 import { IAuth, IRequest } from "../interfaces/IRequest";
 import SitePolicyService from "../services/SitePolicyService";
 import SettingsHierarchyService from "../services/SettingsHierarchyService";
+import PropagationAuditService from "../services/PropagationAuditService";
 
 export default class SitePolicyController extends BaseController {
+    public async propagation(req: IRequest, res: Response) {
+        const auth = req.auth as IAuth;
+        const dashboard = await PropagationAuditService.dashboard(auth.company_uuid, req.body?.limit);
+        return sendSuccess(res, "Success", dashboard);
+    }
+
+    public async listCompany(req: IRequest, res: Response) {
+        const auth = req.auth as IAuth;
+        const sites = await SitePolicyService.listCompany(auth.company_uuid);
+        return sendSuccess(res, "Success", { sites });
+    }
+
     public async list(req: IRequest, res: Response) {
         const auth = req.auth as IAuth;
         const sections = await SitePolicyService.list(auth.company_uuid, String(req.params.site_uuid || ""));
@@ -51,6 +64,26 @@ export default class SitePolicyController extends BaseController {
             correlationId: req.header("x-correlation-id"),
         });
         return sendSuccess(res, result.changed ? "Office policy saved." : "Nothing has changed.", result);
+    }
+
+    public async bulkSave(req: IRequest, res: Response) {
+        const auth = req.auth as IAuth;
+        const result = await SitePolicyService.bulkSave({
+            companyUuid: auth.company_uuid,
+            changes: req.body?.changes,
+            actorUuid: auth.uuid,
+            actorName: `${auth.first_name || ""} ${auth.last_name || ""}`.trim() || null,
+            correlationId: req.header("x-correlation-id"),
+        });
+        const failed = result.results.filter((item) => !item.ok).length;
+        const changed = result.results.filter((item) => item.ok && item.changed).length;
+        return sendSuccess(
+            res,
+            failed
+                ? `${changed} office policy updates saved; ${failed} require review.`
+                : `${changed} office policy updates saved.`,
+            result,
+        );
     }
 
     public async effective(req: IRequest, res: Response) {

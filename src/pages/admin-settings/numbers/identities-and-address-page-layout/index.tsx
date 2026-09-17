@@ -9,8 +9,6 @@ import useDebounce from '@/hooks/use-debounce';
 // import { Button } from '@/components/ui/button';
 // import { Plus, SearchLine } from '@/assets/icons';
 import { SearchLine } from '@/assets/icons';
-import SideDrawer from '@/components/custom/side-drawer';
-import CreateNewAddress from './addresses/create-new-address';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 const routeObj = {
   identities: '/admin-settings/numbers/identities',
@@ -24,11 +22,6 @@ const IdentitiesAndAddressesPageLayout = () => {
   const { pathname } = useLocation();
   const getActiveTab = pathname?.split('/')[pathname?.split('/')?.length - 1];
   const activeTab = getActiveTab?.toLocaleLowerCase();
-  const [drawerState, setDrawerState] = useState({
-    addNewAddress: false,
-  });
-  const handleClose = (drawerName: string) =>
-    setDrawerState((prev) => ({ ...prev, [drawerName]: false }));
 
   const handleTabChange = (route: string) => {
     navigate(routeObj[route as keyof typeof routeObj]);
@@ -42,7 +35,6 @@ const IdentitiesAndAddressesPageLayout = () => {
   };
 
   const tabList = ['Identities', 'Addresses', 'Verifications'];
-  // const handleNewAddress = () => setDrawerState((prev) => ({ ...prev, addNewAddress: true }));
   return (
     <>
       <AdminPage
@@ -87,16 +79,6 @@ const IdentitiesAndAddressesPageLayout = () => {
           </TabsContent>
         </Tabs>
       </AdminPage>
-      {drawerState.addNewAddress && (
-        <SideDrawer
-          width="min(1040px, 84vw)"
-          title="Add New Address"
-          isOpen={drawerState.addNewAddress}
-          isTab={false}
-          handleClose={() => handleClose('addNewAddress')}
-          content={<CreateNewAddress />}
-        />
-      )}
     </>
   );
 };

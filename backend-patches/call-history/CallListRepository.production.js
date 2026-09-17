@@ -392,7 +392,8 @@ class CallListRepository {
                     "charge",
                     [(0, sequelize_1.literal)(`SUM(charge)`), "chargeTotal"],
                     [(0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`), "direction"],
-                    "status", "transcript_file", "members", "digits_dialed", "seen_at",
+                    "status", "campaign_type", "campaign_number_uuid",
+                    "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
                     /*MCM_CALL_QUALITY_COLS*/ /* worst leg in the group, the ingest's own merge rule */
                     [(0, sequelize_1.literal)(`MIN(mos)`), "mos"],
@@ -774,7 +775,8 @@ class CallListRepository {
                     "charge",
                     [(0, sequelize_1.literal)(`SUM(charge)`), "chargeTotal"],
                     [(0, sequelize_1.literal)(missedDirectionExpr), "direction"],
-                    "status", "transcript_file", "members", "digits_dialed", "seen_at",
+                    "status", "campaign_type", "campaign_number_uuid",
+                    "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
                     /*MCM_CALL_QUALITY_COLS*/ /* worst leg in the group, the ingest's own merge rule */
                     [(0, sequelize_1.literal)(`MIN(mos)`), "mos"],
@@ -837,7 +839,8 @@ class CallListRepository {
                         "charge",
                         [(0, sequelize_1.literal)("charge"), "chargeTotal"],
                         [(0, sequelize_1.literal)(missedDirectionExpr), "direction"],
-                        "status", "transcript_file", "members", "digits_dialed", "seen_at",
+                        "status", "campaign_type", "campaign_number_uuid",
+                        "transcript_file", "members", "digits_dialed", "seen_at",
                         "ai_session_id", "ai_agent_id",
                         /* One detail row is one call, so these must not be
                            aggregate functions. Without GROUP BY, MIN/MAX

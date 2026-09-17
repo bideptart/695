@@ -11,7 +11,8 @@ export type CallOutcomeKey =
   | 'no_answer'
   | 'not_connected'
   | 'failed'
-  | 'missed';
+  | 'missed'
+  | 'abandoned';
 
 export type CallOutcome = {
   key: CallOutcomeKey;
@@ -24,7 +25,8 @@ export type CallOutcome = {
     | 'No answer'
     | 'Not connected'
     | 'Failed'
-    | 'Missed';
+    | 'Missed inbound'
+    | 'Abandoned';
   detail: string;
   tone: 'pos' | 'neu' | 'neg';
   direction: CallDirection;
@@ -112,8 +114,29 @@ export const callOutcome = (row: any): CallOutcome => {
   const status = normal(row?.status || row?.disposition);
   const hangupCause = normal(row?.hangup_cause);
   const finalReason = hangupCause || status;
+  const source = normal(row?.call_source || row?.source || row?.dialer_mode);
+  const isCampaignDialer =
+    normal(row?.forward_type) === 'CAMPAIGN' ||
+    Boolean(String(row?.campaign_type || '').trim()) ||
+    Boolean(String(row?.campaign_number_uuid || '').trim()) ||
+    source.includes('CAMPAIGN') ||
+    source.includes('DIALER');
+  const talkTime = talkSeconds(row);
+
+  /* Predictive/power diallers can have a customer answer before an agent has
+     accepted the bridged leg. Industry and regulatory terminology calls this
+     an abandoned call, rather than a completed or missed call. */
+  if (isCampaignDialer && Boolean(row?.answer_stamp) && talkTime === 0) {
+    return {
+      key: 'abandoned',
+      label: 'Abandoned',
+      detail: 'Customer answered · no agent available',
+      tone: 'neg',
+      direction,
+    };
+  }
   const connected =
-    talkSeconds(row) > 0 ||
+    talkTime > 0 ||
     CONNECTED.has(status) ||
     CONNECTED.has(hangupCause) ||
     Boolean(row?.answer_stamp);
@@ -170,7 +193,7 @@ export const callOutcome = (row: any): CallOutcome => {
     if (direction === 'Inbound') {
       return {
         key: 'missed',
-        label: 'Missed',
+        label: 'Missed inbound',
         detail: 'Caller cancelled before answer',
         tone: 'neg',
         direction,
@@ -205,7 +228,7 @@ export const callOutcome = (row: any): CallOutcome => {
   if (direction === 'Inbound') {
     return {
       key: 'missed',
-      label: 'Missed',
+      label: 'Missed inbound',
       detail:
         NO_ANSWER.has(status) || NO_ANSWER.has(hangupCause)
           ? 'No answer'
@@ -221,7 +244,7 @@ export const callOutcome = (row: any): CallOutcome => {
     return {
       key: 'no_answer',
       label: 'No answer',
-      detail: 'Destination did not answer',
+      detail: 'Customer did not answer',
       tone: 'neu',
       direction,
     };

@@ -29,7 +29,7 @@ import CampaignGreetings from '../greetings';
    on yet. The design system's own SettingFlag is scoped to `.mcm-page`, which
    this wizard is not inside, so the same idea is drawn locally. */
 const ComingSoonChip = () => (
-  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-amber-700">
+  <span className="mcm-cw-tag mcm-cw-tag--soon rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-amber-700">
     Coming soon
   </span>
 );
@@ -281,9 +281,9 @@ const SettingsAndPermission = ({
   };
 
   return (
-    <div className="flex max-h-[calc(100vh_-_22.5rem)] w-full flex-col gap-4 overflow-auto pr-1 md:flex-row">
-      <div className="flex h-full w-full flex-col gap-4 xl:w-[70%]">
-        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+    <div className="mcm-cw-body mcm-cw-body--hours flex max-h-[calc(100vh_-_22.5rem)] w-full flex-col gap-4 overflow-auto pr-1 md:flex-row">
+      <div className="mcm-cw-card mcm-cw-hours-main flex h-full w-full flex-col gap-4 xl:w-[70%]">
+        <div className="mcm-cw-field-row flex flex-col gap-2 md:flex-row md:items-center">
           <CustomSelect
             label={'Country'}
             isDisabled={campaignStatus == 'PROCESSING'}
@@ -315,7 +315,7 @@ const SettingsAndPermission = ({
             error={(errors.settings as any)?.operational_hours?.regional?.timezone?.value?.message}
           />
         </div>
-        <div className="flex w-full flex-col gap-2 md:flex-row">
+        <div className="mcm-cw-field-row flex w-full flex-col gap-2 md:flex-row">
           <div className="flex flex-col gap-1.5 w-full">
             <Input
               disabled={campaignStatus === 'PROCESSING'}
@@ -357,7 +357,7 @@ const SettingsAndPermission = ({
             />
 
             <span
-              className="bg-gray-100 rounded-lg text-gray-700 text-sm font-medium px-3 py-2 inline-flex items-center justify-center min-w-[140px] max-h-[40px] min-h-[40px] whitespace-nowrap"
+              className="mcm-cw-chip bg-gray-100 rounded-lg text-gray-700 text-sm font-medium px-3 py-2 inline-flex items-center justify-center min-w-[140px] max-h-[40px] min-h-[40px] whitespace-nowrap"
               title="Calendar days in the window, and how many of them the hours below allow calling on"
             >
               {windowChip}
@@ -368,7 +368,7 @@ const SettingsAndPermission = ({
             person's own: said here, with that zone's today, so a date that
             looks like yesterday or tomorrow is not a surprise. */}
         {selectedTimezone ? (
-          <p className="-mt-2 text-xs text-gray-500">
+          <p className="mcm-cw-field-note -mt-2 text-xs text-gray-500">
             Dates are in {selectedTimezone}, where today is {today}.
           </p>
         ) : null}
@@ -377,7 +377,7 @@ const SettingsAndPermission = ({
             campaign could not call, because the country being called has its
             own legal window and the dialer applies both. Said plainly here,
             once, before the grid. */}
-        <p className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-snug text-gray-600">
+        <p className="mcm-cw-note-box rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-snug text-gray-600">
           A lead is dialled only when two windows are open: the hours your team
           works, below, in {selectedTimezone || 'the campaign’s timezone'}, and the calling
           hours {getCountryName(complianceCountry.iso2) || 'the country you are calling'} allows,
@@ -386,7 +386,7 @@ const SettingsAndPermission = ({
         </p>
         <div className="w-full">
           <div
-            className={`flex flex-col gap-2 ${
+            className={`mcm-cw-days flex flex-col gap-2 ${
               campaignStatus === 'PROCESSING' ? 'pointer-events-none opacity-50' : ''
             }`}
           >
@@ -400,10 +400,10 @@ const SettingsAndPermission = ({
                 return (
                   <div
                     key={`${day}-${index}`}
-                    className="flex flex-col gap-4 xl:flex-row xl:items-center"
+                    className="mcm-cw-day flex flex-col gap-4 xl:flex-row xl:items-center"
                   >
                     <div className="inline-flex w-full md:w-auto">
-                      <div className="bg-primary/20 rounded-xl py-3 px-4 flex gap-4 min-w-40 justify-between w-full">
+                      <div className="mcm-cw-day-pill bg-primary/20 rounded-xl py-3 px-4 flex gap-4 min-w-40 justify-between w-full">
                         <div className="flex gap-2">
                           <Label className={`capitalize ${disabledDay ? 'text-gray-400' : ''}`}>
                             {day}
@@ -419,7 +419,7 @@ const SettingsAndPermission = ({
                         />
                       </div>
                     </div>
-                    <div className="flex w-full flex-col gap-4 md:flex-row">
+                    <div className="mcm-cw-day-times flex w-full flex-col gap-4 md:flex-row">
                       <Input
                         disabled={disabledDay || !open}
                         placeholder="Enter start"
@@ -441,7 +441,7 @@ const SettingsAndPermission = ({
                         />
                       )}
 
-                      <div className="flex gap-2 items-center w-full">
+                      <div className="mcm-cw-day-full flex gap-2 items-center w-full">
                         <Checkbox
                           disabled={disabledDay || !open}
                           checked={watch(`settings.operational_hours.value.${day}.is_checked`)}
@@ -474,7 +474,7 @@ const SettingsAndPermission = ({
             note. Saving is never blocked by either. */}
         {zoneMismatch ? (
           <div
-            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-700"
+            className="mcm-cw-alert rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-700"
             role="status"
             data-testid="hours-zone-country-warn"
           >
@@ -483,7 +483,7 @@ const SettingsAndPermission = ({
         ) : null}
         {complianceWarnLines.length ? (
           <div
-            className="flex flex-col gap-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-700"
+            className="mcm-cw-alert flex flex-col gap-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-700"
             role="status"
             data-testid="hours-compliance-warn"
           >
@@ -494,7 +494,7 @@ const SettingsAndPermission = ({
         ) : null}
         {complianceInfoLines.length ? (
           <div
-            className="flex flex-col gap-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-snug text-gray-600"
+            className="mcm-cw-note-box flex flex-col gap-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-snug text-gray-600"
             data-testid="hours-compliance-info"
           >
             {complianceInfoLines.map((line) => (
@@ -502,7 +502,7 @@ const SettingsAndPermission = ({
             ))}
           </div>
         ) : null}
-        <div className="p-3 rounded-lg gap-3 flex flex-col px-0">
+        <div className="mcm-cw-holidays p-3 rounded-lg gap-3 flex flex-col px-0">
           <div className="flex flex-col items-start gap-3">
             <div className="flex w-full flex-col gap-1.5 md:w-2/4">
               <Label>Select Holidays</Label>
@@ -531,7 +531,7 @@ const SettingsAndPermission = ({
                   {_holidays?.map((day: any) => (
                     <div
                       key={day}
-                      className="flex items-center gap-1.5 min-h-10 border border-gray-300 border-dashed px-3 py-2 rounded-md bg-gray-50 relative"
+                      className="mcm-cw-holiday flex items-center gap-1.5 min-h-10 border border-gray-300 border-dashed px-3 py-2 rounded-md bg-gray-50 relative"
                     >
                       <Label>{moment(day)?.format('MMM DD, YYYY')}</Label>
                       <span className="text-sm text-gray-600">{moment(day).format('ddd')}</span>
@@ -544,7 +544,7 @@ const SettingsAndPermission = ({
                             _holidays?.filter((_value: any) => _value !== day),
                           )
                         }
-                        className="absolute -top-1 -right-1 p-0.5 rounded-full bg-red-500 text-white hover:bg-red-600"
+                        className="mcm-cw-holiday-remove absolute -top-1 -right-1 p-0.5 rounded-full bg-red-500 text-white hover:bg-red-600"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -568,10 +568,10 @@ const SettingsAndPermission = ({
             on the Inbound & callbacks step, which is where they have always
             been. */}
         {isOutboundCampaign ? (
-          <section className="flex flex-col gap-2">
-            <div>
-              <p className="text-sm font-medium text-gray-900">What callers hear</p>
-              <p className="text-xs text-gray-500">
+          <section className="mcm-cw-greetings flex flex-col gap-2">
+            <div className="mcm-cw-card-head">
+              <p className="mcm-cw-card-title text-sm font-medium text-gray-900">What callers hear</p>
+              <p className="mcm-cw-card-help text-xs text-gray-500">
                 Played to the person who answers this campaign's calls. Leave a slot off and the
                 phone system uses its own stock recording.
               </p>
@@ -581,14 +581,14 @@ const SettingsAndPermission = ({
         ) : null}
       </div>
 
-      <div className="w-full rounded-xl border border-gray-200 bg-gray-50 xl:w-[30%] h-full">
+      <div className="mcm-cw-card mcm-cw-side w-full rounded-xl border border-gray-200 bg-gray-50 xl:w-[30%] h-full">
         {isLockedWhileRunning ? (
-          <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+          <div className="mcm-cw-side-lock border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
             Pause the campaign to change recording, monitoring or transcription.
           </div>
         ) : null}
         <div
-          className={`flex justify-between p-3 cursor-pointer ${isAutomaticRecordingEnabled ? 'items-start' : 'items-center'}`}
+          className={`mcm-cw-side-row flex justify-between p-3 cursor-pointer ${isAutomaticRecordingEnabled ? 'items-start' : 'items-center'}`}
         >
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-4">
@@ -612,16 +612,16 @@ const SettingsAndPermission = ({
                 />
               </div>
             </div>
-            <p className="text-gray-900 text-sm">
+            <p className="mcm-cw-side-help text-gray-900 text-sm">
               Turn on this feature to automatically record this campaign call. The recording will be
               accessible in your campaign call logs.{' '}
             </p>
           </div>
         </div>
 
-        <div className="border-t border-gray-200" />
+        <div className="mcm-cw-side-divider border-t border-gray-200" />
         <div
-          className={`flex justify-between p-3 cursor-pointer ${isAiCallMonitoringEnabled ? 'items-start' : 'items-center'}`}
+          className={`mcm-cw-side-row flex justify-between p-3 cursor-pointer ${isAiCallMonitoringEnabled ? 'items-start' : 'items-center'}`}
         >
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-4">
@@ -656,16 +656,16 @@ const SettingsAndPermission = ({
                 in your campaign call logs". Checked on the server 13 Sep 2026:
                 nothing reads this flag - no monitoring or recap is produced
                 from it. The preference is saved; say only that. */}
-            <p className="text-gray-900 text-sm">
+            <p className="mcm-cw-side-help text-gray-900 text-sm">
               Saved with the campaign, ready for automatic monitoring. Nothing is monitored from
               this switch yet. Supervisors can still listen in live from Monitoring.
             </p>
           </div>
         </div>
 
-        <div className="border-t border-gray-200" />
+        <div className="mcm-cw-side-divider border-t border-gray-200" />
         <div
-          className={`flex justify-between p-3 cursor-pointer ${isTranscriptionEnabled ? 'items-start' : 'items-center'}`}
+          className={`mcm-cw-side-row flex justify-between p-3 cursor-pointer ${isTranscriptionEnabled ? 'items-start' : 'items-center'}`}
         >
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-4">
@@ -701,7 +701,7 @@ const SettingsAndPermission = ({
                 can turn it on but never off. No stored transcript is produced
                 from it - the post-call transcription policy reads company and
                 personal settings only. */}
-            <p className="text-gray-900 text-sm">
+            <p className="mcm-cw-side-help text-gray-900 text-sm">
               Starts the live transcript in the agent's app for this campaign's calls. A person who
               has transcription on for themselves keeps it either way. No stored transcript is
               produced from this switch.

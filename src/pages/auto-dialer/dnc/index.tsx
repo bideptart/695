@@ -10,6 +10,7 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import UploadDnc from './uploadDnc';
+import '../campaign-admin-polish.css';
 
 export const DNC_TABS = {
   DEFAULT: 'Default DNC',
@@ -140,16 +141,16 @@ const DNC = () => {
   });
   return (
     <>
-      <section className="w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
+      <section className="mcm-cadm mcm-cadm--dnc w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
+        <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
+          <p className="mcm-cadm-title text-gray-900 font-semibold text-lg flex items-center gap-1">
             Do Not Contact List
           </p>
 
           <div className="flex gap-2 filters">
             <Button
               onClick={() => setOpen(true)}
-              className="cursor-pointer min-h-9"
+              className="mcm-cadm-primary cursor-pointer min-h-9"
               variant={'outline'}
               type="button"
             >
@@ -157,7 +158,7 @@ const DNC = () => {
             </Button>
             <Button
               onClick={() => setOpenUpload(true)}
-              className="cursor-pointer min-h-9"
+              className="mcm-cadm-secondary cursor-pointer min-h-9"
               variant={'outline'}
               type="button"
             >
@@ -165,7 +166,7 @@ const DNC = () => {
             </Button>
           </div>
         </div>
-        <div className="w-full flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] ">
+        <div className="mcm-cadm-body w-full flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] ">
           {/* <Tabs value={tabName} onValueChange={handleTabChange} className="flex w-full">
             <div className="w-full">
               <TabsList className="flex text-sm font-semibold text-center  p-0 rounded-none bg-transparent min-h-10 ">
@@ -247,6 +248,7 @@ const DNC = () => {
             </div>
             <AlertConfirm
               {...{
+                className: 'mcm-campaign-admin-dialog',
                 headerText: 'Confirm Delete',
                 apiLoading: isPendingDeleteGroup,
                 onConfirm: () => {

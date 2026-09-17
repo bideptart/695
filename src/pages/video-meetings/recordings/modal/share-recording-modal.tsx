@@ -12,6 +12,7 @@ import { shareRecording } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { getApiErrorMessage } from '../../lib/list-feedback';
+import '../recordings-polish.css';
 
 interface ShareRecordingModalProps {
   modalState: boolean;
@@ -124,13 +125,16 @@ const ShareRecordingModal: FC<ShareRecordingModalProps> = ({
 
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>
-      <DialogContent className="w-2/6 p-3" showCloseButton={false}>
+      <DialogContent
+        className="mcm-video-dialog mcm-video-dialog--share w-2/6 p-3"
+        showCloseButton={false}
+      >
         <div className="flex flex-col gap-1.5 text-900/80">
-          <div className="font-semibold truncate text-md flex items-center justify-between">
+          <div className="mcm-vd-head font-semibold truncate text-md flex items-center justify-between">
             Share Recording
             <div
               onClick={() => setModalState(false)}
-              className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+              className="mcm-vd-close cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
             >
               <CloseIcon className="w-3 h-3" />
             </div>
@@ -138,15 +142,17 @@ const ShareRecordingModal: FC<ShareRecordingModalProps> = ({
         </div>
 
         <div className="flex flex-col gap-4">
-          <p className="text-gray-900 text-sm">Select users to share this recording with.</p>
+          <p className="mcm-vd-desc text-gray-900 text-sm">
+            Select users to share this recording with.
+          </p>
 
-          <div className="flex items-center gap-4 pr-4">
+          <div className="mcm-vd-searchrow flex items-center gap-4 pr-4">
             <Input
               placeholder="Search User"
               onChange={(e) => setSearchTerm(e.target.value)}
               value={searchTerm}
             />
-            <div className="flex items-center gap-2 whitespace-nowrap">
+            <div className="mcm-vd-selectall flex items-center gap-2 whitespace-nowrap">
               <Label>Select All</Label>
               <Checkbox
                 onCheckedChange={(e) => handleSelectAll(e as boolean)}
@@ -158,12 +164,19 @@ const ShareRecordingModal: FC<ShareRecordingModalProps> = ({
           </div>
 
           <div className="flex flex-col h-full">
-            <ul className="divide-y divide-gray-200 overflow-auto max-h-[300px] pr-3" role="list">
+            <ul
+              className="mcm-vd-list divide-y divide-gray-200 overflow-auto max-h-[300px] pr-3"
+              role="list"
+            >
               {filteredUsers && filteredUsers?.length > 0 ? (
                 filteredUsers?.map((user: any) => {
                   // const fullName = `${user?.first_name} ${user?.last_name || ''}`;
                   return (
-                    <li key={user.email} className="flex cursor-pointer bg-white" role="menu-item">
+                    <li
+                      key={user.email}
+                      className="mcm-vd-item flex cursor-pointer bg-white"
+                      role="menu-item"
+                    >
                       <div className="flex items-center w-full h-16 gap-2">
                         <CustomAvatar
                           name={user?.name}
@@ -186,14 +199,14 @@ const ShareRecordingModal: FC<ShareRecordingModalProps> = ({
                   );
                 })
               ) : (
-                <li className="text-center py-4 text-gray-700">
+                <li className="mcm-vd-empty text-center py-4 text-gray-700">
                   <p>No user found</p>
                 </li>
               )}
             </ul>
 
-            <div className="gap-2.5 flex items-center pt-2">
-              <div className="w-8 h-8 rounded-xl bg-primary text-white flex items-center justify-center">
+            <div className="mcm-vd-count gap-2.5 flex items-center pt-2">
+              <div className="mcm-vd-count-num w-8 h-8 rounded-xl bg-primary text-white flex items-center justify-center">
                 <h5 className="text-white font-medium text-sm">{checkedVisibleCount}</h5>
               </div>
               <div className="flex flex-col gap-0.5">
@@ -203,7 +216,7 @@ const ShareRecordingModal: FC<ShareRecordingModalProps> = ({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 w-full">
+        <div className="mcm-vd-actions flex justify-end gap-2 w-full">
           <Button variant={'transparent'} onClick={() => setModalState(false)}>
             Cancel
           </Button>

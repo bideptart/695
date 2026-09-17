@@ -8,12 +8,12 @@ const LeadContactActivity = ({ rowData }: { rowData: any }) => {
   const tabList = ['Logs', 'Notes'];
 
   return (
-    <div className="flex gap-2 w-full pt-3">
-      <div className="min-w-[22rem] pb-2 max-w-[22rem]">
+    <div className="mcm-lead-activity flex gap-2 w-full pt-3">
+      <div className="mcm-lead-activity-side min-w-[22rem] pb-2 max-w-[22rem]">
         <LeadContactDetails rowData={rowData} />
       </div>
-      <Tabs defaultValue="Logs" className="w-[calc(100%-22rem)] border rounded-lg gap-0">
-        <div className="border-b border-gray-200 w-full">
+      <Tabs defaultValue="Logs" className="mcm-lead-activity-main w-[calc(100%-22rem)] border rounded-lg gap-0">
+        <div className="mcm-lead-activity-tabs border-b border-gray-200 w-full">
           <TabsList className="flex text-sm font-semibold text-center p-0 rounded-none min-h-10">
             {tabList?.map((tab) => (
               <TabsTrigger

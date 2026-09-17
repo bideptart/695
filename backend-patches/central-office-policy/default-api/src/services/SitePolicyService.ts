@@ -20,6 +20,7 @@ import {
 } from "./sitePolicyEvent";
 
 const ROW_COLUMNS = "uuid, company_uuid, site_uuid, section, settings, version, updated_by, updated_by_name, updated_at";
+const QUALIFIED_ROW_COLUMNS = "p.uuid, p.company_uuid, p.site_uuid, p.section, p.settings, p.version, p.updated_by, p.updated_by_name, p.updated_at";
 
 export class SitePolicyError extends Error {
     public data?: any;
@@ -36,11 +37,51 @@ export interface SitePolicyRow extends SitePolicySnapshot {
     updated_by_name: string | null;
 }
 
-const toRow = (raw: any): SitePolicyRow => ({
-    ...toSitePolicySnapshot(raw),
-    updated_by: raw?.updated_by ?? null,
-    updated_by_name: raw?.updated_by_name ?? null,
-});
+/* Office voicemail policy governs voicemail-to-text only. A person's PIN and
+   shared-mailbox recipients are private user data and must never be copied into
+   an office row or returned by the company management endpoint. */
+export const sanitizeSectionSettings = (
+    section: OfficePolicySection,
+    settings: any,
+): any => {
+    if (section !== "voicemail_pin") return settings;
+    const node = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
+    const safe: Record<string, any> = {};
+    ["voicemail_to_text", "apply", "locked", "override"].forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(node, key)) safe[key] = node[key];
+    });
+    return safe;
+};
+
+export interface BulkSitePolicyChange {
+    site_uuid: string;
+    section: unknown;
+    settings: any;
+    version: unknown;
+}
+
+export interface BulkSitePolicyResult {
+    site_uuid: string;
+    section: OfficePolicySection | string;
+    ok: boolean;
+    changed?: boolean;
+    row?: SitePolicyRow;
+    event_id?: string | null;
+    status?: number;
+    message?: string;
+    conflict?: boolean;
+    current?: SitePolicyRow | null;
+}
+
+const toRow = (raw: any): SitePolicyRow => {
+    const snapshot = toSitePolicySnapshot(raw);
+    return {
+        ...snapshot,
+        settings: sanitizeSectionSettings(snapshot.section, snapshot.settings),
+        updated_by: raw?.updated_by ?? null,
+        updated_by_name: raw?.updated_by_name ?? null,
+    };
+};
 
 const requireSection = (section: unknown): OfficePolicySection => {
     if (!isOfficePolicySection(section)) {
@@ -90,6 +131,24 @@ export interface EffectiveSitePolicy {
 }
 
 export default class SitePolicyService {
+    static listCompany = async (companyUuid: string): Promise<Record<string, Record<string, SitePolicyRow>>> => {
+        const rows: any[] = await sequelize.query(
+            `select ${QUALIFIED_ROW_COLUMNS}
+               from site_policy_sections p
+               join sites s on s.uuid = p.site_uuid and s.company_uuid = p.company_uuid
+              where p.company_uuid = ? and s.deleted_at is null
+              order by p.site_uuid, p.section`,
+            { replacements: [companyUuid], type: QueryTypes.SELECT },
+        );
+        const sites: Record<string, Record<string, SitePolicyRow>> = {};
+        rows.forEach((raw) => {
+            const row = toRow(raw);
+            if (!sites[row.site_uuid]) sites[row.site_uuid] = {};
+            sites[row.site_uuid][row.section] = row;
+        });
+        return sites;
+    };
+
     static list = async (companyUuid: string, siteUuid: string): Promise<Record<string, SitePolicyRow>> => {
         await assertSite(companyUuid, siteUuid);
         const rows: any[] = await sequelize.query(
@@ -181,6 +240,7 @@ export default class SitePolicyService {
         if (!isSectionSettings(input.settings)) {
             throw new SitePolicyError("settings must be a JSON object or array.", 400);
         }
+        const sectionSettings = sanitizeSectionSettings(section, input.settings);
         const expectedVersion = Number(input.expectedVersion);
         if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
             throw new SitePolicyError("version is required and must be a non-negative integer.", 400);
@@ -198,7 +258,7 @@ export default class SitePolicyService {
                 );
             }
 
-            if (current && canonicalPolicyJson(current.settings) === canonicalPolicyJson(input.settings)) {
+            if (current && canonicalPolicyJson(current.settings) === canonicalPolicyJson(sectionSettings)) {
                 return { row: current, changed: false, event_id: null, correlation_id: null };
             }
 
@@ -206,7 +266,7 @@ export default class SitePolicyService {
             const version = currentVersion + 1;
             const actorUuid = String(input.actorUuid || "").slice(0, 36) || null;
             const actorName = String(input.actorName || "").trim().slice(0, 120) || null;
-            const json = JSON.stringify(input.settings);
+            const json = JSON.stringify(sectionSettings);
 
             if (current) {
                 await sequelize.query(
@@ -292,5 +352,78 @@ export default class SitePolicyService {
 
             return { row: saved, changed: true, event_id: eventId, correlation_id: correlationId };
         });
+    };
+
+    /* One HTTP command may update several offices, while every office section
+       retains its own optimistic version, immutable history row and outbox event.
+       Results are returned per target so one stale office cannot hide successful
+       changes to the others. All events from the command share one correlation ID. */
+    static bulkSave = async (input: {
+        companyUuid: string;
+        changes: unknown;
+        actorUuid: string;
+        actorName?: string | null;
+        correlationId?: string | null;
+    }): Promise<{ correlation_id: string; results: BulkSitePolicyResult[] }> => {
+        if (!Array.isArray(input.changes) || input.changes.length < 1) {
+            throw new SitePolicyError("changes must contain at least one office policy update.", 400);
+        }
+        if (input.changes.length > 300) {
+            throw new SitePolicyError("A bulk office policy command may contain at most 300 section updates.", 400);
+        }
+
+        const changes = input.changes as BulkSitePolicyChange[];
+        const seen = new Set<string>();
+        changes.forEach((change) => {
+            const siteUuid = String(change?.site_uuid || "").trim();
+            const section = requireSection(change?.section);
+            if (!siteUuid) throw new SitePolicyError("Every bulk update requires site_uuid.", 400);
+            const key = `${siteUuid}:${section}`;
+            if (seen.has(key)) {
+                throw new SitePolicyError(`Duplicate office policy update for ${key}.`, 400);
+            }
+            seen.add(key);
+        });
+
+        const correlationId = acceptedSitePolicyCorrelationId(input.correlationId, uuidv4());
+        const results: BulkSitePolicyResult[] = [];
+
+        for (const change of changes) {
+            const siteUuid = String(change.site_uuid || "").trim();
+            const section = requireSection(change.section);
+            try {
+                const saved = await SitePolicyService.save({
+                    companyUuid: input.companyUuid,
+                    siteUuid,
+                    section,
+                    settings: change.settings,
+                    expectedVersion: change.version,
+                    actorUuid: input.actorUuid,
+                    actorName: input.actorName,
+                    correlationId,
+                });
+                results.push({
+                    site_uuid: siteUuid,
+                    section,
+                    ok: true,
+                    changed: saved.changed,
+                    row: saved.row,
+                    event_id: saved.event_id,
+                });
+            } catch (error: any) {
+                const policyError = error instanceof SitePolicyError ? error : null;
+                results.push({
+                    site_uuid: siteUuid,
+                    section,
+                    ok: false,
+                    status: policyError?.status || 500,
+                    message: policyError?.message || "Office policy could not be saved.",
+                    conflict: Boolean(policyError?.data?.conflict),
+                    current: policyError?.data?.current || null,
+                });
+            }
+        }
+
+        return { correlation_id: correlationId, results };
     };
 }

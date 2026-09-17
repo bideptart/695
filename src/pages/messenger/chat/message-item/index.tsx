@@ -740,7 +740,7 @@ const MessageItem = ({
       <div className="my-1 flex w-full justify-center px-2 text-xs sm:px-0">
         <div
           className={cn(
-            'inline-flex max-w-[96%] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl  px-3 py-1.5 text-center text-[12px] leading-5 text-gray-500 transition-colors select-none sm:max-w-[85%] sm:rounded-full sm:text-[14px]',
+            'msgr-system inline-flex max-w-[96%] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl  px-3 py-1.5 text-center text-[12px] leading-5 text-gray-500 transition-colors select-none sm:max-w-[85%] sm:rounded-full sm:text-[14px]',
             msgObj?.messageType === 'prompt' && msgObj?.meetLogId ? 'cursor-pointer' : '',
           )}
           onClick={() => {
@@ -759,13 +759,15 @@ const MessageItem = ({
               <PhoneCall size={14} className="text-ucass-active" />
             )
           ) : null}
-          <span className="min-w-0 break-words text-center font-medium text-ucass-active">
+          <span className="msgr-system-text min-w-0 break-words text-center font-medium text-ucass-active">
             {content}
           </span>
           {callMetadataDuration ? (
             <span className="shrink-0 font-mono opacity-70">• {callMetadataDuration}</span>
           ) : null}
-          {formattedTime && <span className="shrink-0 opacity-60">at {formattedTime}</span>}
+          {formattedTime && (
+            <span className="msgr-system-time shrink-0 opacity-60">at {formattedTime}</span>
+          )}
         </div>
       </div>
     );
@@ -1055,7 +1057,7 @@ const MessageItem = ({
     <div
       id={msgObj?.messageId || msgObj?._id}
       className={cn(
-        `w-full flex ${messageDirection} relative rounded-md transition-all duration-200 pt-1`,
+        `msgr-msg-row w-full flex ${messageDirection} relative rounded-md transition-all duration-200 pt-1`,
         msgObj?.isPinned ? 'bg-amber-50/50 border border-amber-200/50 py-2 my-2' : '',
         isAgentChat ? '' : 'hover:bg-gray-100',
       )}
@@ -1064,7 +1066,7 @@ const MessageItem = ({
         <div className="flex flex-col text-black text-xs w-full">
           <div
             className={cn(
-              'flex items-center gap-1 text-gray-500 text-xs mb-1',
+              'msgr-meta flex items-center gap-1 text-gray-500 text-xs mb-1',
               isAgentChat
                 ? isMine
                   ? 'justify-end'
@@ -1098,9 +1100,11 @@ const MessageItem = ({
                     {isBotMessage ? 'BOT' : !isMine ? otherUserData?.name || 'Unknown User' : null}
                   </>
                 )}
-                <span className="text-[11px] text-muted-foreground">
+                <span className="msgr-time text-[11px] text-muted-foreground">
                   {isMine ? (
-                    <span className={'text-gray-500 text-xs ml-1'}>{currentUserDisplayName}</span>
+                    <span className={'msgr-meta-name text-gray-500 text-xs ml-1'}>
+                      {currentUserDisplayName}
+                    </span>
                   ) : null}{' '}
                   {msgObj?.createdAt ? moment(msgObj.createdAt).format('hh:mm A') : ''}
                 </span>
@@ -1162,6 +1166,12 @@ const MessageItem = ({
                 <div
                   className={cn(
                     'flex relative flex-col rounded-md w-fit min-w-0 max-w-[85vw] shadow-sm break-words',
+                    !isAgentChat &&
+                      cn(
+                        'msgr-bubble',
+                        isMine ? 'is-mine' : 'is-theirs',
+                        safeIsFirstInGroup && 'is-first',
+                      ),
                     isAgentChat
                       ? isMine && !isBotMessage
                         ? 'rounded-2xl border border-ucass-active bg-ucass-active px-3 py-2 text-white shadow-sm'
@@ -1535,8 +1545,8 @@ const MessageItem = ({
                       return (
                         <div
                           key={item}
-                          className={`${
-                            isEmojiYours ? 'border-[var(--color-border-ucass-active-bg)]' : ''
+                          className={`msgr-reaction ${
+                            isEmojiYours ? 'is-yours border-[var(--color-border-ucass-active-bg)]' : ''
                           } min-h-6 min-w-6 max-h-6 px-1 pr-2 gap-1 text-base bg-[var(--color-bg-gray-100)] rounded-2xl shadow-2xs border border-gray-300 bg-white flex items-center justify-center cursor-pointer hover:bg-[var(--color-bg-gray-200)] transition-colors`}
                           onClick={(e) => {
                             e.stopPropagation();

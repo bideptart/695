@@ -127,17 +127,17 @@ const AllLeadsList: FC<any> = ({
       header: 'Name',
       accessorKey: 'firstName',
       cell: ({ row }: any) => (
-        <div className="flex items-center gap-2">
+        <div className="mcm-ll-person flex items-center gap-2">
           <CustomAvatar
             name={`${row.original.name?.first || ''} ${row.original.name?.last || ''}`}
             type="contact"
             image={row.original?.profile?.contactPic}
           />
           <div>
-            <span className="font-medium text-gray-900">
+            <span className="mcm-ll-name font-medium text-gray-900">
               {row.original.name?.first || ''} {row.original.name?.last || ''}
             </span>
-            <div className="text-ucass-active">{row?.original?.contact?.email || '---'}</div>
+            <div className="mcm-ll-email text-ucass-active">{row?.original?.contact?.email || '---'}</div>
           </div>
         </div>
       ),
@@ -148,7 +148,7 @@ const AllLeadsList: FC<any> = ({
       cell: ({ row }: any) => {
         return (
           <div className="flex items-center">
-            <div className="relative inline-flex w-fit pr-7 text-xs">
+            <div className="mcm-ll-phone relative inline-flex w-fit pr-7 text-xs">
               <NumberWithFlag number={row?.original?.contact?.phone || '+12568081344'} />
             </div>
           </div>
@@ -163,10 +163,10 @@ const AllLeadsList: FC<any> = ({
         const status = String(consent?.status || 'UNKNOWN').toUpperCase();
         const tone =
           status === 'GIVEN'
-            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            ? 'is-given bg-emerald-50 text-emerald-700 border-emerald-200'
             : status === 'REFUSED'
-              ? 'bg-red-50 text-red-700 border-red-200'
-              : 'bg-gray-50 text-gray-600 border-gray-200';
+              ? 'is-refused bg-red-50 text-red-700 border-red-200'
+              : 'is-unknown bg-gray-50 text-gray-600 border-gray-200';
         const label = status === 'GIVEN' ? 'Given' : status === 'REFUSED' ? 'Refused' : 'Not recorded';
         const detail = [
           consent?.date ? new Date(consent.date).toLocaleDateString() : '',
@@ -176,8 +176,8 @@ const AllLeadsList: FC<any> = ({
           .join(' · ');
         return (
           <div className="flex flex-col gap-0.5">
-            <span className={`w-fit rounded-full border px-2 py-0.5 text-[11px] font-medium ${tone}`}>{label}</span>
-            {detail ? <span className="text-[11px] text-gray-500">{detail}</span> : null}
+            <span className={`mcm-ll-consent w-fit rounded-full border px-2 py-0.5 text-[11px] font-medium ${tone}`}>{label}</span>
+            {detail ? <span className="mcm-ll-consent-detail text-[11px] text-gray-500">{detail}</span> : null}
           </div>
         );
       },
@@ -211,7 +211,7 @@ const AllLeadsList: FC<any> = ({
               const username = item?.groupName || item?.id?.groupName || 'Unknown';
               return (
                 <CustomTooltip key={index} text={username} side="top">
-                  <div className="w-9 h-9 flex items-center justify-center border border-white rounded-full bg-gray-200 dark:border-gray-800 capitalizes cursor-pointer">
+                  <div className="mcm-ll-group w-9 h-9 flex items-center justify-center border border-white rounded-full bg-gray-200 dark:border-gray-800 capitalizes cursor-pointer">
                     <div className="w-full h-full flex items-center justify-center rounded-full border border-gray-400 bg-gray-100 text-gray-600 text-xs capitalize">
                       {getInitials(username)}
                     </div>
@@ -229,7 +229,7 @@ const AllLeadsList: FC<any> = ({
                   }));
                   setModalState({ open: true, data: transformedData, type: 'Total Groups' });
                 }}
-                className="w-9 h-9 flex items-center justify-center border border-gray-500 !space-x-10 rounded-full bg-gray-500 text-white font-medium cursor-pointer"
+                className="mcm-ll-group-more w-9 h-9 flex items-center justify-center border border-gray-500 !space-x-10 rounded-full bg-gray-500 text-white font-medium cursor-pointer"
               >
                 +{members?.length - 5}
               </div>
@@ -303,7 +303,7 @@ const AllLeadsList: FC<any> = ({
                 onClick={() =>
                   navigate(`/contact-activity?contactId=${row?.original?._id}&isLeadList=true`)
                 }
-                className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white"
+                className="mcm-row-act mcm-row-act--activity cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white"
               >
                 <Icon name="ActivityIcon" className="w-5 h-5" />
               </span>
@@ -318,7 +318,7 @@ const AllLeadsList: FC<any> = ({
                     leadsActivity: false,
                   })
                 }
-                className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white"
+                className="mcm-row-act mcm-row-act--edit cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white"
               >
                 <Icon name="EditStrokIcon" className="w-5 h-5" />
               </span>
@@ -326,7 +326,7 @@ const AllLeadsList: FC<any> = ({
             {leadsAccess?.delete && (
               <span
                 onClick={() => setShowDeleteConfirmation(row.original)}
-                className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-red-100 text-red-500 hover:bg-primary hover:text-white"
+                className="mcm-row-act mcm-row-act--delete cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-red-100 text-red-500 hover:bg-primary hover:text-white"
               >
                 <Icon name="TrashBin" className="w-5 h-5" />
               </span>
@@ -338,7 +338,7 @@ const AllLeadsList: FC<any> = ({
   ];
 
   return (
-    <div className="w-full p-3 flex flex-col gap-2">
+    <div className="mcm-leads-list w-full p-3 flex flex-col gap-2">
       <TableManager
         {...{
           tableRef,

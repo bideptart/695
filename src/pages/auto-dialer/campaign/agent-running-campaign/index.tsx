@@ -35,6 +35,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { DIALER_TYPE } from '../add-edit-campaign/consts';
 import { ChevronIcon } from '@/assets/icons';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import './running-polish.css';
 
 const AgentRunningCampign = () => {
   const {
@@ -423,15 +424,16 @@ const AgentRunningCampign = () => {
         </div>
       )}
 
-      <section className="w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden  h-full">
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
+      <section className="mcm-running-campaign w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden  h-full">
+        <div className="mcm-rc-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
+          <p className="mcm-rc-title text-gray-900 font-semibold text-lg flex items-center gap-1">
             {selectedCampaign?.label}
           </p>
           {isStartCampaign && selectedCampaign?.dialMethod !== DIALER_TYPE.PREDICTIVE ? (
             <Button
               variant={'outline'}
               type="button"
+              className="mcm-rc-stop"
               onClick={() => {
                 if (isStopCampaign) {
                   navigate('/my-campaigns');
@@ -452,12 +454,12 @@ const AgentRunningCampign = () => {
             </Button>
           ) : null}
         </div>
-        <div className="p-3 w-full h-full relative overflow-hidden">
-          <div className="bg-white w-full rounded-xl p-3 flex gap-3  h-[calc(100vh-9.5rem)] overflow-y-auto">
+        <div className="mcm-rc-body p-3 w-full h-full relative overflow-hidden">
+          <div className="mcm-rc-workspace bg-white w-full rounded-xl p-3 flex gap-3  h-[calc(100vh-9.5rem)] overflow-y-auto">
             {/* Waiting State - Inline */}
             {isWaitingMoreCampaignCall && (
               // <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-ucass-active-bg/50 to-indigo-50/50 rounded-xl p-8">
-              <div className="w-full h-full flex flex-col items-center justify-center bg-white rounded-xl p-4">
+              <div className="mcm-rc-waiting w-full h-full flex flex-col items-center justify-center bg-white rounded-xl p-4">
                 <div className="flex flex-col items-center gap-6 max-w-lg w-full">
                   {/* Animated Icon */}
                   <div className="relative">
@@ -500,7 +502,7 @@ const AgentRunningCampign = () => {
             {!isWaitingMoreCampaignCall && (
               <>
                 {
-                  <div className="w-full max-w-[22rem]  border-r border-gray-200  pr-3 h-full overflow-y-auto">
+                  <div className="mcm-rc-dialer-col w-full max-w-[22rem]  border-r border-gray-200  pr-3 h-full overflow-y-auto">
                     {/* dialer space */}
                     {/* <CommonDialerWidget
                       isShowCrossIcon={false}
@@ -519,16 +521,16 @@ const AgentRunningCampign = () => {
                   </div>
                 }
                 {/* ------ */}
-                <div className="w-full h-full ">
+                <div className="mcm-rc-main w-full h-full ">
                   {/* tab space */}
                   {selectedContact?._id ? (
                     <Tabs
                       value={activeTab}
                       onValueChange={handleTabChange}
-                      className="flex  w-full"
+                      className="mcm-rc-tabs flex  w-full"
                     >
-                      <div className="border-b border-gray-200 w-full flex items-center justify-between gap-2 pr-2">
-                        <TabsList className="flex text-sm font-semibold text-center  p-0 rounded-none min-h-10 ">
+                      <div className="mcm-rc-tabbar border-b border-gray-200 w-full flex items-center justify-between gap-2 pr-2">
+                        <TabsList className="mcm-rc-tablist flex text-sm font-semibold text-center  p-0 rounded-none min-h-10 ">
                           {selectedCampaign?.agentScripting && (
                             <TabsTrigger
                               value={RUNNING_CAMPAIGN_TAB_CONST.SCRIPT}
@@ -580,7 +582,7 @@ const AgentRunningCampign = () => {
                       </div>
                       <TabsContent value={RUNNING_CAMPAIGN_TAB_CONST.INFO}>
                         <div className="w-full">
-                          <div className="w-full flex flex-col gap-2">
+                          <div className="mcm-rc-lead-card mcm-rc-fields w-full flex flex-col gap-2">
                             <p className="text-primary font-semibold text-sm ">
                               {selectedContact?.contacts?.[0]?.firstName || ''}{' '}
                               {selectedContact?.contacts?.[0]?.lastName || ''}
@@ -625,7 +627,7 @@ const AgentRunningCampign = () => {
                         </div>
                       </TabsContent>
                       <TabsContent value={RUNNING_CAMPAIGN_TAB_CONST.SCRIPT}>
-                        <div className="w-full">
+                        <div className="mcm-rc-script w-full">
                           <TextEditor
                             key={selectedCampaign?.scriptData?.[0]?.script}
                             initialValue={resolveScriptNodes(
@@ -679,14 +681,14 @@ const AgentRunningCampign = () => {
                             null}
                       </TabsContent>
                       <TabsContent value={RUNNING_CAMPAIGN_TAB_CONST.DISPOSITION}>
-                        <div className="w-full flex flex-col gap-2">
-                          <div className="w-full max-w-48 mx-auto rounded-full bg-red-100 text-red-500 p-2 flex items-center justify-center flex-col gap-1">
+                        <div className="mcm-rc-wrapup w-full flex flex-col gap-2">
+                          <div className="mcm-rc-timer w-full max-w-48 mx-auto rounded-full bg-red-100 text-red-500 p-2 flex items-center justify-center flex-col gap-1">
                             <p className="text-sm font-semibold">
                               Wrap up Timer | {formatTime(dispositionTimer)}
                             </p>
                           </div>
-                          <div className="flex gap-3 w-full h-full">
-                            <div className="w-1/2 p-3 border rounded-xl border-gray-200">
+                          <div className="mcm-rc-wrapup-cols flex gap-3 w-full h-full">
+                            <div className="mcm-rc-panel w-1/2 p-3 border rounded-xl border-gray-200">
                               <NotesWidget
                                 contactId={selectedContact?.contactId}
                                 sipCallId={activeCallSessionData?._callID}
@@ -701,9 +703,9 @@ const AgentRunningCampign = () => {
                                 defaultValue={callSummary?.msg || ''}
                               />
                             </div>
-                            <div className="w-1/2  p-3 flex flex-col gap-2  border rounded-xl border-gray-200">
+                            <div className="mcm-rc-panel mcm-rc-dispo-panel w-1/2  p-3 flex flex-col gap-2  border rounded-xl border-gray-200">
                               <div className="flex flex-col gap-2">
-                                <p className="text-gray-900 font-semibold text-base flex items-center gap-1 mb-1">
+                                <p className="mcm-rc-section-title text-gray-900 font-semibold text-base flex items-center gap-1 mb-1">
                                   Reschedule Call
                                 </p>
                                 <div className="flex items-center gap-3 w-full">
@@ -736,16 +738,16 @@ const AgentRunningCampign = () => {
                                     />
                                   )}
                                 </div>
-                                <p className="text-gray-900 font-semibold text-base flex items-center gap-1 mb-1">
+                                <p className="mcm-rc-section-title text-gray-900 font-semibold text-base flex items-center gap-1 mb-1">
                                   Disposition
                                 </p>
                                 {/*  */}
                                 <div className="w-full  h-[calc(100vh-28.8rem)] overflow-y-auto pr-1">
-                                  <div className="w-full  grid grid-cols-2 gap-2">
+                                  <div className="mcm-rc-dispo-grid w-full  grid grid-cols-2 gap-2">
                                     {selectedCampaign?.agentDisposition?.map(
                                       (item: any, index: number) => (
                                         <div
-                                          className="w-full flex items-center gap-2 border border-gray-200 p-3 rounded-md "
+                                          className="mcm-rc-dispo-option w-full flex items-center gap-2 border border-gray-200 p-3 rounded-md "
                                           key={index}
                                         >
                                           <RadioGroup
@@ -772,12 +774,13 @@ const AgentRunningCampign = () => {
                                   </div>
                                 </div>
                               </div>
-                              <div className="w-full flex justify-end gap-2 items-center">
+                              <div className="mcm-rc-actions w-full flex justify-end gap-2 items-center">
                                 {selectedCampaign?.dialMethod === DIALER_TYPE.PREDICTIVE ? (
                                   <>
                                     <Button
                                       variant={'outline'}
                                       type="button"
+                                      className="mcm-rc-btn-secondary"
                                       onClick={() => {
                                         setShouldExitAfterSubmit(true);
                                         handleDispositionChange();
@@ -795,6 +798,7 @@ const AgentRunningCampign = () => {
                                     <Button
                                       variant={'outline'}
                                       type="button"
+                                      className="mcm-rc-btn-primary"
                                       onClick={() => {
                                         setShouldExitAfterSubmit(false);
                                         handleDispositionChange();
@@ -814,6 +818,7 @@ const AgentRunningCampign = () => {
                                   <Button
                                     variant={'outline'}
                                     type="button"
+                                    className="mcm-rc-btn-primary"
                                     onClick={() => handleDispositionChange()}
                                     disabled={
                                       !callWrapupState?.disposition ||
@@ -833,7 +838,7 @@ const AgentRunningCampign = () => {
                       </TabsContent>
                     </Tabs>
                   ) : user?.socket_status !== 'online' ? (
-                    <div className="w-full h-full flex flex-col gap-4 items-center justify-center">
+                    <div className="mcm-rc-empty w-full h-full flex flex-col gap-4 items-center justify-center">
                       {' '}
                       <div className="flex flex-col gap-2 items-center text-center">
                         <h3 className="text-lg font-semibold text-gray-900">
@@ -846,7 +851,7 @@ const AgentRunningCampign = () => {
                       </div>
                       <Popover open={showPresence} onOpenChange={setShowPresence}>
                         <PopoverTrigger asChild>
-                          <button className="cursor-pointer flex gap-2 items-center border rounded-md px-3 py-1.5 text-sm bg-white hover:bg-gray-50">
+                          <button className="mcm-rc-presence cursor-pointer flex gap-2 items-center border rounded-md px-3 py-1.5 text-sm bg-white hover:bg-gray-50">
                             <div>
                               {statusImageLookup[user?.socket_status] ??
                                 statusImageLookup['online']}
@@ -887,7 +892,7 @@ const AgentRunningCampign = () => {
                       </Popover>
                     </div>
                   ) : (
-                    <div className="w-full h-full flex flex-col gap-4 items-center justify-center">
+                    <div className="mcm-rc-empty w-full h-full flex flex-col gap-4 items-center justify-center">
                       <div className="flex flex-col gap-2 items-center text-center">
                         <h3 className="text-lg font-semibold text-gray-900">
                           {statusMessages[user?.socket_status]?.title ?? 'No active tasks'}
@@ -906,12 +911,12 @@ const AgentRunningCampign = () => {
                 {/* {activeCallSessionData?._status !== CALL_STATUS_CONST.CONNECTED ? ( */}
                 {selectedCampaign?.dialMethod !== DIALER_TYPE.PREDICTIVE ? (
                   <div
-                    className={`w-full max-w-[22rem] bg-white transition-all ease-in-out duration-200 border border-gray-200 p-2 rounded-lg rounded-tl-none flex flex-col gap-3 absolute top-6 ${collapsed ? '-right-90.5' : 'right-6'} `}
+                    className={`mcm-rc-queue w-full max-w-[22rem] bg-white transition-all ease-in-out duration-200 border border-gray-200 p-2 rounded-lg rounded-tl-none flex flex-col gap-3 absolute top-6 ${collapsed ? '-right-90.5' : 'right-6'} `}
                   >
                     <button
                       onClick={() => setCollapsed(!collapsed)}
                       className={cn(
-                        'absolute z-10 -top-[1px]   bg-primary text-white h-8 w-8 rounded-l-full p-0.5 cursor-pointer flex items-center justify-center',
+                        'mcm-rc-queue-toggle absolute z-10 -top-[1px]   bg-primary text-white h-8 w-8 rounded-l-full p-0.5 cursor-pointer flex items-center justify-center',
                         collapsed ? ' -left-13.5' : ' -left-8',
                       )}
                     >
@@ -923,16 +928,16 @@ const AgentRunningCampign = () => {
                       />
                     </button>
                     <div
-                      className={`"w-full relative flex flex-col gap-3 ${selectedCampaign?.dialMethod === DIALER_TYPE.NORMAL ? 'h-[calc(100vh-11.5rem)]' : 'h-[calc(100vh-15.5rem)]'}  overflow-y-auto pr-1"`}
+                      className={`mcm-rc-queue-list "w-full relative flex flex-col gap-3 ${selectedCampaign?.dialMethod === DIALER_TYPE.NORMAL ? 'h-[calc(100vh-11.5rem)]' : 'h-[calc(100vh-15.5rem)]'}  overflow-y-auto pr-1"`}
                     >
                       {/* <div className="w-full flex flex-col gap-3 mt-3 h-[calc(100vh-15.5rem)] overflow-y-auto pr-1"> */}
                       {/* items */}
                       {selectedCampaign?.dialMethod === DIALER_TYPE.NORMAL ? (
                         <>
                           <div className="w-full flex flex-col gap-2">
-                            <h3 className="text-base font-semibold text-gray-900">Ongoing Lead</h3>
+                            <h3 className="mcm-rc-section-title text-base font-semibold text-gray-900">Ongoing Lead</h3>
                             <div
-                              className={`flex items-center justify-between gap-2 ${selectedContact?.contactId === selectedContact?.contactId ? 'py-2 px-3 bg-green-100  rounded-lg' : ''}`}
+                              className={`mcm-rc-lead-row flex items-center justify-between gap-2 ${selectedContact?.contactId === selectedContact?.contactId ? 'py-2 px-3 bg-green-100  rounded-lg' : ''}`}
                             >
                               <p
                                 className={`text-${selectedContact?.contactId === selectedContact?.contactId ? 'green-500' : 'primary'} font-semibold text-sm flex items-center gap-1`}
@@ -942,7 +947,7 @@ const AgentRunningCampign = () => {
                               </p>
                             </div>
                             <Accordion
-                              className="rounded-md border border-gray-200 p-1"
+                              className="mcm-rc-accordion rounded-md border border-gray-200 p-1"
                               type="single"
                               value={activeItem}
                               onValueChange={(v) => {
@@ -953,12 +958,12 @@ const AgentRunningCampign = () => {
                               <AccordionItem value={selectedContact?._id}>
                                 <AccordionTrigger
                                   variant="default"
-                                  className="p-2 bg-gray-50 rounded-md hover:no-underline font-semibold"
+                                  className="mcm-rc-accordion-trigger p-2 bg-gray-50 rounded-md hover:no-underline font-semibold"
                                 >
                                   Contact Details
                                 </AccordionTrigger>
                                 <AccordionContent className="p-2">
-                                  <div className="w-full flex flex-col gap-1">
+                                  <div className="mcm-rc-fields w-full flex flex-col gap-1">
                                     <p className="text-gray-700 text-sm">
                                       <span className="font-semibold text-gray-900">
                                         Dial Number :
@@ -1011,7 +1016,7 @@ const AgentRunningCampign = () => {
                           <div>
                             <div className="w-full flex flex-col gap-2">
                               {contacts?.length > 0 && (
-                                <h3 className="text-base font-semibold text-gray-900">
+                                <h3 className="mcm-rc-section-title text-base font-semibold text-gray-900">
                                   Leads in queue
                                 </h3>
                               )}
@@ -1022,7 +1027,7 @@ const AgentRunningCampign = () => {
                                   ?.map((item: any, index: number) => {
                                     return (
                                       <div className="w-full flex flex-col gap-2">
-                                        <div className={`flex items-center justify-between gap-2`}>
+                                        <div className={`mcm-rc-lead-row flex items-center justify-between gap-2`}>
                                           <p
                                             className={`text-primary font-semibold text-sm flex items-center gap-1`}
                                           >
@@ -1031,7 +1036,7 @@ const AgentRunningCampign = () => {
                                           </p>
                                         </div>
                                         <Accordion
-                                          className="rounded-md border border-gray-200 p-1"
+                                          className="mcm-rc-accordion rounded-md border border-gray-200 p-1"
                                           type="single"
                                           value={activeItem}
                                           onValueChange={(v) => {
@@ -1043,12 +1048,12 @@ const AgentRunningCampign = () => {
                                           <AccordionItem value={item?._id}>
                                             <AccordionTrigger
                                               variant="default"
-                                              className="p-2 bg-gray-50 rounded-md hover:no-underline font-semibold"
+                                              className="mcm-rc-accordion-trigger p-2 bg-gray-50 rounded-md hover:no-underline font-semibold"
                                             >
                                               Contact Details
                                             </AccordionTrigger>
                                             <AccordionContent className="p-2">
-                                              <div className="w-full flex flex-col gap-1">
+                                              <div className="mcm-rc-fields w-full flex flex-col gap-1">
                                                 <p className="text-gray-700 text-sm">
                                                   <span className="font-semibold text-gray-900">
                                                     Dial Number :
@@ -1112,7 +1117,7 @@ const AgentRunningCampign = () => {
                                   })
                               ) : (
                                 <div className="w-full flex items-center justify-center h-full">
-                                  <h5 className="text-gray-700 text-sm">
+                                  <h5 className="mcm-rc-muted text-gray-700 text-sm">
                                     {!isStartCampaign ? 'Select Campaign' : 'No Contacts Found!'}
                                   </h5>
                                 </div>
@@ -1129,7 +1134,7 @@ const AgentRunningCampign = () => {
                                 contacts?.map((item: any, index: number) => (
                                   <div className="w-full flex flex-col gap-2">
                                     <div
-                                      className={`flex items-center justify-between gap-2 ${item?.contactId === selectedContact?.contactId ? 'py-2 px-3 bg-green-100  rounded-lg' : ''}`}
+                                      className={`mcm-rc-lead-row flex items-center justify-between gap-2 ${item?.contactId === selectedContact?.contactId ? 'py-2 px-3 bg-green-100  rounded-lg' : ''}`}
                                     >
                                       <p
                                         className={`text-${item?.contactId === selectedContact?.contactId ? 'green-500' : 'primary'} font-semibold text-sm flex items-center gap-1`}
@@ -1143,7 +1148,7 @@ const AgentRunningCampign = () => {
                                             {!index ? (
                                               <Button
                                                 // className="shadow-none px-3 py-1 min-h-6 text-xs"
-                                                className="cursor-pointer  bg-green-100   text-green-500 hover:bg-green-400 hover:text-white flex items-center justify-center border-0"
+                                                className="mcm-rc-dial cursor-pointer  bg-green-100   text-green-500 hover:bg-green-400 hover:text-white flex items-center justify-center border-0"
                                                 size={'sm'}
                                                 type="button"
                                                 onClick={() => handleMakeCall(item)}
@@ -1158,7 +1163,7 @@ const AgentRunningCampign = () => {
                                                   onClick={() =>
                                                     setIsShowAlert({ isShow: true, index: index })
                                                   }
-                                                  className="cursor-pointer"
+                                                  className="mcm-rc-skip cursor-pointer"
                                                 >
                                                   <Icon
                                                     name="SkipIcon"
@@ -1172,7 +1177,7 @@ const AgentRunningCampign = () => {
                                       </div>
                                     </div>
                                     <Accordion
-                                      className="rounded-md border border-gray-200 p-1"
+                                      className="mcm-rc-accordion rounded-md border border-gray-200 p-1"
                                       type="single"
                                       value={activeItem}
                                       onValueChange={(v) => {
@@ -1184,12 +1189,12 @@ const AgentRunningCampign = () => {
                                       <AccordionItem value={item?._id}>
                                         <AccordionTrigger
                                           variant="default"
-                                          className="p-2 bg-gray-50 rounded-md hover:no-underline font-semibold"
+                                          className="mcm-rc-accordion-trigger p-2 bg-gray-50 rounded-md hover:no-underline font-semibold"
                                         >
                                           Contact Details
                                         </AccordionTrigger>
                                         <AccordionContent className="p-2">
-                                          <div className="w-full flex flex-col gap-1">
+                                          <div className="mcm-rc-fields w-full flex flex-col gap-1">
                                             <p className="text-gray-700 text-sm">
                                               <span className="font-semibold text-gray-900">
                                                 Dial Number :
@@ -1252,7 +1257,7 @@ const AgentRunningCampign = () => {
                                 ))
                               ) : (
                                 <div className="w-full flex items-center justify-center h-full">
-                                  <h5 className="text-gray-700 text-sm">
+                                  <h5 className="mcm-rc-muted text-gray-700 text-sm">
                                     {!isStartCampaign ? 'Select Campaign' : 'No Contacts Found!'}
                                   </h5>
                                 </div>
@@ -1267,7 +1272,7 @@ const AgentRunningCampign = () => {
                       )}
                     </div>
                     {isStartCampaign && selectedCampaign?.dialMethod === DIALER_TYPE.PREVIEW && (
-                      <div className="w-full rounded-md bg-red-100 text-red-500 p-2 flex items-center justify-center flex-col gap-1">
+                      <div className="mcm-rc-timer mcm-rc-timer-preview w-full rounded-md bg-red-100 text-red-500 p-2 flex items-center justify-center flex-col gap-1">
                         <p className="text-sm font-semibold">Preview Timer | {formatTime(timer)}</p>
                       </div>
                     )}

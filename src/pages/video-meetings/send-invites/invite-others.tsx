@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import Loader from '@/components/custom/loader';
 import { CloseIcon, Minus } from '@/assets/icons';
+import './invites-polish.css';
 
 interface InviteOthersModalProps {
   formInstance: any;
@@ -111,25 +112,28 @@ const InviteOthersModal: FC<InviteOthersModalProps> = ({
 
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>
-      <DialogContent className="sm:w-2/6 p-3" showCloseButton={false}>
+      <DialogContent
+        className="mcm-video-dialog mcm-video-dialog--invite sm:w-2/6 p-3"
+        showCloseButton={false}
+      >
         <div className="flex flex-col gap-1.5  text-900/80 ">
-          <div className="font-semibold truncate text-md flex items-center justify-between">
+          <div className="mcm-vd-head font-semibold truncate text-md flex items-center justify-between">
             Invite Others
             <div
               onClick={() => setModalState(false)}
-              className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+              className="mcm-vd-close cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
             >
               <CloseIcon className="w-3 h-3" />
             </div>
           </div>
         </div>
         <div className="flex flex-col gap-4">
-          <p className="text-gray-900 text-sm">
+          <p className="mcm-vd-desc text-gray-900 text-sm">
             Invite your friends to collaborate on this meeting
           </p>
-          <div className="overflow-auto max-h-[300px] flex flex-col gap-2">
+          <div className="mcm-vd-emails overflow-auto max-h-[300px] flex flex-col gap-2">
             {localInviteOthers?.map((field, index) => (
-              <div key={field.id} className="flex items-end gap-2 justify-between">
+              <div key={field.id} className="mcm-vd-email-row flex items-end gap-2 justify-between">
                 <div className="flex gap-1 w-full">
                   <Input
                     placeholder="Enter Email"
@@ -157,7 +161,7 @@ const InviteOthersModal: FC<InviteOthersModalProps> = ({
                   <Button
                     type="button"
                     onClick={() => handleRemove(index)}
-                    className="cursor-pointer flex items-center justify-center rounded-xl w-10 h-10 bg-white border border-red-500 hover:bg-red-500 hover:text-white text-red-500"
+                    className="mcm-vd-icon-btn mcm-vd-icon-btn--remove cursor-pointer flex items-center justify-center rounded-xl w-10 h-10 bg-white border border-red-500 hover:bg-red-500 hover:text-white text-red-500"
                   >
                     <Minus className="w-3 h-3" />
                   </Button>
@@ -165,15 +169,15 @@ const InviteOthersModal: FC<InviteOthersModalProps> = ({
                 <Button
                   type="button"
                   onClick={handleAdd}
-                  className="cursor-pointer flex items-center justify-center rounded-xl w-10 h-10 bg-white border border-primary hover:bg-primary hover:text-white text-primary"
+                  className="mcm-vd-icon-btn mcm-vd-icon-btn--add cursor-pointer flex items-center justify-center rounded-xl w-10 h-10 bg-white border border-primary hover:bg-primary hover:text-white text-primary"
                 >
                   <Icon name="Plus" className="w-3 h-3" />
                 </Button>
               </div>
             ))}
           </div>
-          <div className="gap-2.5 flex items-center pt-2">
-            <div className="w-8 h-8 rounded-xl bg-primary text-white flex items-center justify-center">
+          <div className="mcm-vd-count gap-2.5 flex items-center pt-2">
+            <div className="mcm-vd-count-num w-8 h-8 rounded-xl bg-primary text-white flex items-center justify-center">
               <h5 className="text-white font-medium text-sm">
                 {participantCount ? participantCount : 0}
               </h5>
@@ -183,7 +187,7 @@ const InviteOthersModal: FC<InviteOthersModalProps> = ({
             </div>
           </div>
         </div>
-        <div className="flex justify-end gap-2 w-full">
+        <div className="mcm-vd-actions flex justify-end gap-2 w-full">
           <Button variant={'transparent'} onClick={() => setModalState(false)}>
             Cancel
           </Button>

@@ -43,6 +43,8 @@ const QueuesActivityTab = ({
   setSelectedQueueUuid,
   callbacksWaitingCount,
   callbacksByQueueUuid,
+  rangeWord = 'today',
+  onOpenView,
 }: {
   queues: QueueRow[];
   activeQueueCalls: any[];
@@ -59,6 +61,11 @@ const QueuesActivityTab = ({
      activeQueueCalls; counted from the queue service's ledger instead. */
   callbacksWaitingCount?: number;
   callbacksByQueueUuid?: Record<string, number>;
+  /* "today", "yesterday" or "in this range" - the figures below follow the
+     date picker, so their captions must not say "today" for last month. */
+  rangeWord?: string;
+  /** Opens another Performance view (Live, Callbacks, Agents). */
+  onOpenView?: (key: string) => void;
 }) => {
   const rows = buildQueueRows({
     queues,
@@ -78,7 +85,9 @@ const QueuesActivityTab = ({
   const busiestQueue = queuesWithInteracting.length
     ? queuesWithInteracting.reduce((top, row) => (row.interacting > top.interacting ? row : top))
     : rows.reduce((top: (typeof rows)[number] | null, row) => {
-        if (row.handledToday === null) return top;
+        /* A queue that handled nothing is not the busiest - with every queue
+           at 0 this used to name the first one "busiest" with "0 handled". */
+        if (row.handledToday === null || row.handledToday <= 0) return top;
         if (!top || (top.handledToday ?? -1) < row.handledToday) return row;
         return top;
       }, null);
@@ -117,12 +126,14 @@ const QueuesActivityTab = ({
       header: 'Queue',
       accessorKey: 'name',
       cell: ({ row }: any) => (
-        <span
-          className="cursor-pointer font-semibold text-primary hover:underline"
+        <button
+          type="button"
+          className="cursor-pointer text-left font-semibold text-primary hover:underline"
           onClick={() => setSelectedQueueUuid(row.original.uuid)}
+          title={`Open ${row.original.name}`}
         >
           {row.original.name}
-        </span>
+        </button>
       ),
     },
     {
@@ -142,14 +153,17 @@ const QueuesActivityTab = ({
         ),
     },
     { header: 'Members', accessorKey: 'membersCount' },
-    { header: 'Interacting', accessorKey: 'interacting' },
     {
-      header: 'Offered',
+      header: () => <span title="People from this queue on a call right now">On a call</span>,
+      accessorKey: 'interacting',
+    },
+    {
+      header: () => <span title="Calls that reached this queue">Offered</span>,
       accessorKey: 'offered',
       cell: ({ row }: any) => (row.original.offered === null ? '—' : row.original.offered),
     },
     {
-      header: 'Handled',
+      header: () => <span title="Calls an agent answered">Handled</span>,
       accessorKey: 'handledToday',
       cell: ({ row }: any) =>
         row.original.handledToday === null || row.original.handledToday === undefined
@@ -157,7 +171,7 @@ const QueuesActivityTab = ({
           : row.original.handledToday,
     },
     {
-      header: 'Abandoned',
+      header: () => <span title="Callers who hung up before anyone answered">Abandoned</span>,
       accessorKey: 'abandoned',
       cell: ({ row }: any) =>
         row.original.abandoned === null || row.original.abandoned === undefined
@@ -165,7 +179,11 @@ const QueuesActivityTab = ({
           : row.original.abandoned,
     },
     {
-      header: 'SL today',
+      header: () => (
+        <span title="Service level: share of calls answered within this queue's target seconds">
+          Service level
+        </span>
+      ),
       accessorKey: 'sla',
       /* Measured against this queue's own seconds, which may differ from the
          next row's — so the seconds travel with the figure. */
@@ -184,7 +202,7 @@ const QueuesActivityTab = ({
         ),
     },
     {
-      header: 'ASA',
+      header: () => <span title="Average speed of answer: how long callers waited before someone picked up">Avg wait</span>,
       accessorKey: 'asa',
       cell: ({ row }: any) =>
         row.original.asa === null || row.original.asa === undefined
@@ -192,12 +210,15 @@ const QueuesActivityTab = ({
           : formatSecsToClock(row.original.asa),
     },
     {
-      header: 'AHT',
+      header: () => <span title="Average handle time: how long an answered call lasted">Avg handle</span>,
       accessorKey: 'aht',
       cell: ({ row }: any) =>
         row.original.aht === null ? '—' : formatSecsToClock(row.original.aht),
     },
-    { header: 'Abandon', accessorKey: 'abandonRate' },
+    {
+      header: () => <span title="Abandoned calls as a share of offered calls">Abandon rate</span>,
+      accessorKey: 'abandonRate',
+    },
   ];
 
   if (selectedRow) {
@@ -327,11 +348,11 @@ const QueuesActivityTab = ({
         tone: slaTone(selectedRow.sla, selectedRow.slaTargetPct),
       },
       {
-        label: 'ASA',
+        label: 'Avg wait',
         value: clock(selectedRow.asa),
         sub: 'average wait before an answer',
       },
-      { label: 'AHT', value: clock(selectedRow.aht), sub: 'average time on the call' },
+      { label: 'Avg handle', value: clock(selectedRow.aht), sub: 'average time on the call' },
       {
         label: 'Talk time',
         value: selectedRow.talkSec === null ? '—' : formatTotal(selectedRow.talkSec),
@@ -402,7 +423,7 @@ const QueuesActivityTab = ({
           {/* 10.4: every figure on this tab is defined once, in Reports >
               Definitions (ASA, AHT, abandon, service level). Say where. */}
           <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ink-3)' }}>
-            ASA, AHT, abandon and service level are defined in Reports › Definitions.
+            Avg wait, avg handle, abandon rate and service level are defined in Reports › Definitions.
           </p>
           <TableManager
             columns={memberColumns}
@@ -422,22 +443,28 @@ const QueuesActivityTab = ({
 
   return (
     <div className="flex flex-col gap-3 px-[22px] py-4">
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 min-[1600px]:grid-cols-7">
         <PerfStatCard
           label="Busiest queue"
           value={busiestQueue ? busiestQueue.name : '—'}
           sub={
             busiestQueue
               ? busiestQueue.interacting > 0
-                ? `${busiestQueue.interacting} interacting now`
-                : `${busiestQueue.handledToday} handled today`
-              : undefined
+                ? `${busiestQueue.interacting} on a call now`
+                : `${busiestQueue.handledToday} handled ${rangeWord}`
+              : `no calls handled ${rangeWord}`
           }
+          hint="The queue with the most people on a call now, or else the most calls handled in the selected range."
+          onClick={busiestQueue ? () => setSelectedQueueUuid(busiestQueue.uuid) : undefined}
+          actionLabel={busiestQueue ? `Opens ${busiestQueue.name}` : undefined}
         />
         <PerfStatCard
           label="Callbacks waiting"
           value={String(callbacksWaitingCount ?? 0)}
           sub={(callbacksWaitingCount ?? 0) > 0 ? 'keeping their place to be called back' : 'nobody asked to be called back'}
+          hint="Callers who chose to be called back instead of holding. They keep their place in the queue."
+          onClick={onOpenView ? () => onOpenView('callbacks') : undefined}
+          actionLabel="Opens Callbacks"
         />
         <PerfStatCard
           label="Longest-waiting queue"
@@ -455,23 +482,46 @@ const QueuesActivityTab = ({
               'nobody waiting'
             )
           }
+          hint="The queue whose caller has been on hold the longest right now."
+          onClick={
+            longestWaitingQueue && longestWaitingQueue.longestWaitTimestamp !== null
+              ? () => setSelectedQueueUuid(longestWaitingQueue.uuid)
+              : undefined
+          }
+          actionLabel={longestWaitingQueue ? `Opens ${longestWaitingQueue.name}` : undefined}
         />
         <PerfStatCard
-          label="Lowest SLA today"
+          label="Lowest service level"
           value={lowestSlaQueue ? `${Math.round(lowestSlaQueue.sla as number)}%` : '—'}
-          sub={lowestSlaQueue ? lowestSlaQueue.name : undefined}
+          sub={lowestSlaQueue ? lowestSlaQueue.name : `no answered calls ${rangeWord}`}
           tone={lowestSlaQueue ? slaTone(lowestSlaQueue.sla, lowestSlaQueue.slaTargetPct) : 'default'}
+          hint="The queue answering the smallest share of calls within its target seconds, in the selected range."
+          onClick={lowestSlaQueue ? () => setSelectedQueueUuid(lowestSlaQueue.uuid) : undefined}
+          actionLabel={lowestSlaQueue ? `Opens ${lowestSlaQueue.name}` : undefined}
         />
-        <PerfStatCard label="Total members" value={String(totalMembers)} sub="across all queues" />
+        <PerfStatCard
+          label="Total members"
+          value={String(totalMembers)}
+          sub="across all queues"
+          hint="Everyone who belongs to at least one queue, counted once even if they are on several."
+          onClick={onOpenView ? () => onOpenView('agents') : undefined}
+          actionLabel="Opens Agents"
+        />
         <PerfStatCard
           label="Available now"
           value={String(totalAvailable)}
           sub="free to take a call"
+          hint="Queue members who are online, not on a call, and not set to Busy or Do Not Disturb."
+          onClick={onOpenView ? () => onOpenView('agents') : undefined}
+          actionLabel="Opens Agents"
         />
         <PerfStatCard
-          label="Total interacting"
+          label="On a call now"
           value={String(totalInteracting)}
-          sub="on a call right now"
+          sub="queue calls in progress"
+          hint="Queue calls an agent is on right now."
+          onClick={onOpenView ? () => onOpenView('live-interactions') : undefined}
+          actionLabel="Opens Live"
         />
       </div>
       {isCdrSampled && (

@@ -284,8 +284,8 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
   );
 
   return (
-    <div className="flex w-full flex-col gap-3 overflow-auto h-[calc(100vh_-_22.5rem)] pr-1">
-      <p className="text-sm text-gray-600">
+    <div className="mcm-cw-body mcm-cw-body--review flex w-full flex-col gap-3 overflow-auto h-[calc(100vh_-_22.5rem)] pr-1">
+      <p className="mcm-cw-review-intro text-sm text-gray-600">
         Check the summary. Press <b>{isEditMode ? 'Save changes' : 'Create campaign'}</b> when it
         reads right, or go back to a step to change it.
         {isEditMode
@@ -293,9 +293,9 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
           : ' It is created without dialling anything; press Start campaign on its page when you are ready.'}
       </p>
       {blocks.map((b) => (
-        <section key={b.title} className="rounded-md border border-gray-200 bg-white p-3">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500 font-semibold mb-1">{b.title}</p>
-          <ul className="text-sm text-gray-800 flex flex-col gap-0.5">
+        <section key={b.title} className="mcm-cw-review-block rounded-md border border-gray-200 bg-white p-3">
+          <p className="mcm-cw-review-title text-[11px] uppercase tracking-wide text-gray-500 font-semibold mb-1">{b.title}</p>
+          <ul className="mcm-cw-review-lines text-sm text-gray-800 flex flex-col gap-0.5">
             {b.lines.map((line, i) => (
               <li key={i}>{line}</li>
             ))}

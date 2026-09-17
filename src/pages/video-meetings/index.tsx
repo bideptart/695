@@ -8,6 +8,7 @@ import { SuspenseOutlet } from '@/components/custom/route-suspense';
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Sidebar, { meetingSidebarArr } from './sidebar';
+import './video-polish.css';
 
 const VideoMeetings = () => {
   const { features } = useCompanyFeatures();
@@ -39,19 +40,19 @@ const VideoMeetings = () => {
   }, [IS_ADMIN, features]);
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col md:flex-row">
-      <div className="hidden h-full md:block">
+    <div className="mcm-video-area flex h-full min-h-0 w-full flex-col md:flex-row">
+      <div className="vm-sidebar-shell hidden h-full md:block">
         <PageSidebarLayout isTab={false} title="Meetings" content={<Sidebar />} />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-gray-200 bg-white md:hidden">
+      <div className="vm-main flex min-h-0 flex-1 flex-col">
+        <div className="vm-mobile-nav border-b border-gray-200 bg-white md:hidden">
           <div className="px-4 pt-4">
-            <h2 className="text-lg font-semibold text-gray-900">Meetings</h2>
-            <p className="text-xs text-gray-500">Browse meeting sections</p>
+            <h2 className="vm-mobile-title text-lg font-semibold text-gray-900">Meetings</h2>
+            <p className="vm-mobile-sub text-xs text-gray-500">Browse meeting sections</p>
           </div>
 
-          <div className="flex gap-2 overflow-x-auto px-3 py-3">
+          <div className="vm-mobile-chips flex gap-2 overflow-x-auto px-3 py-3">
             {mobileNavItems.map((item: any) => {
               const isActive = pathname === item.path;
 
@@ -61,7 +62,8 @@ const VideoMeetings = () => {
                   type="button"
                   onClick={() => navigate(item.path)}
                   className={cn(
-                    'inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors',
+                    'vm-mobile-chip inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors',
+                    isActive && 'is-active',
                     isActive
                       ? 'border-primary bg-ucass-primary-200 text-primary'
                       : 'border-gray-200 bg-white text-gray-700 hover:border-primary/40 hover:bg-gray-50',
@@ -75,7 +77,7 @@ const VideoMeetings = () => {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1">
+        <div className="vm-outlet min-h-0 flex-1">
           <SuspenseOutlet />
         </div>
       </div>

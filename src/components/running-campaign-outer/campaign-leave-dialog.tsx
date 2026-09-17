@@ -70,7 +70,7 @@ const CampaignLeaveDialog = ({ campaignName, open, onConfirm, onCancel }: Props)
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next && !saving ? onCancel() : undefined)}>
-      <DialogContent className="mcm-dialog w-full gap-3 sm:max-w-[30rem]">
+      <DialogContent className="mcm-dialog mcm-ws-leave w-full gap-3 sm:max-w-[30rem]">
         <DialogHeader className="gap-1">
           <DialogTitle className="text-base">Leaving {campaignName || 'this campaign'}</DialogTitle>
           <DialogDescription className="text-sm">
@@ -89,9 +89,9 @@ const CampaignLeaveDialog = ({ campaignName, open, onConfirm, onCancel }: Props)
                   type="button"
                   onClick={() => setChoice(item.choice)}
                   aria-pressed={on}
-                  className={`w-full rounded-lg border px-3 py-2 text-left transition ${
+                  className={`mcm-ws-leave-choice w-full rounded-lg border px-3 py-2 text-left transition ${
                     on
-                      ? 'border-blue-300 bg-blue-50 text-blue-900'
+                      ? 'is-on border-blue-300 bg-blue-50 text-blue-900'
                       : 'border-gray-200 bg-white text-gray-800 hover:bg-gray-50'
                   }`}
                 >
@@ -110,9 +110,9 @@ const CampaignLeaveDialog = ({ campaignName, open, onConfirm, onCancel }: Props)
                         type="button"
                         onClick={() => setReasonId(r.id)}
                         aria-pressed={reasonId === r.id}
-                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        className={`mcm-ws-leave-reason rounded-full border px-3 py-1 text-xs font-semibold transition ${
                           reasonId === r.id
-                            ? 'border-blue-300 bg-white text-blue-800'
+                            ? 'is-on border-blue-300 bg-white text-blue-800'
                             : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
                         }`}
                       >

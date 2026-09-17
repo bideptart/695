@@ -178,10 +178,13 @@ const AgentChat = ({
 
   if (!currentChat?.chatId) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-ucass-gray">
-        <div className="text-center px-6">
-          <Bot className="mx-auto mb-6 h-12 w-12 text-muted-foreground" strokeWidth={2} />
-          <div className="text-[13px] leading-6 font-medium text-muted-foreground">
+      <div className="ac-canvas w-full h-full flex items-center justify-center bg-ucass-gray">
+        <div className="ac-empty text-center px-6">
+          <span className="ac-empty__tile">
+            <Bot className="mx-auto mb-6 h-12 w-12 text-muted-foreground" strokeWidth={2} />
+          </span>
+          <div className="ac-empty__title">No conversation selected</div>
+          <div className="ac-empty__body text-[13px] leading-6 font-medium text-muted-foreground">
             Select a conversation from the queue to start providing support.
           </div>
         </div>
@@ -190,7 +193,7 @@ const AgentChat = ({
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-white">
+    <div className="ac-chat w-full h-full flex flex-col bg-white">
       <AgentChatHeader
         currentChat={currentChat}
         onBackToList={onBackToList}
@@ -198,18 +201,18 @@ const AgentChat = ({
         isPendingRequest={isPendingRequestChat || isAbandonedRequestChat}
         pendingTopic={pendingTopic}
       />
-      <div className="flex-1 min-h-0 flex flex-col bg-white">
+      <div className="ac-chat__body flex-1 min-h-0 flex flex-col bg-white">
         <AgentChatMessages currentChat={currentChat} />
         {isPendingRequestChat ? (
-          <div className="w-full shrink-0 border-t-[3px] border-t-ucass-orange bg-ucass-orange/10 px-4 py-6">
+          <div className="ac-banner ac-banner--amber w-full shrink-0 border-t-[3px] border-t-ucass-orange bg-ucass-orange/10 px-4 py-6">
             <div className="flex flex-col items-center text-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full border border-ucass-orange bg-white">
+              <div className="ac-banner__icon flex h-10 w-10 items-center justify-center rounded-full border border-ucass-orange bg-white">
                 <CircleAlert className="h-5 w-5 text-ucass-orange" />
               </div>
-              <div className="text-[17px] font-bold leading-snug text-ucass-active">
+              <div className="ac-banner__title text-[17px] font-bold leading-snug text-ucass-active">
                 Incoming Chat Request
               </div>
-              <div className="text-[13px] leading-5 text-muted-foreground">
+              <div className="ac-banner__body text-[13px] leading-5 text-muted-foreground">
                 <p>This user was handed off by the AI bot and is waiting for assistance.</p>
                 <p>Accept to start chatting.</p>
               </div>
@@ -217,23 +220,23 @@ const AgentChat = ({
                 type="button"
                 onClick={acceptPendingRequest}
                 disabled={isAcceptingRequest}
-                className="mt-1 inline-flex h-10 min-w-[180px] cursor-pointer items-center justify-center rounded-[10px] bg-ucass-active px-6 text-[13px] font-semibold leading-none text-white shadow-sm transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
+                className="ac-btn ac-btn--primary ac-btn--lg mt-1 inline-flex h-10 min-w-[180px] cursor-pointer items-center justify-center rounded-[10px] bg-ucass-active px-6 text-[13px] font-semibold leading-none text-white shadow-sm transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isAcceptingRequest ? 'Accepting...' : 'Accept Request'}
               </button>
             </div>
           </div>
         ) : isAbandonedRequestChat ? (
-          <div className="w-full shrink-0 border-t border-destructive/20 bg-destructive/5 px-4 py-5">
+          <div className="ac-banner ac-banner--danger w-full shrink-0 border-t border-destructive/20 bg-destructive/5 px-4 py-5">
             <div className="flex flex-col items-center text-center gap-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full border border-destructive/30 bg-destructive/10">
+              <div className="ac-banner__icon flex h-10 w-10 items-center justify-center rounded-full border border-destructive/30 bg-destructive/10">
                 <Clock className="h-5 w-5 text-destructive" />
               </div>
-              <div className="text-[15px] font-bold leading-snug text-destructive">
+              <div className="ac-banner__title text-[15px] font-bold leading-snug text-destructive">
                 {currentChat?.endedBy ? 'Chat Closed By User' : 'Chat Auto-Closed (Timeout)'}
               </div>
               {!currentChat?.endedBy && (
-                <p className="text-[13px] leading-5 text-destructive">
+                <p className="ac-banner__body text-[13px] leading-5 text-destructive">
                   No agent accepted this chat within the 10-minute SLA. The user was emailed the
                   fallback contact details.
                 </p>
@@ -241,10 +244,10 @@ const AgentChat = ({
             </div>
           </div>
         ) : currentChat?.isEnded ? (
-          <div className="w-full shrink-0 border-t border-border bg-ucass-gray px-4 py-4">
+          <div className="ac-banner ac-banner--success w-full shrink-0 border-t border-border bg-ucass-gray px-4 py-4">
             <div className="flex flex-col items-center justify-center gap-1.5">
-              <CircleCheck className="h-6 w-6 text-green-500" strokeWidth={1.8} />
-              <span className="text-[13px] leading-6 font-medium text-muted-foreground">
+              <CircleCheck className="ac-banner__check h-6 w-6 text-green-500" strokeWidth={1.8} />
+              <span className="ac-banner__note text-[13px] leading-6 font-medium text-muted-foreground">
                 This conversation has been resolved.
               </span>
             </div>

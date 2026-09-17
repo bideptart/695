@@ -9,9 +9,12 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { CircleFadingArrowUp, IdCard } from 'lucide-react';
+import { useUser } from '@/hooks/use-user';
 
 const ManageCards = () => {
   const queryClient = useQueryClient();
+  const { user } = useUser();
+  const isTrial = user?.company_info?.is_trial === 'Y';
 
   const [open, setOpen] = useState(false);
   const [rowData, setRowData] = useState<any>({});
@@ -66,10 +69,12 @@ const ManageCards = () => {
       accessorKey: 'action',
       cell: (props: any) => {
         const data = props?.row?.original;
-        if (data?.is_primary) return;
 
         const actions = [
-          {
+          ...(data?.is_primary
+            ? []
+            : [
+                {
             icon: 'AddCardIcon',
             onClick: () => {
               setPrimarModal(true);
@@ -77,7 +82,8 @@ const ManageCards = () => {
             },
             className: 'border-primary text-primary hover:bg-primary hover:text-white',
             tooltipText: 'Set as Primary',
-          },
+                },
+              ]),
           {
             icon: 'TrashBin',
             onClick: () => {
@@ -85,16 +91,15 @@ const ManageCards = () => {
               setRowData(data);
             },
             className: 'border-red-500 text-red-500 hover:bg-red-500 hover:text-white',
-            tooltipText: 'Delete',
+            tooltipText: 'Remove card',
           },
         ];
 
         return (
           <div className="flex items-center gap-2">
             {actions?.map((action, index) => (
-              <CustomTooltip text={action.tooltipText} side="top">
+              <CustomTooltip key={index} text={action.tooltipText} side="top">
                 <div
-                  key={index}
                   className={`cursor-pointer flex items-center justify-center rounded-xl w-8 h-8 bg-white border ${action.className}`}
                   onClick={() => {
                     action.onClick();
@@ -115,9 +120,11 @@ const ManageCards = () => {
       <div className="flex flex-col gap-2 w-full">
         <div className="flex justify-between absolute -top-16 sm:-top-1 right-0">
           <div className="flex justify-end gap-2 w-full ">
-            <Button type="button" variant={'outline'} onClick={() => setOpen(true)}>
-              <Icon name="AddCardIcon" /> Add card
-            </Button>
+            {!isTrial && (
+              <Button type="button" variant={'outline'} onClick={() => setOpen(true)}>
+                <Icon name="AddCardIcon" /> Add card
+              </Button>
+            )}
           </div>
         </div>
         <div className="flex flex-col gap-2 sm:gap-0.5 p-4 rounded-lg bg-white border border-gray-100">
@@ -129,19 +136,25 @@ const ManageCards = () => {
             <CircleFadingArrowUp className="w-4.5" />
             You can update or remove cards anytime.
           </p>
+          {isTrial && (
+            <p className="text-amber-700 text-sm">
+              Cards can be added once your account moves from the free trial to a paid plan.
+            </p>
+          )}
         </div>
         <TableManager
           {...{
             emptyTablePlaceholder: 'No card saved',
-            descriptionEmptyTable:
-              'Add a card so numbers and plan renewals can be paid for without interruption.',
+            descriptionEmptyTable: isTrial
+              ? 'Free trial accounts cannot add a card.'
+              : 'Add a card so numbers and plan renewals can be paid for without interruption.',
             columns,
             fetcherKey: 'useGetSavedCards',
             fetcherFn: cardList,
           }}
         />
 
-        {open && <AddCardModal {...{ open, setOpen }} />}
+        {open && !isTrial && <AddCardModal {...{ open, setOpen }} />}
 
         <AlertConfirm
           {...{
@@ -151,6 +164,13 @@ const ManageCards = () => {
             },
             open: deleteModal,
             setOpen: setDeleteModal,
+            descriptionTextComp: (
+              <div className="text-md">
+                {rowData?.is_primary
+                  ? 'This is your primary card. Auto purchases and renewals will stop until you set another card as primary. Remove it?'
+                  : 'Remove this card?'}
+              </div>
+            ),
           }}
         />
 

@@ -27,8 +27,8 @@ const CampaignCallLogList = ({
   );
 
   return (
-    <div className="w-full flex flex-col">
-      <div className="w-full px-3 pt-3 flex items-center justify-end gap-3">
+    <div className="mcm-cl-list w-full flex flex-col">
+      <div className="mcm-cl-filters w-full px-3 pt-3 flex items-center justify-end gap-3">
         <span className="text-xs text-gray-500">Skill match</span>
         <SkillMatchFilter value={skillMatch} onChange={setSkillMatch} />
       </div>

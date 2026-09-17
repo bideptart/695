@@ -28,6 +28,7 @@ import {
 
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Plus, Trash2, UploadIcon } from 'lucide-react';
+import '../leads-polish.css';
 import { Download } from '@/assets/icons';
 import countriesData from '@/assets/json/countries.json';
 import sampleCSVFIle from '@/assets/json/sampleCSVFIle.csv?raw';
@@ -434,10 +435,10 @@ function CreateNewLeadGroup({
 
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>
-      <DialogContent className="sm:w-1/2 md:w-1/3 w-full p-4 max-h-[99%] overflow-y-auto">
+      <DialogContent className="mcm-leads-dialog mcm-leads-group sm:w-1/2 md:w-1/3 w-full p-4 max-h-[99%] overflow-y-auto">
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3">
           {/* HEADER */}
-          <div className="flex justify-between font-semibold">
+          <div className="mcm-ld-title flex justify-between font-semibold">
             {isEditing
               ? `Update ${groupLabel(kind, { lower: true })}`
               : `New ${groupLabel(kind, { lower: true })}`}
@@ -448,7 +449,7 @@ function CreateNewLeadGroup({
 
           {/* KIND — asked, never inferred from the URL */}
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium text-gray-700">What is this list for?</span>
+            <span className="mcm-ld-label text-sm font-medium text-gray-700">What is this list for?</span>
             {isEditing ? (
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
@@ -468,9 +469,9 @@ function CreateNewLeadGroup({
                       type="button"
                       onClick={() => setKind(option)}
                       aria-pressed={active}
-                      className={`flex flex-col items-start rounded-lg border p-3 text-left transition ${
+                      className={`mcm-ld-option flex flex-col items-start rounded-lg border p-3 text-left transition ${
                         active
-                          ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                          ? 'is-active border-primary bg-primary/5 ring-1 ring-primary'
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
@@ -499,7 +500,7 @@ function CreateNewLeadGroup({
 
           {/* HOW THE LIST GETS FILLED */}
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium text-gray-700">Who goes in it?</span>
+            <span className="mcm-ld-label text-sm font-medium text-gray-700">Who goes in it?</span>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -515,9 +516,9 @@ function CreateNewLeadGroup({
                     type="button"
                     onClick={() => setFillMode(option.value)}
                     aria-pressed={active}
-                    className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
+                    className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
                       active
-                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        ? 'is-active border-primary bg-primary/5 ring-1 ring-primary'
                         : 'border-gray-200 hover:border-gray-300'
                     }`}
                   >
@@ -540,7 +541,7 @@ function CreateNewLeadGroup({
                 {people.map((row, index) => (
                   <div key={index} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2">
                     <input
-                      className="h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                      className="mcm-ld-input h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
                       placeholder="John Doe"
                       value={row.name}
                       onChange={(e) => updatePerson(index, 'name', e.target.value)}
@@ -548,7 +549,7 @@ function CreateNewLeadGroup({
                       onKeyDown={handlePersonKeyDown}
                     />
                     <input
-                      className="h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                      className="mcm-ld-input h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
                       placeholder="+91 98765 43210"
                       inputMode="tel"
                       value={row.phone}
@@ -560,7 +561,7 @@ function CreateNewLeadGroup({
                       type="button"
                       onClick={() => removePersonRow(index)}
                       title="Remove this row"
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-red-50 hover:text-red-600"
+                      className="mcm-ld-row-remove flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-red-50 hover:text-red-600"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -570,7 +571,7 @@ function CreateNewLeadGroup({
               <button
                 type="button"
                 onClick={addPersonRow}
-                className="flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
+                className="mcm-ld-add flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
               >
                 <Plus className="h-4 w-4" /> Add another
               </button>
@@ -611,7 +612,7 @@ function CreateNewLeadGroup({
 
               {country?.value ? (
                 <>
-                  <div className="w-full rounded-md border border-amber-400/20 bg-yellow-50 p-2.5">
+                  <div className="mcm-ld-note w-full rounded-md border border-amber-400/20 bg-yellow-50 p-2.5">
                     <p className="text-xs text-gray-600">
                       <span className="font-medium">Note:</span> add phone numbers with the
                       appropriate country prefix (e.g., {countryPrefix} XXXXXXXXXX).
@@ -640,13 +641,13 @@ function CreateNewLeadGroup({
 
               <label
                 htmlFor="group-file-upload"
-                className="flex h-40 w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-200 bg-white hover:border-gray-400"
+                className={`mcm-ld-drop ${file ? 'has-file' : ''} flex h-40 w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-200 bg-white hover:border-gray-400`}
               >
                 <div className="flex flex-col items-center">
-                  <UploadIcon className="h-5 w-5" />
-                  <p className="pt-2 text-sm text-gray-900">Upload File</p>
-                  <p className="mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
-                  {file ? <p className="mt-2 text-sm text-primary">{file.name}</p> : null}
+                  <UploadIcon className="mcm-ld-drop-icon h-5 w-5" />
+                  <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">Upload File</p>
+                  <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
+                  {file ? <p className="mcm-ld-file mt-2 text-sm text-primary">{file.name}</p> : null}
                 </div>
                 <input
                   id="group-file-upload"
@@ -660,7 +661,7 @@ function CreateNewLeadGroup({
               <button
                 type="button"
                 onClick={handleDownloadSample}
-                className="flex items-center justify-end gap-1 text-right text-primary hover:text-primary/90"
+                className="mcm-ld-sample flex items-center justify-end gap-1 text-right text-primary hover:text-primary/90"
               >
                 <Download className="h-5 w-5" />
                 <small className="underline underline-offset-2">Sample File</small>
@@ -676,7 +677,7 @@ function CreateNewLeadGroup({
               onValueChange={(value) => setActiveTab(value as 'contact' | 'leads')}
               className=""
             >
-              <TabsList className="flex h-12 w-full justify-start bg-transparent p-0 text-sm font-semibold text-center rounded-none border-b border-gray-200">
+              <TabsList className="mcm-ld-tabs flex h-12 w-full justify-start bg-transparent p-0 text-sm font-semibold text-center rounded-none border-b border-gray-200">
                 <TabsTrigger
                   value="contact"
                   className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
@@ -716,7 +717,7 @@ function CreateNewLeadGroup({
               Demoting it would stop campaigns dialling it with nothing on
               screen to say so. */}
           {isLead && selectedContactIds.length > 0 && (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <p className="mcm-ld-warn rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
               {selectedContactIds.length === 1
                 ? '1 contact becomes a lead when you save, so the dialer can call them.'
                 : `${selectedContactIds.length} contacts become leads when you save, so the dialer can call them.`}
@@ -726,7 +727,7 @@ function CreateNewLeadGroup({
           {/* WHAT THE SERVER REFUSED — a toast cannot hold a list of rows */}
           {uploadMessage || uploadErrors.length ? (
             <div
-              className="flex w-full flex-col gap-1 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
+              className="mcm-ld-error flex w-full flex-col gap-1 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
               role="alert"
             >
               {uploadMessage ? <p className="font-medium">{uploadMessage}</p> : null}
@@ -745,8 +746,8 @@ function CreateNewLeadGroup({
           ) : null}
 
           {/* ACTIONS */}
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <div className="text-sm font-medium text-gray-500">
+          <div className="mcm-ld-foot mt-2 flex items-center justify-between gap-2">
+            <div className="mcm-ld-count text-sm font-medium text-gray-500">
               {fillMode === 'pick'
                 ? `${mergedSelectedIds.length} ${mergedSelectedIds.length === 1 ? 'item' : 'items'} selected`
                 : fillMode === 'type'
@@ -886,7 +887,7 @@ const ContactSelectionList = React.memo(({ isLeadList, selectedIds, onSelect }: 
             const isSelected = selectedIds.includes(contact._id);
 
             return (
-              <div key={contact._id} className="flex items-center gap-3 p-2 cursor-pointer">
+              <div key={contact._id} className="mcm-ld-pick-row flex items-center gap-3 p-2 cursor-pointer">
                 {/* ✅ ONLY checkbox triggers update */}
                 <Checkbox
                   checked={isSelected}

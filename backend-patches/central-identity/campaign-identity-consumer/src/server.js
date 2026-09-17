@@ -14,6 +14,7 @@ const {
   isDuplicateOrOlder,
   versionDisposition,
 } = require("./identityConsumerLogic");
+const companyProfile = require("./companyProfileLogic");
 
 dotenv.config({ path: process.env.CAMPAIGN_ENV_FILE || path.resolve(process.cwd(), ".env") });
 
@@ -172,6 +173,40 @@ const reconcileIdentity = async (request) => {
   };
 };
 
+const applyCompanyEvent = async (event) => {
+  const existing = await collections.companyProjections.findOne(
+    { tenant_id: event.tenantId },
+    { projection: { company_profile_version: 1 } },
+  );
+  const disposition = companyProfile.versionDisposition(existing?.company_profile_version, event.version);
+  if (disposition === "stale") {
+    return { outcome: "stale", company_profile_version: Number(existing.company_profile_version) };
+  }
+  const now = new Date();
+  await collections.companyProjections.updateOne(
+    { tenant_id: event.tenantId },
+    {
+      $set: {
+        tenant_id: event.tenantId,
+        company_profile_version: event.version,
+        event_id: event.eventId,
+        correlation_id: event.correlationId,
+        changed_fields: event.changedFields,
+        profile: event.profile,
+        applied_at: now,
+        updated_at: now,
+      },
+      $setOnInsert: { created_at: now },
+    },
+    { upsert: true },
+  );
+  return {
+    outcome: disposition === "replay" ? "replayed_for_reconciliation" : "applied",
+    company_profile_version: event.version,
+    projection: true,
+  };
+};
+
 const signedJson = (type, parser, handler) => async (req, res) => {
   try {
     if (!verifySignature(req.body, req.get("x-unified-signature"), SECRET)) {
@@ -198,9 +233,12 @@ const start = async () => {
     queues: connection.collection("queues"),
     agents: connection.collection("agents"),
     projections: connection.collection("identity_profile_projections"),
+    companyProjections: connection.collection("campaign_company_profile_projections"),
   };
   await collections.projections.createIndex({ tenant_id: 1, user_uuid: 1 }, { unique: true, name: "identity_projection_tenant_user_uq" });
   await collections.projections.createIndex({ event_id: 1 }, { unique: true, sparse: true, name: "identity_projection_event_uq" });
+  await collections.companyProjections.createIndex({ tenant_id: 1 }, { unique: true, name: "campaign_company_tenant_uq" });
+  await collections.companyProjections.createIndex({ event_id: 1 }, { unique: true, sparse: true, name: "campaign_company_event_uq" });
 
   const app = express();
   const rawJson = express.raw({ type: "application/json", limit: "128kb" });
@@ -208,10 +246,15 @@ const start = async () => {
   app.get("/health", (_req, res) => res.status(connection.readyState === 1 ? 200 : 503).json({
     service: "campaign-identity-consumer",
     status: connection.readyState === 1 ? "ok" : "degraded",
-    event_type: EVENT_TYPE,
+    event_types: [EVENT_TYPE, companyProfile.EVENT_TYPE],
     reconciliation_type: RECONCILE_TYPE,
   }));
   app.post("/events/identity-profile", rawJson, signedJson("event", parseIdentityEvent, applyIdentityEvent));
+  app.post("/events/company-profile", rawJson, signedJson(
+    "company event",
+    (body, headers) => companyProfile.parseCompanyEvent(body, headers, "campaign"),
+    applyCompanyEvent,
+  ));
   app.post("/reconcile/identity-profile", rawJson, signedJson("reconciliation", parseReconcileRequest, reconcileIdentity));
   const server = app.listen(PORT, HOST, () => console.log(`[campaign-identity] listening on http://${HOST}:${PORT}`));
 

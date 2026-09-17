@@ -60,6 +60,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Info, Loader2, Mic, RefreshCcw, X } from 'lucide-react';
+import './workspace-polish.css';
 
 type TabKey = 'running-campaign' | 'assigned-queues';
 
@@ -1333,33 +1334,33 @@ const MyCampaignListStandalone = () => {
 
   return (
     <>
-      <section className="w-full bg-[#F7F9FC] flex flex-col overflow-x-auto overflow-y-hidden h-full">
-        <div className="flex items-center justify-between p-4 border-b border-gray-200/90 min-h-[68px] bg-white">
+      <section className="mcm-workspace w-full bg-[#F7F9FC] flex flex-col overflow-x-auto overflow-y-hidden h-full">
+        <div className="mcm-ws-head flex items-center justify-between p-4 border-b border-gray-200/90 min-h-[68px] bg-white">
           <div className="flex flex-col">
-            <p className="text-gray-900 font-semibold text-lg leading-tight">Campaign Workspace</p>
-            <p className="text-xs text-gray-500">
+            <p className="mcm-ws-title text-gray-900 font-semibold text-lg leading-tight">Campaign Workspace</p>
+            <p className="mcm-ws-sub text-xs text-gray-500">
               The campaigns you are assigned to, and your queues. You are joined to a
               running campaign automatically while you are on duty.
             </p>
           </div>
         </div>
 
-        <div className="p-3 w-full h-full gap-2 flex flex-col">
+        <div className="mcm-ws-body p-3 w-full h-full gap-2 flex flex-col">
           {/* What the agent is meant to look at while waiting. Every call that
               is waiting for them right now, with who it is, which queue or
               campaign, and how long it has been waiting - and, on the rows this
               browser can act on, the button that takes it. */}
-          <DialpadWorkList framed />
-          <div className="bg-white w-full rounded-2xl border border-gray-200/90 flex-1 min-h-0 overflow-hidden flex flex-col">
-            <div className="border-b border-gray-200 bg-gradient-to-r from-slate-50 via-white to-slate-50 w-full">
+          <DialpadWorkList framed className="mcm-ws-waiting" />
+          <div className="mcm-ws-panel bg-white w-full rounded-2xl border border-gray-200/90 flex-1 min-h-0 overflow-hidden flex flex-col">
+            <div className="mcm-ws-tabbar border-b border-gray-200 bg-gradient-to-r from-slate-50 via-white to-slate-50 w-full">
               <div className="sm:px-3 sm:pt-3 sm:pb-2 flex-col sm:flex items-center justify-between gap-3 w-full ">
-                <div className="inline-flex items-center sm:rounded-xl bg-gray-100 p-1 gap-1 w-full">
+                <div className="mcm-ws-seg inline-flex items-center sm:rounded-xl bg-gray-100 p-1 gap-1 w-full">
                   <button
                     type="button"
                     onClick={() => setActiveTab('running-campaign')}
-                    className={`relative flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold ${
+                    className={`mcm-ws-seg-btn relative flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold ${
                       activeTab === 'running-campaign'
-                        ? 'bg-white text-slate-900'
+                        ? 'is-active bg-white text-slate-900'
                         : 'text-slate-500 hover:text-slate-700'
                     }`}
                   >
@@ -1370,9 +1371,9 @@ const MyCampaignListStandalone = () => {
                   <button
                     type="button"
                     onClick={() => setActiveTab('assigned-queues')}
-                    className={`relative flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold ${
+                    className={`mcm-ws-seg-btn relative flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold ${
                       activeTab === 'assigned-queues'
-                        ? 'bg-white text-slate-900'
+                        ? 'is-active bg-white text-slate-900'
                         : 'text-slate-500 hover:text-slate-700'
                     }`}
                   >
@@ -1385,9 +1386,9 @@ const MyCampaignListStandalone = () => {
               </div>
             </div>
 
-            <div className="flex-1 p-3 overflow-hidden">
+            <div className="mcm-ws-content flex-1 p-3 overflow-hidden">
               {activeTab === 'running-campaign' ? (
-                <div className="w-full h-full overflow-y-auto">
+                <div className="mcm-ws-scroll w-full h-full overflow-y-auto">
                   {isCampaignListLoading ? (
                     <div className="w-full h-full flex items-center justify-center">
                       <Loader variant="blue" />
@@ -1395,7 +1396,7 @@ const MyCampaignListStandalone = () => {
                   ) : (
                     <>
                     {campaignList?.length ? (
-                    <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="mcm-ws-grid w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                       {campaignList.map((campaign: any) => {
                         const isRefreshingAnalytics = !!refreshingCampaignIds[campaign?._id];
                         const isActionPending = campaignActionPendingId === campaign?._id;
@@ -1461,7 +1462,7 @@ const MyCampaignListStandalone = () => {
                         return (
                           <div
                             key={campaign?._id}
-                            className="flex flex-col justify-between min-h-32 group rounded-xl border border-slate-200 bg-white px-4 py-3 hover:border-slate-300"
+                            className={`mcm-ws-card ${isJoined ? 'is-joined' : ''} flex flex-col justify-between min-h-32 group rounded-xl border border-slate-200 bg-white px-4 py-3 hover:border-slate-300`}
                           >
                             {/* One column, always. The old row put up to three
                                 buttons beside the name with shrink-0, and the
@@ -1474,21 +1475,21 @@ const MyCampaignListStandalone = () => {
                                 underneath. */}
                             <div className="flex flex-col gap-2">
                               <div className="min-w-0">
-                                <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                                  <p className="min-w-0 max-w-full truncate text-base font-semibold text-slate-900">
+                                <div className="mcm-ws-card-top mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <p className="mcm-ws-card-name min-w-0 max-w-full truncate text-base font-semibold text-slate-900">
                                     {campaign?.name || 'Untitled Campaign'}
                                   </p>
                                   <div
-                                    className={`shrink-0 px-3 py-1 w-fit whitespace-nowrap text-center rounded-md text-xs font-medium ${statusBadge.className}`}
+                                    className={`mcm-ws-status mcm-ws-status--${String(campaign?.campaignStatus || 'unknown').toLowerCase()} shrink-0 px-3 py-1 w-fit whitespace-nowrap text-center rounded-md text-xs font-medium ${statusBadge.className}`}
                                   >
                                     {statusBadge.label}
                                   </div>
                                   {isJoined && (
                                     <span
-                                      className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                                      className={`mcm-ws-chip shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
                                         join.ringsHere
-                                          ? 'bg-ucass-active-bg text-ucass-active border-ucass-active-bg'
-                                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                                          ? 'is-here bg-ucass-active-bg text-ucass-active border-ucass-active-bg'
+                                          : 'is-elsewhere bg-amber-50 text-amber-700 border-amber-200'
                                       }`}
                                     >
                                       {join.ringsHere ? 'Joined' : 'Joined elsewhere'}
@@ -1496,7 +1497,7 @@ const MyCampaignListStandalone = () => {
                                   )}
                                 </div>
 
-                                <p className="text-xs text-slate-500">
+                                <p className="mcm-ws-card-meta text-xs text-slate-500">
                                   {CAMPAIGN_TYPE_NAME[campaign?.dialMethod] ||
                                     campaign?.dialMethod ||
                                     'Preview'}
@@ -1507,7 +1508,7 @@ const MyCampaignListStandalone = () => {
                                     three windows and only the last one was
                                     rung. Say which window holds the call. */}
                                 {join.note ? (
-                                  <p className="mt-1 text-[11px] font-medium text-amber-700 break-words">
+                                  <p className="mcm-ws-note mt-1 text-[11px] font-medium text-amber-700 break-words">
                                     {join.note}
                                   </p>
                                 ) : null}
@@ -1518,7 +1519,7 @@ const MyCampaignListStandalone = () => {
                                     but not a dialog and not a toast for every
                                     campaign at the start of a shift. */}
                                 {autoJoinedCampaignId === campaign?._id && join.ringsHere ? (
-                                  <p className="mt-1 text-[11px] font-medium text-emerald-700 break-words">
+                                  <p className="mcm-ws-auto mt-1 text-[11px] font-medium text-emerald-700 break-words">
                                     Joined automatically — you are on duty
                                   </p>
                                 ) : null}
@@ -1529,7 +1530,7 @@ const MyCampaignListStandalone = () => {
                                     "waiting" while calls were being placed. */}
                                 {activity && activity.headline ? (
                                   <p
-                                    className={`mt-1 flex items-center gap-1.5 text-[11px] font-semibold ${
+                                    className={`mcm-ws-activity mcm-ws-activity--${activity.tone} mt-1 flex items-center gap-1.5 text-[11px] font-semibold ${
                                       activity.tone === 'live'
                                         ? 'text-emerald-700'
                                         : activity.tone === 'warn'
@@ -1544,14 +1545,14 @@ const MyCampaignListStandalone = () => {
                                   </p>
                                 ) : null}
                                 {activity && activity.detail ? (
-                                  <p className="text-[11px] leading-snug text-slate-500">
+                                  <p className="mcm-ws-activity-detail text-[11px] leading-snug text-slate-500">
                                     {activity.detail}
                                   </p>
                                 ) : null}
                               </div>
 
                               {isJoined ? (
-                                <div className="flex flex-wrap items-center gap-2">
+                                <div className="mcm-ws-actions flex flex-wrap items-center gap-2">
                                   {/* Leaving is not the only thing you might
                                       want to do to a campaign you are in. An
                                       agent who closed the dialer had no way
@@ -1562,7 +1563,7 @@ const MyCampaignListStandalone = () => {
                                     <button
                                       onClick={() => handleRingThisTab(campaign)}
                                       disabled={hasActionPending}
-                                      className="cursor-pointer whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                      className="mcm-ws-btn mcm-ws-btn--warn cursor-pointer whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                       {isActionPending ? 'Moving the ring...' : 'Ring this tab instead'}
                                     </button>
@@ -1587,14 +1588,14 @@ const MyCampaignListStandalone = () => {
                                       });
                                       openDialpad('maxi');
                                     }}
-                                    className="cursor-pointer whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+                                    className="mcm-ws-btn mcm-ws-btn--open cursor-pointer whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
                                   >
                                     Open dialer
                                   </button>
                                   <button
                                     onClick={() => setLeaveRequest(campaign)}
                                     disabled={hasActionPending}
-                                    className="whitespace-nowrap px-3 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
+                                    className="mcm-ws-btn mcm-ws-btn--leave whitespace-nowrap px-3 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
                                   >
                                     {isActionPending ? 'Leaving...' : 'Leave'}
                                   </button>
@@ -1603,7 +1604,7 @@ const MyCampaignListStandalone = () => {
                                 <button
                                   onClick={() => handleSwitchCampaign(campaign)}
                                   disabled={hasActionPending}
-                                  className="w-fit whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                  className="mcm-ws-btn mcm-ws-btn--warn w-fit whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                   {isActionPending ? 'Switching...' : join.buttonLabel}
                                 </button>
@@ -1611,29 +1612,29 @@ const MyCampaignListStandalone = () => {
                                 <button
                                   onClick={() => handleJoinCampaign(campaign)}
                                   disabled={hasActionPending || join.action !== 'join'}
-                                  className="w-fit whitespace-nowrap px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-emerald-600 text-white border-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed"
+                                  className="mcm-ws-btn mcm-ws-btn--join w-fit whitespace-nowrap px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-emerald-600 text-white border-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed"
                                 >
                                   {join.buttonLabel}
                                 </button>
                               )}
                             </div>
 
-                            <div className="mt-3 flex flex-col gap-1">
-                              <div className="flex items-center min-w-[160px] w-full gap-2">
+                            <div className="mcm-ws-progress mt-3 flex flex-col gap-1">
+                              <div className="mcm-ws-progress-row flex items-center min-w-[160px] w-full gap-2">
                                 {!hasAnalytics ? (
                                   <div className="flex-1 min-w-[120px]">
-                                    <div className="w-full bg-stone-200 rounded-xs h-4 animate-pulse" />
+                                    <div className="mcm-ws-bar-skel w-full bg-stone-200 rounded-xs h-4 animate-pulse" />
                                   </div>
                                 ) : (
                                   <Popover>
                                     <PopoverTrigger asChild>
                                       <div className="flex-1 min-w-[120px] cursor-pointer">
-                                        <div className="w-full bg-stone-300/50 rounded-xs h-3 relative overflow-hidden flex">
+                                        <div className="mcm-ws-bar w-full bg-stone-300/50 rounded-xs h-3 relative overflow-hidden flex">
                                           {pendingPercentage > 0 && (
                                             <Tooltip>
                                               <TooltipTrigger asChild>
                                                 <div
-                                                  className="h-full bg-slate-400 transition-all duration-300"
+                                                  className="mcm-ws-bar-pending h-full bg-slate-400 transition-all duration-300"
                                                   style={{ width: `${pendingPercentage}%` }}
                                                 />
                                               </TooltipTrigger>
@@ -1646,7 +1647,7 @@ const MyCampaignListStandalone = () => {
                                             <Tooltip>
                                               <TooltipTrigger asChild>
                                                 <div
-                                                  className="h-full bg-green-400 transition-all duration-300"
+                                                  className="mcm-ws-bar-connected h-full bg-green-400 transition-all duration-300"
                                                   style={{ width: `${connectedPercentage}%` }}
                                                 />
                                               </TooltipTrigger>
@@ -1659,7 +1660,7 @@ const MyCampaignListStandalone = () => {
                                             <Tooltip>
                                               <TooltipTrigger asChild>
                                                 <div
-                                                  className="h-full bg-orange-300 transition-all duration-300"
+                                                  className="mcm-ws-bar-noanswer h-full bg-orange-300 transition-all duration-300"
                                                   style={{ width: `${notAnsweredPercentage}%` }}
                                                 />
                                               </TooltipTrigger>
@@ -1671,13 +1672,13 @@ const MyCampaignListStandalone = () => {
                                         </div>
                                       </div>
                                     </PopoverTrigger>
-                                    <PopoverContent className="w-80 p-3">
+                                    <PopoverContent className="mcm-ws-pop w-80 p-3">
                                       <div className="flex flex-col gap-1">
                                         <div className="flex items-center gap-2">
-                                          <div className="text-sm text-gray-900 font-semibold capitalize">
+                                          <div className="mcm-ws-pop-title text-sm text-gray-900 font-semibold capitalize">
                                             Dialed In Total
                                           </div>
-                                          <div className="min-w-5 min-h-5 px-1.5 py-0.5 text-xs font-medium border border-300/50 bg-stone-100 hover:bg-stone-50 text-slate-500 rounded-sm">
+                                          <div className="mcm-ws-pop-count min-w-5 min-h-5 px-1.5 py-0.5 text-xs font-medium border border-300/50 bg-stone-100 hover:bg-stone-50 text-slate-500 rounded-sm">
                                             {assignedLeads || 0}
                                           </div>
                                         </div>
@@ -1775,7 +1776,7 @@ const MyCampaignListStandalone = () => {
                                 )}
                                 <button
                                   type="button"
-                                  className="w-6 h-6 rounded-full flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  className="mcm-ws-refresh w-6 h-6 rounded-full flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
                                   disabled={!campaign?._id || isRefreshingAnalytics}
                                   onClick={() => {
                                     if (!campaign?._id || isRefreshingAnalytics) return;
@@ -1799,19 +1800,19 @@ const MyCampaignListStandalone = () => {
                     /* Not "no campaigns found": this person has campaigns,
                        none of them are running, and saying so is the whole
                        point of the section below. */
-                    <div className="w-full rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center">
-                      <p className="text-sm font-semibold text-slate-700">
+                    <div className="mcm-ws-quiet w-full rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center">
+                      <p className="mcm-ws-quiet-title text-sm font-semibold text-slate-700">
                         Nothing is running for you right now
                       </p>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mcm-ws-quiet-sub mt-1 text-xs text-slate-500">
                         The campaigns you are assigned to are listed below, with the state each
                         one is in.
                       </p>
                     </div>
                   ) : (
-                    <div className="w-full h-full flex justify-center flex-col gap-2 items-center py-10 text-gray-500">
+                    <div className="mcm-ws-empty w-full h-full flex justify-center flex-col gap-2 items-center py-10 text-gray-500">
                       <img src={NotFound} alt="BusyImage" className="min-w-36 max-w-36" />
-                      <p className="text-gray-900 text-sm whitespace-normal text-center">
+                      <p className="mcm-ws-empty-title text-gray-900 text-sm whitespace-normal text-center">
                         No campaigns found
                       </p>
                     </div>
@@ -1826,13 +1827,13 @@ const MyCampaignListStandalone = () => {
                       collapsed when there are enough of them to bury the
                       running ones. */}
                   {assignedNotRunning.length ? (
-                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60">
+                    <div className="mcm-ws-assigned mt-4 rounded-xl border border-slate-200 bg-slate-50/60">
                       <button
                         type="button"
                         onClick={() => setShowNotRunning((open) => !open)}
-                        className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left"
+                        className="mcm-ws-assigned-toggle flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left"
                       >
-                        <span className="text-sm font-semibold text-slate-700">
+                        <span className="mcm-ws-assigned-title text-sm font-semibold text-slate-700">
                           Assigned, not running ({assignedNotRunning.length})
                         </span>
                         <ChevronDown
@@ -1843,29 +1844,29 @@ const MyCampaignListStandalone = () => {
                       </button>
 
                       {showNotRunning || assignedNotRunning.length <= 4 ? (
-                        <ul className="border-t border-slate-200 divide-y divide-slate-200">
+                        <ul className="mcm-ws-assigned-list border-t border-slate-200 divide-y divide-slate-200">
                           {assignedNotRunning.map((row) => {
                             const assigned: any = row.campaign;
                             return (
                               <li
                                 key={assigned?._id}
-                                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                                className="mcm-ws-assigned-row flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
                               >
                                 <div className="min-w-0">
-                                  <p className="truncate text-sm font-medium text-slate-800">
+                                  <p className="mcm-ws-assigned-name truncate text-sm font-medium text-slate-800">
                                     {assigned?.name || 'Untitled Campaign'}
                                   </p>
-                                  <p className="text-[11px] text-slate-500">
+                                  <p className="mcm-ws-assigned-meta text-[11px] text-slate-500">
                                     {CAMPAIGN_TYPE_NAME[assigned?.dialMethod] ||
                                       assigned?.dialMethod ||
                                       'Preview'}
                                   </p>
                                 </div>
                                 <span
-                                  className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                                  className={`mcm-ws-state whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-medium ${
                                     row.state === 'paused'
-                                      ? 'border-rose-200 bg-rose-50 text-rose-600'
-                                      : 'border-sky-200 bg-sky-50 text-sky-600'
+                                      ? 'is-paused border-rose-200 bg-rose-50 text-rose-600'
+                                      : 'is-waiting border-sky-200 bg-sky-50 text-sky-600'
                                   }`}
                                 >
                                   {row.label}
@@ -1877,7 +1878,7 @@ const MyCampaignListStandalone = () => {
                       ) : null}
 
                       {assignedListIsPartial ? (
-                        <p className="border-t border-slate-200 px-4 py-2 text-[11px] text-slate-500">
+                        <p className="mcm-ws-assigned-note border-t border-slate-200 px-4 py-2 text-[11px] text-slate-500">
                           This company has more campaigns than one page holds, so an older
                           assignment may not be listed here.
                         </p>
@@ -1888,8 +1889,8 @@ const MyCampaignListStandalone = () => {
                   )}
                 </div>
               ) : (
-                <div className="w-full h-full flex flex-col gap-3 relative">
-                  <div className="relative w-full">
+                <div className="mcm-ws-queues w-full h-full flex flex-col gap-3 relative">
+                  <div className="mcm-ws-search relative w-full">
                     <Input
                       placeholder="Search assigned queue"
                       className="pl-10 w-full bg-slate-50 border-slate-200 focus-visible:bg-white"
@@ -1911,24 +1912,24 @@ const MyCampaignListStandalone = () => {
 
                   <div className="w-full flex-1 overflow-y-auto pr-1">
                     {isQueueError ? (
-                      <div className="w-full flex justify-center items-center py-10 text-gray-500">
+                      <div className="mcm-ws-error w-full flex justify-center items-center py-10 text-gray-500">
                         Failed to load call queue data.
                       </div>
                     ) : isQueueLoading ? null : callQueueData?.length ? (
-                      <div className="w-full grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+                      <div className="mcm-ws-queue-grid w-full grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
                         {callQueueData?.map((queue: any, index: number) => (
-                          <div key={queue?.uuid || index}>
+                          <div key={queue?.uuid || index} className="mcm-ws-queue">
                             <CallQueueCard queue={queue} refetch={refetchCallQueue} />
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <div className="w-full h-full flex justify-center flex-col gap-2 items-center py-10 text-gray-500">
+                      <div className="mcm-ws-empty w-full h-full flex justify-center flex-col gap-2 items-center py-10 text-gray-500">
                         <img src={NotFound} alt="BusyImage" className="min-w-36 max-w-36" />
-                        <p className="flex items-center justify-center text-gray-900">
+                        <p className="mcm-ws-empty-title flex items-center justify-center text-gray-900">
                           No call queue found.
                         </p>
-                        <p className="text-sm text-gray-700">
+                        <p className="mcm-ws-empty-sub text-sm text-gray-700">
                           Call queues assigned to you will appear here.
                         </p>
                       </div>
@@ -1949,7 +1950,7 @@ const MyCampaignListStandalone = () => {
         }}
       >
         <DialogContent
-          className="w-[calc(100vw-2rem)] max-w-[520px] gap-0 rounded-xl border border-gray-200 bg-white p-0 shadow-2xl"
+          className="mcm-ws-mic w-[calc(100vw-2rem)] max-w-[520px] gap-0 rounded-xl border border-gray-200 bg-white p-0 shadow-2xl"
           showCloseButton={false}
         >
           <div className="w-full px-5 py-4 sm:px-7 sm:py-6">

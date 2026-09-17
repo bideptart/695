@@ -1,0 +1,292 @@
+/* ==========================================================================
+   Analytics KPI band and clickable stat tiles. Built on the console tokens in
+   components/mcm/mcm-page.css, so light and dark stay in step.
+   ========================================================================== */
+
+.mcm-page .pk-band {
+  padding: 14px 22px 18px;
+}
+
+/* key: which markers mean live and which mean the picked range */
+.mcm-page .pk-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+}
+.mcm-page .pk-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mcm-page .pk-tag.is-live {
+  background: var(--live-wash);
+  color: var(--live);
+}
+.mcm-page .pk-tag.is-live i,
+.mcm-page .pk-when.is-live i {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.mcm-page .pk-tag.is-live i::after,
+.mcm-page .pk-when.is-live i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pkPulse 2.2s ease-out infinite;
+}
+@keyframes pkPulse {
+  0% { transform: scale(1); opacity: 0.55; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+.mcm-page .pk-tag.is-range {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-page .pk-key-note {
+  margin-left: auto;
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+/* grid: 4 across on a laptop, 8 across on a wide screen, 2 on a phone */
+.mcm-page .pk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 700px) {
+  .mcm-page .pk-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1600px) {
+  .mcm-page .pk-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+.mcm-page .pk {
+  --pk-tone: var(--accent);
+  --pk-wash: var(--accent-wash);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 13px 14px 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: pkRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+.mcm-page .pk:nth-child(2) { animation-delay: 0.03s; }
+.mcm-page .pk:nth-child(3) { animation-delay: 0.06s; }
+.mcm-page .pk:nth-child(4) { animation-delay: 0.09s; }
+.mcm-page .pk:nth-child(5) { animation-delay: 0.12s; }
+.mcm-page .pk:nth-child(6) { animation-delay: 0.15s; }
+.mcm-page .pk:nth-child(7) { animation-delay: 0.18s; }
+.mcm-page .pk:nth-child(8) { animation-delay: 0.21s; }
+@keyframes pkRise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.mcm-page .pk::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, var(--pk-tone), transparent 85%);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.mcm-page .pk:hover {
+  border-color: var(--accent-edge);
+  box-shadow: var(--shadow);
+  transform: translateY(-2px);
+}
+.mcm-page .pk:hover::before {
+  opacity: 1;
+}
+.mcm-page .pk:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-page .pk.tone-warning {
+  --pk-tone: var(--warn);
+  --pk-wash: var(--warn-wash);
+}
+.mcm-page .pk.tone-danger {
+  --pk-tone: var(--crit);
+  --pk-wash: var(--crit-wash);
+  border-color: color-mix(in srgb, var(--crit) 30%, var(--line));
+}
+.mcm-page .pk.tone-danger::before {
+  opacity: 1;
+}
+.mcm-page .pk.tone-success {
+  --pk-tone: var(--live);
+  --pk-wash: var(--live-wash);
+}
+
+.mcm-page .pk-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mcm-page .pk-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--pk-wash);
+  color: var(--pk-tone);
+}
+.mcm-page .pk-k {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.mcm-page .pk-when {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+}
+.mcm-page .pk-when.is-live {
+  color: var(--live);
+}
+.mcm-page .pk-when.is-range {
+  color: var(--ink-4);
+}
+.mcm-page .pk-v {
+  margin-top: 10px;
+  color: var(--ink);
+  font-size: 27px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+.mcm-page .pk-v.good {
+  color: var(--live);
+}
+.mcm-page .pk-v.warnv {
+  color: var(--warn);
+}
+.mcm-page .pk-v.bad {
+  color: var(--crit);
+}
+.mcm-page .pk-d {
+  margin-top: 5px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-page .pk.tone-danger .pk-d {
+  color: var(--crit);
+  font-weight: 600;
+}
+
+/* ---- stat tiles that open something ---- */
+.mcm-page .stat.is-link {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+.mcm-page .stat.is-link:hover {
+  border-color: var(--accent-edge);
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
+}
+.mcm-page .stat.is-link:focus-visible,
+.mcm-page .stat[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-page .stat .v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-page .stat-go {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: -3px -4px 0 0;
+  border-radius: 6px;
+  color: var(--ink-4);
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity 0.18s ease,
+    background 0.18s ease;
+}
+.mcm-page .stat.is-link:hover .stat-go,
+.mcm-page .stat.is-link:focus-visible .stat-go {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  opacity: 1;
+}
+
+@media (max-width: 699px) {
+  .mcm-page .pk-key-note {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-page .pk,
+  .mcm-page .pk-tag.is-live i::after,
+  .mcm-page .pk-when.is-live i::after {
+    animation: none;
+  }
+}

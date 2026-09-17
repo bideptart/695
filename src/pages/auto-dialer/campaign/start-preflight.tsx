@@ -56,37 +56,54 @@ const StartPreflight = ({ campaign, board, open, onCancel, onConfirm, loading }:
       closeBtnText="Cancel"
       confirmBtnText={preflight.confirmLabel}
       descriptionTextComp={
-        <div className="flex flex-col gap-3 text-left">
+        /* The dialog portals to <body>, outside the campaign area root, so the
+           polish sheet scopes it by this dialog's own class instead. */
+        <div className="mcm-cmp-preflight cmp-preflight flex flex-col gap-3 text-left">
           {/* The verdict first, in one sentence, in the colour of its severity. */}
           <div
-            className="flex items-start gap-2 rounded-md p-2.5"
+            className={`cmp-preflight-verdict is-${preflight.tone} flex items-start gap-2 rounded-md p-2.5`}
             style={{ background: preflight.tone === 'good' ? '#f6fef9' : '#fffaf5' }}
           >
-            <span style={{ color: headlineColour, flexShrink: 0, marginTop: 1 }}>
+            <span
+              className="cmp-preflight-ic"
+              style={{ color: headlineColour, flexShrink: 0, marginTop: 1 }}
+            >
               <Ic n={preflight.tone === 'good' ? 'bolt' : 'alert'} size={15} />
             </span>
-            <span className="text-sm font-medium" style={{ color: headlineColour }}>
+            <span
+              className="cmp-preflight-headline text-sm font-medium"
+              style={{ color: headlineColour }}
+            >
               {preflight.headline}
             </span>
           </div>
 
-          <div className="text-xs" style={{ color: '#667085' }}>
+          <div className="cmp-preflight-mode text-xs" style={{ color: '#667085' }}>
             {modeLabel} campaign
           </div>
 
-          <div className="flex flex-col gap-2.5">
+          <div className="cmp-preflight-checks flex flex-col gap-2.5">
             {preflight.checks.map((check) => {
               const tone = TONE[check.state];
               return (
-                <div key={check.key} className="flex items-start gap-2">
-                  <span style={{ color: tone.colour, flexShrink: 0, marginTop: 2 }}>
+                <div
+                  key={check.key}
+                  className={`cmp-preflight-check is-${check.state} flex items-start gap-2`}
+                >
+                  <span
+                    className="cmp-preflight-ic"
+                    style={{ color: tone.colour, flexShrink: 0, marginTop: 2 }}
+                  >
                     <Ic n={tone.icon} size={13} />
                   </span>
-                  <div className="flex flex-col">
-                    <span className="text-xs font-medium" style={{ color: '#344054' }}>
+                  <div className="cmp-preflight-copy flex flex-col">
+                    <span
+                      className="cmp-preflight-label text-xs font-medium"
+                      style={{ color: '#344054' }}
+                    >
                       {check.label}
                     </span>
-                    <span className="text-xs" style={{ color: '#667085' }}>
+                    <span className="cmp-preflight-text text-xs" style={{ color: '#667085' }}>
                       {check.text}
                     </span>
                   </div>

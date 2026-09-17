@@ -49,6 +49,15 @@ interface NumberPickerProps {
     onSelect: (item: PickableNumber) => void;
     loading?: boolean;
 
+    /* Multi-select. Passing `selectedIds` switches the list from "pick one" to
+       "pick up to `maxSelectable`" - sign-up uses it so a customer can take
+       their whole allowance in one pass, the Add Number wizard does not pass it
+       and keeps the single-select behaviour it has always had. Leaving it
+       undefined is what preserves that, so it must stay optional. */
+    selectedIds?: string[] | null;
+    onToggle?: (item: PickableNumber) => void;
+    maxSelectable?: number;
+
     heading?: string;
     /** One line per paragraph, shown under the heading. */
     subheadings?: string[];
@@ -84,6 +93,9 @@ const NumberPicker = ({
     numbers,
     selectedId = null,
     onSelect,
+    selectedIds = null,
+    onToggle,
+    maxSelectable = 5,
     loading = false,
     heading,
     subheadings = [],
@@ -104,6 +116,14 @@ const NumberPicker = ({
 }: NumberPickerProps) => {
     const shown = (numbers || []).slice(0, limit);
     const fromStock = shown.some((n) => n.from_inventory);
+
+    /* One decision, made once: is this list picking one number or several? The
+       buttons, the heading and the click handler all read from it, so they
+       cannot disagree about which mode the list is in. */
+    const isMulti = Array.isArray(selectedIds);
+    const chosen = selectedIds ?? [];
+    const atLimit = isMulti && chosen.length >= maxSelectable;
+    const isChosen = (id: string) => (isMulti ? chosen.includes(id) : selectedId === id);
 
     return (
         <div className="mcm-dialog">
@@ -180,7 +200,15 @@ const NumberPicker = ({
                     <div className="gs-question">
                         <div className="gs-q">
                             {fromStock ? 'Ready now, from our own stock' : 'Available from the carrier'}
-                            {refreshSeconds != null ? (
+                            {/* The count is the only thing telling somebody they
+                                may take more than one, and that they are near
+                                the ceiling. Without it the limit is discovered
+                                by a button going dead. */}
+                            {isMulti ? (
+                                <span className="gs-countdown num">
+                                    {chosen.length} of {maxSelectable} chosen
+                                </span>
+                            ) : refreshSeconds != null ? (
                                 <span className="gs-countdown num">
                                     List refreshes in {countdownLabel(refreshSeconds)}
                                 </span>
@@ -189,12 +217,21 @@ const NumberPicker = ({
                         <div className="gs-numbers">
                             {shown.map((n) => {
                                 const where = [n.area_name, n.region_name].filter(Boolean).join(', ');
+                                const on = isChosen(n.id);
+                                /* At the ceiling the unchosen go quiet rather
+                                   than vanishing - a list that reflows as you
+                                   pick makes you lose your place. The chosen
+                                   ones stay live so a pick is undoable. */
+                                const blocked = atLimit && !on;
                                 return (
                                     <button
                                         type="button"
                                         key={`${n.id}-${n.number}`}
-                                        className={`gs-number num${selectedId === n.id ? ' on' : ''}`}
-                                        onClick={() => onSelect(n)}
+                                        className={`gs-number num${on ? ' on' : ''}`}
+                                        aria-pressed={on}
+                                        disabled={blocked}
+                                        style={blocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                                        onClick={() => (isMulti ? onToggle?.(n) : onSelect(n))}
                                     >
                                         {prettyNumber(n.number)}
                                         <small>{where || selectedType?.label || ''}</small>

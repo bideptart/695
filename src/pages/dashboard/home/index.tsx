@@ -11,7 +11,10 @@ import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { usePlatformClock } from '@/hooks/use-platform-clock';
 import { longDateText } from '@/lib/platform-clock';
 import { useLiveFeed } from './live-widgets';
+import { rangeOf } from './ops/range';
+import { useQueueSeries } from '@/hooks/use-queue-series';
 import LiveFloor from './ops/live-floor';
+import KpiCards from './ops/kpi-cards';
 import RecentCalls from './ops/recent-calls';
 import { Activity, NeedsAttention, Team } from './ops/right-column';
 import buildAgentRows from '@/pages/performance/agent-rows';
@@ -45,11 +48,16 @@ const Home = () => {
   const { now: clockNow, timeZone } = usePlatformClock(30000);
   const dayLabel = longDateText(clockNow, timeZone);
 
-  // Home always reads today; Performance keeps the date picker.
   const today = useMemo(() => handleDate('Today'), []);
   const lastWeek = useMemo(() => handleDate('Last 7 Days'), []);
+  const [range, setRange] = useState<'today' | '7d' | '30d'>('today');
+  /* The live floor's queue table follows the header's range, like the chart
+     beside it. It used to read today whatever was picked, so a 30-day chart
+     full of traffic sat above a row of dashes. Live columns (waiting, longest,
+     available) are right-now either way. */
+  const rangeDates = useMemo(() => rangeOf(range), [range]);
 
-  const live = useLiveContactCentre(today);
+  const live = useLiveContactCentre(rangeDates);
   const {
     queues,
     agentRows,
@@ -70,21 +78,55 @@ const Home = () => {
     `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'you';
 
   /* ── every queue's live row, from the derivation Performance uses ────── */
-  const queueRows = useMemo(
-    () =>
-      buildQueueRows({
-        queues,
-        activeQueueCalls,
-        queueStatsByUuid: live.queueStatsByUuid,
-        liveSlaByName,
-        liveQueueStatsByName: live.liveQueueStatsByName,
-        cdrByQueueUuid: live.cdrByQueueUuid,
-      }).sort(
-        (a, b) =>
+  const queueUuids = useMemo(() => queues.map((q: any) => q.uuid).filter(Boolean), [queues]);
+  /* Service level and abandoned for the picked range come from the queue
+     series report, which the server counts in full; the call log (a capped
+     sample) is the fallback when the report is unavailable. Never today's
+     live socket figures under a 30-day heading. */
+  const queueSeries = useQueueSeries(rangeDates, {
+    granularity: 'day',
+    queueUuids,
+    enabled: queueUuids.length > 0,
+    refetchMs: 15000,
+  });
+  const queueRows = useMemo(() => {
+    const report: Record<string, any> = {};
+    (queueSeries.data?.queues || []).forEach((q: any) => {
+      if (q?.queue_uuid) report[q.queue_uuid] = q.totals;
+    });
+    return buildQueueRows({
+      queues,
+      activeQueueCalls,
+      queueStatsByUuid: live.queueStatsByUuid,
+      liveSlaByName,
+      liveQueueStatsByName: live.liveQueueStatsByName,
+      cdrByQueueUuid: live.cdrByQueueUuid,
+    })
+      .map((row: any) => {
+        const totals = report[row.uuid];
+        const cdr = live.cdrByQueueUuid?.[row.uuid];
+        if (queueSeries.data) {
+          const offered = Number(totals?.offered) || 0;
+          return {
+            ...row,
+            offered,
+            sla: offered > 0 && typeof totals?.service_level_percent === 'number' ? totals.service_level_percent : null,
+            abandoned: offered > 0 ? Math.min(Number(totals?.abandoned) || 0, offered) : null,
+          };
+        }
+        if (live.callStats?.isPending) return { ...row, offered: null, sla: null, abandoned: null };
+        return {
+          ...row,
+          offered: cdr ? cdr.total : 0,
+          sla: cdr?.serviceLevelPct ?? null,
+          abandoned: cdr ? cdr.missed : null,
+        };
+      })
+      .sort(
+        (a: any, b: any) =>
           b.waiting - a.waiting || b.interacting - a.interacting || a.name.localeCompare(b.name),
-      ),
-    [live, queues, activeQueueCalls, liveSlaByName],
-  );
+      );
+  }, [live, queues, activeQueueCalls, liveSlaByName, queueSeries.data]);
 
   /* ── voicemails today, straight off the call log ─────────────────────── */
   const { data: voicemails = 0 } = useQuery({
@@ -117,7 +159,6 @@ const Home = () => {
 
   /* The range the header switch picks. It drives the KPI row and the chart
      once those are rebuilt; the live figures are always "right now". */
-  const [range, setRange] = useState<'today' | '7d' | '30d'>('today');
 
   /* Setup strip — four steps, each read from data the page already has, plus
      the AI receptionist list (a receptionist is "on" when one is active). The
@@ -185,13 +226,17 @@ const Home = () => {
               <h1>Operations</h1>
               <p className="ops-meta">{dayLabel}</p>
               <p className="ops-meta">
-                <span className={`ops-dot${isRegistered ? ' is-on' : ' is-off'}`} aria-hidden="true" />
-                <span>
-                  {firstName || myName}
-                  {' · '}
-                  {isRegistered ? 'phone connected on' : 'phone not connected'}
-                </span>
-                {isRegistered && myExtension ? <span className="ops-mono">ext {myExtension}</span> : null}
+                <span className="ops-hello">Signed in as {firstName || myName}</span>
+                <button
+                  type="button"
+                  className={`ops-status${isRegistered ? ' is-on' : ' is-off'}`}
+                  onClick={() => navigate('/phone')}
+                  title={isRegistered ? 'Open your phone' : 'Open your phone to connect it'}
+                >
+                  <span className={`ops-dot${isRegistered ? ' is-on' : ' is-off'}`} aria-hidden="true" />
+                  {isRegistered ? 'Phone connected' : 'Phone not connected'}
+                  {isRegistered && myExtension ? <span className="ops-mono">ext {myExtension}</span> : null}
+                </button>
               </p>
             </div>
             <div className="ops-head-actions">
@@ -278,6 +323,9 @@ const Home = () => {
             </div>
           ) : null}
 
+          {/* ── KPI cards for the range in the header ────────────────────── */}
+          <KpiCards range={range} timeZone={timeZone} />
+
           {/* ── live floor board ──────────────────────────────────────────── */}
           <LiveFloor
             range={range}
@@ -311,7 +359,7 @@ const Home = () => {
                 belowGoal={lowestBelowGoal}
                 goalText={serviceLevel.targetText}
               />
-              <Team members={teamMembers} />
+              <Team members={teamMembers} myExtension={myExtension} isRegistered={isRegistered} dial={dial} />
               <Activity events={feed} />
             </div>
           </div>

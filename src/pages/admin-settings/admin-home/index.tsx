@@ -120,11 +120,8 @@ const AdminHome = () => {
     <section className="mcm-adminhome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="mcm-adminhome-head">
         <div className="mcm-adminhome-title">
-          <span className="mcm-adminhome-mark">
-            <Ic n="grid" size={17} />
-          </span>
-          <div>
-            <div className="mcm-adminhome-eyebrow">Admin</div>
+         
+          <div>        
             <h1>Everything you administer</h1>
             <p>
               {allEntries.length} screens across {groups.length} areas. Only what your role can

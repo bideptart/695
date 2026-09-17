@@ -34,6 +34,18 @@ const STALE_LOCK_SECONDS = Math.max(30, Number(process.env.IDENTITY_OUTBOX_STALE
 const consumers = parseIdentityOutboxConsumers(process.env.IDENTITY_OUTBOX_CONSUMERS_JSON);
 const consumerByKey = new Map(consumers.map((consumer) => [consumer.key, consumer]));
 
+const registerConsumers = async (): Promise<void> => {
+    for (const consumer of consumers) {
+        await sequelize.query(
+            `insert into domain_outbox_consumer_registry
+                (event_type, consumer_key, last_seen_at, created_at, updated_at)
+             values (?, ?, now(), now(), now())
+             on duplicate key update last_seen_at = now(), updated_at = now()`,
+            { replacements: [EVENT_TYPE, consumer.key] },
+        );
+    }
+};
+
 const bootstrapDeliveries = async (): Promise<void> => {
     for (const consumer of consumers) {
         await sequelize.query(
@@ -156,6 +168,7 @@ const deliver = async (delivery: ClaimedDelivery, consumer: IdentityOutboxConsum
 
 export const dispatchIdentityOutboxOnce = async (): Promise<number> => {
     if (!consumers.length) return 0;
+    await registerConsumers();
     await bootstrapDeliveries();
     await recoverStaleClaims();
     const batch = await claimBatch();

@@ -17,6 +17,7 @@ import { Label } from '../ui/label';
 import { Checkbox } from '../ui/checkbox';
 import Loader from '../custom/loader';
 import { getPaymentErrorMessage } from './payment-error';
+import { useUser } from '@/hooks/use-user';
 
 const PAYMENT_TYPES = {
   NEW_CARD: 'New Card',
@@ -47,6 +48,8 @@ const PaymentScreen = forwardRef(
   ) => {
     const stripe: any = useStripe();
     const elements: any = useElements();
+    // Free trial accounts do not keep cards on file.
+    const isTrial = useUser()?.user?.company_info?.is_trial === 'Y';
     const [cardHolderName, setCardHolderName] = useState('');
     const [error, setError] = useState<string | undefined | null>(null);
     const [loader, setLoader] = useState(false);
@@ -230,7 +233,7 @@ const PaymentScreen = forwardRef(
           setCardHolderName={setCardHolderName}
           isSavedCard={isSavedCard}
           setIsSavedCard={setIsSavedCard}
-          showIsSaveCard={showIsSaveCard}
+          showIsSaveCard={showIsSaveCard && !isTrial}
         />
       ),
     };

@@ -56,7 +56,9 @@ export const navList = (features: any, IS_ADMIN: boolean): NavItem[] =>
       id: 12,
       name: 'Agent Chat',
       link: '/agent-chat',
-      icon: 'MessageIcon',
+      /* Customers' web chats handled by agents, not the team's own Chat -
+         it had Chat's speech bubble, so the two rail items looked identical. */
+      icon: 'SupportAgentLine',
       enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
       visible: Boolean(features?.plan_features?.ai?.action?.agent?.view),
     },
@@ -201,25 +203,7 @@ const Sidebar = () => {
     navigate(link, { flushSync: true });
   };
 
-  // Home has no rail in the console, and neither does any area that narrows to
-  // a single item — a one-item column only restates the page you are on.
-  if (!hasRail) return null;
-
-  return (
-    <>
-      <section
-        aria-label="Section navigation"
-        className="mcm-desktop-rail fixed left-0 z-20 hidden w-20 border-r border-gray-200 bg-white md:block"
-      >
-        {/* This wrapper had no height, so the scroller's `h-full` below
-            resolved against auto and never constrained anything — the views
-            past the fold simply overflowed the rail with no way to reach
-            them. */}
-        <div className="flex h-full min-h-0 flex-col items-center">
-          {/* The brand moved into the top bar, so the rail is nav only. */}
-          <div className="rail-scroll flex h-full min-h-0 flex-col justify-between gap-1 overflow-y-auto px-2 w-full pt-4 pb-3">
-            <div className="flex flex-col gap-1.5 items-center">
-              {visibleNavList?.map((navItem: any, index: number) => {
+  const renderRailItem = (navItem: any, index: number) => {
                 const { id, link, icon, name, enabled, viewKey, sep } = navItem;
                 // A view item shares its path with every sibling, so the `?view=`
                 // value decides which is lit — path alone would light them all.
@@ -329,7 +313,27 @@ const Sidebar = () => {
                     </NavLink>
                   </Fragment>
                 );
-              })}
+  };
+
+  // Home has no rail in the console, and neither does any area that narrows to
+  // a single item — a one-item column only restates the page you are on.
+  if (!hasRail) return null;
+
+  return (
+    <>
+      <section
+        aria-label="Section navigation"
+        className="mcm-desktop-rail fixed left-0 z-20 hidden w-20 border-r border-gray-200 bg-white md:block"
+      >
+        {/* This wrapper had no height, so the scroller's `h-full` below
+            resolved against auto and never constrained anything — the views
+            past the fold simply overflowed the rail with no way to reach
+            them. */}
+        <div className="flex h-full min-h-0 flex-col items-center">
+          {/* The brand moved into the top bar, so the rail is nav only. */}
+          <div className="rail-scroll flex h-full min-h-0 flex-col justify-between gap-1 overflow-y-auto px-2 w-full pt-4 pb-3">
+            <div className="flex flex-col gap-1.5 items-center">
+              {visibleNavList?.map((navItem: any, index: number) => renderRailItem(navItem, index))}
             </div>
             <div className="flex flex-col gap-1 items-center">
               {visibleBottomNavList?.map((navItem) => {

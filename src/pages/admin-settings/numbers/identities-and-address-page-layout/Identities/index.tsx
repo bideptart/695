@@ -4,6 +4,7 @@ import SideDrawer from '@/components/custom/side-drawer';
 import TableManager from '@/components/custom/table-manager';
 import {
   deleteIdentity,
+  createIdentity,
   getIdentityList,
   updateIdentity,
   uploadIdentityProof,
@@ -25,6 +26,7 @@ import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 const Identities = ({ search }: { search: string }) => {
   const [drawerState, setDrawerState] = useState({
     editIdentity: false,
+    addIdentity: false,
   });
   const [modalState, setModalState] = useState({
     deleteIdentity: false,
@@ -41,6 +43,12 @@ const Identities = ({ search }: { search: string }) => {
     setRowData(null);
   };
 
+  const handleAddIdentity = () => {
+    formInstance.reset(initialState);
+    setRowData({ isEdit: false, formData: {} });
+    setDrawerState((prev) => ({ ...prev, addIdentity: true }));
+  };
+
   const { handleSubmit, getValues, control } = formInstance;
   // const proofs = useWatch({ name: 'proofs', control }) || [];
   const queryClient: any = useQueryClient();
@@ -52,7 +60,7 @@ const Identities = ({ search }: { search: string }) => {
   const formValues = useWatch({ control });
   const openedIdentityRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!drawerState.editIdentity) {
+    if (!drawerState.editIdentity && !drawerState.addIdentity) {
       openedIdentityRef.current = null;
       return;
     }
@@ -60,14 +68,14 @@ const Identities = ({ search }: { search: string }) => {
       openedIdentityRef.current = JSON.stringify(getValues());
     }, 300);
     return () => window.clearTimeout(settle);
-  }, [drawerState.editIdentity, rowData]);
+  }, [drawerState.editIdentity, drawerState.addIdentity, rowData]);
 
   const { attemptClose: handleDrawerClose, discardConfirmProps: identityDiscardConfirmProps } =
     useDiscardConfirm({
       isDirty:
         openedIdentityRef.current !== null && JSON.stringify(formValues) !== openedIdentityRef.current,
       onClose: () => {
-        setDrawerState((prev) => ({ ...prev, editIdentity: false }));
+        setDrawerState((prev) => ({ ...prev, editIdentity: false, addIdentity: false }));
         setRowData(null);
       },
       headerText: 'Discard these changes?',
@@ -148,6 +156,52 @@ const Identities = ({ search }: { search: string }) => {
     },
   });
 
+  const { mutate: mutateCreateIdentity, isPending: isCreateIdentityPending } = useMutation({
+    mutationKey: ['createIdentity'],
+    mutationFn: createIdentity,
+    onSuccess: async ({ data }: any) => {
+      const identityId = data?.data?.result?.rows?.identity_id;
+      const files = getValues('proofs') || [];
+      const supportingDocs = getValues('supporting_documents') || [];
+      const uploadTasks: Promise<any>[] = [];
+
+      const proofFiles = files.filter((item: any) => item?.file instanceof File);
+      if (proofFiles.length) {
+        const formData = new FormData();
+        proofFiles.forEach((item: any) => {
+          formData.append('identity_proof', item.file);
+          formData.append('proof_type_id[]', item.proof_type_id?.value);
+        });
+        formData.append('identity_id', identityId);
+        formData.append('type', 'identity');
+        uploadTasks.push(mutateUploadProofs(formData));
+      }
+
+      const supportingDocFiles = supportingDocs.filter((item: any) => item?.file instanceof File);
+      if (supportingDocFiles.length) {
+        const formData = new FormData();
+        supportingDocFiles.forEach((item: any) => {
+          formData.append('identity_supporting_document', item.file);
+          formData.append('supporting_document_template_id[]', item.supporting_document_template_id?.value);
+        });
+        formData.append('identity_id', identityId);
+        formData.append('type', 'supporting_document');
+        uploadTasks.push(mutateUploadSupportingDocs(formData));
+      }
+
+      try {
+        await Promise.all(uploadTasks);
+        handleAlert({ text: 'Identity added successfully!', type: 'success' });
+        queryClient.invalidateQueries({ queryKey: ['getIdentityList'] });
+        setDrawerState((prev) => ({ ...prev, addIdentity: false }));
+        setRowData(null);
+      } catch (err) {
+        console.error('Identity document upload failed', err);
+        handleAlert({ text: 'The identity was added, but one or more documents could not be uploaded.', type: 'warning' });
+      }
+    },
+  });
+
   const { mutateAsync: mutateDeleteIdentity, isPending: isDeleteIdentityPending } = useMutation({
     mutationKey: ['deleteIdentity'],
     mutationFn: deleteIdentity,
@@ -161,6 +215,7 @@ const Identities = ({ search }: { search: string }) => {
 
   const isLoading = [
     isUpdateIdentityPending,
+    isCreateIdentityPending,
     isUploadProofPending,
     isUploadSupportingDocuments,
   ].some((v) => v);
@@ -271,7 +326,7 @@ const Identities = ({ search }: { search: string }) => {
     const parsedNumber = parsePhoneNumber(phone.startsWith('+') ? phone : `+${phone}`);
     const paddedDay = String(day).padStart(2, '0');
     const isBirthDateValid = year && month && paddedDay && ![year, month, paddedDay].includes('--');
-    const payload = {
+    const payload: any = {
       type: type?.value,
       company_name,
       company_registration_number,
@@ -291,14 +346,20 @@ const Identities = ({ search }: { search: string }) => {
       requirements_type: requirements_type?.value,
       requirements_country,
       number_type,
-      uuid: identityId,
     };
-    mutateUpdateIdentity(payload);
+    if (rowData?.isEdit) {
+      mutateUpdateIdentity({ ...payload, uuid: identityId });
+    } else {
+      mutateCreateIdentity(payload);
+    }
   };
 
   return (
     <div>
       <div className="w-ful p-3 flex flex-col gap-2">
+        <div className="flex justify-end">
+          <Button type="button" onClick={handleAddIdentity}>Add identity</Button>
+        </div>
         <TableManager
           {...{
             columns,
@@ -311,11 +372,11 @@ const Identities = ({ search }: { search: string }) => {
           }}
         />
       </div>
-      {drawerState.editIdentity && (
+      {(drawerState.editIdentity || drawerState.addIdentity) && (
         <SideDrawer
           width="min(1040px, 84vw)"
-          title="Edit Identity"
-          isOpen={drawerState.editIdentity}
+          title={drawerState.editIdentity ? 'Edit Identity' : 'Add Identity'}
+          isOpen={drawerState.editIdentity || drawerState.addIdentity}
           isTab={false}
           handleClose={handleDrawerClose}
           content={
@@ -331,7 +392,7 @@ const Identities = ({ search }: { search: string }) => {
                   Cancel
                 </Button>
                 <Button disabled={isLoading} variant={'primary'} type="submit" className="min-w-32">
-                  {isLoading && <Loader variant="blue" />}Update
+                  {isLoading && <Loader variant="blue" />}{drawerState.editIdentity ? 'Update' : 'Add identity'}
                 </Button>
               </div>
             </form>

@@ -106,8 +106,8 @@ const Sidebar = () => {
     manualActiveItem?.pathname === pathname ? manualActiveItem.value : activeItem;
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto">
-      <div className="h-full min-h-0 divide-y divide-gray-200">
+    <div className="vm-sidenav flex h-full min-h-0 w-full flex-col overflow-y-auto">
+      <div className="vm-sidenav-list h-full min-h-0 divide-y divide-gray-200">
         {sidebarItems?.map(
           ({ type, icon = '', path, title, children, value, enabled }: any, index: number) => {
             const isActive = value === activeItem;
@@ -121,14 +121,17 @@ const Sidebar = () => {
                   value={openAccordionItem}
                   onValueChange={(nextValue) => setManualActiveItem({ pathname, value: nextValue })}
                 >
-                  <AccordionItem value={value} className="">
-                    <AccordionTrigger className="items-center p-0" isActive={isActive}>
-                      <div className="flex min-h-14 w-full items-center gap-2 px-3 py-3 text-sm font-medium">
-                        <Icon name={icon as IconType} className="h-6 w-6 p-0.5" />
+                  <AccordionItem value={value} className="vm-nav-group">
+                    <AccordionTrigger
+                      className={`vm-nav-trigger items-center p-0 ${isActive ? 'is-active' : ''}`}
+                      isActive={isActive}
+                    >
+                      <div className="vm-nav-inner flex min-h-14 w-full items-center gap-2 px-3 py-3 text-sm font-medium">
+                        <Icon name={icon as IconType} className="vm-nav-ic h-6 w-6 p-0.5" />
                         {title}
                       </div>
                     </AccordionTrigger>
-                    <AccordionContent className="bg-ucass-primary-200/20">
+                    <AccordionContent className="vm-nav-children bg-ucass-primary-200/20">
                       {children?.map(
                         (
                           {
@@ -198,13 +201,13 @@ const Tile = ({
 
   return (
     <div
-      className={`flex min-h-14 w-full items-center gap-2 px-3 py-3 cursor-pointer ${isActive ? (isChildrenExist ? 'text-primary' : 'border-r-2 border-r-primary bg-ucass-primary-200/50 text-primary') : 'text-gray-900/80'} ${child ? 'border-t border-gray-200 pl-10' : ''} ${!isEnabled ? 'text-gray-400 opacity-60' : ''}`}
+      className={`vm-nav-row ${isActive ? 'is-active' : ''} ${child ? 'is-child' : ''} ${!isEnabled ? 'is-disabled' : ''} flex min-h-14 w-full items-center gap-2 px-3 py-3 cursor-pointer ${isActive ? (isChildrenExist ? 'text-primary' : 'border-r-2 border-r-primary bg-ucass-primary-200/50 text-primary') : 'text-gray-900/80'} ${child ? 'border-t border-gray-200 pl-10' : ''} ${!isEnabled ? 'text-gray-400 opacity-60' : ''}`}
       {...getRoutePrefetchHandlers(path)}
       onClick={handleClick}
     >
-      <Icon name={icon as IconType} className="h-6 w-6 p-0.5" />
-      <p className="truncate text-sm font-medium">{title}</p>
-      {!isEnabled && <span className="text-xs">🔒</span>}
+      <Icon name={icon as IconType} className="vm-nav-ic h-6 w-6 p-0.5" />
+      <p className="vm-nav-label truncate text-sm font-medium">{title}</p>
+      {!isEnabled && <span className="vm-nav-lock text-xs">🔒</span>}
     </div>
   );
 };

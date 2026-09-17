@@ -118,7 +118,6 @@ const AdminHome = () => {
     <section className="mcm-adminhome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="mcm-adminhome-head">
         <div>
-          <div className="mcm-adminhome-eyebrow">Admin</div>
           <h1>Everything you administer</h1>
           <p>
             {allEntries.length} screens across {groups.length} areas. Only what your role can reach

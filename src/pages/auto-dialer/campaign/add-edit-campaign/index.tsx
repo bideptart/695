@@ -29,6 +29,7 @@ import { planCampaignTimerSeed } from '@/lib/campaign-timers';
 import { firstTabForPaths, tabsWithErrors, type CampaignTabKey } from '@/lib/campaign-wizard-tabs';
 import { knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
 import CustomSelect from '@/components/custom/custom-select';
+import './wizard-polish.css';
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -565,6 +566,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   return (
     <>
       <Spin
+        className="mcm-cw-spin"
         loading={
           isLoadingInventoryNumber ||
           isLoadingScriptListing ||
@@ -572,7 +574,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
           isFetchingCampaignDetail
         }
       >
-        <div className="flex h-full w-full flex-col gap-4 justify-between">
+        <div className="mcm-campaign-wizard flex h-full w-full flex-col gap-4 justify-between">
           {/* One labelled field, like every other field in this wizard.
               It used to be four large cards across the top, which had two
               faults: in edit mode they were drawn locked at half opacity, so
@@ -581,7 +583,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
               on every campaign the owner opened; and with nothing selected
               the same first card still read as chosen. A select shows one
               value or an honest placeholder, and it is keyboard-usable. */}
-          <div className="flex w-full flex-col gap-1 md:max-w-md">
+          <div className="mcm-cw-mode flex w-full flex-col gap-1 md:max-w-md">
             <CustomSelect
               label="Dialling mode"
               placeholder={
@@ -599,7 +601,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
               }}
               menuPlacement="auto"
             />
-            <p className="text-xs text-gray-500">
+            <p className="mcm-cw-mode-help text-xs text-gray-500">
               {CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod)?.description ||
                 (isEditMode
                   ? 'Opening the campaign to read which dialler it uses.'
@@ -611,7 +613,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
           </div>
 
           {campaignStatus === 'PROCESSING' && dialMethod !== DIALER_TYPE.INBOUND ? (
-            <div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <div className="mcm-cw-banner flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               <span>This campaign is running, so its settings are locked. Pause it to make changes; start it again when done.</span>
               <Button type="button" variant="secondary" size="sm" className="shadow-none whitespace-nowrap" disabled={isPausing} onClick={() => mutatePause({ campaignId: campaignData?._id, campaignStatus: 'PAUSE' })}>
                 {isPausing ? 'Pausing…' : 'Pause and edit'}
@@ -620,23 +622,23 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
           ) : leadEditLock(campaignStatus, dialMethod).locked ? (
             /* Completed: say what it keeps rather than leaving dead
                controls unexplained. */
-            <p className="text-xs text-gray-500">{leadEditLock(campaignStatus, dialMethod).reason}</p>
+            <p className="mcm-cw-status-note text-xs text-gray-500">{leadEditLock(campaignStatus, dialMethod).reason}</p>
           ) : campaignStatus && campaignStatus !== 'NEW' ? (
             /* Paused. It used to say the number and the lead list were fixed
                for good once a campaign had started, which was both the old
                behaviour and the owner's complaint: a paused campaign can now
                change everything, which is the point of pausing it. */
-            <p className="text-xs text-gray-500">
+            <p className="mcm-cw-status-note text-xs text-gray-500">
               The campaign is paused, so everything can be changed, including its leads and its
               outgoing number. Start it again when you are done.
             </p>
           ) : null}
           <Tabs value={activeTab} onValueChange={handleTabChange} className="flex w-full">
-            <div className="w-full overflow-x-auto border-b border-gray-200">
-              <TabsList className="flex min-h-10 min-w-max rounded-none bg-transparent p-0 text-center text-sm font-semibold sm:min-w-full">
+            <div className="mcm-cw-steps w-full overflow-x-auto border-b border-gray-200">
+              <TabsList className="mcm-cw-steplist flex min-h-10 min-w-max rounded-none bg-transparent p-0 text-center text-sm font-semibold sm:min-w-full">
                 {Object.entries(CAMPAIGN_UPSERT_TAB_CONSTANT).map(([key, value]) => (
                   <TabsTrigger
-                    className="relative flex h-full flex-none gap-1 rounded-none border-b-2 bg-transparent px-4 text-xs font-semibold text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:flex-1 sm:justify-center sm:px-6 sm:text-sm"
+                    className="mcm-cw-step relative flex h-full flex-none gap-1 rounded-none border-b-2 bg-transparent px-4 text-xs font-semibold text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:flex-1 sm:justify-center sm:px-6 sm:text-sm"
                     key={key}
                     value={value}
                     title={
@@ -652,7 +654,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                     {tabsHoldingErrors.includes(key as CampaignTabKey) ? (
                       <span
                         aria-label="This step has something to fix"
-                        className="ml-0.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 align-middle"
+                        className="mcm-cw-step-alert ml-0.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 align-middle"
                       />
                     ) : null}
                   </TabsTrigger>
@@ -663,15 +665,21 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
           <FormProvider {...formInstance}>
             <form
               onSubmit={formInstance.handleSubmit(onSubmit)}
-              className="flex h-full w-full flex-col gap-4 justify-between"
+              className="mcm-cw-form flex h-full w-full flex-col gap-4 justify-between"
             >
               {stepLookUp?.[activeTab]}
-              <div className="flex flex-row items-center justify-between gap-2">
-                <Button variant={'transparent'} type="button" onClick={() => setDrawerState(false)}>
+              <div className="mcm-cw-footer flex flex-row items-center justify-between gap-2">
+                <Button
+                  className="mcm-cw-btn mcm-cw-btn--cancel"
+                  variant={'transparent'}
+                  type="button"
+                  onClick={() => setDrawerState(false)}
+                >
                   Cancel
                 </Button>
-                <div className="flex flex-row items-center gap-2">
+                <div className="mcm-cw-footer-actions flex flex-row items-center gap-2">
                   <Button
+                    className="mcm-cw-btn mcm-cw-btn--back"
                     variant={'outline'}
                     type="button"
                     onClick={handlePrev}
@@ -680,12 +688,22 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                     Prev
                   </Button>
                   {activeTab !== LAST_TAB && (
-                    <Button variant={'outline'} type="button" onClick={handleNext}>
+                    <Button
+                      className="mcm-cw-btn mcm-cw-btn--next"
+                      variant={'outline'}
+                      type="button"
+                      onClick={handleNext}
+                    >
                       Next
                     </Button>
                   )}
                   {activeTab === LAST_TAB && (
-                    <Button variant={'primary'} type="submit" disabled={isPendingAddCampaign}>
+                    <Button
+                      className="mcm-cw-btn mcm-cw-btn--save"
+                      variant={'primary'}
+                      type="submit"
+                      disabled={isPendingAddCampaign}
+                    >
                       {/* "Launch" promised a campaign that starts dialling and
                           delivered a saved campaign on a page whose only
                           primary button is "Start campaign". Say what the

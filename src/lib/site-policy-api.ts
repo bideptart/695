@@ -33,6 +33,7 @@ export interface OfficePolicyRow {
 }
 
 export type OfficePolicyRows = Partial<Record<OfficePolicySection, OfficePolicyRow>>;
+export type CompanyOfficePolicyRows = Record<string, OfficePolicyRows>;
 
 const quietPost = (url: string, data: any = {}) =>
   apiClient({ method: 'POST', url, data, hideToastOnError: true } as CustomAxiosRequestConfig);
@@ -60,6 +61,24 @@ export const listOfficePolicies = async (siteUuid: string): Promise<OfficePolicy
   return rows;
 };
 
+export const listCompanyOfficePolicies = async (): Promise<CompanyOfficePolicyRows> => {
+  const response = await quietPost('/api/site/policy/company');
+  const result = unwrapResult(response);
+  const sites = result?.sites && typeof result.sites === 'object' ? result.sites : {};
+  const output: CompanyOfficePolicyRows = {};
+
+  Object.entries(sites).forEach(([siteUuid, sections]) => {
+    const rows: OfficePolicyRows = {};
+    OFFICE_POLICY_SECTIONS.forEach((section) => {
+      const row = asRow((sections as any)?.[section]);
+      if (row) rows[section] = row;
+    });
+    output[siteUuid] = rows;
+  });
+
+  return output;
+};
+
 export interface SaveOfficePolicyInput {
   siteUuid: string;
   section: OfficePolicySection;
@@ -82,6 +101,43 @@ export const saveOfficePolicy = async ({
   const row = asRow(result?.row);
   if (!row) throw new Error('The saved office policy could not be read back.');
   return row;
+};
+
+export interface BulkOfficePolicyChange {
+  site_uuid: string;
+  section: OfficePolicySection;
+  settings: any;
+  version: number;
+}
+
+export interface BulkOfficePolicyResult {
+  site_uuid: string;
+  section: OfficePolicySection;
+  ok: boolean;
+  changed?: boolean;
+  row?: OfficePolicyRow;
+  event_id?: string | null;
+  status?: number;
+  message?: string;
+  conflict?: boolean;
+  current?: OfficePolicyRow | null;
+}
+
+export const bulkSaveOfficePolicies = async (
+  changes: BulkOfficePolicyChange[],
+): Promise<{ correlation_id: string; results: BulkOfficePolicyResult[] }> => {
+  const response = await quietPost('/api/site/policy/bulk', { changes });
+  const result = unwrapResult(response);
+  return {
+    correlation_id: `${result?.correlation_id || ''}`,
+    results: Array.isArray(result?.results)
+      ? result.results.map((item: any) => ({
+          ...item,
+          row: item?.row ? asRow(item.row) : undefined,
+          current: item?.current ? asRow(item.current) : undefined,
+        }))
+      : [],
+  };
 };
 
 export const isOfficePolicyConflict = (error: any): boolean =>

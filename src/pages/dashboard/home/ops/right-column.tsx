@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Ic } from '@/components/mcm/icons';
+import { useOpsAccess } from './range';
 
 /**
  * Right column (sheet 3): Needs attention, Team, Activity. Every line comes
@@ -52,6 +54,17 @@ export const NeedsAttention = ({
       : belowGoal
         ? { text: 'Below goal', tone: 'warn' }
         : { text: 'All clear', tone: 'ok' };
+  const navigate = useNavigate();
+  const access = useOpsAccess();
+  const action = !hasQueues
+    ? { text: 'Create a queue', to: '/admin-settings/phone/queues' }
+    : waiting
+      ? access.monitoring
+        ? { text: 'Watch live', to: '/monitoring' }
+        : { text: 'Open Performance', to: '/performance' }
+      : belowGoal
+        ? { text: 'Open Performance', to: '/performance' }
+        : null;
   const body = !hasQueues
     ? 'No queues to watch yet. Anything that needs you — callers waiting, a queue under its goal — shows up here.'
     : waiting
@@ -62,18 +75,50 @@ export const NeedsAttention = ({
         ? `${belowGoal.name} is at ${Math.round(belowGoal.sla)}% service level, under the ${goalText} goal.`
         : 'Every queue is meeting its goal and nobody is waiting.';
   return (
-    <section className="ops-card h3-rise" aria-label="Needs attention">
+    <section
+      className={`ops-card ops-attention h3-rise${badge ? ` is-${badge.tone}` : ''}`}
+      aria-label="Needs attention"
+    >
       <div className="ops-card-head">
-        <h3>Needs attention</h3>
+        <h3 className="ops-with-icon">
+          <span className="ops-card-icon" aria-hidden="true">
+            <Ic n={badge?.tone === 'ok' ? 'check' : 'alert'} size={15} />
+          </span>
+          Needs attention
+        </h3>
         {badge ? <span className={`ops-badge ${badge.tone}`}>{badge.text}</span> : null}
       </div>
       <p className="ops-body">{body}</p>
+      {action ? (
+        <button type="button" className="ops-card-action" onClick={() => navigate(action.to)}>
+          {action.text}
+          <Ic n="chev" size={12} />
+        </button>
+      ) : null}
     </section>
   );
 };
 
-export const Team = ({ members }: { members: TeamMember[] }) => {
+type TeamFilter = 'all' | 'online' | 'call';
+
+export const Team = ({
+  members,
+  myExtension,
+  isRegistered,
+  dial,
+}: {
+  members: TeamMember[];
+  myExtension?: string;
+  isRegistered: boolean;
+  dial: (target: string) => unknown;
+}) => {
   const navigate = useNavigate();
+  const [filter, setFilter] = useState<TeamFilter>('all');
+  const counts = {
+    all: members.length,
+    online: members.filter((m) => m.isOnline || m.isOnCall).length,
+    call: members.filter((m) => m.isOnCall).length,
+  };
   const sorted = [...members].sort(
     (a, b) =>
       Number(b.isOnCall) - Number(a.isOnCall) ||
@@ -88,10 +133,36 @@ export const Team = ({ members }: { members: TeamMember[] }) => {
           All {members.length}
         </button>
       </div>
+      <div className="ops-tabs ops-team-tabs" role="tablist" aria-label="Filter team">
+        {(
+          [
+            ['all', 'All'],
+            ['online', 'Online'],
+            ['call', 'On a call'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={filter === key}
+            className={filter === key ? 'is-on' : ''}
+            onClick={() => setFilter(key)}
+          >
+            {label}
+            <span className="ops-mono">{counts[key]}</span>
+          </button>
+        ))}
+      </div>
       {sorted.length ? (
         <ul className="ops-team">
-          {sorted.slice(0, 5).map((member) => {
+          {sorted
+            .filter((m) => (filter === 'all' ? true : filter === 'call' ? m.isOnCall : m.isOnline || m.isOnCall))
+            .slice(0, 6)
+            .map((member) => {
             const state = member.isOnCall ? 'call' : member.isOnline ? 'available' : 'offline';
+            const isMe = Boolean(myExtension && member.extension === myExtension);
+            const canCall = Boolean(member.extension) && isRegistered && !isMe;
             return (
               <li key={`${member.extension}-${member.name}`}>
                 <span className="ops-avatar" aria-hidden="true">
@@ -103,8 +174,22 @@ export const Team = ({ members }: { members: TeamMember[] }) => {
                   {member.extension ? <span className="d ops-mono">ext {member.extension}</span> : null}
                 </span>
                 <span className={`ops-presence ${state}`}>
-                  {state === 'call' ? 'On a call' : state === 'available' ? 'Available' : 'Offline'}
+                  {isMe ? 'You' : state === 'call' ? 'On a call' : state === 'available' ? 'Available' : 'Offline'}
                 </span>
+                {member.extension && !isMe ? (
+                  <button
+                    type="button"
+                    className="ops-callbtn ops-team-call"
+                    disabled={!canCall}
+                    aria-label={`Call ${member.name}`}
+                    title={!isRegistered ? "Your phone isn't connected yet" : `Call ext ${member.extension}`}
+                    onClick={() => canCall && member.extension && dial(member.extension)}
+                  >
+                    <Ic n="phone" size={13} />
+                  </button>
+                ) : (
+                  <span className="ops-team-call-slot" aria-hidden="true" />
+                )}
               </li>
             );
           })}
@@ -112,6 +197,9 @@ export const Team = ({ members }: { members: TeamMember[] }) => {
       ) : (
         <p className="ops-body">Nobody on the roster yet.</p>
       )}
+      {sorted.length && filter !== 'all' && !counts[filter] ? (
+        <p className="ops-body ops-team-empty">{filter === 'call' ? 'Nobody is on a call right now.' : 'Nobody is online right now.'}</p>
+      ) : null}
     </section>
   );
 };

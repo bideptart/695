@@ -57,9 +57,23 @@ export const buildPreferencesPayload = (
     ...restSettings
   }: any = formSettings || {};
 
+  /* The PIN now has its own private Set/Change action. The general form keeps
+     an empty placeholder instead of hydrating the secret into form state. A
+     normal Preferences save must therefore preserve the stored PIN; only a
+     non-empty PIN supplied deliberately is allowed to replace it. */
+  const storedVoicemail = parseSettings(storedSettings?.voicemail_pin);
+  const formVoicemail = parseSettings(restSettings?.voicemail_pin);
+  const enteredPin = String(formVoicemail?.value ?? '').trim();
+  const voicemailPin = {
+    ...storedVoicemail,
+    ...formVoicemail,
+    value: enteredPin || storedVoicemail?.value || '',
+  };
+
   const tempSettings = {
     ...storedSettings,
     ...restSettings,
+    voicemail_pin: voicemailPin,
     display_number: {
       incoming,
       masking: {

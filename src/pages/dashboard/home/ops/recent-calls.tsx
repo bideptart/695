@@ -105,7 +105,7 @@ const RecentCalls = ({
     .filter((i) =>
       filter === 'all' ? true : filter === 'inbound' ? i.kind === 'inbound' || i.kind === 'missed' : i.kind === filter,
     )
-    .slice(0, 8);
+    .slice(0, 10);
 
   return (
     <section className="ops-card ops-recent h3-rise" aria-label="Recent calls">

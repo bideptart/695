@@ -2,7 +2,7 @@ import { Icon, IconName } from '@/assets/icons/icon';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import SideDrawer from '@/components/custom/side-drawer';
 import TableManager from '@/components/custom/table-manager';
-import { deleteAddress, getAddressesList, updateAddress, uploadAddressProof } from '@/services/api';
+import { createAddress, deleteAddress, getAddressesList, updateAddress, uploadAddressProof } from '@/services/api';
 import { useState } from 'react';
 import CreateNewAddress from './create-new-address';
 import AlertConfirm from '@/components/custom/alert-confirm';
@@ -17,13 +17,14 @@ const Addresses = ({ search }: { search: string }) => {
   const [rowData, setRowData] = useState<any>(null);
   const [drawerState, setDrawerState] = useState({
     editAddress: false,
+    addAddress: false,
   });
   const [modalState, setModalState] = useState({
     deleteAddress: false,
   });
   const queryClient: any = useQueryClient();
   const handleDrawerClose = () => {
-    setDrawerState((prev) => ({ ...prev, editAddress: false }));
+    setDrawerState((prev) => ({ ...prev, editAddress: false, addAddress: false }));
     setRowData(null);
   };
   const handleModalClose = () => {
@@ -37,6 +38,11 @@ const Addresses = ({ search }: { search: string }) => {
     mode: 'onChange',
   });
   const { handleSubmit, getValues } = formInstance;
+  const handleAddAddress = () => {
+    formInstance.reset(initialState);
+    setRowData({ isEdit: false, formData: {} });
+    setDrawerState((prev) => ({ ...prev, addAddress: true }));
+  };
   const { mutate: mutateUpload, isPending: isUploadProofPending } = useMutation({
     mutationKey: ['uploadAddressProof'],
     mutationFn: uploadAddressProof,
@@ -73,7 +79,30 @@ const Addresses = ({ search }: { search: string }) => {
     },
   });
 
-  const isLoading = [isUpdateAddressPending, isUploadProofPending].some((v) => v);
+  const { mutate: mutateCreateAddress, isPending: isCreateAddressPending } = useMutation({
+    mutationKey: ['createAddress'],
+    mutationFn: createAddress,
+    onSuccess: ({ data }: any) => {
+      const { identity_id: identityId = '', address_id: addressId = '' } = data?.data?.result?.rows || {};
+      const files = getValues('addressProofs') || [];
+      const proofFiles = files.filter((item: any) => item?.file instanceof File);
+      if (proofFiles.length) {
+        const formData = new FormData();
+        proofFiles.forEach((item: any) => {
+          formData.append('identity_address_proof', item.file);
+          formData.append('proof_type_id[]', item.proof_type_id?.value);
+        });
+        formData.append('type', 'address');
+        formData.append('address_id', addressId);
+        formData.append('identity_id', identityId);
+        mutateUpload(formData);
+      }
+      queryClient.invalidateQueries({ queryKey: ['getAddressesList'] });
+      handleDrawerClose();
+    },
+  });
+
+  const isLoading = [isUpdateAddressPending, isCreateAddressPending, isUploadProofPending].some((v) => v);
   const { mutateAsync: mutateDeleteAddress, isPending: isDeleteAddressPending } = useMutation({
     mutationKey: ['deleteAddress'],
     mutationFn: deleteAddress,
@@ -189,19 +218,24 @@ const Addresses = ({ search }: { search: string }) => {
     // console.log(requirements_country, requirements_type, number_type);
     const payload = {
       ...rest,
-      identity_id: rowData?.isEdit ? rowData?.formData?.identity_id : rowData?.formData?.id,
-      address_id: rowData?.isEdit ? rowData?.formData?.address_id : rowData?.formData?.id,
+      identity_id: rowData?.isEdit ? rowData?.formData?.identity_id : (rest as any)?.identity_id?.value,
       country: country?.value,
       state: address_state,
       description: addressDescription,
       proofs: addressProofs,
-      ...(rowData?.isEdit && { uuid: rowData?.id }),
     };
-    mutateUpdateAddress(payload);
+    if (rowData?.isEdit) {
+      mutateUpdateAddress({ ...payload, address_id: rowData?.formData?.address_id, uuid: rowData?.id });
+    } else {
+      mutateCreateAddress(payload);
+    }
   };
   return (
     <div>
       <div className="w-ful p-3 flex flex-col gap-2">
+        <div className="flex justify-end">
+          <Button type="button" onClick={handleAddAddress}>Add address</Button>
+        </div>
         <TableManager
           {...{
             columns,
@@ -214,11 +248,11 @@ const Addresses = ({ search }: { search: string }) => {
           }}
         />
       </div>
-      {drawerState.editAddress && (
+      {(drawerState.editAddress || drawerState.addAddress) && (
         <SideDrawer
           width="min(1040px, 84vw)"
-          title="Edit Address"
-          isOpen={drawerState.editAddress}
+          title={drawerState.editAddress ? 'Edit Address' : 'Add Address'}
+          isOpen={drawerState.editAddress || drawerState.addAddress}
           isTab={false}
           handleClose={handleDrawerClose}
           content={
@@ -229,7 +263,7 @@ const Addresses = ({ search }: { search: string }) => {
                   Cancel
                 </Button>
                 <Button disabled={isLoading} variant="outline" type="submit" className="min-w-32">
-                  {isLoading && <Loader variant="blue" />}Update
+                  {isLoading && <Loader variant="blue" />}{drawerState.editAddress ? 'Update' : 'Add address'}
                 </Button>
               </div>
             </form>

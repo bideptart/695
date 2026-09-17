@@ -72,7 +72,7 @@ const AddDncModal: FC<DispositionProps> = ({ modalState, setModalState, editdata
   return (
     <Dialog open={modalState} onOpenChange={(val) => setModalState(val)}>
       <DialogContent
-        className="sm:w-1/2  md:w-1/4 w-full p-3 max-h-[99%] overflow-y-auto"
+        className="mcm-campaign-admin-dialog sm:w-1/2  md:w-1/4 w-full p-3 max-h-[99%] overflow-y-auto"
         showCloseButton={false}
       >
         <form
@@ -80,7 +80,7 @@ const AddDncModal: FC<DispositionProps> = ({ modalState, setModalState, editdata
           className="w-full flex flex-col gap-3 justify-between h-full"
         >
           <div className="flex flex-col gap-1.5  text-900/80">
-            <div className="font-semibold truncate text-md flex items-center justify-between">
+            <div className="mcm-cadm-dialog-title font-semibold truncate text-md flex items-center justify-between">
               {editdata ? 'Update Personal DNC' : 'Add Personal DNC'}
               <div
                 onClick={() => setModalState(false)}

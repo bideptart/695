@@ -82,7 +82,7 @@ const AddToDncControl: FC<AddToDncControlProps> = ({ contact }) => {
   if (!phone) return null;
 
   return (
-    <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2">
+    <div className="mcm-rc-dnc flex w-full items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2">
       <div className="flex flex-col">
         <p className="text-sm font-semibold text-red-900">Do-Not-Call request</p>
         <p className="text-xs text-red-800">

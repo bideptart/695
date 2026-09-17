@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useUser } from '@/hooks/use-user';
 import DialpadTranscriptManager from '@/components/dialpad/components/dialpad-transcript-manager';
 import { ConsoleIconSprite } from './icons';
@@ -10,6 +10,7 @@ import { useCallLogRefresh } from './use-call-log-refresh';
 import { useCallerName } from './use-caller-name';
 import { checklistState, scoreSentiment, talkRatio, toConsoleTurns } from './copilot-adapter';
 import './console.css';
+import './console-polish.css';
 
 /**
  * MCM Unified Console — phone console.
@@ -30,7 +31,7 @@ const PhoneConsole = () => {
 
   /* A call placed from this page did not show up in the list beside it until
      the query happened to refetch. This watches for hangup and refreshes. */
-  useCallLogRefresh();
+  const pendingCalls = useCallLogRefresh();
   const [selectedCall, setSelectedCall] = useState<ConsoleCallRow | null>(null);
   /* A row stands for every call to a number; this is the one call inside it the
      panel should describe. Cleared whenever the row changes, so the panel never
@@ -43,6 +44,15 @@ const PhoneConsole = () => {
     leg: any;
     at: number;
   } | null>(null);
+
+  /* The list refetches when cdr-ingest publishes a completed call. Keep the
+     already-open conversation on that freshly returned row too; otherwise the
+     left column can say 16 calls while the middle column remains frozen at 15. */
+  const refreshSelectedCall = useCallback((row: ConsoleCallRow) => {
+    setSelectedCall(row);
+    setSelectedLeg(null);
+    setPanelRequest(null);
+  }, []);
 
   const agentName =
     `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'You';
@@ -73,6 +83,8 @@ const PhoneConsole = () => {
       <div className="phone-grid">
         <CallListColumn
           selectedId={selectedCall?.id || null}
+          selectedCall={selectedCall}
+          onSelectedRefresh={refreshSelectedCall}
           onSelect={(row) => {
             setSelectedCall(row);
             setSelectedLeg(null);
@@ -86,6 +98,7 @@ const PhoneConsole = () => {
             setPanelRequest(null);
           }}
           liveNumber={session?.remoteNumber}
+          pendingCalls={pendingCalls}
         />
         <StageColumn
           state={state}

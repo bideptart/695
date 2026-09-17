@@ -11,6 +11,7 @@ import {
 import { IconType } from '@/assets/icons/type';
 import { useUser } from '@/hooks/use-user';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
+import './sidebar-polish.css';
 export interface MenuItem {
   label: string;
   value: string;
@@ -137,8 +138,8 @@ const CampaignSidebar: FC = () => {
     manualActiveItem?.pathname === pathname ? manualActiveItem.value : activeItem;
 
   return (
-    <div className="flex w-full overflow-auto lg:h-[calc(100vh_-_8.5rem)] lg:flex-col">
-      <div className="flex h-full min-w-max flex-row divide-x divide-gray-200 lg:min-w-0 lg:flex-col lg:divide-x-0 lg:divide-y">
+    <div className="mcm-cmpnav flex w-full overflow-auto lg:h-[calc(100vh_-_8.5rem)] lg:flex-col">
+      <div className="mcm-cmpnav-list flex h-full min-w-max flex-row divide-x divide-gray-200 lg:min-w-0 lg:flex-col lg:divide-x-0 lg:divide-y">
         {campaignMenuItems(features, IS_ADMIN)?.map(
           ({ type, icon = '', path, label, children, value, enabled }, index: number) => {
             const isActive = value === activeItem;
@@ -190,7 +191,7 @@ const Tile = ({ label, path, icon, children, extraPaths = [], enabled }: any) =>
   const isChildrenExist = Boolean(children && children?.length);
   return (
     <div
-      className={`flex h-12 min-w-max items-center gap-2 px-3 cursor-pointer lg:h-14 lg:w-full lg:min-w-0 ${
+      className={`mcm-cmpnav-item${isActive ? ' is-active' : ''}${!isEnabled ? ' is-locked' : ''} flex h-12 min-w-max items-center gap-2 px-3 cursor-pointer lg:h-14 lg:w-full lg:min-w-0 ${
         isActive
           ? isChildrenExist
             ? 'text-primary'

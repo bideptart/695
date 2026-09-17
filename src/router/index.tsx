@@ -52,6 +52,9 @@ const CompanyInfo = lazy(() => import('@/pages/admin-settings/company'));
    permission the list is, not by the phone-system one. */
 const LocationManagement = lazy(() => import('@/pages/admin-settings/company/location-management'));
 const OfficePolicy = lazy(() => import('@/pages/admin-settings/company/office-policy'));
+const VoicemailPinRollout = lazy(
+  () => import('@/pages/admin-settings/company/voicemail-pin-rollout'),
+);
 const CaptainPlayground = lazy(() => import('@/pages/admin-settings/captain/playground'));
 const CaptainAssistants = lazy(() => import('@/pages/admin-settings/captain/assistants'));
 const CaptainDocuments = lazy(() => import('@/pages/admin-settings/captain/documents'));
@@ -714,6 +717,15 @@ export const router = createBrowserRouter([
                   <ProtectedRoute
                     element={<LocationManagement />}
                     guard={{ permission: 'account_setting.access.SITE.action.view' }}
+                  />
+                ),
+              },
+              {
+                path: 'voicemail-pin-rollout',
+                element: (
+                  <ProtectedRoute
+                    element={<VoicemailPinRollout />}
+                    guard={{ permission: 'account_setting.access.SITE.action.edit' }}
                   />
                 ),
               },

@@ -10,6 +10,8 @@ const service = fs.readFileSync(path.join(root, "default-api/src/services/SitePo
 const lock = fs.readFileSync(path.join(root, "default-api/src/middlewares/CompanyPolicyLock.ts"), "utf8");
 const company = fs.readFileSync(path.join(root, "default-api/src/services/CompanyPolicyService.ts"), "utf8");
 const migration = fs.readFileSync(path.join(root, "default-api/migrations/20260917190000-central-office-policy.js"), "utf8");
+const controller = fs.readFileSync(path.join(root, "default-api/src/controllers/SitePolicyController.ts"), "utf8");
+const route = fs.readFileSync(path.join(root, "default-api/src/routers/siteRoute.ts"), "utf8");
 
 test("office save is tenant-scoped, versioned, audited and outboxed atomically", () => {
   assert.match(service, /sequelize\.transaction/);
@@ -38,4 +40,21 @@ test("migration has independent current and immutable history stores", () => {
   assert.match(migration, /site_policy_sections_site_section_uq/);
   assert.match(migration, /site_policy_history_site_section_version_uq/);
   assert.match(migration, /requires the existing domain_outbox migration/);
+});
+
+test("company office management lists tenant policies and accepts one bulk command", () => {
+  assert.match(service, /static listCompany/);
+  assert.match(service, /p\.company_uuid = \?/);
+  assert.match(service, /s\.deleted_at is null/);
+  assert.match(service, /static bulkSave/);
+  assert.match(service, /at most 300 section updates/);
+  assert.match(service, /Duplicate office policy update/);
+  assert.match(service, /correlationId/);
+  assert.match(service, /sanitizeSectionSettings/);
+  assert.match(service, /voicemail_to_text/);
+  assert.match(controller, /public async listCompany/);
+  assert.match(controller, /public async bulkSave/);
+  assert.match(route, /['"]\/policy\/company['"]/);
+  assert.match(route, /['"]\/policy\/bulk['"]/);
+  assert.match(route, /RequirePermission\(`\$\{SITES\}\.edit`/);
 });

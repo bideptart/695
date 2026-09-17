@@ -116,8 +116,8 @@ const BasicInformation: FC<any> = ({
   }, [selectedGroupIds, leadGroupOptions, belongsToIcons]);
 
   return (
-    <div className="flex lg:h-[calc(100vh_-_22.5rem)] flex-col gap-6 overflow-auto pr-1">
-      <div className="flex w-full flex-col gap-6 md:flex-row">
+    <div className="mcm-cw-body mcm-cw-body--campaign flex lg:h-[calc(100vh_-_22.5rem)] flex-col gap-6 overflow-auto pr-1">
+      <div className="mcm-cw-card mcm-cw-row flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">
           <Input
             label="Name"
@@ -145,7 +145,7 @@ const BasicInformation: FC<any> = ({
           />
         </div>
       </div>
-      <div className="flex w-full flex-col gap-6 md:flex-row">
+      <div className="mcm-cw-card mcm-cw-row flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">
           {/* One outgoing number by default: the customer recognises it and
               every callback lands on one rule. Rotation between several
@@ -169,7 +169,7 @@ const BasicInformation: FC<any> = ({
             error={(errors as any)?.callerId?.message}
             menuPlacement="auto"
           />
-          <div className="flex items-center gap-2 pt-1">
+          <div className="mcm-cw-inline-toggle flex items-center gap-2 pt-1">
             <Switch
               disabled={leadLock.locked}
               checked={rotateCallerId}
@@ -189,13 +189,13 @@ const BasicInformation: FC<any> = ({
           {/* An inbound campaign has no leads column, so its locked number
               gets the explanation here instead of nowhere. */}
           {leadLock.locked && isInbound ? (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800">
+            <p className="mcm-cw-alert rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800">
               {leadLock.reason}
             </p>
           ) : null}
         </div>
         {isInbound ? (
-          <div className="flex flex-col gap-1.5 w-full justify-center">
+          <div className="mcm-cw-aside flex flex-col gap-1.5 w-full justify-center">
             <p className="text-sm text-gray-700">
               An inbound campaign dials nobody. Calls to the number above go to the team you pick on the next
               step; leads are not needed.
@@ -225,13 +225,13 @@ const BasicInformation: FC<any> = ({
           {/* A dead control has to say why it is dead. */}
           {leadLock.locked ? (
             <p
-              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
+              className="mcm-cw-alert rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
               data-testid="lead-edit-locked"
             >
               {leadLock.reason}
             </p>
           ) : null}
-          <div className="flex items-center justify-between gap-2">
+          <div className="mcm-cw-upload-row flex items-center justify-between gap-2">
             <p className="text-xs text-gray-500">No list yet? Upload a file with a phone column and it becomes a list here.</p>
             <Button
               type="button"
@@ -259,7 +259,7 @@ const BasicInformation: FC<any> = ({
         </div>
         )}
       </div>
-      <div className="flex w-full flex-col gap-6 md:flex-row">
+      <div className="mcm-cw-card mcm-cw-row flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">
           <Input
             label="Description"

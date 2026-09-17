@@ -75,6 +75,13 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           visible: Boolean(features?.plan_features?.account_setting?.access?.SITE?.action?.view),
         },
         {
+          title: 'Voicemail PIN rollout',
+          path: '/admin-settings/company/voicemail-pin-rollout',
+          icon: 'SecurityCheckLine',
+          enabled: IS_ADMIN || IS_ACCOUNT_ADMIN,
+          visible: IS_ADMIN || IS_ACCOUNT_ADMIN,
+        },
+        {
           /* The company's handsets and who each belongs to. Beside locations,
              not under People: a room phone has no person, and the reference
              products keep phones with the office for the same reason. */

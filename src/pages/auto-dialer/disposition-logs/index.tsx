@@ -11,6 +11,7 @@ import { getDispositionLogSingleSummary, getDispositionLogsSummary } from '@/ser
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
+import '../campaign-admin-polish.css';
 
 const DispositionLogs = () => {
   const [openDisposition, setOpenDisposition] = useState<any>(null);
@@ -172,10 +173,10 @@ const DispositionLogs = () => {
   };
 
   return (
-    <div className="flex flex-col w-full">
-      <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
+    <div className="mcm-cadm mcm-cadm--dispo-logs flex flex-col w-full">
+      <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
         <div
-          className={`flex gap-2 items-center ${openDisposition?.dispositionId ? 'cursor-pointer' : ''}`}
+          className={`mcm-cadm-back flex gap-2 items-center ${openDisposition?.dispositionId ? 'cursor-pointer' : ''}`}
           onClick={() => {
             if (openDisposition && openDisposition?.dispositionId) {
               setOpenDisposition(null);
@@ -185,7 +186,7 @@ const DispositionLogs = () => {
           {openDisposition?.count && openDisposition?.dispositionId && (
             <ArrowLeft className="w-6 h-5" />
           )}
-          <h3 className="text-gray-900 font-semibold text-lg">
+          <h3 className="mcm-cadm-title text-gray-900 font-semibold text-lg">
             {openDisposition?.count && openDisposition?.dispositionId
               ? openDisposition?.dispositionName
               : 'Disposition Logs'}
@@ -193,7 +194,7 @@ const DispositionLogs = () => {
         </div>
       </div>
       {openDisposition?.count && openDisposition?.dispositionId ? (
-        <div className="w-full h-full p-3 flex flex-col gap-2 ">
+        <div className="mcm-cadm-body w-full h-full p-3 flex flex-col gap-2 ">
           <TableManager
             {...{
               columns: columns,
@@ -213,9 +214,9 @@ const DispositionLogs = () => {
           />
         </div>
       ) : (
-        <div className="p-3 flex flex-col gap-3">
+        <div className="mcm-cadm-body p-3 flex flex-col gap-3">
           <div className="flex justify-between items-center">
-            <p className="text-gray-900 font-semibold text-md flex items-center  gap-1 ">
+            <p className="mcm-cadm-section-title text-gray-900 font-semibold text-md flex items-center  gap-1 ">
               Campaign Dispositions
             </p>
             <div>
@@ -243,29 +244,29 @@ const DispositionLogs = () => {
             </div>
           </div>
 
-          <div className="bg-white border border-gray-200 rounded-xl py-3 px-2 overflow-auto h-[calc(100vh-12.5rem)]">
+          <div className="mcm-cadm-panel bg-white border border-gray-200 rounded-xl py-3 px-2 overflow-auto h-[calc(100vh-12.5rem)]">
             {isLoading ? (
               <div className="flex items-center justify-center h-full">
                 <Loader variant="blue" />
               </div>
             ) : (
-              <div className="flex flex-wrap gap-y-2.5">
+              <div className="mcm-cadm-dgrid flex flex-wrap gap-y-2.5">
                 {DispositionLogsSummary &&
                   DispositionLogsSummary?.map((disposition: any, index: number) => (
                     <div
-                      className={`w-1/3 px-1.5 ${disposition?.count > 0 ? 'cursor-pointer' : ''} `}
+                      className={`mcm-cadm-dcell w-1/3 px-1.5 ${disposition?.count > 0 ? 'cursor-pointer' : ''} `}
                       key={index}
                       onClick={() => handleDispositionClick(disposition)}
                     >
-                      <div className="flex justify-between border border-gray-200 rounded-md w-full p-3 gap-1 bg-white">
+                      <div className="mcm-cadm-dcard flex justify-between border border-gray-200 rounded-md w-full p-3 gap-1 bg-white">
                         <div className="flex flex-col gap-1">
                           <p
-                            className="font-semibold text-gray-900 truncate text-sm"
+                            className="mcm-cadm-dname-log font-semibold text-gray-900 truncate text-sm"
                             style={{ color: disposition?.agentDisposition?.colorCode }}
                           >
                             {disposition?.dispositionName}
                           </p>
-                          <h2 className="text-gray-700 truncate text-xl font-semibold">
+                          <h2 className="mcm-cadm-dcount text-gray-700 truncate text-xl font-semibold">
                             {disposition?.count || 0}
                           </h2>
                         </div>

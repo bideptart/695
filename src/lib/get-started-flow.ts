@@ -13,6 +13,7 @@
 export type StartPath = 'trial' | 'buy' | 'free';
 
 export type StartStep =
+  | 'welcome'
   | 'account'
   | 'verify'
   | 'team'
@@ -40,6 +41,7 @@ export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean } 
 
 /** The labels the progress rail shows for a path. */
 export const RAIL_LABELS: Record<StartStep, string> = {
+  welcome: 'Account',
   account: 'Account',
   verify: 'Verify',
   team: 'Your team',
@@ -675,7 +677,7 @@ export const FLOW_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const serializeFlow = (flow: Omit<SavedFlow, 'savedAt'>): string =>
   JSON.stringify({ ...flow, form: { ...flow.form, password: '' }, savedAt: Date.now() });
 
-const STEPS: StartStep[] = ['account', 'verify', 'team', 'plan', 'payment', 'review', 'creating', 'number', 'done', 'exists'];
+const STEPS: StartStep[] = ['welcome', 'account', 'verify', 'team', 'plan', 'payment', 'review', 'creating', 'number', 'done', 'exists'];
 
 /** The saved flow, or null when there is none, it is too old, or it is not ours. */
 export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow | null => {
@@ -703,11 +705,12 @@ export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token
      way back to the form or the plan: the only steps left are setting up,
      which reads the server's status and moves on, and the finished screen. */
   if (ctx.token) return target === 'done' ? 'done' : 'creating';
+  if (target === 'welcome') return 'welcome';
   if (target === 'account' || target === 'exists' || target === 'verify') return 'account';
   if (target === 'team' || target === 'plan' || target === 'payment' || target === 'review') return ctx.verifiedEmail ? target : 'account';
   if (target === 'creating' || target === 'number') return ctx.token ? 'creating' : 'account';
   if (target === 'done') return ctx.token ? 'done' : 'account';
-  return 'account';
+  return 'welcome';
 };
 
 /** Where a reload lands. */
@@ -726,7 +729,7 @@ export const stepFromParam = (raw: unknown): StartStep | null => {
     entry. The first step carries no parameter. */
 export const withStep = (search: string, step: StartStep): string => {
   const q = new URLSearchParams(search);
-  if (step === 'account' || step === 'exists') q.delete('step');
+  if (step === 'welcome' || step === 'exists') q.delete('step');
   else q.set('step', step);
   const text = q.toString();
   return text ? `?${text}` : '';

@@ -52,8 +52,8 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="w-full sm:w-2/3 md:w-1/2 p-4 max-h-[90vh] overflow-y-auto" showCloseButton={false}>
-        <div className="flex items-center justify-between">
+      <DialogContent className="mcm-campaign-admin-dialog w-full sm:w-2/3 md:w-1/2 p-4 max-h-[90vh] overflow-y-auto" showCloseButton={false}>
+        <div className="mcm-cadm-dialog-head flex items-center justify-between">
           <div>
             <p className="font-semibold text-gray-900">Start a new script from</p>
             <p className="text-xs text-gray-500">
@@ -61,19 +61,19 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
               the customer’s name. Change anything you like once it opens.
             </p>
           </div>
-          <div onClick={onClose} className="cursor-pointer text-gray-500 opacity-70 hover:opacity-100">
+          <div onClick={onClose} className="mcm-cadm-dialog-close cursor-pointer text-gray-500 opacity-70 hover:opacity-100">
             <CloseIcon className="w-3 h-3" />
           </div>
         </div>
 
-        <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Built in</p>
+        <p className="mcm-cadm-eyebrow mt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Built in</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {STARTING_TEMPLATES.map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => pickBuiltIn(t)}
-              className="text-left rounded-xl border border-gray-200 p-3 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="mcm-cadm-starter text-left rounded-xl border border-gray-200 p-3 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-gray-900">{t.name}</span>
@@ -84,7 +84,7 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
           ))}
         </div>
 
-        <p className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Your templates</p>
+        <p className="mcm-cadm-eyebrow mt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Your templates</p>
         {isLoading ? (
           <p className="text-sm text-gray-500">Loading…</p>
         ) : saved.length === 0 ? (
@@ -98,7 +98,7 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
                 key={row._id}
                 type="button"
                 onClick={() => pickSaved(row)}
-                className="text-left rounded-xl border border-gray-200 p-3 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="mcm-cadm-starter text-left rounded-xl border border-gray-200 p-3 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-gray-900 truncate">{row.name}</span>

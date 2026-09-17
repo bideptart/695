@@ -1,0 +1,494 @@
+/* ============================================================
+   Phone console — visual polish (loaded after console.css).
+
+   Styling only: every class here already exists in the console's markup,
+   nothing changes what a control does. Kept in its own file so the base
+   stylesheet, which other work edits often, is not rewritten wholesale.
+   ============================================================ */
+
+/* ---- columns ---------------------------------------------------------- */
+.mcm-console .col.stage {
+  background:
+    radial-gradient(90% 60% at 50% 0%, rgba(37, 99, 235, 0.06), transparent 70%),
+    var(--ground);
+}
+.mcm-console .stage-inner {
+  gap: 14px;
+}
+.mcm-console .col.stage .card {
+  border-color: var(--line-2);
+  border-radius: 20px;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.04),
+    0 14px 32px -18px rgba(13, 21, 38, 0.18);
+}
+
+/* thin, quiet scrollbars in every scrolling column */
+.mcm-console .list,
+.mcm-console .pscroll,
+.mcm-console .stage-inner {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.mcm-console .list::-webkit-scrollbar,
+.mcm-console .pscroll::-webkit-scrollbar,
+.mcm-console .stage-inner::-webkit-scrollbar {
+  width: 6px;
+}
+.mcm-console .list::-webkit-scrollbar-thumb,
+.mcm-console .pscroll::-webkit-scrollbar-thumb,
+.mcm-console .stage-inner::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: var(--line);
+}
+
+/* ---- dialler ---------------------------------------------------------- */
+.mcm-console .eyebrow {
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+
+/* The number field: a real field, not bare text floating in the card. The
+   hint is set in the reading face and sized to fit; digits you type keep the
+   big tabular figures. */
+.mcm-console .dial-display {
+  height: 58px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 26px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+.mcm-console .dial-display:placeholder-shown {
+  font-family: var(--sans);
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.mcm-console .dial-display::placeholder {
+  color: var(--ink-4);
+  font-weight: 500;
+}
+.mcm-console .dial-display:hover {
+  border-color: var(--accent-edge);
+}
+.mcm-console .dial-display:focus,
+.mcm-console .dial-display:focus-visible {
+  border-color: var(--accent);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 4px var(--accent-wash);
+  outline: none;
+}
+/* The flag slots sit either side of the field; tuck them inside its edge. */
+.mcm-console .dial-flag-slot:first-child {
+  margin-right: -34px;
+  position: relative;
+  z-index: 1;
+  width: 34px;
+}
+.mcm-console .dial-flag-slot:last-child {
+  width: 0;
+}
+
+.mcm-console .keypad {
+  gap: 10px;
+}
+.mcm-console .key {
+  position: relative;
+  height: 58px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--surface), var(--surface-2));
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 1px 2px rgba(13, 21, 38, 0.06);
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    transform 0.08s ease,
+    background 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-console .key:hover {
+  border-color: var(--accent-edge);
+  background: linear-gradient(180deg, var(--surface), var(--accent-wash));
+  box-shadow: 0 6px 14px -8px rgba(37, 99, 235, 0.45);
+}
+.mcm-console .key:active {
+  transform: scale(0.96);
+  background: var(--accent-wash);
+  box-shadow: inset 0 2px 4px rgba(13, 21, 38, 0.08);
+}
+.mcm-console .key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-console .key b {
+  font-family: var(--sans);
+  font-size: 22px;
+  font-weight: 600;
+}
+.mcm-console .key i {
+  margin-top: 4px;
+  color: var(--ink-4);
+  font-size: 9px;
+}
+.mcm-console .key:hover b {
+  color: var(--accent-ink);
+}
+
+/* Call / clear row under the keypad. Calling is green everywhere a call
+   starts; grey until there is something to call. */
+.mcm-console .dial-actions > .btn {
+  height: 50px;
+  border-radius: 14px;
+  font-size: 14.5px;
+}
+.mcm-console .dial-actions > .btn.primary {
+  border: 0;
+  background: linear-gradient(180deg, #22c55e, #16a34a);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 10px 22px -10px rgba(22, 163, 74, 0.7);
+}
+.mcm-console .dial-actions > .btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #16a34a, #15803d);
+  transform: translateY(-1px);
+}
+.mcm-console .dial-actions > .btn.primary:disabled {
+  opacity: 1;
+  background: var(--surface-3);
+  color: var(--ink-4);
+  box-shadow: none;
+}
+.mcm-console .dial-actions > .btn.ghost {
+  width: 50px;
+  padding: 0;
+  flex: none;
+  background: var(--surface);
+}
+.mcm-console .dial-actions > .btn.ghost:hover {
+  border-color: var(--crit-wash);
+  background: var(--crit-wash);
+  color: var(--crit);
+}
+
+/* Caller ID chip in the card header */
+.mcm-console .col.stage .card .chip {
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 0 11px;
+}
+
+/* search suggestions above the keypad */
+.mcm-console .dres-row {
+  border-radius: 12px;
+}
+
+/* ready state card */
+.mcm-console .sect-title {
+  color: var(--ink-2);
+  font-size: 11px;
+  letter-spacing: 0.07em;
+}
+.mcm-console .sect-title svg {
+  color: var(--accent);
+}
+.mcm-console .kv {
+  align-items: center;
+  padding: 9px 0;
+}
+
+/* ---- call list -------------------------------------------------------- */
+.mcm-console .col.calls .col-title h2 {
+  font-size: 16px;
+}
+.mcm-console .seg {
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-3);
+}
+.mcm-console .seg button {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-console .seg button:hover:not(.on) {
+  color: var(--ink);
+}
+.mcm-console .seg button.on {
+  font-weight: 700;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.1),
+    0 0 0 1px rgba(13, 21, 38, 0.03);
+}
+.mcm-console .search-mini input {
+  height: 36px;
+  border-radius: 10px;
+  padding-left: 32px;
+  font-size: 13px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+.mcm-console .search-mini svg {
+  top: 10px;
+  left: 11px;
+}
+.mcm-console .search-mini input:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+  outline: none;
+}
+
+/* Rows float as soft cards inside the list instead of ruled lines. */
+.mcm-console .col.calls .list {
+  padding: 6px 6px 10px;
+}
+.mcm-console .call-row {
+  gap: 10px;
+  margin-bottom: 2px;
+  padding: 11px 8px;
+  border: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  border-radius: 14px;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.mcm-console .call-row:hover {
+  background: var(--surface-2);
+  border-color: var(--line-2);
+}
+.mcm-console .call-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.mcm-console .call-row.on {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-console .call-row.on::before {
+  top: 12px;
+  bottom: 12px;
+  left: -1px;
+  border-radius: 0 3px 3px 0;
+}
+.mcm-console .cr-av {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(13, 21, 38, 0.04);
+}
+.mcm-console .cr-name {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+/* A full international number never shortens (see .cr-name.is-num), so on a
+   narrow column the time drops under it instead of pushing the row wider. */
+.mcm-console .cr-top {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.mcm-console .cr-count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-console .call-row.on .cr-count {
+  background: var(--surface);
+  color: var(--accent-ink);
+}
+.mcm-console .cr-time {
+  color: var(--ink-4);
+  font-size: 11px;
+}
+.mcm-console .cr-num {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-console .cr-tags {
+  gap: 5px;
+  margin-top: 7px;
+}
+.mcm-console .tag {
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.mcm-console .cr-call {
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  transition:
+    opacity 0.12s ease,
+    background 0.15s ease,
+    transform 0.12s ease;
+}
+.mcm-console .call-row.on .cr-call {
+  opacity: 1;
+}
+.mcm-console .cr-call:hover {
+  transform: scale(1.06);
+}
+@media (hover: none) {
+  .mcm-console .cr-call {
+    opacity: 1;
+  }
+}
+
+/* ---- right panel ------------------------------------------------------ */
+.mcm-console .panel-tabs {
+  padding: 0 10px;
+}
+.mcm-console .ptab {
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+.mcm-console .ptab.on {
+  font-weight: 700;
+}
+.mcm-console .empty {
+  gap: 8px;
+  padding: 16px 20px;
+}
+.mcm-console .empty svg {
+  width: 22px;
+  height: 22px;
+  padding: 9px;
+  border-radius: 12px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  opacity: 1;
+  box-sizing: content-box;
+}
+.mcm-console .empty p {
+  max-width: 280px;
+  color: var(--ink-3);
+}
+.mcm-console .askdock {
+  padding: 12px 14px 14px;
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+}
+.mcm-console .askrow textarea {
+  height: 42px;
+  border-radius: 12px;
+  padding: 11px 12px;
+  font-size: 13px;
+}
+.mcm-console .sendbtn {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  box-shadow: 0 8px 18px -10px rgba(124, 58, 237, 0.7);
+  transition:
+    background 0.15s ease,
+    transform 0.12s ease;
+}
+.mcm-console .sendbtn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.mcm-console .sendbtn:disabled {
+  background: var(--surface-3);
+  color: var(--ink-4);
+  box-shadow: none;
+}
+.mcm-console .scopebtn {
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcm-console .key,
+  .mcm-console .cr-call,
+  .mcm-console .sendbtn {
+    transition: none;
+  }
+}
+
+/* ---- call list loading ------------------------------------------------ */
+.mcm-console .cr-skel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcm-console .cr-skel-note {
+  margin: 4px 4px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn-wash);
+  border-radius: 12px;
+  background: #fffaf2;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mcm-console .cr-skel-row {
+  display: flex;
+  gap: 10px;
+  padding: 12px 8px;
+}
+.mcm-console .cr-skel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.mcm-console .cr-skel {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%);
+  background-size: 200% 100%;
+  animation: mcmcSkel 1.2s linear infinite;
+}
+.mcm-console .cr-skel.av {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+.mcm-console .cr-skel.line {
+  height: 11px;
+}
+.mcm-console .cr-skel.line.short {
+  height: 9px;
+}
+.mcm-console .cr-skel.pill {
+  width: 70px;
+  height: 16px;
+  border-radius: 99px;
+}
+@keyframes mcmcSkel {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-console .cr-skel {
+    animation: none;
+  }
+}

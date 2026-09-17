@@ -1,0 +1,9 @@
+[Unit]
+Description=Start Unified CDR ingestion as soon as FreeSWITCH closes a CDR
+
+[Path]
+PathChanged=/opt/call-recordings/cdr
+Unit=cdr-ingest.service
+
+[Install]
+WantedBy=multi-user.target

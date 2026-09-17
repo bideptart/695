@@ -6,6 +6,7 @@ import { dropdownList } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { campaignTypeOptions } from '../campaign/const';
+import '../campaign-admin-polish.css';
 
 const CampaignLogs = () => {
   const [campaignType, setCampaignType] = useState<ISELECTVALUE>();
@@ -53,9 +54,9 @@ const CampaignLogs = () => {
 
   return (
     // <div className="flex flex-col w-full">
-    <div className="flex flex-col w-full">
-      <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-        <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">Campaign Logs</p>
+    <div className="mcm-cadm mcm-cadm--stats flex flex-col w-full">
+      <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
+        <p className="mcm-cadm-title text-gray-900 font-semibold text-lg flex items-center gap-1">Campaign Logs</p>
         <div className="flex items-center gap-2 filters">
           <CustomSelect
             isClearable
@@ -129,7 +130,7 @@ const CampaignLogs = () => {
           )}
         </div>
       </div>
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 p-3">
+      <div className="mcm-cadm-kpis grid grid-cols-3 sm:grid-cols-6 gap-3 p-3">
         {[
           { label: 'Total Contacts', keys: ['totalCall', 'totalContacts'] },
           { label: 'Dialed', keys: ['DialedCall', 'dialedCall', 'dialed'] },
@@ -147,20 +148,20 @@ const CampaignLogs = () => {
             <div
               key={card.label}
               onClick={() => setSelectedCard(card.label)}
-              className={`rounded-lg p-4 border flex flex-col items-center justify-center gap-1  transition-all cursor-pointer ${
+              className={`mcm-cadm-kpi rounded-lg p-4 border flex flex-col items-center justify-center gap-1  transition-all cursor-pointer ${
                 isSelected
                   ? // ? 'border-primary bg-primary/10 shadow-sm'
-                    'border-primary bg-primary/10 shadow-sm'
+                    'is-on border-primary bg-primary/10 shadow-sm'
                   : 'border-stone-300/50 bg-stone-200/30 hover:border-stone-400 hover:bg-stone-200/40'
               }`}
             >
               <span
-                className={`text-gray-900 font-semibold ${card.label === 'Total Contacts' ? 'text-base' : 'text-lg'}`}
+                className={`mcm-cadm-kpi-v text-gray-900 font-semibold ${card.label === 'Total Contacts' ? 'text-base' : 'text-lg'}`}
               >
                 {getCardValue(card.keys)}
               </span>
               <h3
-                className={`text-center text-sm font-medium ${isSelected ? 'text-slate-500' : 'text-slate-500'}`}
+                className={`mcm-cadm-kpi-k text-center text-sm font-medium ${isSelected ? 'text-slate-500' : 'text-slate-500'}`}
               >
                 {card.label}
               </h3>

@@ -16,9 +16,20 @@ Production API runtime: `/var/www/prod/tenant-api` on `104.194.8.181`.
 3. The phone-call response now includes `answer_stamp`, `end_stamp`, and
    `hangup_cause`, so the UI can distinguish an active connection from a
    completed call and show the switch's final termination reason.
+4. The response also includes `campaign_type` and `campaign_number_uuid` so
+   call outcomes can distinguish manual WebRTC attempts from campaign/dialler
+   agent-connect failures.
 
 The frontend separately renders direction and final outcome (`Connected`,
-`Completed`, `Busy`, `Cancelled`, `Rejected`, `No answer`, `Failed`, `Missed`)
+`Completed`, `Busy`, `Cancelled`, `Rejected`, `No answer`, `Failed`,
+`Missed inbound`, `Abandoned`)
 and formats CDR times in the same company timezone and 24-hour clock as the
 global header. `Connected` is reserved for an active call; an answered CDR
 that has ended is `Completed` with its termination reason.
+
+Source-aware missed-call rules:
+
+- manual WebRTC outbound stopped by its originator before answer: `Cancelled`;
+- manual or campaign outbound that rings until timeout: `No answer`;
+- inbound customer call not answered by the user: `Missed inbound`;
+- campaign/dialler customer answered but no agent accepted: `Abandoned`.

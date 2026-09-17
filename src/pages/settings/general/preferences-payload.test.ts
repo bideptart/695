@@ -28,7 +28,11 @@ const formSettings = () => ({
     type: 'weekly',
     value: { monday: { enabled: true } },
     holidays: [],
-    regional: { country: { value: 'US' }, timezone: { value: 'America/New_York' }, time_format: 12 },
+    regional: {
+      country: { value: 'US' },
+      timezone: { value: 'America/New_York' },
+      time_format: 12,
+    },
     closed_hour_action: {
       type: { label: 'Voicemail', value: 'voicemail' },
       value: { label: '', value: '' },
@@ -58,9 +62,24 @@ test('the form still wins for the keys it owns', () => {
   assert.equal(out.display_number.masking.type, 'N');
 });
 
+test('a normal preferences save never clears the private voicemail PIN placeholder', () => {
+  const stored = {
+    voicemail_pin: { value: '987654', users: [{ value: 'u-1' }], voicemail_to_text: 'YES' },
+  };
+  const form = formSettings();
+  form.voicemail_pin = { value: '', users: [], voicemail_to_text: 'NO' };
+  const out = buildPreferencesPayload(stored, form);
+  assert.equal(out.voicemail_pin.value, '987654');
+  assert.deepEqual(out.voicemail_pin.users, []);
+  assert.equal(out.voicemail_pin.voicemail_to_text, 'NO');
+});
+
 test('"follow the company" chosen on the form removes the block rather than keeping the stored one', () => {
   const stored = { international_calling: blocked };
-  const out = buildPreferencesPayload(stored, { ...formSettings(), international_calling: undefined });
+  const out = buildPreferencesPayload(stored, {
+    ...formSettings(),
+    international_calling: undefined,
+  });
   assert.equal(out.international_calling, undefined);
   assert.equal(JSON.parse(JSON.stringify(out)).international_calling, undefined);
 });

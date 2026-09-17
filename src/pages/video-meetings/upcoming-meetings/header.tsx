@@ -51,23 +51,23 @@ const MeetingHeader = ({ formInstance }: any) => {
   };
 
   return (
-    <div className="mx-auto max-w-250 flex w-full flex-col gap-6 sm:pt-3">
+    <div className="vm-hero-wrap mx-auto max-w-250 flex w-full flex-col gap-6 sm:pt-3">
       <div
-        className="w-full flex flex-col gap-6 rounded-2xl  bg-white  lg:flex-row lg:items-center lg:justify-between
+        className="vm-hero w-full flex flex-col gap-6 rounded-2xl  bg-white  lg:flex-row lg:items-center lg:justify-between
       bg-[linear-gradient(to_right,_#e5e9f2_0%,_#ffffff_35%,_#ffffff_65%,_#e5e9f2_100%)] rounded-2xl sm:p-8 p-3 shadow-xs
       "
       >
-        <div className="flex flex-col gap-2 w-full max-w-[400px]">
-          <div className="w-full text-lg sm:text-2xl font-bold">Video Meetings</div>
-          <div className="w-full text-[13px] font-light sm:leading-6">
+        <div className="vm-hero-copy flex flex-col gap-2 w-full max-w-[400px]">
+          <div className="vm-hero-title w-full text-lg sm:text-2xl font-bold">Video Meetings</div>
+          <div className="vm-hero-desc w-full text-[13px] font-light sm:leading-6">
             Connect securely with your team and clients. Start, schedule, or join high-quality video
             conferences instantly.
           </div>
         </div>
-        <div className="flex w-full lg:flex-nowrap items-start justify-end gap-2 sm:flex-row ">
+        <div className="vm-hero-actions flex w-full lg:flex-nowrap items-start justify-end gap-2 sm:flex-row ">
           {videAccess?.create && (
             <div
-              className="flex items-center gap-2 min-h-10 px-3 xs:w-full sm:w-auto justify-center cursor-pointer rounded-lg bg-ucass-active text-white shadow-sm "
+              className={`vm-hero-btn vm-hero-btn-primary ${isPendingInstantMeeting ? 'is-pending' : ''} flex items-center gap-2 min-h-10 px-3 xs:w-full sm:w-auto justify-center cursor-pointer rounded-lg bg-ucass-active text-white shadow-sm`}
               onClick={() => {
                 if (isPendingInstantMeeting) return;
                 InstantMeeting();
@@ -83,7 +83,7 @@ const MeetingHeader = ({ formInstance }: any) => {
           )}
           <div
             onClick={() => setModalState(true)}
-            className="bg-white/90 flex items-center gap-2 min-h-10 px-5  sm:w-auto justify-center cursor-pointer rounded-lg text-gray-900 border shadow-sm"
+            className="vm-hero-btn vm-hero-btn-ghost bg-white/90 flex items-center gap-2 min-h-10 px-5  sm:w-auto justify-center cursor-pointer rounded-lg text-gray-900 border shadow-sm"
           >
             <div className="flex  cursor-pointer items-center justify-center">
               <Icon name="PlusIcon" className="w-4 h-4" />
@@ -92,7 +92,7 @@ const MeetingHeader = ({ formInstance }: any) => {
           </div>
           {videAccess?.create && (
             <div
-              className="bg-white/90 flex items-center gap-2 min-h-10 px-4  sm:w-auto justify-center cursor-pointer rounded-lg text-gray-900 border shadow-sm "
+              className="vm-hero-btn vm-hero-btn-ghost bg-white/90 flex items-center gap-2 min-h-10 px-4  sm:w-auto justify-center cursor-pointer rounded-lg text-gray-900 border shadow-sm "
               onClick={() => setDrawerState(true)}
             >
               <span className="flex items-center justify-center">

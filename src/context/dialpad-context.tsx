@@ -802,37 +802,65 @@ const buildPcConfig = (credentials: SipCredentials) => {
 
 const CAMPAIGN_CLEARING_TIMER_SECONDS = 30;
 
-/* A stable SIP contact identity for THIS tab.
+/* One stable browser-phone Contact shared by every Unified tab in this browser
+   profile. The focused-tab owner below ensures only one tab registers it. When
+   ownership moves, REGISTER updates the same Contact instead of leaving several
+   competing contacts that FreeSWITCH may route to a background tab. Keeping the
+   URI stable also means a campaign's stored ring_contact remains valid after a
+   tab hand-off. The old per-tab token is adopted on first load so an existing
+   campaign does not suddenly get a different target during this rollout. */
+const SIP_LEGACY_TAB_TOKEN_KEY = 'mcm_sip_tab';
+const SIP_BROWSER_CONTACT_TOKEN_KEY = 'mcm_sip_browser_contact_v1';
+const SIP_OWNER_TAB_ID_KEY = 'mcm_sip_owner_tab_v1';
+const SIP_TAB_OWNER_KEY_PREFIX = 'mcm_sip_owner_v1';
+const SIP_TAB_OWNER_TTL_MS = 7000;
+const SIP_TAB_OWNER_HEARTBEAT_MS = 2000;
 
-   The switch keeps one registration row per browser tab (each REGISTER's
-   Contact is `sip:<user>@<host>`), and the campaign queue script rings the
-   tab whose contact identity the agent row names (`ring_contact`). By
-   default the phone library invents a fresh random contact on every start,
-   so nothing could name a tab twice. sessionStorage is per tab and survives
-   a reload, so the same token is registered again after a refresh and the
-   row the join wrote stays right. The host is `<token>.invalid`, the same
-   shape the library uses (the switch never resolves it: the proxy maps the
-   registration to the open websocket). */
-const SIP_TAB_TOKEN_KEY = 'mcm_sip_tab';
-const sipTabToken = (): string => {
+type SipTabOwner = {
+  tabId: string;
+  expiresAt: number;
+  busy?: boolean;
+  campaign?: boolean;
+};
+
+const newSipToken = (): string =>
+  Math.random().toString(36).slice(2, 12).padEnd(8, '0').replace(/[^a-z0-9]/g, '0');
+
+const sipOwnerTabId = (): string => {
   let token = '';
   try {
-    token = window.sessionStorage.getItem(SIP_TAB_TOKEN_KEY) || '';
+    token = window.sessionStorage.getItem(SIP_OWNER_TAB_ID_KEY) || '';
   } catch {
     token = '';
   }
   if (!/^[a-z0-9]{8,12}$/.test(token)) {
-    token = Math.random().toString(36).slice(2, 12).padEnd(8, '0').replace(/[^a-z0-9]/g, '0');
+    token = newSipToken();
     try {
-      window.sessionStorage.setItem(SIP_TAB_TOKEN_KEY, token);
+      window.sessionStorage.setItem(SIP_OWNER_TAB_ID_KEY, token);
     } catch {
       /* no storage (private mode): the token still lives for this page load */
     }
   }
   return token;
 };
+
+const sipBrowserContactToken = (): string => {
+  let token = '';
+  try {
+    token = window.localStorage.getItem(SIP_BROWSER_CONTACT_TOKEN_KEY) || '';
+    if (!/^[a-z0-9]{8,12}$/.test(token)) {
+      const legacy = window.sessionStorage.getItem(SIP_LEGACY_TAB_TOKEN_KEY) || '';
+      token = /^[a-z0-9]{8,12}$/.test(legacy) ? legacy : newSipToken();
+      window.localStorage.setItem(SIP_BROWSER_CONTACT_TOKEN_KEY, token);
+    }
+  } catch {
+    token = newSipToken();
+  }
+  return token;
+};
+
 const tabContactUri = (): string => {
-  const token = sipTabToken();
+  const token = sipBrowserContactToken();
   return `sip:${token}@${token}.invalid;transport=ws`;
 };
 
@@ -865,6 +893,13 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const [activeSpeakFirstTarget, setActiveSpeakFirstTarget] = useState<string | null>(null);
   const [permissionPopup, setPermissionPopup] = useState<DialpadPermissionPopupState | null>(null);
   const [dialpadAiSocket, setDialpadAiSocket] = useState<any>(null);
+  /* Only one tab owns the browser phone for an extension. Without this, every
+     open Unified tab registers a different Contact and FreeSWITCH can send a
+     direct inbound call to a background tab while the tab the agent is looking
+     at has no session (the ringtone is heard, but there is no Answer button).
+     The most recently focused tab owns the registration; a live call or a
+     server-dialled campaign keeps its current owner until it is safe to move. */
+  const [isSipTabOwner, setIsSipTabOwner] = useState(false);
 
   const uaRef = useRef<any>(null);
   const sessionRef = useRef<Record<string, any>>({});
@@ -873,6 +908,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const credentialKeyRef = useRef<string | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const sessionsStateRef = useRef<Record<string, DialpadSession>>({});
+  const hasLiveSessionRef = useRef(false);
   const sessionAudioRef = useRef<Record<string, HTMLAudioElement>>({});
   const peerConnectionCleanupRef = useRef<Record<string, () => void>>({});
   const speakerStateRef = useRef<Record<string, boolean>>({});
@@ -1170,6 +1206,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     () => Object.values(sessions).some((session) => isLiveSessionStatus(session.status)),
     [sessions],
   );
+
+  useEffect(() => {
+    hasLiveSessionRef.current = hasLiveSession;
+  }, [hasLiveSession]);
 
   useEffect(() => {
     const socket = makeAISocketConnection();
@@ -2445,8 +2485,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         password,
         session_timers: false,
         registrar_server: `sip:${domain}`,
-        /* One identity per tab (see tabContactUri): the switch stores it, and a
-           campaign join names it so the queue rings this tab only. */
+        /* A departed/frozen tab should stop being a possible inbound target
+           quickly. The focused owner refreshes this binding continuously. */
+        register_expires: 60,
+        /* One stable browser-phone identity (see tabContactUri): a campaign
+           join names it so the queue rings whichever tab currently owns it. */
         contact_uri: tabContactUri(),
         /* Puts the caller's name in the SIP From header, so an internal call
            arrives as `"Umar Ansari" <sip:1010_web@...>` rather than the bare
@@ -2468,6 +2511,135 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       isStartingRef.current = false;
     }
   }, [disconnectSip, outboundDisplayName, registerUaListeners, sipCredentials]);
+
+  useEffect(() => {
+    if (!sipCredentials) {
+      setIsSipTabOwner(false);
+      return;
+    }
+
+    const tabId = sipOwnerTabId();
+    const ownerKey = `${SIP_TAB_OWNER_KEY_PREFIX}:${sipCredentials.domain}:${sipCredentials.extension}`;
+    const campaignReserved = Boolean(
+      joinedCampaignId && isServerDialed(activeCampaign?.dialMethod),
+    );
+
+    const readOwner = (): SipTabOwner | null => {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(ownerKey) || 'null');
+        if (
+          !parsed ||
+          typeof parsed.tabId !== 'string' ||
+          !Number.isFinite(Number(parsed.expiresAt))
+        ) {
+          return null;
+        }
+        return {
+          tabId: parsed.tabId,
+          expiresAt: Number(parsed.expiresAt),
+          busy: Boolean(parsed.busy),
+          campaign: Boolean(parsed.campaign),
+        };
+      } catch {
+        return null;
+      }
+    };
+
+    const writeOwnership = () => {
+      const owner: SipTabOwner = {
+        tabId,
+        expiresAt: Date.now() + SIP_TAB_OWNER_TTL_MS,
+        busy: hasLiveSessionRef.current,
+        campaign: campaignReserved,
+      };
+      window.localStorage.setItem(ownerKey, JSON.stringify(owner));
+    };
+
+    const claimOwnership = () => {
+      try {
+        const current = readOwner();
+        const foreignOwnerIsProtected = Boolean(
+          current &&
+            current.tabId !== tabId &&
+            current.expiresAt > Date.now() &&
+            (current.busy || current.campaign),
+        );
+        if (foreignOwnerIsProtected) {
+          setIsSipTabOwner(false);
+          return;
+        }
+
+        writeOwnership();
+        const won = readOwner()?.tabId === tabId;
+        setIsSipTabOwner(won);
+      } catch {
+        /* localStorage can be unavailable in a locked-down browser. Falling
+           back to the historical single-tab behaviour keeps the phone usable. */
+        setIsSipTabOwner(true);
+      }
+    };
+
+    const syncOwnership = () => {
+      try {
+        const current = readOwner();
+        if (!current || current.expiresAt <= Date.now()) {
+          claimOwnership();
+          return;
+        }
+        setIsSipTabOwner(current.tabId === tabId);
+      } catch {
+        setIsSipTabOwner(true);
+      }
+    };
+
+    const handleFocus = () => claimOwnership();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') claimOwnership();
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === ownerKey) syncOwnership();
+    };
+    const releaseOwnership = () => {
+      try {
+        if (readOwner()?.tabId === tabId) window.localStorage.removeItem(ownerKey);
+      } catch {
+        // Nothing to release when storage is unavailable.
+      }
+    };
+
+    /* A visible tab should receive the next inbound call. If every Unified tab
+       is hidden, the existing owner keeps its registration so calls still ring. */
+    if (document.visibilityState === 'visible') claimOwnership();
+    else syncOwnership();
+
+    const heartbeat = window.setInterval(() => {
+      const current = readOwner();
+      if (current?.tabId === tabId) {
+        try {
+          writeOwnership();
+          setIsSipTabOwner(true);
+        } catch {
+          setIsSipTabOwner(true);
+        }
+      } else if (!current || current.expiresAt <= Date.now()) {
+        claimOwnership();
+      }
+    }, SIP_TAB_OWNER_HEARTBEAT_MS);
+
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('pagehide', releaseOwnership);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(heartbeat);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('pagehide', releaseOwnership);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      releaseOwnership();
+    };
+  }, [activeCampaign?.dialMethod, joinedCampaignId, sipCredentials]);
 
   const registerUa = useCallback(() => {
     try {
@@ -3352,8 +3524,17 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
+    if (!isSipTabOwner) {
+      /* Never tear down a call already in progress merely because the user
+         focused another Unified tab. The ownership heartbeat marks this tab
+         busy, so the other tab will wait; this guard also closes the small
+         hand-off race before that heartbeat is observed. */
+      if (uaRef.current && !hasLiveSession) disconnectSip();
+      return;
+    }
+
     connectSip();
-  }, [connectSip, disconnectSip, sipCredentials]);
+  }, [connectSip, disconnectSip, hasLiveSession, isSipTabOwner, sipCredentials]);
 
   useEffect(() => {
     if (activeCampaign) {

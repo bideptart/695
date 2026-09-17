@@ -1,0 +1,1639 @@
+/* ============================================================
+   Campaign wizard (create / edit campaign) - visual polish.
+
+   Styling only. Every hook is a class added to the existing markup
+   (`mcm-cw-*`, plus `mcm-campaign-wizard` on the wizard's root); nothing
+   here changes what a control does, what it saves or when it is shown.
+
+   Scope: the wizard mounts inside a SideDrawer that is rendered inline
+   (not portalled) under the Campaign shell, from both the campaign list
+   and the campaign page, so every rule is scoped
+   `.mcm-campaign-area .mcm-campaign-wizard`. Colours come from the
+   `.mcm-page` tokens on the same shell (--surface, --line, --accent ...).
+
+   Cascade notes:
+   - Plain rules here are unlayered, so they beat Tailwind utilities
+     without !important.
+   - The react-select control and the disabled-field look are set with
+     !important inside Tailwind's `@layer base` (src/index.css). An
+     unlayered !important always loses to a layered one, so those few
+     overrides sit in `@layer base` below, where specificity decides.
+   - The dropdown menus portal to <body> and are out of reach here.
+   - Nothing that contains the lead-upload drawer gets a transform,
+     filter or containment: any of those would pin that drawer's
+     `position: fixed` to a card instead of the screen.
+   - All motion is in one prefers-reduced-motion: no-preference block at
+     the end of the file.
+   ============================================================ */
+
+.mcm-campaign-area .mcm-campaign-wizard {
+  --cw-shadow-sm: 0 1px 2px rgba(13, 21, 38, 0.06);
+  --cw-shadow-card: 0 1px 2px rgba(13, 21, 38, 0.06), 0 14px 32px -18px rgba(13, 21, 38, 0.18);
+  --cw-radius: 10px;
+  --cw-radius-card: 16px;
+  --cw-hover-edge: color-mix(in srgb, var(--accent) 38%, var(--line));
+  --cw-accent-soft: color-mix(in srgb, var(--accent-wash) 55%, var(--surface));
+  --cw-warn-edge: #f3d6a8;
+  --cw-warn-ink: #8a4b0b;
+  --cw-crit-edge: #f5c6c6;
+  --cw-live-edge: #b5e6de;
+  color: var(--ink);
+}
+
+/* ==================================================================
+   1. Frame: header, step strip, a scrolling step, a pinned footer
+   ------------------------------------------------------------------
+   Each step used to size itself as `100vh - 22.5rem`, a guess at how
+   much room the header and footer take. The guess ran out the moment a
+   status line or a two-line hint appeared, and the drawer clips its
+   overflow, so the footer could slide out of view. The wizard now
+   fills the drawer and the step takes whatever is left.
+   ================================================================== */
+.mcm-campaign-area .mcm-cw-spin,
+.mcm-campaign-area .mcm-cw-spin > div:first-child {
+  height: 100%;
+  min-height: 0;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard.mcm-campaign-wizard {
+  height: 100%;
+  min-height: 0;
+  gap: 14px;
+  justify-content: flex-start;
+  /* Only ever scrolls on a very short screen; the step scrolls first. The
+     side padding keeps focus rings on edge-to-edge fields from clipping. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  margin-inline: -4px;
+  padding: 2px 4px 0;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard > [data-slot='tabs'],
+.mcm-campaign-area .mcm-campaign-wizard > .mcm-cw-mode,
+.mcm-campaign-area .mcm-campaign-wizard > .mcm-cw-banner,
+.mcm-campaign-area .mcm-campaign-wizard > .mcm-cw-status-note {
+  flex: none;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-form {
+  flex: 1 1 0%;
+  min-height: 0;
+  height: auto;
+  gap: 0;
+  justify-content: flex-start;
+}
+
+/* The step itself: a soft tinted canvas the white section cards sit on. */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body {
+  flex: 1 1 0%;
+  min-height: 150px;
+  height: auto;
+  max-height: none;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 18px;
+  background: var(--surface-2);
+  overflow: auto;
+}
+
+/* An empty placeholder div in a flex column still takes a gap. */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body > div:empty {
+  display: none;
+}
+
+/* ---- footer ---- */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-footer {
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin-top: 12px;
+  padding: 12px 0 2px;
+  border-top: 1px solid var(--line-2);
+  background: var(--surface);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-footer-actions {
+  gap: 8px;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn {
+  height: 40px;
+  min-height: 40px;
+  gap: 7px;
+  padding: 0 18px;
+  border-radius: var(--cw-radius);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  opacity: 1;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--cancel {
+  padding: 0 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--cancel:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--back {
+  min-width: 96px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: var(--cw-shadow-sm);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--back:hover:not(:disabled) {
+  border-color: var(--cw-hover-edge);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--next,
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--save {
+  min-width: 112px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.08),
+    0 8px 18px -10px rgba(37, 99, 235, 0.6);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--next {
+  padding: 0 14px 0 18px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--next:hover:not(:disabled),
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--save:hover:not(:disabled) {
+  border-color: var(--accent-ink);
+  background: var(--accent-ink);
+  color: #fff;
+}
+
+/* Direction arrows, drawn rather than typed so the button text is untouched. */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--back::before,
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--next::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask: var(--cw-chevron) center / contain no-repeat;
+  mask: var(--cw-chevron) center / contain no-repeat;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--back::before {
+  --cw-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 3.5 5.5 8l4.5 4.5'/%3E%3C/svg%3E");
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--next::after {
+  --cw-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 3.5 4.5 4.5L6 12.5'/%3E%3C/svg%3E");
+}
+
+/* ==================================================================
+   2. Dialling mode and the status lines above the steps
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-mode {
+  display: grid;
+  grid-template-columns: minmax(240px, 360px) minmax(0, 1fr);
+  align-items: end;
+  gap: 6px 20px;
+  max-width: none;
+  padding: 12px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--cw-radius-card);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  box-shadow: var(--cw-shadow-sm);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-mode-help {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--accent-edge);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+@media (max-width: 767px) {
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-mode {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-mode-help {
+    min-height: 0;
+    padding-left: 10px;
+  }
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-banner {
+  position: relative;
+  padding: 9px 10px 9px 42px;
+  border: 1px solid var(--cw-warn-edge);
+  border-radius: 14px;
+  background: var(--warn-wash);
+  color: var(--cw-warn-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-banner::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
+  border-radius: 6px;
+  background: var(--surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23c2670a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.8 14 13H2z'/%3E%3Cpath d='M8 6.6v3'/%3E%3Cpath d='M8 11.4h.01'/%3E%3C/svg%3E")
+    center / 13px no-repeat;
+  box-shadow: 0 0 0 1px var(--cw-warn-edge);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-status-note {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* ==================================================================
+   3. Step indicator
+   ------------------------------------------------------------------
+   Numbered circles joined by a line. Done = every step before the
+   current one (tick on a tinted circle, blue line), current = filled
+   blue with a halo, upcoming = outlined grey. A step that holds an
+   error turns its circle red and keeps the existing dot.
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-steps {
+  padding: 6px 0 2px;
+  border-bottom: 0;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-steplist {
+  counter-reset: cw-step;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-width: 600px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step {
+  counter-increment: cw-step;
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 4px 6px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.003em;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+}
+
+/* the circle */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step::before {
+  content: counter(cw-step);
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the line to the next circle */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step::after {
+  content: '';
+  position: absolute;
+  top: 17px;
+  left: calc(50% + 20px);
+  right: calc(-50% + 20px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:last-child::after {
+  display: none;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:hover:not([data-state='active']) {
+  color: var(--ink);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:hover:not([data-state='active']):not(:has(~ [data-state='active'])):not(:has(.mcm-cw-step-alert))::before {
+  border-color: var(--cw-hover-edge);
+  color: var(--ink);
+}
+
+/* keyboard focus rings the circle, which is never clipped by the strip */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:focus-visible {
+  outline: none;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:focus-visible::before {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* done */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:has(~ [data-state='active']) {
+  color: var(--ink-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:has(~ [data-state='active'])::before {
+  content: '';
+  border-color: var(--accent-edge);
+  background: var(--accent-wash)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231d4ed8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.4 2.9 2.9 5.9-6.6'/%3E%3C/svg%3E")
+    center / 14px no-repeat;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:has(~ [data-state='active'])::after {
+  background: var(--accent);
+}
+
+/* current */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step[data-state='active'] {
+  color: var(--ink);
+  font-weight: 700;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step[data-state='active']::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 4px var(--accent-wash);
+}
+
+/* holds something to fix */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step:has(.mcm-cw-step-alert)::before {
+  content: counter(cw-step);
+  border-color: var(--crit);
+  background: var(--crit-wash);
+  color: var(--crit);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step[data-state='active']:has(.mcm-cw-step-alert)::before {
+  background: var(--crit);
+  color: #fff;
+  box-shadow: 0 0 0 4px var(--crit-wash);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step-alert {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 7px);
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  margin: 0;
+  border: 2px solid var(--surface);
+  background: var(--crit);
+}
+
+/* ==================================================================
+   4. Fields: 40px inputs and selects, one border, one focus ring
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard [data-slot='label'] {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input'] {
+  height: 40px;
+  min-height: 40px;
+  border-radius: var(--cw-radius);
+  background-color: var(--surface);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input']:not(.border-red-500) {
+  border-color: var(--line);
+}
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input']:not(.border-red-500):hover:not(:disabled) {
+  border-color: var(--cw-hover-edge);
+}
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input']:not(.border-red-500):focus {
+  border-color: var(--accent);
+}
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input'].border-red-500 {
+  border-color: var(--crit);
+}
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input'].border-red-500:focus-visible {
+  outline-color: var(--crit);
+}
+.mcm-campaign-area .mcm-campaign-wizard input[data-slot='input']::placeholder {
+  color: var(--ink-4);
+  opacity: 1;
+}
+
+/* react-select: the inner text input must not draw its own ring; the
+   control draws one for it. */
+.mcm-campaign-area .mcm-campaign-wizard .custom-react-select__input:focus-visible {
+  outline: none;
+}
+.mcm-campaign-area .mcm-campaign-wizard .custom-react-select__control:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .react-select-error .custom-react-select__control:has(input:focus-visible) {
+  outline-color: var(--crit);
+}
+
+@layer base {
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__control {
+    min-height: 40px !important;
+    border-radius: var(--cw-radius) !important;
+    border-color: var(--line) !important;
+    background-color: var(--surface) !important;
+    box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04) !important;
+    font-size: 13.5px !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__control:hover {
+    border-color: var(--cw-hover-edge) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__control--is-focused,
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__control--menu-is-open {
+    border-color: var(--accent) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .react-select-error .custom-react-select__control {
+    border-color: var(--crit) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__control--is-disabled {
+    border: 1px solid var(--line-2) !important;
+    background-color: var(--surface-2) !important;
+    color: var(--ink-4) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__placeholder {
+    color: var(--ink-4) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__single-value {
+    color: var(--ink) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__indicator {
+    color: var(--ink-4) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__control--is-focused .custom-react-select__indicator {
+    color: var(--accent-ink) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__multi-value {
+    border-radius: 7px !important;
+    background-color: var(--accent-wash) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__multi-value__label {
+    color: var(--accent-ink) !important;
+    font-weight: 600;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .custom-react-select__multi-value__remove {
+    border-radius: 0 7px 7px 0 !important;
+  }
+
+  /* Disabled fields keep their shape instead of losing their border. */
+  .mcm-campaign-area .mcm-campaign-wizard input[data-slot='input']:disabled {
+    border: 1px solid var(--line-2) !important;
+    background-color: var(--surface-2) !important;
+    color: var(--ink-4) !important;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn:disabled {
+    border: 1px solid var(--line-2) !important;
+    background-color: var(--surface-2) !important;
+    color: var(--ink-4) !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Native checkbox (Skip reason) in the console accent. */
+.mcm-campaign-area .mcm-campaign-wizard input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+/* ---- buttons inside the steps ---- */
+.mcm-campaign-area .mcm-campaign-wizard [data-slot='button'].bg-gray-100 {
+  border: 1px solid var(--line);
+  border-radius: var(--cw-radius);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-weight: 600;
+  box-shadow: var(--cw-shadow-sm);
+}
+.mcm-campaign-area .mcm-campaign-wizard [data-slot='button'].bg-gray-100:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .mcm-campaign-wizard [data-slot='button'].bg-white.border-primary:not(.mcm-cw-btn) {
+  border-color: var(--accent-edge);
+  border-radius: var(--cw-radius);
+  background: var(--surface);
+  color: var(--accent-ink);
+  box-shadow: var(--cw-shadow-sm);
+}
+.mcm-campaign-area .mcm-campaign-wizard [data-slot='button'].bg-white.border-primary:not(.mcm-cw-btn):hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .mcm-campaign-wizard [data-slot='button']:not(.mcm-cw-btn):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ---- text colour mapping for the utility greys and ambers ---- */
+.mcm-campaign-area .mcm-campaign-wizard .text-amber-600,
+.mcm-campaign-area .mcm-campaign-wizard .text-amber-700 {
+  color: var(--warn);
+}
+.mcm-campaign-area .mcm-campaign-wizard .text-emerald-700 {
+  color: var(--live);
+}
+
+/* ==================================================================
+   5. Section cards, titles, helper text, notes
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--cw-radius-card);
+  background: var(--surface);
+  box-shadow: var(--cw-shadow-card);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  margin: 0 0 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.006em;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card-help {
+  margin-bottom: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card-warn {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--cw-warn-edge);
+  border-radius: 10px;
+  background: var(--warn-wash);
+  color: var(--cw-warn-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* A title with its switch: the switch sits at the far end of the row. */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-switch-head {
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-switch-head > [data-slot='switch'] {
+  margin-left: auto;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-switch-head > p {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-switch-head > .mcm-cw-card-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-switch-field {
+  gap: 4px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-switch-field > p {
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-switch-field--split {
+  margin-top: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-2);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-alert {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--cw-warn-edge);
+  border-radius: 12px;
+  background: var(--warn-wash);
+  color: var(--cw-warn-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-alert [data-slot='button'].bg-gray-100 {
+  height: 30px;
+  min-height: 30px;
+  border-color: var(--cw-warn-edge);
+  color: var(--cw-warn-ink);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-note-box {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-field-note {
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-tag--soon {
+  border-color: var(--cw-warn-edge);
+  background: var(--warn-wash);
+  color: var(--warn);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+/* ==================================================================
+   6. Step: Campaign
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-row {
+  gap: 16px 20px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-row > div:empty {
+  display: none;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-inline-toggle {
+  gap: 10px;
+  margin-top: 4px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-inline-toggle > p {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-inline-toggle:has([data-slot='switch'][data-state='checked']) {
+  border-color: var(--accent-edge);
+  background: var(--cw-accent-soft);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-upload-row {
+  margin-top: 4px;
+  padding: 8px 8px 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-upload-row > p {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-aside {
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--accent-edge);
+  border-radius: 14px;
+  background: var(--cw-accent-soft);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-aside > p:first-child {
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-aside > p + p {
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ==================================================================
+   7. Step: Team
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body--team > div {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--skills {
+  gap: 12px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--skills .mcm-cw-card-help {
+  margin-top: 0;
+}
+/* the requirement rows inside read as nested panels, not cards on cards */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--skills div.rounded-xl.border {
+  border-color: var(--line-2);
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-order-row {
+  gap: 10px 14px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-subsection {
+  gap: 4px;
+  padding-top: 12px;
+  border-top-color: var(--line-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-subsection-title {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toolbar {
+  padding: 12px 14px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toolbar-row {
+  align-items: center;
+  gap: 10px 12px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toolbar-row > div {
+  align-items: center;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toolbar-filters {
+  gap: 10px;
+}
+
+/* the on/off choices as pills that tint when on */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toggle {
+  height: 40px;
+  gap: 10px;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toggle h3 {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toggle:has([data-slot='switch'][data-state='checked']) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toggle:has([data-slot='switch'][data-state='checked']) h3 {
+  color: var(--accent-ink);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-search {
+  padding-bottom: 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-search > svg {
+  z-index: 1;
+  color: var(--ink-4);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-error > p {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--cw-crit-edge);
+  border-radius: 10px;
+  background: var(--crit-wash);
+  color: var(--crit);
+  font-size: 12.5px;
+}
+
+/* ---- the people table ---- */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table .table-scroll {
+  border: 1px solid var(--line);
+  border-radius: var(--cw-radius-card);
+  background: var(--surface);
+  box-shadow: var(--cw-shadow-card);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table table {
+  font-size: 13px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table thead th {
+  height: 40px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table thead th span {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-2);
+  vertical-align: middle;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table tbody tr:hover td {
+  background: var(--surface-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table tbody tr:has([data-slot='checkbox'][data-state='checked']) td {
+  background: var(--cw-accent-soft);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table tbody tr:has([data-slot='checkbox'][data-state='checked']) td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent {
+  gap: 12px;
+  min-width: 260px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent-avatar > div:first-child {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 3px var(--line);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent-name {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent-role {
+  display: inline-flex;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent-role:empty {
+  display: none;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent-ext {
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent-ext svg {
+  width: 13px;
+  height: 13px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-agent-email {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-fit {
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-fit--2 {
+  border-color: var(--cw-live-edge);
+  background: var(--live-wash);
+  color: var(--live);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-fit--1 {
+  border-color: var(--cw-warn-edge);
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-fit--0 {
+  border-color: var(--line);
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+
+/* ==================================================================
+   8. Step: Calling rules
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--grid {
+  gap: 16px 20px;
+  align-items: end;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--grid > .mcm-cw-field-note {
+  align-self: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-combo {
+  gap: 8px;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-facts {
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-facts .font-medium {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-rules-panel {
+  gap: 0;
+  padding: 6px 14px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-rules-panel > div {
+  padding: 7px 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-rules-panel > div + div {
+  border-top: 1px dashed var(--line);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-rules-panel > div > span:first-child {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-rules-panel > div > span:last-child {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-rules-panel > p {
+  margin-top: 6px;
+  font-size: 11.5px;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--switch {
+  gap: 10px;
+}
+
+/* answering-machine action: two radio cards */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-amd-action {
+  height: auto;
+  min-height: 40px;
+  padding-top: 4px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-amd-action > div {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-amd-action > div > div:first-child {
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-cards {
+  height: auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card {
+  position: relative;
+  height: 40px;
+  gap: 9px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--cw-radius);
+  background: var(--surface);
+  box-shadow: var(--cw-shadow-sm);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card:hover {
+  border-color: var(--cw-hover-edge);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card [data-slot='label'] {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card:has([data-state='checked']) {
+  border-color: var(--accent);
+  background: var(--cw-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card:has([data-state='checked']) [data-slot='label'] {
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card [data-slot='radio-group-item']:focus-visible {
+  outline: none;
+}
+
+/* dispositions: selectable cards that tint when switched on */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--dispositions {
+  gap: 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-card--dispositions .mcm-cw-card-head {
+  margin-bottom: 12px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  height: auto;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice {
+  min-height: 52px;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice:hover {
+  border-color: var(--cw-hover-edge);
+  box-shadow: var(--cw-shadow-sm);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice:has([data-slot='switch'][data-state='checked']) {
+  border-color: var(--accent-edge);
+  background: var(--cw-accent-soft);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice label[for] {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice-extra {
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice-extra:has(input:checked) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+
+/* ==================================================================
+   9. Step: Hours & recording
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body--hours {
+  align-items: flex-start;
+  gap: 14px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body--hours > .mcm-cw-card {
+  height: auto;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-hours-main {
+  gap: 14px;
+  padding: 18px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-field-row {
+  gap: 12px 16px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-field-row > div {
+  gap: 8px;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-chip {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--accent-edge);
+  border-radius: var(--cw-radius);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the week, as one list of rows */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-days {
+  gap: 0;
+  padding: 2px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day {
+  gap: 10px 12px;
+  padding: 8px 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day + .mcm-cw-day {
+  border-top: 1px solid var(--line-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-pill {
+  align-items: center;
+  gap: 12px;
+  min-width: 150px;
+  height: 40px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--cw-radius);
+  background: var(--surface);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-pill [data-slot='label'] {
+  font-size: 13px;
+}
+/* A day outside the date window keeps its muted `text-gray-400` label. */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-pill [data-slot='label']:not(.text-gray-400) {
+  color: var(--ink);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-pill [data-slot='label'].text-gray-400 {
+  color: var(--ink-4);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-pill:has([data-slot='switch'][data-state='checked']) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-pill:has([data-slot='switch'][data-state='checked']) [data-slot='label'] {
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-times {
+  align-items: center;
+  gap: 10px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-full {
+  flex: none;
+  width: auto;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-full [data-slot='label'] {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* holidays */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holidays {
+  gap: 12px;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line-2);
+  border-radius: 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holidays .font-semibold.text-sm {
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holiday {
+  min-height: 36px;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--cw-radius);
+  background: var(--surface);
+  box-shadow: var(--cw-shadow-sm);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holiday [data-slot='label'] {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holiday > span {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holiday-remove {
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--crit);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holiday-remove:hover {
+  background: #b71c1c;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-holiday-remove svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* recording, monitoring, transcription */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side {
+  position: sticky;
+  top: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-lock {
+  padding: 10px 14px;
+  border-bottom-color: var(--cw-warn-edge);
+  background: var(--warn-wash);
+  color: var(--cw-warn-ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row {
+  padding: 14px 16px;
+  cursor: default;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row > div,
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row > div > div {
+  width: 100%;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row > div {
+  gap: 6px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row > div > div > div {
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row [data-slot='switch'] {
+  margin-left: auto;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row [data-slot='label'] {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row:has([data-slot='switch'][data-state='checked']) {
+  background: linear-gradient(90deg, var(--cw-accent-soft), var(--surface) 80%);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-help {
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-divider {
+  border-top-color: var(--line-2);
+}
+
+/* ==================================================================
+   10. Greeting pickers (Hours step for outbound, Inbound step for inbound)
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-hours-main > .mcm-cw-greetings {
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-hours-main > .mcm-cw-greetings > .mcm-cw-card-head {
+  margin: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings {
+  gap: 10px;
+}
+/* the shared greetings list's own card, flattened into a quiet panel */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings > div.overflow-y-auto > div {
+  gap: 0;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+/* one row per slot */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings > div.overflow-y-auto > div > div > div {
+  gap: 10px;
+  padding: 12px 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings > div.overflow-y-auto > div > div > div + div {
+  border-top: 1px solid var(--line-2);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings > div.overflow-y-auto > div > div > div > div:first-child p {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings .template-greeting-control-wrap {
+  width: 100%;
+  max-width: 520px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings .template-greeting-control {
+  width: 100%;
+  max-width: 460px;
+}
+/* a slot that is switched off renders an empty control; drop it so the row
+   does not keep a gap underneath the question */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings .template-greeting-control-wrap:has(> .template-greeting-control:empty) {
+  display: none;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-greetings .template-greeting-control [data-slot='button'] {
+  flex: none;
+}
+
+/* ==================================================================
+   11. Step: Inbound & callbacks
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-info {
+  position: relative;
+  padding: 14px 16px 14px 54px;
+  border: 1px solid var(--accent-edge);
+  border-radius: var(--cw-radius-card);
+  background: var(--accent-wash);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-info::before,
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-intro::before {
+  content: '';
+  position: absolute;
+  top: 13px;
+  left: 14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--surface) var(--cw-icon) center / 16px no-repeat;
+  box-shadow: 0 0 0 1px var(--accent-edge);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-info::before {
+  --cw-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231d4ed8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.6 2.5H4a1.5 1.5 0 0 0-1.5 1.6c.4 5 4.4 9 9.4 9.4A1.5 1.5 0 0 0 13.5 12v-1.6l-2.6-1-1.3 1.3a7 7 0 0 1-3.3-3.3l1.3-1.3z'/%3E%3Cpath d='M10 2.5h3.5V6'/%3E%3Cpath d='m13.5 2.5-4 4'/%3E%3C/svg%3E");
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-info-title {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body--inbound > .mcm-cw-card {
+  gap: 8px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body--inbound .max-w-md {
+  margin-top: 4px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-number-list {
+  gap: 6px;
+  margin-top: 4px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-number-list > li {
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--cw-radius);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-number-list > li > .font-medium {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================================================================
+   12. Step: Review & launch - one summary card, a numbered row per step
+   ================================================================== */
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body--review {
+  counter-reset: cw-review;
+  gap: 0;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-intro {
+  position: relative;
+  flex: none;
+  margin: 0 0 14px;
+  padding: 13px 16px 13px 54px;
+  border: 1px solid var(--accent-edge);
+  border-radius: 14px;
+  background: var(--accent-wash);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-intro::before {
+  top: 50%;
+  margin-top: -14px;
+  --cw-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231d4ed8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='2.6' width='10' height='11.4' rx='2'/%3E%3Cpath d='M6.2 2.6h3.6v1.8H6.2z'/%3E%3Cpath d='m5.8 9.1 1.6 1.6 2.9-3.2'/%3E%3C/svg%3E");
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-intro b {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-block {
+  counter-increment: cw-review;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 8px 20px;
+  flex: none;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-block + .mcm-cw-review-block {
+  border-top-color: var(--line-2);
+  margin-top: -1px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-block:first-of-type {
+  border-top-left-radius: var(--cw-radius-card);
+  border-top-right-radius: var(--cw-radius-card);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-block:last-of-type {
+  border-bottom-left-radius: var(--cw-radius-card);
+  border-bottom-right-radius: var(--cw-radius-card);
+  box-shadow: var(--cw-shadow-card);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-title {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+  text-transform: none;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-title::before {
+  content: counter(cw-review);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-lines {
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-lines > li {
+  position: relative;
+  padding-left: 16px;
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-lines > li::before {
+  content: '';
+  position: absolute;
+  top: 0.62em;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent-edge);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-lines > li:has(> .text-amber-700)::before {
+  background: var(--warn);
+}
+.mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-block:first-of-type .mcm-cw-review-lines > li:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-review-block {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==================================================================
+   13. Motion - only for people who have not asked for less
+   ================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-body {
+    animation: mcm-cw-step-in 0.22s ease-out;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn,
+  .mcm-campaign-area .mcm-campaign-wizard input[data-slot='input'],
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-toggle,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-inline-toggle,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-radio-card,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-choice-extra,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-day-pill,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-side-row,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-table tbody td {
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step::before,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step::after {
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--next:active:not(:disabled),
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--save:active:not(:disabled),
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn--back:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-step,
+  .mcm-campaign-area .mcm-campaign-wizard .mcm-cw-btn,
+  .mcm-campaign-area .mcm-campaign-wizard [data-slot='switch'],
+  .mcm-campaign-area .mcm-campaign-wizard [data-slot='switch-thumb'],
+  .mcm-campaign-area .mcm-campaign-wizard [data-slot='checkbox'] {
+    transition: none;
+  }
+}
+
+@keyframes mcm-cw-step-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

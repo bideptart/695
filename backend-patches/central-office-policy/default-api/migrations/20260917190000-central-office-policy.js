@@ -21,7 +21,7 @@ async function up(queryInterface, Sequelize) {
       updated_by_name: { type: Sequelize.STRING(120), allowNull: true },
       created_at: { type: Sequelize.DATE, allowNull: false },
       updated_at: { type: Sequelize.DATE, allowNull: false },
-    });
+    }, { charset: "utf8mb4", collate: "utf8mb4_unicode_ci" });
     await queryInterface.addIndex("site_policy_sections", ["site_uuid", "section"], {
       unique: true,
       name: "site_policy_sections_site_section_uq",
@@ -46,7 +46,7 @@ async function up(queryInterface, Sequelize) {
       before_state: { type: Sequelize.JSON, allowNull: true },
       after_state: { type: Sequelize.JSON, allowNull: false },
       created_at: { type: Sequelize.DATE, allowNull: false },
-    });
+    }, { charset: "utf8mb4", collate: "utf8mb4_unicode_ci" });
     await queryInterface.addIndex("site_policy_history", ["site_uuid", "section", "version"], {
       unique: true,
       name: "site_policy_history_site_section_version_uq",

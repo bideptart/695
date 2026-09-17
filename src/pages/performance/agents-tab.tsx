@@ -27,7 +27,7 @@ const DUTY_TONE_CLASS: Record<string, string> = {
   idle: 'bg-gray-100 text-gray-700',
 };
 
-const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
+export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) => {
   const { byUser, setDuty, isSaving, canManageOthers, canChangeOwn, ownRefusal, othersRefusal, myUuid } = useAgentDuty();
   const { reasons } = useBreakReasons();
   const [open, setOpen] = useState(false);
@@ -109,7 +109,7 @@ export type QueueMembership = {
    agent-day summary (one request for everyone, refreshed every minute). Live
    status stays in the columns to the left; this is the day's running total.
    On calls counts campaign calls only, hence the ≈. */
-const TodayCell = ({ row }: { row: any }) => {
+export const TodayCell = ({ row }: { row: any }) => {
   if (!row) return <span className="text-xs" style={{ color: 'var(--ink-4)' }}>Nothing yet today</span>;
   const breaks = (row.breaks || []) as { reason: string; count: number; seconds: number }[];
   return (

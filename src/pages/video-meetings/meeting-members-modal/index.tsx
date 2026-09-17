@@ -71,13 +71,13 @@ const MeetingMembersModal = ({
 
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>
-      <DialogContent className="w-full max-w-[500px] p-3" showCloseButton={false}>
-        <div className="flex flex-col gap-1.5  text-900/80 ">
-          <div className="font-semibold truncate text-md flex items-center justify-between">
+      <DialogContent className="mcm-video-area vm-modal vm-members-modal w-full max-w-[500px] p-3" showCloseButton={false}>
+        <div className="vm-modal-head flex flex-col gap-1.5  text-900/80 ">
+          <div className="vm-modal-title font-semibold truncate text-md flex items-center justify-between">
             {title}
             <div
               onClick={() => setModalState(false)}
-              className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+              className="vm-modal-close cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
             >
               <CloseIcon className="w-3 h-3" />
             </div>
@@ -88,7 +88,7 @@ const MeetingMembersModal = ({
             columns,
             staticData: tableData,
             showPagination: false,
-            customClass: 'max-h-[calc(100vh_-_26rem)]',
+            customClass: 'vm-members-table max-h-[calc(100vh_-_26rem)]',
           }}
         />
       </DialogContent>

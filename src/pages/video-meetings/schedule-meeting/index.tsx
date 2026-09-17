@@ -32,6 +32,7 @@ import InviteMembersModal from '../send-invites/invite-members';
 import { getApiErrorMessage } from '../lib/list-feedback';
 import { Icon } from '@/assets/icons/icon';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import './schedule-polish.css';
 
 interface ScheduleMeetingProps {
   setDrawerState: (open: boolean) => void;
@@ -360,10 +361,10 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
   return (
     <>
       <form
-        className="flex h-full w-full min-h-0 flex-col justify-between gap-2"
+        className="mcm-video-schedule flex h-full w-full min-h-0 flex-col justify-between gap-2"
         onSubmit={handleSubmit(onSubmit)}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1 sm:pr-2">
+        <div className="mcm-sch-body flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1 sm:pr-2">
           <Input
             {...register('name')}
             placeholder={'Enter Topic'}
@@ -373,7 +374,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
             maxLength={200}
           />
 
-          <div className="flex flex-col gap-4 md:flex-row">
+          <div className="mcm-sch-group mcm-sch-group--top flex flex-col gap-4 md:flex-row">
             <CustomSelect
               label={'Country (optional)'}
               placeholder="Narrow the timezone list"
@@ -402,8 +403,8 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
               error={errors?.timezone?.message}
             />
           </div>
-          <div className="flex flex-col gap-4 md:flex-row md:items-end">
-            <div className="flex flex-col gap-1.5 w-full">
+          <div className="mcm-sch-group mcm-sch-group--bottom flex flex-col gap-4 md:flex-row md:items-end">
+            <div className="mcm-sch-date flex flex-col gap-1.5 w-full">
               <Label>Meeting Date</Label>
               <Controller
                 name="meeting_date"
@@ -461,14 +462,14 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
               isDisabled={!watchTimezone}
             />
           </div>
-          <div className="flex flex-col gap-3">
+          <div className="mcm-sch-duration flex flex-col gap-3">
             <Label>Estimated Duration</Label>
-            <div className="flex flex-wrap gap-2">
+            <div className="mcm-sch-dur-list flex flex-wrap gap-2">
               {durationOptions?.map((item: any) => (
                 <div
                   key={item.value}
                   onClick={() => setDuration(item.value)}
-                  className={`cursor-pointer rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
+                  className={`mcm-sch-dur-chip cursor-pointer rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
                 >
                   {item.label}
                 </div>
@@ -476,7 +477,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="mcm-sch-desc flex flex-col gap-1.5">
             <Label htmlFor="meeting-description">Description (optional)</Label>
             <textarea
               id="meeting-description"
@@ -484,12 +485,12 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
               placeholder="Agenda, dial-in notes, links…"
               rows={3}
               maxLength={2000}
-              className="w-full rounded-xl border border-gray-200 p-3 text-sm hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none"
+              className="mcm-sch-textarea w-full rounded-xl border border-gray-200 p-3 text-sm hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none"
             />
           </div>
 
-          <div className="flex flex-col">
-            <div className="flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mcm-sch-options flex flex-col">
+            <div className="mcm-sch-option mcm-sch-option--first flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
               <Label>Allow join meeting before host</Label>
               <Switch
                 className="cursor-pointer"
@@ -500,7 +501,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
               />
             </div>
 
-            <div className="flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mcm-sch-option flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
               <Label>Email &amp; notification reminder</Label>
               <Switch
                 className="cursor-pointer"
@@ -509,7 +510,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
               />
             </div>
 
-            <div className="mb-4 flex min-h-10 flex-col gap-3 py-1 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mcm-sch-option mcm-sch-option--last mb-4 flex min-h-10 flex-col gap-3 py-1 sm:flex-row sm:items-center sm:justify-between">
               <Label>Need Password to join meeting</Label>
               <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
                 {watch('need_password') === 'Yes' && (
@@ -533,7 +534,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
             </div>
             {videAccess?.invite && (
               <DropdownMenu>
-                <DropdownMenuTrigger className="mb-3 w-full cursor-pointer rounded-xl border border-primary bg-white px-3 py-2 text-sm text-primary hover:bg-primary hover:text-white sm:ml-auto sm:w-auto">
+                <DropdownMenuTrigger className="mcm-sch-invite mb-3 w-full cursor-pointer rounded-xl border border-primary bg-white px-3 py-2 text-sm text-primary hover:bg-primary hover:text-white sm:ml-auto sm:w-auto">
                   <div className="flex items-center gap-2 justify-center ">
                     <Icon name="Invite" className="w-5 h-5" /> Invite Participants
                   </div>
@@ -549,11 +550,11 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
               </DropdownMenu>
             )}
             {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-3 px-1 sm:px-4">
+              <div className="mcm-sch-participants flex flex-col gap-2">
+                <div className="mcm-sch-participants-head flex items-center justify-between gap-3 px-1 sm:px-4">
                   <p className="font-medium">Participants</p>
                   <div
-                    className="cursor-pointer text-sm font-medium text-red-500"
+                    className="mcm-sch-remove-all cursor-pointer text-sm font-medium text-red-500"
                     onClick={() => {
                       setValue('inviteOthers', []);
                       setValue('members', []);
@@ -562,22 +563,25 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
                     Remove All
                   </div>
                 </div>
-                <ul className="flex flex-col gap-2 px-1 sm:px-4">
+                <ul className="mcm-sch-chips flex flex-col gap-2 px-1 sm:px-4">
                   {allParticipants?.map(
                     (member) =>
                       member?.email && (
                         <li
                           key={member.email}
-                          className="flex items-start justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2 sm:items-center sm:border-0 sm:px-0"
+                          className="mcm-sch-chip flex items-start justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2 sm:items-center sm:border-0 sm:px-0"
                         >
                           <div className="flex min-w-0 items-start gap-2 sm:items-center">
-                            <Icon name="CheckMarkIcon" className="text-green-500 w-4 h-4" />
-                            <p className="break-all text-gray-800">
+                            <Icon
+                              name="CheckMarkIcon"
+                              className="mcm-sch-chip-ic text-green-500 w-4 h-4"
+                            />
+                            <p className="mcm-sch-chip-label break-all text-gray-800">
                               {member?.name || member?.email}
                             </p>
                           </div>
                           <span
-                            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-red-100 text-red-500 hover:bg-red-500 hover:text-white"
+                            className="mcm-sch-chip-x flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-red-100 text-red-500 hover:bg-red-500 hover:text-white"
                             onClick={() => handleRemoveMember(member)}
                           >
                             <Icon name="CloseIcon" className=" w-2 h-2" />
@@ -591,7 +595,7 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="mcm-sch-actions flex justify-end gap-2 pt-2">
           <Button
             variant={'transparent'}
             type="button"

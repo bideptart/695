@@ -16,6 +16,7 @@ import OverviewScript from './overview-script';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import '../campaign-admin-polish.css';
 
 const CallScripts = () => {
   const { features } = useCompanyFeatures();
@@ -106,8 +107,8 @@ const CallScripts = () => {
         const published = isPublished(row?.original);
         return (
           <span
-            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-              published ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+            className={`mcm-cadm-pill inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+              published ? 'is-published bg-green-100 text-green-700' : 'is-draft bg-amber-100 text-amber-700'
             }`}
           >
             {published ? STATUS_LABEL.published : STATUS_LABEL.draft}
@@ -128,7 +129,7 @@ const CallScripts = () => {
             <div className="flex items-center gap-2 text-xs">
               <span className="text-gray-500">{pageCount === 1 ? '1 page' : `${pageCount} pages`}</span>
               <div
-                className="flex items-center gap-1 text-primary cursor-pointer"
+                className="mcm-cadm-link flex items-center gap-1 text-primary cursor-pointer"
                 onClick={() => {
                   setModalState({ selectedCampaign: row?.original, isModalOpen: true });
                 }}
@@ -153,9 +154,9 @@ const CallScripts = () => {
                 type="button"
                 disabled={isPendingStatus}
                 onClick={() => setStatus(data, published ? 'draft' : 'published')}
-                className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                className={`mcm-cadm-chip rounded-full border px-2.5 py-1 text-xs font-medium ${
                   published
-                    ? 'border-gray-200 text-gray-700 hover:bg-gray-100'
+                    ? 'is-live border-gray-200 text-gray-700 hover:bg-gray-100'
                     : 'border-primary text-primary hover:bg-primary hover:text-white'
                 } disabled:opacity-50`}
               >
@@ -205,19 +206,19 @@ const CallScripts = () => {
 
   return (
     <>
-      <section className="w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden  h-full">
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
+      <section className="mcm-cadm mcm-cadm--scripts w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden  h-full">
+        <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
           <div className="flex items-center gap-4">
-            <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
+            <p className="mcm-cadm-title text-gray-900 font-semibold text-lg flex items-center gap-1">
               {view === 'templates' ? 'Script Templates' : 'Call Script'}
             </p>
-            <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
+            <div className="mcm-cadm-seg flex rounded-lg border border-gray-200 overflow-hidden text-sm">
               {(['scripts', 'templates'] as const).map((v) => (
                 <button
                   key={v}
                   type="button"
                   onClick={() => setView(v)}
-                  className={`px-3 py-1 ${view === v ? 'bg-primary text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                  className={`px-3 py-1 ${view === v ? 'is-on bg-primary text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
                 >
                   {v === 'scripts' ? 'Scripts' : 'Templates'}
                 </button>
@@ -228,7 +229,7 @@ const CallScripts = () => {
             {scriptAccess?.add && (
               <Button
                 variant={'outline'}
-                className="min-h-9"
+                className="mcm-cadm-primary min-h-9"
                 onClick={() => setStartFromOpen(true)}
               >
                 {view === 'templates' ? 'New template' : 'Add Call Script'}
@@ -236,7 +237,7 @@ const CallScripts = () => {
             )}
           </div>
         </div>
-        <div className="w-full  p-3 flex flex-col gap-2 ">
+        <div className="mcm-cadm-body w-full  p-3 flex flex-col gap-2 ">
           <TableManager
             {...{
               columns,
@@ -305,6 +306,7 @@ const CallScripts = () => {
       {!!showDeleteConfirmation && (
         <AlertConfirm
           {...{
+            className: 'mcm-campaign-admin-dialog',
             apiLoading: isPendingDeleteScript,
             onConfirm: () => {
               mutateDeleteScript({ uuid: showDeleteConfirmation });

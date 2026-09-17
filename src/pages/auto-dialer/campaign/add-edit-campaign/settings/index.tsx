@@ -145,8 +145,8 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
 
   return (
     <>
-      <div className="flex h-[calc(100vh_-_22.5rem)] flex-col gap-6 overflow-auto pr-1 ">
-        <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-5">
+      <div className="mcm-cw-body mcm-cw-body--rules flex h-[calc(100vh_-_22.5rem)] flex-col gap-6 overflow-auto pr-1 ">
+        <div className="mcm-cw-card mcm-cw-card--grid grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-5">
           {dialMethod === DIALER_TYPE.PREVIEW ? (
             <>
             {/* A number with a range, not a dropdown of seven values: the
@@ -170,7 +170,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 the lead goes back to be offered again. A preview campaign never
                 dials for the agent - the option that did rang people nobody had
                 chosen to ring. The stored value stays RETURN_TO_POOL. */}
-            <p className="text-xs text-gray-500" data-testid="preview-timeout-note">
+            <p className="mcm-cw-field-note text-xs text-gray-500" data-testid="preview-timeout-note">
               When the preview time runs out, the lead goes back to be offered again. A preview
               campaign never dials for the agent.
             </p>
@@ -269,7 +269,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           {dialMethod !== DIALER_TYPE.INBOUND ? (<>
           <div className="relative flex flex-col gap-1.5 w-full">
             <Label className="text-sm font-medium leading-none">Default retry period</Label>
-            <div className="flex gap-1">
+            <div className="mcm-cw-combo flex gap-1">
               <div className="w-full relative">
                 <Input
                   // label="Default retry period"
@@ -352,17 +352,17 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         </div>
 
         {dialMethod !== DIALER_TYPE.INBOUND ? (
-          <div className="w-full flex flex-col gap-2">
-            <div>
-              <h3 className="text-gray-900 font-semibold text-sm">Wait by outcome</h3>
-              <p className="text-xs text-gray-500">
+          <div className="mcm-cw-card w-full flex flex-col gap-2">
+            <div className="mcm-cw-card-head">
+              <h3 className="mcm-cw-card-title text-gray-900 font-semibold text-sm">Wait by outcome</h3>
+              <p className="mcm-cw-card-help text-xs text-gray-500">
                 A busy line is worth trying again soon; a machine is not. Pick a wait for each outcome, or leave it on the ladder or the default.
               </p>
               {/* These waits only ever apply to a second attempt, so with one attempt
                   per record they are collected and never used. Say so rather than
                   letting an admin fill in four boxes that cannot do anything. */}
               {Number(watch('dialerSetting.max_attempt_per_record') || 1) <= 1 ? (
-                <p className="text-xs text-amber-600">
+                <p className="mcm-cw-card-warn text-xs text-amber-600">
                   Max attempts per record is 1, so nothing set here will be used — a lead is
                   never called back. Raise it above 1 for these waits to take effect.
                 </p>
@@ -394,10 +394,10 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         ) : null}
 
         {dialMethod !== DIALER_TYPE.INBOUND && Number(watch('dialerSetting.max_attempt_per_record') || 1) > 1 ? (
-          <div className="w-full flex flex-col gap-2">
-            <div>
-              <h3 className="text-gray-900 font-semibold text-sm">Wait between attempts</h3>
-              <p className="text-xs text-gray-500">
+          <div className="mcm-cw-card w-full flex flex-col gap-2">
+            <div className="mcm-cw-card-head">
+              <h3 className="mcm-cw-card-title text-gray-900 font-semibold text-sm">Wait between attempts</h3>
+              <p className="mcm-cw-card-help text-xs text-gray-500">
                 Pick how long to wait after each attempt; the first row is the wait after the first attempt. A row left on the default uses the retry period above.
               </p>
             </div>
@@ -419,10 +419,10 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         </div>
 
         {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
-          <div className="w-full flex flex-col gap-3">
-            <div>
-              <h3 className="text-gray-900 font-semibold text-md">Pacing</h3>
-              <p className="text-xs text-gray-500">
+          <div className="mcm-cw-card w-full flex flex-col gap-3">
+            <div className="mcm-cw-card-head">
+              <h3 className="mcm-cw-card-title text-gray-900 font-semibold text-md">Pacing</h3>
+              <p className="mcm-cw-card-help text-xs text-gray-500">
                 {dialMethod === DIALER_TYPE.PREDICTIVE
                   ? 'The dialer places more calls than there are free agents, then corrects itself from the answer rate. Keep the abandon cap where your regulations put it.'
                   : 'The dialer places one call for each free agent, so nobody answers to silence. Only the line ceiling applies.'}
@@ -492,8 +492,8 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                     disabled={isCampaignLocked(campaignStatus, dialMethod)}
                     {...register('dialerSetting.min_agents_for_predictive')}
                   />
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
+                  <div className="mcm-cw-switch-field flex flex-col gap-1">
+                    <div className="mcm-cw-switch-head flex items-center gap-2">
                       <p className="text-gray-900 font-medium text-sm">Dial ahead of agents becoming free</p>
                       <Switch
                         disabled={isCampaignLocked(campaignStatus, dialMethod)}
@@ -515,10 +515,10 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             agent is already on the line before the customer is dialled, so
             nobody is ever held waiting for one. */}
         {isServerDialed(dialMethod) ? (
-          <div className="w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
-            <div className="flex flex-col gap-0.5">
-              <p className="text-sm font-semibold text-gray-900">Waiting for an agent</p>
-              <p className="text-xs text-gray-500">
+          <div className="mcm-cw-card w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
+            <div className="mcm-cw-card-head flex flex-col gap-0.5">
+              <p className="mcm-cw-card-title text-sm font-semibold text-gray-900">Waiting for an agent</p>
+              <p className="mcm-cw-card-help text-xs text-gray-500">
                 The customer has already answered. This is how long they are kept on the line,
                 hearing your hold music, while the campaign looks for somebody free.
               </p>
@@ -544,7 +544,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   watch('dialerSetting.compliance_abandon_seconds'),
                 );
                 return (
-                  <div className="flex flex-col gap-1.5 text-xs text-gray-600">
+                  <div className="mcm-cw-facts flex flex-col gap-1.5 text-xs text-gray-600">
                     <p>
                       A customer nobody picks up hears hold music for up to{' '}
                       <span className="font-medium text-gray-900">
@@ -599,10 +599,10 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         ) : null}
 
         {dialMethod !== DIALER_TYPE.INBOUND ? (
-          <div className="w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
-            <div className="flex flex-col gap-0.5">
-              <p className="text-sm font-semibold text-gray-900">Compliance</p>
-              <p className="text-xs text-gray-500">
+          <div className="mcm-cw-card w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
+            <div className="mcm-cw-card-head flex flex-col gap-0.5">
+              <p className="mcm-cw-card-title text-sm font-semibold text-gray-900">Compliance</p>
+              <p className="mcm-cw-card-help text-xs text-gray-500">
                 The rules this campaign is held to. They apply whether the system dials or an
                 agent does.
               </p>
@@ -629,7 +629,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               {/* What that choice actually means, in the same numbers the dialer
                   enforces. Read from the server so this panel can never promise
                   hours the dialer will not keep. */}
-              <div className="flex flex-col justify-center gap-1.5 rounded-md bg-gray-50 px-3 py-2.5">
+              <div className="mcm-cw-rules-panel flex flex-col justify-center gap-1.5 rounded-md bg-gray-50 px-3 py-2.5">
                 {callingRules ? (
                   <>
                     <div className="flex items-baseline justify-between gap-3">
@@ -682,7 +682,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 offers the swap and the person decides. */}
             {leadMismatch ? (
               <div
-                className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
+                className="mcm-cw-alert flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
                 role="status"
                 data-testid="lead-country-mismatch"
               >
@@ -706,7 +706,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
 
             {leadNoCountry ? (
               <div
-                className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
+                className="mcm-cw-alert flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-800"
                 role="status"
                 data-testid="lead-no-country-code"
               >
@@ -714,8 +714,8 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
               </div>
             ) : null}
 
-            <div className="flex w-full flex-col gap-1 border-t border-gray-100 pt-3">
-              <div className="flex items-center gap-2">
+            <div className="mcm-cw-switch-field mcm-cw-switch-field--split flex w-full flex-col gap-1 border-t border-gray-100 pt-3">
+              <div className="mcm-cw-switch-head flex items-center gap-2">
                 <p className="text-gray-900 font-medium text-sm">Only call leads with consent on file</p>
                 <Switch
                   disabled={isCampaignLocked(campaignStatus, dialMethod)}
@@ -741,9 +741,9 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
           <>
             {dialMethod === DIALER_TYPE.PREDICTIVE ? (
-            <div className="w-full flex items-start flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <p className="text-gray-900 font-medium text-sm">Automatic Answer</p>
+            <div className="mcm-cw-card mcm-cw-card--switch w-full flex items-start flex-col gap-2">
+              <div className="mcm-cw-switch-head flex items-center gap-2">
+                <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">Automatic Answer</p>
                 <Switch
                   disabled={isCampaignLocked(campaignStatus, dialMethod)}
                   onCheckedChange={(checked) => {
@@ -780,11 +780,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 "on" trades compliance for agent time and "off" trades agent
                 time for compliance; neither is right for every campaign, which
                 is why this is a choice and not a platform setting. */}
-            <div className="w-full flex items-start gap-2 flex-col">
-              <div className="flex items-center gap-2">
-                <p className="text-gray-900 font-medium text-sm">Screen out answering machines</p>
+            <div className="mcm-cw-card mcm-cw-card--switch w-full flex items-start gap-2 flex-col">
+              <div className="mcm-cw-switch-head flex items-center gap-2">
+                <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">Screen out answering machines</p>
                 <span
-                  className="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-600"
+                  className="mcm-cw-tag rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-600"
                   title="The switch listens for about three seconds after the call is answered. A short greeting followed by silence is a person; a greeting that keeps going is a machine. When unsure it treats the call as a person."
                 >
                   on server-dialled calls
@@ -798,7 +798,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   checked={watch('dialerSetting.answering_detection_machine.enabled')}
                 />
               </div>
-              <p className="text-xs text-gray-500 max-w-[62ch]">
+              <p className="mcm-cw-card-help text-xs text-gray-500 max-w-[62ch]">
                 {watch('dialerSetting.answering_detection_machine.enabled') ? (
                   <>
                     <span className="font-medium text-amber-700">On.</span> Machines are caught
@@ -817,25 +817,25 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 )}
               </p>
               {watch('dialerSetting.answering_detection_machine.enabled') ? (
-                <div className="flex w-full gap-4 h-10">
+                <div className="mcm-cw-amd-action flex w-full gap-4 h-10">
                   <div className="flex w-full gap-4 items-end">
                     <div className="flex gap-8 items-center ">
                       <Label>Select Action:</Label>
                       <RadioGroup
                         disabled={isCampaignLocked(campaignStatus, dialMethod)}
-                        className="flex items-center gap-4 h-10"
+                        className="mcm-cw-radio-cards flex items-center gap-4 h-10"
                         value={watch('dialerSetting.answering_detection_machine.type')}
                         onValueChange={(value) =>
                           setValue('dialerSetting.answering_detection_machine.type', value)
                         }
                       >
-                        <div className="flex items-center gap-2 cursor-pointer">
+                        <div className="mcm-cw-radio-card flex items-center gap-2 cursor-pointer">
                           <RadioGroupItem value="HANGUP" id="HANGUP" />
                           <Label htmlFor="HANGUP" className="cursor-pointer">
                             Hangup
                           </Label>
                         </div>
-                        <div className="flex items-center gap-2 cursor-pointer">
+                        <div className="mcm-cw-radio-card flex items-center gap-2 cursor-pointer">
                           <RadioGroupItem value="VOICEMAIL" id="VOICEMAIL" />
                           <Label htmlFor="VOICEMAIL" className="cursor-pointer">
                             Leave a message
@@ -885,19 +885,19 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
         ) : null}
 
         <div
-          className={`w-full flex gap-6 ${isCampaignLocked(campaignStatus, dialMethod) ? 'pointer-events-none opacity-50' : ''}`}
+          className={`mcm-cw-card mcm-cw-card--dispositions w-full flex gap-6 ${isCampaignLocked(campaignStatus, dialMethod) ? 'pointer-events-none opacity-50' : ''}`}
         >
           <div className="w-full">
-            <div className="w-full flex items-center gap-2 mb-2">
+            <div className="mcm-cw-card-head mcm-cw-card-head--wrap w-full flex items-center gap-2 mb-2">
               <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-1">
-                  <h3 className="text-gray-900 font-semibold text-md">Agent Disposition</h3>
+                  <h3 className="mcm-cw-card-title text-gray-900 font-semibold text-md">Agent Disposition</h3>
                   {(errors as any)?.agentDisposition?.message && (
                     <ErrorTooltip text={(errors as any)?.agentDisposition?.message} />
                   )}
                 </div>
                 <Button
-                  className="shadow-none"
+                  className="mcm-cw-icon-btn shadow-none"
                   variant="secondary"
                   type="button"
                   onClick={() => setModalState(true)}
@@ -910,7 +910,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                   a campaign could be set up with every disposition switched on and
                   the agent would still be asked nothing. */}
               {dialMethod === DIALER_TYPE.PREVIEW ? (
-                <p className="text-xs text-gray-500">
+                <p className="mcm-cw-card-help text-xs text-gray-500">
                   Switch a disposition on to offer it after a call. Also tick{' '}
                   <span className="font-medium text-gray-700">Skip reason</span> to have the
                   agent choose it when they skip a lead without calling.
@@ -926,7 +926,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             {/* <div
               className={`w-full h-full grid grid-cols-2 gap-2 overflow-y-auto ${dialMethod === 'PREDICTIVE' ? 'max-h-[calc(100vh_-_41rem)]' : 'max-h-[calc(100vh_-_30rem)]'}  pr-1`}
             > */}
-            <div className={`w-full h-full grid grid-cols-2 gap-2 overflow-y-auto `}>
+            <div className={`mcm-cw-choice-grid w-full h-full grid grid-cols-2 gap-2 overflow-y-auto `}>
               {dispositionsList && dispositionsList?.length
                 ? dispositionsList
                     ?.filter((item: any) => item?.dispositionType?.toLowerCase() === 'agent')
@@ -935,7 +935,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                         className="w-full  flex items-center justify-between gap-3"
                         key={`${item?.disposition?.name}`}
                       >
-                        <div className="w-full p-2 border border-gray-200 rounded-lg flex items-center justify-between gap-2  min-h-[62px]">
+                        <div className="mcm-cw-choice w-full p-2 border border-gray-200 rounded-lg flex items-center justify-between gap-2  min-h-[62px]">
                           <div className="flex items-center gap-3">
                             <Switch
                               id={item?._id}
@@ -954,7 +954,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                           {/* Only a chosen disposition can also be a skip reason, and
                               only on a preview campaign, where an agent decides. */}
                           {dialMethod === DIALER_TYPE.PREVIEW && isDispositionChecked(item) ? (
-                            <label className="flex items-center gap-1.5 text-[11px] text-gray-500 whitespace-nowrap">
+                            <label className="mcm-cw-choice-extra flex items-center gap-1.5 text-[11px] text-gray-500 whitespace-nowrap">
                               <input
                                 type="checkbox"
                                 className="h-3.5 w-3.5"

@@ -45,6 +45,7 @@ import {
 } from './campaign-ui';
 import '@/components/mcm/mcm-page.css';
 import './campaign.css';
+import './campaign-list-polish.css';
 
 /**
  * MCM Unified Console — Campaigns.
@@ -986,7 +987,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   ];
 
   return (
-    <div className={`mcm-page cmp${embedded ? ' embedded' : ''}`}>
+    <div className={`mcm-page cmp cmp-list${embedded ? ' embedded' : ''}`}>
       <McmIconSprite />
       <div className="page">
         {!embedded && (
@@ -1020,7 +1021,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         {!embedded && (
           <div className="kpis">
             {KPI_CARDS.map((kpi) => (
-              <div className="kpi" key={kpi.key}>
+              <div className={`kpi cmp-kpi is-${kpi.key}`} key={kpi.key}>
                 <div className="k">{kpi.label}</div>
                 <div className={`v num${kpi.tone ? ` ${kpi.tone}` : ''}`}>
                   {isLoadingKpis ? (
@@ -1055,7 +1056,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             <button
               key={value}
               type="button"
-              className={`fchip${statusFilter === value ? ' on' : ''}`}
+              className={`fchip cmp-seg cmp-seg-status${statusFilter === value ? ' on' : ''}`}
               onClick={() => setStatusFilter(value)}
             >
               {/* The green dot is a live signal, not a decoration: it shows only
@@ -1066,13 +1067,16 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             </button>
           ))}
 
-          <span style={{ width: 1, height: 20, background: 'var(--line)', margin: '0 3px' }} />
+          <span
+            className="cmp-seg-sep"
+            style={{ width: 1, height: 20, background: 'var(--line)', margin: '0 3px' }}
+          />
 
           {MODE_FILTERS.map(([value, label]) => (
             <button
               key={value}
               type="button"
-              className={`fchip${modeFilter === value ? ' on' : ''}`}
+              className={`fchip cmp-seg cmp-seg-mode${modeFilter === value ? ' on' : ''}`}
               onClick={() => setModeFilter(value)}
             >
               {label}

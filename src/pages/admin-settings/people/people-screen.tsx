@@ -37,6 +37,7 @@ import {
   assignRoleBulkUsers,
   deleteMember,
   getRoleList,
+  listDeletedMembers,
   pendingInvites,
   reactivateMember,
   releasedNumbersList,
@@ -77,6 +78,7 @@ const TABS: Array<{ key: PersonTab; label: string }> = [
 const PeopleScreen: FC = () => {
   const queryClient: any = useQueryClient();
   const { user } = useUser();
+  const companyUuid = String(user?.company_info?.uuid || user?.company_uuid || '').trim();
   const myRole = String(user?.user_info?.role || '').toUpperCase();
   const isOwner = myRole === 'ADMIN';
   const isAdministrator = ['ADMIN', 'MANAGER', 'SUB-ADMIN'].includes(myRole);
@@ -145,9 +147,12 @@ const PeopleScreen: FC = () => {
   });
 
   const { data: reserved = [], isPending: isReservedLoading } = useQuery({
-    queryKey: ['peopleReservedNumbers'],
+    queryKey: ['peopleReservedNumbers', companyUuid],
     queryFn: async () => {
-      const [all, released]: any[] = await Promise.all([allNumbersList({ page: 1, limit: 500 }), releasedNumbersList({})]);
+      const [all, released]: any[] = await Promise.all([
+        allNumbersList({ page: 1, limit: 500 }),
+        releasedNumbersList({ company_uuid: companyUuid }),
+      ]);
       const numbers = (all?.data?.data?.result?.rows || all?.data?.data?.rows || all?.data?.data || []) as any[];
       const unassigned = (Array.isArray(numbers) ? numbers : [])
         .filter((n) => !n?.user_uuid && !n?.assigned_user && !n?.assigned_to)
@@ -156,7 +161,18 @@ const PeopleScreen: FC = () => {
       const releasedRows = (Array.isArray(rel) ? rel : []).map((n) => ({ number: String(n?.did_number || ''), kind: 'released', since: n?.deleted_at || n?.updated_at || '', note: n?.user_name || n?.did_name || '' }));
       return [...unassigned, ...releasedRows].filter((n) => n.number);
     },
-    enabled: tab === 'reserved',
+    enabled: tab === 'reserved' && Boolean(companyUuid),
+  });
+
+  const { data: removedCount = 0 } = useQuery({
+    queryKey: ['directoryRemovedPeople'],
+    queryFn: listDeletedMembers,
+    select: (res: any) => {
+      const result = res?.data?.data?.result || {};
+      return Array.isArray(result?.rows) ? result.rows.length : 0;
+    },
+    enabled: isAdministrator,
+    staleTime: 60 * 1000,
   });
 
   const invalidateAll = useCallback(() => {
@@ -301,6 +317,7 @@ const PeopleScreen: FC = () => {
               {t.label}
               {t.key === 'active' && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums">{counts.active}</span>}
               {t.key === 'pending' && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums">{counts.pending}</span>}
+              {t.key === 'removed' && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums">{removedCount}</span>}
             </button>
           ))}
         </div>
@@ -383,10 +400,11 @@ const PeopleScreen: FC = () => {
               <tbody>
                 {isLoading ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>Loading people…</td></tr>
                   : visible.length === 0 ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>{tab === 'pending' ? 'Nobody is waiting on an invite.' : 'Nobody matches these filters.'}</td></tr>
-                  : visible.map((row) => {
+                  : visible.map((row, rowIndex) => {
                     const inv = invites.get(row.uuid);
                     const state = row.state ? PERSON_STATE_LABEL[row.state] : null;
                     const actionable = canActOn(row);
+                    const opensUpward = rowIndex >= visible.length - 2;
                     return (
                       <tr key={row.uuid} className="border-t hover:bg-muted/40">
                         {isAdministrator && <td><input type="checkbox" aria-label={`Select ${row.name}`} disabled={!actionable} checked={selected.has(row.uuid)} onChange={() => toggleRow(row.uuid)} /></td>}
@@ -402,7 +420,9 @@ const PeopleScreen: FC = () => {
                         {tab === 'pending'
                           ? <td className="tabular-nums">{inv?.expired ? <span className="rounded-full bg-destructive/10 text-destructive px-2 py-0.5 text-xs">Expired {inv.expiresText}</span> : <span>{inv?.expiresText || '—'}</span>}</td>
                           : <td className="tabular-nums">{row.raw?.last_login_at ? lastSeenText(row.raw.last_login_at) : <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs">Never</span>}</td>}
-                        <td>{state ? <span className={`rounded-full px-2 py-0.5 text-xs ${row.state === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : row.state === 'SUSPENDED' ? 'bg-red-100 text-red-800' : 'bg-muted'}`}>{state.label}</span> : '—'}</td>
+                        <td>{tab === 'pending'
+                          ? <span className={`rounded-full px-2 py-0.5 text-xs ${inv?.expired ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{inv?.expired ? 'Expired' : 'Pending'}</span>
+                          : state ? <span className={`rounded-full px-2 py-0.5 text-xs ${row.state === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : row.state === 'SUSPENDED' ? 'bg-red-100 text-red-800' : 'bg-muted'}`}>{state.label}</span> : '—'}</td>
                         <td className="text-right">
                           <div className="inline-flex items-center gap-1">
                             {tab === 'pending' && actionable && (
@@ -412,7 +432,7 @@ const PeopleScreen: FC = () => {
                             {actionable && (
                               <details className="relative">
                                 <summary className="list-none cursor-pointer rounded border px-2 py-0.5 text-xs">More ▾</summary>
-                                <div className="absolute right-0 z-10 mt-1 w-56 rounded-md border bg-popover p-1 text-left shadow-md">
+                                <div className={`absolute right-0 z-10 w-56 rounded-md border bg-popover p-1 text-left shadow-md ${opensUpward ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
                                   <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'changeRole')}>Change role</button>
                                   {virtualNumbersAccess?.assign_number && <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'assignUser')}>Assign a number</button>}
                                   <div className="my-1 border-t" />
@@ -453,7 +473,7 @@ const PeopleScreen: FC = () => {
 
       <AlertConfirm {...addUserDiscardConfirmProps} />
       {drawerState.updateForwarding && (
-        <SideDrawer isOpen={drawerState.updateForwarding} title={`${capitalizeFirstLetter(selectedUser?.first_name || '')} ${selectedUser?.last_name || ''}`} isTab={false} handleClose={() => setDrawerState({ updateForwarding: false })}
+        <SideDrawer width="min(1100px, 92vw)" isOpen={drawerState.updateForwarding} title={`${capitalizeFirstLetter(selectedUser?.first_name || '')} ${selectedUser?.last_name || ''}`} isTab={false} handleClose={() => setDrawerState({ updateForwarding: false })}
           content={<UpdateForwarding drawerState={drawerState.updateForwarding} setDrawerState={(val) => setDrawerState((prev: any) => ({ ...prev, updateForwarding: val }))} data={selectedUser} />} />
       )}
       <AssignCallerIdModal open={Boolean(drawerState.assignUser)} userData={selectedUser}

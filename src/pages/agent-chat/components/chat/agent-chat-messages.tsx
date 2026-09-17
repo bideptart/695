@@ -142,10 +142,10 @@ const AgentChatMessages = ({ currentChat }: { currentChat: any }) => {
     <div
       ref={messageContainerRef}
       onScroll={handleMessageContainerScroll}
-      className="chatInnerSec relative w-full h-full overflow-y-auto overflow-x-hidden flex-1 bg-white"
+      className="ac-thread chatInnerSec relative w-full h-full overflow-y-auto overflow-x-hidden flex-1 bg-white"
     >
       {isFetchingMessages?.[currentChat?.chatId] ? (
-        <div className="sticky top-2 z-10 mx-2 my-2 flex min-h-9 items-center justify-center rounded-lg bg-ucass-active-bg py-1.5 text-xs font-medium text-ucass-active sm:min-h-10 sm:py-2 sm:text-sm">
+        <div className="ac-loading sticky top-2 z-10 mx-2 my-2 flex min-h-9 items-center justify-center rounded-lg bg-ucass-active-bg py-1.5 text-xs font-medium text-ucass-active sm:min-h-10 sm:py-2 sm:text-sm">
           Loading messages...
         </div>
       ) : null}
@@ -172,7 +172,7 @@ const AgentChatMessages = ({ currentChat }: { currentChat: any }) => {
             >
               {showDateSeparator && currentDate.isValid() ? (
                 <div className="flex items-center justify-center my-2 mx-auto">
-                  <p className="rounded-full border border-border bg-white px-3 py-1 text-[11px] font-medium text-muted-foreground sm:px-4 sm:text-[13px] sm:font-normal">
+                  <p className="ac-date-sep rounded-full border border-border bg-white px-3 py-1 text-[11px] font-medium text-muted-foreground sm:px-4 sm:text-[13px] sm:font-normal">
                     {currentDate.isSame(moment(), 'day')
                       ? 'Today'
                       : currentDate.isSame(moment().subtract(1, 'day'), 'day')
@@ -190,7 +190,7 @@ const AgentChatMessages = ({ currentChat }: { currentChat: any }) => {
         })}
 
         {!displayMessages.length && !isFetchingMessages?.[currentChat?.chatId] ? (
-          <div className="flex w-full items-center justify-center py-10 text-xs text-gray-500 sm:text-sm">
+          <div className="ac-thread__none flex w-full items-center justify-center py-10 text-xs text-gray-500 sm:text-sm">
             No messages found.
           </div>
         ) : null}
@@ -204,7 +204,7 @@ const AgentChatMessages = ({ currentChat }: { currentChat: any }) => {
                 setHasNewBottomMessage(false);
                 setShowGoToLatestMessage(false);
               }}
-              className={`pointer-events-auto cursor-pointer w-10 h-10 rounded-full shadow-md flex items-center justify-center transition-all ${
+              className={`ac-jump pointer-events-auto cursor-pointer w-10 h-10 rounded-full shadow-md flex items-center justify-center transition-all ${
                 hasNewBottomMessage
                   ? 'bg-primary text-white animate-bounce'
                   : 'bg-ucass-active-bg text-ucass-active hover:text-white hover:bg-primary/90'

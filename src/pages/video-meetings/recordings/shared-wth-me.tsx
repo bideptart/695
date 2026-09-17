@@ -12,6 +12,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { chatEvents } from '@/context/socket-events';
 import { buildRecordingChatUsers } from './recording-chat-utils';
 import { AuthenticatedVideo } from '@/components/custom/authenticated-media';
+import './recordings-polish.css';
 
 const SharedWithMe = () => {
   const { user } = useUser();
@@ -102,22 +103,22 @@ const SharedWithMe = () => {
   const totalItems = visibleItems ?? recordingListData?.totalItems;
   return (
     <>
-      <section className="flex h-full min-h-0 w-full flex-1 flex-col gap-3 overflow-auto bg-gray-200/15 p-3 sm:p-4">
+      <section className="mcm-rec-page flex h-full min-h-0 w-full flex-1 flex-col gap-3 overflow-auto bg-gray-200/15 p-3 sm:p-4">
         <div className="mx-auto max-w-250 w-full flex min-h-0 flex-1 flex-col gap-3">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="mcm-rec-head flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex items-center gap-2.5">
-                <FolderOpen className="h-[26px] w-[26px] text-ucass-active sm:h-7 sm:w-7" />
-                <h4 className="text-[22px] font-semibold leading-[1.08] tracking-[-0.01em] text-foreground">
+                <FolderOpen className="mcm-rec-head-icon h-[26px] w-[26px] text-ucass-active sm:h-7 sm:w-7" />
+                <h4 className="mcm-rec-title text-[22px] font-semibold leading-[1.08] tracking-[-0.01em] text-foreground">
                   Shared with me
                 </h4>
                 <Info className="h-[15px] w-[15px] text-muted-foreground sm:h-4 sm:w-4" />
               </div>
-              <p className="text-[13px] leading-[1.4] text-muted-foreground">
+              <p className="mcm-rec-sub text-[13px] leading-[1.4] text-muted-foreground">
                 Manage recordings, archives, and meeting transcripts.
               </p>
             </div>
-            <div className="inline-flex h-10 w-fit items-center rounded-xl border border-border bg-muted px-4 text-[13px] text-muted-foreground shadow-sm sm:px-5">
+            <div className="mcm-rec-count inline-flex h-10 w-fit items-center rounded-xl border border-border bg-muted px-4 text-[13px] text-muted-foreground shadow-sm sm:px-5">
               <span className="mr-1.5 text-[13px] font-semibold text-foreground">{totalItems}</span>
               items found
             </div>
@@ -167,16 +168,16 @@ const SharedWithMe = () => {
         }}
       >
         <DialogContent
-          className="w-[96vw] max-w-[1040px] overflow-hidden border border-border p-0"
+          className="mcm-video-dialog mcm-video-dialog--player w-[96vw] max-w-[1040px] overflow-hidden border border-border p-0"
           showCloseButton
         >
-          <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-5">
+          <div className="mcm-rec-player-head flex items-center justify-between border-b border-border px-4 py-3 sm:px-5">
             <h5 className="truncate pr-8 text-sm font-semibold text-foreground sm:text-base">
               {playbackTitle}
             </h5>
           </div>
 
-          <div className="flex w-full items-center justify-center bg-black px-3 py-3 sm:px-5 sm:py-5">
+          <div className="mcm-rec-player-stage flex w-full items-center justify-center bg-black px-3 py-3 sm:px-5 sm:py-5">
             <div className="w-full max-h-[72vh] overflow-hidden rounded-lg bg-black">
               {playbackUrl ? (
                 <AuthenticatedVideo
@@ -204,7 +205,7 @@ const SharedWithMe = () => {
         }}
       >
         <DialogContent
-          className="w-[96vw] max-w-[1100px] h-[88vh] overflow-hidden border border-border p-0"
+          className="mcm-video-dialog mcm-video-dialog--chat w-[96vw] max-w-[1100px] h-[88vh] overflow-hidden border border-border p-0"
           showCloseButton={false}
         >
           <button

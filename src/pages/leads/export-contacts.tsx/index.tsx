@@ -13,6 +13,7 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { LeadsTableRow } from '../lead-group-list';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { defaultKindForLocation, isLeadKind } from '@/lib/contact-kind';
+import '../leads-polish.css';
 
 interface IExportContactsProps {
   drawerState: boolean;
@@ -162,22 +163,22 @@ const ExportContacts: FC<IExportContactsProps> = ({
         }}
       >
         <DialogContent
-          className="sm:w-1/2 lg:w-1/4 p-4 min-h-[16rem] max-h-[99%] overflow-y-auto"
+          className="mcm-leads-dialog mcm-leads-export sm:w-1/2 lg:w-1/4 p-4 min-h-[16rem] max-h-[99%] overflow-y-auto"
           showCloseButton={false}
         >
           <form
             onSubmit={handleSubmit(onSubmit)}
             className="w-full flex flex-col gap-4 justify-between h-full"
           >
-            <div className="flex flex-col gap-1.5 text-900/80">
-              <div className="font-semibold truncate text-md flex items-center justify-between">
+            <div className="mcm-ld-head flex flex-col gap-1.5 text-900/80">
+              <div className="mcm-ld-title font-semibold truncate text-md flex items-center justify-between">
                 Export {isLead ? 'Leads' : 'Contacts'}
                 <div
                   onClick={() => {
                     handleExportModalClose();
                     reset();
                   }}
-                  className="cursor-pointer text-gray-500 hover:text-gray-900 opacity-70 hover:opacity-100 transition-opacity"
+                  className="mcm-ld-close cursor-pointer text-gray-500 hover:text-gray-900 opacity-70 hover:opacity-100 transition-opacity"
                 >
                   <CloseIcon className="w-3 h-3" />
                 </div>
@@ -217,7 +218,7 @@ const ExportContacts: FC<IExportContactsProps> = ({
                 </div>
               </div>
             </div>
-            <div className="justify-end flex gap-2 pt-2">
+            <div className="mcm-ld-foot justify-end flex gap-2 pt-2">
               <Button type="button" variant={'transparent'} onClick={handleExportModalClose}>
                 Cancel
               </Button>
