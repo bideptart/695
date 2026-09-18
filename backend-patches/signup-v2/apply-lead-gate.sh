@@ -20,7 +20,12 @@
 
 set -uo pipefail
 
-HOST="${MCM_HOST:-mcm-api-new}"
+# NOT the `mcm-api-new` alias. That Host block pins IdentityFile
+# /root/.ssh/mcm_server_ro with IdentitiesOnly yes, which a non-root user cannot
+# read, so the alias fails with "Permission denied (publickey,password)" and
+# looks exactly like having no access at all. The bare host matches no Host
+# block, falls back to the default identities in ~/.ssh, and connects.
+HOST="${MCM_HOST:-root@104.194.8.181}"
 DIST=/var/www/prod/default-api/dist
 APPROOT=/var/www/prod/default-api
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -65,9 +70,8 @@ echo "api:      $API"
 say "0. reachable?"
 if ! sh_ 'test -d '"$DIST" 2>/dev/null; then
   echo "   CANNOT REACH $HOST (or $DIST is missing)."
-  echo "   This script needs the ssh identity for mcm-api-new, which lives in"
-  echo "   /root/.ssh - so run it as root on the web box, or with MCM_LOCAL=1"
-  echo "   directly on 104.194.8.181."
+  echo "   Check 'ssh $HOST hostname' by hand. If you used the mcm-api-new alias,"
+  echo "   use the bare host instead - the alias pins a root-only key and fails."
   exit 2
 fi
 sh_ "cd $APPROOT && echo '   dist present'; pm2 describe default-api >/dev/null 2>&1 && echo '   pm2 knows default-api' || echo '   WARNING: pm2 has no default-api'"

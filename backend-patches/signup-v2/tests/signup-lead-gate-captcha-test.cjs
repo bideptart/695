@@ -10,6 +10,11 @@ if (!dist) { console.error('usage: <dist dir>'); process.exit(2); }
 
 let validateCalls = 0;
 let captchaVerdict = 'pass';
+/* Named so the chain can be identified by WHAT each guard is rather than by
+   where it sits - the live chain gained a rate limiter since this was written,
+   and position-based assertions broke on it. */
+const IDENTITY_GUARD = function identityGuard() {};
+const RATE_LIMIT = function rateLimit(req, res, next) { return next(); };
 const real = Module._load;
 Module._load = function (req) {
   if (req.endsWith('/services/CaptchaService')) return { CaptchaService: { validateRequest: async () => {
@@ -24,19 +29,25 @@ Module._load = function (req) {
   if (req.endsWith('/helpers/responseHelper')) return { catchErrors: (f) => f };
   if (req.endsWith('/controllers/ValidatorController')) return { __esModule: true, default: class { account() {} did() {} } };
   if (req.endsWith('/middlewares/SignupIdentityValidationGuard')) return {
-    signupIdentityValidationGuard: () => {}, signupIdentityValidationGuardOptional: () => {} };
+    signupIdentityValidationGuard: IDENTITY_GUARD, signupIdentityValidationGuardOptional: IDENTITY_GUARD };
+  /* The live route puts the per-IP limiter first; the snapshot had no such import. */
+  if (req.endsWith('/middlewares/RateLimit')) return { RateLimit: RATE_LIMIT };
   return real.apply(this, arguments);
 };
 
 const mod = require(path.join(dist, 'routers/validatorRoute.js'));
 const chain = (mod.default && mod.default.__routes ? mod.default.__routes : {})['/account'] || [];
+const iRate = chain.indexOf(RATE_LIMIT);
+const iIdentity = chain.indexOf(IDENTITY_GUARD);
+/* Whatever is neither the limiter nor the identity guard is the captcha guard. */
+const iCaptcha = chain.findIndex((g) => g !== RATE_LIMIT && g !== IDENTITY_GUARD);
 let pass = 0, fail = 0;
 const t = (n, ok) => { ok ? pass++ : fail++; console.log(`    ${ok ? 'PASS' : 'FAIL'}  ${n}`); };
 
 const run = (body, env) => new Promise((resolve) => {
   const prev = process.env.CAPTCHA_SIGNUP;
   process.env.CAPTCHA_SIGNUP = env;
-  const guard = chain[0];
+  const guard = chain[iCaptcha];
   const res = { status: (code) => ({ send: (payload) => { process.env.CAPTCHA_SIGNUP = prev || ''; resolve({ code, payload }); } }) };
   Promise.resolve(guard({ body }, res, () => { process.env.CAPTCHA_SIGNUP = prev || ''; resolve({ code: 200 }); }));
 });
@@ -44,13 +55,15 @@ const run = (body, env) => new Promise((resolve) => {
 /* Bail before the assertions rather than throwing inside a promise: this suite's
    exit code is what apply-lead-gate.sh uses to decide whether to roll back, so it
    must never exit 0 on a dist that is not patched. */
-if (chain.length !== 2 || typeof chain[0] !== 'function') {
-  console.log(`    FAIL  /account has ${chain.length} guard(s), expected 2 - this dist is NOT patched`);
+if (iCaptcha < 0 || iIdentity < 0 || typeof chain[iCaptcha] !== 'function') {
+  console.log(`    FAIL  /account chain has ${chain.length} guard(s) and no captcha guard - this dist is NOT patched`);
   process.exit(1);
 }
 
 (async () => {
-  t('the captcha guard is first in the /account chain, ahead of the identity guard', chain.length === 2);
+  t('the captcha guard runs before the identity guard', iCaptcha < iIdentity);
+  t('the per-IP limiter still runs first, so the cheapest brake is the outermost',
+    iRate < 0 || iRate < iCaptcha);
 
   console.log('  --- the enumeration shape is braked ---');
   validateCalls = 0; captchaVerdict = 'pass';

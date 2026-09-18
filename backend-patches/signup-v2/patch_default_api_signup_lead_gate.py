@@ -110,8 +110,8 @@ exports.signupIdentityValidationGuardOptional = signupIdentityValidationGuardOpt
 # captchaToken to this route - keeps working exactly as it does today.
 patch("routers/validatorRoute.js", [
 (
-"""const validatorRoute = express_2.default.Router();""",
-"""const validatorRoute = express_2.default.Router();
+"""const validatorRoute = express_1.default.Router();""",
+"""const validatorRoute = express_1.default.Router();
 /* signup-lead-gate: the human check, on partial bodies only. Same service and
    same CAPTCHA_SIGNUP switch as the guard authRoute puts on /signup; it lives
    here rather than being imported because authRoute keeps its copy private. */
@@ -129,28 +129,26 @@ const partialBodyCaptchaGuard = (request, response, next) => {
 };""",
 ),
 (
-"""validatorRoute.post("/account", SignupIdentityValidationGuard_1.signupIdentityValidationGuard, (0, responseHelper_1.catchErrors)(account));""",
-"""validatorRoute.post("/account", partialBodyCaptchaGuard /* signup-lead-gate */, SignupIdentityValidationGuard_1.signupIdentityValidationGuardOptional /* signup-lead-gate */, (0, responseHelper_1.catchErrors)(account));""",
+"""validatorRoute.post("/account", RateLimit_1.RateLimit, SignupIdentityValidationGuard_1.signupIdentityValidationGuard, (0, responseHelper_1.catchErrors)(account));""",
+"""validatorRoute.post("/account", RateLimit_1.RateLimit, partialBodyCaptchaGuard /* signup-lead-gate */, SignupIdentityValidationGuard_1.signupIdentityValidationGuardOptional /* signup-lead-gate */, (0, responseHelper_1.catchErrors)(account));""",
 ),
 ])
 
 # --- 1. the check reads only what it was given ------------------------------
 patch("controllers/ValidatorController.js", [
 (
-"""            const normalizedPhone = CommonHelper_1.default.sanitizePhoneNumber(phone);
-            const userLookup = {
+"""            const userLookup = {
                 where: {
                     [sequelize_1.Op.or]: [
-                        { email }, // Check for the provided email
+                        { email: normalizedEmail }, // Check for the provided email
                         { phone: normalizedPhone }, // Check for the provided phone
                     ],
                 },
             };""",
-"""            const normalizedPhone = CommonHelper_1.default.sanitizePhoneNumber(phone);
-            // signup-lead-gate: the pop-up asks about the email on its own, so only
+"""            // signup-lead-gate: the pop-up asks about the email on its own, so only
             // what the body carries is looked up. An empty phone must not be matched
             // against users whose phone column is empty.
-            const identityOr = [{ email }];
+            const identityOr = [{ email: normalizedEmail }];
             if (normalizedPhone)
                 identityOr.push({ phone: normalizedPhone });
             const userLookup = {
@@ -164,21 +162,26 @@ patch("controllers/ValidatorController.js", [
             if (normalizedWebsiteUuid) {
                 companyWhere.website_uuid = normalizedWebsiteUuid;
             }
-            let count = yield Company_2.default.count({ where: companyWhere });
+            let count = yield Company_1.default.count({ where: companyWhere });
             if (count > 0)
                 return _super.sendError.call(this, res, authResponse_1.default.COMPANY_NOT_UNIQUE);
             let model = yield Plan_1.default.findOne({ where: { uuid: plan_uuid } });
             if (!model)
-                return _super.sendError.call(this, res, userResponse_1.default.PLAN_UNAVAILABLE);""",
+                return _super.sendError.call(this, res, userResponse_1.default.PLAN_UNAVAILABLE);
+            // signup-hardening: seats never above the plan ceiling
+            if (Number(model.licenses) > 0 && Number(req.body.licenses) > Number(model.licenses)) {
+                return _super.sendError.call(this, res, `This plan holds up to ${model.licenses} seats.`, { code: "SEATS_ABOVE_PLAN" }, 422);
+            }""",
 """            // signup-lead-gate: a company name and a plan are checked when the body
             // names them. The details screen sends both, and the sign-up itself
-            // checks them again before it creates anything.
+            // checks them again before it creates anything. The seat ceiling stays
+            // INSIDE the plan block - it reads `model`, which only exists there.
             if (company_name) {
                 const companyWhere = { name: company_name };
                 if (normalizedWebsiteUuid) {
                     companyWhere.website_uuid = normalizedWebsiteUuid;
                 }
-                const count = yield Company_2.default.count({ where: companyWhere });
+                const count = yield Company_1.default.count({ where: companyWhere });
                 if (count > 0)
                     return _super.sendError.call(this, res, authResponse_1.default.COMPANY_NOT_UNIQUE);
             }
@@ -186,6 +189,10 @@ patch("controllers/ValidatorController.js", [
                 const model = yield Plan_1.default.findOne({ where: { uuid: plan_uuid } });
                 if (!model)
                     return _super.sendError.call(this, res, userResponse_1.default.PLAN_UNAVAILABLE);
+                // signup-hardening: seats never above the plan ceiling
+                if (Number(model.licenses) > 0 && Number(req.body.licenses) > Number(model.licenses)) {
+                    return _super.sendError.call(this, res, `This plan holds up to ${model.licenses} seats.`, { code: "SEATS_ABOVE_PLAN" }, 422);
+                }
             }""",
 ),
 ])
