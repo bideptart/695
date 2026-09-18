@@ -22,9 +22,18 @@ The new sign-up, trial and purchase flow, built beside the current one.
   from the company-address screen. The address is on a screen of its own because it is the
   last thing needed (the tax quote and the sign-up body both read it) and because that keeps
   the first screen after the code short.
-- The pricing page still sends people to `/sign-up`. Switch: `SIGNUP_V2_DEFAULT`
-  in `src/pages/pricing/index.tsx` (build-time), or `localStorage.signup_v2 = "on"`
-  on one browser for testing.
+- **This is the live default funnel, not a preview.** `SIGNUP_V2_DEFAULT` in
+  `src/pages/pricing/index.tsx` has been `true` since 4639b5e (11 Sep), so the pricing page
+  sends everyone to `/get-started`. An earlier version of this line said it "still sends
+  people to `/sign-up`" — that was already untrue when written, and it is the sort of stale
+  note that gets a funnel deployed carelessly. Verified 18 Sep 2026 by fetching the live
+  bundle: `index-Cyu9jFnk.js` routes `get-started` to `index-CVs3zgHl.js`, which is the
+  pre-gate flow (it contains "Sign up with your email" and "Create your account", and none
+  of the pop-up's strings).
+- **Deployment order is not optional.** The pop-up's first call is an email-only
+  `POST /api/validator/account`, which production answers `403 INVALID_PHONE_TYPE` today.
+  Ship the front-end before the API patch and every sign-up dies at the first box. API
+  first, proven live by `apply-lead-gate.sh`, then the front-end.
 - The number screen is the existing `/phone-lines`, entered with the same state
   the old flow hands it (`numberScreenState()` in the lib).
 - Human check: the pop-up's email pane carries the Turnstile widget and sends
