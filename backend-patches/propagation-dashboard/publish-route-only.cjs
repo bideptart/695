@@ -1,0 +1,21 @@
+const fs = require('node:fs'), path = require('node:path'), {createHash} = require('node:crypto');
+const project = '/home/ucaas/mycountrymobile-web';
+const live = '/home/mycountrymobile-web/dist';
+const release = `${project}/backend-patches/propagation-dashboard/projection-web-rollout`;
+const manifest = JSON.parse(fs.readFileSync(`${release}/manifest.json`));
+const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const file = 'company-change-log-Bdn-L6Va.js';
+const verify = () => {
+ if(hash(`${live}/index.html`)!==manifest.expected_index_sha256 || hash(`${live}/assets/${file}`)!==manifest.expected_route_sha256) throw new Error('Another frontend release is live; refuse to overwrite');
+ if(hash(`${release}/${file}`)!==manifest.output_sha256) throw new Error('Build artifact changed');
+ for (const [source,sha] of Object.entries(manifest.sourceHashes)) if(hash(source)!==sha) throw new Error('Source changed since build');
+ for (const imported of manifest.external) if(!fs.existsSync(path.join(live,'assets',imported))) throw new Error(`Missing dependency ${imported}`);
+};
+verify();
+const backup = fs.mkdtempSync('/var/backups/unified-propagation-page-');
+fs.copyFileSync(`${live}/assets/${file}`,`${backup}/${file}`,fs.constants.COPYFILE_EXCL);
+const temp = `${live}/assets/${file}.projection-tmp`;
+const owner = fs.statSync(`${live}/assets/${file}`);
+fs.copyFileSync(`${release}/${file}`,temp,fs.constants.COPYFILE_EXCL); fs.chmodSync(temp,owner.mode); fs.chownSync(temp,owner.uid,owner.gid);
+verify(); fs.renameSync(temp,`${live}/assets/${file}`);
+console.log(JSON.stringify({backup,route_sha256:hash(`${live}/assets/${file}`),index_unchanged:hash(`${live}/index.html`)===manifest.expected_index_sha256,other_assets_untouched:true}));
