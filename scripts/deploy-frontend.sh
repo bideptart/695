@@ -13,8 +13,17 @@
 # the API, that call answers 403 and every sign-up dies at the first box. So this
 # asks production what it actually answers, and stops if the answer is wrong.
 #
+# How it publishes: the new hashed assets go in ALONGSIDE the old ones, then
+# index.html is flipped by an atomic rename in the same directory. Open tabs keep
+# resolving the chunks their old index.html named, instead of breaking the moment
+# a whole-directory swap lands. Nothing locks this directory and several deploy
+# paths coexist here, so it also records live index.html's sha at preflight and
+# refuses to publish if it moved underneath - a failed precondition beats
+# silently overwriting someone else's deploy.
+#
 # Roll back: the previous dist is copied aside before anything moves; the last
-# line prints the exact command.
+# line prints the exact command. Because the old assets are never deleted,
+# restoring index.html alone is enough.
 
 set -uo pipefail
 
@@ -90,7 +99,13 @@ say "3. what is live right now"
 LIVE_HTML=$(curl -s --max-time 20 -H "User-Agent: $UA" "$SITE/" 2>/dev/null)
 LIVE_MAIN=$(echo "$LIVE_HTML" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1)
 NEW_MAIN=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' "$BUILD/index.html" | head -1)
+# Optimistic concurrency. Nothing locks this directory, at least three deploy
+# paths coexist and all are run by hand - four different bundles went live in two
+# hours on 18 Sep. So record what live looks like NOW and refuse to publish if it
+# moved underneath us. A failed precondition beats silently landing on someone.
+LIVE_SHA_BEFORE=$(sha256sum "$LIVE/index.html" 2>/dev/null | cut -d' ' -f1)
 echo "   live serves:  ${LIVE_MAIN:-<could not read>}"
+echo "   live index.html sha: ${LIVE_SHA_BEFORE:0:16}..."
 echo "   build serves: ${NEW_MAIN:-<none found>}"
 [ -n "$NEW_MAIN" ] || die "could not find the entry bundle in $BUILD/index.html"
 if [ "$LIVE_MAIN" = "$NEW_MAIN" ]; then
@@ -111,20 +126,37 @@ say "5. backing up the live site"
 cp -a "$LIVE" "$BACKUP" || die "backup failed - nothing was touched"
 echo "   $BACKUP"
 
-say "6. swapping in the new build"
-# Staged next to the target and moved into place, so nginx never serves a
-# half-copied tree: a rename is atomic, a recursive copy over the live root is not.
-STAGE="${LIVE%/dist}/dist.new-$STAMP"
-rm -rf "$STAGE"
-cp -a "$BUILD" "$STAGE" || die "staging copy failed - live site untouched ($BACKUP is intact)"
-chown -R root:root "$STAGE" 2>/dev/null || true
-chmod -R a+rX "$STAGE"
-OLD="${LIVE%/dist}/dist.old-$STAMP"
-mv "$LIVE" "$OLD" && mv "$STAGE" "$LIVE" || die "swap failed - restore with: mv $OLD $LIVE"
-rm -rf "$OLD"
-echo "   in place"
+say "6. did anyone deploy while we were working?"
+LIVE_SHA_NOW=$(sha256sum "$LIVE/index.html" 2>/dev/null | cut -d' ' -f1)
+if [ -n "$LIVE_SHA_BEFORE" ] && [ "$LIVE_SHA_NOW" != "$LIVE_SHA_BEFORE" ]; then
+  die "live index.html changed since this run started.
+  was ${LIVE_SHA_BEFORE:0:16}...   now ${LIVE_SHA_NOW:0:16}...
+  Someone else deployed seconds ago. NOTHING has been touched here.
+  Re-run - the preflight will take their build as the new baseline."
+fi
+echo "   unchanged since preflight - safe to publish"
 
-say "7. is the new build the one being served?"
+say "7. publishing: hashed assets first, index.html last"
+# A whole-directory swap is atomic but hostile to open tabs: the instant it lands,
+# the chunk hashes the old index.html referenced are gone, so anyone mid-session
+# gets a failed lazy import on their next navigation. Publishing the new hashed
+# assets ALONGSIDE the old ones, then flipping index.html by rename inside the
+# same directory, lets old tabs keep resolving their chunks while new loads get
+# the new entry point. No --delete, deliberately: the stale assets ARE the safety
+# margin. Prune them in a later sweep, once sessions have rolled over.
+rsync -a --exclude=index.html "$BUILD"/ "$LIVE"/ \
+  || die "asset copy failed - index.html untouched, live site still serves the old build"
+chmod -R a+rX "$LIVE" 2>/dev/null || true
+cp "$BUILD/index.html" "$LIVE/.index.html.new-$STAMP" \
+  || die "could not stage index.html - live site unchanged"
+chmod a+r "$LIVE/.index.html.new-$STAMP"
+# Same directory, same filesystem: this rename is atomic, so no request ever
+# sees a partial index.html.
+mv "$LIVE/.index.html.new-$STAMP" "$LIVE/index.html" \
+  || die "index.html publish failed - restore: cp $BACKUP/index.html $LIVE/index.html"
+echo "   published"
+
+say "8. is the new build the one being served?"
 sleep 2
 SERVED=$(curl -s --max-time 20 -H "User-Agent: $UA" -H 'Cache-Control: no-cache' "$SITE/" 2>/dev/null \
   | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1)
@@ -139,5 +171,7 @@ fi
 
 say "$([ "$FAILED" = 0 ] && echo 'DONE - deployed and proven live' || echo 'FINISHED WITH PROBLEMS')"
 echo
-echo "Roll back:  sudo rm -rf $LIVE && sudo mv $BACKUP $LIVE"
+echo "Roll back (index.html alone is enough - the old assets were never deleted):"
+echo "  sudo cp $BACKUP/index.html $LIVE/index.html"
+echo "Full restore:  sudo rsync -a --delete $BACKUP/ $LIVE/"
 exit $FAILED
