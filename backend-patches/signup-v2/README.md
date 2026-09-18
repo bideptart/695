@@ -53,7 +53,22 @@ The new sign-up, trial and purchase flow, built beside the current one.
   calculated"), address complaints keep the address wording, anything else says what it was.
 - Source edits in `/root/UCAAS/mcm-repos/default-api` (AuthController.ts, authRoute.ts, CommonHelper.ts).
 
-## Email-first gate (`patch_default_api_signup_lead_gate.py`, 18 Sep 2026, **NOT yet applied**)
+## Email-first gate (`patch_default_api_signup_lead_gate.py`) — **APPLIED 18 Sep 2026**
+
+> **A source rebuild will silently revert this.** It is a dist patch: four compiled files
+> under `/var/www/prod/default-api/dist/`, each carrying the marker `signup-lead-gate`, with
+> backups `*.bak-signup-lead-gate-20260918-*`. `tsc` + deploy from any default-api checkout
+> overwrites them with no error and no conflict — production just quietly goes back. Two
+> consequences if that happens: the OTP 410 bug returns immediately (people are thrown out
+> after typing a card number), and the email-first front-end breaks the moment it ships.
+> Re-running the patch fixes it; it is idempotent. **Equally: `/home/ucaas/UCAAS/mcm-repos/
+> default-api` has uncommitted 12–15 Sep work sitting in the auth/validator files, so a
+> rebuild from there would also push unreviewed changes live.** Check `git status` there
+> before building anything.
+>
+> The source edits corresponding to this patch have NOT been made — `src/` and the live
+> `dist/` are out of step until someone ports them.
+
 Four files, all anchored and idempotent; `node --check` clean on a dist tree it was dry-run
 against. Apply with `apply-lead-gate.sh` (report-only by default) — never by hand, because
 the anchors were cut against an 11 Sep snapshot and the live dist is a different vintage.
@@ -141,6 +156,23 @@ fail outright. A suite that passes on unpatched code is not testing the patch.
   expiry uses that number. Needs a plan with `trial_period > 0` to exist (owner's choice).
 - `fix_ultimate_plan_cost.sql` (F-8): Ultimate's `plans.cost` rows were 2/6/12/24→378;
   the catalogue sells it at 42 monthly / 378 yearly. SQL on the shared MySQL, guarded.
+
+### Applied 18 Sep 2026
+Anchors were re-cut against the live dist first: three did not match the 11 Sep snapshot
+they were written against (`express_1` not `express_2`, `RateLimit` already in the
+`/account` chain, a normalized-email lookup, and a seat-ceiling check reading `model` that
+had to move inside the new `if (plan_uuid)` block to stay in scope). `--check` caught all
+of it. Proven live by probe, not by "pm2 said ok":
+
+| Probe | Before | After |
+|---|---|---|
+| `/api/validator/account` `{email only}` | `403 INVALID_PHONE_TYPE` | `400 CAPTCHA_FAILED` — the brake, not a break |
+| `/api/validator/account` full body, no token | — | `"Plan is not available."` — reaches the controller, so the **current** `/sign-up` flow is untouched |
+| `/api/signup` `{landline}` | `400` | `400` — unchanged |
+
+`CAPTCHA_SIGNUP=on` confirmed armed. The front-end is **not** deployed yet, and that
+combination is stable: the old flow sends full bodies, which this patch deliberately does
+not touch, and it benefits from the OTP fix straight away.
 
 ## Where it is live
 - **The live API origin is `mcm-api-new` (104.194.8.181) since the 10 Sep cutover.**
