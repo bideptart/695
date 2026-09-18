@@ -51,20 +51,28 @@ fi
 
 say "2. can the API serve what this build asks for?"
 if [ "$NEEDS_API" = "1" ]; then
-  CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+  BODY=$(curl -s --max-time 20 \
     -X POST "$API/api/validator/account" \
     -H 'Content-Type: application/json' -H "X-ORG-ID: $ORG" -H "User-Agent: $UA" \
     -d "{\"email\":\"deploy-preflight-$(date +%s)@example.invalid\"}" 2>/dev/null)
-  echo "   POST /api/validator/account {email only} -> $CODE"
-  if [ "$CODE" = "403" ]; then
-    die "the API still refuses an email-only body (403).
-  This build's sign-up pop-up would fail on its first button for every visitor,
-  on the DEFAULT funnel. Apply the API patch first and prove it live:
-      sudo -u root bash backend-patches/signup-v2/apply-lead-gate.sh --apply
-  then run this again."
-  fi
-  [ "$CODE" = "000" ] && die "could not reach $API - not deploying blind."
-  echo "   the API answers it, so the pop-up's first call will work"
+  echo "   POST /api/validator/account {email only} -> ${BODY:0:120}"
+  [ -z "$BODY" ] && die "no answer from $API - not deploying blind."
+  case "$BODY" in
+    *INVALID_PHONE_TYPE*)
+      die "the API still refuses an email-only body for having no mobile.
+  That is the UNPATCHED guard. This build's sign-up pop-up would fail on its
+  first button for every visitor, on the DEFAULT funnel. Apply the API patch
+  first and prove it live:
+      bash backend-patches/signup-v2/apply-lead-gate.sh --apply
+  then run this again." ;;
+    *CAPTCHA_FAILED*)
+      # Only the patch puts a captcha guard on this route, so being refused BY IT
+      # is positive proof the patch is live. The real pop-up sends a Turnstile
+      # token and passes; this preflight has none and is not supposed to.
+      echo "   patched: refused by the captcha brake, which only exists after the patch" ;;
+    *)
+      echo "   patched: the email-only body is answered" ;;
+  esac
 else
   echo "   skipped: this build does not use the email-only call"
 fi
