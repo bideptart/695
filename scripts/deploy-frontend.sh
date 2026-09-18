@@ -61,6 +61,9 @@ echo "commit: $COMMIT ($BRANCH)"
 echo "live:   $LIVE"
 echo "mode:   $([ $APPLY = 1 ] && echo 'APPLY - will back up and replace the live site' || echo 'report only')"
 
+# Read once, up front: both the env-origin check and the baseline need it.
+LIVE_HTML_EARLY=$(curl -s --max-time 20 -H "User-Agent: $UA" "$SITE/" 2>/dev/null)
+
 say "1. is there a build to deploy?"
 if [ ! -f "$BUILD/index.html" ]; then
   die "no $BUILD/index.html.
@@ -76,7 +79,44 @@ else
   NEEDS_API=0
 fi
 
-say "2. can the API serve what this build asks for?"
+say "2. does the build know where the API is?"
+# The bug this exists to stop, learned the hard way on 18 Sep. vite.config.ts sets
+# envDir=/etc/mycountrymobile-web, which is root-only. Build as any other user and
+# Vite silently finds no VITE_API_BASE_URL - no warning, exit code 0, a perfectly
+# valid bundle - except every API call now goes to the page's own origin, nginx has
+# no proxy for /api/, and the whole portal answers 405. A build is not correct just
+# because it compiled. So: whatever API origin the LIVE bundle talks to, the new one
+# must talk to as well.
+LIVE_ENTRY=$(echo "$LIVE_HTML_EARLY" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1)
+# Every backend origin the live bundle talks to. One arbitrary match is not enough:
+# a partial env can drop some and keep others, and the ones that survive are the
+# literals hard-coded in source, which prove nothing.
+if [ -n "$LIVE_ENTRY" ]; then
+  LIVE_API_HOSTS=$(curl -s --max-time 40 -H "User-Agent: $UA" "$SITE/$LIVE_ENTRY" 2>/dev/null \
+    | grep -oE 'https://[a-z0-9.-]*mycountrymobile\.com' | grep -v "^https://unified" | sort -u)
+fi
+if [ -n "${LIVE_API_HOSTS:-}" ]; then
+  MISSING=""
+  for h in $LIVE_API_HOSTS; do
+    grep -rqF "$h" "$BUILD"/assets/*.js 2>/dev/null || MISSING="$MISSING $h"
+  done
+  if [ -z "$MISSING" ]; then
+    echo "   build references every origin the live bundle does:"
+    echo "$LIVE_API_HOSTS" | sed 's/^/     /'
+  else
+    die "the build is MISSING backend origins the live bundle has:$MISSING
+  Almost certainly built without the env file: vite.config.ts reads
+  envDir=/etc/mycountrymobile-web, which only root can read. Built as anyone else,
+  VITE_API_BASE_URL comes out empty, every request goes to the page's own origin,
+  and the portal answers 405 Method Not Allowed on every API call.
+  Rebuild AS ROOT and try again:
+      sudo -i bash -c 'cd $HERE && npm run build'"
+  fi
+else
+  echo "   WARNING: could not read the live bundle's origins - skipping this check"
+fi
+
+say "3. can the API serve what this build asks for?"
 if [ "$NEEDS_API" = "1" ]; then
   BODY=$(curl -s --max-time 20 \
     -X POST "$API/api/validator/account" \
@@ -104,9 +144,8 @@ else
   echo "   skipped: this build does not use the email-only call"
 fi
 
-say "3. what is live right now"
-LIVE_HTML=$(curl -s --max-time 20 -H "User-Agent: $UA" "$SITE/" 2>/dev/null)
-LIVE_MAIN=$(echo "$LIVE_HTML" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1)
+say "4. what is live right now"
+LIVE_MAIN="$LIVE_ENTRY"
 NEW_MAIN=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' "$BUILD/index.html" | head -1)
 # Optimistic concurrency. Nothing locks this directory, at least three deploy
 # paths coexist and all are run by hand - four different bundles went live in two
@@ -128,7 +167,7 @@ if [ $APPLY = 0 ]; then
   exit 0
 fi
 
-say "4. permissions"
+say "5. permissions"
 if [ "$(id -u)" != "0" ]; then
   die "--apply must run as root.
   /home/mycountrymobile-web carries an explicit deny ACL (user:ucaas:---), so no
@@ -137,11 +176,11 @@ if [ "$(id -u)" != "0" ]; then
 fi
 [ -w "$(dirname "$LIVE")" ] || die "cannot write $(dirname "$LIVE") even as root - check the mount."
 
-say "5. backing up the live site"
+say "6. backing up the live site"
 cp -a "$LIVE" "$BACKUP" || die "backup failed - nothing was touched"
 echo "   $BACKUP"
 
-say "6. did anyone deploy while we were working?"
+say "7. did anyone deploy while we were working?"
 LIVE_SHA_NOW=$(sha256sum "$LIVE/index.html" 2>/dev/null | cut -d' ' -f1)
 if [ -n "$LIVE_SHA_BEFORE" ] && [ "$LIVE_SHA_NOW" != "$LIVE_SHA_BEFORE" ]; then
   die "live index.html changed since this run started.
@@ -151,7 +190,7 @@ if [ -n "$LIVE_SHA_BEFORE" ] && [ "$LIVE_SHA_NOW" != "$LIVE_SHA_BEFORE" ]; then
 fi
 echo "   unchanged since preflight - safe to publish"
 
-say "7. publishing: hashed assets first, index.html last"
+say "8. publishing: hashed assets first, index.html last"
 # A whole-directory swap is atomic but hostile to open tabs: the instant it lands,
 # the chunk hashes the old index.html referenced are gone, so anyone mid-session
 # gets a failed lazy import on their next navigation. Publishing the new hashed
@@ -171,7 +210,7 @@ mv "$LIVE/.index.html.new-$STAMP" "$LIVE/index.html" \
   || die "index.html publish failed - restore: cp $BACKUP/index.html $LIVE/index.html"
 echo "   published"
 
-say "8. is the new build the one being served?"
+say "9. is the new build the one being served?"
 sleep 2
 SERVED=$(curl -s --max-time 20 -H "User-Agent: $UA" -H 'Cache-Control: no-cache' "$SITE/" 2>/dev/null \
   | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1)
@@ -184,7 +223,7 @@ else
   FAILED=1
 fi
 
-say "9. worklog"
+say "10. worklog"
 if printf '%s  commit=%s (%s)  served=%s  backup=%s  by=%s  result=%s\n' \
      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$COMMIT" "$BRANCH" "${SERVED:-unknown}" \
      "$BACKUP" "$(id -un)" "$([ "$FAILED" = 0 ] && echo ok || echo FAILED)" \
