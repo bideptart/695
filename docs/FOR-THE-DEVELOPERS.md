@@ -1,5 +1,34 @@
 # Four things for the developers
 
+## ⛔ READ THIS FIRST — do not deploy the website tomorrow
+
+**Do not run `deploy-frontend.sh --apply` until this is planned with the owner.**
+
+`main` was corrected on 18 Sep from `b0c6a68` to `e675c16`. It had been stale by
+13 commits. That correction was right — but it means **the next deploy pushes 13
+commits to the live site at once, including a rewritten sign-up flow.**
+
+Sign-up is the revenue path. That change should be a decision, not a side effect
+of a routine deploy.
+
+Two more facts that make this urgent rather than theoretical:
+
+1. **The live site went backwards on 18 Sep and nobody noticed.** Deploys at
+   13:48 and 13:57 shipped `e675c16`. Deploys at 15:12, 15:35 and 15:58 shipped
+   `b0c6a68` — the stale main. The site is on the older code right now. Proven:
+   the live chunk `get-started-flow-BOzs0I8e.js` lacks `"A few details about
+   you"` (only in `e675c16`) while the control `"Your work email is needed"`
+   (in both) is present.
+2. **What is live matches no commit at all.** It was built from a working tree
+   holding 86 uncommitted changes. There is currently no version to roll back to.
+
+**What you CAN safely do tomorrow:** all four jobs below. None of them deploy
+anything or touch the live site.
+
+**If a deploy is genuinely urgent**, run the script with no arguments first — it
+is report-only and changes nothing — and send the owner its output before using
+`--apply`.
+
 Written 18 Sep 2026. Four jobs that need someone with admin or root access.
 Each is small. Together they unblock everything else.
 
