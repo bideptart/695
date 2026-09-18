@@ -45,10 +45,19 @@ API="${MCM_API:-https://api2.mycountrymobile.com}"
 ORG="${MCM_ORG_ID:-a894b6f1-9b23-48e7-b3be-36297753d991}"
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/128 Safari/537.36'
 
+# The convention here is observable but was never written down: back the live
+# tree up as a dated directory, then record the served entry bundle hash
+# somewhere durable. This writes that record itself rather than trusting whoever
+# runs it to remember.
+WORKLOG="${MCM_WORKLOG:-/var/log/mcm-web-deploys.log}"
+COMMIT=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)
+BRANCH=$(git -C "$HERE" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
+
 say() { echo; echo "== $* =="; }
 die() { echo; echo "STOPPING: $*"; exit 1; }
 
 echo "build:  $BUILD"
+echo "commit: $COMMIT ($BRANCH)"
 echo "live:   $LIVE"
 echo "mode:   $([ $APPLY = 1 ] && echo 'APPLY - will back up and replace the live site' || echo 'report only')"
 
@@ -120,7 +129,13 @@ if [ $APPLY = 0 ]; then
 fi
 
 say "4. permissions"
-[ -w "$(dirname "$LIVE")" ] || die "cannot write $(dirname "$LIVE") - run this with sudo."
+if [ "$(id -u)" != "0" ]; then
+  die "--apply must run as root.
+  /home/mycountrymobile-web carries an explicit deny ACL (user:ucaas:---), so no
+  amount of group membership helps; only root can publish here. Run:
+      sudo bash $0 --apply${2:+ $2}"
+fi
+[ -w "$(dirname "$LIVE")" ] || die "cannot write $(dirname "$LIVE") even as root - check the mount."
 
 say "5. backing up the live site"
 cp -a "$LIVE" "$BACKUP" || die "backup failed - nothing was touched"
@@ -167,6 +182,18 @@ if [ "$SERVED" = "$NEW_MAIN" ]; then
 else
   echo "   NOT LIVE: still serving ${SERVED:-something else}. Check nginx and any CDN cache."
   FAILED=1
+fi
+
+say "9. worklog"
+if printf '%s  commit=%s (%s)  served=%s  backup=%s  by=%s  result=%s\n' \
+     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$COMMIT" "$BRANCH" "${SERVED:-unknown}" \
+     "$BACKUP" "$(id -un)" "$([ "$FAILED" = 0 ] && echo ok || echo FAILED)" \
+     >> "$WORKLOG" 2>/dev/null; then
+  echo "   appended to $WORKLOG"
+  tail -3 "$WORKLOG" | sed 's/^/     /'
+else
+  echo "   could not write $WORKLOG - record this by hand:"
+  echo "     commit=$COMMIT served=${SERVED:-unknown} backup=$BACKUP"
 fi
 
 say "$([ "$FAILED" = 0 ] && echo 'DONE - deployed and proven live' || echo 'FINISHED WITH PROBLEMS')"
