@@ -20,7 +20,12 @@ set -uo pipefail
 
 LIVE=/home/mycountrymobile-web/dist
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD="$HERE/dist"
+# The build to deploy. Defaults to the dist beside this script, which is right
+# when it is run from the checkout - but the script is also meant to be installed
+# to a root-owned path (so root is not executing a file a lesser user can edit),
+# and from /usr/local/sbin that default resolves to /usr/local/dist. So: second
+# argument wins, then $MCM_BUILD, then the sibling dist.
+BUILD="${2:-${MCM_BUILD:-$HERE/dist}}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="${LIVE%/dist}/dist.bak-deploy-$STAMP"
 APPLY=0
@@ -39,7 +44,11 @@ echo "live:   $LIVE"
 echo "mode:   $([ $APPLY = 1 ] && echo 'APPLY - will back up and replace the live site' || echo 'report only')"
 
 say "1. is there a build to deploy?"
-[ -f "$BUILD/index.html" ] || die "no $BUILD/index.html - run 'npm run build' first."
+if [ ! -f "$BUILD/index.html" ]; then
+  die "no $BUILD/index.html.
+  Either run 'npm run build' in the checkout, or name the build explicitly:
+      $0 --apply /path/to/dist"
+fi
 GATE_CHUNK=$(grep -rl "Send me a code" "$BUILD"/assets/*.js 2>/dev/null | head -1)
 if [ -n "$GATE_CHUNK" ]; then
   echo "   the email-first gate is in this build ($(basename "$GATE_CHUNK"))"
