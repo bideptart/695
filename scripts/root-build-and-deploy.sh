@@ -46,7 +46,41 @@ ENVCOUNT=$(ls -A "$ENVDIR" 2>/dev/null | wc -l)
 [ "$ENVCOUNT" -gt 0 ] || die "$ENVDIR is empty - there is no env for Vite to read."
 echo "   readable, $ENVCOUNT entr$([ "$ENVCOUNT" = 1 ] && echo y || echo ies)"
 
-say "3. building"
+say "3. is this checkout actually current?"
+# The failure this prevents, observed 18 Sep. The gate was built, deployed and
+# verified live at 11:42. At 12:30 root built from /home/ucaas/mycountrymobile-web
+# - branch main, but nine commits behind origin/main - and deployed that, silently
+# reverting it. No error: a stale checkout builds perfectly, it just builds the
+# wrong thing. Whole-dist deploys make every stale build a revert of everyone
+# else's work, so the staleness has to be caught before the build, not after.
+if git -C "$HERE" rev-parse --git-dir >/dev/null 2>&1; then
+  git -C "$HERE" fetch origin --quiet 2>/dev/null || echo "   (could not fetch - checking against the last known origin/main)"
+  HEAD_SHA=$(git -C "$HERE" rev-parse HEAD 2>/dev/null)
+  MAIN_SHA=$(git -C "$HERE" rev-parse origin/main 2>/dev/null)
+  if [ "${MCM_ALLOW_STALE:-0}" = "1" ]; then
+    echo "   MCM_ALLOW_STALE=1 - staleness check skipped by request"
+  elif [ -n "$MAIN_SHA" ] && [ "$HEAD_SHA" != "$MAIN_SHA" ]; then
+    if git -C "$HERE" merge-base --is-ancestor "$HEAD_SHA" "$MAIN_SHA" 2>/dev/null; then
+      BEHIND=$(git -C "$HERE" rev-list --count "$HEAD_SHA".."$MAIN_SHA" 2>/dev/null)
+      die "this checkout is $BEHIND commit(s) BEHIND origin/main.
+  Building here would produce a bundle missing everything merged since, and
+  deploying it would silently revert that work for everyone - which is exactly
+  what happened at 12:30 today. Bring it up to date first:
+      git -C $HERE pull --ff-only
+  If the pull refuses because of local changes, they belong to someone else -
+  find out whose before touching them. To deploy a deliberately older build
+  anyway, set MCM_ALLOW_STALE=1."
+    else
+      echo "   ahead of / diverged from origin/main - not a stale-revert risk, carrying on"
+    fi
+  else
+    echo "   up to date with origin/main ($(echo "$HEAD_SHA" | cut -c1-7))"
+  fi
+else
+  echo "   not a git checkout - cannot check staleness"
+fi
+
+say "4. building"
 cd "$HERE" || die "cannot enter $HERE"
 rm -rf dist
 if ! npm run build; then
@@ -54,14 +88,14 @@ if ! npm run build; then
   die "build failed - nothing was deployed"
 fi
 
-say "4. giving the build back to ucaas"
+say "5. giving the build back to ucaas"
 # Root just wrote into a ucaas-owned checkout. Hand it back so the normal user can
 # rebuild later without hitting permission errors of our own making.
 chown -R ucaas:ucaas "$HERE/dist" 2>/dev/null || true
 chown -R ucaas:ucaas "$HERE/node_modules/.vite" 2>/dev/null || true
 echo "   done"
 
-say "5. handing over to the deploy script"
+say "6. handing over to the deploy script"
 # It re-checks everything independently: that the build carries every backend
 # origin the live bundle has, that the API can serve it, that nobody deployed
 # underneath us, and that the site really serves the new bundle afterwards.
