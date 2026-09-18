@@ -22,6 +22,8 @@ anyone is.**
 | **142.93.121.121** ("mcm-new") | **RETIRED / DIFFERENT PRODUCT since 17 Sep. Do not test against it.** | `HOSTS.md`. Five tracker rows were evidenced here and had to be discarded (board P0-9). F7's alarming "20 G free" was this host, not 181. | 17 Sep |
 | **GitHub** `bideptart/mycountrymobile-web` | Off-server copy. `origin`. | `git ls-remote` round-trips matched local SHAs on every push tonight. | 18 Sep |
 | `unified.mycountrymobile.com` | Public website → the frontend built from this repo's lineage. | Live fetch returned HTTP 200; a marker string from commit `94a564a` found in the live `get-started-flow` chunk, with a positive control in the same file. | 18 Sep |
+| **181** | **Kamailio — CONFIRMED on this box.** Native package, not Docker. It is the **public SIP edge on 0.0.0.0:5060/5061**; FreeSWITCH listens only on `127.0.0.1`. A rebuild that restores FreeSWITCH without Kamailio produces a switch no phone can reach. | Six tests each with a control: `which` → `/usr/sbin/kamailio`; 8 dpkg packages (control: 5 for docker); 26 live processes; `kamcmd core.uptime` 3 days; `sl.stats` 14,786 200-responses. | 18 Sep |
+| **181** | **The databases are on this box too.** MySQL 8.4.11 on `127.0.0.1:3306` — 2.5 GB, **87 databases, one per tenant, 82 tenants**. MongoDB 8.0.30 on `127.0.0.1:27017`, 557 MB. Plus Postgres and Redis. **No managed/external database exists.** | Read from the **running** `default-api` (pid 489869) own established connections, not from a config file. Control: 1,216 established connections on the box and **not one** database connection leaves it. | 18 Sep |
 | `api2.mycountrymobile.com` | Public API endpoint. | `AGENTS.md`; unauthenticated probes return 401, not 5xx. | 18 Sep |
 
 ### The disagreement, resolved
@@ -42,8 +44,6 @@ machine". That inference was unsupported.
 
 | Item | Status | What would settle it |
 |---|---|---|
-| Where **Kamailio** runs | Assumed 181 alongside FreeSWITCH. **Not checked.** | `systemctl`/container listing on 181, plus a SIP registration trace. |
-| Database host(s) and names | Not established this session. | Connection config read from the running API process, not from a file on disk. |
 | The other 5 GitHub remotes (`uc1`, `uc2`, `uc3`, `ucaas`, `ucaas-india`) | Purpose unknown. Possible confusion/overwrite risk. | Owner to say which, if any, are live. |
 | Deployment command(s) | `scripts/deploy-frontend.sh` exists; not proven to be the only path, nor safe under two concurrent publishers. | Board P0-7. |
 | Who has access to each host | Unknown. `ucaas` is not in sudoers on 215; root SSH not established. | Owner. |
