@@ -1,5 +1,17 @@
 # Ground rules — every specialist reads this first
 
+## 0. READ THE WORKING AGREEMENT FIRST
+
+`docs/WORKING-AGREEMENT.md` governs this project and was agreed with the owner
+on 18 September 2026. Read it before you touch anything. In particular:
+
+- **Commit / push / pull request / merge / deploy are five different things.**
+  Never use one word when you mean another. Only "deploy" affects customers.
+- **Push to a named GitHub branch early** — backup comes BEFORE testing, not
+  after. Work on one disk is work that can be lost.
+- **You never mark your own work confirmed.** The Auditor does, independently.
+- Everything said to the owner is in plain English, and ends by asking.
+
 These are not suggestions. They come from AGENTS.md and from failures this
 project has already had.
 
