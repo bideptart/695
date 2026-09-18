@@ -22,6 +22,22 @@ interchangeable. They are five separate actions and each must be named exactly.
 Never write "done", "shipped", "live" or "working" when you mean one of these.
 Say which one.
 
+### The seven status words
+
+Agreed with Codex, 18 Sep. These replace the earlier five-state list everywhere.
+
+| Word | Meaning |
+|---|---|
+| **OPEN** | Not started, or the problem remains |
+| **CLAIMED** | The builder says it is done. Nothing is proven |
+| **TESTED** | Automated checks passed |
+| **CONFIRMED** | An independent auditor verified it |
+| **MERGED** | Accepted into `main` |
+| **DEPLOYED** | Installed on the live system |
+| **LIVE VERIFIED** | Proven through the real website or a real phone call |
+
+"Pushed to GitHub" never means TESTED and never means DEPLOYED.
+
 ---
 
 ## 2. Save early. Saving is not releasing.

@@ -1,0 +1,63 @@
+# Platform map
+
+Opened 18 September 2026 because Claude's and Codex's records disagreed about
+where the phone system runs, and neither could safely guess.
+
+**Rule: nothing goes in the VERIFIED table without naming the check that proved
+it and the date. Everything else goes in the UNVERIFIED table, however confident
+anyone is.**
+
+---
+
+## VERIFIED
+
+| Host | Purpose | Evidence | Date |
+|---|---|---|---|
+| **134.119.214.215** ("215") | Canonical source checkout: `/home/ucaas/mycountrymobile-web`. This repo. | Working directory of the session; `git remote -v`; `AGENTS.md`. | 18 Sep |
+| **215** | Deployed frontend artifacts: `/home/mycountrymobile-web/dist` | `AGENTS.md`, verified 16 Sep. Not readable by `ucaas` (root-owned) — see P0-8. | 16 Sep |
+| **104.194.8.181** ("181"), hostname `reliablesite` | API runtime: `/var/www/prod/default-api` | `AGENTS.md`, verified 16 Sep. | 16 Sep |
+| **104.194.8.181** | **The live switch. FreeSWITCH runs HERE, on the same box as the API.** | Confirmed behaviourally by the VoIP engineer: `hostname` = `reliablesite`; container `mcm-freeswitch` up 8 days; **16 live channels**; 1 registration; 5,915 `New Channel` log lines. | 18 Sep |
+| **181** | Recording pipeline: `/opt/call-recordings`, host-side `/opt/recording-upload.sh` on a 60 s timer (replaced the in-container uploader on 13 Sep). | Same diagnosis. 666 recordings uploaded and linked in 14 days, 124 on 18 Sep. | 18 Sep |
+| **181** | Disk: 935 G total, **826 G free (8% used)**, inodes 1%. | `df`; zero `no space left` against a control of 5,915 `New Channel` lines. | 18 Sep |
+| **142.93.121.121** ("mcm-new") | **RETIRED / DIFFERENT PRODUCT since 17 Sep. Do not test against it.** | `HOSTS.md`. Five tracker rows were evidenced here and had to be discarded (board P0-9). F7's alarming "20 G free" was this host, not 181. | 17 Sep |
+| **GitHub** `bideptart/mycountrymobile-web` | Off-server copy. `origin`. | `git ls-remote` round-trips matched local SHAs on every push tonight. | 18 Sep |
+| `unified.mycountrymobile.com` | Public website → the frontend built from this repo's lineage. | Live fetch returned HTTP 200; a marker string from commit `94a564a` found in the live `get-started-flow` chunk, with a positive control in the same file. | 18 Sep |
+| `api2.mycountrymobile.com` | Public API endpoint. | `AGENTS.md`; unauthenticated probes return 401, not 5xx. | 18 Sep |
+
+### The disagreement, resolved
+
+Codex's record said 181 runs the API **and** the live switch. Claude cautioned the
+switch was "somewhere else". **Codex was right and Claude's caution was wrong.**
+
+Claude's caution came from the five bad tracker rows having been tested on
+`142.93.121.121` — which is a *retired* host, not a *different-from-181* host.
+Claude inferred "the switch is elsewhere" from "the evidence came from the wrong
+machine". That inference was unsupported.
+
+**So: everything about calls, queues and recordings is retested on 181.**
+
+---
+
+## UNVERIFIED — do not rely on these
+
+| Item | Status | What would settle it |
+|---|---|---|
+| Where **Kamailio** runs | Assumed 181 alongside FreeSWITCH. **Not checked.** | `systemctl`/container listing on 181, plus a SIP registration trace. |
+| Database host(s) and names | Not established this session. | Connection config read from the running API process, not from a file on disk. |
+| The other 5 GitHub remotes (`uc1`, `uc2`, `uc3`, `ucaas`, `ucaas-india`) | Purpose unknown. Possible confusion/overwrite risk. | Owner to say which, if any, are live. |
+| Deployment command(s) | `scripts/deploy-frontend.sh` exists; not proven to be the only path, nor safe under two concurrent publishers. | Board P0-7. |
+| Who has access to each host | Unknown. `ucaas` is not in sudoers on 215; root SSH not established. | Owner. |
+| Backup location beyond GitHub | None known. GitHub is currently the only off-box copy. | Owner. |
+| Which command creates callee-leg-named recordings | **Unknown, stated rather than guessed.** `start_record.lua` provably never runs on them (0 of 232 EXECUTE lines); `dual_leg_record.lua` never invoked; `uuid_record` not logged at current level. | Raise FreeSWITCH log level, or trace one live WebRTC call. |
+
+---
+
+## Which machine tests which thing
+
+| What is being tested | Where it must be tested |
+|---|---|
+| Website behaviour | The public website, and 215's build output |
+| API permissions | 181 (`/var/www/prod/default-api`) |
+| **Calls, queues, recordings** | **181** — FreeSWITCH is there |
+| Database changes | The relevant database (host still UNVERIFIED) |
+| Git safety | GitHub and the canonical repo on 215 |
