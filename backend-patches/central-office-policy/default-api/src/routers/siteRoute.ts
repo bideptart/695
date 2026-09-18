@@ -30,6 +30,13 @@ siteRoute.post("/user", auth, catchErrors(siteUserList));
    administrator-only and reuse the existing Site edit permission key. */
 siteRoute.post("/policy/effective", auth, catchErrors(policy.effective));
 siteRoute.post(
+  "/policy/catalog",
+  auth,
+  RequireAdminRole,
+  RequirePermission(`${SITES}.view`, shadow),
+  catchErrors(policy.catalog),
+);
+siteRoute.post(
   "/policy/effective/user/:uuid",
   auth,
   RequireAdminRole,
@@ -58,6 +65,13 @@ siteRoute.post(
   RequireAdminRole,
   RequirePermission(`${SITES}.edit`, shadow),
   catchErrors(policy.save),
+);
+siteRoute.post(
+  "/policy/bulk/preview",
+  auth,
+  RequireAdminRole,
+  RequirePermission(`${SITES}.edit`, shadow),
+  catchErrors(policy.bulkPreview),
 );
 siteRoute.post(
   "/policy/bulk",

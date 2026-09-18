@@ -68,7 +68,10 @@ NEW="$(git rev-parse HEAD)"
 echo "-> built $(git rev-parse --short HEAD) in scratch clone"
 
 cd "$REPO"
-git fetch --quiet "file://$CLONE" "$BRANCH"
+# Force git to KEEP the transfer as a packfile. Below transfer.unpackLimit (100)
+# git explodes it into loose objects instead, which lands in the root-owned
+# directories and fails. Small commits hit this; large ones do not.
+git -c fetch.unpackLimit=1 -c transfer.unpackLimit=1 fetch --quiet "file://$CLONE" "$BRANCH"
 git reset --mixed --quiet "$NEW"
 
 echo "-> landed on $BRANCH as $(git rev-parse --short HEAD)"

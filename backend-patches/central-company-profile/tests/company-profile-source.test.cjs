@@ -18,6 +18,14 @@ test("company write is locked, versioned, audited and outboxed in one transactio
   assert.match(service, /COMPANY_PROFILE_EVENT_TYPE/);
 });
 
+test("future company creation records version one and its initial outbox snapshot", () => {
+  assert.match(service, /recordInitialCompanyProfile/);
+  assert.match(service, /company_profile_history/);
+  assert.match(service, /domain_outbox/);
+  assert.match(service, /input\.transaction/);
+  assert.match(service, /COMPANY_SELF_FIELDS/);
+});
+
 test("migration adds company version and immutable history without owning domain_outbox", () => {
   assert.match(migration, /company_profile_version/);
   assert.match(migration, /company_profile_history/);

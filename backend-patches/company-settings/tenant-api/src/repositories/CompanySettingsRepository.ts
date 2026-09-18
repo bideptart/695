@@ -29,6 +29,7 @@
 
 import { QueryTypes, Sequelize, Transaction } from "sequelize";
 import getSequelizeInstance from "@/config/database";
+const { redactAuditValue } = require("../helpers/auditRedaction");
 import {
     COMPANY_DEFAULT_TEMPLATE_NAME,
     fetchCompanyDefaults,
@@ -61,6 +62,9 @@ export interface CompanySettingsHistoryRow {
     changed_by: string | null;
     changed_by_name: string | null;
     changed_at: Date | string | null;
+    updated_at: Date | string | null;
+    updated_by: string | null;
+    updated_by_name: string | null;
 }
 
 export interface ListResult {
@@ -156,11 +160,15 @@ const toRow = (raw: any): CompanySettingsRow => ({
 const toHistoryRow = (raw: any): CompanySettingsHistoryRow => ({
     id: Number(raw?.id || 0),
     section: String(raw?.section || ""),
-    settings: parseJson(raw?.settings),
+    settings: redactAuditValue(parseJson(raw?.settings)),
     version: Number(raw?.version || 0),
     changed_by: raw?.changed_by ?? null,
     changed_by_name: raw?.changed_by_name ?? null,
     changed_at: raw?.changed_at ?? null,
+    // Preserve the historical contract and expose the names used by the UI.
+    updated_at: raw?.changed_at ?? null,
+    updated_by: raw?.changed_by ?? null,
+    updated_by_name: raw?.changed_by_name ?? null,
 });
 
 const ROW_COLUMNS = "section, settings, version, updated_at, updated_by, updated_by_name";

@@ -1,13 +1,14 @@
 # Non-AI propagation consumers
 
-This package closes every currently known propagation gap except AI:
+This package supplies the non-AI propagation consumers:
 
 - user profile -> Video;
 - company profile -> PBX, Video, Campaigns and Billing;
 - a dedicated transactional-outbox dispatcher for `company.profile.updated.v1`.
 
-AI remains intentionally unregistered, so the central dashboard continues to
-show it as missing until the final AI phase.
+AI is now active through the separate `backend-patches/ai-central-consumer/`
+package. The central dashboard has no deferred systems and requires AI for user
+profile, company profile, transcription, and AI-monitoring coverage.
 
 Video updates copied host, internal participant and recording-sharer names in
 tenant-scoped MongoDB records. Campaign and Video also keep versioned company

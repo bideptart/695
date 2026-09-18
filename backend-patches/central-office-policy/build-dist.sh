@@ -13,9 +13,14 @@ ln -s "$API_SOURCE/node_modules" "$WORK/source/node_modules"
 
 cp "$HERE/default-api/src/services/sitePolicyEvent.ts" "$WORK/source/src/services/sitePolicyEvent.ts"
 cp "$HERE/default-api/src/services/settingsHierarchy.ts" "$WORK/source/src/services/settingsHierarchy.ts"
+cp "$HERE/default-api/src/services/policyRegistry.ts" "$WORK/source/src/services/policyRegistry.ts"
+cp "$HERE/default-api/src/services/policyResponse.ts" "$WORK/source/src/services/policyResponse.ts"
+cp "$HERE/../propagation-dashboard/backend/propagationHealth.ts" "$WORK/source/src/services/propagationHealth.ts"
+cp "$HERE/default-api/src/services/ProjectionVerificationService.ts" "$WORK/source/src/services/ProjectionVerificationService.ts"
 cp "$HERE/default-api/src/services/SitePolicyService.ts" "$WORK/source/src/services/SitePolicyService.ts"
 cp "$HERE/default-api/src/services/SettingsHierarchyService.ts" "$WORK/source/src/services/SettingsHierarchyService.ts"
 cp "$HERE/default-api/src/services/CompanyPolicyService.ts" "$WORK/source/src/services/CompanyPolicyService.ts"
+cp "$HERE/default-api/src/services/PropagationAuditService.ts" "$WORK/source/src/services/PropagationAuditService.ts"
 cp "$HERE/default-api/src/controllers/SitePolicyController.ts" "$WORK/source/src/controllers/SitePolicyController.ts"
 cp "$HERE/default-api/src/middlewares/CompanyPolicyLock.ts" "$WORK/source/src/middlewares/CompanyPolicyLock.ts"
 cp "$HERE/default-api/src/routers/siteRoute.ts" "$WORK/source/src/routers/siteRoute.ts"
@@ -27,7 +32,7 @@ TSC_STATUS=$?
 set -e
 (cd "$WORK/source" && ./node_modules/.bin/tsc-alias -p tsconfig.json --outDir "$COMPILED")
 
-if grep -E 'SitePolicyController\.ts|SitePolicyService\.ts|SettingsHierarchyService\.ts|settingsHierarchy\.ts|sitePolicyEvent\.ts|CompanyPolicyService\.ts|CompanyPolicyLock\.ts|siteRoute\.ts' "$DIAGNOSTICS"; then
+if grep -E 'SitePolicyController\.ts|SitePolicyService\.ts|SettingsHierarchyService\.ts|settingsHierarchy\.ts|policyRegistry\.ts|sitePolicyEvent\.ts|CompanyPolicyService\.ts|ProjectionVerificationService\.ts|PropagationAuditService\.ts|CompanyPolicyLock\.ts|siteRoute\.ts' "$DIAGNOSTICS"; then
   echo "central-office-policy TypeScript diagnostics found"
   cat "$DIAGNOSTICS"
   exit 1
@@ -43,6 +48,10 @@ FILES=(
   controllers/UserController.js
   services/sitePolicyEvent.js
   services/settingsHierarchy.js
+  services/policyRegistry.js
+  services/policyResponse.js
+  services/propagationHealth.js
+  services/ProjectionVerificationService.js
   services/SitePolicyService.js
   services/SettingsHierarchyService.js
   services/CompanyPolicyService.js

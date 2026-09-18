@@ -5,8 +5,23 @@ import { IAuth, IRequest } from "../interfaces/IRequest";
 import SitePolicyService from "../services/SitePolicyService";
 import SettingsHierarchyService from "../services/SettingsHierarchyService";
 import PropagationAuditService from "../services/PropagationAuditService";
+import {
+    POLICY_PRECEDENCE,
+    POLICY_REGISTRY_VERSION,
+    officePolicySectionCatalog,
+    policyRegistryCatalog,
+} from "../services/policyRegistry";
 
 export default class SitePolicyController extends BaseController {
+    public async catalog(_req: IRequest, res: Response) {
+        return sendSuccess(res, "Success", {
+            registry_version: POLICY_REGISTRY_VERSION,
+            precedence: POLICY_PRECEDENCE,
+            policies: policyRegistryCatalog(),
+            office_sections: officePolicySectionCatalog(),
+        });
+    }
+
     public async propagation(req: IRequest, res: Response) {
         const auth = req.auth as IAuth;
         const dashboard = await PropagationAuditService.dashboard(auth.company_uuid, req.body?.limit);
@@ -82,6 +97,22 @@ export default class SitePolicyController extends BaseController {
             failed
                 ? `${changed} office policy updates saved; ${failed} require review.`
                 : `${changed} office policy updates saved.`,
+            result,
+        );
+    }
+
+    public async bulkPreview(req: IRequest, res: Response) {
+        const auth = req.auth as IAuth;
+        const result = await SitePolicyService.bulkPreview({
+            companyUuid: auth.company_uuid,
+            changes: req.body?.changes,
+            correlationId: req.header("x-correlation-id"),
+        });
+        const ready = result.results.filter((item) => item.ok).length;
+        const blocked = result.results.length - ready;
+        return sendSuccess(
+            res,
+            blocked ? `${ready} updates are ready; ${blocked} require review.` : `${ready} updates are ready.`,
             result,
         );
     }

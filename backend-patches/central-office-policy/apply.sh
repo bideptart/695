@@ -17,6 +17,8 @@ done
 for fresh in \
   src/services/sitePolicyEvent.ts \
   src/services/settingsHierarchy.ts \
+  src/services/policyRegistry.ts \
+  src/services/policyResponse.ts \
   src/services/SitePolicyService.ts \
   src/services/SettingsHierarchyService.ts \
   src/controllers/SitePolicyController.ts \
@@ -32,6 +34,8 @@ cp "$TARGET/src/controllers/UserController.ts" "$BACKUP/src/controllers/"
 
 cp "$HERE/default-api/src/services/sitePolicyEvent.ts" "$TARGET/src/services/"
 cp "$HERE/default-api/src/services/settingsHierarchy.ts" "$TARGET/src/services/"
+cp "$HERE/default-api/src/services/policyRegistry.ts" "$TARGET/src/services/"
+cp "$HERE/default-api/src/services/policyResponse.ts" "$TARGET/src/services/"
 cp "$HERE/default-api/src/services/SitePolicyService.ts" "$TARGET/src/services/"
 cp "$HERE/default-api/src/services/SettingsHierarchyService.ts" "$TARGET/src/services/"
 cp "$HERE/default-api/src/services/CompanyPolicyService.ts" "$TARGET/src/services/"
