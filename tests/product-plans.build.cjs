@@ -333,6 +333,14 @@ var CATALOGUE_ADD_ONS = [
     available: true
   },
   {
+    id: "spam-watch",
+    name: "Spam monitoring",
+    summary: "Watch whether your numbers get flagged, and get them cleared.",
+    price: 15,
+    per: "number a month",
+    available: true
+  },
+  {
     id: "compliance",
     name: "Messaging compliance pack",
     summary: "Brand and campaign registration so your texts get delivered.",
@@ -362,6 +370,14 @@ var CATALOGUE_ADD_ONS = [
     summary: "Send and receive fax from the portal. Not built yet.",
     price: null,
     per: "seat a month",
+    available: false
+  },
+  {
+    id: "porting",
+    name: "Number porting",
+    summary: "Bring an existing number across from another provider. Not built yet.",
+    price: null,
+    per: "number",
     available: false
   }
 ];

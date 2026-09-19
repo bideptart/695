@@ -105,7 +105,9 @@ var tierLabel = (plan) => {
 var tierBadge = (plan) => {
   const t = tierLabel(plan);
   if (!t) return null;
-  return t.toLowerCase() === String(plan.plan_name || "").trim().toLowerCase() ? null : t;
+  const name = String(plan.plan_name || "").trim().toLowerCase();
+  const rung = t.toLowerCase();
+  return name === rung || name.endsWith(` ${rung}`) ? null : t;
 };
 var poolSize = (plan) => {
   if (billingModelOf(plan) !== "POOL") return null;
