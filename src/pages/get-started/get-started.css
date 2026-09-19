@@ -313,7 +313,7 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 }
 /* The phone dialer: the same key shape and letter groups as the product's
    own dialpad (src/components/dialpad), scaled down for an illustration. */
-.gs-hero-dialer { top: 12%; left: 6%; width: 176px; align-items: stretch; animation: gs-float-a 5s ease-in-out infinite; }
+.gs-hero-dialer { top: 12%; left: 6%; width: 176px; align-items: stretch; }
 .gs-hero-dial-display { font-size: 12.5px; font-weight: 700; text-align: center; color: var(--ink-2); letter-spacing: 0.01em; }
 .gs-hero-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; justify-items: center; }
 .gs-hero-key {
@@ -334,20 +334,17 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 .gs-hero-callbtn { align-self: center; margin-top: 2px; width: 34px; height: 34px; border-radius: 50%; background: #16a34a; color: #fff; display: flex; align-items: center; justify-content: center; }
 /* The video tiles: 16:9, a centered avatar and a bottom-left name + mic
    overlay, the same shape as the product's own video console tiles. */
-.gs-hero-video { bottom: 10%; right: 6%; width: 216px; background: var(--ink); color: #fff; animation: gs-float-b 6s ease-in-out infinite 0.3s; }
-.gs-hero-vtile { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-sm); background: #1b2436; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.gs-hero-video { bottom: 10%; right: 6%; width: 216px; background: var(--ink); color: #fff; }
+.gs-hero-vtile { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-sm); background: #1b2436; overflow: hidden; }
 .gs-hero-vtile.speaking { box-shadow: 0 0 0 2px var(--live); }
+/* A real photo fills the tile, the way an actual video call tile does - not a
+   colour circle with initials. */
+.gs-hero-vphoto { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gs-hero-vname { position: absolute; left: 6px; bottom: 5px; right: 6px; display: flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.gs-hero-avatar { width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #fff; background: var(--accent); flex: none; }
-.gs-hero-avatar[data-tone='b'] { background: var(--live); }
-.gs-hero-avatar[data-tone='c'] { background: var(--ai); }
 .gs-hero-controls { display: flex; gap: 8px; margin-top: 4px; }
 .gs-hero-controls span { width: 26px; height: 26px; border-radius: 50%; background: rgba(255, 255, 255, 0.14); display: inline-flex; align-items: center; justify-content: center; color: #fff; }
 .gs-hero-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: #fff; }
-.gs-hero-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--crit); animation: gs-breathe-dot 1.6s ease-in-out infinite; }
-@keyframes gs-float-a { 0%, 100% { transform: rotate(-3deg) translateY(0); } 50% { transform: rotate(-3deg) translateY(-8px); } }
-@keyframes gs-float-b { 0%, 100% { transform: rotate(2deg) translateY(0); } 50% { transform: rotate(2deg) translateY(-10px); } }
-@keyframes gs-breathe-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.gs-hero-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--crit); }
 
 @media (max-width: 860px) {
   .gs-welcome { flex-direction: column; padding: 32px 24px; gap: 32px; }
@@ -363,7 +360,7 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   }
   /* Overlapping, rotated cards only read well with room to spare; below the
      fold split they stack instead, plain and static. */
-  .gs-hero-dialer, .gs-hero-video { position: static; width: 190px; transform: none; animation: none; }
+  .gs-hero-dialer, .gs-hero-video { position: static; width: 190px; transform: none; }
 }
 @media (max-width: 480px) {
   .gs-main-welcome { padding: 40px 16px; }

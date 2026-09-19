@@ -30,6 +30,8 @@ import { useGetPlans } from '@/hooks/common';
 import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import PaymentScreen from '@/components/payment';
+import callerJasonPhoto from '@/assets/images/welcome/caller-jason.jpg';
+import callerAmaraPhoto from '@/assets/images/welcome/caller-amara.jpg';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { getDeviceId, getEnv, handleAlert } from '@/lib/utils';
@@ -1002,11 +1004,11 @@ const GetStarted = () => {
                 <div className="gs-hero-card gs-hero-video">
                   <div className="gs-hero-live"><span className="gs-hero-dot" />Live</div>
                   <div className="gs-hero-vtile speaking">
-                    <span className="gs-hero-avatar" data-tone="b">JC</span>
+                    <img className="gs-hero-vphoto" src={callerJasonPhoto} alt="" />
                     <span className="gs-hero-vname"><Ic n="mic" size={10} /> Jason Carter</span>
                   </div>
                   <div className="gs-hero-vtile">
-                    <span className="gs-hero-avatar" data-tone="c">AL</span>
+                    <img className="gs-hero-vphoto" src={callerAmaraPhoto} alt="" />
                     <span className="gs-hero-vname"><Ic n="mic" size={10} /> Amara Lee</span>
                   </div>
                   <div className="gs-hero-controls">
