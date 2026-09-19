@@ -18,6 +18,7 @@ import { buildFaxBillingDetails } from '@/lib/fax-pricing';
 import { rememberPendingPurchase } from '@/lib/pending-number-purchases';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import PaymentModal from '@/pages/admin-settings/numbers/all-numbers/add-number-new/modal/payment-modal';
+import { useCanBuyNumbers } from '@/pages/admin-settings/numbers/all-numbers/add-number-new/inline-add-number-drawer';
 
 /* Give one person a fax line, from their own row.
  *
@@ -135,6 +136,13 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
     setCheckout(false);
     setReservationId('');
   }, [open]);
+
+  /* The same gate the other purchase paths use. Without it a trial or expired
+     account could pick a number, HOLD it with the carrier, and reach the card
+     form - on a screen whose immediate neighbour, "Assign a number", refuses
+     the same person outright. Checked before reserving, so nothing is held on
+     an account that cannot complete the purchase. */
+  const canBuyNumbers = useCanBuyNumbers();
 
   const { mutate: reserve, isPending: reserving } = useMutation({
     mutationFn: reserveFaxDidNumber,
@@ -264,7 +272,13 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
             <Button variant="transparent" onClick={onClose} disabled={reserving}>
               Cancel
             </Button>
-            <Button onClick={() => reserve({ did_number: chosen })} disabled={!ready || reserving}>
+            <Button
+              onClick={() => {
+                if (!canBuyNumbers()) return;
+                reserve({ did_number: chosen });
+              }}
+              disabled={!ready || reserving}
+            >
               {reserving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Continue to payment'}
             </Button>
           </DialogFooter>
