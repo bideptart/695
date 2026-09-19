@@ -335,9 +335,22 @@ export const AI_PARITY_SECTIONS: ParitySection[] = [
   },
 ];
 
-/* Which rows a tab answers with. */
+/* Which rows a tab answers with.
+
+   CX (the Support ladder) shares the contact-centre rows for now: the two sell
+   the same capability, and the rows already follow the reference product's
+   sections. When the Support ladder's own feature list is settled it gets a
+   set of its own here - what it must not do meanwhile is fall through to the
+   business-phone rows, which is how the contact-centre tab came to be compared
+   on internet fax and meeting whiteboards. AI gets its own section below, for
+   the same reason: falling through to business-phone rows is how two AI
+   agents ended up compared on internet fax and maximum meeting length. */
 export const sectionsForProduct = (product?: ProductLine): ParitySection[] =>
-  product === 'SUPPORT' ? SUPPORT_PARITY_SECTIONS : product === 'AI' ? AI_PARITY_SECTIONS : PARITY_SECTIONS;
+  product === 'SUPPORT' || product === 'CX'
+    ? SUPPORT_PARITY_SECTIONS
+    : product === 'AI'
+      ? AI_PARITY_SECTIONS
+      : PARITY_SECTIONS;
 
 /* Resolving a row against the real records: a row with no module is a gap we
    do not have, so it reads as a dash on every plan rather than being hidden. */

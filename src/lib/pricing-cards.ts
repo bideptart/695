@@ -17,13 +17,19 @@ export type Cycle = 'MONTHLY' | 'YEARLY';
    written before the columns existed has no product_line, so it falls into
    Business phone, which is where every plan we sell today lives.
    --------------------------------------------------------------------------- */
-export type ProductLine = 'BUSINESS' | 'SUPPORT' | 'SELL' | 'AI';
+/* CX is the Support ladder, priced and packaged to match the reference
+   product tier for tier. SUPPORT is the older Contact centre ladder, which is
+   our own and cheaper. The two are separate lines rather than one renamed
+   because they are sold side by side, and a record that moved between them
+   would change what an existing customer is on. */
+export type ProductLine = 'BUSINESS' | 'CX' | 'SUPPORT' | 'SELL' | 'AI';
 export type BillingModel = 'PER_SEAT' | 'POOL' | 'QUOTE';
 
-export const PRODUCT_ORDER: ProductLine[] = ['BUSINESS', 'SUPPORT', 'SELL', 'AI'];
+export const PRODUCT_ORDER: ProductLine[] = ['BUSINESS', 'CX', 'SUPPORT', 'SELL', 'AI'];
 
 export const PRODUCT_NAME: Record<ProductLine, string> = {
   BUSINESS: 'Business phone',
+  CX: 'Support',
   SUPPORT: 'Contact centre',
   SELL: 'Sales dialer',
   AI: 'AI agent',
@@ -33,6 +39,7 @@ export const PRODUCT_NAME: Record<ProductLine, string> = {
    what they are looking at before they read four prices. */
 export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
+  CX: 'A contact centre with real-time AI, for a team whose job is answering customers.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
   SELL: 'Dial through a list, keep the talking time, log every outcome.',
   /* Chat only, on purpose. The voice half of this product has not carried a
@@ -54,6 +61,7 @@ export const PRODUCT_NOTE: Partial<Record<ProductLine, string>> = {
 
 export const PRODUCT_SLUG: Record<ProductLine, string> = {
   BUSINESS: 'business-phone',
+  CX: 'support',
   SUPPORT: 'contact-centre',
   SELL: 'sales-dialer',
   AI: 'ai-agent',
@@ -67,6 +75,7 @@ const SLUG_TO_PRODUCT: Record<string, ProductLine> = (() => {
   }
   /* Kind to a link written with the American spelling or a stray underscore. */
   out['contact-center'] = 'SUPPORT';
+  out['support'] = 'CX';
   out['business_phone'] = 'BUSINESS';
   out['sales_dialer'] = 'SELL';
   out['ai_agent'] = 'AI';
