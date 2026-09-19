@@ -1,3 +1,4 @@
+import { CURRENCY_SYMBOL, MONEY_LOCALE } from '@/lib/billing-money';
 /* The public pricing page's decisions, kept away from the markup so they can be
    tested without a browser (tests/pricing-cards-test.cjs).
 
@@ -157,9 +158,17 @@ export const priceView = (plan: PricingPlan, cycle: Cycle): PriceView => {
   if (billingModelOf(plan) === 'QUOTE') return { kind: 'quote', reason: 'priced on a quote' };
   const monthlyCost = costFor(plan, 'MONTHLY');
   const yearlyCost = costFor(plan, 'YEARLY');
-  const monthly = num(monthlyCost?.original_price);
+  /* The month is read the same way as the year: the discounted figure when the
+     admin has switched one on, the list price otherwise. Reading only
+     original_price here printed the list price while the sign-up flow charged
+     the discounted one - the page and the checkout disagreed. */
+  const monthlyList = num(monthlyCost?.original_price);
+  const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
+  const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
   if (monthly === null) return { kind: 'quote', reason: 'no monthly price on the record' };
   if (monthly < 0) return { kind: 'quote', reason: 'negative monthly price' };
+  if (monthlyList !== null && monthlyDiscounted !== null && monthlyDiscounted > monthlyList)
+    return { kind: 'quote', reason: 'discounted month above the list month' };
 
   const yearList = num(yearlyCost?.original_price);
   const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
@@ -192,7 +201,18 @@ export const priceView = (plan: PricingPlan, cycle: Cycle): PriceView => {
       savePct: savePct > 0 ? savePct : null,
     };
   }
-  return { kind: 'priced', cycle: 'MONTHLY', perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+  /* A discounted month shows the list price struck through, the same way the
+     year does, so the reduction is visible rather than silent. */
+  const monthOff =
+    monthlyList !== null && monthly < monthlyList ? Math.round((1 - monthly / monthlyList) * 100) : 0;
+  return {
+    kind: 'priced',
+    cycle: 'MONTHLY',
+    perMonth: monthly,
+    perYear: null,
+    listPerMonth: monthOff > 0 ? monthlyList : null,
+    savePct: monthOff > 0 ? monthOff : null,
+  };
 };
 
 /* The biggest annual saving across the plans, for the "Save up to N%" pill. */
@@ -200,13 +220,16 @@ export const maxSavingPct = (plans: PricingPlan[]): number => {
   let best = 0;
   for (const p of plans) {
     const v = priceView(p, 'YEARLY');
-    if (v.kind === 'priced' && v.savePct && v.savePct > best) best = v.savePct;
+    /* Only a real yearly view counts: priceView falls back to the monthly one
+       when a plan has no yearly row, and a monthly discount is not an annual
+       saving. */
+    if (v.kind === 'priced' && v.cycle === 'YEARLY' && v.savePct && v.savePct > best) best = v.savePct;
   }
   return best;
 };
 
 export const money = (n: number): string =>
-  Number.isInteger(n) ? `$${n.toLocaleString('en-US')}` : `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  Number.isInteger(n) ? `${CURRENCY_SYMBOL}${n.toLocaleString(MONEY_LOCALE)}` : `${CURRENCY_SYMBOL}${n.toLocaleString(MONEY_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const seatLine = (plan: PricingPlan): string => {
   /* A pool is not bought by the seat, so a seat ceiling would be a lie; a
@@ -371,7 +394,33 @@ export const plansForProduct = <T extends PricingPlan>(plans: T[], product: Prod
   orderPlans(plans).filter((p) => productOf(p) === product);
 
 /** The quoted top rung every ladder ends on, when the admin has not published one. */
-export const enterpriseCard = (product: ProductLine): PricingPlan => ({
+/* The top rung carries everything the product can do: every flag the records
+   mention is turned on here, not merely the ones a cheaper rung happens to
+   have. Capabilities we do not build at all have no flag to turn on, so they
+   still read as a dash rather than becoming a promise. */
+const everyFeatureOn = (plans: PricingPlan[]): Record<string, unknown> => {
+  const walk = (into: Record<string, unknown>, from: Record<string, unknown>): Record<string, unknown> => {
+    for (const [k, v] of Object.entries(from)) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const seen = into[k];
+        into[k] = walk(seen && typeof seen === 'object' ? { ...(seen as Record<string, unknown>) } : {}, v as Record<string, unknown>);
+      } else if (typeof v === 'boolean') {
+        into[k] = true;
+      } else if (into[k] === undefined) {
+        into[k] = v;
+      }
+    }
+    return into;
+  };
+  const out: Record<string, unknown> = {};
+  for (const p of plans) {
+    const pf = p.features?.plan_features;
+    if (pf && typeof pf === 'object') walk(out, pf as Record<string, unknown>);
+  }
+  return out;
+};
+
+export const enterpriseCard = (product: ProductLine, siblings: PricingPlan[] = []): PricingPlan => ({
   uuid: `enterprise-${product.toLowerCase()}`,
   plan_name: 'Enterprise',
   description: 'For larger teams that buy on a contract rather than a card.',
@@ -379,12 +428,13 @@ export const enterpriseCard = (product: ProductLine): PricingPlan => ({
   product_line: product,
   licenses: null,
   cost: null,
+  features: { plan_features: everyFeatureOn(siblings) },
 });
 
 /* Every ladder ends on a quoted rung, the shape a business-tool pricing page is
    read in. A published QUOTE plan always wins; this only fills the gap. */
 export const withEnterprise = <T extends PricingPlan>(shown: T[], product: ProductLine): (T | PricingPlan)[] =>
-  !shown.length || shown.some((p) => billingModelOf(p) === 'QUOTE') ? shown : [...shown, enterpriseCard(product)];
+  !shown.length || shown.some((p) => billingModelOf(p) === 'QUOTE') ? shown : [...shown, enterpriseCard(product, shown)];
 
 /* How many columns to lay the cards out in, given how many there are and the
    most the screen can take. Five plans across a four-column grid leaves one

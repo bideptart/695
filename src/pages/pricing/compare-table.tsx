@@ -19,6 +19,7 @@ import {
   TALK_TO_SALES_PATH,
   plansForProduct,
   popularUuid,
+  withEnterprise,
   type Cycle,
   type PricingPlan,
   type ProductLine,
@@ -52,9 +53,13 @@ const CompareTable = ({
 }) => {
   const navigate = useNavigate();
   const [diffOnly, setDiffOnly] = useState(false);
-  const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const shown = plansForProduct(plans || [], product);
-  const table = buildParity(shown, cycle, popularUuid(shown), product);
+  /* Only the first section starts open - six open ones buried the plan
+     columns, and all six shut left the table looking empty. */
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const found = plansForProduct(plans || [], product);
+  /* The quoted rung is a column here too, the way the reference lays it out. */
+  const shown = withEnterprise(found, product);
+  const table = buildParity(shown, cycle, popularUuid(found), product);
   /* "Only show what differs" hides rows every plan answers the same way. */
   const sections = table.sections
     .map((sec) => ({
@@ -65,6 +70,9 @@ const CompareTable = ({
     }))
     .filter((sec) => sec.rows.length);
   const rows = sections.reduce((n, sec) => n + sec.rows.length, 0);
+  /* Anchored to the real first section, not the filtered one, so ticking
+     "only show what differs" does not move which section is open. */
+  const firstKey = table.sections[0]?.key;
 
   if (!table.columns.length)
     return (
@@ -119,7 +127,7 @@ const CompareTable = ({
             </tr>
           </thead>
           {sections.map((section) => {
-            const open = !closed[section.key];
+            const open = section.key in opened ? opened[section.key] : section.key === firstKey;
             return (
               <tbody key={section.key}>
                 <tr className="pp-grouprow">
@@ -128,15 +136,13 @@ const CompareTable = ({
                       type="button"
                       className="pp-groupbtn"
                       aria-expanded={open}
-                      onClick={() => setClosed((c) => ({ ...c, [section.key]: open }))}
+                      onClick={() => setOpened((o) => ({ ...o, [section.key]: !open }))}
                     >
                       <span className="pp-groupname">{section.title}</span>
                       <span className="pp-groupcount">
                         {section.have} of {section.total}
                       </span>
-                      <span className="pp-groupmark" aria-hidden="true">
-                        {open ? '−' : '+'}
-                      </span>
+                      <span className="pp-groupmark" data-open={open ? 'yes' : 'no'} aria-hidden="true" />
                     </button>
                   </th>
                 </tr>
