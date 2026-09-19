@@ -9,12 +9,12 @@ export interface TranscriptLine {
   at: number;
 }
 
-/* The socket base is deliberately NOT hard-coded. The web console reads it from
-   its own environment (VITE_NOTIFICATION_SOCKET_URL); the value for this
-   platform has to be supplied the same way rather than guessed here, because a
-   wrong socket host fails silently — the transcript panel simply stays empty
-   and nothing in the logs says why. */
-export const SOCKET_URL: string | null = null;
+/* Read out of the deployed web bundle rather than guessed, then checked: a
+   socket.io handshake against this host returned a real session id on
+   19 Sep 2026. A wrong socket host fails silently — the transcript panel just
+   stays empty and nothing in the logs says why — so it was verified before
+   being written down. */
+export const SOCKET_URL: string | null = 'wss://socket2.mycountrymobile.com';
 
 /* Live call transcription needs NO new backend work.
 
