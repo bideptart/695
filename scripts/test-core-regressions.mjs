@@ -24,10 +24,10 @@ try {
       `--outfile=${join(tests, `${name}.build.cjs`)}`,
     ]);
   }
-  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'dnd-regression.test.cjs']) {
+  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs']) {
     copyFileSync(join(root, 'tests', name), join(tests, name));
   }
-  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'dnd-regression.test.cjs']) {
+  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
   console.log('Core regression gate passed against freshly compiled source.');

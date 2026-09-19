@@ -150,12 +150,32 @@ const proseFor = (
 ): ProductTier | null => {
   const product = editorialProduct(line);
   if (!product) return null;
-  /* The rung name if the record names one, else the plan's own name: a plan
-     written before the tier column existed still carries its rung in its
-     name. */
-  const name = lower(tierLabel(plan)) || lower(plan.plan_name);
-  if (!name) return null;
-  return product.tiers.find((t) => !used.has(t.id) && lower(t.name) === name) || null;
+  /* Three spellings of the same rung, tried in order of how certain each one
+     is: the `tier` column where the record fills it in; then the plan's own
+     name, for a record written before that column existed; then the plan name
+     with the product name taken off the front, because the naming convention
+     on every ladder here is "product name + rung" and a record whose tier
+     column is blank still carries its rung as the tail of "Business phone
+     Pro".
+
+     That third attempt is not a nicety. This join is all or nothing — a rung
+     that fails to match keeps its price and loses every written line at once,
+     falling back to the two or three bullets that can be read off the record
+     and an empty "who". So one blank column in the database would strip the
+     editorial out of an entire product line, and nothing on the resulting
+     page would look broken enough for anybody to report it. */
+  const prefix = lower(PRODUCT_NAME[line]);
+  const planName = lower(plan.plan_name);
+  const candidates = [
+    lower(tierLabel(plan)),
+    planName,
+    planName.startsWith(`${prefix} `) ? planName.slice(prefix.length + 1) : '',
+  ].filter(Boolean);
+  for (const name of candidates) {
+    const hit = product.tiers.find((t) => !used.has(t.id) && lower(t.name) === name);
+    if (hit) return hit;
+  }
+  return null;
 };
 
 /* ------------------------------------------------------------------ */
