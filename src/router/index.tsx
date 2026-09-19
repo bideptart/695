@@ -91,6 +91,7 @@ const CompanyDutyPolicyPage = lazy(() => import('@/pages/admin-settings/company/
 const CompanyCampaignTimersPage = lazy(() => import('@/pages/admin-settings/company/company-campaign-timers'));
 const CompanyAlertsPage = lazy(() => import('@/pages/admin-settings/company/company-alerts'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
+const CompanyProfileFieldsPage = lazy(() => import('@/pages/admin-settings/company/company-profile-fields'));
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const CompanyChangeLogPage = lazy(() => import('@/pages/admin-settings/company/company-change-log'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
@@ -780,6 +781,20 @@ export const router = createBrowserRouter([
                         element={<CompanySecurityPage />}
                         guard={{ adminOnly: true }}
                         sectionName="Security"
+                      />
+                    ),
+                  },
+                  {
+                    /* Administrator-only, matching Security next door. These
+                       definitions shape every person's record, so they are not
+                       a phone-system setting — and the values are filled in by
+                       an admin on a person, never by the person themselves. */
+                    path: 'profile-fields',
+                    element: (
+                      <ProtectedRoute
+                        element={<CompanyProfileFieldsPage />}
+                        guard={{ adminOnly: true }}
+                        sectionName="Profile fields"
                       />
                     ),
                   },
