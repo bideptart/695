@@ -5506,6 +5506,12 @@
 }
 .mcm-setcard-ht {
   min-width: 0;
+  /* The header is space-between, so with nothing on the right a card threw its
+     icon to one edge and its own title to the other - 600px apart on the
+     Blocked page. `.cs-section` fixed this for the settings panels only; the
+     cause is the header itself, so it belongs here. Anything in the aside is
+     still pushed to the right edge, exactly as before. */
+  flex: 1;
 }
 .mcm-setcard-h h3 {
   margin: 0;
@@ -5883,7 +5889,7 @@
    pagination pinned under it and the page itself frozen. The page scrolls now
    and the table is simply as tall as its rows; the column headings stay put on
    the way down, which is the one thing the inner box was doing for us. */
-.mcm-page:has(.contacts-body) {
+.mcm-page:not(.mcm-leads):has(.contacts-body) {
   height: auto !important;
   min-height: 100%;
   overflow-y: auto !important;
@@ -5892,8 +5898,8 @@
    full-height column, which is what pinned the card to the viewport and left
    the rows to scroll inside it. They size to their content now, so the column
    grows and the page is the thing that scrolls. */
-.mcm-page:has(.contacts-body) > div,
-.mcm-page:has(.contacts-body) > div > div {
+.mcm-page:not(.mcm-leads):has(.contacts-body) > div,
+.mcm-page:not(.mcm-leads):has(.contacts-body) > div > div {
   min-height: 0;
   flex: 0 0 auto;
 }
@@ -5946,7 +5952,11 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--ink-3);
+  /* Both labels read in the page's own ink. The white pill, the shadow and the
+     heavier weight already say which one is on, so colour does not have to -
+     and a grey label next to a blue one read as disabled rather than simply
+     not-selected. */
+  color: var(--ink);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -5959,7 +5969,7 @@
 }
 .mcm-page .contacts-viewtabs button.is-on {
   background: var(--surface);
-  color: var(--primary, #1d4ed8);
+  color: var(--ink);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }

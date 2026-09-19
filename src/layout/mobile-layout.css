@@ -1,5 +1,10 @@
 /* One measured header offset for every route, including account expansion. */
 .mcm-app-shell { height: 100dvh; }
+/* The plan-expiry bar is `position: fixed` at the bottom, z-index 50, 64px
+   tall, and starts at x=80px so it clears the rail but covers everything to
+   its right. Reserve that strip instead of losing page content under it.
+   The rail itself is fixed and unaffected. */
+body.has-plan-banner .mcm-app-shell { padding-bottom: 64px; }
 .mcm-app-content {
   padding-top: var(--app-header-height, 64px);
   overflow: hidden;
