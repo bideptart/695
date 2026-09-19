@@ -105,6 +105,36 @@ that has already been paid for.
 
 ## To put fax on sale
 
-One change, once the price exists: in `lib/product-plans.ts` set the fax entry's
-`price`, `available: true`, and drop `soldElsewhere`. Everything downstream —
-the quote, the meter, the proration — is already written and tested.
+**Two changes, not one.** An earlier draft of this document said one; that was
+wrong, and the second is the one that would have been found late.
+
+1. **Client:** in `lib/product-plans.ts` set the fax entry's `price`,
+   `available: true`, and drop `soldElsewhere`.
+
+2. **Server:** add a `fax` row to the add-on catalogue. There is none today —
+   `backend-patches/addon-catalogue/addon-catalogue.sql` has no `fax` id. The
+   add-ons page reads `sellable?.[addOn.id]` from the server's catalogue, so
+   without that row the card renders with no purchase block and fax silently
+   cannot be bought, whatever the client says.
+
+   Use the id **`fax`** exactly. The server's ids are kebab-case
+   (`toll-free`, `ai-copilot`, `extra-number`, `screen-capture`, `spam-watch`,
+   `room-device`, `large-meeting`), and `fax` is identical in both namespaces,
+   so it is one of the few that lines up either way.
+
+### A neighbouring bug fax happens to dodge
+
+`fromCatalogue()` in `lib/addons.ts` returns `id: prose.id`, not the catalogue
+key, and **7 of 12 differ** (`ai-copilot`→`ai`, `toll-free`→`toll_free`,
+`screen-capture`→`screen_capture`, `extra-number`→`extra_number`,
+`spam-watch`→`spam_watch`, `room-device`→`room_device`,
+`large-meeting`→`large_meeting`). Since `sellable` is keyed by the server's
+kebab ids, those seven can never find their sell info and their cards never
+offer a purchase — including add-ons the server marks `purchasable: true`.
+
+Fax is unaffected: its catalogue key and prose id are both `fax`. But the
+namespace should be reconciled before anyone relies on that coincidence, and it
+is not this branch's to fix — `lib/addons.ts` is contested with the plans work.
+
+Everything else downstream — the quote, the meter, the proration — is already
+written and tested.
