@@ -396,8 +396,13 @@ export const inheritSources = (plans: PricingPlan[]): number[][] => {
 
 /* Fill a quoted column's blanks from the priced columns it inherits from. The
    sources are always priced columns, which are never rewritten, so the order
-   the cells are visited in cannot matter. */
-const withInherited = (cells: CompareCell[], from: number[][]): CompareCell[] =>
+   the cells are visited in cannot matter.
+
+   Exported because the table the page actually draws is built in
+   plan-parity.ts, from its own rows, and a quoted column has to behave the
+   same way whichever set of rows it is answering. Keeping the rule here means
+   there is one of it. */
+export const withInheritedTicks = (cells: CompareCell[], from: number[][]): CompareCell[] =>
   cells.map((cell, i) =>
     cell.kind === 'none' && from[i].some((src) => cells[src].kind === 'check') ? CHECK : cell,
   );
@@ -413,7 +418,7 @@ const featureGroups = (plans: PricingPlan[]): CompareGroup[] => {
       for (const flag of flags) {
         /* A module that is switched off takes its flags off with it, whatever
            the flags themselves still say inside it. */
-        const cells = withInherited(
+        const cells = withInheritedTicks(
           plans.map((p) => (moduleShown(p, key) && flagOn(accessOf(p, key)[flag]) ? CHECK : NONE)),
           from,
         );
@@ -423,7 +428,7 @@ const featureGroups = (plans: PricingPlan[]): CompareGroup[] => {
           rows.push({ key: `${key}.${flag}`, label: flagLabel(key, flag), cells });
       }
     } else {
-      const cells = withInherited(plans.map((p) => (moduleShown(p, key) ? CHECK : NONE)), from);
+      const cells = withInheritedTicks(plans.map((p) => (moduleShown(p, key) ? CHECK : NONE)), from);
       if (cells.some((c) => c.kind === 'check'))
         rows.push({ key: `${key}.included`, label: MODULE_ONLY_ROW[key] || moduleLabel(key), cells });
     }
@@ -450,7 +455,21 @@ const specGroup = (plans: PricingPlan[]): CompareGroup | null => {
   return rows.length ? { key: 'plan', label: "What's included", rows } : null;
 };
 
-/** The whole table for one product's visible plans, already in card order. */
+/** The whole table for one product's visible plans, already in card order.
+
+   NOT what the pricing page draws. The page builds its rows in plan-parity.ts
+   - one named set per product, mirroring the reference comparison - and takes
+   only the column heads and the shared rules (compareColumns, inheritSources,
+   withInheritedTicks, flagOn) from here. This builds every row the records
+   happen to carry, which is a different table and still the one the tests in
+   tests/plan-compare-test.cjs cover.
+
+   Say it plainly because on 19 Sep it was not said: a fix was written into
+   this function while the page rendered from the other one, both merged
+   without a conflict, and the tests went on passing against code nobody could
+   see. Anything about how a column behaves belongs in a shared helper both
+   builders call, and is proved through the rendered page in
+   tests/pricing-page-test.cjs. */
 export const buildCompare = (plans: PricingPlan[], cycle: Cycle, popularUuid: string | null): CompareTable => {
   const columns = compareColumns(plans, cycle, popularUuid);
   const spec = specGroup(plans);
