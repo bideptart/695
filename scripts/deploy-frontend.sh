@@ -161,6 +161,56 @@ if [ "$LIVE_MAIN" = "$NEW_MAIN" ]; then
   [ $APPLY = 1 ] && exit 0
 fi
 
+say "4b. does this build still contain what is already live?"
+# The failure this prevents, observed 19 Sep. Two source trees exist: the UI work
+# lives on `rescue/deployed-source`, origin/main does not have it. A build from an
+# origin/main worktree is perfectly current by step 3's test and still silently
+# reverts the whole Directory redesign - at 06:53 it dropped the index stylesheet
+# from 8137 rules to 8054 and took the pagination bars, the contacts toolbar and
+# the infotips with it. Step 3 cannot see this: the checkout is not stale, it is
+# a different lineage. So compare the artefacts instead of the commits, the same
+# way step 2 compares API origins: whatever CSS the live stylesheet defines, this
+# one should still define.
+LIVE_CSS=$(echo "$LIVE_HTML_EARLY" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.css' | head -1)
+NEW_CSS=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.css' "$BUILD/index.html" | head -1)
+if [ -z "$LIVE_CSS" ] || [ -z "$NEW_CSS" ]; then
+  echo "   (could not identify both stylesheets - skipping)"
+elif [ "$LIVE_CSS" = "$NEW_CSS" ]; then
+  echo "   identical stylesheet ($NEW_CSS) - nothing could have been lost"
+else
+  CSSTMP=$(mktemp -d)
+  if curl -s --max-time 60 -H "User-Agent: $UA" "$SITE/$LIVE_CSS" -o "$CSSTMP/live.css" \
+     && [ -s "$CSSTMP/live.css" ] && [ -s "$BUILD/$NEW_CSS" ]; then
+    classes() { grep -oE '\.[A-Za-z_][-A-Za-z0-9_]{3,}' "$1" | sort -u; }
+    classes "$CSSTMP/live.css" > "$CSSTMP/live.txt"
+    classes "$BUILD/$NEW_CSS"  > "$CSSTMP/new.txt"
+    GONE=$(comm -23 "$CSSTMP/live.txt" "$CSSTMP/new.txt")
+    GONE_N=$(printf '%s' "$GONE" | grep -c . || true)
+    LIVE_RULES=$(grep -o '{' "$CSSTMP/live.css" | wc -l)
+    NEW_RULES=$(grep -o '{' "$BUILD/$NEW_CSS" | wc -l)
+    echo "   live stylesheet: $LIVE_RULES rules / $(wc -l < "$CSSTMP/live.txt") classes"
+    echo "   this build:      $NEW_RULES rules / $(wc -l < "$CSSTMP/new.txt") classes"
+    if [ "$GONE_N" -gt 0 ]; then
+      echo "   MISSING from this build ($GONE_N):"
+      printf '%s\n' "$GONE" | head -20 | sed 's/^/     /'
+      [ "$GONE_N" -gt 20 ] && echo "     ... and $((GONE_N - 20)) more"
+      if [ "${MCM_ALLOW_CSS_LOSS:-0}" != "1" ]; then
+        rm -rf "$CSSTMP"
+        die "this build drops CSS the live site already serves, which is what a
+  build from the wrong branch looks like. Check you are building from a tree that
+  has everyone else's work - see the branch split noted on 19 Sep. If the removal
+  really is intended, re-run with MCM_ALLOW_CSS_LOSS=1."
+      fi
+      echo "   MCM_ALLOW_CSS_LOSS=1 - continuing anyway"
+    else
+      echo "   nothing live defines has gone missing"
+    fi
+  else
+    echo "   (could not fetch the live stylesheet - skipping)"
+  fi
+  rm -rf "$CSSTMP"
+fi
+
 if [ $APPLY = 0 ]; then
   echo
   echo "Nothing was changed. Re-run with --apply (as root) when you are ready."
