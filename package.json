@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && npm run lint",
     "ios:upload": "bash scripts/ios-build-and-upload.sh",
-    "ios:pods": "cd ios && pod install"
+    "ios:pods": "cd ios && pod install",
+    "mac:setup": "bash scripts/mac-bootstrap.sh"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.1.0",
