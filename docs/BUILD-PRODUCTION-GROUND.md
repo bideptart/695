@@ -23,15 +23,15 @@ was not used for any evidence here.
 | **P0-18** `unified3-ai-service` | **No remote exists** to push to (three-way tested). Nothing uncommitted. Options written, nothing invented | Owner, §2 |
 | **P0-17** 272 uncommitted files | **Inventoried.** Not touched | Four named builders, §3 |
 | **P0-16** source/production drift | **Reconciliation plan written, not executed.** One of its three claims does not survive retest | Owner + builders, §4 |
-| **P0-10** live build matches no commit | **Procedure written.** It recurred five more times today | Owner, §5 |
+| **P0-10** live build matches no commit | **Procedure written.** It recurred six more times today | Owner, §5 |
 
 ### The two things that were worse than the board said
 
 1. **154 commits across six repos on 215 exist on exactly one disk.** P0-18
    raised one repo with 1 commit. The survey that answers it found `campaign-api`
    with 83 and `default-api` with 62. §3.
-2. **P0-10 is not history.** Five more deploys ran on 19 Sep, the last at
-   **07:56:05Z**. Two of them recorded the *same* commit and served *different*
+2. **P0-10 is not history.** Six more deploys ran on 19 Sep, the last at
+   **08:06:46Z**. Two of them recorded the *same* commit and served *different*
    bundles. §5.
 
 ### The one thing that was better
@@ -359,7 +359,7 @@ piece of work and should be its own board row, not smuggled into this one.
 
 ## 5. P0-10 — the live site matches no commit
 
-### 5.1 It is not historical. It happened five more times today
+### 5.1 It is not historical. It happened six more times today
 
 `/var/log/mcm-web-deploys.log` on **215**, read 19 Sep ~08:00 UTC:
 
@@ -369,7 +369,13 @@ piece of work and should be its own board row, not smuggled into this one.
 2026-09-19T07:13:39Z  commit=2893a1f (HEAD)  served=assets/index-DKKa19Rh.js
 2026-09-19T07:40:13Z  commit=a30a1a2 (HEAD)  served=assets/index-BdlSSgBz.js
 2026-09-19T07:56:05Z  commit=a30a1a2 (HEAD)  served=assets/index-DITJB7EI.js
+2026-09-19T08:06:46Z  commit=0b56bad (HEAD)  served=assets/index-BNEO0jiL.js
 ```
+
+*(The last line landed at 08:06:46 while this document was being written, by
+another session. Six today, not five. That is the point, not a footnote: the
+deploy path is in constant hand-driven use by more than one operator, which is
+also why §6 exists.)*
 
 Two things to read off it.
 
