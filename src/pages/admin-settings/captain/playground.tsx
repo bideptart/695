@@ -300,7 +300,7 @@ const CaptainPlayground = () => {
                     type="button"
                     onClick={voice.inCall ? voice.toggleMute : voice.start}
                     disabled={!voice.numbers.length || voice.status === 'connecting'}
-                    className="relative flex size-24 items-center justify-center rounded-full bg-primary text-white shadow-lg transition hover:scale-105 disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none"
+                    className="relative flex size-24 items-center justify-center rounded-full border-2 border-blue-600 bg-white text-blue-700 shadow-md transition hover:scale-105 hover:bg-blue-50 disabled:border-gray-300 disabled:bg-gray-50 disabled:text-gray-400 disabled:shadow-none"
                     aria-label={
                       voice.inCall ? (voice.muted ? 'Unmute' : 'Mute') : 'Start voice test'
                     }
@@ -334,7 +334,7 @@ const CaptainPlayground = () => {
                   variant="primary"
                   onClick={voice.start}
                   disabled={!voice.numbers.length}
-                  className="mt-5 h-11 rounded-full px-8 shadow-md disabled:shadow-none"
+                  className="mt-5 h-11 rounded-full border-2 border-blue-600 bg-white px-8 text-blue-700 shadow-md hover:bg-blue-50 disabled:border-gray-300 disabled:bg-gray-50 disabled:text-gray-400 disabled:shadow-none"
                 >
                   <Phone className="size-4" />
                   {voice.status === 'ended' || voice.status === 'error'
