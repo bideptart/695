@@ -130,6 +130,46 @@ export const annualPerSeat = (monthly: number | null): number | null =>
   monthly === null ? null : Math.round(monthly * 12 * (1 - ANNUAL_DISCOUNT));
 
 export const PRODUCTS: Product[] = [
+  /* THE BUSINESS LINE, and what its plans are called.
+   *
+   * The reference product for this ladder is Dialpad Connect, and the obvious
+   * move is to copy the word — call ours Connect too. It is the wrong move,
+   * for one reason that outlasts any redesign: "Connect" is a name, not a
+   * description. It works for Dialpad because their four ladders are Connect,
+   * Support, Sell and AI and a visitor arrives already knowing whose shop they
+   * are in. Nobody searches for "connect". They search for a business phone
+   * system, and the plan they find should be called one.
+   *
+   * So the rule this line follows, and every other line here with it:
+   *
+   *     plan name  =  product name + rung        "Business phone Pro"
+   *     rung       =  Standard / Pro / Enterprise
+   *
+   * The product name is descriptive, because that is the half a stranger
+   * types into a search box. The rung is the industry's own three words — the
+   * same three Dialpad uses — because a rung is a position on a ladder, and
+   * inventing a fresh word for "the middle one" only makes a customer work the
+   * order out for themselves.
+   *
+   * The qualifier is not decoration. Rung words repeat across the four
+   * ladders (there is an Essentials in two products and a Premium in two
+   * more), so an unqualified rung on an invoice, in a support ticket or in the
+   * admin plan list does not say which product it belongs to. The legacy plans
+   * still sitting in this line — Ultimate, Basic, Starter, Professional — are
+   * every one of them unqualified, and that is exactly why nobody can now say
+   * which ladder they were meant to be a rung of.
+   *
+   * HOW THE RUNGS ARE SOLD, and why that is said on the Enterprise tier rather
+   * than on the product. Standard and Pro are bought by the seat and started
+   * from the site; Enterprise is quoted. The obvious home for that sentence is
+   * the product's `note`, which is where a line every tier shares belongs — but
+   * this is the one product in the file without a note, and the fallback that
+   * explains a pool-priced product only ever reaches a screen through that gap
+   * (see POOL_PRODUCT_NOTE in product-plans-live.ts). Filling the gap here
+   * would make that fallback unreachable, so the quoted-pricing wording sits on
+   * the tier it belongs to instead, as the commercial lines a quoted card leads
+   * with everywhere else on this platform.
+   */
   {
     id: 'business-phone',
     name: 'Business phone',
@@ -189,17 +229,30 @@ export const PRODUCTS: Product[] = [
       {
         id: 'phone-enterprise',
         name: 'Enterprise',
+        /* Quoted, not free. The plan record behind this rung carries a
+           zero-cost row, and zero is the one number that must never reach the
+           card: a company that reads "$0" on the enterprise tier does not ring
+           sales, it signs up and then finds out. `null` is what makes the
+           screen print "Talk to us" and no figure at all. */
         monthlyPerSeat: null,
         minimumSeats: 25,
-        who: 'A company with its own identity provider and retention rules.',
+        who: 'A company whose identity provider, retention rules and paperwork decide how it is allowed to buy software.',
         builtOn: 'Pro',
         features: [
-          live('Single sign-on', 'SAML with Okta, Azure or Google. We set it up with you.'),
+          live('Priced on a quote, not from this list', 'What a quote settles is the seat floor, the retention rules, the paperwork and who runs the onboarding — not which features the switch has. You get the same phone system Pro does, with everything below added to it.'),
+          live('Invoicing and a signed agreement', 'Annual terms, a purchase order and a security review, rather than a card.'),
+          live('Single sign-on', 'SAML with Okta, Entra ID or Google. We set it up with you.'),
+          live('Directory provisioning', 'SCIM 2.0, so your provider creates, updates and deactivates people rather than an admin doing it twice. The owner role can never be provisioned.'),
+          live('Enforced multi-factor sign-in', 'Required of everyone, with a named exception list for the few who genuinely cannot.'),
+          live('Sign-in restricted to your own networks', 'An IP allowlist, and a record of every decision it made.'),
+          live('Allowed e-mail domains', 'A new person has to be on a domain you own.'),
+          live('Trusted device sign-in', 'A device that passed a code skips it for 30 days.'),
+          live('Idle sign-out enforced at the gateway', 'Checked on every request, not a browser script somebody can switch off.'),
           live('Unlimited departments and sites'),
           live('Roles, permissions and admin scope'),
           live('Priority routing'),
-          live('Custom data retention'),
-          live('Trusted device sign-in', 'A device that passed a code skips it for 30 days.'),
+          live('Custom data retention', 'Recordings and voicemail kept for exactly as long as your rules say, then swept.'),
+          live('Change log', 'Every settings save, who made it, and the value before and after it.'),
           live('Uptime commitment and a named manager'),
         ],
       },

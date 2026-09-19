@@ -86,6 +86,10 @@ export interface PricingPlan {
   cost?: PlanCost[] | null;
   /* Pricing-page controls set in super-admin (all optional on older records). */
   show_on_pricing?: number | boolean | null;
+  /* 'A' for a live plan. Read only by the rung check at the foot of this file;
+     the cards themselves never see a retired plan, because the list endpoint
+     does not return one. */
+  status?: string | null;
   sort_order?: number | string | null;
   is_popular?: number | boolean | null;
   trial_requires_card?: 'Y' | 'N' | null;
@@ -449,6 +453,69 @@ export const signupBase = (stored: string | null | undefined, newFlowByDefault: 
   if (stored === 'off') return '/sign-up';
   return newFlowByDefault ? '/get-started' : '/sign-up';
 };
+
+/* ---------------------------------------------------------------------------
+   Two plans on the same rung.
+   --------------------------------------------------------------------------- */
+
+/** Live, as the platform means it. A record with no status column is live. */
+export const planIsActive = (plan: PricingPlan): boolean =>
+  String(plan.status ?? 'A').trim().toUpperCase() === 'A';
+
+export interface RungCollision {
+  product: ProductLine;
+  rank: number;
+  plans: { uuid: string; name: string }[];
+}
+
+/* Where two plans are sitting on the same rung of the same ladder.
+ *
+ * The server already refuses to SAVE a plan onto a rung another plan holds —
+ * same product line, same tier_rank, both active, both shown. But that guard
+ * runs on write, so it only ever protects the admin form. It cannot see a
+ * collision that predates it, one made straight in the database, or one
+ * created by revealing a hidden plan through anything but the form. Today the
+ * business ladder has exactly that shape waiting: two plans are both written
+ * down at rank 3, and only the fact that one of them is hidden keeps them
+ * apart. Unhide it and the ladder has two third rungs — an order the page
+ * settles by price, silently, rather than by anybody's decision.
+ *
+ * So this asks the same question on READ, over the rows the page is about to
+ * draw. It is deliberately a little wider than the server's test: a record
+ * with no show_on_pricing column at all — every record written before that
+ * control existed — counts as hidden to the server's `|| 0` and as VISIBLE to
+ * this page's `shownOnPricing`. The pair a visitor can actually see is the
+ * pair that matters on a pricing page, so this counts what the visitor gets,
+ * which catches every collision the server would catch and one class it
+ * would not.
+ *
+ * Reported, never repaired. Which of two plans should move is a commercial
+ * decision, and a page that quietly dropped one of them would hide the very
+ * problem this was written to surface. */
+export const rungCollisions = (plans: PricingPlan[]): RungCollision[] => {
+  const buckets = new Map<string, RungCollision>();
+  for (const plan of plans || []) {
+    if (!plan || !plan.uuid) continue;
+    if (!planIsActive(plan) || !shownOnPricing(plan)) continue;
+    const product = productOf(plan);
+    const n = Number(plan.tier_rank);
+    const rank = Number.isFinite(n) ? Math.floor(n) : 0;
+    const key = `${product}#${rank}`;
+    const bucket = buckets.get(key) || { product, rank, plans: [] };
+    bucket.plans.push({ uuid: plan.uuid, name: String(plan.plan_name || '').trim() });
+    buckets.set(key, bucket);
+  }
+  return [...buckets.values()]
+    .filter((b) => b.plans.length > 1)
+    .sort(
+      (a, b) =>
+        PRODUCT_ORDER.indexOf(a.product) - PRODUCT_ORDER.indexOf(b.product) || a.rank - b.rank,
+    );
+};
+
+/* One collision, in the words an admin would use to fix it. */
+export const describeRungCollision = (clash: RungCollision): string =>
+  `${clash.plans.map((p) => `"${p.name}"`).join(' and ')} are both at position ${clash.rank} in the ${PRODUCT_NAME[clash.product]} line. Give one of them a different tier rank.`;
 
 export const signupHref = (base: string, planUuid: string, isTrial: boolean): string =>
   `${base}?planId=${encodeURIComponent(planUuid)}&isTrial=${isTrial ? 'true' : 'false'}`;

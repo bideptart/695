@@ -31,12 +31,14 @@ __export(pricing_cards_exports, {
   cardColumns: () => cardColumns,
   costFor: () => costFor,
   ctasFor: () => ctasFor,
+  describeRungCollision: () => describeRungCollision,
   initialProduct: () => initialProduct,
   maxSavingPct: () => maxSavingPct,
   minSeats: () => minSeats,
   minSeatsLine: () => minSeatsLine,
   money: () => money,
   orderPlans: () => orderPlans,
+  planIsActive: () => planIsActive,
   plansForProduct: () => plansForProduct,
   poolLine: () => poolLine,
   poolSize: () => poolSize,
@@ -45,6 +47,7 @@ __export(pricing_cards_exports, {
   priceView: () => priceView,
   productFromSlug: () => productFromSlug,
   productOf: () => productOf,
+  rungCollisions: () => rungCollisions,
   seatLine: () => seatLine,
   shownOnPricing: () => shownOnPricing,
   signupBase: () => signupBase,
@@ -320,6 +323,25 @@ var signupBase = (stored, newFlowByDefault) => {
   if (stored === "off") return "/sign-up";
   return newFlowByDefault ? "/get-started" : "/sign-up";
 };
+var planIsActive = (plan) => String(plan.status ?? "A").trim().toUpperCase() === "A";
+var rungCollisions = (plans) => {
+  const buckets = /* @__PURE__ */ new Map();
+  for (const plan of plans || []) {
+    if (!plan || !plan.uuid) continue;
+    if (!planIsActive(plan) || !shownOnPricing(plan)) continue;
+    const product = productOf(plan);
+    const n = Number(plan.tier_rank);
+    const rank = Number.isFinite(n) ? Math.floor(n) : 0;
+    const key = `${product}#${rank}`;
+    const bucket = buckets.get(key) || { product, rank, plans: [] };
+    bucket.plans.push({ uuid: plan.uuid, name: String(plan.plan_name || "").trim() });
+    buckets.set(key, bucket);
+  }
+  return [...buckets.values()].filter((b) => b.plans.length > 1).sort(
+    (a, b) => PRODUCT_ORDER.indexOf(a.product) - PRODUCT_ORDER.indexOf(b.product) || a.rank - b.rank
+  );
+};
+var describeRungCollision = (clash) => `${clash.plans.map((p) => `"${p.name}"`).join(" and ")} are both at position ${clash.rank} in the ${PRODUCT_NAME[clash.product]} line. Give one of them a different tier rank.`;
 var signupHref = (base, planUuid, isTrial) => `${base}?planId=${encodeURIComponent(planUuid)}&isTrial=${isTrial ? "true" : "false"}`;
 var TALK_TO_SALES_PATH = "/sign-up?planId=custom&isTrial=false";
 var ctasFor = (plan, cycle, base) => {
@@ -344,12 +366,14 @@ var ctasFor = (plan, cycle, base) => {
   cardColumns,
   costFor,
   ctasFor,
+  describeRungCollision,
   initialProduct,
   maxSavingPct,
   minSeats,
   minSeatsLine,
   money,
   orderPlans,
+  planIsActive,
   plansForProduct,
   poolLine,
   poolSize,
@@ -358,6 +382,7 @@ var ctasFor = (plan, cycle, base) => {
   priceView,
   productFromSlug,
   productOf,
+  rungCollisions,
   seatLine,
   shownOnPricing,
   signupBase,
