@@ -459,9 +459,10 @@ var CATALOGUE_ADD_ONS = [
 ];
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
 var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
+  CX: "support",
   SUPPORT: "contact-centre",
   SELL: "sales-dialer",
   AI: "ai-agent"
@@ -473,6 +474,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";
   out["ai_agent"] = "AI";

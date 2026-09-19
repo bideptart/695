@@ -29,9 +29,10 @@ __export(plan_parity_exports, {
 module.exports = __toCommonJS(plan_parity_exports);
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
 var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
+  CX: "support",
   SUPPORT: "contact-centre",
   SELL: "sales-dialer",
   AI: "ai-agent"
@@ -43,6 +44,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";
   out["ai_agent"] = "AI";
@@ -63,9 +65,13 @@ var priceView = (plan, cycle) => {
   if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
   const monthlyCost = costFor(plan, "MONTHLY");
   const yearlyCost = costFor(plan, "YEARLY");
-  const monthly = num(monthlyCost?.original_price);
+  const monthlyList = num(monthlyCost?.original_price);
+  const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
+  const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
   if (monthly === null) return { kind: "quote", reason: "no monthly price on the record" };
   if (monthly < 0) return { kind: "quote", reason: "negative monthly price" };
+  if (monthlyList !== null && monthlyDiscounted !== null && monthlyDiscounted > monthlyList)
+    return { kind: "quote", reason: "discounted month above the list month" };
   const yearList = num(yearlyCost?.original_price);
   const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
   const yearTotal = yearDiscounted !== null && yearDiscounted > 0 ? yearDiscounted : yearList;
@@ -90,7 +96,15 @@ var priceView = (plan, cycle) => {
       savePct: savePct > 0 ? savePct : null
     };
   }
-  return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+  const monthSavePct = monthlyList !== null && monthlyList > 0 && monthly < monthlyList ? Math.round((1 - monthly / monthlyList) * 100) : 0;
+  return {
+    kind: "priced",
+    cycle: "MONTHLY",
+    perMonth: monthly,
+    perYear: null,
+    listPerMonth: monthSavePct > 0 ? monthlyList : null,
+    savePct: monthSavePct > 0 ? monthSavePct : null
+  };
 };
 var money = (n) => Number.isInteger(n) ? `$${n.toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 var tierLabel = (plan) => {
@@ -106,6 +120,7 @@ var tierBadge = (plan) => {
 };
 
 // src/lib/plan-compare.ts
+var CHECK = { kind: "check" };
 var columnPriceLine = (plan, cycle) => {
   const view = priceView(plan, cycle);
   if (view.kind === "quote") return "Priced on a quote";
@@ -155,6 +170,9 @@ var inheritSources = (plans) => {
   });
   return out;
 };
+var withInheritedTicks = (cells, from) => cells.map(
+  (cell, i) => cell.kind === "none" && from[i].some((src) => cells[src].kind === "check") ? CHECK : cell
+);
 
 // src/lib/plan-parity.ts
 var PARITY_SECTIONS = [
@@ -411,13 +429,14 @@ var AI_PARITY_SECTIONS = [
     ]
   }
 ];
-var sectionsForProduct = (product) => product === "SUPPORT" ? SUPPORT_PARITY_SECTIONS : product === "AI" ? AI_PARITY_SECTIONS : PARITY_SECTIONS;
+var sectionsForProduct = (product) => product === "SUPPORT" || product === "CX" ? SUPPORT_PARITY_SECTIONS : product === "AI" ? AI_PARITY_SECTIONS : PARITY_SECTIONS;
 var blobOf = (v) => v && typeof v === "object" ? v : {};
 var moduleBlob = (plan, key) => blobOf(blobOf(plan.features?.plan_features)[key]);
-var seatText = (plan, field) => {
+var seatCell = (plan, field) => {
   const raw = plan[field];
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? String(n) : "1";
+  if (Number.isFinite(n) && n > 0) return { kind: "text", text: String(n) };
+  return { kind: "text", text: billingModelOf(plan) === "QUOTE" ? "As agreed" : "1" };
 };
 var NONE = { kind: "none" };
 var column = (plan, field) => {
@@ -448,28 +467,26 @@ var includedIn = (row, plan) => {
   if (!Object.keys(mod).length || mod.IS_SHOW === false) return false;
   return row.access ? flagOn(blobOf(mod.access)[row.access]) : true;
 };
-var parityCell = (row, plan) => {
+var ownCell = (row, plan) => {
   if (row.always) return { kind: "check" };
-  if (row.field) return { kind: "text", text: seatText(plan, row.field) };
+  if (row.field) return seatCell(plan, row.field);
   if (row.count) return allowance(row, plan, countText(plan, row.count));
   if (row.rate) return allowance(row, plan, rateText(plan, row.rate, row.unit));
-  if (includedIn(row, plan)) return { kind: "check" };
-  return row.addon ? { kind: "text", text: "Add-on" } : { kind: "none" };
+  return includedIn(row, plan) ? { kind: "check" } : { kind: "none" };
 };
+var withAddon = (row, cell) => cell.kind === "none" && row.addon ? { kind: "text", text: "Add-on" } : cell;
+var parityCell = (row, plan) => withAddon(row, ownCell(row, plan));
 var buildParity = (plans, cycle, popular, product) => {
   const columns = compareColumns(plans, cycle, popular);
   const from = inheritSources(plans);
   const sections = sectionsForProduct(product).map((section) => {
-    const rows = section.rows.map((row, i) => {
-      const cells = plans.map((plan) => parityCell(row, plan));
-      return {
-        key: `${section.key}-${i}`,
-        label: row.label,
-        cells: cells.map(
-          (cell, at) => cell.kind === "none" && from[at].some((src) => cells[src].kind === "check") ? { kind: "check" } : cell
-        )
-      };
-    });
+    const rows = section.rows.map((row, i) => ({
+      key: `${section.key}-${i}`,
+      label: row.label,
+      cells: withInheritedTicks(plans.map((plan) => ownCell(row, plan)), from).map(
+        (cell) => withAddon(row, cell)
+      )
+    }));
     const have = rows.filter((r) => r.cells.some((c) => c.kind !== "none")).length;
     return { key: section.key, title: section.title, rows, have, total: rows.length };
   });
