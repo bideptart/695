@@ -5,6 +5,7 @@ import {useApp} from '@/state/AppState';
 import {useLiveTranscript} from '@/state/useLiveTranscript';
 import {colors, radius, shadow, spacing, type} from '@/ui/theme';
 import {Avatar} from '@/ui/components';
+import McmLogo from '@/ui/McmLogo';
 import {duration, initialsOf, prettyNumber} from '@/utils/format';
 
 /* Shown over everything whenever a call exists. The phone's own call screen
@@ -72,14 +73,27 @@ export default function InCallScreen() {
     <Modal visible animationType="slide" statusBarTranslucent>
       <SafeAreaView style={styles.safe}>
         <View style={styles.identity}>
-          <Avatar label={initialsOf(call.remoteName, call.remoteNumber)} tint={colors.accentWash} />
-          <Text style={styles.name} numberOfLines={1}>
+          {answering ? (
+            <>
+              <McmLogo size={22} />
+              <View style={styles.ringingPill}>
+                <Text style={styles.ringingText}>INCOMING CALL</Text>
+              </View>
+            </>
+          ) : null}
+          <View style={answering ? styles.bigAvatar : undefined}>
+            <Avatar
+              label={initialsOf(call.remoteName, call.remoteNumber)}
+              tint={colors.accentWash}
+            />
+          </View>
+          <Text style={[styles.name, answering ? styles.nameBig : null]} numberOfLines={1}>
             {call.remoteName || prettyNumber(call.remoteNumber)}
           </Text>
           {call.remoteName && call.remoteName !== call.remoteNumber ? (
             <Text style={styles.number}>{prettyNumber(call.remoteNumber)}</Text>
           ) : null}
-          <Text style={styles.status}>{statusLine}</Text>
+          {answering ? null : <Text style={styles.status}>{statusLine}</Text>}
         </View>
 
         {call.state === 'active' ? (
@@ -181,22 +195,28 @@ export default function InCallScreen() {
         ) : null}
 
         <View style={styles.endRow}>
-          {answering ? (
+          <View style={styles.endItem}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Answer"
-              style={[styles.bigButton, {backgroundColor: colors.answer}]}
-              onPress={answerCall}>
-              <Text style={styles.bigGlyph}>✆</Text>
+              accessibilityLabel={answering ? 'Decline' : 'End call'}
+              style={[styles.bigButton, {backgroundColor: colors.crit}]}
+              onPress={endCall}>
+              <Text style={styles.bigGlyph}>✕</Text>
             </Pressable>
+            {answering ? <Text style={styles.endLabel}>Decline</Text> : null}
+          </View>
+          {answering ? (
+            <View style={styles.endItem}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Answer"
+                style={[styles.bigButton, {backgroundColor: colors.answer}]}
+                onPress={answerCall}>
+                <Text style={styles.bigGlyph}>✆</Text>
+              </Pressable>
+              <Text style={styles.endLabel}>Answer</Text>
+            </View>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={answering ? 'Decline' : 'End call'}
-            style={[styles.bigButton, {backgroundColor: colors.crit}]}
-            onPress={endCall}>
-            <Text style={styles.bigGlyph}>✕</Text>
-          </Pressable>
         </View>
       </SafeAreaView>
     </Modal>
@@ -235,6 +255,26 @@ function Control({
 const styles = StyleSheet.create({
   safe: {flex: 1, backgroundColor: colors.bg, paddingHorizontal: spacing.lg},
   identity: {alignItems: 'center', paddingTop: spacing.xxl, gap: spacing.sm},
+  ringingPill: {
+    backgroundColor: colors.accentWash,
+    borderWidth: 1,
+    borderColor: colors.accentEdge,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+    marginTop: spacing.lg,
+  },
+  ringingText: {
+    fontSize: 10.5,
+    letterSpacing: 1.4,
+    fontWeight: '800',
+    color: colors.accentInk,
+  },
+  /* An incoming caller gets the room the moment deserves. */
+  bigAvatar: {transform: [{scale: 1.9}], marginVertical: spacing.xl},
+  nameBig: {fontSize: 26},
+  endItem: {alignItems: 'center', gap: spacing.sm},
+  endLabel: {...type.small, fontWeight: '600'},
   name: {...type.h1, marginTop: spacing.md, textAlign: 'center'},
   number: {...type.small},
   status: {...type.small, color: colors.accent, marginTop: spacing.xs, fontVariant: ['tabular-nums']},
@@ -311,6 +351,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xxl,
     paddingVertical: spacing.xl,
+    alignItems: 'flex-start',
   },
   bigButton: {
     width: 70,
