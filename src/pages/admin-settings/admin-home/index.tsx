@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
 import Loader from '@/components/custom/loader';
-import { Ic } from '@/components/mcm/icons';
+import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { Icon } from '@/assets/icons/icon';
 import type { IconType } from '@/assets/icons/type';
 import { adminSettingArr, canShowItem } from '../sidebar';
@@ -118,6 +118,14 @@ const AdminHome = () => {
 
   return (
     <section className="mcm-adminhome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
+      {/* `Ic` draws by referencing a <g> in this sprite. The sprite is mounted
+          by `admin-settings/page-shell.tsx`, and this page does not go through
+          it - it renders its own section - so every Ic here pointed at an id
+          that was not in the document and painted nothing: the magnifier in the
+          search field and the clock on Recently used were both blank boxes.
+          The area cards were unaffected because they use the other icon set,
+          which inlines its SVG. */}
+      <McmIconSprite />
       <div className="mcm-adminhome-head">
         <div className="mcm-adminhome-title">
           <div>
