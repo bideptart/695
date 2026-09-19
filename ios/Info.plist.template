@@ -1,0 +1,28 @@
+<!-- Merge into ios/MCM/Info.plist after the project shell is generated.
+     Every key here prevents a specific failure that does NOT show up at build
+     time — it shows up as a phone that quietly will not ring. -->
+<key>CFBundleDisplayName</key>
+<string>MCM</string>
+
+<!-- `voip` is what allows PushKit to wake the app. `audio` keeps the call
+     alive once the screen locks. Remove either and calls fail silently. -->
+<key>UIBackgroundModes</key>
+<array>
+  <string>voip</string>
+  <string>audio</string>
+  <string>remote-notification</string>
+</array>
+
+<key>NSMicrophoneUsageDescription</key>
+<string>MCM needs your microphone so people can hear you on a call.</string>
+
+<key>NSContactsUsageDescription</key>
+<string>MCM can show names instead of numbers by matching callers against your contacts.</string>
+
+<key>NSUserActivityTypes</key>
+<array>
+  <string>INStartCallIntent</string>
+</array>
+
+<key>ITSAppUsesNonExemptEncryption</key>
+<false/>
