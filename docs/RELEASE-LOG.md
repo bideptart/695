@@ -7,8 +7,35 @@ Raw machine facts are appended by the deploy script to
 people read, and records what that log cannot: the version name, who approved
 it, whether the database changed, and the undo command.
 
-**No release has been made under this procedure yet.** The rows below are the
-reconstructed history of 18 Sep, recorded so the gap is visible rather than
+## Backend releases
+
+| When (UTC) | What | Host | File before → after | DB? | Approved by | Result | Undo |
+|---|---|---|---|---|---|---|---|
+| 2026-09-19 08:58 | **Q-2 logout privilege gate.** Closed the one exposure on the board a customer could exploit: `/api/logout` took `user_uuid` from the request body with no privilege check, so any signed-in user could end a colleague's sessions and a company admin could do it across companies. | 181 `reliablesite` | `AuthController.js` `7c8d8424…` → `52f2989a…` (exactly the md5 predicted in testing) | no | **Owner, explicitly, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-logout-privilege-gate.sh` — restores `AuthController.js.bak-logoutgate-20260919-085832`, one file, one block, no schema change |
+
+### Verification actually run, 09:00 UTC
+
+| Check | Result |
+|---|---|
+| ATTACK agent → colleague | **403** "You can only sign out your own sessions." Sessions unchanged 1→1 |
+| ATTACK admin → another company | **403** "You can only sign out people in your own company." Sessions unchanged 1→1 |
+| CONTROL admin → own company | **200**, sessions correctly cleared |
+| CONTROL person → their own other devices | **200**, 2→1, current session kept |
+| Process newer than file | pid 1646389 started 08:58:49; file mtime 08:58:32 |
+| Disposable accounts removed | 0 left, proven with a cleanup control |
+
+**The first run reported three failures and they were not real.** The test omitted
+`type`, which `AuthValidator` requires, so those requests were rejected at
+validation and never reached the gate — a 422, not the 403 the test wanted. The
+sessions-unchanged checks passed throughout, which is the tell: a gate that is
+never reached also leaves sessions alone. The test was corrected and re-run. Worth
+recording because "it failed, roll back" and "nothing broke, ship it" would both
+have been wrong, and the difference was only visible by reading *why* it failed.
+
+---
+
+**No FRONTEND release has been made under this procedure yet.** The rows below are
+the reconstructed history of 18 Sep, recorded so the gap is visible rather than
 forgotten.
 
 | Version | When (UTC) | Commit | Live bundle | DB? | Approved by | Result | Undo |
