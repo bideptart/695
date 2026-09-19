@@ -18,6 +18,30 @@ it, whether the database changed, and the undo command.
 | 2026-09-19 10:58 | **B-NEW-3 media secret scope.** The switch's world-readable shared secret no longer opens `recording`, `voicemail`, `mms` or `profile` — only `greeting` and `prompt`, the types it actually fetches. | 181 | `mediaRoute.js` `3e3d0a7f` → `460c4100` | no | **Owner, 19 Sep** | **DEPLOYED — verified, one control SKIPPED** | `bash backend-patches/default-api/rollback-direct-media-secret-scope.sh --reload` |
 | 2026-09-19 10:59 | **B-NEW-4 permissions fail closed.** `PermissionGuard` no longer defaults to log-and-allow when `PERMISSION_ENFORCE` is missing or malformed. Narrow by design — a local reader for the two `PERMISSION_ENFORCE` sites only. | 181 | `PermissionGuard.js` `203ffadd` → `ad7734fa` | no | **Owner, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-permission-failclosed.sh --reload` |
 
+| 2026-09-19 13:50 | **CC-2 + CC-3 + CC-14 — three dead reports reconnected.** Disposition Logs, Script Answers and a queue wrap-up-code read. All three existed in campaign-api and had no gateway line, so the browser could never reach them. campaign-api patched first so the gateway never pointed at a missing route. | 181 | campaign-api bundle `8caf03ed`→`32a3b8a9`; 4 default-api files, all four md5s as predicted | no | **Owner, 19 Sep** | **DEPLOYED — gateway proven, data not yet** | `rollback_disposition_reads.sh` + `rollback_gateway_disposition_reads.sh`, both proven bit-for-bit |
+
+### CC-2/CC-3/CC-14 verification, 13:52 UTC
+
+Proved with the cleanest discriminator available without an account: **a route
+that exists answers 401; a route that does not answers 404.**
+
+| Route | Before | After |
+|---|---|---|
+| `campaign/disposition/general-summary` | 404 | **401 — exists** |
+| `campaign/disposition/general-single-summary` | 404 | **401 — exists** |
+| `campaign/call-script/answers-report` | 404 | **401 — exists** |
+| `call-queue/notes-disposition/summary` | 404 | **401 — exists** |
+
+Controls: `disposition/list` and `call-script/list` (known good) → **401**; an
+invented route → **404**. So the test discriminates.
+
+Both processes came up newer than their files; `unstable_restarts` 0 on both;
+calls kept flowing through the reload (6 inbound in the following five minutes).
+
+**STILL OWED, and not claimable from a terminal:** a real agent types a wrap-up
+code on a real queue call and a supervisor reads it back. The gateway is proven;
+the data path is not.
+
 ### B-NEW-3 verification, 10:58 UTC
 
 Attacks all refused: `recording`, `voicemail`, `mms`, `profile` → **401**.
