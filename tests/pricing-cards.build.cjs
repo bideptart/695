@@ -15,14 +15,14 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-
-// src/lib/pricing-cards.ts
 var pricing_cards_exports = {};
 __export(pricing_cards_exports, {
   PRODUCT_BLURB: () => PRODUCT_BLURB,
   PRODUCT_NAME: () => PRODUCT_NAME,
+  PRODUCT_NOTE: () => PRODUCT_NOTE,
   PRODUCT_ORDER: () => PRODUCT_ORDER,
   PRODUCT_SLUG: () => PRODUCT_SLUG,
+  QUOTE_BULLETS: () => QUOTE_BULLETS,
   TALK_TO_SALES_PATH: () => TALK_TO_SALES_PATH,
   UNLIMITED_THRESHOLD: () => UNLIMITED_THRESHOLD,
   adminBullets: () => adminBullets,
@@ -50,6 +50,7 @@ __export(pricing_cards_exports, {
   rungCollisions: () => rungCollisions,
   seatLine: () => seatLine,
   shownOnPricing: () => shownOnPricing,
+  showsBillingSwitch: () => showsBillingSwitch,
   signupBase: () => signupBase,
   signupHref: () => signupHref,
   tierBadge: () => tierBadge,
@@ -58,26 +59,35 @@ __export(pricing_cards_exports, {
   visibleProducts: () => visibleProducts
 });
 module.exports = __toCommonJS(pricing_cards_exports);
-var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
-var PRODUCT_NAME = {
+const PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+const PRODUCT_NAME = {
   BUSINESS: "Business phone",
   SUPPORT: "Contact centre",
   SELL: "Sales dialer",
   AI: "AI agent"
 };
-var PRODUCT_BLURB = {
+const PRODUCT_BLURB = {
   BUSINESS: "Calls, texts and meetings for the whole company, on any device.",
   SUPPORT: "Queues, routing and live coaching for a team that answers customers.",
   SELL: "Dial through a list, keep the talking time, log every outcome.",
-  AI: "An agent that answers chats and calls on its own, day and night."
+  /* Chat only, on purpose. The voice half of this product has not carried a
+     call since 26 August and the switch it needs has no credentials on the
+     host, so "answers calls" is a sentence we cannot stand behind today. The
+     moment the voice runtime is provably back, the missing clause goes back
+     in here and the `ai.VOICE` row in the comparison is flipped on in the
+     record - one word here, one flag there, no new mechanism. */
+  AI: "An agent that answers your web chat on its own, from your own documents, and hands over to a person when it should."
 };
-var PRODUCT_SLUG = {
+const PRODUCT_NOTE = {
+  AI: "Priced on a quote. We agree the minutes and replies included up front, and past them the meter charges the rate in your contract."
+};
+const PRODUCT_SLUG = {
   BUSINESS: "business-phone",
   SUPPORT: "contact-centre",
   SELL: "sales-dialer",
   AI: "ai-agent"
 };
-var SLUG_TO_PRODUCT = (() => {
+const SLUG_TO_PRODUCT = (() => {
   const out = {};
   for (const p of PRODUCT_ORDER) {
     out[PRODUCT_SLUG[p]] = p;
@@ -89,26 +99,26 @@ var SLUG_TO_PRODUCT = (() => {
   out["ai_agent"] = "AI";
   return out;
 })();
-var productFromSlug = (slug) => (slug ? SLUG_TO_PRODUCT[String(slug).trim().toLowerCase()] : null) || null;
-var productOf = (plan) => {
+const productFromSlug = (slug) => (slug ? SLUG_TO_PRODUCT[String(slug).trim().toLowerCase()] : null) || null;
+const productOf = (plan) => {
   const raw = String(plan.product_line || "").trim().toUpperCase();
   return PRODUCT_ORDER.includes(raw) ? raw : "BUSINESS";
 };
-var billingModelOf = (plan) => {
+const billingModelOf = (plan) => {
   const raw = String(plan.billing_model || "").trim().toUpperCase();
   return raw === "POOL" || raw === "QUOTE" ? raw : "PER_SEAT";
 };
-var shownOnPricing = (plan) => plan.show_on_pricing === void 0 || plan.show_on_pricing === null || Number(plan.show_on_pricing) === 1 || plan.show_on_pricing === true;
-var adminBullets = (plan) => Array.isArray(plan.pricing_bullets) ? plan.pricing_bullets.map((b) => String(b || "").trim()).filter(Boolean).slice(0, 8) : [];
-var UNLIMITED_THRESHOLD = 999999;
-var num = (v) => {
+const shownOnPricing = (plan) => plan.show_on_pricing === void 0 || plan.show_on_pricing === null || Number(plan.show_on_pricing) === 1 || plan.show_on_pricing === true;
+const adminBullets = (plan) => Array.isArray(plan.pricing_bullets) ? plan.pricing_bullets.map((b) => String(b || "").trim()).filter(Boolean).slice(0, 8) : [];
+const UNLIMITED_THRESHOLD = 999999;
+const num = (v) => {
   if (v === null || v === void 0 || v === "") return null;
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : null;
 };
-var round2 = (n) => Math.round(n * 100) / 100;
-var costFor = (plan, cycle) => (plan.cost || []).find((c) => c && c.type === cycle) || null;
-var priceView = (plan, cycle) => {
+const round2 = (n) => Math.round(n * 100) / 100;
+const costFor = (plan, cycle) => (plan.cost || []).find((c) => c && c.type === cycle) || null;
+const priceView = (plan, cycle) => {
   if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
   const monthlyCost = costFor(plan, "MONTHLY");
   const yearlyCost = costFor(plan, "YEARLY");
@@ -141,7 +151,7 @@ var priceView = (plan, cycle) => {
   }
   return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
 };
-var maxSavingPct = (plans) => {
+const maxSavingPct = (plans) => {
   let best = 0;
   for (const p of plans) {
     const v = priceView(p, "YEARLY");
@@ -149,66 +159,90 @@ var maxSavingPct = (plans) => {
   }
   return best;
 };
-var money = (n) => Number.isInteger(n) ? `$${n.toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-var seatLine = (plan) => {
+const showsBillingSwitch = (plans) => plans.some((p) => priceView(p, "MONTHLY").kind === "priced");
+const money = (n) => Number.isInteger(n) ? `$${n.toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const seatLine = (plan) => {
   if (billingModelOf(plan) === "POOL") return poolLine(plan) || "A shared monthly allowance";
   if (billingModelOf(plan) === "QUOTE") return "Sized with you";
   const seats = num(plan.licenses);
   if (seats === null || seats <= 0 || seats >= UNLIMITED_THRESHOLD) return "Unlimited users";
   return `Up to ${seats.toLocaleString("en-US")} user${seats === 1 ? "" : "s"}`;
 };
-var tierLabel = (plan) => {
+const tierLabel = (plan) => {
   const t = String(plan.tier || "").trim();
   return t || null;
 };
-var tierBadge = (plan) => {
+const tierBadge = (plan) => {
   const t = tierLabel(plan);
   if (!t) return null;
   const name = String(plan.plan_name || "").trim().toLowerCase();
   const rung = t.toLowerCase();
   return name === rung || name.endsWith(` ${rung}`) ? null : t;
 };
-var poolSize = (plan) => {
+const poolSize = (plan) => {
   if (billingModelOf(plan) !== "POOL") return null;
   const n = num(plan.pool_size);
   return n !== null && n > 0 ? n : null;
 };
-var poolLine = (plan) => {
+const poolLine = (plan) => {
   const n = poolSize(plan);
   return n === null ? null : `${n.toLocaleString("en-US")} conversation${n === 1 ? "" : "s"} a month`;
 };
-var minSeats = (plan) => {
+const minSeats = (plan) => {
   if (billingModelOf(plan) !== "PER_SEAT") return 1;
   const n = num(plan.min_seats);
   return n !== null && n > 1 ? Math.floor(n) : 1;
 };
-var minSeatsLine = (plan) => {
+const minSeatsLine = (plan) => {
   const n = minSeats(plan);
   return n > 1 ? `From ${n.toLocaleString("en-US")} users` : null;
 };
-var priceCadence = (plan, view) => {
+const priceCadence = (plan, view) => {
   if (view.kind === "quote") return "Priced for your team, on a quote";
   const per = billingModelOf(plan) === "PER_SEAT" ? "per user / month" : "a month";
   if (view.kind === "free") return `${per}, pay as you go`;
   return view.cycle === "YEARLY" ? `${per}, billed annually (${money(view.perYear ?? 0)} a year)` : `${per}, billed monthly`;
 };
-var countryList = (plan) => {
+const countryList = (plan) => {
   const names = (plan.call_countries || []).map((c) => c.country_name || c.country_code_iso2 || "").filter(Boolean);
   if (!names.length) return "your country";
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.length} countries`;
 };
-var bullets = (plan) => {
+const QUOTE_BULLETS = {
+  BUSINESS: [
+    "Everything in the plans beside it, without the seat ceiling",
+    "Volume pricing, invoicing and a signed agreement",
+    "A named contact for onboarding and support"
+  ],
+  /* The AI lines, and what each one is standing on:
+       documents/FAQs/website - src/pages/admin-settings/captain/documents.tsx
+         and faqs.tsx, both against the live captain-api, plus the site crawl
+         at /api/ai/chat-agent/site-crawl;
+       your own apps - the connector catalogue, answered live and unauthenticated
+         at /captain-api/api/captain/composio/categories, wired in actions.tsx,
+         tool-wizard.tsx and toolkit-detail.tsx. "each with your own account"
+         rather than "works with hundreds of apps", because every one of them
+         still needs its own connection before it does anything;
+       minutes and replies - ai_call_free_minutes / ai_call_rate and
+         ai_message_free_reply / ai_message_rate, which the server draws down
+         and then charges against the wallet, refusing with 402 when it cannot.
+     Deliberately absent: answering calls, Telegram, recording and transcripts,
+     and the word "credits". Each of those is either a runtime we cannot prove
+     is up or a meter we do not have. */
+  AI: [
+    "An agent set up on your own documents, FAQs and website",
+    "Connected to your own business apps, each with your own account",
+    "Included minutes and replies agreed up front, then metered at your contract rate",
+    "Volume pricing, invoicing and a named contact for setup"
+  ]
+};
+const bullets = (plan) => {
   const own = adminBullets(plan);
   if (own.length) return own;
   const model = billingModelOf(plan);
-  if (model === "QUOTE")
-    return [
-      "Everything in the plans beside it, without the seat ceiling",
-      "Volume pricing, invoicing and a signed agreement",
-      "A named contact for onboarding and support"
-    ];
+  if (model === "QUOTE") return QUOTE_BULLETS[productOf(plan)] || QUOTE_BULLETS.BUSINESS;
   const out = [];
   const view = priceView(plan, "MONTHLY");
   const pool = poolLine(plan);
@@ -238,7 +272,7 @@ var bullets = (plan) => {
   if (view.kind !== "free") out.push("Auto attendant, call routing, voicemail and texting");
   return out;
 };
-var orderPlans = (plans) => {
+const orderPlans = (plans) => {
   const pos = (p) => {
     const n = Number(p.sort_order);
     return Number.isFinite(n) && n > 0 ? n : 0;
@@ -270,8 +304,8 @@ var orderPlans = (plans) => {
     return key(a) - key(b);
   });
 };
-var plansForProduct = (plans, product) => orderPlans(plans).filter((p) => productOf(p) === product);
-var cardColumns = (count, max = 4) => {
+const plansForProduct = (plans, product) => orderPlans(plans).filter((p) => productOf(p) === product);
+const cardColumns = (count, max = 4) => {
   const n = Math.max(1, Math.floor(count || 0));
   const cap = Math.max(1, Math.floor(max));
   if (n <= cap) return n;
@@ -286,11 +320,11 @@ var cardColumns = (count, max = 4) => {
   }
   return best;
 };
-var visibleProducts = (plans) => {
+const visibleProducts = (plans) => {
   const shown = plans.filter(shownOnPricing);
   return PRODUCT_ORDER.filter((p) => shown.some((plan) => productOf(plan) === p));
 };
-var initialProduct = (productParam, planIdParam, plans) => {
+const initialProduct = (productParam, planIdParam, plans) => {
   const available = visibleProducts(plans);
   const asked = productFromSlug(productParam);
   if (asked && (!available.length || available.includes(asked))) return asked;
@@ -301,7 +335,7 @@ var initialProduct = (productParam, planIdParam, plans) => {
   if (!available.length || available.includes("BUSINESS")) return "BUSINESS";
   return available[0];
 };
-var popularUuid = (plans) => {
+const popularUuid = (plans) => {
   const flagged = plans.find((p) => Number(p.is_popular) === 1 || p.is_popular === true);
   if (flagged) return flagged.uuid;
   const priced = plans.filter((p) => priceView(p, "MONTHLY").kind === "priced");
@@ -317,14 +351,14 @@ var popularUuid = (plans) => {
     return pv.kind === "priced" && bv.kind === "priced" && pv.perMonth > bv.perMonth ? p : best;
   }).uuid;
 };
-var trialDays = (plan) => Math.max(0, Math.floor(num(plan.trial_period) ?? 0));
-var signupBase = (stored, newFlowByDefault) => {
+const trialDays = (plan) => Math.max(0, Math.floor(num(plan.trial_period) ?? 0));
+const signupBase = (stored, newFlowByDefault) => {
   if (stored === "on") return "/get-started";
   if (stored === "off") return "/sign-up";
   return newFlowByDefault ? "/get-started" : "/sign-up";
 };
-var planIsActive = (plan) => String(plan.status ?? "A").trim().toUpperCase() === "A";
-var rungCollisions = (plans) => {
+const planIsActive = (plan) => String(plan.status ?? "A").trim().toUpperCase() === "A";
+const rungCollisions = (plans) => {
   const buckets = /* @__PURE__ */ new Map();
   for (const plan of plans || []) {
     if (!plan || !plan.uuid) continue;
@@ -341,10 +375,10 @@ var rungCollisions = (plans) => {
     (a, b) => PRODUCT_ORDER.indexOf(a.product) - PRODUCT_ORDER.indexOf(b.product) || a.rank - b.rank
   );
 };
-var describeRungCollision = (clash) => `${clash.plans.map((p) => `"${p.name}"`).join(" and ")} are both at position ${clash.rank} in the ${PRODUCT_NAME[clash.product]} line. Give one of them a different tier rank.`;
-var signupHref = (base, planUuid, isTrial) => `${base}?planId=${encodeURIComponent(planUuid)}&isTrial=${isTrial ? "true" : "false"}`;
-var TALK_TO_SALES_PATH = "/sign-up?planId=custom&isTrial=false";
-var ctasFor = (plan, cycle, base) => {
+const describeRungCollision = (clash) => `${clash.plans.map((p) => `"${p.name}"`).join(" and ")} are both at position ${clash.rank} in the ${PRODUCT_NAME[clash.product]} line. Give one of them a different tier rank.`;
+const signupHref = (base, planUuid, isTrial) => `${base}?planId=${encodeURIComponent(planUuid)}&isTrial=${isTrial ? "true" : "false"}`;
+const TALK_TO_SALES_PATH = "/sign-up?planId=custom&isTrial=false";
+const ctasFor = (plan, cycle, base) => {
   const view = priceView(plan, cycle);
   if (view.kind === "quote") return { primary: { label: "Talk to sales", href: TALK_TO_SALES_PATH }, trial: null, note: null };
   const days = trialDays(plan);
@@ -352,43 +386,3 @@ var ctasFor = (plan, cycle, base) => {
   if (view.kind === "free") return { primary: { label: "Get started", href: signupHref(base, plan.uuid, false) }, trial, note: null };
   return { primary: { label: "Buy now", href: signupHref(base, plan.uuid, false) }, trial, note: trial ? null : "No free trial on this plan." };
 };
-// Annotate the CommonJS export names for ESM import in node:
-0 && (module.exports = {
-  PRODUCT_BLURB,
-  PRODUCT_NAME,
-  PRODUCT_ORDER,
-  PRODUCT_SLUG,
-  TALK_TO_SALES_PATH,
-  UNLIMITED_THRESHOLD,
-  adminBullets,
-  billingModelOf,
-  bullets,
-  cardColumns,
-  costFor,
-  ctasFor,
-  describeRungCollision,
-  initialProduct,
-  maxSavingPct,
-  minSeats,
-  minSeatsLine,
-  money,
-  orderPlans,
-  planIsActive,
-  plansForProduct,
-  poolLine,
-  poolSize,
-  popularUuid,
-  priceCadence,
-  priceView,
-  productFromSlug,
-  productOf,
-  rungCollisions,
-  seatLine,
-  shownOnPricing,
-  signupBase,
-  signupHref,
-  tierBadge,
-  tierLabel,
-  trialDays,
-  visibleProducts
-});

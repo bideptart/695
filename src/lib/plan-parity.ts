@@ -8,7 +8,25 @@
    fax, ring groups and meeting whiteboards, and never saw a queue. Each
    product now answers with its own rows; a product with no set of its own
    still falls back to the business-phone one, which is what it had before. */
-export interface ParityRow { label: string; module?: string; access?: string; gap?: boolean; always?: boolean; field?: string; addon?: string }
+export interface ParityRow {
+  label: string;
+  module?: string;
+  access?: string;
+  gap?: boolean;
+  always?: boolean;
+  field?: string;
+  addon?: string;
+  /* An allowance column on the record, printed as a number. Blank or zero is a
+     dash on a priced plan - the plan does not include it - and "As agreed" on a
+     quoted one, where a blank means nobody typed a figure into a record that is
+     never bought through the checkout. Same rule, same words, as the spec rows
+     in plan-compare.ts. */
+  count?: string;
+  /* A per-unit charge on the record: `rate` names the column, `unit` the words
+     after the money. Follows the same blank rule as `count`. */
+  rate?: string;
+  unit?: string;
+}
 export interface ParitySection { key: string; title: string; rows: ParityRow[] }
 
 /* The business-phone comparison. Also the fallback for any product that has
@@ -215,14 +233,116 @@ export const SUPPORT_PARITY_SECTIONS: ParitySection[] = [
   },
 ];
 
+/* The AI agent comparison.
+ *
+ * Until now the AI tab answered with the business-phone rows, so two AI agents
+ * were compared on internet fax, hold queues, whiteboarding and maximum meeting
+ * length, and a visitor never once saw the word "knowledge base". These are the
+ * rows that tab should have had.
+ *
+ * The reference product publishes no price for its AI agent and no tiers, so
+ * there is no ladder here to mirror - only a description. Every row below is
+ * one of three kinds, and which kind a row is was decided by what could be
+ * pointed at, not by what would sell:
+ *
+ *   read off the record - `module` / `access`, resolved against the plan the
+ *     same way every other tab resolves. `ai.CHAT` and `ai.VOICE` are separate
+ *     flags on separate rows, because they are separate flags on the record and
+ *     neither product contains the other.
+ *
+ *   read off a column - `count` and `rate`, which print the allowances and the
+ *     overage rates the server actually enforces. These are the only numbers on
+ *     the whole AI tab, and they are the most defensible thing the category
+ *     has: the platform draws the allowance down, charges the rate against the
+ *     wallet, and refuses when the wallet cannot cover it.
+ *
+ *   a gap - a dash in every column, listed rather than omitted. Five of them
+ *     are channels our own channel picker marks `live: false`
+ *     (add-inbox-wizard.tsx), so a tick on any of them would contradict the
+ *     screen a customer is sold. Three more are things the reference product
+ *     does and we do not, including the credit pool its whole model rests on.
+ *     A comparison that quietly drops the rows we lose on is not a comparison.
+ *
+ * What is deliberately NOT a row: recordings and transcripts of AI calls (the
+ * RECORDING flag is false on the AI records and TRANSCRIPTION is false on every
+ * plan we sell), and handing over with the transcript attached, which one of
+ * the two AI stacks does and the other does not.
+ */
+export const AI_PARITY_SECTIONS: ParitySection[] = [
+  {
+    key: 'ai_agent',
+    title: 'What the agent does',
+    rows: [
+      { label: 'Answers web chat on its own', module: 'ai', access: 'CHAT' },
+      { label: 'Answers phone calls on its own', module: 'ai', access: 'VOICE' },
+      { label: 'Hands the conversation over to a person', module: 'ai' },
+      { label: 'Guardrails for what it may say and do', module: 'ai' },
+      { label: 'Scripted scenarios it follows', module: 'ai' },
+      { label: 'Try it in a playground before you launch it', module: 'ai' },
+      { label: 'Charged only when the AI takes a real action', gap: true },
+      { label: 'A prepaid credit pool shared across every channel', gap: true },
+    ],
+  },
+  {
+    key: 'ai_knowledge',
+    title: 'What it knows, and what it can do',
+    rows: [
+      { label: 'Answers from documents you upload', module: 'ai' },
+      { label: 'Answers from FAQs you write', module: 'ai' },
+      { label: 'Answers from your website, crawled for you', module: 'ai' },
+      { label: 'Connect your own business apps, each with your account', module: 'ai' },
+      { label: 'Custom actions you define yourself', module: 'ai' },
+    ],
+  },
+  {
+    key: 'ai_channels',
+    title: 'Where it answers',
+    rows: [
+      { label: 'A chat widget on your own website', module: 'ai', access: 'CHAT' },
+      { label: 'One of your own phone numbers', module: 'virtual_numbers' },
+      { label: 'WhatsApp, answered by the AI', gap: true },
+      { label: 'Facebook and Instagram, answered by the AI', gap: true },
+      { label: 'Telegram, answered by the AI', gap: true },
+      { label: 'SMS, answered by the AI', gap: true },
+      { label: 'Email, answered by the AI', gap: true },
+    ],
+  },
+  {
+    key: 'ai_charges',
+    title: 'What you are charged for',
+    rows: [
+      /* Each allowance names the flag it is an allowance FOR. Without that, a
+         quoted plan with no voice on it still prints "As agreed" against AI
+         voice minutes - an offer to negotiate minutes on a runtime that has
+         not carried a call since August. Naming the flag makes the row a dash
+         until somebody switches voice on in the record, and the same one
+         sentence covers the day it comes back. */
+      { label: 'AI voice minutes included', count: 'ai_call_free_minutes', module: 'ai', access: 'VOICE' },
+      { label: 'Each further voice minute', rate: 'ai_call_rate', unit: 'a minute', module: 'ai', access: 'VOICE' },
+      { label: 'AI replies included', count: 'ai_message_free_reply', module: 'ai', access: 'CHAT' },
+      { label: 'Each further reply', rate: 'ai_message_rate', unit: 'a reply', module: 'ai', access: 'CHAT' },
+      { label: 'Spending stops when your balance runs out', module: 'billing' },
+    ],
+  },
+  {
+    key: 'ai_reporting',
+    title: 'Seeing what it did',
+    rows: [
+      { label: 'Every conversation kept and searchable', module: 'ai' },
+      { label: 'Conversation analytics', module: 'ai' },
+      { label: 'The AI scores each conversation for satisfaction', gap: true },
+    ],
+  },
+];
+
 /* Which rows a tab answers with. */
 export const sectionsForProduct = (product?: ProductLine): ParitySection[] =>
-  product === 'SUPPORT' ? SUPPORT_PARITY_SECTIONS : PARITY_SECTIONS;
+  product === 'SUPPORT' ? SUPPORT_PARITY_SECTIONS : product === 'AI' ? AI_PARITY_SECTIONS : PARITY_SECTIONS;
 
 /* Resolving a row against the real records: a row with no module is a gap we
    do not have, so it reads as a dash on every plan rather than being hidden. */
-import { compareColumns, flagOn, type CompareCell, type CompareColumn } from './plan-compare';
-import type { Cycle, PricingPlan, ProductLine } from './pricing-cards';
+import { compareColumns, flagOn, inheritSources, type CompareCell, type CompareColumn } from './plan-compare';
+import { billingModelOf, type Cycle, type PricingPlan, type ProductLine } from './pricing-cards';
 
 export interface ParityResolvedRow { key: string; label: string; cells: CompareCell[] }
 export interface ParityResolvedSection { key: string; title: string; rows: ParityResolvedRow[]; have: number; total: number }
@@ -237,6 +357,57 @@ const seatText = (plan: PricingPlan, field: string): string => {
   return Number.isFinite(n) && n > 0 ? String(n) : '1';
 };
 
+const NONE: CompareCell = { kind: 'none' };
+
+const column = (plan: PricingPlan, field: string): number | null => {
+  const raw = (plan as unknown as Record<string, unknown>)[field];
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+};
+
+/* An allowance, as a number. The records store "unlimited" as a very large
+   figure, the same way the cards read it. */
+const countText = (plan: PricingPlan, field: string): CompareCell => {
+  const n = column(plan, field);
+  if (n === null || n <= 0) return NONE;
+  return { kind: 'text', text: n >= 999999 ? 'Unlimited' : n.toLocaleString('en-US') };
+};
+
+/* A per-unit charge, as money plus the words that say what the unit is.
+ *
+ * Not `money()`, deliberately. That prints two decimals, which is right for a
+ * monthly price and wrong for a rate: the records carry `ai_message_rate` to
+ * three places, and a plan written at 0.015 a reply would print "$0.02 a
+ * reply" - a third more than we charge, on the page that is supposed to be the
+ * one place the number is right. Two decimals at least, four at most, so a
+ * whole rate still reads as $1.00 and a fractional one keeps its own figure. */
+const rateText = (plan: PricingPlan, field: string, unit?: string): CompareCell => {
+  const n = column(plan, field);
+  if (n === null || n <= 0) return NONE;
+  const amount = n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return { kind: 'text', text: `$${amount}${unit ? ` ${unit}` : ''}` };
+};
+
+/* A blank allowance means two different things. On a priced plan it means the
+   plan does not include it, and a dash says exactly that. On a quoted plan it
+   means nobody typed a number into a record that is never bought through the
+   checkout - and a dash there would read as "the quoted plan includes no AI
+   minutes at all", which is the opposite of what is being sold. Those say "As
+   agreed", the same words the seat row on a quoted column already uses. */
+const negotiable = (plan: PricingPlan, cell: CompareCell): CompareCell =>
+  cell.kind === 'none' && billingModelOf(plan) === 'QUOTE' ? { kind: 'text', text: 'As agreed' } : cell;
+
+/* An allowance cell, with one guard in front of the rule above: where the row
+   names the flag it is an allowance FOR, a plan that does not carry that flag
+   gets a dash and no offer to negotiate. "As agreed" against AI voice minutes
+   on a plan with no voice on it is not a blank waiting to be filled in - it is
+   an offer to sell minutes on a runtime we have not proven works. */
+const allowance = (row: ParityRow, plan: PricingPlan, cell: CompareCell): CompareCell => {
+  if (row.module && !includedIn(row, plan)) return NONE;
+  return negotiable(plan, cell);
+};
+
 const includedIn = (row: ParityRow, plan: PricingPlan): boolean => {
   if (row.gap || !row.module) return false;
   const mod = moduleBlob(plan, row.module);
@@ -249,6 +420,8 @@ const includedIn = (row: ParityRow, plan: PricingPlan): boolean => {
 export const parityCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
   if (row.always) return { kind: 'check' };
   if (row.field) return { kind: 'text', text: seatText(plan, row.field) };
+  if (row.count) return allowance(row, plan, countText(plan, row.count));
+  if (row.rate) return allowance(row, plan, rateText(plan, row.rate, row.unit));
   if (includedIn(row, plan)) return { kind: 'check' };
   return row.addon ? { kind: 'text', text: 'Add-on' } : { kind: 'none' };
 };
@@ -260,12 +433,30 @@ export const buildParity = (
   product?: ProductLine,
 ): ParityTable => {
   const columns = compareColumns(plans, cycle, popular);
+  /* A quoted column fills its blanks from the priced columns below it, exactly
+     as `plan-compare.ts` explains at length and for the same reason: nobody
+     configures the feature flags on a record that is never bought through the
+     checkout, so read literally it prints a column of dashes beside the plans
+     it is supposed to be the largest of. Until now that inheritance existed
+     only in `buildCompare`, which nothing on the page calls - the page renders
+     this table. Three things it still cannot do: invent a capability no priced
+     column in the table has, take a tick away from a column that has one, or
+     inherit from a plan above it. A row that is a dash everywhere - every gap
+     row on the AI tab - stays a dash, because there is no tick to copy. */
+  const from = inheritSources(plans);
   const sections = sectionsForProduct(product).map((section) => {
-    const rows = section.rows.map((row, i) => ({
-      key: `${section.key}-${i}`,
-      label: row.label,
-      cells: plans.map((plan) => parityCell(row, plan)),
-    }));
+    const rows = section.rows.map((row, i) => {
+      const cells = plans.map((plan) => parityCell(row, plan));
+      return {
+        key: `${section.key}-${i}`,
+        label: row.label,
+        cells: cells.map((cell, at) =>
+          cell.kind === 'none' && from[at].some((src) => cells[src].kind === 'check')
+            ? ({ kind: 'check' } as CompareCell)
+            : cell,
+        ),
+      };
+    });
     const have = rows.filter((r) => r.cells.some((c) => c.kind !== 'none')).length;
     return { key: section.key, title: section.title, rows, have, total: rows.length };
   });

@@ -704,3 +704,17 @@ sees the Export button (`report-export-rules.test.ts`: an AGENT never exports
 an agent report).
 
     bash tests/run-stage-d.sh
+
+## The public comparison table's rows, 19 Sep
+
+`src/lib/plan-parity.ts` decides which rows each product tab compares its plans
+on, and it is what the page actually renders — `compare-table.tsx` calls
+`buildParity`, not `buildCompare`. It had no test of its own until now. This one
+covers the AI agent rows (the tab used to answer with the business-phone ones,
+so two AI agents were compared on internet fax and maximum meeting length), the
+allowance and rate cells read off the record, what a quoted column prints when
+nobody has configured its record, and that a gap stays a dash in every column.
+
+    npx esbuild src/lib/plan-parity.ts --bundle --platform=node \
+      --format=cjs --outfile=tests/plan-parity.build.cjs
+    node tests/plan-parity-test.cjs

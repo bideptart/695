@@ -13,6 +13,7 @@ import Loader from '@/components/custom/loader';
 import {
   PRODUCT_BLURB,
   PRODUCT_NAME,
+  PRODUCT_NOTE,
   PRODUCT_SLUG,
   billingModelOf,
   bullets,
@@ -26,6 +27,7 @@ import {
   priceCadence,
   priceView,
   seatLine,
+  showsBillingSwitch,
   tierBadge,
   type Cycle,
   type PricingPlan,
@@ -235,6 +237,9 @@ const PlanCards = ({
 }: Props) => {
   const shown = plansForProduct(plans || [], product);
   const popular = popularUuid(shown);
+  /* `pp-grid--solo` caps the width of a one-card category - which is the shape
+     a quoted AI line takes. Without it the single column is the whole page and
+     a "Let's talk" panel ends up a metre wide. */
   const cols = {
     '--pp-cols-md': String(cardColumns(shown.length, 2)),
     '--pp-cols-lg': String(cardColumns(shown.length, 4)),
@@ -252,16 +257,23 @@ const PlanCards = ({
         <div className="flex flex-col items-center gap-3">
           <ProductTabs products={products} product={product} onProduct={onProduct} />
           <p className="pp-blurb">{PRODUCT_BLURB[product]}</p>
+          {/* Only the quoted category carries one, and only because it is the
+              one tab with no price to read. */}
+          {PRODUCT_NOTE[product] && <p className="pp-productnote">{PRODUCT_NOTE[product]}</p>}
         </div>
       )}
-      <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(shown)} />
+      {/* A Monthly / Annual switch above a tab whose only card says "Let's
+          talk" changes nothing on the page, so it is not drawn. */}
+      {showsBillingSwitch(shown) && (
+        <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(shown)} />
+      )}
       <div id={panelId(product)} role="tabpanel" aria-labelledby={tabId(product)} tabIndex={-1}>
         {isLoading ? (
           <div className="flex justify-center py-16">
             <Loader variant="blue" />
           </div>
         ) : shown.length ? (
-          <div className="pp-grid" style={cols}>
+          <div className={`pp-grid${shown.length === 1 ? ' pp-grid--solo' : ''}`} style={cols}>
             {shown.map((plan) => (
               <PlanCard
                 key={plan.uuid}
