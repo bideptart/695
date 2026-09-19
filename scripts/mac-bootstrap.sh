@@ -17,7 +17,22 @@ step() { echo; echo "${BOLD}$*${OFF}"; }
 
 step "Checking this is a Mac with the tools we need"
 
-[[ "$(uname -s)" == "Darwin" ]] || die "This is not a Mac. iOS builds only work on macOS — that is Apple's rule."
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  # Overwhelmingly the cause: the person is still inside an SSH session to the
+  # Linux server and has not noticed the terminal is no longer showing their
+  # own machine. Say that, rather than just "not a Mac".
+  die "This is $(uname -s), not a Mac — so Xcode can never exist here.
+
+  You are almost certainly still connected to the server by SSH.
+  Look at your prompt: if it says ${BOLD}$(whoami)@$(hostname -s)${OFF}, that is the SERVER,
+  not your Mac.
+
+  Type ${BOLD}exit${OFF} to leave the server, until the prompt shows your own
+  computer's name, then start again from the git clone step.
+
+  If you have no terminal open on the Mac itself: press Command and Space
+  together, type Terminal, and press Return."
+fi
 ok "macOS $(sw_vers -productVersion)"
 
 if ! command -v xcodebuild >/dev/null; then
