@@ -3,6 +3,20 @@
 Opened 18 September 2026 because Claude's and Codex's records disagreed about
 where the phone system runs, and neither could safely guess.
 
+## The architecture — settled by the owner, 19 Sep 2026
+
+**Two servers. That is the whole application.**
+
+| | |
+|---|---|
+| **215** — `134.119.214.215` | **All source code.** The frontend, and every API's source in `/home/ucaas/UCAAS/mcm-repos/` |
+| **181** — `104.194.8.181` | **Everything that runs.** All the APIs, FreeSWITCH, Kamailio, and the databases |
+
+Other hosts appear in the SSH config on 215 — `167.99.4.91`, `151.106.57.254`,
+`45.58.113.194`, `142.93.121.121`. **They are not part of this application and
+are out of scope.** Do not plan around them, do not test against them, and do not
+treat a finding from one of them as a finding about this platform.
+
 **Rule: nothing goes in the VERIFIED table without naming the check that proved
 it and the date. Everything else goes in the UNVERIFIED table, however confident
 anyone is.**

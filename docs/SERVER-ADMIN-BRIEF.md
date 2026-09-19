@@ -144,7 +144,7 @@ is blocked, and why each one matters.
 
 | # | Question |
 |---|---|
-| **A8** | **How many servers are there?** The SSH config on 215 lists **five** we have not discussed: `167.99.4.91` (mcm-switch), `151.106.57.254` (mcm-ucaas3), `45.58.113.194` (695-clone), and the retired `142.93.121.121`. **Which are live? Which hold customer data? Which are forgotten?** We have been planning around two servers and there appear to be more |
+| ~~**A8**~~ | **Answered — out of scope.** The owner has confirmed the application is two servers: **215** holds all source, **181** runs everything. Other hosts in the SSH config are not part of this application. |
 | **A9** | Who is the hosting provider for 181 and 215, and do they take snapshots? |
 | **A10** | Who else has root on each box? |
 
@@ -221,17 +221,35 @@ everything is fine** — a quiet day recorded is how we spot the noisy one.
 
 ---
 
-## 8. Four questions, when you have a moment
+## 8. Questions, when you have a moment
 
-1. Does the hosting provider take **snapshots** of 181? Any existing backup at all?
-2. What are the other five GitHub remotes for — `uc1`, `uc2`, `uc3`, `ucaas`,
-   `ucaas-india`? Mirrors, or old copies nobody owns?
-3. `/var/www/prod/default-api` runs **490 compiled files and has no source
-   directory** (control: `tenant-api` has 278 source files, `default-api` has
-   zero). Eleven other services are the same, and `captain-api` runs from
-   `/root/captain-api-py` with no git at all. **Does the source exist anywhere?**
-   This is the single biggest question about the platform's future.
-4. Who else has root on 181 and 215?
+**The old question 3 — "does the API source exist?" — is ANSWERED.** It does. The
+owner confirmed it and it was verified on 19 Sep: `/home/ucaas/UCAAS/mcm-repos/`
+on 215 holds **29 service repositories, 27 with Bitbucket remotes**
+(`bitbucket.org:mycountry/*`), actively maintained. `default-api` has 465
+TypeScript files and a commit dated 18 September. Earlier notes saying the source
+was lost were looking at the *deployed* path and at GitHub. Please disregard them.
+
+That answer creates better questions:
+
+1. **Who has access to the Bitbucket account `mycountry`, and is Bitbucket backed
+   up?** It now holds the source for the entire backend. It has become as
+   important as the servers.
+2. **`unified3-ai-service` has no git remote at all** — 27 source files existing
+   on one disk. Where should it be pushed?
+3. **Production has drifted ahead of the source.** Two functions running live
+   (`validateOfficePolicySettings`, `recordInitialProfile`) appear nowhere in the
+   `default-api` repo across 24 branches and 200 commits — control:
+   `writeSelfProfile` is found instantly by the same search. Last week's work was
+   patched into the compiled output and never merged back. **Anyone rebuilding
+   `default-api` from its own repo would silently lose it.** How do you want
+   patches merged back in future?
+4. Does the hosting provider take **snapshots** of 181? Any existing backup at all?
+5. Who else has root on 181 and 215?
+
+**Out of scope, settled by the owner:** this application is **two servers** — 215
+for all source, 181 for everything that runs. Other hosts in the SSH config are
+not part of it.
 
 ---
 
