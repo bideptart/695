@@ -83,6 +83,37 @@ decides where a capability sits, not the feature list.
 
 ---
 
+## 4a. Standing authority — granted 19 September 2026
+
+The owner has delegated the Phase 1 build:
+
+> *"Continue working on these as per your recommendation and finish building, then
+> just tell me when you're ready to deploy."*
+
+**What this authorises:** working through all 26 Phase 1 items without asking about
+implementation choices. Pick the sensible option and proceed.
+
+**What it does NOT authorise, and these are unchanged:**
+
+1. **No deployment.** Nothing reaches production without the owner's explicit
+   approval, per item and per occasion. The delegation ends at "ready to deploy".
+2. **No work in the owner's lane.** AI, Copilot, sign-up, billing stay theirs.
+3. **No touching another builder's work in flight.**
+4. **Product decisions still come back.** Implementation choices are delegated;
+   decisions that change what the product *is* — who can see staff data, whether a
+   customer may weaken their own security — are not. Ask those, briefly, and keep
+   building everything else meanwhile.
+5. **Nothing is CONFIRMED by the builder.** Independent verification still applies.
+
+**Decisions already taken under this authority, 19 Sep:**
+
+| Question | Owner's answer |
+|---|---|
+| Profile fields scope | **Admin only.** Admin defines and fills them; not shown in the directory; staff do not edit their own. The smallest version that makes the feature real. |
+| `mfa.required` switch | **Leave MFA always on.** Do not wire the switch. A customer must not be able to turn MFA off. The existing honest label stays. |
+
+---
+
 ## 5. Phasing
 
 **Phase 1 — now.** Make what exists work. Reporting, performance, phone, and the
