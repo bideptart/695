@@ -4550,6 +4550,14 @@
 .mcm-page .mcm-adminhome-search > svg {
   flex: none;
 }
+/* Weight, not size, was what made this mark shout. Its stroke rendered at
+   1.25px while every section mark below it in the same rail sits at 0.68 -
+   nearly double, so the smallest icon on the rail was also the boldest. The
+   path carries stroke-width 1.66667 against a 20-unit viewBox; 0.9 against the
+   same box renders at 0.675px and puts it in line with its neighbours. */
+.mcm-admin .mcm-adminnav-search > svg path {
+  stroke-width: 0.9;
+}
 .mcm-admin .mcm-adminnav-search input {
   flex: 1;
   min-width: 0;

@@ -30,7 +30,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       title: 'Captain',
       type: 'accordion',
       value: 'captain',
-      icon: 'UserCircleIcon',
+      icon: 'AIChatIcon',
       visible: true,
       enabled: true,
       children: [
@@ -140,7 +140,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       title: 'People',
       type: 'accordion',
       value: 'users',
-      icon: 'UserCircleIcon',
+      icon: 'UsersGroupLine',
       visible:
         IS_ADMIN || Boolean(features?.plan_features?.account_setting?.access?.USER?.action?.view),
       enabled: true,
