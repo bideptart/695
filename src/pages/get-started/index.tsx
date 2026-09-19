@@ -28,7 +28,7 @@ import { SIGNUP_SESSION_EXPIRED_TEXT, isSignupSessionExpiredError, msUntilExpiry
 import { lookupInventory } from '@/lib/did-inventory';
 import { useGetPlans } from '@/hooks/common';
 import { useOrganization } from '@/hooks/use-organisation';
-import { Turnstile } from '@/hooks/use-turnstile';
+import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import PaymentScreen from '@/components/payment';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
@@ -209,9 +209,42 @@ const GetStarted = () => {
     setFieldErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
   };
   const [captchaToken, setCaptchaToken] = useState('');
-  /* A human-check token is single-use at the verifier; after a refused send the
-     widget is remounted so the next Continue carries a fresh one. */
+  /* A human-check token is single-use at the verifier and dies after five
+     minutes, so every call that carries one mints its own through the widget
+     rather than sharing this. The state is kept because the later steps, where
+     the widget is no longer on screen, have nothing else to send. */
   const [captchaKey, setCaptchaKey] = useState(0);
+  const turnstileRef = useRef<TurnstileHandle>(null);
+  /* True only while a token is being waited for: the button has to stay
+     disabled across it, or a second press sends a second request. */
+  const [gettingHuman, setGettingHuman] = useState(false);
+  /* Guards the one silent retry below, so a check that keeps failing says so
+     instead of looping. */
+  const captchaRetried = useRef(false);
+  /* The body of the last account check. A refused human check re-sends this
+     one with a new token, so the person is not asked to press again. */
+  const lastCheck = useRef<Record<string, unknown> | null>(null);
+
+  /* A token to spend on the very next request.
+
+     `force` re-runs the widget first, which is what a caller needs after
+     another request has already spent one. Without it, a token nothing has
+     used is handed straight back, and a person who pressed the button while
+     the check was still running waits for it rather than sending nothing.
+
+     It never throws: if the widget is gone, still loading, or waiting on a
+     click, the call goes out without a token and the server's own answer is a
+     better prompt than one invented here. */
+  const humanToken = async (force = false): Promise<string> => {
+    setGettingHuman(true);
+    try {
+      return await (turnstileRef.current?.getToken(force) ?? Promise.resolve(''));
+    } catch {
+      return '';
+    } finally {
+      setGettingHuman(false);
+    }
+  };
   const [exists, setExists] = useState<{ reason: ExistsReason; message: string } | null>(null);
   const [otp, setOtp] = useState('');
   /* The pop-up has one field, so its complaint has one home rather than the
@@ -335,6 +368,7 @@ const GetStarted = () => {
   const { mutate: sendOtp, isPending: sendingOtp } = useMutation({
     mutationFn: sendOtpForSignUPQuiet,
     onSuccess: () => {
+      captchaRetried.current = false;
       if (resending.current) {
         resending.current = false;
         setResentNote(`A new code is on its way to ${form.email.trim()}.`);
@@ -344,14 +378,24 @@ const GetStarted = () => {
       setStep('verify');
     },
     onError: (error: any) => {
+      const wasResending = resending.current;
       resending.current = false;
       const message = errorText(error, 'the request failed.');
-      /* A refused human check: the token was already spent or has expired.
-         Fetch a fresh one and ask for one more press, with the form intact. */
+      /* A refused human check is almost always a spent or expired token. Mint
+         a new one and send it again, once. */
       if (/captcha/i.test(message)) {
+        if (!captchaRetried.current) {
+          captchaRetried.current = true;
+          void humanToken(true).then((fresh) => {
+            resending.current = wasResending;
+            sendOtp(otpPayload(fresh));
+          });
+          return;
+        }
+        captchaRetried.current = false;
         setCaptchaToken('');
         setCaptchaKey((k) => k + 1);
-        handleAlert({ text: 'The human check has expired. It has been refreshed; press Continue once more.', type: 'error' });
+        handleAlert({ text: 'The human check could not be completed. Finish the check on the form, then press Continue.', type: 'error' });
         return;
       }
       /* From the pop-up's email box (first send) a refused email belongs under
@@ -366,14 +410,18 @@ const GetStarted = () => {
       setOtpError(`The code could not be sent: ${message}`);
     },
   });
-  const otpPayload = () => ({ email: form.email.trim(), device_id: getDeviceId(), website_uuid: websiteUuid, name: `${form.first_name} ${form.last_name}`.trim(), ...(captchaToken ? { captchaToken } : {}) });
-  const resendCode = () => {
+  const otpPayload = (token?: string) => {
+    const human = token ?? captchaToken;
+    return { email: form.email.trim(), device_id: getDeviceId(), website_uuid: websiteUuid, name: `${form.first_name} ${form.last_name}`.trim(), ...(human ? { captchaToken: human } : {}) };
+  };
+  const resendCode = async () => {
     toast.dismiss();
     setOtp('');
     setOtpError('');
     setResentNote('');
     resending.current = true;
-    sendOtp(otpPayload());
+    /* The token the first send spent cannot be sent again. */
+    sendOtp(otpPayload(await humanToken(true)));
     focusField('otp');
   };
 
@@ -425,6 +473,7 @@ const GetStarted = () => {
   const { mutate: checkAccount, isPending: checking } = useMutation({
     mutationFn: validateAccountQuiet,
     onSuccess: () => {
+      captchaRetried.current = false;
       /* The details screen: the email was settled in the pop-up, so the
          company and the mobile were all that was left to check. */
       if (step === 'account') {
@@ -437,20 +486,29 @@ const GetStarted = () => {
         setStep('account');
         return;
       }
-      sendOtp(otpPayload());
+      /* This check has just spent the token it was given; the verifier refuses
+         a second use, so the code request mints its own. */
+      void humanToken(true).then((fresh) => sendOtp(otpPayload(fresh)));
     },
     onError: (error: any) => {
       const message = errorText(error, 'That account could not be created.');
       /* A refused human check. The pop-up's call carries a Turnstile token now
          that the server asks a partial body for one, and that token is single
          use - so a second press, or one made before the widget had finished,
-         is refused. Fetch a fresh one and ask for one more press, with what
-         they typed left alone. */
+         is refused. Mint a new one and send the same check again, once, rather
+         than making the person press the button twice to find that out. */
       if (/captcha/i.test(message)) {
+        if (!captchaRetried.current && lastCheck.current) {
+          captchaRetried.current = true;
+          void runCheck(lastCheck.current, true);
+          return;
+        }
+        /* The retry failed too, so the check itself wants attention. */
+        captchaRetried.current = false;
         setCaptchaToken('');
         setCaptchaKey((k) => k + 1);
-        if (isGateStep(step)) setIdentifyError('The human check needs a moment. It has been refreshed - press the button once more.');
-        else handleAlert({ text: 'The human check has expired. It has been refreshed; press Continue once more.', type: 'error' });
+        if (isGateStep(step)) setIdentifyError('The human check could not be completed. Finish the check above, then press the button.');
+        else handleAlert({ text: 'The human check could not be completed. Finish the check on the form, then press Continue.', type: 'error' });
         return;
       }
       const reason = existsReason(message);
@@ -601,6 +659,15 @@ const GetStarted = () => {
      is pointed at log in rather than walked through a form they cannot
      finish - and so the address reaches us at the first press instead of
      after eleven fields. */
+  /* Every account check goes through here so that exactly one place knows how
+     to send it again: the body is remembered, and the token is minted for this
+     send rather than shared with the last one. */
+  const runCheck = async (body: Record<string, unknown>, force = false) => {
+    lastCheck.current = body;
+    const human = await humanToken(force);
+    checkAccount({ ...body, ...(human ? { captchaToken: human } : {}) });
+  };
+
   const submitIdentify = () => {
     const problem = identifyProblem(form.email);
     setIdentifyError(problem);
@@ -609,7 +676,7 @@ const GetStarted = () => {
       return;
     }
     setExists(null);
-    checkAccount({ ...identifyCheckPayload(form.email), ...(captchaToken ? { captchaToken } : {}) });
+    void runCheck(identifyCheckPayload(form.email));
   };
 
   /* The details screen. The email is settled, so the check that runs here is
@@ -623,7 +690,7 @@ const GetStarted = () => {
       return;
     }
     setExists(null);
-    checkAccount({ ...accountCheckPayload(form, plan?.uuid || ''), ...(captchaToken ? { captchaToken } : {}) });
+    void runCheck(accountCheckPayload(form, plan?.uuid || ''));
   };
 
   /* The company address, on a screen of its own. It is the last thing asked
@@ -941,7 +1008,7 @@ const GetStarted = () => {
   const rail = stepsFor(path, stepOptions);
   const railIndex = railIndexFor(path, step, stepOptions);
 
-  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid;
+  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid || gettingHuman;
 
   return (
     <div className="mcm-page gs-page">
@@ -1038,7 +1105,7 @@ const GetStarted = () => {
         )}
 
         {step === 'account' && !exists && (
-          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!busy) submitAccount(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!busy) submitAccount(); } }}>
+          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!busy) void submitAccount(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!busy) void submitAccount(); } }}>
             <h1>{path === 'trial' ? trialHeading(plan) : 'A few details about you'}</h1>
             <p className="gs-sub">
               {path === 'trial'
@@ -1459,10 +1526,10 @@ const GetStarted = () => {
                   />
                   {identifyError ? <small className="gs-err" role="alert">{identifyError}</small> : <small>Your sign-in details are emailed here once the account exists.</small>}
                 </label>
-                <div className="gs-captcha"><Turnstile key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
+                <div className="gs-captcha"><Turnstile ref={turnstileRef} key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
                 <div className="gs-actions">
                   <button type="submit" className="btn primary" disabled={busy} aria-busy={checking || sendingOtp}>
-                    {checking || sendingOtp ? 'Sending…' : 'Send me a code'} <Ic n="arrow-in" size={14} />
+                    {checking || sendingOtp || gettingHuman ? 'Sending…' : 'Send me a code'} <Ic n="arrow-in" size={14} />
                   </button>
                 </div>
                 <p className="gs-fine">

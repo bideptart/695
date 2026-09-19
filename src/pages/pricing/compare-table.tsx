@@ -114,6 +114,19 @@ const CompareTable = ({
                   <span className="pp-colname">{col.name}</span>
                   <span className="pp-colprice">{col.priceLine}</span>
                   {col.popular && <span className="sr-only">Most popular</span>}
+                  {/* A quoted column has no price and so no "Buy now" either.
+                      The action that replaces the price belongs in the column
+                      it belongs to, not only in the corner of the table. */}
+                  {col.quoted && (
+                    <button
+                      type="button"
+                      className="pp-colcta"
+                      onClick={() => navigate(TALK_TO_SALES_PATH)}
+                    >
+                      Talk to sales
+                      <span className="sr-only"> about {col.name}</span>
+                    </button>
+                  )}
                 </th>
               ))}
             </tr>

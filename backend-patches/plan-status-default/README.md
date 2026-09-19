@@ -504,3 +504,37 @@ either direction, so there is no data to restore.
 - **Order**: dist first, schema second, if you are undoing both. The schema
   default alone being `'A'` is harmless while the app still names `'D'`; the
   reverse is also harmless. There is no window either way.
+
+## Live state, checked 19 Sep 2026 — this patch is now a backstop, and is NOT applied
+
+Checked before applying, and the answer changed the recommendation. A new plan
+already becomes Active on production through four independent mechanisms:
+
+| Layer | State on 19 Sep 2026 |
+|---|---|
+| `plans.status` column default | `'A'` (17 rows `A`, 1 `D`) |
+| Sequelize model `defaultValue` | `"A"` — **already applied**, marker `plan-status-active-default` |
+| Admin UI | `Plan is active` live in the served bundle; sends `status` explicitly |
+| `PlansController` insert path | already reads `(data.status \|\| 'A') === 'A'` |
+
+A status-less insert therefore lands on `'A'` by two independent routes. The one
+unapplied piece is the Joi validator naming `status` explicitly rather than letting
+it through `.unknown(true)` — a declaration, not a behaviour change.
+
+`--check` against the live dist:
+
+    SKIP  models/Plan.js - already applied
+    ABORT: controllers/Admin/PlansController.js anchor matched 0 times
+
+The controller anchor no longer matches because the deployed file has drifted: it
+carries `plan-pricing`, `plan-product-lines` (x2), `activate-limit` and
+`plan-active-cap`. The script aborted and wrote nothing, which is correct.
+
+**Recommendation: do not apply.** Re-cutting an anchor against a four-times-patched,
+load-bearing controller to add a validator declaration that changes no behaviour is
+risk without benefit. If it is ever wanted, re-cut from a fresh `scp` of the live
+file and treat it as a new patch, not this one.
+
+Note the marker mismatch that misled an earlier reading of this: the live model
+carries `plan-status-active-default`, while an early note here grepped for
+`plan-status-default` and concluded, wrongly, that nothing was applied.
