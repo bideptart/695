@@ -15,46 +15,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.MEDIA_RULES = exports.DESK_PHONE_RULES = exports.SITE_RULES = exports.NUMBER_RELEASE_RULES = exports.NUMBER_RULES = exports.ROLE_RULES = exports.PEOPLE_RULES = exports.AuditTrail = exports.entityOf = exports.findRule = exports.redactBody = void 0;
 const AuditLogService_1 = __importDefault(require("../services/AuditLogService"));
 const CommonHelper_1 = __importDefault(require("../helpers/CommonHelper"));
-const SECRET_KEY = /pass|secret|token|otp|pin\b|cvv|card|stripe|authorization|cookie|signature/i;
-const MAX_VALUE = 200;
-const MAX_FIELDS = 40;
-/* The request body as it will be kept: top-level fields only, secrets gone,
-   long values clipped, objects and arrays as compact JSON. */
-const redactBody = (body) => {
-    if (!body || typeof body !== "object" || Array.isArray(body))
-        return {};
-    const out = {};
-    let count = 0;
-    for (const [key, value] of Object.entries(body)) {
-        if (count >= MAX_FIELDS)
-            break;
-        if (SECRET_KEY.test(key)) {
-            out[key] = "[hidden]";
-            count += 1;
-            continue;
-        }
-        if (value === undefined)
-            continue;
-        if (value === null || typeof value === "boolean" || typeof value === "number") {
-            out[key] = value;
-        }
-        else if (typeof value === "string") {
-            out[key] = value.length > MAX_VALUE ? `${value.slice(0, MAX_VALUE - 1)}…` : value;
-        }
-        else {
-            let text = "";
-            try {
-                text = JSON.stringify(value);
-            }
-            catch (_a) {
-                text = String(value);
-            }
-            out[key] = text.length > MAX_VALUE ? `${text.slice(0, MAX_VALUE - 1)}…` : text;
-        }
-        count += 1;
-    }
-    return out;
-};
+const { redactBody } = require("../helpers/auditRedaction");
 exports.redactBody = redactBody;
 const methodMatches = (rule, method) => {
     const wanted = Array.isArray(rule.method) ? rule.method : [rule.method];

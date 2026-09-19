@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light dark}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Call Queue Test Book</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;700;900&family=Literata:opsz,wght@7..72,400;7..72,600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  :root{
+    --paper:#F1F2EE; --card:#FAFBF8; --sunken:#E6E8E1; --rail:#DDE0D6;
+    --ink:#1A2019; --ink-soft:#404A3E; --ink-faint:#6E7A6B;
+    --rule:#CBD0C2; --rule-soft:#E0E4D9;
+    --signal:#146058; --signal-dim:#D9E8E4;
+    --stop:#963025; --stop-dim:#F3DEDB;
+    --hold:#8A5E10; --hold-dim:#F4E9D0;
+    --clear:#2F6340; --clear-dim:#DDE9DF;
+    --code-bg:#19211B; --code-fg:#DCE5DA;
+    --f-display:'Chivo','Helvetica Neue',Arial,sans-serif;
+    --f-body:'Literata',Georgia,'Times New Roman',serif;
+    --f-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --paper:#10150F; --card:#19201A; --sunken:#141A14; --rail:#212A21;
+      --ink:#E6EBE2; --ink-soft:#B4BEB0; --ink-faint:#7F8C7C;
+      --rule:#2B352B; --rule-soft:#222B22;
+      --signal:#5BB5A6; --signal-dim:#12302C;
+      --stop:#E08074; --stop-dim:#2E1A17;
+      --hold:#D3A548; --hold-dim:#2B2213;
+      --clear:#7FBB91; --clear-dim:#17271A;
+      --code-bg:#0A0F0A; --code-fg:#CFDACB;
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#10150F; --card:#19201A; --sunken:#141A14; --rail:#212A21;
+    --ink:#E6EBE2; --ink-soft:#B4BEB0; --ink-faint:#7F8C7C;
+    --rule:#2B352B; --rule-soft:#222B22;
+    --signal:#5BB5A6; --signal-dim:#12302C;
+    --stop:#E08074; --stop-dim:#2E1A17;
+    --hold:#D3A548; --hold-dim:#2B2213;
+    --clear:#7FBB91; --clear-dim:#17271A;
+    --code-bg:#0A0F0A; --code-fg:#CFDACB;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:16.5px;line-height:1.6;margin:0;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1000px;margin:0 auto;padding-inline:20px;padding-block:0 80px}
+  h1,h2,h3,h4{font-family:var(--f-display);text-wrap:balance;margin:0}
+  a{color:var(--signal)}
+  code,kbd{font-family:var(--f-mono);font-size:.86em}
+  .mast{border-bottom:2px solid var(--ink);padding-block:44px 22px;margin-bottom:30px}
+  .kicker{font-family:var(--f-mono);font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--signal);margin:0 0 14px}
+  h1{font-weight:900;font-size:clamp(34px,6.5vw,58px);line-height:.96;letter-spacing:-.03em;margin-bottom:16px}
+  .standfirst{font-size:19px;line-height:1.5;color:var(--ink-soft);max-width:60ch;margin:0 0 20px}
+  .stamp{display:flex;flex-wrap:wrap;gap:6px 24px;font-family:var(--f-mono);font-size:11.5px;color:var(--ink-faint)}
+  .stamp b{color:var(--ink-soft);font-weight:600}
+  section{margin-block:46px}
+  h2{font-size:clamp(23px,3.6vw,31px);font-weight:800;letter-spacing:-.02em;margin-bottom:6px}
+  h2 .num{font-family:var(--f-mono);font-size:12px;font-weight:600;color:var(--signal);display:block;letter-spacing:.14em;margin-bottom:8px}
+  .lede{color:var(--ink-soft);max-width:66ch;margin:0 0 20px}
+  p{max-width:68ch}
+  .panel{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:20px 22px}
+  .panel.alarm{border-left:5px solid var(--stop)}
+  .panel.note{border-left:5px solid var(--signal)}
+  .panel h3{font-size:19px;font-weight:700;margin-bottom:8px}
+  .panel p:last-child{margin-bottom:0}
+  .grid{display:grid;gap:14px}
+  @media(min-width:720px){.grid.two{grid-template-columns:1fr 1fr}.grid.three{grid-template-columns:repeat(3,1fr)}}
+  /* chain */
+  .chain{display:grid;gap:0;margin:18px 0}
+  .step{display:grid;grid-template-columns:30px 1fr;gap:14px;border-left:2px solid var(--rule);margin-left:14px;padding:0 0 16px 20px;position:relative}
+  .step:last-child{border-left-color:transparent;padding-bottom:0}
+  .step .pip{position:absolute;left:-8px;top:3px;width:14px;height:14px;border-radius:50%;border:3px solid var(--paper);background:var(--signal)}
+  .step .n{font-family:var(--f-mono);font-size:11px;color:var(--ink-faint);padding-top:2px}
+  .step .box{background:var(--card);border:1px solid var(--rule);border-radius:3px;padding:12px 15px}
+  .step .box b{font-family:var(--f-display);font-size:15px}
+  .step .box p{margin:4px 0 0;font-size:14.5px;color:var(--ink-soft)}
+  /* controls */
+  .controls{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--paper);border-bottom:1px solid var(--rule);padding-block:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px}
+  button.f{font-family:var(--f-mono);font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);background:var(--sunken);border:1px solid var(--rule);border-radius:999px;padding:7px 13px;cursor:pointer}
+  button.f[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  button.f:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+  .count{font-family:var(--f-mono);font-size:11.5px;color:var(--ink-faint);margin-left:auto}
+  /* cases */
+  .suite{margin-block:30px}
+  .suite>h3{font-size:20px;font-weight:800;letter-spacing:-.01em;display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;border-bottom:1px solid var(--rule);padding-bottom:8px;margin-bottom:4px}
+  .suite>h3 .sid{font-family:var(--f-mono);font-size:12px;color:var(--signal);font-weight:600}
+  .suite>p.snote{color:var(--ink-faint);font-size:14.5px;margin:8px 0 12px;max-width:70ch}
+  .case{display:grid;grid-template-columns:auto 1fr;gap:12px;padding:13px 0;border-bottom:1px solid var(--rule-soft)}
+  .case label.tick{display:flex;align-items:flex-start;padding-top:2px}
+  .case input[type=checkbox]{width:17px;height:17px;accent-color:var(--signal);cursor:pointer}
+  .cid{font-family:var(--f-mono);font-size:11.5px;font-weight:600;color:var(--ink-faint);letter-spacing:.04em}
+  .ct{font-family:var(--f-display);font-weight:700;font-size:16px;margin:2px 0 6px;display:block}
+  .case dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:14.5px}
+  .case dt{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);padding-top:3px}
+  .case dd{margin:0;color:var(--ink-soft)}
+  .case dd b{color:var(--ink);font-weight:600}
+  .tag{display:inline-block;font-family:var(--f-mono);font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;padding:2px 7px;border-radius:3px;vertical-align:2px;margin-left:8px}
+  .tag.must{background:var(--clear-dim);color:var(--clear)}
+  .tag.gap{background:var(--hold-dim);color:var(--hold)}
+  .tag.watch{background:var(--stop-dim);color:var(--stop)}
+  .tag.server{background:var(--signal-dim);color:var(--signal)}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  .scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:4px;background:var(--card)}
+  th,td{text-align:left;padding:10px 13px;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+  th{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);background:var(--sunken)}
+  td b{font-weight:600}
+  tr:last-child td{border-bottom:none}
+  pre{background:var(--code-bg);color:var(--code-fg);border-radius:4px;padding:14px 16px;overflow-x:auto;font-family:var(--f-mono);font-size:12.5px;line-height:1.55;margin:12px 0}
+  pre .c{color:#8FA98C}
+  ul,ol{max-width:68ch;padding-left:20px}
+  li{margin-bottom:7px}
+  .ask{background:var(--sunken);border:1px solid var(--rule);border-radius:4px;padding:16px 18px;margin:14px 0}
+  .ask b{font-family:var(--f-display)}
+  .foot{border-top:2px solid var(--ink);margin-top:50px;padding-top:18px;font-family:var(--f-mono);font-size:11.5px;color:var(--ink-faint)}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header class="mast">
+    <p class="kicker">Phone system · Call queue · QA</p>
+    <h1>Call Queue Test Book</h1>
+    <p class="standfirst">A hundred and twenty-eight cases covering every part of the queue an admin can configure or a caller can hear — with the parts that are known not to work marked up front, so nobody wastes a morning raising them again.</p>
+    <div class="stamp">
+      <span><b>Written for</b> the test team</span>
+      <span><b>Built from</b> a full read of the queue path, 18 Sep 2026</span>
+      <span><b>Covers</b> admin screens, switch, agent service, reports</span>
+    </div>
+  </header>
+
+  <section>
+    <h2><span class="num">00</span>Read this first</h2>
+    <p class="lede">Three things will save you the most time.</p>
+    <div class="grid two">
+      <div class="panel note">
+        <h3>An agent must be reachable, not just "Available"</h3>
+        <p>A member shows as Available while their phone is not registered. The queue then rings nothing. Before every call test, confirm the agent has the phone screen open and their device is registered, and confirm the agent service actually offers them.</p>
+      </div>
+      <div class="panel note">
+        <h3>Availability leaks toward unavailable</h3>
+        <p>Closing the browser logs the person out of <em>every</em> queue. Opening it makes them Available in every queue, overriding what they set per queue. If a test goes quiet, re-check status before blaming the call path.</p>
+      </div>
+      <div class="panel alarm">
+        <h3>Eighteen settings save but do nothing</h3>
+        <p>Callback, position and wait announcements, tiers, skills, ratings, last-agent routing, max waiting callers and more are stored and ignored. They are marked <span class="tag gap">Known gap</span> below. Do not raise them as new bugs — test them only to confirm they still behave as described here.</p>
+      </div>
+      <div class="panel">
+        <h3>What the tags mean</h3>
+        <p><span class="tag must">Must pass</span> a real defect if it fails. <span class="tag gap">Known gap</span> already known to do nothing; confirm only. <span class="tag watch">Suspect</span> a fault we predict but have not proven — evidence here is valuable. <span class="tag server">Needs server</span> someone with switch or database access must run it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">01</span>Set up the test bench once</h2>
+    <p class="lede">Most failed queue tests in the past were bench problems, not product problems. Build this before case one.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>What</th><th>Why it matters</th></tr></thead>
+        <tbody>
+          <tr><td><b>One test company</b> you control, with at least <b>2 licences</b></td><td>The switch caps a company at licences + 1 simultaneous calls. One licence means two calls, and your concurrency tests will hit the cap rather than the queue.</td></tr>
+          <tr><td><b>Two DIDs</b> pointed at the same queue</td><td>Lets you tell a carrier per-number limit apart from a limit of ours: call both numbers at once.</td></tr>
+          <tr><td><b>Three agents</b>, each signed in on a different machine, phone screen open</td><td>Ring strategies and concurrency need three. Two people on one machine will not prove ring order.</td></tr>
+          <tr><td><b>Two outside phones</b> (mobiles, not extensions)</td><td>Extension-to-queue calls skip the carrier and the inbound path, which is where the reported fault lives.</td></tr>
+          <tr><td><b>A voicemail box you can read</b>, and one uploaded greeting file</td><td>The default timeout action is voicemail. If voicemail stores nothing, every timeout test looks like a queue failure.</td></tr>
+          <tr><td><b>Someone with switch access on call</b></td><td>Roughly a quarter of these cases can only be confirmed in the switch log or the database.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="ask">
+      <b>Sanity check before each call session.</b> Ask the agent service who it would ring. A non-empty <code>agents</code> list means the call will be offered; anything else means stop and fix the bench first.
+      <pre><span class="c"># on the switch host</span>
+curl -s "http://localhost:9006/api/callcenter/queues/&lt;queue_uuid&gt;/agents" | head -40
+
+<span class="c"># and watch the call arrive</span>
+docker exec mcm-freeswitch tail -f /var/log/freeswitch/freeswitch.log \
+  | grep -E "CALLCENTER QUEUE HANDLER|QUEUE SETTINGS|channel limit applied|limit\("</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span>How a queue call really flows</h2>
+    <p class="lede">Test expectations only make sense against the real path. Seven links, and each one has its own failure signature.</p>
+    <div class="chain">
+      <div class="step"><span class="pip"></span><span class="n">01</span><div class="box"><b>The number knows it belongs to a queue</b><p>The inbound dialplan sets the company, applies the concurrency cap, checks opening hours and blocked callers, then transfers to the queue.</p></div></div>
+      <div class="step"><span class="pip"></span><span class="n">02</span><div class="box"><b>The queue dialplan sets the rules on the call</b><p>Strategy, timeout, wrap-up, hold and waiting audio, recording, then it hands over to the queue script. The timeout destination is attached as the next step, which is what runs when the wait ends.</p></div></div>
+      <div class="step"><span class="pip"></span><span class="n">03</span><div class="box"><b>The queue script takes over</b><p>A Lua script does all the waiting and ringing. It answers the caller, starts hold audio, and asks the agent service who to ring every three seconds.</p></div></div>
+      <div class="step"><span class="pip"></span><span class="n">04</span><div class="box"><b>The agent service picks the people</b><p>It applies the strategy, holds back anyone logged out, on a call, in wrap-up, on a break or already reserved for another caller — and serves callers strictly in arrival order.</p></div></div>
+      <div class="step"><span class="pip"></span><span class="n">05</span><div class="box"><b>The script rings them and bridges</b><p>Each agent is rung on their browser first and their desk phone second, not together. Ring All rings people one after another, not at once.</p></div></div>
+      <div class="step"><span class="pip"></span><span class="n">06</span><div class="box"><b>Events update who is busy</b><p>Offered, answered, wrap-up and end events travel from the switch to the agent records. If one of those events is lost, an agent's state stops matching reality — the cause of most stuck-queue reports.</p></div></div>
+      <div class="step"><span class="pip"></span><span class="n">07</span><div class="box"><b>The wait ends</b><p>Answered, abandoned, or timed out to voicemail, an extension, a number, a menu or another queue. The call is then written to the call log with the queue attached, which is what the reports read.</p></div></div>
+    </div>
+  </section>
+
+  <section id="cases">
+    <h2><span class="num">03</span>The test cases</h2>
+    <p class="lede">Work top to bottom within a suite; several cases reuse the state the one before leaves behind. Ticks are saved in your own browser only — record real results in your tracker.</p>
+    <div class="controls">
+      <button class="f" data-filter="all" aria-pressed="true">All</button>
+      <button class="f" data-filter="must" aria-pressed="false">Must pass</button>
+      <button class="f" data-filter="watch" aria-pressed="false">Suspect</button>
+      <button class="f" data-filter="gap" aria-pressed="false">Known gap</button>
+      <button class="f" data-filter="server" aria-pressed="false">Needs server</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div id="suites"></div>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span>Your calling fault: what is actually happening</h2>
+    <p class="lede">You set a queue on a number; the first caller connects and the second does not. There are five separate mechanisms that produce exactly that, and they are told apart by what the second caller heard and whether the call reached the switch at all.</p>
+
+    <div class="panel alarm">
+      <h3>The short answer</h3>
+      <p>It is almost certainly ours, not the provider's — but one of the five candidates is the carrier, and one cheap test separates them. <b>Call two different numbers on the same queue at the same time.</b> If both connect, the limit is per number and sits at the carrier. If the second still fails, it is on our side.</p>
+    </div>
+
+    <div class="scroll" style="margin-top:16px">
+      <table>
+        <thead><tr><th>What the second caller heard</th><th>What it means</th><th>Where</th></tr></thead>
+        <tbody>
+          <tr><td><b>Engaged tone straight away</b>, no ring, and the call never appears in the switch log</td><td>Rejected before reaching us — the carrier's own capacity for that number or for the account.</td><td><b>Provider</b></td></tr>
+          <tr><td><b>Engaged tone straight away</b>, and the switch log shows <code>limit(hash company_channels …)</code></td><td>Our per-company cap: licences + 1. A company recorded with zero licences gets exactly one call at a time.</td><td><b>Ours — settings</b></td></tr>
+          <tr><td><b>Hold music, then voicemail</b> (or silence) after about a minute</td><td>The queue accepted the caller but never offered them an agent: either only one agent exists and they were busy, or a stale caller record is blocking the queue.</td><td><b>Ours — queue</b></td></tr>
+          <tr><td><b>Ringing, then dead air or an instant drop</b></td><td>The agent was offered the call but could not be rung: unregistered device, or a stale browser connection that the switch still believes in.</td><td><b>Ours — agent device</b></td></tr>
+          <tr><td><b>"Network congestion"</b> or an immediate failure with no queue entry in the log</td><td>The SIP front door could not reach the switch and answered on its own behalf. Looks identical to a busy cap but is unrelated.</td><td><b>Ours — platform</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:26px;font-size:19px">Run these four checks in order</h3>
+    <ol>
+      <li><b>Does the second call reach us at all?</b> Watch the switch log while both calls are placed. No entry for the second call means the carrier refused it, and nothing on our side will change that.</li>
+      <li><b>What cap did the switch apply?</b> The inbound log line prints the allowance. <code>limit=2</code> is a one-licence company; <code>limit=1</code> means the company is recorded with zero licences and is the fault on its own.</li>
+      <li><b>Was an agent free at that second?</b> Ask the agent service during the second call. An empty list with a reason tells you the queue never had anyone to ring — which is a configuration or availability problem, not a call problem.</li>
+      <li><b>Is the queue wedged by an old caller?</b> Look for caller records still marked waiting from earlier tests. The queue serves callers strictly in order, so one abandoned record that never closed will hold up every caller after it.</li>
+    </ol>
+
+    <pre><span class="c"># 2 · the cap the switch applied to the call</span>
+journalctl -u fs-xml-api -n 200 | grep "channel limit applied"
+docker exec mcm-freeswitch fs_cli -x "limit_usage hash company_channels &lt;company_uuid&gt;"
+
+<span class="c"># 2 · what the company is actually recorded as owning</span>
+SELECT uuid, name, licenses, plan_status FROM companies WHERE uuid = '&lt;company_uuid&gt;';
+
+<span class="c"># 4 · callers the queue still thinks are waiting</span>
+db.members.find({ queue: "&lt;queue&gt;", status: "waiting" }).sort({ joined_at: 1 })</pre>
+
+    <div class="panel" style="margin-top:18px">
+      <h3>Two things that make this fault look worse than it is</h3>
+      <p><b>One agent is not a concurrency test.</b> With a single agent, the second caller is <em>supposed</em> to wait on hold and then go to voicemail. That is the queue working. Concurrency needs at least two agents who are both genuinely free.</p>
+      <p style="margin-top:10px"><b>The cap has never been proven with real phones.</b> The licences + 1 rule was verified only by reading the instruction the switch generates. Your test is the first real one, so record what you hear precisely — it settles a question that has been open since the beginning of September.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span>What is known not to work</h2>
+    <p class="lede">Confirm these behave as described, then move on. None of them is a new defect.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Setting on screen</th><th>What actually happens</th></tr></thead>
+        <tbody>
+          <tr><td>Callback while waiting (all seven fields)</td><td>No caller is ever offered a callback. The two callback screens in the app return not-found.</td></tr>
+          <tr><td>Announce position, announce estimated wait</td><td>Nothing announces either. No wait time is measured anywhere.</td></tr>
+          <tr><td>Maximum waiting callers</td><td>Not enforced. Set it to 1 and five callers still queue.</td></tr>
+          <tr><td>Member tiers and "widen the ring after N seconds"</td><td>Tiers were removed from agent selection. Level and position change nothing.</td></tr>
+          <tr><td>Member skills and required skills</td><td>Stored and returned, never used to choose anybody.</td></tr>
+          <tr><td>Member rating / minimum rating</td><td>Stored; no longer applied in selection.</td></tr>
+          <tr><td>Last-agent routing</td><td>A repeat caller is not returned to the person they spoke to.</td></tr>
+          <tr><td>Service level target (percent and seconds)</td><td>Used in the historical report; the live board still measures against a fixed 20 seconds.</td></tr>
+          <tr><td>Least talk time strategy</td><td>Talk time is never recorded, so every agent scores zero and it behaves as top-down.</td></tr>
+          <tr><td>Wrap-up prompt modes</td><td>All five behave as the plain timer.</td></tr>
+          <tr><td>Repeating hold message and its interval</td><td>Never sent to the switch, never played.</td></tr>
+          <tr><td>"All agents busy" audio</td><td>Loaded onto the call and never played.</td></tr>
+          <tr><td>Leave if no agent, no-agent timeout</td><td>Read by nothing.</td></tr>
+          <tr><td>Queue transcription, AI monitoring, screen capture</td><td>No queue-level consumer. Transcription is controlled elsewhere.</td></tr>
+          <tr><td>Caller ID display and masking on the queue</td><td>The number's own rule decides what the agent sees.</td></tr>
+          <tr><td>Auto-answer</td><td>A field in the database and nothing else.</td></tr>
+          <tr><td>Agent gives no answer three times</td><td>The counter never increases, so they are never taken out of rotation.</td></tr>
+          <tr><td>Start shift, end shift, breaks, agent-day reports, workforce screens</td><td>Nine endpoints the app calls do not exist on the server; they return not-found.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span>Raise a defect this way</h2>
+    <p class="lede">A queue defect without these five facts cannot be traced afterwards, because the evidence is spread across four services and the logs roll.</p>
+    <ul>
+      <li><b>Case ID and the exact time</b>, to the minute, with the timezone.</li>
+      <li><b>The numbers involved</b> — what was dialled and from which phone.</li>
+      <li><b>What the caller heard</b>, in order: ring, greeting, music, silence, engaged tone, voicemail.</li>
+      <li><b>What each agent saw</b> — did the phone screen ring, and for how long.</li>
+      <li><b>The queue and company</b> the test ran on, so the logs can be searched.</li>
+    </ul>
+    <p>Attach the call recording where one exists. For anything tagged Suspect, also ask the person with switch access to capture the log for that minute before it rolls.</p>
+  </section>
+
+  <p class="foot">Call Queue Test Book · built 18 September 2026 from the queue source, the switch dialplan, the agent service and the live audits of 1–8 September · 128 cases</p>
+</div>
+
+<script>
+const SUITES = [
+ {id:"A", name:"Building and saving a queue", note:"The admin form and what the server does with it. Run these on a queue nobody else is using.", cases:[
+  {id:"A-01",t:"Create a queue with the minimum fields",s:"Name, extension, site, one member, a manager. Save.",e:"Saves, appears in the list with the right site, extension, strategy and member avatars.",g:"must"},
+  {id:"A-02",t:"Reuse an extension already used by another queue",s:"Create a second queue with the same extension in the same company.",e:"Refused with a clear message naming the clash.",g:"must"},
+  {id:"A-03",t:"Reuse an extension in a different site",s:"Same company, different site, same extension.",e:"Refused today — extensions are unique per company, not per site. Confirm the message says so rather than failing silently.",g:"watch"},
+  {id:"A-04",t:"Save with a five-character description",s:"Type 'Sales' in Description and save.",e:"The form accepts it and the save fails at the server, which requires ten characters. A visible mismatch between the two.",g:"watch"},
+  {id:"A-05",t:"Queue name rules",s:"Try an empty name, a very long name, and one with symbols.",e:"The name is measured including the stored 'Inbound - ' prefix, so the limit bites earlier than the typed text suggests. The message should say what is wrong.",g:"must"},
+  {id:"A-06",t:"Queue timeout outside its range",s:"Set 5 seconds, then 20000 seconds.",e:"The form refuses both (allowed range 10 to 18000).",g:"must"},
+  {id:"A-07",t:"Max waiting callers outside its range",s:"Set 0, then 501.",e:"The form refuses both (allowed range 1 to 500).",g:"must"},
+  {id:"A-08",t:"Save a queue with no members",s:"Remove every member and save.",e:"Refused — at least one member is required.",g:"must"},
+  {id:"A-09",t:"Add the same person twice",s:"Add one person to the member list twice, save, then reopen.",e:"Should appear once. Check with the database that the person has only one agent record for this queue, not two.",g:"watch"},
+  {id:"A-10",t:"Wrap-up time of zero",s:"Set wrap-up to 0, save, then take a queue call.",e:"The switch falls back to 15 seconds. Confirm the agent is held out of the next call for that long, and that the screen does not claim zero.",g:"watch"},
+  {id:"A-11",t:"Timeout destination validation",s:"Choose 'Phone number' and enter 7 digits.",e:"Refused — at least 8 digits.",g:"must"},
+  {id:"A-12",t:"Everything survives a reload",s:"Fill every tab, save, hard-refresh, reopen each tab.",e:"Every field reads back exactly as saved, including audio choices and dispositions.",g:"must"},
+  {id:"A-13",t:"Deep links and tabs",s:"Open a queue on the routing tab by URL; then a made-up tab name.",e:"The right tab opens; an unknown tab name is corrected in the address bar rather than silently showing the first tab.",g:"must"},
+  {id:"A-14",t:"Create wizard cannot be skipped",s:"During creation, try to jump to a later tab with required fields empty.",e:"Blocked until the current tab is valid, including via a pasted link.",g:"must"},
+  {id:"A-15",t:"Delete a queue that a number points at",s:"Delete the queue, then call the number.",e:"Record exactly what the caller hears. The number should not be left pointing at nothing without warning at delete time.",g:"watch"},
+  {id:"A-16",t:"Nonsense ring strategy through the API",s:"Save a queue with a ring strategy of 'banana' using the API.",e:"Accepted and stored today, then behaves as stored order. Confirm and note it — the server validates no strategy names.",g:"gap"},
+  {id:"A-17",t:"Two admins edit the same queue",s:"Open the same queue in two browsers, change members in both, save both.",e:"The last save wins and the roster is rebuilt. No duplicate or orphaned members afterwards.",g:"watch"}
+ ]},
+ {id:"B", name:"Members, availability and duty", note:"Who the queue can ring, and how that changes through a working day. This suite has produced more false failures than any other.", cases:[
+  {id:"B-01",t:"Add members individually",s:"Add three people, save, reopen.",e:"All three listed with their extension, ring time and tier controls as configured.",g:"must"},
+  {id:"B-02",t:"Add members by group",s:"Pick a group in the member picker and save.",e:"The group expands to its people on save; the queue stores people, not the group.",g:"must"},
+  {id:"B-03",t:"A manager is required",s:"Clear the manager and save.",e:"Refused.",g:"must"},
+  {id:"B-04",t:"A brand-new member starts Available",s:"Add a person who has never been in this queue, save, then check the agent service.",e:"They appear as Available and waiting, and can be rung immediately.",g:"must"},
+  {id:"B-05",t:"An existing member keeps their status",s:"Put a member On Break, then save the queue with an unrelated change.",e:"They are still On Break afterwards — a queue save must not reset a shift.",g:"must"},
+  {id:"B-06",t:"A suspended seat stays suspended",s:"Suspend a member, then save the queue.",e:"They come back logged out, not Available.",g:"must"},
+  {id:"B-07",t:"Going Available from the dashboard",s:"Call Dashboard → Call Queue → the queue card → make yourself available. Then ask the agent service.",e:"The agent service names that person within a few seconds.",g:"must"},
+  {id:"B-08",t:"A refresh does not end the shift",s:"Go Available, then hard-refresh the page and wait ten seconds.",e:"Still Available. This used to put people on a break on every refresh and was fixed — confirm it stays fixed.",g:"watch"},
+  {id:"B-09",t:"Closing the browser logs you out everywhere",s:"With the person in two queues, close the browser entirely. Check both queues.",e:"Logged out of both. This is current behaviour, not a defect.",g:"must"},
+  {id:"B-10",t:"Reopening the browser brings them back",s:"Sign back in and open the phone. Check both queues.",e:"Available again in both — even in a queue where they had set themselves On Break. Record whether the per-queue choice survives.",g:"watch"},
+  {id:"B-11",t:"Odd capitalisation through the API",s:"Set an agent status of 'AVAILABLE' through the status endpoint.",e:"Stored as typed and the person becomes unrungable, because only 'Available' counts. Confirm — the server accepts any text.",g:"gap"},
+  {id:"B-12",t:"A status change wipes skills",s:"Give a member two skills, save, then change their status. Re-read the member.",e:"Skills are overwritten with English only. Known defect; confirm it still happens.",g:"gap"},
+  {id:"B-13",t:"Busy on one queue blocks the other",s:"Put one person in two queues. Have them answer a call on queue A, then call queue B.",e:"They are not offered the second call while on the first. Intended, but confirm it releases afterwards.",g:"must"},
+  {id:"B-14",t:"Start shift, end shift and breaks",s:"Use the shift and break controls if they are visible in your build.",e:"The nine duty and workforce endpoints do not exist on the server and return not-found. Confirm the screen handles that honestly.",g:"gap"},
+  {id:"B-15",t:"An Available agent with no phone registered",s:"Sign a member in, close the phone screen but stay Available, then call the queue.",e:"The queue tries them and nothing rings. Record how long the caller waits before the next person is tried.",g:"watch"},
+  {id:"B-16",t:"Remove a member during a live call",s:"While that member is on a queue call, remove them from the queue and save.",e:"The live call is not cut off. Watch for an interruption — the whole roster is deleted and rebuilt on each save.",g:"watch"}
+ ]},
+ {id:"C", name:"Getting the call into the queue", note:"The path from the outside world to the queue script: numbers, hours, holidays and blocked callers.", cases:[
+  {id:"C-01",t:"An outside call reaches the queue",s:"From a mobile, call a DID pointed at the queue.",e:"Greeting or hold audio starts and the switch log records the queue handler being entered.",g:"must"},
+  {id:"C-02",t:"An internal call to the queue extension",s:"From another extension, dial the queue's extension.",e:"Enters the same queue and is offered to agents the same way.",g:"must"},
+  {id:"C-03",t:"24-hour queue",s:"With hours set to 24 hours, call at any time.",e:"Always enters the queue.",g:"must"},
+  {id:"C-04",t:"Outside opening hours",s:"Set today's hours to a window that has passed, then call.",e:"The closed-hours action runs and the queue is never entered — no hold music first.",g:"must"},
+  {id:"C-05",t:"On a holiday",s:"Add today as a holiday with its own action, then call.",e:"The holiday action runs, and it wins over the normal weekday hours.",g:"must"},
+  {id:"C-06",t:"Hours follow the queue's timezone",s:"Set the queue's timezone to one several hours away and repeat C-04.",e:"Open and closed are judged in the queue's timezone, not the caller's or the server's.",g:"must"},
+  {id:"C-07",t:"A blocked caller",s:"Add the calling mobile to blocked numbers, then call the queue DID.",e:"Rejected before the queue.",g:"must"},
+  {id:"C-08",t:"Two numbers, one queue",s:"Point a second DID at the same queue and call it.",e:"Identical behaviour on both numbers. Keep this pair — the concurrency suite needs it.",g:"must"},
+  {id:"C-09",t:"A number moved away from the queue",s:"Repoint the DID to a person, then call it.",e:"Rings that person, with no trace of the queue.",g:"must"},
+  {id:"C-10",t:"Caller ID shown to the agent",s:"Call from a number saved as a contact, then from a withheld number.",e:"Record what the agent sees in both cases. The queue's own caller-ID setting does not act here — the number's rule does.",g:"gap"}
+ ]},
+ {id:"D", name:"Who rings, and in what order", note:"Needs three agents, all genuinely free, each on their own machine. Place at least five calls per strategy — one call proves nothing about order.", cases:[
+  {id:"D-01",t:"Ring All",s:"Set Ring All with three free agents and call.",e:"The screen promises everyone rings together. In fact they ring one after another. Record the gap between each phone ringing — this is a real defect worth precise evidence.",g:"watch"},
+  {id:"D-02",t:"Top down",s:"Set top-down and place five calls, answering none until the last agent.",e:"Always starts with the first member in the list and walks down in order.",g:"must"},
+  {id:"D-03",t:"Round robin",s:"Place five calls, each answered by whoever is rung first.",e:"The starting agent rotates by one each call.",g:"must"},
+  {id:"D-04",t:"Longest idle",s:"Have agent 3 take a call, then place a new call.",e:"The agent who has been idle longest is rung first — not agent 3.",g:"must"},
+  {id:"D-05",t:"Fewest calls",s:"Give one agent two answered calls, then place a new one.",e:"The agent with the fewest answered calls is rung first.",g:"must"},
+  {id:"D-06",t:"Least talk time",s:"Give agents very different talk times, then place a call.",e:"Behaves as top-down, because talk time is never recorded. Confirm only.",g:"gap"},
+  {id:"D-07",t:"Random",s:"Place ten calls and record who rang first each time.",e:"No fixed order; every agent appears first at least once across ten calls.",g:"must"},
+  {id:"D-08",t:"An agent rejects the call",s:"Agent 1 presses decline.",e:"The caller stays in the queue and the next agent is tried promptly.",g:"must"},
+  {id:"D-09",t:"An agent simply does not answer",s:"Let agent 1's phone ring out.",e:"The next agent is tried after that agent's ring time. Note how long the caller waited in silence or music.",g:"must"},
+  {id:"D-10",t:"Three no-answers in a row",s:"Have one agent ignore five consecutive calls.",e:"They should drop out of rotation after three. They will not — the counter never increases. Confirm.",g:"gap"},
+  {id:"D-11",t:"Browser and desk phone together",s:"Give one agent both a browser session and a registered desk phone, then call.",e:"The browser rings first and the desk phone only after it gives up. Record both times.",g:"watch"},
+  {id:"D-12",t:"Per-agent ring time",s:"Give agent 1 a ring time of 10 seconds and agent 2 of 30.",e:"Each is rung for their own time. Also test leaving one blank — see G-11 for why that matters.",g:"must"}
+ ]},
+ {id:"E", name:"What the caller hears while waiting", note:"Upload your own audio for each slot so you can tell them apart by ear.", cases:[
+  {id:"E-01",t:"Welcome greeting",s:"Enable a welcome greeting and call.",e:"Plays once at the start, then the wait begins.",g:"must"},
+  {id:"E-02",t:"Hold music",s:"Upload distinct hold music and call with no agent free.",e:"Your file plays, not the platform default, and it loops for the whole wait.",g:"must"},
+  {id:"E-03",t:"Waiting media",s:"Leave the waiting slot on and call.",e:"Audio is heard throughout; no long silences.",g:"must"},
+  {id:"E-04",t:"Repeating message every N seconds",s:"Enable the delayed message with a 30-second interval and wait two minutes.",e:"Never plays — it is not sent to the switch. Confirm only.",g:"gap"},
+  {id:"E-05",t:"Position announcement",s:"Enable it, put two callers in the queue, and listen as the second.",e:"No position is ever announced. Confirm only.",g:"gap"},
+  {id:"E-06",t:"Estimated wait announcement",s:"Enable it and wait.",e:"No estimate is ever announced. Confirm only.",g:"gap"},
+  {id:"E-07",t:"No-agent audio at the end of the wait",s:"With nobody available, wait for the timeout.",e:"Your no-agent file plays before the timeout action. With no file uploaded the caller may hear silence, because the stock sound is not installed.",g:"watch"},
+  {id:"E-08",t:"All-agents-busy audio",s:"Upload one, keep every agent on a call, and listen.",e:"Never plays. Confirm only.",g:"gap"},
+  {id:"E-09",t:"Callback offer",s:"Turn callback on with an offer after one caller, and wait.",e:"No offer is made and no key does anything. Confirm only.",g:"gap"},
+  {id:"E-10",t:"Audio quality on hold",s:"Listen to a full two-minute wait on a mobile.",e:"No clicks, drop-outs or restarts mid-file; volume consistent with the agent's voice afterwards.",g:"must"}
+ ]},
+ {id:"F", name:"When the wait ends", note:"The timeout destination is the most-used queue setting after the roster. Test every type you sell.", cases:[
+  {id:"F-01",t:"Timeout to voicemail",s:"No agents available; wait out the queue timeout.",e:"The caller is sent to voicemail, can leave a message, and the message is retrievable afterwards.",g:"must"},
+  {id:"F-02",t:"Timeout to an extension",s:"Set the timeout action to a person and repeat.",e:"That person's phone rings when the wait ends.",g:"must"},
+  {id:"F-03",t:"Timeout to an outside number",s:"Set it to a mobile and repeat.",e:"The mobile rings and the caller is connected.",g:"must"},
+  {id:"F-04",t:"Timeout to a menu",s:"Set it to an IVR menu and repeat.",e:"The menu plays and its keys work.",g:"must"},
+  {id:"F-05",t:"Timeout to another queue",s:"Set it to a second queue with a free agent.",e:"The caller moves to the second queue and is answered there. Confirm whether the move is recorded in the report as a flow-out.",g:"watch"},
+  {id:"F-06",t:"The timeout is the length you set",s:"Set 30 seconds and time the wait with a stopwatch.",e:"The timeout action begins at 30 seconds, not 60.",g:"must"},
+  {id:"F-07",t:"The caller hangs up while waiting",s:"Hang up after 15 seconds of hold music.",e:"The call is recorded as abandoned with its wait time, and nothing is left behind that affects the next caller — test by calling again immediately.",g:"must"},
+  {id:"F-08",t:"Max waiting callers is ignored",s:"Set the maximum to 1 and place five simultaneous calls.",e:"All five queue. The setting is not enforced anywhere. Confirm only.",g:"gap"},
+  {id:"F-09",t:"Answered just before the timeout",s:"Have an agent go Available two seconds before the timeout.",e:"Either connected cleanly or timed out cleanly — never both, and never dead air.",g:"watch"}
+ ]},
+ {id:"G", name:"More than one call at a time", note:"The suite that matters most for the fault you reported. Every case needs two outside phones and a stopwatch. Record exactly what each caller hears.", cases:[
+  {id:"G-01",t:"Two calls at once, two free agents",s:"Both phones dial the same queue DID within two seconds. Two agents free.",e:"Both connect, each to a different agent. This is the headline case.",g:"watch"},
+  {id:"G-02",t:"Two calls at once to two different numbers",s:"Same queue, but each phone dials a different DID.",e:"Both connect. If this passes while G-01 fails, the limit is per number and sits with the carrier.",g:"watch"},
+  {id:"G-03",t:"Two calls at once, one free agent",s:"Only one agent available.",e:"The first connects; the second waits on hold and then takes the timeout action. This is correct behaviour, not a bug.",g:"must"},
+  {id:"G-04",t:"Three or more calls at once",s:"Three phones, two agents.",e:"The first two connect and the third waits. Callers are served in arrival order.",g:"must"},
+  {id:"G-05",t:"The company cap",s:"Place one more simultaneous call than the company's licences plus one.",e:"That last caller gets an engaged tone, and the switch log shows the cap being applied. Every call under the cap connects.",g:"server"},
+  {id:"G-06",t:"A long call, then a new one",s:"Agent 1 stays on a queue call for more than three minutes. Then call the queue again with no other agent free.",e:"Agent 1 must not be rung again while still talking. We expect they might be, about a minute in — capture the time precisely if their phone rings.",g:"watch"},
+  {id:"G-07",t:"A second call during wrap-up",s:"Finish a call, then call again within the wrap-up time.",e:"That agent is not offered the call until wrap-up ends; the caller waits or another agent takes it.",g:"must"},
+  {id:"G-08",t:"The agent is on a normal, non-queue call",s:"Agent 1 is on a direct call. Call the queue.",e:"They are not offered the queue call while busy.",g:"must"},
+  {id:"G-09",t:"An abandoned caller does not block the next one",s:"Call, hang up during hold music, then immediately call again with an agent free.",e:"The new caller is offered an agent straight away. If they hold with nobody rung, the queue is wedged by the abandoned record — a serious defect.",g:"watch"},
+  {id:"G-10",t:"Saving the queue while somebody is waiting",s:"With a caller on hold, save an unrelated change to the queue.",e:"The waiting caller is still offered an agent afterwards. There is a brief moment during a save when the queue has no members at all.",g:"watch"},
+  {id:"G-11",t:"A member with no ring time set",s:"Clear one member's ring time, save, then call.",e:"Record whether the caller is dropped out of the queue almost immediately. We expect a blank ring time to break the ring loop.",g:"watch"},
+  {id:"G-12",t:"Two queues sharing one agent",s:"One agent in two queues; call both queues at the same time.",e:"One call connects, the other waits; the agent is never rung by both at once.",g:"must"},
+  {id:"G-13",t:"Ten callers waiting",s:"Get ten callers into one queue, then free one agent at a time.",e:"They are answered in arrival order, audio stays clean for everyone waiting, and the platform stays responsive.",g:"server"},
+  {id:"G-14",t:"Calls arriving in the same second",s:"Two phones dial on a shared countdown, as close to simultaneous as you can manage.",e:"Two different agents are rung. Both callers being sent to the same agent is a defect — record the agent names.",g:"watch"}
+ ]},
+ {id:"H", name:"After the call", note:"Wrap-up, dispositions and the agent's end-of-call screen.", cases:[
+  {id:"H-01",t:"Wrap-up holds the agent",s:"Set 30 seconds. End a call, then call the queue again immediately.",e:"That agent is not rung for 30 seconds, then becomes available again on their own.",g:"must"},
+  {id:"H-02",t:"Wrap-up ends by itself",s:"End a call and wait without touching anything.",e:"The agent returns to available automatically — no button needed.",g:"must"},
+  {id:"H-03",t:"Disposition list",s:"Configure three dispositions and end a call.",e:"All three appear on the end-of-call screen and the choice is saved against the call.",g:"must"},
+  {id:"H-04",t:"Wrap-up prompt modes",s:"Try optional, mandatory and mandatory-with-timer.",e:"All five behave as the plain timer. Confirm only.",g:"gap"},
+  {id:"H-05",t:"The call script",s:"Attach a script to the queue and take a call.",e:"The script is shown to the agent for that call.",g:"must"},
+  {id:"H-06",t:"Last-agent routing",s:"Turn it on, call and speak to agent 2, then call again shortly after.",e:"You are not returned to agent 2 — the feature does nothing. Confirm only.",g:"gap"},
+  {id:"H-07",t:"An agent stuck after a call",s:"After a batch of tests, list every agent's status.",e:"Nobody is left on-call or in wrap-up once the calls have ended. Anyone stuck is a defect with no automatic recovery.",g:"server"}
+ ]},
+ {id:"I", name:"Recording and supervision", note:"Needs a supervisor account as well as the agents.", cases:[
+  {id:"I-01",t:"Automatic recording of incoming calls",s:"Turn on automatic recording for incoming, take a queue call, hang up.",e:"A recording exists, plays back, and covers the conversation.",g:"must"},
+  {id:"I-02",t:"Recording starts at the answer",s:"Wait two minutes on hold, then get answered and talk for one minute.",e:"The recording holds the conversation. Note whether the hold time is included.",g:"watch"},
+  {id:"I-03",t:"On-demand recording",s:"With on-demand enabled, the agent starts and stops recording mid-call.",e:"Both work, with the configured confirmation audio, and produce a file.",g:"must"},
+  {id:"I-04",t:"The recording announcement",s:"Enable the announcement and take a call.",e:"The caller hears it before the conversation starts.",g:"must"},
+  {id:"I-05",t:"Listen, whisper and barge",s:"From the monitoring screen, a supervisor listens, then whispers, then barges into a live queue call.",e:"Listening is inaudible to both parties; whisper is heard only by the agent; barge joins both. No audible click for the caller on entry.",g:"must"},
+  {id:"I-06",t:"Live queue board",s:"During a call, watch the monitoring screen.",e:"Waiting callers, the agent on the call and the wait time all update within a few seconds and match reality.",g:"must"},
+  {id:"I-07",t:"Playing a recording is recorded",s:"Play back a queue recording as an admin, then open the audit log.",e:"An entry shows who played which recording and when.",g:"must"},
+  {id:"I-08",t:"Queue transcription toggle",s:"Turn transcription off on the queue and take a call.",e:"Nothing at queue level reads it; transcription is decided elsewhere. Confirm only.",g:"gap"}
+ ]},
+ {id:"J", name:"Reports and alerts", note:"Run the whole suite the day after a heavy call day, so there is real data. Keep a tally of the calls you place — the report is judged against your own count.", cases:[
+  {id:"J-01",t:"The totals match what you dialled",s:"Place ten calls: six answered, two abandoned on hold, two timed out. Then open the queue report.",e:"Offered, answered, missed and voicemail all match your tally exactly.",g:"must"},
+  {id:"J-02",t:"Service level uses the queue's own target",s:"Set the target to 90% in 45 seconds, place calls answered at about 30 seconds, then compare the report and the live dashboard.",e:"The report uses 45 seconds. The live board still uses a fixed 20 seconds, so the two will disagree — record both numbers.",g:"gap"},
+  {id:"J-03",t:"Short abandons",s:"Hang up two calls within three seconds of joining, with the short-abandon floor at five seconds.",e:"They count as short abandons and are excluded from the abandon rate.",g:"must"},
+  {id:"J-04",t:"Average wait time",s:"Place calls with very different waits, split unevenly between two agents.",e:"Compare the reported average against your stopwatch. It is calculated as an average of per-agent averages, so an agent with one call counts as much as one with twenty.",g:"watch"},
+  {id:"J-05",t:"The hourly and daily series",s:"Open the queue series report for today by hour, then for the week by day.",e:"The shape matches when you actually called; no empty chart when data exists.",g:"must"},
+  {id:"J-06",t:"Timezone of the report",s:"Run the report with your own timezone selected.",e:"Calls land in the hour you placed them.",g:"must"},
+  {id:"J-07",t:"Queue attribution in the call log",s:"Open the ordinary call log for a queue call.",e:"It is identifiable as a queue call and names the queue.",g:"must"},
+  {id:"J-08",t:"A report with no queues selected",s:"Run the report with the queue filter empty.",e:"An empty result rather than an error — and the screen should say so rather than showing a blank table.",g:"watch"},
+  {id:"J-09",t:"A queue alert fires",s:"Create a rule such as waiting callers above 1 over 5 minutes, then hold two callers.",e:"The alert is raised, the email arrives at the listed recipients, and history shows the breach and the recovery.",g:"must"},
+  {id:"J-10",t:"Alerts when the switch cannot be asked",s:"Ask an engineer to make the switch unreachable to the alert service briefly.",e:"No false 'zero waiting' alert is raised while the live figures are unavailable.",g:"server"}
+ ]},
+ {id:"K", name:"Permissions and access", note:"Security cases. Run each one as the named role, not as an admin with a different menu.", cases:[
+  {id:"K-01",t:"A plain user creates a queue",s:"Sign in as an ordinary user and try to create, edit and delete a queue through the app and directly through the API.",e:"All three must be refused. Today the server permission checks are switched off, so this is expected to succeed — a real security defect worth precise evidence.",g:"watch"},
+  {id:"K-02",t:"Queue details without signing in",s:"Request the public queue information endpoint with no token, using a queue id.",e:"Must be refused. Today it returns the whole queue with every member, which exposes names, emails and extensions.",g:"watch"},
+  {id:"K-03",t:"One company cannot read another's queue",s:"Signed in to company A, request a queue id belonging to company B.",e:"Refused or not-found. Anything else is a serious defect.",g:"must"},
+  {id:"K-04",t:"An agent sees only their own queues",s:"Sign in as an agent and open the queue screens.",e:"They see the queues they belong to or manage — not every queue in the company.",g:"watch"},
+  {id:"K-05",t:"Suspending a seat needs an admin",s:"As a non-admin, try to suspend a member.",e:"Refused.",g:"must"},
+  {id:"K-06",t:"Saving alert rules needs an admin",s:"As a non-admin, save a queue alert rule.",e:"Refused, while reading the rules is allowed.",g:"must"},
+  {id:"K-07",t:"Supervisor-only monitoring",s:"As an ordinary agent, try to listen to or barge into a call.",e:"Refused.",g:"must"},
+  {id:"K-08",t:"The queue list respects the menu",s:"Remove the queue permission from a role, then sign in as that role.",e:"The queue screens are hidden, and a pasted queue URL does not render the editor.",g:"must"}
+ ]},
+ {id:"L", name:"When something breaks underneath", note:"Failure injection. Book these with the engineer who can restart the services, and run them last — they will disturb other testers.", cases:[
+  {id:"L-01",t:"Restart the event service mid-call",s:"During a queue call, restart the service that carries call events, then end the call.",e:"The agent returns to available. If they stay stuck in wrap-up or on-call, the queue will look empty afterwards — record how long it lasts.",g:"server"},
+  {id:"L-02",t:"Restart the agent service while a caller waits",s:"With a caller on hold, restart the agent lookup service.",e:"The caller keeps their hold audio and is offered an agent once it returns.",g:"server"},
+  {id:"L-03",t:"Restart the switch with callers waiting",s:"Two callers on hold; restart the switch.",e:"Calls end cleanly rather than hanging, and the queue accepts new callers immediately afterwards with no stuck records.",g:"server"},
+  {id:"L-04",t:"An agent's connection drops while ringing",s:"Cut the agent's network while their phone is ringing.",e:"The caller is passed to another agent quickly rather than waiting out the full ring time in silence.",g:"watch"},
+  {id:"L-05",t:"Stale browser sessions",s:"Have one agent open the portal in four tabs over an hour, closing some.",e:"Calls still reach them. Old, dead sessions must not be rung instead of the live one.",g:"watch"},
+  {id:"L-06",t:"A burst of calls",s:"Place ten calls to different numbers within ten seconds.",e:"All ten are routed. Routing is handled one call at a time, so watch for calls that take seconds to connect or fail outright.",g:"server"},
+  {id:"L-07",t:"Clean state at the end of the day",s:"After a full test day, list every agent record and every waiting caller record.",e:"No agent left busy, no caller left waiting. Anything remaining will affect tomorrow's tests.",g:"server"}
+ ]}
+];
+
+const LABEL = {must:"Must pass", gap:"Known gap", watch:"Suspect", server:"Needs server"};
+const root = document.getElementById('suites');
+const countEl = document.getElementById('count');
+let total = 0;
+
+let store = {};
+try { store = JSON.parse(localStorage.getItem('cqtb') || '{}') || {}; } catch (e) { store = {}; }
+const save = () => { try { localStorage.setItem('cqtb', JSON.stringify(store)); } catch (e) {} };
+
+SUITES.forEach(suite => {
+  const sec = document.createElement('div');
+  sec.className = 'suite';
+  const h = document.createElement('h3');
+  h.innerHTML = '<span class="sid">Suite ' + suite.id + '</span> ' + suite.name;
+  sec.appendChild(h);
+  const note = document.createElement('p');
+  note.className = 'snote';
+  note.textContent = suite.note;
+  sec.appendChild(note);
+  suite.cases.forEach(c => {
+    total++;
+    const row = document.createElement('div');
+    row.className = 'case';
+    row.dataset.tag = c.g;
+    const box = '<label class="tick"><input type="checkbox" id="tick-' + c.id + '" ' + (store[c.id] ? 'checked' : '') + ' aria-label="Mark ' + c.id + ' done"></label>';
+    row.innerHTML = box +
+      '<div><span class="cid">' + c.id + '</span><span class="tag ' + c.g + '">' + LABEL[c.g] + '</span>' +
+      '<span class="ct">' + c.t + '</span>' +
+      '<dl><dt>Do</dt><dd>' + c.s + '</dd><dt>Expect</dt><dd>' + c.e + '</dd></dl></div>';
+    sec.appendChild(row);
+  });
+  root.appendChild(sec);
+});
+
+root.addEventListener('change', e => {
+  if (e.target.matches('input[type=checkbox]')) {
+    store[e.target.id.replace('tick-', '')] = e.target.checked;
+    save();
+  }
+});
+
+const buttons = [...document.querySelectorAll('button.f')];
+function applyFilter(tag) {
+  let shown = 0;
+  document.querySelectorAll('.case').forEach(el => {
+    const on = tag === 'all' || el.dataset.tag === tag;
+    el.hidden = !on;
+    if (on) shown++;
+  });
+  document.querySelectorAll('.suite').forEach(s => {
+    s.hidden = ![...s.querySelectorAll('.case')].some(c => !c.hidden);
+  });
+  buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filter === tag)));
+  countEl.textContent = shown + ' of ' + total + ' cases';
+}
+buttons.forEach(b => b.addEventListener('click', () => applyFilter(b.dataset.filter)));
+applyFilter('all');
+</script>
+
+</body>
+</html>

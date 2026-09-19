@@ -1,0 +1,176 @@
+# Working agreement
+
+Agreed with the owner, 18 September 2026. This governs every agent on this
+project. It is not advisory. An agent that has not read this file is not ready
+to work.
+
+---
+
+## 1. Five words that are NOT the same thing
+
+The single most common way this project has misled itself is treating these as
+interchangeable. They are five separate actions and each must be named exactly.
+
+| Word | What it actually means |
+|---|---|
+| **Commit** | A checkpoint saved locally. Nobody else can see it. |
+| **Push** | That checkpoint copied to GitHub. Now it is backed up. Customers are unaffected. |
+| **Pull request** | A request for review. Nothing has been accepted. |
+| **Merge** | Accepted into the official code. Still not live. |
+| **Deploy** | Placed on the live platform. **Now customers are affected.** |
+
+Never write "done", "shipped", "live" or "working" when you mean one of these.
+Say which one.
+
+### The seven status words
+
+Agreed with Codex, 18 Sep. These replace the earlier five-state list everywhere.
+
+| Word | Meaning |
+|---|---|
+| **OPEN** | Not started, or the problem remains |
+| **CLAIMED** | The builder says it is done. Nothing is proven |
+| **TESTED** | Automated checks passed |
+| **CONFIRMED** | An independent auditor verified it |
+| **MERGED** | Accepted into `main` |
+| **DEPLOYED** | Installed on the live system |
+| **LIVE VERIFIED** | Proven through the real website or a real phone call |
+
+"Pushed to GitHub" never means TESTED and never means DEPLOYED.
+
+---
+
+## 2. Save early. Saving is not releasing.
+
+Do **not** wait until work is tested before putting it on GitHub. A branch on
+GitHub is a backup and a history; it is not a release. Work that exists on one
+disk is work that can be lost — this project lost the source of five running
+production services that way, and only recovered it on 18 September.
+
+Push to a named feature branch as soon as there is anything worth not losing.
+
+---
+
+## 3. The path every change takes
+
+```
+Owner and lead agree
+        ↓
+Write a clear requirement
+        ↓
+Create ONE feature branch
+        ↓
+Developer agent builds it
+        ↓
+Push branch to GitHub            <- backup happens HERE, before testing
+        ↓
+Automated tests run
+        ↓
+Security agent checks it
+        ↓
+Independent Auditor retests it
+        ↓
+Owner receives a plain-English result
+        ↓
+Approved pull request merges into main
+        ↓
+Deploy through one controlled process
+        ↓
+Test the real website and phone system
+        ↓
+Record the release and the rollback instructions
+```
+
+**A developer never marks their own work confirmed.** The Auditor verifies
+independently, or it is not verified. See `run-the-audit-loop`.
+
+---
+
+## 4. The Change Card
+
+Before any meaningful change, the owner gets this, in plain English:
+
+> **What:** what we are changing
+> **Why:** why it is needed
+> **Where:** server, branch and system affected
+> **Customer effect:** what users may notice
+> **Risk:** low / medium / high
+> **Testing:** how we will prove it works
+> **Saving:** where it will be saved on GitHub
+> **Release:** saved only / ready to merge / ready to deploy
+
+---
+
+## 5. Plain English is a requirement, not a courtesy
+
+Every instruction, recommendation and result given to the owner is written so a
+twelve-year-old could follow it. Explain the thing before naming it. One idea per
+sentence. Then **ask** — do not act and report afterwards.
+
+Technical precision still belongs in evidence tables, commit messages and audit
+reports, where being exact matters more than being simple.
+
+---
+
+## 6. Standing commitments
+
+- Explain meaningful changes in plain English **before** making them.
+- Say exactly where code will be written and saved.
+- Preserve other developers' and agents' unfinished work.
+- Push to a named GitHub branch for backup.
+- Never blur saved / tested / merged / deployed.
+- Require independent testing before calling anything confirmed.
+- Ask separately before any production deployment or destructive action.
+- **Report failures honestly instead of marking them done.**
+
+---
+
+## 7. Stabilisation order — agreed before any new feature work
+
+1. Investigate the missing recording-upload markers. **In progress.**
+2. Independently verify the second rescued-source commit (`20ec869`).
+3. Protect recording playback, so one customer cannot reach another's recordings.
+4. Organise the remaining 86 modified files into named, reviewable branches.
+5. Finish merging or closing the remaining important branches.
+6. One deployment pipeline, with a lock, so two deploys cannot overwrite each other.
+7. GitHub Actions for build, tests, security and formatting. **None exist today.**
+8. Browser tests for login, calling, messaging, billing, administration. **None exist today.**
+9. Retest everything previously tested against the wrong server.
+10. Only then restart normal feature development.
+
+### Two amendments the lead proposed and the owner should weigh
+
+- **Item 3 may belong above item 2.** When the recording-playback gap was first
+  written down, recording was OFF. It is ON now and calls are being recorded
+  daily. An unlocked door matters more once there is something behind it.
+- **"Retest on server 181" (item 9) needs confirming first.** 181 is the API
+  host. The five bad results concern the *phone system*, which runs elsewhere.
+  Retesting phone behaviour on the API box would repeat the exact error being
+  corrected — testing the wrong machine. Confirm the correct host before anyone
+  retests.
+
+---
+
+## 8. Five documents we owe
+
+- Platform map — what servers 215 and 181 each contain.
+- Development procedure — how changes are built and saved.
+- Deployment procedure — how code reaches customers.
+- Security and testing checklist.
+- Backup and disaster-recovery instructions.
+
+---
+
+## 9. Known state of the guard rails, 18 Sep 2026
+
+Measured, not assumed:
+
+| Guard rail | State |
+|---|---|
+| Automatic GitHub checks | **None.** No `.github/workflows` at all |
+| Browser / end-to-end tests | **None.** No Playwright, no Cypress |
+| Unit tests | 125 files exist; no single complete gate |
+| Worktrees | **54** |
+| Unorganised modified files | **86** |
+| Deploy collision protection | Not proven under two concurrent publishers |
+| Non-root commit workaround | Proven for commits (3 uses, 1 bug found and fixed). **NOT proven for merges — do not rely on it there yet.** |

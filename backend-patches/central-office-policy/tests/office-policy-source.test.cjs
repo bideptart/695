@@ -12,6 +12,7 @@ const company = fs.readFileSync(path.join(root, "default-api/src/services/Compan
 const migration = fs.readFileSync(path.join(root, "default-api/migrations/20260917190000-central-office-policy.js"), "utf8");
 const controller = fs.readFileSync(path.join(root, "default-api/src/controllers/SitePolicyController.ts"), "utf8");
 const route = fs.readFileSync(path.join(root, "default-api/src/routers/siteRoute.ts"), "utf8");
+const registry = fs.readFileSync(path.join(root, "default-api/src/services/policyRegistry.ts"), "utf8");
 
 test("office save is tenant-scoped, versioned, audited and outboxed atomically", () => {
   assert.match(service, /sequelize\.transaction/);
@@ -20,6 +21,21 @@ test("office save is tenant-scoped, versioned, audited and outboxed atomically",
   assert.match(service, /site_policy_history/);
   assert.match(service, /domain_outbox/);
   assert.match(service, /expectedVersion !== currentVersion/);
+  assert.match(service, /occurredAt\.slice\(0, 23\)\.replace\("T", " "\)/);
+  assert.match(service, /occurredAtSql/);
+});
+
+test("central policy registry drives resolver metadata and has an authenticated catalogue", () => {
+  assert.match(registry, /POLICY_REGISTRY_VERSION/);
+  assert.match(registry, /POLICY_REGISTRY: Record<PolicyField, PolicyDefinition>/);
+  assert.match(registry, /deferred_consumers/);
+  assert.match(registry, /OFFICE_POLICY_CONTRACTS/);
+  assert.match(service, /validateOfficePolicySettings/);
+  assert.match(controller, /officePolicySectionCatalog/);
+  assert.match(controller, /public async catalog/);
+  assert.match(route, /['"]\/policy\/catalog['"]/);
+  assert.match(route, /RequireAdminRole/);
+  assert.match(route, /RequirePermission\(`\$\{SITES\}\.view`/);
 });
 
 test("non-admin user saves check company and target-office locks", () => {
@@ -54,7 +70,12 @@ test("company office management lists tenant policies and accepts one bulk comma
   assert.match(service, /voicemail_to_text/);
   assert.match(controller, /public async listCompany/);
   assert.match(controller, /public async bulkSave/);
+  assert.match(controller, /public async bulkPreview/);
   assert.match(route, /['"]\/policy\/company['"]/);
   assert.match(route, /['"]\/policy\/bulk['"]/);
+  assert.match(route, /['"]\/policy\/bulk\/preview['"]/);
+  assert.match(service, /static bulkPreview/);
+  assert.match(service, /idempotency_conflict/);
+  assert.match(service, /replayed: true/);
   assert.match(route, /RequirePermission\(`\$\{SITES\}\.edit`/);
 });

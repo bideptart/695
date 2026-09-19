@@ -182,12 +182,15 @@ With `--repair`, it replays drifted current-version events sequentially so
 concurrent writes to the same embedded queue document cannot hide one another;
 the consumer then fills only missing or older projections.
 
-`run-identity-maintenance.sh` is a supervised safety net for all existing and
-future companies. Every cycle creates missing current-version bootstrap events,
-allows the dispatcher to deliver them, then reconciles and repairs campaign
-projections. Normal profile edits still propagate immediately through the
-transactional outbox; the maintenance loop covers legacy writers and user
-creation paths that do not yet emit the event themselves.
+`run-identity-maintenance.sh` is a supervised safety net for existing data.
+Every cycle creates missing current-version bootstrap events, allows the
+dispatcher to deliver them, then reconciles and repairs campaign projections.
+Normal profile edits propagate immediately through the transactional outbox.
+For future users, `patch-profile-creation-hook.cjs` installs one model-level
+`afterCreate` hook: version 1 history and its initial outbox event use the same
+SQL transaction as `User.create` (including bulk creation with individual
+hooks), so every supported creation route is covered without relying on the
+maintenance interval.
 
 ## Phase 4: PBX/SIP receipt and integrity consumer
 

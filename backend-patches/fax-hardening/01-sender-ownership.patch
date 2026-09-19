@@ -1,0 +1,51 @@
+--- a/src/controllers/FaxController.ts
++++ b/src/controllers/FaxController.ts
+@@ -160,7 +160,7 @@
+                             did_number: from,
+                             deleted_at: null,
+                         },
+-                        attributes: ["company_uuid", "did_number"],
++                        attributes: ["company_uuid", "did_number", "is_fax_enabled"],
+                     }),
+                     DIDNumber.findOne({
+                         where: {
+@@ -175,7 +175,38 @@
+             const faxRate = faxRateDetails.rate;
+             const faxCost = CompanyUsageBillingHelper.normalizeCharge(faxRate * pageCount);
+ 
+-            if (senderDid && receiverDid && String(senderDid.company_uuid) === String(receiverDid.company_uuid)) {
++            /* The sender has to own the number it is sending from.
++
++               `senderDid` is looked up scoped to the caller's company, but its
++               only use was the same-company test below - which is skipped when
++               the lookup finds nothing. So a `from` the caller did not own fell
++               straight through: the composer's dropdown was the only thing
++               deciding whose number went on the fax, and a dropdown is not a
++               control. Anyone who could call this endpoint could put another
++               tenant's fax number, or any number at all, in the From field, and
++               the charge landed on their own account so nothing looked odd.
++
++               That is caller-ID spoofing on a medium where the sender's
++               identity is the point - and in the US the sender's identity on a
++               fax header is a legal requirement, not a courtesy. */
++            if (!senderDid) {
++                throw this.createAppError(
++                    "That fax number is not on this account.",
++                    403,
++                );
++            }
++
++            /* A voice number cannot send a fax. Telnyx rejects it further down
++               the line with a message nobody outside this building can read,
++               and only after the usage has been reserved. */
++            if (!senderDid.is_fax_enabled) {
++                throw this.createAppError(
++                    "That number is not set up for fax.",
++                    422,
++                );
++            }
++
++            if (receiverDid && String(senderDid.company_uuid) === String(receiverDid.company_uuid)) {
+                 throw this.createAppError("You can not send fax to your own company DID number.", 422);
+             }
+ 

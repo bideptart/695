@@ -22,6 +22,14 @@ TSC_STATUS=$?
 set -e
 (cd "$WORK/source" && ./node_modules/.bin/tsc-alias -p tsconfig.json --outDir "$COMPILED")
 
+# Keep the platform-admin editor behind the same authoritative writer. This
+# patches the controller compiled from the supplied production API source and
+# fails closed if that legacy controller changes shape.
+node "$HERE/patch-company-profile-writer.cjs" \
+  "$COMPILED/controllers/Admin/CompanyController.js"
+node "$HERE/patch-company-profile-creation-hook.cjs" \
+  "$COMPILED/models/Company.js"
+
 if grep -E 'CompanySelfController\.ts|CompanySelfService\.ts|companySelfLogic\.ts|companyProfileEvent\.ts' "$DIAGNOSTICS"; then
   echo "company-profile TypeScript diagnostics found"
   cat "$DIAGNOSTICS"
@@ -29,7 +37,9 @@ if grep -E 'CompanySelfController\.ts|CompanySelfService\.ts|companySelfLogic\.t
 fi
 
 for file in \
+  "$COMPILED/controllers/Admin/CompanyController.js" \
   "$COMPILED/controllers/CompanySelfController.js" \
+  "$COMPILED/models/Company.js" \
   "$COMPILED/services/CompanySelfService.js" \
   "$COMPILED/services/companySelfLogic.js" \
   "$COMPILED/services/companyProfileEvent.js"; do
@@ -46,8 +56,10 @@ node -e "require(process.argv[1]); require(process.argv[2]); require(process.arg
   "$COMPILED/services/CompanySelfService.js" \
   "$COMPILED/services/companyProfileEvent.js"
 
-mkdir -p "$OUT/dist/controllers" "$OUT/dist/services" "$OUT/migrations"
+mkdir -p "$OUT/dist/controllers/Admin" "$OUT/dist/controllers" "$OUT/dist/models" "$OUT/dist/services" "$OUT/migrations"
+cp "$COMPILED/controllers/Admin/CompanyController.js" "$OUT/dist/controllers/Admin/"
 cp "$COMPILED/controllers/CompanySelfController.js" "$OUT/dist/controllers/"
+cp "$COMPILED/models/Company.js" "$OUT/dist/models/"
 cp "$COMPILED/services/CompanySelfService.js" "$OUT/dist/services/"
 cp "$COMPILED/services/companySelfLogic.js" "$OUT/dist/services/"
 cp "$COMPILED/services/companyProfileEvent.js" "$OUT/dist/services/"
@@ -55,7 +67,9 @@ cp "$HERE/default-api/migrations/20260917170000-central-company-profile.js" "$OU
 cp "$DIAGNOSTICS" "$OUT/tsc-diagnostics.txt"
 
 (cd "$OUT" && sha256sum \
+  dist/controllers/Admin/CompanyController.js \
   dist/controllers/CompanySelfController.js \
+  dist/models/Company.js \
   dist/services/CompanySelfService.js \
   dist/services/companySelfLogic.js \
   dist/services/companyProfileEvent.js \

@@ -68,6 +68,22 @@ test("write service keeps update, audit and outbox inside one transaction", () =
   assert.match(source, /profile_version` = `profile_version` \+ 1/);
 });
 
+test("write service tenant-scopes lock, update and read-back", () => {
+  const source = fs.readFileSync(path.join(root, "default-api/src/services/ProfileSelfService.ts"), "utf8");
+  assert.match(source, /where uuid = \? and company_uuid = \? and deleted_at is null/);
+  assert.match(source, /replacements: \[input\.userUuid, input\.tenantId\]/);
+  assert.match(source, /replacements\.push\(input\.tenantId\)/);
+});
+
+test("future user creation records version one in the caller transaction", () => {
+  const source = fs.readFileSync(path.join(root, "default-api/src/services/ProfileSelfService.ts"), "utf8");
+  assert.match(source, /recordInitialProfile/);
+  assert.match(source, /CENTRAL_PROFILE_FIELDS/);
+  assert.match(source, /input\.transaction/);
+  assert.match(source, /identity_profile_history/);
+  assert.match(source, /domain_outbox/);
+});
+
 test("migration creates owner version, audit and generic outbox", () => {
   const source = fs.readFileSync(path.join(root, "default-api/migrations/20260916120000-central-identity-profile-outbox.js"), "utf8");
   assert.match(source, /profile_version/);

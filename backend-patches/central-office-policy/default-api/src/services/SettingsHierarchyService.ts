@@ -3,6 +3,7 @@ import User from "../models/User";
 import CompanyPolicyService from "./CompanyPolicyService";
 import SitePolicyService from "./SitePolicyService";
 import { resolveSettingsHierarchy } from "./settingsHierarchy";
+import { policyFieldsForResponse } from "./policyResponse";
 
 const parseSettings = (value: any): any => {
     if (typeof value !== "string") return value && typeof value === "object" ? value : {};
@@ -37,11 +38,12 @@ export default class SettingsHierarchyService {
             user_uuid: String(user.uuid),
             company_uuid: String(user.company_uuid),
             site_uuid: user.site_uuid ? String(user.site_uuid) : null,
+            policy_registry_version: resolved.registry_version,
             precedence: resolved.precedence,
             company_policy_source: company.source,
             office_policy_source: office.source,
             office_policy_versions: office.versions,
-            fields: resolved.fields,
+            fields: policyFieldsForResponse(resolved),
         };
     };
 }

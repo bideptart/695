@@ -1,0 +1,187 @@
+# Fax backend hardening
+
+A review of the fax flow across `default-api` and `sms-api`, and the fixes for
+what it found. Written 18 Sep 2026.
+
+## Read this before applying anything
+
+**The source tree is behind production.** `fax-coverage-p1` patched
+`FaxController.js` in the deployed `dist` on 104.194.8.181 and was never merged
+back: `/root/UCAAS/backend-source/.../default-api/src` contains **zero**
+occurrences of `fax_number_coverage`. Deploying a build of that source would
+silently revert the coverage fix and put the 31 dead country/type combinations
+back on the shelf.
+
+That is the same trap `sms-api-fax/README.md` records for sms-api, where the
+whole fax module exists only in the running bundle.
+
+So the changes here are **diffs, not replacement files**. A diff fails loudly on
+a source that has moved; a replacement file overwrites it silently. Reconcile
+`fax-coverage-p1` into the source before building anything from it.
+
+**What could not be done from this box:** SSH to 104.194.8.181 was blocked, so
+nothing here has been run against production, no `dist` md5 guard could be
+computed, and the live `did_numbers` schema could not be inspected. Every patch
+is verified only as far as "applies cleanly to the source tree and its logic is
+unit-tested here". Treat the observe-mode rollout in §2 as the safety net that
+substitutes for the verification that could not happen.
+
+## What was found
+
+Reviewed: `default-api/src/controllers/FaxController.ts`, `routers/faxRoute.ts`,
+`validators/FaxValidator.ts`, the `Stripe/PaymentController.ts` completion path,
+and the recovered production sms-api module in `../sms-api-fax/recovered/`.
+
+Three things were checked and found **already correct** - they are listed so
+nobody re-audits them:
+
+* **Refunds are idempotent.** `FaxRepository.handleFaxWebhook` flips
+  `usage_webhook_fulfilled` with an atomic `findOneAndUpdate` guarded by
+  `{ $ne: true }`, so a replayed webhook refunds nothing a second time.
+* **Fax history is tenant-isolated** by database, not by a `WHERE` clause
+  (`getTenantDBFromUser`), so one company cannot read another's faxes.
+* **Rates fail closed.** `getFaxRate` throws a clear 422 when no rate card or no
+  active rate matches, rather than billing zero.
+
+### 1. Anyone could send a fax from any number  (fixed, `01`)
+
+`sendFax` looks up `senderDid` scoped to the caller's company, then uses it for
+one thing only:
+
+    if (senderDid && receiverDid && senderDid.company_uuid === receiverDid.company_uuid)
+
+When the caller does not own `from`, `senderDid` is null and that test is simply
+skipped. Nothing else ever reads it. The composer's From dropdown was the only
+thing deciding whose number appeared on the fax, and a dropdown is not an
+access control - the endpoint takes whatever `from` it is given.
+
+Impact: caller-ID spoofing on a medium where sender identity is the point, and
+where US rules require the sender's identity in the fax header. The charge lands
+on the spoofer's own account, so nothing looks wrong in billing.
+
+Fix: reject a `from` the company does not own (403), and reject one that is not
+fax-enabled (422) before any usage is reserved.
+
+Deliberately **company-level, not user-level**: the frontend offers only numbers
+assigned to the signed-in user, but enforcing that server-side would lock out
+admins and any integration sending from a shared company number. If you want the
+stricter rule, add `user_uuid` to the same `where` - it is a one-line change,
+and it will break those callers.
+
+### 2. The fax webhooks authenticated nothing  (fixed, `02` + `03`)
+
+    faxRoute.post("/webhook/inbound", catchErrors(fax.handleInboundFaxWebhook));
+    faxRoute.post("/webhook/failover", catchErrors(fax.handleFaxFailoverWebhook));
+
+No `auth` - correctly, Telnyx has no session - and no signature check either.
+Anything that could reach the URL could:
+
+* write a forged inbound fax into a tenant's history, with an attacker-chosen
+  sender and an attacker-chosen media URL that users are invited to open;
+* forge a delivery receipt, or fail a fax that was delivered, which refunds it
+  (once - see the idempotency note above);
+* write an unbounded row into `webhooks` per request, unauthenticated.
+
+The money webhook next door already does this properly -
+`stripe.webhooks.constructEvent`, with the secret per organisation. Fax is the
+webhook that moves fax status and triggers refunds, and it checked nothing.
+
+Fix: Ed25519 signature verification against the Telnyx account public key, with
+a 5-minute timestamp window, in `helpers/TelnyxWebhookVerifier.ts` and the
+`middlewares/TelnyxWebhookAuth.ts` gate.
+
+`03` is what makes it possible: only `/api/payment/webhook/payment-status` kept
+a raw body, and it keeps it as a Buffer in `req.body`, which the fax handlers
+cannot read. The patch adds a third parser mode that yields the parsed object
+*and* the signed bytes. Re-serialising the parsed body instead does not work -
+key order, whitespace and unicode escaping all differ from what was signed - and
+there is a test asserting exactly that.
+
+### 3. Two people can buy the same fax number  (documented, `04`, NOT applied)
+
+Check-then-act in `buyFaxDidNumber` with several awaits in between, and
+`did_number` is not declared unique. The loser of the race is charged for a
+number Telnyx will only sell once. See `04-did-number-unique.sql` - it is three
+steps, and the first two are questions to answer before the third is run.
+
+Not applied here because it needs the live schema, which this box cannot reach,
+and because a blanket unique index also forbids re-selling a released number. If
+numbers are re-sold after release, take an application-level lock on
+`did_number` for the duration of the purchase instead.
+
+### 4. Still open, not addressed
+
+* **Any user in a company can read any fax thread in it.** `faxList` matches on
+  `filters.faxMessageId`, which is just `from_to` - guessable from two numbers.
+  The number list is scoped per user (`faxAssignedNumberList` filters
+  `user_uuid`) so the UI implies a privacy the data layer does not enforce.
+  Decide which is right before changing either.
+* **No rate limit on `fax/send`.** `AppRateLimit` exists and is not applied.
+  Each call costs real money, so this is worth a bucket.
+* **The Telnyx reservation is never released** when checkout is abandoned. They
+  expire on their own, so this is untidy rather than broken.
+
+## Applying
+
+    cd <default-api source>
+    git apply --check backend-patches/fax-hardening/01-sender-ownership.patch   # dry run first
+    git apply backend-patches/fax-hardening/01-sender-ownership.patch
+    git apply backend-patches/fax-hardening/02-webhook-signature.patch
+    git apply backend-patches/fax-hardening/03-raw-body-capture.patch
+    cp backend-patches/fax-hardening/default-api/src/helpers/TelnyxWebhookVerifier.ts src/helpers/
+    cp backend-patches/fax-hardening/default-api/src/middlewares/TelnyxWebhookAuth.ts src/middlewares/
+
+All three dry-run clean against the source tree as of 18 Sep 2026
+(`FaxController.ts` md5 `a1206ba44a545cd9fbd62e96cf05c359`, `faxRoute.ts`
+`942a706b7e36a54321960e62bc446118`). If `--check` fails, the source has moved -
+read the conflict, do not force.
+
+### Configuration
+
+Add the account's Ed25519 public key to the same `telnyx_details` blob that
+already holds `telnyx_api_key` and `telnyx_fax_connection_id`:
+
+    "telnyx_public_key": "<base64 from the Telnyx portal>"
+
+`ITelnyxDetails` in `models/Admin/Organisation.ts` should gain the field.
+
+### Rollout - the part that is not optional
+
+`TELNYX_WEBHOOK_MODE` defaults to `observe`: signatures are verified and the
+verdict logged, and **the request is allowed through either way**. Deploying
+therefore changes no behaviour and cannot black out inbound fax because of a
+missing key.
+
+    [telnyx-webhook] unverified (missing_public_key) mode=observe path=/webhook/inbound
+
+Watch that log. A steady run of verified webhooks proves the key and the raw
+body are both wired. Then, and only then:
+
+    TELNYX_WEBHOOK_MODE=enforce
+
+**Until that is set, the endpoint is still open.** This patch is not finished on
+the day it ships.
+
+## Rollback
+
+    git apply -R backend-patches/fax-hardening/0{1,2,3}-*.patch
+    pm2 restart default-api
+
+Or simply unset `TELNYX_WEBHOOK_MODE` to return the webhooks to observe mode
+without reverting code.
+
+## Tests
+
+The signature verifier is unit-tested with real Ed25519 keypairs -
+`tests/telnyx-webhook-verifier-test.cjs` in the frontend repo, 18 assertions,
+covering the forged-body, wrong-key, replayed-timestamp and
+re-serialised-body cases, and that every missing or malformed input fails
+closed rather than throwing.
+
+    npx esbuild backend-patches/fax-hardening/default-api/src/helpers/TelnyxWebhookVerifier.ts \
+      --bundle --platform=node --format=cjs --outfile=tests/telnyx-webhook-verifier.build.cjs
+    node tests/telnyx-webhook-verifier-test.cjs
+
+The controller and route changes have **no** test here - this repo cannot run
+the backend, which has no `node_modules` on this box. They are reviewed changes,
+not verified ones.
