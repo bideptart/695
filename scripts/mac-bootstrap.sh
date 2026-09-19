@@ -35,15 +35,36 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 ok "macOS $(sw_vers -productVersion)"
 
-if ! command -v xcodebuild >/dev/null; then
-  die "Xcode is not installed. Get it from the App Store, open it once to accept the licence, then run:
-       sudo xcode-select --switch /Applications/Xcode.app
-       xcode-select --install"
+# /usr/bin/xcodebuild exists even with only Command Line Tools installed — it
+# is a shim that fails when run. So run it, rather than asking whether it is
+# there. The earlier version of this script asked, got "yes", and carried on
+# past a machine that could not build anything.
+XCB_OUT="$(xcodebuild -version 2>&1)" || XCB_OUT="$XCB_OUT"
+if ! grep -q '^Xcode ' <<<"$XCB_OUT"; then
+  if [[ -d /Applications/Xcode.app ]]; then
+    die "Xcode is installed but not selected. Your Mac is still pointed at the
+  Command Line Tools, which cannot build an iPhone app. Fix it with:
+
+       ${BOLD}sudo xcode-select --switch /Applications/Xcode.app${OFF}
+
+  It will ask for your Mac password. Then run this setup again."
+  fi
+  die "Full Xcode is not installed — you have only the Command Line Tools,
+  which cannot build an iPhone app.
+
+  ${BOLD}1.${OFF} Open the App Store, search ${BOLD}Xcode${OFF}, install it.
+     It is a large download (over 10 GB) and takes a while.
+  ${BOLD}2.${OFF} Open Xcode once and accept the licence.
+  ${BOLD}3.${OFF} Then run:  ${BOLD}sudo xcode-select --switch /Applications/Xcode.app${OFF}
+  ${BOLD}4.${OFF} Then run this setup again.
+
+  What it found instead:
+  $XCB_OUT"
 fi
-ok "$(xcodebuild -version | head -1)"
+ok "$(head -1 <<<"$XCB_OUT")"
 
 if ! xcodebuild -runFirstLaunch >/dev/null 2>&1; then
-  warn "Xcode wanted to finish its first-run setup. If it asked for your password, that was normal."
+  warn "Xcode was finishing its first-run setup. If it asked for your password, that was normal."
 fi
 
 command -v node >/dev/null || die "Node is not installed. Easiest fix:  brew install node"
@@ -52,9 +73,24 @@ NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 ok "node $(node -v)"
 
 if ! command -v pod >/dev/null; then
-  die "CocoaPods is not installed. Easiest fix:  brew install cocoapods"
+  if command -v brew >/dev/null; then
+    die "CocoaPods is not installed. Run:
+
+       ${BOLD}brew install cocoapods${OFF}
+
+  Then run this setup again."
+  fi
+  die "CocoaPods is not installed, and neither is Homebrew.
+
+  ${BOLD}1.${OFF} Install Homebrew — copy this whole line:
+     ${BOLD}/bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"${OFF}
+     It asks for your Mac password. At the end it prints two lines beginning
+     with 'eval' — run those, or Homebrew will not be found afterwards.
+
+  ${BOLD}2.${OFF} Then:  ${BOLD}brew install cocoapods${OFF}
+  ${BOLD}3.${OFF} Then run this setup again."
 fi
-ok "cocoapods $(pod --version)"
+ok "cocoapods $(pod --version 2>/dev/null || echo unknown)"
 
 step "Installing JavaScript dependencies"
 if [[ -d node_modules ]]; then
