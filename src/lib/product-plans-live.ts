@@ -123,6 +123,9 @@ const flaggedPopular = (plan: PricingPlan): boolean =>
    catalogue's own product lines, so all four join. */
 const EDITORIAL_FOR_LINE: Record<ProductLine, string> = {
   BUSINESS: 'business-phone',
+  /* No editorial catalogue entry of its own yet: the Support ladder's prose
+     comes from the plan records, which is where its bullets are written. */
+  CX: 'contact-centre',
   SUPPORT: 'contact-centre',
   SELL: 'dialer',
   AI: 'ai-agent',
