@@ -178,50 +178,6 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: withAdmin(() => import('@/pages/admin-settings/phone-systems/departments')),
   },
   {
-    prefix: '/admin-settings/knowledge/all-knowledge-base',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/all-knowledge-base')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/all-knowledge',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/all-knowledge-base/know-base-list')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/ai-agent',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/ai-agent/ai-chatbot-agents')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/ai-settings',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/AI-settings')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/playground',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/playground')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/ai-bot-session',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/ai-bot-session')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/ai-receptionist',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/ai-receptionist/new-ai-receptionist')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/domain',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/domain')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/create-agent',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/ai-agent/create-chatbot-agent')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/browse-templates',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/ai-agent/browse-templates-tabs')),
-  },
-  {
-    prefix: '/admin-settings/knowledge/configure-ai-agent',
-    importers: withAdmin(() => import('@/pages/admin-settings/knowledge-base/ai-agent/configure-ai-agent')),
-  },
-  {
     prefix: '/admin-settings/social-media-channels',
     importers: withAdmin(() => import('@/pages/admin-settings/social-media-channels')),
   },
