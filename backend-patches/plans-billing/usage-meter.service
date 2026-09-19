@@ -1,8 +1,0 @@
-[Unit]
-Description=Count answered outbound minutes against each company's plan (report mode: ledger only)
-After=network-online.target cdr-ingest.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /opt/usage-meter.py --apply
-# Idempotent on (tenant, call_history.id): a failed run is simply retried by the next tick.
