@@ -4539,6 +4539,15 @@
   background: var(--surface-2);
   color: var(--ink-3);
 }
+/* The mark and the field are flex siblings, and the field takes the free space.
+   Nothing held the mark's size, so in a rail this narrow it was squeezed towards
+   nothing while its SVG carried on painting at 16px - which is the magnifier
+   sitting on top of the "S" of "Search admin". It keeps its size; the field
+   gives way instead, which it can, because it may shrink to nothing. */
+.mcm-admin .mcm-adminnav-search > svg,
+.mcm-page .mcm-adminhome-search > svg {
+  flex: none;
+}
 .mcm-admin .mcm-adminnav-search input {
   flex: 1;
   min-width: 0;
