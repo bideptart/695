@@ -15,6 +15,46 @@ it, whether the database changed, and the undo command.
 
 | 2026-09-19 09:38 | **CC-8 ring strategy rotation.** Round robin now rotates and Random is random. 38 ring groups across 82 tenants: 24 ring_all and 5 linear unchanged, 5 random + 2 round_robin begin behaving as named, 2 longest_idle unchanged and labelled not-in-effect. | 181 `reliablesite` | `dialplan_service.py` `5a6c7e4f06c8` → `d110cea85466` | no | **Owner, explicitly, 19 Sep** | **DEPLOYED — not yet LIVE VERIFIED** | `cp -a /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-ringrotation-20260919-093816 /opt/fs-xml-api-1.2.5/dialplan_service.py && systemctl restart fs-xml-api` |
 
+| 2026-09-19 10:58 | **B-NEW-3 media secret scope.** The switch's world-readable shared secret no longer opens `recording`, `voicemail`, `mms` or `profile` — only `greeting` and `prompt`, the types it actually fetches. | 181 | `mediaRoute.js` `3e3d0a7f` → `460c4100` | no | **Owner, 19 Sep** | **DEPLOYED — verified, one control SKIPPED** | `bash backend-patches/default-api/rollback-direct-media-secret-scope.sh --reload` |
+| 2026-09-19 10:59 | **B-NEW-4 permissions fail closed.** `PermissionGuard` no longer defaults to log-and-allow when `PERMISSION_ENFORCE` is missing or malformed. Narrow by design — a local reader for the two `PERMISSION_ENFORCE` sites only. | 181 | `PermissionGuard.js` `203ffadd` → `ad7734fa` | no | **Owner, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-permission-failclosed.sh --reload` |
+
+### B-NEW-3 verification, 10:58 UTC
+
+Attacks all refused: `recording`, `voicemail`, `mms`, `profile` → **401**.
+Controls all admitted past the guard: `greeting` → 404, `prompt` → 404 (404 means
+storage had no object at that key, which is the guard letting it through).
+Public-by-design types untouched (`fax`, `video_recording`). Bad and absent
+credentials still refused.
+
+**One control SKIPPED and it is not a pass.** The strongest check fetches a REAL
+greeting and requires 200; no real greeting row existed for the test company, so
+the script printed SKIP and said so. **Before this is CONFIRMED somebody must
+place a test IVR call and hear the menu greeting play.** Breaking call audio to
+close a leak is the failure mode this control exists to catch.
+
+### B-NEW-4 verification, 10:59 UTC
+
+All green, and the row that matters most is the fourth: **`planGuard` refusals in
+the live log = 0, unchanged from before the patch.** That is the control for the
+near-miss described below — if the plan guard had started refusing, ordinary
+customers would have begun seeing 403s.
+
+### The near-miss this patch avoided
+
+The engineer's own prepared source diff would have caused **a platform-wide
+customer outage.** `permissionMode` is a *shared* helper read by five call sites
+across three environment variables, and `PLAN_ENFORCE` is **not set** on 181.
+Flipping the shared default would have switched plan enforcement on, and
+`PlanEntitlementGuard` would have begun answering 403 to every request whose plan
+tree does not grant the route's module key.
+
+It was caught only by reading the compiled bytes on 181 rather than trusting the
+source diff. The shipped fix is a strict reader local to `PermissionGuard.js`, and
+the patcher *asserts* it did not touch the other two call sites.
+
+Recorded because it is the strongest argument yet for the rule that a fix is
+anchored on what is running, not on what the source says should be running.
+
 ### CC-8 post-deploy health, 09:39 UTC
 
 | Check | Result |

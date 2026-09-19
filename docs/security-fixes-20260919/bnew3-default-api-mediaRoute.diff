@@ -1,15 +1,17 @@
 --- a/src/routers/mediaRoute.ts	2026-09-19 08:25:31.738980967 +0000
-+++ b/src/routers/mediaRoute.ts	2026-09-19 08:25:58.084123617 +0000
-@@ -43,19 +43,40 @@
++++ b/src/routers/mediaRoute.ts	2026-09-19 09:45:15.092479472 +0000
+@@ -43,19 +43,42 @@
  // authenticated route above.
  const DIRECT_PUBLIC_TYPES = new Set(["fax", "video_recording"]);
  
-+/* The ONLY types the switch fetches through the shared secret. The switch
-+   (fs-configuration-manager) plays a company's audio library into an IVR / menu
-+   - it asks for `greeting`, `prompt`, `voicemail` and nothing else; the proven
-+   caller is `<addr>/direct/<uuid>/greeting/<file>`. It never needs a call
-+   `recording`, an `mms`, a `profile` or any other type, so the secret must not
-+   open those.
++/* The ONLY types the switch's shared secret may open. fs-configuration-manager
++   builds exactly ONE /direct/ URL and its only such format string is
++   `%s/direct/%s/greeting/%s` (control: 1 total "/direct/" string in that binary).
++   `prompt` is allowed as the same sensitivity class - audio played to any inbound
++   caller. `voicemail` is DELIBERATELY EXCLUDED: it holds audio a caller LEFT,
++   customer content of the same sensitivity as a recording, and nothing fetches it
++   through this route. It never needs a call `recording`, an `mms`, a `profile`
++   or any other type, so the secret must not open those.
 +
 +   Why this matters (B-NEW-3, 19 Sep 2026): before this set existed the guard
 +   accepted the secret for ANY type that was not fax/video_recording - call
@@ -18,9 +20,9 @@
 +   read it and reach this route could pull any company's call recordings with
 +   it, bypassing the per-recording permission check on the authenticated
 +   `/:uuid/:type/:file_name` route entirely. Scoping the secret to the audio
-+   library the switch actually plays removes that path; recordings are reachable
++   list the switch actually fetches removes that path; recordings are reachable
 +   only through the signed-in, permission-checked route. */
-+const DIRECT_SECRET_TYPES = new Set(["greeting", "prompt", "voicemail"]);
++const DIRECT_SECRET_TYPES = new Set(["greeting", "prompt"]);
 +
  const directTypeGuard = (request: any, response: any, next: any) => {
 -    const type = String(request?.params?.type ?? "");
