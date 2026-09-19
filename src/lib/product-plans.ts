@@ -477,10 +477,16 @@ export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
     id: 'fax',
     name: 'Internet fax',
     summary: 'Send and receive fax from the portal, on its own fax number.',
+    /* Deliberately null. The model is settled - a per-number add-on, on every
+       plan - but the figure is not, and a price invented here would be
+       budgeted against. Setting it, with `available: true` and `per: 'number a
+       month'`, is the single change that puts fax on sale. The arithmetic that
+       will consume it is already written and tested in lib/fax-billing.ts. */
     price: null,
-    per: 'seat a month',
+    per: 'number a month',
     available: false,
-    soldElsewhere: 'Bought as a fax number under Numbers, and billed with that number.',
+    soldElsewhere:
+      'Approved as a per-number add-on on every plan. Not on sale until its price is set.',
   },
   {
     id: 'porting',
