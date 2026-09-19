@@ -43,7 +43,18 @@ API_STAGE=/root/patches-staged/addon-catalogue-18sep
 # Step 8 below does `rsync -az --delete` into $ADMIN_DIR/dist, so the old value
 # would have deleted and replaced the Acepeak box's web root. Do not restore it.
 ADMIN_HOST="${ADMIN_HOST:-mcm-api-new}"
-ADMIN_DIR="${ADMIN_DIR:-/var/www/admin-portal}"
+# The live admin portal is served from /var/www/admin-unified/dist on 104, NOT
+# /var/www/admin-portal. Both directories exist, which is how this went unnoticed:
+# /var/www/admin-portal/dist holds a 13 Aug build (6 bundles, no "Plan is active",
+# no "Show on the pricing page") that nothing serves. Writing there succeeds and
+# changes nothing a customer or admin can see.
+#
+# Established by locating the bundle the live site actually returns:
+#   curl --resolve admin-unified.mycountrymobile.com:443:104.194.8.181 -> index-BXc09kOr.js
+#   find / -name index-BXc09kOr.js -> /var/www/admin-unified/dist/assets/
+# That tree has 11 bundles, updated 18 Sep 12:15, and does carry "Plan is active",
+# "Show on the pricing page" and "Included on these plans".
+ADMIN_DIR="${ADMIN_DIR:-/var/www/admin-unified}"
 ADMIN_REPO="${ADMIN_PORTAL_CHECKOUT:-/home/ucaas/UCAAS/mcm-repos/admin-portal}"
 
 echo "== 0. pre-flight, all local: nothing here reaches a live host"
