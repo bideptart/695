@@ -64,7 +64,7 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
       <SettingCard
         title="After a call ends"
         description="The pause an agent gets before the queue sends them the next caller."
-        note="The rules that let an agent finish early are obeyed. Holding them until they have labelled the call is not built yet, so the ones that require it behave like the timer."
+        note="&quot;Required — no time limit&quot; is obeyed: the agent is held until they label the call, with a 20-minute safety ceiling. The two timed options both behave as the plain timer, and &quot;only when the agent asks&quot; gives no wrap-up at all — each says so in its own label."
       >
         <SettingRow
           label="Wrap-up time"
@@ -90,13 +90,20 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
         {/* The prompt mode, not just the timer. "Optional" and "cannot be
             skipped" are different products to a supervisor, and a timer alone
             cannot say which one this queue is.
-            
-            Half honoured: the agent's call screen now reads this and lets them
-            finish early where the rule allows it. Holding them until the call is
-            labelled needs the chosen disposition, which lives in a different
-            part of the call screen - so those modes still behave like the timer,
-            which is what every mode did before. Badged app-only, because it is
-            the app that obeys it and nothing further down. */}
+
+            Corrected 19 Sep 2026. The old comment here said holding an agent
+            until the call is labelled "is not built yet". It is built, and it is
+            live on the switch: queue_agent_service.py:619-668 implements
+            MANDATORY with a 20-minute ceiling. The screen was under-claiming a
+            feature the platform actually has.
+
+            What is genuinely not distinct, and is now said in each label rather
+            than buried in a note: MANDATORY_FORCED_TIMEOUT falls through to the
+            same branch as MANDATORY_TIMEOUT, OPTIONAL has no skip action, and
+            AGENT_REQUESTED can never fire because nothing calls wrapup-request.
+            That last one is the dangerous one - it silently gives the agent no
+            wrap-up at all - so it is marked in the dropdown where the choice is
+            made, not only in prose above it. */}
         <SettingRow
           label="Wrap-up rule"
           description="Whether an agent may skip their wrap-up, or has to finish it."
