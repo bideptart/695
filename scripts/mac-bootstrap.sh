@@ -58,6 +58,12 @@ if ! grep -q '^Xcode ' <<<"$XCB_OUT"; then
   ${BOLD}3.${OFF} Then run:  ${BOLD}sudo xcode-select --switch /Applications/Xcode.app${OFF}
   ${BOLD}4.${OFF} Then run this setup again.
 
+  ${BOLD}If the App Store refuses${OFF} with 'a later macOS is required': the store only
+  ever offers the newest Xcode, and it wants a newer macOS than this one
+  (you are on $(sw_vers -productVersion)). Update macOS first —
+  System Settings, General, Software Update — then install Xcode.
+  Back up before a system update.
+
   What it found instead:
   $XCB_OUT"
 fi
