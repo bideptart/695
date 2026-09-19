@@ -1,6 +1,6 @@
 import React from 'react';
-import {Text} from 'react-native';
-import {NavigationContainer, DarkTheme} from '@react-navigation/native';
+import {StyleSheet, Text} from 'react-native';
+import {NavigationContainer, DefaultTheme} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import KeypadScreen from '@/screens/KeypadScreen';
@@ -38,7 +38,11 @@ function MainTabs() {
         headerShown: false,
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textFaint,
-        tabBarStyle: {backgroundColor: colors.surface, borderTopColor: colors.line},
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.line,
+          borderTopWidth: StyleSheet.hairlineWidth,
+        },
         tabBarIcon: ({color}) => <TabBarIcon name={route.name} color={color} />,
       })}>
       <Tabs.Screen name="Keypad" component={KeypadScreen} />
@@ -52,9 +56,9 @@ function MainTabs() {
 }
 
 const theme = {
-  ...DarkTheme,
+  ...DefaultTheme,
   colors: {
-    ...DarkTheme.colors,
+    ...DefaultTheme.colors,
     background: colors.bg,
     card: colors.surface,
     text: colors.text,

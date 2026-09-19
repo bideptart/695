@@ -104,6 +104,8 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     color: colors.text,
     paddingHorizontal: spacing.md,
   },

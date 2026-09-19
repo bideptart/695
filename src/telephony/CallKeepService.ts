@@ -40,7 +40,9 @@ export async function setupCallKeep(handlerSet: Handlers): Promise<void> {
 
   await RNCallKeep.setup({
     ios: {
-      appName: 'My Country Mobile',
+      /* What iOS prints on its own call screen. Kept to the mark: the
+         full name wraps to two lines there and reads as a sentence. */
+      appName: 'MCM',
       supportsVideo: false,
       maximumCallGroups: '1',
       maximumCallsPerCallGroup: '2',
@@ -49,7 +51,7 @@ export async function setupCallKeep(handlerSet: Handlers): Promise<void> {
     android: {
       alertTitle: 'Permission required',
       alertDescription:
-        'My Country Mobile needs permission to show calls on your phone, so an incoming call appears the way a normal call does.',
+        'MCM needs permission to show calls on your phone, so an incoming call appears the way a normal call does.',
       cancelButton: 'Not now',
       okButton: 'Allow',
       /* Required by the library's own type. Left empty on purpose: the

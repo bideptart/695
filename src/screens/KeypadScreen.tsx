@@ -2,7 +2,7 @@ import React, {useCallback, useState} from 'react';
 import {Alert, Pressable, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useApp} from '@/state/AppState';
-import {colors, radius, spacing, type} from '@/ui/theme';
+import {colors, radius, shadow, spacing, type} from '@/ui/theme';
 import {Banner} from '@/ui/components';
 import {prettyNumber} from '@/utils/format';
 
@@ -135,8 +135,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadow.sm,
   },
-  keyPressed: {backgroundColor: colors.surfaceAlt},
+  keyPressed: {backgroundColor: colors.surfaceSunk},
   keyDigit: {fontSize: 28, color: colors.text, fontWeight: '400'},
   keyLetters: {fontSize: 10, color: colors.textFaint, letterSpacing: 2, marginTop: 1},
   actions: {
@@ -152,10 +153,10 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: radius.pill,
-    backgroundColor: colors.green,
+    backgroundColor: colors.answer,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  callGlyph: {fontSize: 30, color: '#fff'},
+  callGlyph: {fontSize: 30, color: colors.onAccent},
   backspace: {fontSize: 24, color: colors.textDim},
 });

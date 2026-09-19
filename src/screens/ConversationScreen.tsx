@@ -109,8 +109,8 @@ const styles = StyleSheet.create({
   mineRow: {justifyContent: 'flex-end'},
   theirsRow: {justifyContent: 'flex-start'},
   bubble: {maxWidth: '80%', padding: spacing.md, borderRadius: radius.md},
-  mine: {backgroundColor: colors.accentDim, borderBottomRightRadius: 2},
-  theirs: {backgroundColor: colors.surface, borderBottomLeftRadius: 2},
+  mine: {backgroundColor: colors.accentWash, borderBottomRightRadius: 2, borderWidth: 1, borderColor: colors.accentEdge},
+  theirs: {backgroundColor: colors.surface, borderBottomLeftRadius: 2, borderWidth: 1, borderColor: colors.line},
   when: {...type.tiny, marginTop: 4, textAlign: 'right'},
   composer: {
     flexDirection: 'row',
@@ -126,6 +126,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     color: colors.text,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
@@ -138,6 +140,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendText: {color: '#fff', fontWeight: '600'},
-  error: {color: colors.red, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, fontSize: 13},
+  sendText: {color: colors.onAccent, fontWeight: '600'},
+  error: {color: colors.crit, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, fontSize: 13},
 });

@@ -3,7 +3,7 @@ import {Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'r
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useApp} from '@/state/AppState';
 import {useLiveTranscript} from '@/state/useLiveTranscript';
-import {colors, radius, spacing, type} from '@/ui/theme';
+import {colors, radius, shadow, spacing, type} from '@/ui/theme';
 import {Avatar} from '@/ui/components';
 import {duration, initialsOf, prettyNumber} from '@/utils/format';
 
@@ -72,7 +72,7 @@ export default function InCallScreen() {
     <Modal visible animationType="slide" statusBarTranslucent>
       <SafeAreaView style={styles.safe}>
         <View style={styles.identity}>
-          <Avatar label={initialsOf(call.remoteName, call.remoteNumber)} tint={colors.accentDim} />
+          <Avatar label={initialsOf(call.remoteName, call.remoteNumber)} tint={colors.accentWash} />
           <Text style={styles.name} numberOfLines={1}>
             {call.remoteName || prettyNumber(call.remoteNumber)}
           </Text>
@@ -185,7 +185,7 @@ export default function InCallScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Answer"
-              style={[styles.bigButton, {backgroundColor: colors.green}]}
+              style={[styles.bigButton, {backgroundColor: colors.answer}]}
               onPress={answerCall}>
               <Text style={styles.bigGlyph}>✆</Text>
             </Pressable>
@@ -193,7 +193,7 @@ export default function InCallScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={answering ? 'Decline' : 'End call'}
-            style={[styles.bigButton, {backgroundColor: colors.red}]}
+            style={[styles.bigButton, {backgroundColor: colors.crit}]}
             onPress={endCall}>
             <Text style={styles.bigGlyph}>✕</Text>
           </Pressable>
@@ -241,15 +241,19 @@ const styles = StyleSheet.create({
   transcriptBox: {
     flex: 1,
     marginTop: spacing.xl,
-    backgroundColor: colors.surface,
+    /* The console paints anything the AI produced in its own violet wash, so a
+       transcript is never mistaken for something you can press. */
+    backgroundColor: colors.aiWash,
+    borderWidth: 1,
+    borderColor: colors.aiEdge,
     borderRadius: radius.md,
     padding: spacing.md,
   },
-  transcriptLabel: {fontSize: 10, letterSpacing: 1.5, color: colors.textFaint, marginBottom: spacing.sm},
+  transcriptLabel: {fontSize: 10, letterSpacing: 1.5, color: colors.aiInk, marginBottom: spacing.sm, fontWeight: '700'},
   transcriptScroll: {flex: 1},
   transcriptWaiting: {...type.small, fontStyle: 'italic'},
-  transcriptLine: {...type.body, fontSize: 14, marginBottom: spacing.sm, lineHeight: 20},
-  transcriptWho: {color: colors.accent, fontWeight: '600'},
+  transcriptLine: {...type.body, fontSize: 14, marginBottom: spacing.sm, lineHeight: 20, color: colors.text},
+  transcriptWho: {color: colors.aiInk, fontWeight: '700'},
   controls: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -265,8 +269,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadow.sm,
   },
-  controlActive: {backgroundColor: colors.accent},
+  controlActive: {backgroundColor: colors.accentWash, borderWidth: 1, borderColor: colors.accentEdge},
   controlGlyph: {fontSize: 22},
   controlLabel: {...type.tiny, fontSize: 12},
   dtmfRow: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm},
@@ -274,7 +279,9 @@ const styles = StyleSheet.create({
     width: 54,
     height: 44,
     borderRadius: radius.sm,
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -285,6 +292,8 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     color: colors.text,
     paddingHorizontal: spacing.md,
   },
@@ -296,7 +305,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  transferGoText: {color: '#fff', fontWeight: '600'},
+  transferGoText: {color: colors.onAccent, fontWeight: '600'},
   endRow: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -310,5 +319,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bigGlyph: {fontSize: 28, color: '#fff'},
+  bigGlyph: {fontSize: 28, color: colors.onAccent},
 });

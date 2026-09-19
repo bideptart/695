@@ -5,7 +5,7 @@ import {readSipCredentials} from '@/api/auth';
 import {updateStatus} from '@/api/resources';
 import {useApp} from '@/state/AppState';
 import {Avatar, Banner, Button, ScreenTitle} from '@/ui/components';
-import {colors, radius, spacing, type} from '@/ui/theme';
+import {colors, radius, shadow, spacing, type} from '@/ui/theme';
 import {initialsOf} from '@/utils/format';
 
 export default function MeScreen() {
@@ -48,7 +48,7 @@ export default function MeScreen() {
       <ScreenTitle title="Me" />
       <ScrollView contentContainerStyle={{paddingBottom: spacing.xxl}}>
         <View style={styles.identity}>
-          <Avatar label={initialsOf(name, user?.email as string)} tint={colors.accentDim} />
+          <Avatar label={initialsOf(name, user?.email as string)} tint={colors.accentWash} />
           <View style={{flex: 1}}>
             <Text style={type.h2} numberOfLines={1}>
               {name || 'Signed in'}
@@ -133,5 +133,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     marginHorizontal: spacing.lg,
     borderRadius: radius.md,
+    ...shadow.sm,
   },
 });

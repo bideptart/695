@@ -3,6 +3,7 @@ import {KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput,
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useApp} from '@/state/AppState';
 import {Button} from '@/ui/components';
+import McmLogo from '@/ui/McmLogo';
 import {colors, radius, spacing, type} from '@/ui/theme';
 
 export default function LoginScreen() {
@@ -59,9 +60,13 @@ export default function LoginScreen() {
         style={{flex: 1}}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text style={type.h1}>My Country Mobile</Text>
-          <Text style={[type.small, {marginTop: spacing.xs, marginBottom: spacing.xxl}]}>
-            Sign in with the same details you use on the website.
+          {/* The mark alone, centred. Spelling the name out underneath it
+              is a website header; an app has the icon and the mark already. */}
+          <View style={styles.brand}>
+            <McmLogo size={52} />
+          </View>
+          <Text style={styles.brandSub}>
+            Sign in with the same details you use on the console.
           </Text>
 
           {needsOtp ? (
@@ -126,14 +131,22 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   safe: {flex: 1, backgroundColor: colors.bg},
   content: {padding: spacing.xl, paddingTop: spacing.xxl * 2},
+  brand: {alignItems: 'center', marginBottom: spacing.lg},
+  brandSub: {
+    ...type.small,
+    textAlign: 'center',
+    marginBottom: spacing.xxl,
+  },
   label: {...type.small, marginBottom: spacing.xs, marginTop: spacing.md},
   input: {
     height: 50,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     color: colors.text,
     paddingHorizontal: spacing.md,
     fontSize: 16,
   },
-  error: {color: colors.red, marginTop: spacing.md, fontSize: 14},
+  error: {color: colors.crit, marginTop: spacing.md, fontSize: 14},
 });

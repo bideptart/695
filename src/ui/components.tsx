@@ -1,6 +1,6 @@
 import React from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text, View, ViewStyle} from 'react-native';
-import {colors, radius, spacing, type} from './theme';
+import {colors, radius, shadow, spacing, type} from './theme';
 
 export const Screen = ({children, style}: {children: React.ReactNode; style?: ViewStyle}) => (
   <View style={[styles.screen, style]}>{children}</View>
@@ -36,7 +36,7 @@ export const Row = ({
 }) => (
   <Pressable
     onPress={onPress}
-    android_ripple={{color: colors.surfaceAlt}}
+    android_ripple={{color: colors.surfaceSunk}}
     style={({pressed}) => [styles.row, pressed && onPress ? {opacity: 0.6} : null]}>
     {left}
     <View style={styles.rowBody}>
@@ -68,7 +68,8 @@ export const Button = ({
   busy?: boolean;
 }) => {
   const bg =
-    tone === 'danger' ? colors.red : tone === 'quiet' ? colors.surfaceAlt : colors.accent;
+    tone === 'danger' ? colors.crit : tone === 'quiet' ? colors.surface : colors.accent;
+  const fg = tone === 'quiet' ? colors.text : colors.onAccent;
   return (
     <Pressable
       accessibilityRole="button"
@@ -76,9 +77,14 @@ export const Button = ({
       onPress={onPress}
       style={({pressed}) => [
         styles.button,
+        tone === 'quiet' ? styles.buttonQuiet : null,
         {backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1},
       ]}>
-      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{label}</Text>}
+      {busy ? (
+        <ActivityIndicator color={fg} />
+      ) : (
+        <Text style={[styles.buttonText, {color: fg}]}>{label}</Text>
+      )}
     </Pressable>
   );
 };
@@ -110,8 +116,15 @@ export const Failed = ({message, onRetry}: {message: string; onRetry: () => void
 );
 
 export const Banner = ({text, tone = 'amber'}: {text: string; tone?: 'amber' | 'red'}) => (
-  <View style={[styles.banner, {borderLeftColor: tone === 'red' ? colors.red : colors.amber}]}>
-    <Text style={type.small}>{text}</Text>
+  <View
+    style={[
+      styles.banner,
+      {
+        borderLeftColor: tone === 'red' ? colors.crit : colors.warn,
+        backgroundColor: tone === 'red' ? colors.critWash : colors.warnWash,
+      },
+    ]}>
+    <Text style={[type.small, {color: tone === 'red' ? colors.crit : colors.warn}]}>{text}</Text>
   </View>
 );
 
@@ -124,8 +137,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     gap: spacing.md,
+    backgroundColor: colors.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
+    borderBottomColor: colors.lineSoft,
   },
   rowBody: {flex: 1},
   rowTitle: {fontSize: 16, color: colors.text, fontWeight: '500'},
@@ -135,7 +149,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: radius.pill,
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: colors.surfaceSunk,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -146,14 +160,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xl,
+    ...shadow.sm,
   },
-  buttonText: {color: '#fff', fontSize: 16, fontWeight: '600'},
+  buttonQuiet: {borderWidth: 1, borderColor: colors.line},
+  buttonText: {color: colors.onAccent, fontSize: 16, fontWeight: '600'},
   empty: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl},
   banner: {
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
     padding: spacing.md,
-    backgroundColor: colors.surface,
     borderLeftWidth: 3,
     borderRadius: radius.sm,
   },

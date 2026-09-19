@@ -5,7 +5,7 @@ import {VoicemailRow, fetchVoicemail, voicemailAction} from '@/api/resources';
 import {readSipCredentials} from '@/api/auth';
 import {useApp} from '@/state/AppState';
 import {Avatar, Empty, Failed, Loading, ScreenTitle} from '@/ui/components';
-import {colors, radius, spacing, type} from '@/ui/theme';
+import {colors, radius, shadow, spacing, type} from '@/ui/theme';
 import {duration, initialsOf, prettyNumber, shortWhen} from '@/utils/format';
 
 export default function VoicemailScreen() {
@@ -103,7 +103,7 @@ export default function VoicemailScreen() {
                       <Text style={styles.actionText}>Call back</Text>
                     </Pressable>
                     <Pressable style={styles.action} onPress={() => remove(item.uuid as string)}>
-                      <Text style={[styles.actionText, {color: colors.red}]}>Delete</Text>
+                      <Text style={[styles.actionText, {color: colors.crit}]}>Delete</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -123,6 +123,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     overflow: 'hidden',
+    ...shadow.sm,
   },
   cardHead: {flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md},
   from: {fontSize: 16, color: colors.text, fontWeight: '500'},
@@ -134,7 +135,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.lg,
     borderRadius: radius.sm,
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: colors.surfaceSunk,
   },
   actionText: {color: colors.text, fontWeight: '600', fontSize: 14},
 });
