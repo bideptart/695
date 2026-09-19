@@ -137,6 +137,148 @@ still refuse a landline. It also checks `CAPTCHA_SIGNUP` is on, and fails if it 
 Run each against an **unpatched** tree too: the account suite drops to 10/13 and the others
 fail outright. A suite that passes on unpatched code is not testing the patch.
 
+## Shared captcha memo (`patch_default_api_signup_captcha_shared.py`) — **NOT yet applied**
+
+The lead gate above shipped with a bug that stops the email-first flow dead. It is not an
+outage today only because the front-end is not deployed; it breaks at the first box, for
+everybody, the moment it is. **Apply this before the front-end ships.**
+
+A Turnstile token can be verified with Cloudflare exactly once — a second attempt is
+answered `timeout-or-duplicate`, whatever the token's own five-minute life says.
+`patch_default_api_signup_captcha_memo.py` already knew that: its `signupCaptchaGuard` in
+`authRoute.js` verifies once and remembers the result (sha256 of the token, Redis when it
+answers, else the process, `CAPTCHA_SIGNUP_TTL_MIN` minutes), so the code request, the
+re-send and `/signup` can all present the same one. Edit 4 of the lead gate then added a
+**second** guard, `partialBodyCaptchaGuard` in `validatorRoute.js`, and gave it no memo.
+Its own comment says why: *"it lives here rather than being imported because authRoute
+keeps its copy private."* That is the bug.
+
+`submitIdentify()` spends ONE token across two calls, back to back:
+
+1. `POST /api/validator/account` `{email}` → partial body → `partialBodyCaptchaGuard`
+   verifies with Cloudflare. The token is now spent. Nothing is memoised, because this
+   guard has no memo. 200.
+2. on success, immediately `POST /api/send-otp-signup` with the **same** token →
+   `signupCaptchaGuard` → memo miss → re-verifies a token Cloudflare has already retired →
+   `400 CAPTCHA_FAILED`.
+
+The front-end's error path mints a fresh token and asks the customer to press the button
+again, which spends the new token exactly the same way. So it loops, and nobody signs up.
+`CAPTCHA_SIGNUP=on` in production and `CAPTCHA_BYPASS` defaults to false
+(`src/config/captchaConfig.ts`), so there is no escape hatch.
+
+The fix is one guard in one module, not a third copy. New
+`dist/middlewares/SignupCaptchaGuard.js` holds the memo and the single check and exports
+two guards over it — `signupCaptchaGuard`, which asks every body, and
+`partialBodyCaptchaGuard`, which asks only a body with no `phone`. They differ in *which*
+bodies they ask, never in what asking means. `authRoute.js` and `validatorRoute.js` drop
+their private copies and require it. `require()` caches by resolved path, so both routers
+get the same instance — one Map, one Redis client, one memo. An in-process Map defined in
+two modules is two memos and fixes nothing, which is precisely the state being replaced.
+
+Neither route registration changes: both files keep a local `signupCaptchaGuard` /
+`partialBodyCaptchaGuard` name, now bound to the shared export, so the `/signup`,
+`/signup-on-trial`, `/send-otp-signup` and `/account` lines are untouched. The earlier
+markers are deliberately left behind — the replacement in `authRoute.js` still contains the
+string `captcha-memo`, and `validatorRoute.js` still contains `signup-lead-gate` — so
+re-running either of those patches on a box this one has touched still reports "already
+patched" instead of quietly re-adding a private copy underneath this one. Verified by
+running both of them over a patched tree.
+
+**The enumeration toll, and how it is kept.** The lead gate's edit 4 reasoned carefully
+about `/validator/account` being an account-enumeration oracle and put the captcha there as
+the toll. A shared memo threatens that toll: before, each lookup needed a freshly solved
+Turnstile, because a re-used token was refused (which is the bug). If the memo simply
+counted for its full life, one solved token would buy on the order of 600 lookups per IP
+per hour behind the 10/min limiter, instead of one.
+
+So the memo is **not** honoured for the same length of time everywhere. One row, one
+first-verified timestamp, two max-ages read off it:
+
+| Route | Window | Why |
+|---|---|---|
+| `/validator/account` (partial body) | `CAPTCHA_LOOKUP_TTL_SEC`, **default 300 (5 min)** | The oracle. Five minutes covers the pop-up's two back-to-back calls many times over, and buys an attacker ~50 lookups per solve rather than ~600. |
+| `/signup`, `/signup-on-trial`, `/send-otp-signup` | `CAPTCHA_SIGNUP_TTL_MIN`, default 60 min | Unchanged. One sign-up presents its token on the code request, the re-send, and `/signup` *after* the details, plan and card screens. |
+
+The asymmetry is the whole point, and a flat cut would be a mistake: shortening the sign-up
+window is how you answer a customer 410 **after** they have typed a card number — precisely
+the bug the lead gate was written to fix. The Redis row is kept for the longer of the two,
+so tightening the lookup window can never shorten the sign-up one.
+
+A row written `"1"` is a legacy entry from `patch_default_api_signup_captcha_memo.py`,
+written under the old semantics and already bounded by its own expiry; it is honoured rather
+than discarded, so sign-ups mid-flight across the deploy are not thrown out.
+
+The better long-term fix is still a *use count* rather than a clock, which needs a number
+that survives a re-send and a retry. Not in this patch; it does one thing.
+
+### Checked against the live dist — 18 Sep 2026, 13:57 UTC
+
+An earlier revision of this note said the anchors had never been cut from the live dist and
+had to be checked before use. They have been now. `routers/authRoute.js` and
+`routers/validatorRoute.js` were copied **down** from `mcm-api-new` (read-only; nothing was
+written to the box and the patch has NOT been applied there):
+
+| Live file | Markers found |
+|---|---|
+| `routers/authRoute.js` | `captcha-memo` ×1, `signup-captcha-shared` ×0 |
+| `routers/validatorRoute.js` | `signup-lead-gate` ×2, `signup-captcha-shared` ×0 |
+
+    $ patch_default_api_signup_captcha_shared.py <live dist> --check
+       anchor 1/1: OK (routers/authRoute.js)
+       anchor 1/1: OK (routers/validatorRoute.js)
+    every anchor present: safe to apply            # exit 0
+
+So the compiled shapes on the box are the ones these anchors were cut against, and the state
+is exactly as described above: the lead gate is live **with its memo-less private guard**,
+and `authRoute` keeps a separate private memo. That is the bug, confirmed on production
+bytes rather than inferred.
+
+The suite was then run against those same live files, before and after applying the patch to
+the local copy:
+
+| Live bytes | Result |
+|---|---|
+| as they are on the box today | **18 pass, 6 fail** — including `2. /send-otp-signup accepts the SAME token` |
+| with this patch applied | **24 pass, 0 fail**, `node --check` clean on all three files |
+
+**This does not mean it has been applied.** It means `--check` will pass when someone does,
+and that the fix is proven against the bytes it will actually meet. Re-run `--check` at apply
+time regardless: the box can move underneath this note.
+
+It is all-or-nothing: every anchor in every file is checked before a single byte is
+written, so a drifted anchor leaves the tree exactly as it was (verified by drifting one).
+
+    python3 backend-patches/signup-v2/patch_default_api_signup_captcha_shared.py <dist> --check
+    python3 backend-patches/signup-v2/patch_default_api_signup_captcha_shared.py <dist>
+
+### Test (`tests/signup-captcha-shared-test.cjs <dist dir>`)
+Run against a dist tree; no database, no API box, no network. The `CaptchaService` stub
+behaves like Cloudflare rather than like a switch — it refuses any token it has already
+been given — so the suite fails the way production would.
+
+| Asserts | Patched | Unpatched |
+|---|---|---|
+| both routes are wired to the one shared module, not to private copies | pass | **fail** |
+| **a token accepted on `/validator/account` is then accepted on `/send-otp-signup` with no second call to Cloudflare** | pass | **fail** |
+| the memo is per token — an unseen token is still verified | pass | pass |
+| a missing or refused token is still refused 400 `CAPTCHA_FAILED`, and a refusal is never memoised | pass | pass |
+| `/validator/account` still never asks a full body; a blank phone still counts as partial | pass | pass |
+| the full guard still asks every body, including one carrying a phone | pass | pass |
+| the `CAPTCHA_SIGNUP` switch is still honoured, and anything but `on` is off | pass | pass |
+
+**24 pass** on a patched tree; **18 pass / 6 fail, exit 1** on an unpatched one, where the
+two failures that matter are "`/send-otp-signup` accepts the SAME token" and "Cloudflare
+was NOT asked a second time" — the production bug, reproduced. The four lead-gate suites
+above still pass unchanged against a patched tree (6, 13, 10, 7).
+
+The dist tree used was assembled locally from live files rather than pulled whole: the
+lead-gate-patched `validatorRoute.js`, `SignupIdentityValidationGuard.js`,
+`ValidatorController.js`, `AuthController.js` and `CaptchaService.js`, plus the 17 Sep live
+`authRoute.js`. `node --check` clean on all three files the patch writes. The in-process
+Map path is what the suite exercises (no `ioredis` in the test tree), which is the stricter
+of the two: with Redis the memo is shared even across processes.
+
 ## Number purchase auth (F-API-1 / F-API-2, 11 Sep afternoon, NOT yet applied)
 - `patch_default_api_number_purchase_auth.py`: `POST /api/did/buy-virtual-did` took
   `company_uuid` and `uuid` from the body, never read the token the page sends, and
