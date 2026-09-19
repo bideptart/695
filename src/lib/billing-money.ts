@@ -33,7 +33,9 @@
    through the screens, so the day a second currency exists there is one place
    to change and one place to test. */
 export const BILLING_CURRENCY = 'USD';
-const CURRENCY_SYMBOL = '$';
+export const CURRENCY_SYMBOL = '$';
+/* Grouping for the same currency: the pricing page reads it for toLocaleString. */
+export const MONEY_LOCALE = 'en-US';
 
 /* A month, for billing purposes, is 30 days — the same rule the charge itself
    uses. Calendar months of 28 and 31 days would make the same plan cost

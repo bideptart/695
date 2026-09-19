@@ -398,31 +398,36 @@
   background: var(--surface);
   box-shadow: 0 0 0 2px var(--accent);
 }
-/* the ends of each group round off the track */
-.mcm-campaign-area .cmp-list .tbar .cmp-search + .cmp-seg-status,
-.mcm-campaign-area .cmp-list .tbar .cmp-seg-sep + .cmp-seg-mode {
-  padding-left: 13px;
-  border-radius: 12px 0 0 12px;
+/* Each group is one question, so each gets its own bordered track - the same
+   shape the Directory view tabs use. Loose chips on the page background read
+   as several unrelated buttons rather than one choice with several answers. */
+.mcm-campaign-area .cmp-list .tbar .cmp-segset {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 0;
+  padding: 0;
+  margin-right: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-3);
+  overflow: hidden;
 }
-.mcm-campaign-area .cmp-list .tbar .cmp-search + .cmp-seg-status::before,
-.mcm-campaign-area .cmp-list .tbar .cmp-seg-sep + .cmp-seg-mode::before {
+.mcm-campaign-area .cmp-list .tbar .cmp-segset:last-child {
+  margin-right: 0;
+}
+/* the ends round against the track they sit in */
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:first-child {
+  padding-left: 13px;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:first-child::before {
   left: 3px;
 }
-.mcm-campaign-area .cmp-list .tbar .cmp-seg-status:has(+ .cmp-seg-sep),
-.mcm-campaign-area .cmp-list .tbar .cmp-seg-mode:last-child {
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:last-child {
   padding-right: 13px;
-  border-radius: 0 12px 12px 0;
 }
-.mcm-campaign-area .cmp-list .tbar .cmp-seg-status:has(+ .cmp-seg-sep)::before,
-.mcm-campaign-area .cmp-list .tbar .cmp-seg-mode:last-child::before {
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:last-child::before {
   right: 3px;
-}
-/* the inline hairline between the groups becomes plain space */
-.mcm-campaign-area .cmp-list .tbar .cmp-seg-sep {
-  flex: none;
-  width: 0 !important;
-  margin: 0 5px !important;
-  background: transparent !important;
 }
 
 @container cmptbar (max-width: 1030px) {
@@ -459,6 +464,18 @@
 }
 
 /* ---- the campaigns card ---------------------------------------------------- */
+/* One vertical scroller, not two. The table sat in its own 250px box with
+   2043px of rows inside it, nested in a page that also scrolled: the wheel
+   crawled the inner box, hit its end and jumped to the page behind it, which
+   is the wobble. The table is now as tall as its rows and scrolls sideways
+   only - `.page` owns the vertical direction. */
+.mcm-campaign-area .cmp-list .panel-card .table-scroll {
+  height: auto;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 .mcm-campaign-area .cmp-list .panel-card {
   border-color: var(--line);
   border-radius: 18px;

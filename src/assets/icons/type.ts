@@ -284,6 +284,7 @@ export type IconType =
   | 'VideoCameraDOT'
   | 'Cloud'
   | 'VerifiedCheck'
+  | 'Shield'
   | 'ImPhoneHangUp'
   | 'FaPhone'
   | 'RiChatVoiceLine'

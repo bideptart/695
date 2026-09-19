@@ -36,6 +36,30 @@
   background: var(--surface-2);
 }
 
+/* Leads borrows `.contacts-body` from the Contacts page for its column widths,
+   and used to inherit that page's `height: auto !important` with it - which
+   left 1274px of rows inside a 451px outlet that clips, with no way to reach
+   the rows or the pagination bar under them. The Contacts rule is scoped away
+   from here now, so the page keeps its height and scrolls in one place: the
+   header stays, the body moves. */
+.mcm-campaign-area .mcm-leads .mcm-leads-body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* Air between the header row and the top of the table. */
+.mcm-page .mcm-lead-groups.contacts-body {
+  padding-top: 16px !important;
+}
+/* The table is as tall as its rows; the body above does the scrolling. */
+.mcm-campaign-area .mcm-leads .mcm-lead-groups .table-scroll {
+  height: auto;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 .mcm-campaign-area .mcm-leads .mcm-leads-head {
   gap: 12px;
   padding: 12px 16px;

@@ -1,3 +1,4 @@
+import { CURRENCY_SYMBOL } from '@/lib/billing-money';
 /* The get-started flow: the order of the steps, and every decision the screens
  * make that does not need a server.
  *
@@ -640,7 +641,7 @@ export const RESEND_COOLDOWN_SECONDS = 30;
 
 /* --- money on the screen ----------------------------------------------- */
 
-export const money = (value: unknown): string => `$${(Number(value) || 0).toFixed(2)}`;
+export const money = (value: unknown): string => `${CURRENCY_SYMBOL}${(Number(value) || 0).toFixed(2)}`;
 
 /** A typed seat count, and what to say if it had to be changed. */
 export const seatEntry = (typed: unknown, plan: PlanRow | null | undefined): { seats: number; note: string } => {

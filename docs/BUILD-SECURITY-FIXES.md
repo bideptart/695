@@ -44,20 +44,22 @@ company still holds its 1 real user (cleanup control passed).
 | Item | What is true today | State of the fix |
 |---|---|---|
 | **P0-5** | Recording audio **is** authorised server-side at default-api (PROVEN: attack 403, control 302). media-api itself has no per-request identity and is protected only by network isolation + a **spoofable Host-header gate**. | Fix written (media-api gate hardened to the real socket peer). Defence-in-depth; not a live breach today. |
-| **B-NEW-4** | The permission gate holds **only** because `PERMISSION_ENFORCE=enforce` is in `.env`; the code default is fail-**open** (report). PROVEN enforced (attack 403 + permission key, control 302) and PROVEN the default is unsafe (code read + 897 live report-mode lines). | Fix written: default flips to fail-**closed**; only the literal `report` disables. |
-| **B-NEW-3** | `/api/media/direct/` accepts the switch's world-readable secret for the **audio-library** types; a `recording` request over the secret path 404s today because the object is under a different prefix — but nothing in code **refuses** it, and the secret is a static string readable in the container. | Fix written: secret scoped to `greeting`/`prompt`/`voicemail`; `recording` and all other types refused even with a valid secret. |
+| **B-NEW-4** | The permission gate holds **only** because `PERMISSION_ENFORCE=enforce` is in `.env`; the code default is fail-**open**. PROVEN enforced (attack 403 + permission key, control 302) and PROVEN the default is unsafe. **Reading the compiled call sites changed the fix:** `permissionMode` is shared with `PLAN_ENFORCE`, which is **not set** — flipping it would have made PlanEntitlementGuard refuse real customer traffic. | **Dist patch**, narrowed to the two `PERMISSION_ENFORCE` reads in `PermissionGuard.js`. Idempotency, `node --check` and a 12-case table proven. **Not applied.** |
+| **B-NEW-3** | `/api/media/direct/` admits the switch's world-readable secret for `recording`, `voicemail`, `mms` and every other type — PROVEN live (admitted vs 401 controls). | **Dist patch**: secret scoped to **`greeting`/`prompt` only**. `voicemail` is now **excluded** (it holds caller-left audio) — a correction to my earlier draft. Idempotency, `node --check` and a 14-case table proven. **Not applied.** |
 | **CC-5** | `RequireAdmin` reads `req.user?.role \|\| req.headers["x-user-role"]`. Whether that is exploitable depends on whether campaign-api's port is reachable from outside 181. **PROVEN NOT reachable** (firewall DROP on 3008 + not proxied by any loaded nginx server). So it is redundant noise **today**, a real bypass the day the port is exposed. | Fix written: header fallback removed, matching `RequireSupervisor`. |
 | **Q-1** | Billing has no server-side permission check — same shape as the pre-fix P0-5. Owner-**deferred**. | Not built (deferred). Noted; needs an owner decision to lift the deferral. |
-| **Q-2** | The live `/api/user/logout` takes `user_uuid` from the request **body with no privilege gate** — any signed-in user can end any colleague's sessions, and a company ADMIN can end sessions cross-company. PROVEN by code read on the running file (the Aug fix marker `isPrivileged` = **0** files live; control `logOutUser` = 2). The exploit itself was **not** fired (owner-deferred; destructive). | Patch **prepared, not applied** (owner-deferred). Applies cleanly. |
+| **Q-2** | The live `/api/logout` takes `user_uuid` from the request **body with no privilege gate** — any signed-in user can end any colleague's sessions, and a company ADMIN can end sessions cross-company. PROVEN by code read on the running file (the Aug fix marker `isPrivileged` = **0** files live; control `logOutUser` = 2). The exploit itself was **not** fired (destructive; the gate is being closed instead). | **Deferral LIFTED.** Fixed **properly for the route production actually uses**: an idempotent **dist patch** (`backend-patches/default-api/patch_logout_privilege_gate.py`) + apply/rollback/verify scripts, with the source diff kept as the twin. Idempotency, `node --check` and a 13-case decision table all proven. **Not applied.** |
 
 **Genuinely exploitable by a customer today:** **Q-2** (ending a colleague's
 sessions; cross-company session kill for an admin). Everything else is either
 already enforced (P0-5, B-NEW-4 — held up by an env var) or gated behind the
 network not being reachable (CC-5, and the media-api layer of P0-5).
 
-**Needs an owner decision:** lift the deferral on **Q-1** and **Q-2** so the
-prepared work can be scheduled; and confirm the B-NEW-4 default flip (it changes
-nothing while `.env` says `enforce`, but it is a platform-wide safety posture change).
+**Q-2 is DEPLOYED and LIVE VERIFIED** (19 Sep): file `7c8d8424` → `52f2989a` as
+predicted, process newer than file, attack 403 / control 200 both confirmed.
+
+**Needs an owner decision:** approval to apply + reload **B-NEW-3** and **B-NEW-4**
+(both ready, both proven, neither applied); and lifting the deferral on **Q-1**.
 
 ---
 
@@ -135,101 +137,207 @@ must 403. Re-run the default-api attack-plus-control above unchanged (must stay 
 
 ## B-NEW-4 — the permission default must fail closed
 
+**Dist patch ready. NOT APPLIED.**
+
 ### The exposure
-`default-api` `helpers/permissionTree.ts` `permissionMode()`:
-`=== "enforce" ? "enforce" : "report"`. **Unset, empty, or any typo ⇒ report** — log
-and allow. The gate that refuses `call_recording_listen`, campaign summaries, forwarding
-edits, queue edits, etc. holds **only** because `.env` on 181 line 104 says
-`PERMISSION_ENFORCE=enforce`. Lose that line in a bad deploy and authorisation silently
-turns into logging, platform-wide, with no error.
+`dist/helpers/permissionTree.js` (live, md5 `a0da268b55075944c5b134a7b1d4bd13`):
+```js
+function permissionMode(raw) {
+    return String(raw ?? "").trim().toLowerCase() === "enforce" ? "enforce" : "report";
+}
+```
+Unset, empty, or any typo ⇒ **report** — log and allow. Every authorisation decision
+on this platform holds up only because one line, `PERMISSION_ENFORCE=enforce`, is
+present in `/var/www/prod/default-api/.env` (line 104). Lose it in a bad deploy, a
+rebuilt box or a restored backup and authorisation silently degrades to logging,
+platform-wide, with no error. A security control must fail **closed**.
 
-**PROVED enforcement is real, and PROVED the default is unsafe:**
-- Enforcement live (same proof as P0-5): attack **403** with `permission` key, control
-  **302**. Enforce is the branch running now.
-- The gate genuinely blocks in production: the pm2 log for the running default-api
-  (`default-api-error-23.log`) carries **897** `permissionGuard: report mode, would have
-  refused` lines (control `MFA_REQUIRED` = 752 present; `zzznotamarker` = 0). Those are
-  **explicit per-route `mode:"report"` shadows** (`mcmShadow`, and the noisy
-  `campaign.action.summary`, `did/*` routes) — proven by reading the routers: 789 of them
-  are `campaign.action.summary` carrying `mcmShadow`. So the process-wide default is what
-  every *non-shadow* guard falls back to, and today that fallback is fail-open.
+Enforcement is real today — PROVEN by the same attack-plus-control as P0-5 (attack
+**403** carrying `"permission":"reports.action.call_recording_listen"`, control **302**).
 
-### The fix
-Flip the default to **fail closed**: only the literal `report` reports; everything else
-(including unset) enforces. Per-route `mode:"report"` overrides are untouched — the
-shadow routes keep shadowing while their trees are tuned; only guards that pass no
-explicit mode change, and they change in the safe direction.
-Diff: `docs/security-fixes-20260919/bnew4-default-api-permissionTree.diff`.
+### Reading the compiled call sites changed the fix — this is the important part
+My earlier source diff flipped the default inside `permissionMode` itself. **That was
+wrong and would have caused a customer-facing outage.** `permissionMode` is a *shared*
+helper read by five call sites across **three** env vars:
 
-### Where it applies
-default-api on 215 (source) → dist build → `pm2 restart default-api` on 181.
-**Note:** `permissionTree.ts` is currently an **untracked new file in the in-flight
-`feat/campaign-calling-rules-passthrough` branch** — this patch must be handed to that
-builder / applied on their branch, not dropped on a clean tree. `git apply --check`
-passes against the tree as it stands.
+| Call site | Env var | Set in the live `.env`? |
+|---|---|---|
+| `PermissionGuard.js:123` (tree decision) | `PERMISSION_ENFORCE` | `enforce` |
+| `PermissionGuard.js:187` (`RequireInScope` fallback) | `PERMISSION_ENFORCE` | `enforce` |
+| `PermissionGuard.js:67` (`scopeMode`) | `ADMIN_SCOPE_ENFORCE` | `report` |
+| `ScopeListFilter.js:52` | `ADMIN_SCOPE_ENFORCE` | `report` |
+| `PlanEntitlementGuard.js:100` | **`PLAN_ENFORCE`** | **NOT SET** |
+
+Control for that last row: `JWT_SECRET` present = 1, a bogus key = 0, so the read works.
+Flipping the shared default would have flipped `PLAN_ENFORCE` from report to enforce, and
+`PlanEntitlementGuard` would have begun answering **403 to every request whose plan tree
+does not grant the route's module key** — a platform-wide outage shipped as a side effect
+of a security hardening. The source-diff route would have hidden this; reading the
+compiled callers is what caught it.
+
+### The fix — narrow, and deliberately so
+Leave `permissionMode` untouched. Add a strict reader **local to `PermissionGuard.js`**
+and use it for the two `PERMISSION_ENFORCE` reads only:
+```js
+const mcmPermissionModeStrict = (raw) =>
+    String(raw ?? "").trim().toLowerCase() === "report" ? "report" : "enforce";
+```
+`PLAN_ENFORCE` and `ADMIN_SCOPE_ENFORCE` keep their current semantics. Per-route
+`options.mode` shadows (`mcmShadow`, the noisy campaign/did routes) are evaluated first
+and are unaffected — the 897 live "would have refused" lines keep coming. The patcher
+*asserts* it did not touch the other two env vars' call sites and aborts if it did.
+
+| File | Role |
+|---|---|
+| `backend-patches/default-api/patch_permission_failclosed.py` | the patcher |
+| `backend-patches/default-api/apply-permission-failclosed.sh` | dry run by default; `--apply`; `--reload` separate |
+| `backend-patches/default-api/rollback-permission-failclosed.sh` | restore + optional reload |
+| `backend-patches/default-api/tests/verify-permission-failclosed.sh` | post-deploy attack-plus-control |
+| `backend-patches/default-api/tests/permission-failclosed.logic.test.cjs` | 12-case table |
+| `docs/security-fixes-20260919/bnew4-default-api-PermissionGuard.diff` | **source twin** (rewritten to the guard-local form; the old `permissionTree` twin was deleted) |
+
+### Proven, not claimed
+Against a copy byte-identical to 181 (`203ffaddb325876c5ff6607d2506eef9`); production
+never written to:
+```
+--check          -> "the patch fits. Nothing written."   md5 unchanged
+first run        -> backup .bak-failclosed-<stamp>;  md5 -> ad7734faa4d653f00c0c49e30d3b0f13
+node --check     -> OK
+second run       -> "ALREADY APPLIED"; md5 byte-identical;  backups still 1
+```
+Negative controls, each **exit 1, nothing written, no backup**: require line altered
+(`found 0`); an extra `PERMISSION_ENFORCE` read injected (`expected 2 … found 3`).
+Positive control: untouched copy → "the patch fits", exit 0.
+
+Behaviour, 12 cases, **12 passed / 0 failed** — and the key line: for `"enforce"`, the
+value the live `.env` actually holds, old and new are **identical**, so the change is
+**provably a no-op today**. They diverge in 7 of 12 cases, every one of them a missing
+or malformed value (`undefined`, `null`, `""`, `enforcee`, `enfoce`, `true`, `0`) — each
+was fail-**open**, now fail-**closed**. Explicit `report` still reports.
 
 ### Rollback
-Revert the one function (`report`↔default swap). With `.env` still `=enforce`, behaviour
-is **identical before and after** on 181 — the flip only matters when the env var is
-absent, so rollback risk is nil.
+`bash backend-patches/default-api/rollback-permission-failclosed.sh [--reload]` — restores
+the newest `.bak-failclosed-*`, `node --check`, and proves the undo by marker count → 0
+with a control symbol still present. One file, one inserted block.
 
-### Attack-plus-control for deploy time
-Temporarily unset `PERMISSION_ENFORCE` in a **non-prod** default-api and confirm the
-recording attack still returns 403 (fail-closed) where before the fix it returned 302
-with a report-mode log line. Do **not** unset it on 181.
+### Attack-plus-control to run AFTER deploy
+`tests/verify-permission-failclosed.sh`. It states plainly what it can and cannot prove:
+unsetting `PERMISSION_ENFORCE` on production to demonstrate fail-closed would *be* the
+outage the patch prevents, so it does not. Instead:
+
+| | Check | Must be |
+|---|---|---|
+| **CONTROL** | role tree **grants** the key → recording route | **302** — ordinary authorised traffic still succeeds (the no-op-today control) |
+| **ATTACK** | role tree **refuses** the key | **403 carrying `"permission":"reports.action.call_recording_listen"`** — asserted by *body shape*, so a refusal from another layer cannot read as a pass |
+| CONTROL | no token | 401 (from `AuthMiddleware`, not the guard) |
+| CONTROL | refusing role, `type=profile` (guard's `when()` false) | 302 — untouched |
+| **CONTROL** | `planGuard: refused` count in the live log | **still 0** — if it jumps, the plan guard started refusing and you roll back |
+| **PROOF** | extract `mcmPermissionModeStrict` from the **deployed** file and call it | `undefined`/`""`/typo → `enforce`; `report` → `report`. No env change, no restart |
+
+That extraction is smoke-tested both ways: it passes on patched bytes and **fails loudly
+on unpatched bytes**, so it cannot silently pass against an unpatched file.
 
 ---
 
 ## B-NEW-3 — scope the switch secret away from `recording`
 
-### The exposure
-`default-api` `routers/mediaRoute.ts` `directTypeGuard`: for any type not in
-`{fax, video_recording}` it accepts `Authorization: Bearer <PRIVATE_CALL_SECRET>` and
-serves the file — **`recording` included.** `PRIVATE_CALL_SECRET` is a single static
-string present in world-readable places inside the switch/config containers
-(`/opt/fs-configuration-manager/.env` is `-rw-r--r--`; the string is embedded in the
-`fs-configuration-manager` and `fs-xml-api` binaries). So anyone who can read it and
-reach `/api/media/direct/<company>/recording/<file>` bypasses the per-recording
-permission check entirely.
+**Dist patch ready. NOT APPLIED.**
 
-**PROVED — attack-plus-control on 181** (secret read from `.env` line 33, value never
-printed):
+### The exposure — PROVED live
+`dist/routers/mediaRoute.js` (live, md5 `3e3d0a7feb06930b20334e469a13d27d`)
+`directTypeGuard` lets `fax`/`video_recording` through uncredentialed by design, and for
+**every other type** accepts `Authorization: Bearer <PRIVATE_CALL_SECRET>` — `recording`
+included. That secret is one static string in world-readable files on the switch host
+(`/opt/fs-configuration-manager/.env` and `/opt/esl-manager/.env` are both `-rw-r--r--`,
+and it is embedded in two binaries).
+
+Attack-plus-control against api2 — the 404s mean the guard **admitted** the request and
+it reached storage:
 ```
-ATTACK  secret + type=recording   → 404 (object under a different prefix, but the
-                                          GUARD let it through to media-api)
-CONTROL wrong secret + recording  → 401  (guard rejects)
-CONTROL no header    + recording  → 401
-CONTROL secret + type=greeting    → 404 (the legitimate switch use — guard lets it through)
-ATTACK  secret + type=voicemail   → 404 (guard lets it through)
-ATTACK  secret + type=mms         → 404 (guard lets it through)
-CONTROL no header + fax / video_recording → 404 (public-by-design, no secret needed)
+ATTACK  secret + type=recording   -> 404  (admitted)
+ATTACK  secret + type=voicemail   -> 404  (admitted)
+ATTACK  secret + type=mms         -> 404  (admitted)
+CONTROL wrong secret + recording  -> 401  (refused — the guard works)
+CONTROL no header    + recording  -> 401  (refused)
+CONTROL secret + type=greeting    -> 404  (admitted — the legitimate use)
 ```
-The 404s are "object not found for that random filename", not "refused" — the guard
-**admitted** the secret for `recording`/`voicemail`/`mms`. The switch's real need is
-narrow: `fs-configuration-manager` fetches only `…/direct/<uuid>/greeting/<file>`
-(the format string in its binary), i.e. the audio library it plays into an IVR.
 
-### The fix
-Introduce `DIRECT_SECRET_TYPES = {greeting, prompt, voicemail}` — the audio library the
-switch plays — and accept the secret **only** for those; every other type (recording,
-mms, profile, …) is refused even with a valid secret. `fax`/`video_recording` stay
-public as before. Diff: `docs/security-fixes-20260919/bnew3-default-api-mediaRoute.diff`.
-(Only `greeting` is *proven* in use; `prompt`/`voicemail` are included as the natural
-library set and can be tightened to `greeting` alone if the reviewer prefers.)
+### What the switch actually needs — and a correction to my own earlier draft
+`fs-configuration-manager` builds exactly **one** `/direct/` URL. Its only such format
+string is `%s/direct/%s/greeting/%s`, and the total count of `"/direct/"` strings in that
+binary is **1** — that is the control; there is no second caller hiding. IVR prompts are
+**not** fetched here at all: the switch plays them from `/etc/freeswitch/sounds/...`.
+`voicemail-process.py` does touch the media API, but via `POST /api/media/direct/upload/url`
+with `type: "recording"` — the *upload* route, guarded by `PrivateCallAuth`, which this
+patch does not touch.
 
-### Where it applies
-default-api on 215 → dist → `pm2 restart default-api` on 181. `mediaRoute.ts` is clean
-in the in-flight branch; `git apply --check` passes.
+**My earlier prepared diff allowed `greeting`/`prompt`/`voicemail`. That was wrong and is
+corrected here.** The `voicemail` type holds audio a **caller left** — customer content of
+the same sensitivity as a recording. Nothing fetches it through this route, so allowing it
+would have re-opened the very leak this patch exists to close, one type to the left.
+
+So: **`greeting` and `prompt` only.** `prompt` is kept because it is the same sensitivity
+class as `greeting` — audio played to anyone who dials in — and costs nothing; dropping it
+is a one-word edit if a reviewer wants it tighter. Every other type, `recording` and
+`voicemail` included, is refused **401 even with a valid secret**. `fax` and
+`video_recording` keep their existing public access untouched.
+
+| File | Role |
+|---|---|
+| `backend-patches/default-api/patch_direct_media_secret_scope.py` | the patcher |
+| `backend-patches/default-api/apply-direct-media-secret-scope.sh` | dry run by default; `--apply`; `--reload` separate |
+| `backend-patches/default-api/rollback-direct-media-secret-scope.sh` | restore + optional reload |
+| `backend-patches/default-api/tests/verify-direct-media-secret-scope.sh` | post-deploy attack-plus-control |
+| `backend-patches/default-api/tests/direct-media-secret-scope.table.test.cjs` | 14-case table |
+| `docs/security-fixes-20260919/bnew3-default-api-mediaRoute.diff` | **source twin** (allowlist corrected to match) |
+
+### Proven, not claimed
+Against a copy byte-identical to 181; production never written to:
+```
+--check          -> "both anchors found exactly once; the patch fits. Nothing written."
+first run        -> backup .bak-secretscope-<stamp>;  md5 -> 460c4100ae346bbf650509a31f8d818e
+node --check     -> OK
+second run       -> "ALREADY APPLIED"; md5 byte-identical;  backups still 1
+```
+Negative controls, each **exit 1, nothing written**: `DIRECT_PUBLIC_TYPES` altered
+(`found 0`); `PRIVATE_CALL_SECRET` renamed (required symbol missing). Positive control:
+untouched copy → "the patch fits", exit 0. The patcher also asserts the new `const` ends
+up **above** its use, so it cannot ship a temporal-dead-zone crash.
+
+Decision table — **14 passed / 0 failed**, run by extracting the **real patched guard out
+of the patched file** rather than re-typing it: `greeting`/`prompt` with the secret
+admitted; `fax`/`video_recording` uncredentialed admitted; `recording`, `voicemail`, `mms`,
+`profile` refused **401 even with a valid secret**; wrong/absent secret refused;
+case-trick `RECORDING` refused while `GREETING` is admitted.
+
+**The table discriminates** — run against the *unpatched* bytes, all four attacks come back
+`ADMITTED`. So a passing table means the patch did something, not that the test is blind.
 
 ### Rollback
-Revert the two-line set + guard change. Watch that legitimate IVR greeting playback
-still works after deploy (see below).
+`bash backend-patches/default-api/rollback-direct-media-secret-scope.sh [--reload]` —
+restores the newest `.bak-secretscope-*`, `node --check`, marker count → 0 with a control
+symbol still present.
 
-### Attack-plus-control for deploy time
-After deploy: `secret + recording` and `secret + mms` must become **401** (was
-guard-admitted); `secret + greeting` must stay reachable (401→still-served path — the
-switch's real call, the control). Place a test IVR call that plays a greeting and
-confirm the menu audio still plays (behavioural control that the switch path survived).
+### Attack-plus-control to run AFTER deploy
+`tests/verify-direct-media-secret-scope.sh`. It records the middleware in front of what is
+being tested (the Q-2 lesson): this route has **no body validator** — a GET with everything
+in the path, with only `AuditTrail` ahead of the guard — so `401` means *the guard refused*
+and any other status means *the guard admitted*. That distinction is asserted explicitly
+rather than assumed.
+
+| | Check | Must be |
+|---|---|---|
+| **ATTACK** | valid secret + `recording` / `voicemail` / `mms` / `profile` | **401**, refused by the guard |
+| **CONTROL** | valid secret + `greeting` (the switch's only fetch) | **not 401** — a 404 is fine and expected |
+| **CONTROL** | valid secret + `prompt` | not 401 |
+| **CONTROL** | no credential + `fax` / `video_recording` | not 401 — public by design, untouched |
+| **CONTROL** | wrong/absent secret + `greeting` | 401 — the guard still refuses bad credentials |
+| **STRONGEST CONTROL** | fetch a **real** greeting object for a test company | **200** with bytes |
+
+If no real greeting row exists the script prints **SKIP, not a pass**, and says that before
+this is called CONFIRMED someone must place a test IVR call and hear the menu greeting
+play. Breaking call audio to fix a leak is the failure mode here, so the control is
+behavioural, not just a status code.
 
 ---
 
@@ -291,67 +399,158 @@ with a minted attack-plus-control on disposable accounts.
 
 ## Q-2 — any signed-in user can end a colleague's sessions
 
+**Owner lifted the deferral, 19 Sep 2026. Fixed properly. STILL NOT APPLIED.**
+
 ### The exposure — PROVED by code read on the running file (attack NOT fired)
-`default-api` (live `dist/controllers/AuthController.js`, running pid 1540883) `logout`:
+`default-api` (live `dist/controllers/AuthController.js`, mtime 2026-09-18 13:30:16,
+md5 `7c8d8424cd45908f8160e921f7769386`; running pid 1540883 started 07:54:08, newer than
+the file) `logout`:
 ```
 const { type, user_uuid } = req.body;
 const normalizedUserUuid = String(user_uuid ?? authUser?.uuid ?? "").trim();
 … AuthController.logOutUser(payload)   // whereCond = { user_uuid: normalizedUserUuid }; destroy()
 ```
 `user_uuid` is taken **from the request body with no privilege check**. Any signed-in
-user can `POST /api/user/logout {"user_uuid":"<a colleague>"}` and destroy that person's
+user can `POST /api/logout {"user_uuid":"<a colleague>"}` and destroy that person's
 sessions; `logOutUser` has **no `company_uuid`** in its `whereCond`, so a company ADMIN
-can end sessions for a user in **another company**. This is holes #0 and #6 of the
-29-Aug audit (`docs/api-security-audit-2026-08-29.md`), whose fix was written for the
-**retired** `142.93.121.121` and never reached 181.
+can end sessions for a user in **another company**. Holes #0 and #6 of the 29-Aug audit
+(`docs/api-security-audit-2026-08-29.md`), whose fix was written for the **retired**
+`142.93.121.121` and never reached 181.
 
 **Control for the absence claim:** the Aug fix marker `isPrivileged` returns **0** files
 across the live `dist` (`.bak`/`.candidate` excluded), while `logOutUser` returns **2**
-files and `AuthMiddleware` **54** (searches work; the fix is genuinely not there). The
-current 215 source (`feat/…` branch) also lacks any privilege gate in `logout`.
+files and `AuthMiddleware` **54** — the searches work; the fix is genuinely not there.
 
-**I did not fire the session-destroying exploit.** It is owner-deferred and destructive;
-the task for Q-2 is to prepare the patch, not to prove it by attack. The code read on
-the running file, with its control, is the evidence. (An automated block also stopped the
-active-exploit script — consistent with not running it.)
+**The exploit was not fired.** It destroys sessions, and the gate is being closed
+instead; proving it belongs *after* deploy, which is what the verify script is for.
 
-**The other three of the "five holes"** (self role-assignment #1, role rewrite #2, filter
-injection #3) appear **already addressed in current source**: `Roles/index.ts` carries
-the `callerOwnRoleUuids` self-edit guard (lines 193/197), role routes carry
-`RequireAdminRole` + `RequirePermission`, and list routes carry `ScopeListFilter`.
-Those were not re-proven under attack (deferred item) — flagged as "looks closed in
-source, needs its own attack-plus-control before anyone calls it CONFIRMED."
+### Sibling routes — asked and answered, with a control
+Only `logout` takes a target identity from the body. In the whole of
+`AuthController.js`, `req.body` + `user_uuid` co-occur **twice, both inside the logout
+handler** (lines 1367 and 1371). Every other authenticated handler in that controller
+derives its target from `req.auth`:
 
-### The fix (prepared, not applied)
-`AuthController.logout`: before acting, gate the target — acting on yourself is always
-allowed; ending someone else's sessions requires ADMIN/GLOBAL; a company ADMIN may only
-reach a target inside their own company (GLOBAL stays unscoped). A non-privileged caller
-passing someone else's uuid is refused, not silently retargeted. Diff:
-`docs/security-fixes-20260919/q2-default-api-AuthController-logout.diff`.
-`git apply --check` passes against current 215 source. **`AuthController.ts` is `M`
-(modified) in the in-flight `feat/campaign-calling-rules-passthrough` branch**, so the
-patch is prepared separately and must be applied on/with that branch — the logout region
-it touches is untouched by the in-flight work, which is why it still applies cleanly.
+| Handler | Target comes from | Checked |
+|---|---|---|
+| `changePassword` | `req.auth` → `where: { uuid: user.uuid }` (×2) | scoped to the caller |
+| `updateUserSetting` | `req.auth` → `where: { uuid: user?.uuid }` | scoped to the caller |
+| `verifySocketToken` | `req.auth` | scoped to the caller |
+| `logout` | **`req.body.user_uuid`** | **the hole** |
 
-**One caveat, stated rather than hidden.** The gate compares `authUser.role` as a
-literal (`"ADMIN"`/`"GLOBAL"`), the same way `logOutUser`'s Aug fix and
-`mediaOwnership.isAdminRole` do. `users.role` is free text and some rows hold a custom
-name or a uuid (see `RoleResolverService`), so a real admin whose `role` column is not
-literally `ADMIN` would be blocked from force-logging-**out others** (a mild functional
-limit) — never granted anything. That is the safe direction and matches the existing
-admin checks; if admin force-logout must survive a non-literal role column, resolve the
-role through `RoleResolverService` first. Flagged for the builder, not decided here.
+Control that the search shape works: `RequireAdminRole` is found in **10** router files;
+`zzznotamarker` in **0**. So the missing-privilege shape is **isolated to `logout`** —
+nothing adjacent is equally open.
+
+### The fix — written for the route production actually uses
+A source-only fix protects nobody: production runs the compiled `dist` on 181, and the
+source tree sits on `feat/campaign-calling-rules-passthrough` with ~154 uncommitted files
+of another builder's campaign work, so building from it would ship their unfinished work.
+So the fix follows this project's established dist-patch pattern (the 63 sibling scripts
+in `backend-patches/default-api/`):
+
+| File | What it is |
+|---|---|
+| `backend-patches/default-api/patch_logout_privilege_gate.py` | The idempotent dist patcher |
+| `backend-patches/default-api/apply-logout-privilege-gate.sh` | Ships + runs it on 181. Defaults to a **dry run**; `--apply` patches without reloading; `--reload` is a separate explicit flag |
+| `backend-patches/default-api/rollback-logout-privilege-gate.sh` | Restores the newest backup, re-checks syntax, optional `--reload` |
+| `backend-patches/default-api/tests/verify-logout-privilege-gate.sh` | The post-deploy attack-plus-control |
+| `backend-patches/default-api/tests/logout-privilege-gate.logic.test.cjs` | 13-case decision table for the gate |
+| `docs/security-fixes-20260919/q2-default-api-AuthController-logout.diff` | **The source twin** |
+
+**The rule installed.** Acting on yourself is always allowed; ending someone else's
+sessions requires the resolved system role **ADMIN** (or platform `GLOBAL`); a company
+ADMIN may only reach a target **inside their own company**; an unresolvable role is
+**refused** (fail closed, matching `RequireAdminRole`). Refusals are **403**
+(`sendError(res, msg, null, 403)`), not the default 422.
+
+**Two judgements worth stating.**
+1. *ADMIN, not `ADMIN_ROLES`.* Only `role === "ADMIN"` can see another person's device
+   rows at all (`UserController.getDeviceSecurities`: `if (role !== "ADMIN") whereCond.user_uuid = uuid;`,
+   already company-scoped). MANAGER and SUB-ADMIN never obtain a colleague's session
+   uuid, so widening past ADMIN would grant reach the feature itself does not offer.
+2. *Resolver, not the free-text column.* My earlier source diff compared
+   `authUser.role` as a literal. That was the weaker choice and this supersedes it: the
+   dist gate resolves through `RoleResolverService.resolveCaller`, which the platform's
+   own `RoleGuard` describes as the rule — "the decision is on the caller's resolved
+   system role, never on the free-text `users.role` string". A custom role once *named*
+   "ADMIN" is exactly the escalation that resolver exists to stop. The decision table
+   below proves it: a caller whose free-text role says `ADMIN` but who resolves to
+   `AGENT` is refused. (Live rows today are all clean keys — ADMIN 72, SUB-ADMIN 49,
+   AGENT 14, MANAGER 13, no `GLOBAL` — so this is hardening, not a live bypass.)
+
+**The source twin must not be dropped on the builder's tree.** Fold
+`q2-default-api-AuthController-logout.diff` in **with** the
+`feat/campaign-calling-rules-passthrough` builder when their branch lands, and prefer the
+resolver form above when doing so. The dist patch is what protects production meanwhile.
+
+### Idempotency and syntax — shown, not claimed
+Run against a copy of the live dist file, byte-identical to 181
+(`md5 7c8d8424cd45908f8160e921f7769386`). **Production was never written to.**
+
+```
+--check dry run     -> "the patch fits. Nothing written."   md5 unchanged 7c8d8424…
+first run           -> backup AuthController.js.bak-logoutgate-20260919-085009
+                       PATCHED. new md5 52f2989ae5e68be2928e9f9cf4ca008e
+node --check        -> OK (parses)
+second run          -> "ALREADY APPLIED (marker MCM_LOGOUT_PRIVILEGE_GATE_V1 present)"
+                       md5 unchanged 52f2989ae5e68be2928e9f9cf4ca008e   <- byte identical
+backups written     -> 1 (the second run adds none)
+```
+
+Negative controls, so the drift guard is not blind — each **ABORTs, exit 1, writes
+nothing and leaves no backup**:
+
+| Control | Result |
+|---|---|
+| anchor line removed (drifted dist) | `ABORT: expected ANCHOR_BEFORE exactly once, found 0` |
+| anchors present but **not adjacent** | `ABORT: the two anchors are not adjacent` |
+| required symbol `User_1.default` renamed | `ABORT: 'User_1.default' not found` |
+| **positive control** — untouched copy | `the patch fits` (exit 0) |
+
+Gate decision table (`tests/logout-privilege-gate.logic.test.cjs`, **13 passed, 0 failed**),
+covering both directions:
+- allowed: self `except_himself`, no `user_uuid`, null `user_uuid`, admin on self, admin on a
+  colleague in the same company, resolver-down but acting on self;
+- refused 403: agent→colleague, agent→another company, admin→another company,
+  admin→nonexistent uuid, **free-text `ADMIN` that resolves to `AGENT`**,
+  whitespace-padded colleague uuid, resolver-down while acting on another.
+
+### Where it applies
+`104.194.8.181` only — `/var/www/prod/default-api/dist/controllers/AuthController.js`.
+One file, one contiguous inserted block, no schema change, no migration.
+`142.93.121.121` is retired and must never be targeted.
 
 ### Rollback
-Revert the guard block in `logout` (one contiguous insert). No schema change.
+`bash backend-patches/default-api/rollback-logout-privilege-gate.sh [--reload]` — restores
+the newest `.bak-logoutgate-*` the patcher wrote beside the file, runs `node --check`, and
+proves the undo by marker count (`MCM_LOGOUT_PRIVILEGE_GATE_V1` must go to **0** while the
+control `logOutUser` stays present). Reload is a separate explicit flag. Nothing else to
+undo.
 
-### Attack-plus-control for deploy time
-Two disposable accounts in a test company (attacker = ordinary AGENT, victim). BEFORE:
-seed the victim two sessions. ATTACK: attacker calls `/api/user/logout` with the
-victim's uuid → must be refused and the victim's session count unchanged. CONTROL: the
-victim (or an admin in the same company) logs the victim out → succeeds. Cross-company
-CONTROL: a company ADMIN with a uuid from another company → refused. Delete the accounts
-after. (This is the proof I prepared but did not run, since Q-2 is deferred.)
+### Attack-plus-control to run AFTER deploy
+`backend-patches/default-api/tests/verify-logout-privilege-gate.sh` (refuses to run unless
+the marker is in the running dist). Four disposable users in two **test** companies,
+deleted afterwards with the deletion proven by count:
+
+| | Request | Must be |
+|---|---|---|
+| **ATTACK** | ordinary AGENT → `{"user_uuid":"<colleague>"}` | **403** "You can only sign out your own sessions." **and the colleague's session count unchanged** |
+| **ATTACK** | company ADMIN → `{"user_uuid":"<uuid in another company>"}` | **403** "You can only sign out people in your own company." + count unchanged |
+| **CONTROL** | company ADMIN → `{"user_uuid":"<colleague in own company>"}` | **200**, sessions cleared |
+| **CONTROL** | any person → `{"type":"except_himself","user_uuid":"<their OWN uuid>"}` | **200**, sessions 2 → 1, **current session kept** |
+
+That last control is the one that matters most: it is the Security screen's "sign out my
+other devices" flow (`src/pages/settings/security/index.tsx` sends
+`user_uuid: item?.user_uuid \|\| currentUserUuid`) and it is the entire reason `user_uuid`
+is accepted on this route at all. **If it breaks, roll back.**
+
+### The other three of the "five holes"
+Self role-assignment (#1), role rewrite (#2) and filter injection (#3) appear **already
+addressed in current source**: `Roles/index.ts` carries the `callerOwnRoleUuids` self-edit
+guard (lines 193/197), role routes carry `RequireAdminRole` + `RequirePermission`, and list
+routes carry `ScopeListFilter`. They were **not** re-proven under attack — flagged as
+"looks closed in source, needs its own attack-plus-control before anyone calls it
+CONFIRMED."
 
 ---
 

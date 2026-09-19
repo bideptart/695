@@ -1,5 +1,10 @@
 /* One measured header offset for every route, including account expansion. */
 .mcm-app-shell { height: 100dvh; }
+/* The plan-expiry bar is `position: fixed` at the bottom, z-index 50, 64px
+   tall, and starts at x=80px so it clears the rail but covers everything to
+   its right. Reserve that strip instead of losing page content under it.
+   The rail itself is fixed and unaffected. */
+body.has-plan-banner .mcm-app-shell { padding-bottom: 64px; }
 .mcm-app-content {
   padding-top: var(--app-header-height, 64px);
   overflow: hidden;
@@ -129,6 +134,8 @@
   height: calc(100dvh - var(--app-header-height, 64px));
 }
 .mcm-app-side-drawer--full { height: 100dvh; }
+/* A drawer opened inside another is placed by it, so fill that one, not the screen. */
+.mcm-app-side-drawer .mcm-app-side-drawer--full { height: 100%; }
 
 /* The console's late desktop height rule otherwise squeezes the call list
    and dial pad into two tiny rows above its 640px Copilot panel. Keep each

@@ -965,6 +965,20 @@ const StageColumn = ({
               onClose={onEndWrapup}
             />
           </div>
+          {/* CC-11, 19 Sep 2026. This closes the PANEL, nothing more:
+              `endWrapup` (use-console-call.ts) calls dialpad.clearSession and
+              tells nobody. The agent picker on the switch keeps the person in
+              wrap-up until the queue's timer runs out (or, on the Required
+              rule, until they actually label the call), so hiding this panel
+              does not put them back in the queue.
+
+              That is why the queue setting "Optional - the agent may skip it"
+              behaves as the plain timer: the skip control exists and is inert.
+              Making it real means calling the same pair the disposition save
+              already calls - makeCallQueueAvailable, and campaign-api's relay
+              of wrapup-end to the picker - and only when the queue's wrap-up
+              rule permits skipping. Sized in docs/BUILD-SWITCH-FIXES.md.
+              REMOVE the "you are still in wrap-up" line below when that lands. */}
           <button
             type="button"
             className="btn ghost"
@@ -974,6 +988,10 @@ const StageColumn = ({
             <Ic n="x" />
             Close wrap-up
           </button>
+          <p style={{ margin: '6px 2px 0', fontSize: 11, opacity: 0.7 }}>
+            Closing this panel hides it. You stay in wrap-up until the timer ends or you
+            save a disposition.
+          </p>
         </div>
       </div>
     );
