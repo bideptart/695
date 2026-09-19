@@ -313,11 +313,14 @@ export const agentSummary = ({ agentStatsRows }: ReportContext): ReportTable => 
 
 /**
  * Where each agent's day went, from the duty history rows (start shift,
- * breaks with a reason, end shift) plus the campaign call log and the
- * browser's wrap-up events. Time in each state is exact; time on calls covers
- * campaign calls only and wrap-up is what the browser reported, so both are
- * marked as such. Adherence needs schedules the platform does not have, so
- * that column says so instead of showing a number.
+ * breaks with a reason, end shift) plus the call log and the browser's
+ * wrap-up events. Time in each state is exact, and so is time on calls: it is
+ * billsec for every call that reached the person, queue and direct as well as
+ * campaign. Wrap-up is still only what the browser reported on a campaign
+ * call - a queue call's wrap-up is recorded nowhere on this platform - so the
+ * figure is marked as an estimate and reads low for queue agents. Adherence
+ * needs schedules the platform does not have, so that column says so instead
+ * of showing a number.
  */
 export const agentStatusSummary = ({ agentDayRows, users, timeZoneLabel }: ReportContext): ReportTable => ({
   head: [...STATUS_SUMMARY_HEAD],

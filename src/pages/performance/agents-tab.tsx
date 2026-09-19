@@ -108,7 +108,9 @@ export type QueueMembership = {
 /* "Today so far" for one person: on calls and on breaks today, from the
    agent-day summary (one request for everyone, refreshed every minute). Live
    status stays in the columns to the left; this is the day's running total.
-   On calls counts campaign calls only, hence the ≈. */
+   On calls is every call that reached them - queue, direct and campaign. The
+   ≈ is wrap-up: only a campaign call reports it, so a queue agent's day
+   reads a little low. */
 export const TodayCell = ({ row }: { row: any }) => {
   if (!row) return <span className="text-xs" style={{ color: 'var(--ink-4)' }}>Nothing yet today</span>;
   const breaks = (row.breaks || []) as { reason: string; count: number; seconds: number }[];
@@ -117,9 +119,11 @@ export const TodayCell = ({ row }: { row: any }) => {
       <span>On duty: {clockText(row.on_duty_s)}</span>
       <span>On calls: ≈{clockText(row.on_call_s)}</span>
       {/* Occupancy = time on calls over time on duty. The reference products
-          include wrap-up in the numerator; ours cannot yet, so it is marked ≈
-          and reads a little low rather than being invented. Adherence needs a
-          schedule we do not hold, so it is not shown at all. */}
+          include wrap-up in the numerator; ours holds it only for campaign
+          calls, because nothing records when a queue wrap-up started or
+          ended, so it is marked ≈ and reads a little low rather than being
+          invented. Adherence needs a schedule we do not hold, so it is not
+          shown at all. */}
       {Number(row.on_duty_s) > 0 ? (
         <span title="Time on calls divided by time on duty, today so far">
           Occupancy: ≈{Math.min(100, Math.round((100 * Number(row.on_call_s || 0)) / Number(row.on_duty_s)))}%

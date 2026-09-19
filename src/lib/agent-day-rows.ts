@@ -202,4 +202,4 @@ export const statusSummaryRows = (rows: any[], users: DirectoryUser[] = []): (st
   ]);
 
 export const STATUS_SUMMARY_NOTE =
-  'From the duty history (start shift, breaks, end shift). ≈ On calls counts campaign calls only and wrap-up is what the browser reported; both are estimates of the whole day. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on calls + wrap-up) ÷ signed in. Adherence needs schedules, which do not exist yet.';
+  'From the duty history (start shift, breaks, end shift). On calls is the call log: queue, direct and campaign calls that reached somebody. ≈ because wrap-up is only what the browser reported on a campaign call — a queue call\u2019s wrap-up is not recorded anywhere yet, so occupancy reads a little low for queue agents. Occupancy = (on calls + wrap-up) ÷ (on calls + wrap-up + free on duty). Productive = (on calls + wrap-up) ÷ signed in. Adherence needs schedules, which do not exist yet.';
