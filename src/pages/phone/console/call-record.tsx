@@ -4,7 +4,8 @@ import { listScreenRecordings } from '@/services/api';
 import { createPortal } from 'react-dom';
 import { QuickContactDrawer } from '@/components/custom/contact-number';
 import { useContactForNumber } from '@/hooks/use-contact-suggestions';
-import { AuthenticatedAudio, AuthenticatedVideo } from '@/components/custom/authenticated-media';
+import { AuthenticatedVideo } from '@/components/custom/authenticated-media';
+import ReadyAudio from '@/components/custom/ready-audio';
 import { handleDownloadFile, isExtensionNumber, MEDIA_URL } from '@/lib/utils';
 import { useGetExtensions } from '@/hooks/common';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -18,6 +19,12 @@ import { formatDuration, initialsOf, isNumberLike, talkSeconds } from './copilot
 import type { ConsoleCallRow } from './call-list-column';
 import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
 import { callOutcome, callTimeText, type CallOutcomeKey } from '@/lib/call-log-outcome';
+import { Loader2 } from 'lucide-react';
+import { useVoicemailRetention } from '@/hooks/use-voicemail-retention';
+import {
+  voicemailDeletionLabel,
+  voicemailRetentionSummary,
+} from '@/lib/voicemail-retention';
 
 /**
  * A past call, rendered in the console's own language.
@@ -101,6 +108,7 @@ const CallRecord = ({
     onSelectLeg?.(leg);
   };
   const [downloading, setDownloading] = useState<Record<string, boolean>>({});
+  const { policy: voicemailRetention, isLoading: retentionLoading } = useVoicemailRetention();
 
   const companyUuid = String(user?.company_info?.uuid || '').trim();
   const reportsActionAccess = features?.plan_features?.reports?.action;
@@ -202,6 +210,7 @@ const CallRecord = ({
     return null;
   };
   const [screenOpenId, setScreenOpenId] = useState<string | null>(null);
+  const hasVoicemail = legs.some((leg) => leg.isVoicemail);
 
   return (
     <>
@@ -214,7 +223,7 @@ const CallRecord = ({
         <div className="caller-av record-av">
           {initialsOf(savedContact?.name || row.name) || <Ic n="user" size={18} />}
         </div>
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="record-id">
           <div className="record-name">
             {/* The live contact book wins over the row's snapshot, so a
                 contact saved from this screen renames it at once. */}
@@ -237,27 +246,34 @@ const CallRecord = ({
             </span>
           </div>
         </div>
-        {/* Save the person from the phone itself, the way a mobile does. */}
-        {row.number && !isExtensionNumber(row.number) ? (
+        {/* The two actions are one group, so they drop to a line of their own
+            together when the panel is too narrow to hold everything. They used
+            to be loose children of a nowrap row that refused to shrink them,
+            which left the name - the only flexible thing in the row - crushed
+            to nothing and spilling underneath them. */}
+        <div className="record-acts">
+          {/* Save the person from the phone itself, the way a mobile does. */}
+          {row.number && !isExtensionNumber(row.number) ? (
+            <button
+              type="button"
+              className="btn ghost"
+              title={savedContact ? 'Edit contact' : 'Add to contacts'}
+              onClick={() => setContactOpen(true)}
+            >
+              <Ic n="user" size={14} />
+              {savedContact ? 'Edit contact' : 'Add to contacts'}
+            </button>
+          ) : null}
           <button
             type="button"
-            className="btn ghost"
-            title={savedContact ? 'Edit contact' : 'Add to contacts'}
-            onClick={() => setContactOpen(true)}
+            className="btn primary"
+            disabled={!row.number}
+            onClick={() => dial(row.number)}
           >
-            <Ic n="user" size={14} />
-            {savedContact ? 'Edit contact' : 'Add to contacts'}
+            <Ic n="phone" />
+            Call
           </button>
-        ) : null}
-        <button
-          type="button"
-          className="btn primary"
-          disabled={!row.number}
-          onClick={() => dial(row.number)}
-        >
-          <Ic n="phone" />
-          Call
-        </button>
+        </div>
       </div>
       {contactOpen
         ? createPortal(
@@ -272,6 +288,21 @@ const CallRecord = ({
 
       {/* ---- legs ---- */}
       <div className="card record-legs">
+        {hasVoicemail ? (
+          <div className="vm-retention" role="note">
+            <div className="vm-retention-icon" aria-hidden="true">
+              <Ic n="vm" size={15} />
+            </div>
+            <div>
+              <strong>Voicemail retention</strong>
+              <p>
+                {retentionLoading
+                  ? 'Checking your company’s retention policy…'
+                  : voicemailRetentionSummary(voicemailRetention)}
+              </p>
+            </div>
+          </div>
+        ) : null}
         {legs.map((leg) => {
           const playing = playingId === leg.id;
           const selected = selectedLegId === leg.id;
@@ -337,6 +368,18 @@ const CallRecord = ({
                     ) : null}
                     {leg.transcriptUrl ? <span className="tag ai">Transcript</span> : null}
                     {screenFor(leg) ? <span className="tag acc">Screen</span> : null}
+                    {leg.isVoicemail && !retentionLoading ? (
+                      <span
+                        className={`vm-retention-date ${voicemailRetention.mode === 'days' || voicemailRetention.mode === 'immediate' ? 'expires' : ''}`}
+                        title={voicemailRetentionSummary(voicemailRetention)}
+                      >
+                        {voicemailDeletionLabel(
+                          voicemailRetention,
+                          leg.raw?.start_stamp || leg.raw?.created_at,
+                          timeZone,
+                        )}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 
@@ -386,7 +429,13 @@ const CallRecord = ({
                   <button
                     type="button"
                     className="legbtn dl"
-                    title={leg.recordingUrl ? 'Download recording' : 'No recording'}
+                    title={
+                      downloading[leg.id]
+                        ? 'Preparing download…'
+                        : leg.recordingUrl
+                          ? 'Download recording'
+                          : 'No recording'
+                    }
                     disabled={!leg.recordingUrl || downloading[leg.id]}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -394,6 +443,7 @@ const CallRecord = ({
                       handleDownloadFile({
                         fileUrl: leg.recordingUrl,
                         name: `${row.name || row.number}-${leg.when}`,
+                        waitForProcessing: leg.isVoicemail,
                         setLoading: (value: any) =>
                           setDownloading((prev) => ({
                             ...prev,
@@ -402,7 +452,11 @@ const CallRecord = ({
                       });
                     }}
                   >
-                    <Ic n="dl" size={14} />
+                    {downloading[leg.id] ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Ic n="dl" size={14} />
+                    )}
                   </button>
                   <button
                     type="button"
@@ -441,7 +495,15 @@ const CallRecord = ({
 
               {playing && leg.recordingUrl ? (
                 <div className="leg-audio">
-                  <AuthenticatedAudio src={leg.recordingUrl} controls autoPlay preload="metadata" />
+                  <ReadyAudio
+                    authenticated
+                    src={leg.recordingUrl}
+                    controls
+                    autoPlay
+                    waitForProcessing={leg.isVoicemail}
+                    loadingLabel="Preparing voicemail… This can take a minute or two."
+                    errorLabel="Voicemail is still being prepared."
+                  />
                 </div>
               ) : null}
 

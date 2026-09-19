@@ -37,6 +37,17 @@ const queryClient = new QueryClient({
     queries: {
       refetchOnWindowFocus: false,
       retry: false,
+      /* Without this, `staleTime` is 0: every component that mounts refetches
+         its query at once, even when a sibling fetched the same key a
+         millisecond earlier. That is why one page load asked for `user/list`
+         three times, `company-settings/get` three times and `site/list` twice.
+         Ten seconds is long enough to collapse a burst on one screen and short
+         enough that nothing reads as out of date.
+
+         Polling screens are unaffected - `refetchInterval` fires regardless of
+         staleness - and a mutation that invalidates its key still refetches
+         immediately. */
+      staleTime: 10_000,
     },
   },
 });

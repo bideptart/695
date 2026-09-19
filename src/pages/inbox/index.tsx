@@ -32,6 +32,7 @@ import {
 import moment from 'moment';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
+import { useUserDetails } from '@/hooks/use-user-details';
 import { count } from 'sms-length';
 import { useSmsRateCredits } from '@/hooks/use-sms-rate-credits';
 import { useNameForNumber } from '@/hooks/use-contact-suggestions';
@@ -129,6 +130,38 @@ const EMPTY_FAX_DID_NUMBERS: any[] = [];
 
 const getFaxDidNumber = (item: any) =>
   String(item?.did_number || item?.phone_number || item?.number || '').trim();
+
+/* The fax number this person chose in Settings > Phone as the one they send
+   from. It was being written back to the server untouched and read by nothing,
+   so the setting existed and did nothing; the composer always opened on
+   whichever number happened to sort first.
+
+   Stored as `_id` but not consistently an id - `default_caller_id` beside it
+   holds a phone number - so both readings are accepted. */
+const findDefaultFaxOption = (options: any[], defaultFaxId: any) => {
+  const stored = String(defaultFaxId || '').trim();
+  if (!stored) return null;
+
+  const storedDigits = stored.replace(/\D/g, '');
+  return (
+    options.find(
+      (option: any) =>
+        String(option?.uuid || '') === stored ||
+        (Boolean(storedDigits) && String(option?.value || '').replace(/\D/g, '') === storedDigits),
+    ) || null
+  );
+};
+
+const readDefaultFaxId = (userDetails: any) => {
+  const raw = userDetails?.call_forwarding;
+  if (!raw) return '';
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw;
+    return parsed?.outgoing_calls?.default_fax_id || '';
+  } catch {
+    return '';
+  }
+};
 
 const insertSoftBreaksIntoLongWords = (text: string, chunkSize = SOFT_BREAK_CHUNK_SIZE) => {
   if (!text || typeof text !== 'string') return text;
@@ -1767,6 +1800,9 @@ const Inbox = () => {
       enabled: Boolean(messagesAccess?.send_fax),
     },
   );
+  const { data: faxUserDetails } = useUserDetails();
+  const defaultFaxId = useMemo(() => readDefaultFaxId(faxUserDetails), [faxUserDetails]);
+
   const faxDIDOptions = useMemo(() => {
     const seenNumbers = new Set<string>();
 
@@ -1779,6 +1815,8 @@ const Inbox = () => {
       options.push({
         label: number,
         value: number,
+        /* Kept so the saved default can be matched by id as well as by number. */
+        uuid: item?.uuid,
         icon: (
           <div className="w-5">
             <Flag phoneNumber={formatPhoneNumber(number)} />
@@ -1797,10 +1835,13 @@ const Inbox = () => {
       const currentNumber = String(current?.value || '').replace(/\+/g, '');
       return (
         faxDIDOptions.find((option: any) => option.value.replace(/\+/g, '') === currentNumber) ||
+        /* The saved default before the first of the list: the list order is an
+           accident of `created_at`, the setting is a decision. */
+        findDefaultFaxOption(faxDIDOptions, defaultFaxId) ||
         faxDIDOptions[0]
       );
     });
-  }, [faxDIDOptions, isFaxDIDLoading]);
+  }, [defaultFaxId, faxDIDOptions, isFaxDIDLoading]);
   const openSendModal = () => {
     setShowSendFaxModal(false);
     setShowSendSMSModal(true);

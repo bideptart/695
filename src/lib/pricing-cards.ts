@@ -370,6 +370,22 @@ export const orderPlans = <T extends PricingPlan>(plans: T[]): T[] => {
 export const plansForProduct = <T extends PricingPlan>(plans: T[], product: ProductLine): T[] =>
   orderPlans(plans).filter((p) => productOf(p) === product);
 
+/** The quoted top rung every ladder ends on, when the admin has not published one. */
+export const enterpriseCard = (product: ProductLine): PricingPlan => ({
+  uuid: `enterprise-${product.toLowerCase()}`,
+  plan_name: 'Enterprise',
+  description: 'For larger teams that buy on a contract rather than a card.',
+  billing_model: 'QUOTE',
+  product_line: product,
+  licenses: null,
+  cost: null,
+});
+
+/* Every ladder ends on a quoted rung, the shape a business-tool pricing page is
+   read in. A published QUOTE plan always wins; this only fills the gap. */
+export const withEnterprise = <T extends PricingPlan>(shown: T[], product: ProductLine): (T | PricingPlan)[] =>
+  !shown.length || shown.some((p) => billingModelOf(p) === 'QUOTE') ? shown : [...shown, enterpriseCard(product)];
+
 /* How many columns to lay the cards out in, given how many there are and the
    most the screen can take. Five plans across a four-column grid leaves one
    card alone beside three columns of nothing; three columns of three and two

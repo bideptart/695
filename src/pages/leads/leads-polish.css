@@ -658,6 +658,18 @@
 }
 .mcm-leads-dialog.mcm-leads-group {
   width: min(620px, calc(100vw - 2rem));
+  /* The window is a card, not a column of the screen. It carried the shared
+     `max-h-[99%]`, so it grew until it all but touched the top and bottom
+     edges and read as a full-height panel. Capped here: it stops at 470px,
+     keeps a clear margin on a short screen, and anything past that scrolls
+     inside it - the footer stays put either way. */
+  max-height: min(520px, calc(100vh - 4rem)) !important;
+  /* The tallest of these dialogs: a kind, a name, a way to add people and a
+     list of rows. The shared 22px top and bottom is room this one cannot
+     spare - it pushed the footer off the bottom on a short window. The sides
+     keep the 24px so the fields still line up with the other dialogs. */
+  padding-top: 14px;
+  padding-bottom: 14px;
 }
 
 /* Buttons, links and tabs only: the country and list pickers own their focus
@@ -682,6 +694,42 @@
 .mcm-leads-dialog.mcm-leads-group .mcm-ld-title {
   padding-bottom: 14px;
   border-bottom: 1px solid var(--ld-line-2);
+}
+/* With the window capped, the middle is what scrolls - not the card. Sticky
+   strips were the first attempt and were wrong: an opaque sticky heading
+   painted over the close button, which is positioned against the card, and a
+   scrolling card carried that button out of view anyway. The heading and the
+   Save row are simply fixed ends of a flex column now, so the close stays
+   where it is put. */
+.mcm-leads-dialog.mcm-leads-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+.mcm-leads-dialog.mcm-leads-group > form {
+  min-height: 0;
+  flex: 1;
+}
+.mcm-leads-dialog.mcm-leads-group .mcm-ld-title,
+.mcm-leads-dialog.mcm-leads-group .mcm-ld-foot {
+  flex: none;
+}
+.mcm-leads-dialog.mcm-leads-group .mcm-ld-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  /* room for the focus ring on the fields at the edges */
+  padding: 2px;
+  margin: -2px;
+}
+/* Four questions in one window: they need air between them, or the whole
+   thing reads as one grey block. The card is sized to hold them at this
+   spacing without scrolling on an ordinary screen. */
+.mcm-leads-dialog.mcm-leads-group .mcm-ld-scroll > * + * {
+  margin-top: 4px;
+}
+.mcm-leads-dialog.mcm-leads-group .mcm-ld-label {
+  margin-bottom: 1px;
 }
 .mcm-leads-dialog .mcm-ld-close {
   display: inline-flex;
@@ -770,6 +818,14 @@
 .mcm-leads-dialog input[data-slot='input'][class*='pl-10'] {
   padding-left: 40px;
 }
+/* The search field carries a magnifier inside it. The rule above sets a flat
+   12px on both sides and, being plain CSS, outranks the utility class that was
+   meant to leave room for it - so the placeholder started underneath the icon.
+   Stated here instead, where it beats the shorthand. */
+.mcm-leads-dialog input.mcm-ld-searchinput {
+  padding-left: 32px;
+}
+
 .mcm-leads-dialog .mcm-ld-input::placeholder,
 .mcm-leads-dialog input[data-slot='input']::placeholder {
   color: var(--ld-ink-4);
@@ -887,10 +943,15 @@
   border-color: var(--ld-line-strong);
   background: var(--ld-surface-2);
 }
+/* A chosen tile is said by its border and its fill. The 3px glow on top of
+   both was a third way of saying the same thing, and it sat outside the
+   border as a blue haze around the box. The focus ring on the fields above
+   keeps its glow - that one marks where the keyboard is, which nothing else
+   says. */
 .mcm-leads-dialog .mcm-ld-option.is-active {
   border-color: var(--ld-accent);
   background: var(--ld-accent-wash);
-  box-shadow: var(--ld-ring);
+  box-shadow: none;
 }
 .mcm-leads-dialog .mcm-ld-option > span:first-child {
   color: var(--ld-ink);

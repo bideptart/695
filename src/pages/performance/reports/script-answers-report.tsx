@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Info } from 'lucide-react';
 import Loader from '@/components/custom/loader';
+import PickerMenu from '@/components/mcm/picker-menu';
 import { getCallScript, getScriptAnswersReport } from '@/services/api';
 import { downloadCsv } from '@/lib/csv-download';
 import {
@@ -29,19 +30,6 @@ import PerfStatCard from '../stat-card';
  */
 
 const ALL = '__all__';
-
-const selectStyle = {
-  height: 30,
-  maxWidth: 280,
-  padding: '0 8px',
-  fontSize: 12.5,
-  fontWeight: 600,
-  borderRadius: 8,
-  border: '1px solid var(--line)',
-  background: 'var(--surface)',
-  color: 'var(--ink)',
-  cursor: 'pointer',
-} as const;
 
 const Bars = ({ question }: { question: ReportQuestion }) => {
   const options = question.options ?? [];
@@ -283,33 +271,40 @@ const ScriptAnswersReportScreen = ({
       </div>
       <div className="pc-body tight">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '10px 0' }}>
-          <select
+          <PickerMenu
+            ariaLabel="Script"
             value={scriptId}
-            onChange={(event) => {
-              setScriptId(event.target.value);
+            onChange={(next) => {
+              setScriptId(next);
               setVia(ALL);
             }}
-            aria-label="Script"
-            style={selectStyle}
+            maxWidth={280}
             disabled={isScriptsPending}
-          >
-            {!scripts.length && <option value="">{isScriptsPending ? 'Loading scripts…' : 'No scripts yet'}</option>}
-            {scripts.map((script) => (
-              <option key={script._id} value={String(script._id)}>
-                {script.name}
-                {String(script.status || '').toLowerCase() === 'draft' ? ' (draft)' : ''}
-              </option>
-            ))}
-          </select>
+            options={
+              scripts.length
+                ? scripts.map((script) => ({
+                    value: String(script._id),
+                    label: `${script.name}${
+                      String(script.status || '').toLowerCase() === 'draft' ? ' (draft)' : ''
+                    }`,
+                  }))
+                : [{ value: '', label: isScriptsPending ? 'Loading scripts…' : 'No scripts yet' }]
+            }
+          />
 
-          <select value={via} onChange={(event) => setVia(event.target.value)} aria-label="Campaign or queue" style={selectStyle}>
-            <option value={ALL}>Everywhere it is used ({holders.length})</option>
-            {holders.map((holder) => (
-              <option key={holder.id} value={holder.id}>
-                {holder.type === 'campaign' ? 'Campaign' : 'Queue'}: {holder.name || holder.id}
-              </option>
-            ))}
-          </select>
+          <PickerMenu
+            ariaLabel="Campaign or queue"
+            value={via}
+            onChange={setVia}
+            maxWidth={280}
+            options={[
+              { value: ALL, label: `Everywhere it is used (${holders.length})` },
+              ...holders.map((holder) => ({
+                value: holder.id,
+                label: `${holder.type === 'campaign' ? 'Campaign' : 'Queue'}: ${holder.name || holder.id}`,
+              })),
+            ]}
+          />
 
           {isFetching && !isPending && <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>Updating…</span>}
 

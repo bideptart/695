@@ -162,8 +162,12 @@ const SelectRole: FC<any> = ({
       : 'border-gray-300 focus:border-primary hover:border-primary'
   }
 `}
-                        placeholder="Enter description"
-                        rows={6}
+                        placeholder="What is this role for?"
+                        /* Six rows for a sentence: the box filled the window
+                           and pushed the permissions - the actual point of the
+                           form - below the fold, so a new role looked like two
+                           empty fields and nothing else. */
+                        rows={2}
                         maxLength={ROLE_DESCRIPTION_MAX_LENGTH}
                         {...register(`description`)}
                       />

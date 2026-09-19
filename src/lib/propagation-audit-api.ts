@@ -13,6 +13,7 @@ export interface PropagationTarget {
   system: PropagationSystemKey;
   label: string;
   required: boolean;
+  deferred?: boolean;
   state: PropagationState;
   attempts: number;
   delivered_at?: string | null;
@@ -47,6 +48,7 @@ export interface PropagationDashboard {
   systems: Array<{
     key: PropagationSystemKey;
     label: string;
+    deferred?: boolean;
     connected_event_types: string[];
     delivered: number;
     pending: number;
@@ -59,7 +61,25 @@ export interface PropagationDashboard {
     expected: PropagationSystemKey[];
     connected: PropagationSystemKey[];
     missing: PropagationSystemKey[];
+    deferred?: PropagationSystemKey[];
   }>;
+  projection_verification?: {
+    generated_at?: string;
+    sampled_users?: number;
+    total_users?: number;
+    unverified_users?: number;
+    state?: string;
+    systems: Array<{
+      system: 'video' | 'campaign';
+      state: 'matched' | 'drift' | 'source_changed' | 'unavailable' | 'no_users';
+      checked_at?: string;
+      checked_users?: number;
+      checked_references?: number;
+      mismatched_profiles?: number;
+      mismatched_references?: number;
+      reason?: string;
+    }>;
+  };
   events: PropagationEvent[];
 }
 
@@ -74,8 +94,9 @@ export const getPropagationDashboard = async (limit = 150): Promise<PropagationD
 };
 
 const csv = (value: unknown): string => {
-  const text = String(value ?? '');
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  const original = String(value ?? '');
+  const text = /^[\s]*[=+@-]/.test(original) ? `'${original}` : original;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
 export const propagationToCsv = (events: PropagationEvent[]): string => {
@@ -88,7 +109,10 @@ export const propagationToCsv = (events: PropagationEvent[]): string => {
       event.subject,
       event.changed_fields.join('; '),
       event.status,
-      ...systems.map((key) => event.targets.find((target) => target.system === key)?.state || 'not_required'),
+      ...systems.map((key) => {
+        const target = event.targets.find((item) => item.system === key);
+        return target?.deferred ? 'deferred' : target?.state === 'delivered' ? 'acknowledged' : target?.state || 'not_required';
+      }),
       event.correlation_id,
       event.event_id,
     ]),

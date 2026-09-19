@@ -279,16 +279,24 @@ const Pricing = () => {
 
         {/* content */}
         <div className="relative">
-          {/* background */}
+          {/* background
+              The tinted band behind the heading, the product tabs and the
+              billing switch. Its height and the pull-up below it are one
+              measurement in two places: the band is 352px and the content is
+              lifted 336px, which puts the content 16px below the band's top
+              edge and leaves the band ending clear of the billing switch.
+              Change one number and the other has to move with it, or the band
+              cuts through the switch - which is what it did while it was still
+              320/304, sized for a shorter tab strip. */}
           <div className="bg-ucass-primary-100">
             <div className="mx-auto w-full px-8">
-              <div className="flex justify-center p-8 min-h-80"></div>
+              <div className="flex justify-center p-8 min-h-[352px]"></div>
             </div>
           </div>
           {/* background */}
 
           {/* pricing */}
-          <div className="relative -mt-[304px] w-full">
+          <div className="relative -mt-[336px] w-full">
             <div className="mx-auto w-full min-w-0 px-4 md:px-8 pt-4 gap-5 flex flex-col">
               <PlanCards
                 plans={planData}

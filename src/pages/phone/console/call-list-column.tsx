@@ -34,6 +34,8 @@ export type ConsoleCallRow = {
   name: string;
   number: string;
   time: string;
+  /** the list's short form of `time`: the clock for today, the day before that */
+  timeShort?: string;
   duration: string;
   topic: string;
   contactId: string | number | null;
@@ -124,6 +126,25 @@ const secondsToClock = (raw: any) => {
 };
 
 const timeLabel = (stamp: unknown, timeZone: string) => callTimeText(stamp, timeZone);
+
+/* A call list shows a short stamp, the way a phone does: the clock for calls
+   from today, the day for anything older. The full "16 Sep 11:01" is wide
+   enough that a long international number could not sit beside it, so it used
+   to wrap under those rows and stay inline on the rest - the date landed in a
+   different place from one row to the next. The full stamp is still there, on
+   the row's tooltip. */
+const dayPart = (text: string) => {
+  const cut = text.lastIndexOf(' ');
+  return cut > 0 ? text.slice(0, cut) : '';
+};
+
+const shortStamp = (stamp: unknown, timeZone: string) => {
+  const full = callTimeText(stamp, timeZone);
+  const cut = full.lastIndexOf(' ');
+  if (cut <= 0) return full;
+  const day = full.slice(0, cut);
+  return day === dayPart(callTimeText(Date.now(), timeZone)) ? full.slice(cut + 1) : day;
+};
 
 const getEntryLogs = (main: any = {}) => {
   const callLogs = Array.isArray(main?.call_logs)
@@ -331,6 +352,7 @@ export const toCallRow = (
     name: contactName || 'Unknown Contact',
     number,
     time: timeLabel(latest?.start_stamp || raw?.start_stamp, timeZone),
+    timeShort: shortStamp(latest?.start_stamp || raw?.start_stamp, timeZone),
     /* The LATEST call's talk time, not the group's total. A call nobody
        answered has no length worth showing — printing its ring time reads as a
        conversation that never happened. */
@@ -738,17 +760,28 @@ const CallListColumn = ({
                           {displayedCallCount}
                         </span>
                       ) : null}
-                      <span className="cr-time num">{isLive ? 'Now' : row.time}</span>
                     </div>
+                    {/* The line under the title carries everything about the
+                        call that is not its title: who it was, on the left, and
+                        when and how long, in the corner. The stamp used to sit
+                        up on the title line, where a full international number
+                        - which is never shortened - ran straight over it. */}
                     <div className="cr-num">
-                      {row.contactId || row.isDirectoryMatch ? (
-                        <NumberWithFlag number={row.number} className="num" />
-                      ) : (
-                        <span style={{ color: 'var(--ink-4)' }}>Not in contacts</span>
-                      )}
-                      {!isLive && row.duration !== '—' ? (
-                        <span style={{ color: 'var(--ink-4)' }}> · {row.duration}</span>
-                      ) : null}
+                      <span className="cr-who">
+                        {row.contactId || row.isDirectoryMatch ? (
+                          <NumberWithFlag number={row.number} className="num" />
+                        ) : (
+                          <span style={{ color: 'var(--ink-4)' }}>Not in contacts</span>
+                        )}
+                      </span>
+                      <span className="cr-when num" title={isLive ? 'In progress' : row.time}>
+                        {!isLive && row.duration !== '—' ? (
+                          <span className="cr-dur">{row.duration}</span>
+                        ) : null}
+                        <span className="cr-time">
+                          {isLive ? 'Now' : row.timeShort || row.time}
+                        </span>
+                      </span>
                     </div>
                     {row.topic ? (
                       <div

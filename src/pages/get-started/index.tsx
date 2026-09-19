@@ -28,7 +28,7 @@ import { SIGNUP_SESSION_EXPIRED_TEXT, isSignupSessionExpiredError, msUntilExpiry
 import { lookupInventory } from '@/lib/did-inventory';
 import { useGetPlans } from '@/hooks/common';
 import { useOrganization } from '@/hooks/use-organisation';
-import { Turnstile } from '@/hooks/use-turnstile';
+import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import PaymentScreen from '@/components/payment';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
@@ -56,6 +56,8 @@ import {
   type StartStep,
   accountCheckPayload,
   accountProblems,
+  companyProblems,
+  emailCheckPayload,
   accountServerError,
   buyNumberPayload,
   buyNumberProblems,
@@ -205,9 +207,39 @@ const GetStarted = () => {
     setFieldErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
   };
   const [captchaToken, setCaptchaToken] = useState('');
-  /* A human-check token is single-use at the verifier; after a refused send the
-     widget is remounted so the next Continue carries a fresh one. */
+  /* A human-check token is single-use at the verifier and dies after five
+     minutes, so every call that carries one mints its own through the widget
+     rather than sharing this. The state is kept because the later steps, where
+     the widget is no longer on screen, have nothing else to send. */
   const [captchaKey, setCaptchaKey] = useState(0);
+  const turnstileRef = useRef<TurnstileHandle>(null);
+  /* True only while a token is being waited for: the button has to stay
+     disabled across it, or a second press sends a second request. */
+  const [gettingHuman, setGettingHuman] = useState(false);
+  /* Guards the one silent retry below, so a check that keeps failing says so
+     instead of looping. */
+  const captchaRetried = useRef(false);
+
+  /* A token to spend on the very next request.
+
+     `force` re-runs the widget first, which is what a caller needs after
+     another request has already spent one. Without it, a token nothing has
+     used is handed straight back, and a person who pressed Continue while the
+     check was still running waits for it rather than sending nothing.
+
+     It never throws: if the widget is gone, still loading, or waiting on a
+     click, the call goes out without a token and the server's own answer is a
+     better prompt than one invented here. */
+  const humanToken = async (force = false): Promise<string> => {
+    setGettingHuman(true);
+    try {
+      return await (turnstileRef.current?.getToken(force) ?? Promise.resolve(''));
+    } catch {
+      return '';
+    } finally {
+      setGettingHuman(false);
+    }
+  };
   const [exists, setExists] = useState<{ reason: ExistsReason; message: string } | null>(null);
   const [otp, setOtp] = useState('');
   const [otpError, setOtpError] = useState('');
@@ -328,6 +360,7 @@ const GetStarted = () => {
   const { mutate: sendOtp, isPending: sendingOtp } = useMutation({
     mutationFn: sendOtpForSignUPQuiet,
     onSuccess: () => {
+      captchaRetried.current = false;
       if (resending.current) {
         resending.current = false;
         setResentNote(`A new code is on its way to ${form.email.trim()}.`);
@@ -337,14 +370,26 @@ const GetStarted = () => {
       setStep('verify');
     },
     onError: (error: any) => {
+      const wasResending = resending.current;
       resending.current = false;
       const message = errorText(error, 'the request failed.');
-      /* A refused human check: the token was already spent or has expired.
-         Fetch a fresh one and ask for one more press, with the form intact. */
+      /* A refused human check is almost always a spent or expired token, and
+         the person should not have to press Continue a second time to find
+         that out. Mint a new one and send it again, once. */
       if (/captcha/i.test(message)) {
+        if (!captchaRetried.current) {
+          captchaRetried.current = true;
+          void humanToken(true).then((fresh) => {
+            resending.current = wasResending;
+            sendOtp(otpPayload(fresh));
+          });
+          return;
+        }
+        /* The retry failed too, so the check itself wants attention. */
+        captchaRetried.current = false;
         setCaptchaToken('');
         setCaptchaKey((k) => k + 1);
-        handleAlert({ text: 'The human check has expired. It has been refreshed; press Continue once more.', type: 'error' });
+        handleAlert({ text: 'The human check could not be completed. Finish the check on the form, then press Continue.', type: 'error' });
         return;
       }
       /* From the account step (first send) a refused email belongs under the
@@ -359,14 +404,18 @@ const GetStarted = () => {
       setOtpError(`The code could not be sent: ${message}`);
     },
   });
-  const otpPayload = () => ({ email: form.email.trim(), device_id: getDeviceId(), website_uuid: websiteUuid, name: `${form.first_name} ${form.last_name}`.trim(), ...(captchaToken ? { captchaToken } : {}) });
-  const resendCode = () => {
+  const otpPayload = (token?: string) => {
+    const human = token ?? captchaToken;
+    return { email: form.email.trim(), device_id: getDeviceId(), website_uuid: websiteUuid, name: `${form.first_name} ${form.last_name}`.trim(), ...(human ? { captchaToken: human } : {}) };
+  };
+  const resendCode = async () => {
     toast.dismiss();
     setOtp('');
     setOtpError('');
     setResentNote('');
     resending.current = true;
-    sendOtp(otpPayload());
+    /* The token the first send spent cannot be sent again. */
+    sendOtp(otpPayload(await humanToken(true)));
     focusField('otp');
   };
 
@@ -409,44 +458,65 @@ const GetStarted = () => {
     mutateGoogleLogin({ credential, device_type: 'W', device_id: getDeviceId(), version: packageJson.version });
   };
 
+  /* Shared by both account-check calls below: a validation message lands
+     under the field it is about, not in a toast; an existing-account message
+     opens the "that account is mine" detour instead. */
+  const onAccountCheckError = (error: any) => {
+    const message = errorText(error, 'That account could not be created.');
+    const reason = existsReason(message);
+    if (reason) {
+      setExists({ reason, message });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const lower = message.toLowerCase();
+    const field: AccountField | null = /phone|mobile/.test(lower) ? 'phone' : /email/.test(lower) ? 'email' : /company/.test(lower) ? 'company_name' : null;
+    if (field) {
+      const words = accountServerError(message);
+      setFieldErrors((e) => ({ ...e, [field]: words }));
+      focusField(field, 'select');
+    } else handleAlert({ text: message, type: 'error' });
+  };
+
+  /* The account step's own check: email against the plan only, since company
+     name and phone do not exist yet - just enough to catch someone who
+     already has an account before a code is sent to them. */
   const { mutate: checkAccount, isPending: checking } = useMutation({
     mutationFn: validateAccountQuiet,
     onSuccess: () => {
-      /* An email that already passed its code is not asked for another one
-         (Back from Plan used to land on a consumed code). The account check
-         still ran, because the company or mobile may have changed. */
+      /* An email that already passed its code is not asked for another one;
+         carry straight on to whatever comes after verify, which is the
+         company step on every path. Never straight to submitFree from here,
+         even on the free path: Back from the company step lands on this one,
+         and the address it collects would still be empty. */
       if (verifiedEmail && form.email.trim() === verifiedEmail) {
-        if (path === 'free') submitFree();
-        else setStep(nextStep(path, 'verify', stepOptions) || 'creating');
+        setStep(nextStep(path, 'verify', stepOptions) || 'creating');
         return;
       }
-      sendOtp(otpPayload());
+      /* This check has just spent the token it was given; the verifier refuses
+         a second use, so the code request mints its own. */
+      void humanToken(true).then((fresh) => sendOtp(otpPayload(fresh)));
     },
-    onError: (error: any) => {
-      const message = errorText(error, 'That account could not be created.');
-      const reason = existsReason(message);
-      if (reason) {
-        setExists({ reason, message });
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      /* A validation message lands under the field it is about, not in a toast. */
-      const lower = message.toLowerCase();
-      const field: AccountField | null = /phone|mobile/.test(lower) ? 'phone' : /email/.test(lower) ? 'email' : /company/.test(lower) ? 'company_name' : null;
-      if (field) {
-        const words = accountServerError(message);
-        setFieldErrors((e) => ({ ...e, [field]: words }));
-        focusField(field, 'select');
-      } else handleAlert({ text: message, type: 'error' });
+    onError: onAccountCheckError,
+  });
+
+  /* The company step's check, once a name, a phone and an address exist to
+     check: the same call the account step used to make in one shot. */
+  const { mutate: checkCompany, isPending: checkingCompany } = useMutation({
+    mutationFn: validateAccountQuiet,
+    onSuccess: () => {
+      if (path === 'free') submitFree();
+      else setStep(nextStep(path, 'company', stepOptions) || 'creating');
     },
+    onError: onAccountCheckError,
   });
 
   const { mutate: verify, isPending: verifying } = useMutation({
     mutationFn: verifyOtpQuiet,
     onSuccess: () => {
       setVerifiedEmail(form.email.trim());
-      if (path === 'free') submitFree();
-      else setStep(nextStep(path, 'verify', stepOptions) || 'creating');
+      /* Company details come next on every path - see stepsFor. */
+      setStep(nextStep(path, 'verify', stepOptions) || 'creating');
     },
     onError: (error: any) => {
       setOtpError(otpErrorText(errorText(error, 'That code did not match.')));
@@ -555,8 +625,11 @@ const GetStarted = () => {
   }, [step, status?.numbers]);
 
   /* --- step submits --- */
-  const submitAccount = () => {
+  const submitAccount = async () => {
     const problems = accountProblems(form);
+    /* Someone who arrived via "Continue with Google" signs back in with
+       Google, never a typed password - the field is not even shown them. */
+    if (googleCredential) delete problems.password;
     setFieldErrors(problems);
     const first = Object.keys(problems)[0];
     if (first) {
@@ -564,7 +637,22 @@ const GetStarted = () => {
       return;
     }
     setExists(null);
-    checkAccount({ ...accountCheckPayload(form, plan?.uuid || ''), ...(captchaToken ? { captchaToken } : {}) });
+    /* Not forced: the token the widget solved on load is unspent, and pressing
+       Continue while it is still running waits for it rather than sending
+       nothing and being refused. */
+    const human = await humanToken();
+    checkAccount({ ...emailCheckPayload(form, plan?.uuid || ''), ...(human ? { captchaToken: human } : {}) });
+  };
+  const submitCompany = () => {
+    const problems = companyProblems(form);
+    setFieldErrors(problems);
+    const first = Object.keys(problems)[0];
+    if (first) {
+      focusField(first);
+      return;
+    }
+    setExists(null);
+    checkCompany(accountCheckPayload(form, plan?.uuid || ''));
   };
   const fieldErr = (key: AccountField) => (fieldErrors[key] ? <small className="gs-err" role="alert">{fieldErrors[key]}</small> : null);
   const fieldClass = (key: AccountField, extra = '') => `mcm-field${extra ? ` ${extra}` : ''}${fieldErrors[key] ? ' invalid' : ''}`;
@@ -836,7 +924,7 @@ const GetStarted = () => {
   const rail = stepsFor(path, stepOptions);
   const railIndex = railIndexFor(path, step, stepOptions);
 
-  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid;
+  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid || gettingHuman;
 
   return (
     <div className="mcm-page gs-page">
@@ -933,7 +1021,7 @@ const GetStarted = () => {
         )}
 
         {step === 'account' && !exists && (
-          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!busy) submitAccount(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!busy) submitAccount(); } }}>
+          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!busy) void submitAccount(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!busy) void submitAccount(); } }}>
             <h1>{path === 'trial' ? trialHeading(plan) : 'Create your account'}</h1>
             <p className="gs-sub">
               {path === 'trial'
@@ -951,6 +1039,32 @@ const GetStarted = () => {
               <label className="gs-field"><span>Last name</span><input name="gs-last_name" className="mcm-field" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" /></label>
             </div>
             <label className="gs-field"><span>Work email</span><input name="gs-email" className={fieldClass('email')} type="email" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="email" />{fieldErr('email') || <small>We send a code here to confirm it is yours.</small>}</label>
+            {googleCredential ? (
+              <p className="gs-sub">You will sign in with Google - no password needed here.</p>
+            ) : (
+              <>
+                <label className="gs-field">
+                  <span>Create a password</span>
+                  <input name="gs-password" className={fieldClass('password')} type="password" value={form.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" />
+                  {fieldErr('password') || <small>At least 12 characters, upper and lower case, and a number.</small>}
+                </label>
+                <p className="gs-sub">We still email your sign-in details once the account exists - this is set as your password from your profile once you are in.</p>
+              </>
+            )}
+            <div className="gs-captcha"><Turnstile ref={turnstileRef} key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
+            <div className="gs-actions">
+              <button type="submit" className="btn primary" disabled={busy} aria-busy={checking || sendingOtp}>
+                {checking || sendingOtp || gettingHuman ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
+              </button>
+            </div>
+            <p className="gs-fine">By continuing you agree to the <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms of Service</a> and <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a>. Already have an account? <a onClick={leaveForLogin}>Log in</a></p>
+          </form>
+        )}
+
+        {step === 'company' && !exists && (
+          <form className="gs-card" onSubmit={(e) => { e.preventDefault(); if (!checkingCompany) submitCompany(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName === 'INPUT') { e.preventDefault(); if (!checkingCompany) submitCompany(); } }}>
+            <h1>Tell us about your company</h1>
+            <p className="gs-sub">Where emergency calls from your numbers are sent, and what tax is worked out from. You can change it later under Company.</p>
             <label className="gs-field"><span>Company name</span><input name="gs-company_name" className={fieldClass('company_name')} value={form.company_name} onChange={(e) => { set('company_name', e.target.value); setCompanyHint(''); }} autoComplete="organization" />{fieldErr('company_name') || (companyHint ? <small className="gs-hint">{companyHint}</small> : null)}</label>
             <div className="gs-grid2">
               <label className="gs-field"><span>Country</span>
@@ -960,10 +1074,6 @@ const GetStarted = () => {
               </label>
               <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
             </div>
-            <p className="gs-sub">Your sign-in details are emailed to you once the account exists. You can change the password from your profile.</p>
-
-            <h2 className="gs-h2">Company address</h2>
-            <p className="gs-sub">Where emergency calls from your numbers are sent, and what tax is worked out from. You can change it later under Company.</p>
             <label className="gs-field"><span>Street address</span><input name="gs-company_address" className={fieldClass('company_address')} value={form.company_address} onChange={(e) => set('company_address', e.target.value)} autoComplete="street-address" />{fieldErr('company_address')}</label>
             <div className="gs-grid3">
               <label className="gs-field"><span>State or region</span>
@@ -981,13 +1091,12 @@ const GetStarted = () => {
               </label>
               <label className="gs-field"><span>Postal code</span><input name="gs-company_postal_code" className={fieldClass('company_postal_code', 'num')} value={form.company_postal_code} onChange={(e) => set('company_postal_code', e.target.value)} autoComplete="postal-code" />{fieldErr('company_postal_code')}</label>
             </div>
-            <div className="gs-captcha"><Turnstile key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
             <div className="gs-actions">
-              <button type="submit" className="btn primary" disabled={busy} aria-busy={checking || sendingOtp}>
-                {checking || sendingOtp ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
+              <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
+              <button type="submit" className="btn primary" disabled={checkingCompany} aria-busy={checkingCompany}>
+                {checkingCompany ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
-            <p className="gs-fine">By continuing you agree to the <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms of Service</a> and <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a>. Already have an account? <a onClick={leaveForLogin}>Log in</a></p>
           </form>
         )}
 
@@ -1000,7 +1109,7 @@ const GetStarted = () => {
               {exists?.reason === 'company' ? (
                 <button type="button" className="gs-choice" onClick={() => { setExists(null); setCompanyHint(companyNameHint(form.company_name, form.company_city || states.find((x) => x.isoCode === form.company_state)?.name)); focusField('company_name', 'end'); }}><strong>This is a different company with the same name</strong><span>Carry on: add a word to the name so people can tell them apart.</span></button>
               ) : (
-                <button type="button" className="gs-choice" onClick={() => { const f: AccountField = exists?.reason === 'phone' ? 'phone' : 'email'; setExists(null); focusField(f, 'select'); }}><strong>Use different details</strong><span>Go back and change the {exists?.reason === 'phone' ? 'mobile number' : 'email'}.</span></button>
+                <button type="button" className="gs-choice" onClick={() => { const f: AccountField = exists?.reason === 'phone' ? 'phone' : 'email'; setExists(null); /* The email field lives on the account step and this can be reached from the company step, where focusing it would find nothing and the button would appear to do nothing. The mobile is only ever submitted from the company step, so it needs no such hop. */ if (f === 'email' && step !== 'account') setStep('account'); focusField(f, 'select'); }}><strong>Use different details</strong><span>Go back and change the {exists?.reason === 'phone' ? 'mobile number' : 'email'}.</span></button>
               )}
             </div>
           </section>
@@ -1044,7 +1153,7 @@ const GetStarted = () => {
               {trialNoun(plan)} starts on <strong>{plan?.plan_name || 'the trial plan'}</strong>{team.size === 'More than 50' ? '. For more than 50 people, talk to sales before the trial ends.' : '. Change plans any time from Billing.'}
             </div>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
+              <button type="button" className="btn ghost" onClick={() => setStep('company')}>Back</button>
               <button type="submit" className="btn primary" disabled={!plan || creatingTrial || quoting} aria-busy={!trialNeedsCard(plan) && (creatingTrial || quoting)}>
                 {trialNeedsCard(plan) ? 'Continue: add a card' : creatingTrial || quoting ? 'Starting…' : 'Start my trial'} <Ic n="arrow-in" size={14} />
               </button>
@@ -1082,7 +1191,7 @@ const GetStarted = () => {
             {seatNote ? <p className="gs-warn">{seatNote}</p> : null}
             <div className="gs-total"><span>Subtotal before tax</span><strong className="num">{money(subtotal(plan, seats, cycle))}</strong></div>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
+              <button type="button" className="btn ghost" onClick={() => setStep('company')}>Back</button>
               <button type="submit" className="btn primary" disabled={!plan}>Continue to payment <Ic n="arrow-in" size={14} /></button>
             </div>
           </form>

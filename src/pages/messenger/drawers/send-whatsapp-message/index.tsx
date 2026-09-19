@@ -157,9 +157,18 @@ const SendWhatsappMessage = ({
   return (
     <div className="flex flex-col bg-white ">
       {/* <div className="flex flex-col gap-4 xxl:h-[calc(100vh_-_7.5rem)] xl:h-[calc(100vh_-_7.6rem)] lg:h-[calc(100vh_-_7.1rem)] md:h-[calc(100vh_-_6.9rem)] sm:h-[calc(100vh_-_6.9rem)] xs:h-[calc(100vh_-_6.9rem)] overflow-auto"> */}
-      <div className="flex flex-col gap-4 h-[calc(100vh-11.5rem)] overflow-y-auto">
+      {/* Sized to what it holds. The fixed viewport height was cut for a
+          full-height panel down the side of the page; in a window in the
+          middle of the screen it left a field of empty white under the form. */}
+      <div className="flex max-h-[min(60vh,520px)] flex-col gap-4 overflow-y-auto">
         <div className="flex flex-col gap-4">
-          <Input label="From" value={whatsappNumber} disabled />
+          {/* An empty grey box said nothing about why it was empty. */}
+          <Input
+            label="From"
+            value={whatsappNumber}
+            placeholder="No WhatsApp number connected yet"
+            disabled
+          />
           <div className="flex flex-col gap-2">
             <Label>To</Label>
             <PhoneInput
@@ -169,8 +178,19 @@ const SendWhatsappMessage = ({
             />
           </div>
           <div className="flex flex-col gap-2">
+            {/* One option is not a choice: the lone "Template" radio read as a
+                setting you could change and could not. It says what is going
+                to be sent instead, and the group comes back the moment free
+                text is an option again. */}
+            <div className="flex items-start gap-2 rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5">
+              <span className="mt-0.5 text-[13px] font-semibold text-gray-800">Template</span>
+              <span className="text-[12px] leading-5 text-gray-500">
+                · WhatsApp only accepts a pre-approved template unless they messaged you in the
+                last 24 hours.
+              </span>
+            </div>
             <RadioGroup
-              className="border border-gray-200 rounded-xl flex gap-4 p-3 min-h-10"
+              className="hidden"
               value={radioOption}
               onValueChange={(value) => {
                 setRadioOption(value);
@@ -237,9 +257,31 @@ const SendWhatsappMessage = ({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-2 mt-2">
-                {!selectedTemplate?.components && <Label>Please Select Template</Label>}
-                <div className="grid w-full grid-cols-3 gap-2">
+              <div className="mt-2 flex flex-col gap-2">
+                {/* No channel, no templates, and a picker that opens onto
+                    nothing. It was disabled but did not look it - a normal
+                    looking field whose placeholder was cut to "WhatsApp
+                    channel", which reads as a chosen value. Say what is
+                    missing and where to fix it instead. */}
+                {!whatsappNumberAppId && !isLoadingOmniChannels ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+                    <p className="text-[13px] font-semibold text-amber-900">
+                      No WhatsApp channel is connected
+                    </p>
+                    <p className="mt-0.5 text-[12px] leading-5 text-amber-800">
+                      A connected WhatsApp number is what carries the approved templates. Add one
+                      under Settings → Channels, then come back here.
+                    </p>
+                  </div>
+                ) : null}
+                {!selectedTemplate?.components && whatsappNumberAppId ? (
+                  <Label>Please Select Template</Label>
+                ) : null}
+                <div
+                  className={`grid w-full gap-2 ${
+                    whatsappNumberAppId ? 'grid-cols-3' : 'hidden'
+                  }`}
+                >
                   {isLoadingOmniChannels || isLoadingWhatsAppTemplates ? (
                     <p>Please Wait...</p>
                   ) : (

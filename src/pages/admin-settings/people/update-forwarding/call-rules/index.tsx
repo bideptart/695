@@ -216,10 +216,10 @@ const CallRules: FC<CallRulesProps> = ({
      is not applied. Every branch keeps its own wording, because which rule an
      admin has chosen is still worth reading back to them.
      Restore the "what a caller gets" wording when the rules are honoured. */
-  const savedIntent = dndOn
-    ? `Do Not Disturb is on; falls back to ${describeTarget(summaryRules?.failureAction)}.`
-    : forwardingAll
-      ? `All calls forward to ${describeTarget(summaryRules?.forwardCall)}.`
+  const savedIntent = forwardingAll
+    ? `All calls forward to ${describeTarget(summaryRules?.forwardCall)}.`
+    : dndOn
+      ? 'Do Not Disturb sends direct calls to your own voicemail without ringing.'
       : activeDevices
         ? `${activeDevices} ${activeDevices === 1 ? 'device rings' : 'devices ring'}; fallback ${describeTarget(summaryRules?.failureAction)}.`
         : `No device rings; fallback ${describeTarget(summaryRules?.failureAction)}.`;
@@ -228,7 +228,7 @@ const CallRules: FC<CallRulesProps> = ({
      to this person: each switch, the drag order, "in order" versus "all at
      once" and each ring time. Mobile and outside-number rows are still saved
      only; the switch dials the desktop app and the desk phones. */
-  const summary = `${savedIntent} Order and ring times are live.${
+  const summary = dndOn || forwardingAll ? savedIntent : `${savedIntent} Order and ring times are live.${
     outsideNumberOn ? ' Outside number rings too (press 1).' : ''
   } On a call: ${describeBusyAction(summaryRules?.busyAction)}.`;
 
@@ -269,7 +269,7 @@ const CallRules: FC<CallRulesProps> = ({
             </Tooltip>
           </div>
           <div className="mcm-fsec-d">
-            These rules are read in order: Do Not Disturb first, then Forward All Calls, and only if
+            Forward All Calls is checked before Do Not Disturb. Only if
             both are off do your devices ring. Whatever is still unanswered falls to the last rule.
           </div>
         </div>

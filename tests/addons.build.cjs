@@ -375,10 +375,11 @@ var CATALOGUE_ADD_ONS = [
   {
     id: "fax",
     name: "Internet fax",
-    summary: "Send and receive fax from the portal. Not built yet.",
+    summary: "Send and receive fax from the portal, on its own fax number.",
     price: null,
     per: "seat a month",
-    available: false
+    available: false,
+    soldElsewhere: "Bought as a fax number under Numbers, and billed with that number."
   },
   {
     id: "porting",
@@ -511,6 +512,7 @@ var fromCatalogue = (catalogueId, prose) => {
     featureKey: prose.featureKey,
     detail: prose.detail,
     available,
+    soldElsewhere: entry?.soldElsewhere,
     /* A price on an unbuilt add-on is a price nobody can pay. */
     monthlyPrice: available && entry && entry.price !== null ? entry.price : void 0,
     per: entry?.per

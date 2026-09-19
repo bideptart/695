@@ -109,6 +109,51 @@ and because a blanket unique index also forbids re-selling a released number. If
 numbers are re-sold after release, take an application-level lock on
 `did_number` for the duration of the purchase instead.
 
+### 5. A failed purchase told the customer nothing  (fixed, `05`)
+
+Reported 19 Sep: *"I tried to purchase a FAX number, system shown the purchase
+successful, but the number never appeared in number inventory."*
+
+Reproduced from the code, not guessed. `POST /api/fax/buy-did-numbers` does not
+buy a number. It authorizes a card with Stripe **manual capture** and returns
+`did_status: "processing"` with "Payment authorized successfully. Fax DID
+purchase is being processed." The number is ordered from Telnyx afterwards, by
+the payment webhook (`handleManualCaptureDidPurchase`).
+
+When that later step fails, the backend does the careful thing and then stops
+one step short:
+
+* rolls the order back,
+* cancels the authorization, so the customer is genuinely **not charged**,
+* writes the reason to `did_manual_capture_status` / `did_manual_capture_error`
+  on the payment intent,
+* `console.error`s it,
+* and **notifies nobody**. There is an email on success and none on failure.
+
+So the last thing the customer ever hears is "successful". Their symptom is the
+designed behaviour of the failure path.
+
+`05` adds `sendDidPurchaseFailureNotification`, the counterpart to the success
+notification that already existed, over the same email + socket channels. It
+says explicitly that the card was not charged, because "payment failed" reads as
+money taken when the authorization has just been cancelled.
+
+**Diagnosing a specific report.** The reason is on the payment intent:
+
+    did_manual_capture_status   provisioned | captured | failed
+    did_manual_capture_error    the failure text
+
+and the server log carries
+`Manual-capture DID provisioning failed for payment_intent <id>`. If the status
+is `failed`, the customer was not charged and the number was never ordered.
+
+**Front-end half, already shipped** (19 Sep, `lib/fax-provisioning-watch.ts`):
+checkout no longer reports a purchase it has not observed. It states that the
+payment was authorized and the number is being set up, then watches the numbers
+list and reports what actually happened - `arrived`, or `unconfirmed` with what
+to do next. Unconfirmed is never reported as failed: the browser cannot see the
+webhook, and calling a slow order a broken one is the same error reversed.
+
 ### 4. Still open, not addressed
 
 * **Any user in a company can read any fax thread in it.** `faxList` matches on

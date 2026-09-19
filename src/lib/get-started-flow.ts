@@ -16,6 +16,7 @@ export type StartStep =
   | 'welcome'
   | 'account'
   | 'verify'
+  | 'company'
   | 'team'
   | 'plan'
   | 'payment'
@@ -25,25 +26,31 @@ export type StartStep =
   | 'done'
   | 'exists';
 
-/** The steps a path walks, in order. "exists" is a detour, never in the list. */
+/** The steps a path walks, in order. "exists" is a detour, never in the list.
+    "company" sits right after "verify" on every path: the account step asks
+    only for the four fields the reference product's own screen asks for
+    (name, work email, password), so the code is sent before anyone is asked
+    about their company - the address and phone come once the email is
+    already proven theirs. */
 export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean } = {}): StartStep[] =>
   path === 'trial'
     ? /* A card is asked for before the trial starts (saved, not charged) so the
          plan carries on by itself when the trial ends - the shape most paid
          business tools use. The super-admin can switch it off per plan. */
       options.trialNeedsCard === false
-      ? ['account', 'verify', 'team', 'creating', 'number']
-      : ['account', 'verify', 'team', 'payment', 'creating', 'number']
+      ? ['account', 'verify', 'company', 'team', 'creating', 'number']
+      : ['account', 'verify', 'company', 'team', 'payment', 'creating', 'number']
     : path === 'free'
       ? /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
-        ['account', 'verify', 'creating', 'number']
-      : ['account', 'verify', 'plan', 'payment', 'creating', 'number'];
+        ['account', 'verify', 'company', 'creating', 'number']
+      : ['account', 'verify', 'company', 'plan', 'payment', 'creating', 'number'];
 
 /** The labels the progress rail shows for a path. */
 export const RAIL_LABELS: Record<StartStep, string> = {
   welcome: 'Account',
   account: 'Account',
   verify: 'Verify',
+  company: 'Company',
   team: 'Your team',
   plan: 'Plan',
   payment: 'Payment',
@@ -314,13 +321,22 @@ export const passwordProblems = (value: unknown): string[] => {
   return problems;
 };
 
-/** The body of the account check, from the form. */
+/** The body of the account check, from the form, once the company step has
+    collected a name, a phone and an address for it to check. */
 export const accountCheckPayload = (form: AccountForm, planUuid: string) => ({
   email: form.email.trim().toLowerCase(),
   company_name: form.company_name.trim(),
   plan_uuid: planUuid,
   phone: e164(form.phone),
   timezone: form.timezone,
+});
+
+/** The lighter check the account step itself runs, before the company name
+    or phone exist to check: email against plan is enough to catch someone
+    who already has an account before a code is sent to them. */
+export const emailCheckPayload = (form: AccountForm, planUuid: string) => ({
+  email: form.email.trim().toLowerCase(),
+  plan_uuid: planUuid,
 });
 
 /** The body of the sign-up call, from the form and the choices. */
@@ -343,9 +359,11 @@ export const signupPayload = (input: {
     last_name: form.last_name.trim(),
     email: form.email.trim().toLowerCase(),
     phone: e164(form.phone),
-    /* No password here: the sign-up API generates one and emails the sign-in
-       details (its schema refuses a password field). Letting people choose
-       one in the flow is a server change, listed as the next phase. */
+    /* The account step now asks for a password (form.password), matching the
+       reference product's screen, but it still is not sent here: the sign-up
+       API generates its own and emails the sign-in details - its schema
+       refuses a password field. Wiring the typed one through is a server
+       change, not yet done; until then the field validates but is cosmetic. */
     company_name: form.company_name.trim(),
     company_address: form.company_address.trim(),
     company_city: form.company_city,
@@ -549,13 +567,26 @@ export const emailLooksValid = (value: unknown): boolean => /^[^\s@]+@[^\s@]+\.[
 
 export type AccountField = keyof AccountForm;
 
-/** Every field that is missing or malformed, with the words shown under it.
-    Order is the order on the screen, so the first key is the one to focus. */
+/** Every field the account step is missing or has malformed, with the words
+    shown under it. Order is the order on the screen, so the first key is the
+    one to focus. Just the four fields the reference product's own screen
+    asks for - company details are the next step's job (companyProblems). */
 export const accountProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
   const out: Partial<Record<AccountField, string>> = {};
   if (!form.first_name.trim()) out.first_name = 'Your first name is needed.';
   if (!form.email.trim()) out.email = 'Your work email is needed: the code and the sign-in details go there.';
   else if (!emailLooksValid(form.email)) out.email = 'That does not look like an email address (name@company.com).';
+  const passwordIssues = passwordProblems(form.password);
+  if (!form.password) out.password = 'Choose a password.';
+  else if (passwordIssues.length) out.password = `The password needs ${passwordIssues.join(', ')}.`;
+  return out;
+};
+
+/** Every field the company step is missing or has malformed. Runs once the
+    email above is already verified, so a duplicate check here is only ever
+    about the company name and the phone number. */
+export const companyProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
+  const out: Partial<Record<AccountField, string>> = {};
   if (!form.company_name.trim()) out.company_name = 'The company name is needed.';
   if (!form.phone.trim()) out.phone = 'A mobile number is needed: it is your second sign-in factor.';
   else if (e164(form.phone).length < 8) out.phone = 'That mobile number is too short.';
@@ -677,7 +708,7 @@ export const FLOW_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const serializeFlow = (flow: Omit<SavedFlow, 'savedAt'>): string =>
   JSON.stringify({ ...flow, form: { ...flow.form, password: '' }, savedAt: Date.now() });
 
-const STEPS: StartStep[] = ['welcome', 'account', 'verify', 'team', 'plan', 'payment', 'review', 'creating', 'number', 'done', 'exists'];
+const STEPS: StartStep[] = ['welcome', 'account', 'verify', 'company', 'team', 'plan', 'payment', 'review', 'creating', 'number', 'done', 'exists'];
 
 /** The saved flow, or null when there is none, it is too old, or it is not ours. */
 export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow | null => {
@@ -707,7 +738,7 @@ export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token
   if (ctx.token) return target === 'done' ? 'done' : 'creating';
   if (target === 'welcome') return 'welcome';
   if (target === 'account' || target === 'exists' || target === 'verify') return 'account';
-  if (target === 'team' || target === 'plan' || target === 'payment' || target === 'review') return ctx.verifiedEmail ? target : 'account';
+  if (target === 'company' || target === 'team' || target === 'plan' || target === 'payment' || target === 'review') return ctx.verifiedEmail ? target : 'account';
   if (target === 'creating' || target === 'number') return ctx.token ? 'creating' : 'account';
   if (target === 'done') return ctx.token ? 'done' : 'account';
   return 'welcome';

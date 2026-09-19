@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
+import { visibleIncomingAlerts } from '@/lib/incoming-alert-visibility';
 import { Phone, PhoneOff, ChevronDown, ChevronUp } from 'lucide-react';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useDialpad } from '@/hooks/use-dialpad';
@@ -137,6 +139,7 @@ const IncomingCallRow = ({ session, now, onAnswer, onDecline, onShow }: Incoming
 };
 
 const DialpadIncomingCallAlert = () => {
+  const location = useLocation();
   const {
     sessions,
     answerCall,
@@ -318,9 +321,14 @@ const DialpadIncomingCallAlert = () => {
     [activeSessionId, hasEstablishedCall, setActiveSessionId, surfaceDialer],
   );
 
-  if (!isRinging || typeof document === 'undefined') return null;
+  // The visible dialer already offers Answer/Decline for its active call.
+  // Keep the banner for a hidden dialer and for another waiting call only.
+  const visibleRingingSessions = visibleIncomingAlerts(
+    ringingSessions, activeSessionId, isDialpadOpen || location.pathname.startsWith('/phone'),
+  );
+  if (!visibleRingingSessions.length || typeof document === 'undefined') return null;
 
-  const waitingCount = ringingSessions.length;
+  const waitingCount = visibleRingingSessions.length;
 
   return createPortal(
     <>
@@ -374,7 +382,7 @@ const DialpadIncomingCallAlert = () => {
             </div>
 
             <div className="divide-y divide-[#eef2f9]">
-              {ringingSessions.map((session) => (
+              {visibleRingingSessions.map((session) => (
                 <IncomingCallRow
                   key={session.id}
                   session={session}

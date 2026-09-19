@@ -5,7 +5,12 @@ import { deleteCustomRole, getUserList, userRolesList } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
 import { Ic } from '@/components/mcm/icons';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import AddNewRole from '@/pages/admin-settings/roles/add-new-role';
@@ -18,6 +23,7 @@ import {
   roleDisplayName,
 } from '@/pages/admin-settings/roles/role-names';
 import { DirectoryPage, EmptyRow, SearchChip } from './page-shell';
+import { DirectoryPager, pageSlice } from './pager';
 
 /**
  * Directory ▸ Roles — what people are allowed to do.
@@ -79,7 +85,9 @@ const Roles = () => {
   const [assigning, setAssigning] = useState<Role | null>(null);
   const [deleting, setDeleting] = useState<Role | null>(null);
 
-  const { data: listed = [], isPending } = useQuery({
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+  const { data: listed = [], isPending, refetch, isFetching } = useQuery({
     queryKey: ['rolesList', 'directoryRoles'],
     queryFn: () => userRolesList({ page: 1, limit: 200 }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
@@ -166,14 +174,13 @@ const Roles = () => {
            routes, media, devices and company settings, plus admin scope on
            remove / edit / role change / restore / suspend. Roles management
            itself has no tree key yet, so it stays owner-and-admin only. */
-        note={
+        info={
           <>
-            A role decides what a person can see and open <b>in this app</b>. The server checks a
-            role's permissions on the People routes, media, devices and company settings, and
-            checks admin scope on remove, edit, role change, restore and suspend. Roles themselves
-            can only be managed by the <b>Account owner</b> and admins; the owner role is built in
-            and cannot be changed here. The five predefined roles are available to every company;
-            duplicate one if you need different permissions.
+            A role sets what a person can see and do in this app.
+            <span className="mcm-infotip-sub">
+              Only the Account owner and admins can change roles, and the owner role is fixed.
+              Duplicate one of the five built-in roles if you need different permissions.
+            </span>
           </>
         }
         actions={
@@ -190,10 +197,22 @@ const Roles = () => {
             ) : null}
           </div>
         }
+        pager={
+        <DirectoryPager
+          total={visible.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+          onRefresh={refetch}
+          isRefreshing={isFetching}
+          noun="role"
+        />
+      }
         filters={
           <>
             <SearchChip value={search} onChange={setSearch} placeholder="Search roles" />
-            <span className="fchip live" style={{ marginLeft: 'auto' }}>
+            <span className="mcm-stat is-live" style={{ marginLeft: 'auto' }}>
               {visible.length} of {roles.length}
             </span>
           </>
@@ -212,7 +231,7 @@ const Roles = () => {
             {isPending ? (
               <EmptyRow span={4} message="Loading roles…" />
             ) : visible.length ? (
-              visible.map((role: Role) => {
+              pageSlice(visible, page, pageSize).map((role: Role) => {
                 const system = isSystemRole(role);
                 const owner = isOwnerRole(role?.name);
                 return (
@@ -374,18 +393,46 @@ const Roles = () => {
           open={creating || Boolean(editing)}
           onOpenChange={(value) => !value && attemptCloseRoleForm()}
         >
-          <DialogContent className="w-full sm:max-w-[900px] max-h-[85vh] p-0 gap-0 overflow-hidden flex flex-col">
-            <div className="px-5 py-4 border-b">
-              {/* A copy has a name but no uuid, so it is a new role being created
-                  and must not say "Update" — the heading is the main thing telling
-                  an admin whether they are about to change a role people hold. */}
-              <DialogTitle className="text-base font-semibold">
-                {editing?.uuid
-                  ? `${isSystemRole(editing) ? 'View' : 'Update'} role (${roleDisplayName(editing?.name)})`
-                  : editing
-                    ? `New role (from ${editing?.name || ''})`
-                    : 'New role'}
-              </DialogTitle>
+          <DialogContent
+            showCloseButton={false}
+            overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+            className="flex max-h-[min(88vh,860px)] w-[min(900px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+          >
+            {/* A bare line of text over a name box and a lot of white. It gets
+                the same head as the rest of them, and a line saying what a role
+                actually decides - which is the thing an admin is about to set. */}
+            <div className="flex items-start gap-3 border-b border-gray-100 px-6 pt-5 pb-4">
+              <span
+                aria-hidden="true"
+                className="flex size-10 flex-none items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <Ic n="shield" size={18} />
+              </span>
+              <div className="min-w-0 flex-1">
+                {/* A copy has a name but no uuid, so it is a new role being created
+                    and must not say "Update" — the heading is the main thing telling
+                    an admin whether they are about to change a role people hold. */}
+                <DialogTitle className="text-[17px] leading-tight font-semibold text-gray-900">
+                  {editing?.uuid
+                    ? `${isSystemRole(editing) ? 'View' : 'Update'} role (${roleDisplayName(editing?.name)})`
+                    : editing
+                      ? `New role (from ${editing?.name || ''})`
+                      : 'New role'}
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] text-gray-500">
+                  {editing && isSystemRole(editing)
+                    ? 'A built-in role. You can read what it allows, and duplicate it to make your own.'
+                    : 'Name it, then tick what anyone holding it can see and do.'}
+                </DialogDescription>
+              </div>
+              <button
+                type="button"
+                onClick={attemptCloseRoleForm}
+                aria-label="Close"
+                className="-mt-1 -mr-1.5 flex size-9 flex-none items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+              >
+                <Ic n="x" size={14} />
+              </button>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-5 pt-3 pb-5">
               <AddNewRole

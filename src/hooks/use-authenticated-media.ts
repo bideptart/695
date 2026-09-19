@@ -28,7 +28,11 @@ export const fetchAuthenticatedMediaObjectUrl = async (url: string, signal?: Abo
 
   const response = await fetchAuthenticatedMedia(url, { signal });
   if (!response.ok) {
-    throw new Error(`Failed to fetch media: ${response.status}`);
+    const error = new Error(`Failed to fetch media: ${response.status}`) as Error & {
+      status?: number;
+    };
+    error.status = response.status;
+    throw error;
   }
 
   const blob = await response.blob();
@@ -37,7 +41,17 @@ export const fetchAuthenticatedMediaObjectUrl = async (url: string, signal?: Abo
   return URL.createObjectURL(blob);
 };
 
-export const useAuthenticatedMediaUrl = (url: string, enabled = true) => {
+type AuthenticatedMediaRetryOptions = {
+  retryDelayMs?: number;
+  retryOnAnyError?: boolean;
+  retries?: number;
+};
+
+export const useAuthenticatedMediaUrl = (
+  url: string,
+  enabled = true,
+  { retries = 1, retryDelayMs, retryOnAnyError = false }: AuthenticatedMediaRetryOptions = {},
+) => {
   const requiresAuthentication = isProtectedMediaUrl(url);
   const query = useQuery({
     queryKey: ['authenticated-media', url],
@@ -45,13 +59,23 @@ export const useAuthenticatedMediaUrl = (url: string, enabled = true) => {
     enabled: Boolean(enabled && url && requiresAuthentication),
     staleTime: Infinity,
     gcTime: 30 * 60 * 1000,
-    refetchOnMount: false,
-    retry: 1,
+    /* A failed request must be tried again when the player is reopened. Call
+       recordings are written asynchronously, so the URL can legitimately be
+       present in the call log before the object exists in storage. */
+    refetchOnMount: true,
+    retry: (failureCount, error) => {
+      if (failureCount >= retries) return false;
+      if (retryOnAnyError) return true;
+
+      const status = Number((error as Error & { status?: number })?.status || 0);
+      return !status || status === 404 || status === 408 || status === 425 || status === 429 || status >= 500;
+    },
+    retryDelay: retryDelayMs,
   });
 
   return {
     ...query,
     data: requiresAuthentication ? query.data || '' : url,
-    isLoading: requiresAuthentication ? query.isLoading : false,
+    isLoading: requiresAuthentication ? query.isFetching : false,
   };
 };

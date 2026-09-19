@@ -1,7 +1,8 @@
 /* "Compare plan features", built from the plan records for whichever product
    tab is open. The columns are that product's visible plans, in the same
    order as the cards; the rows are read off the records. Every decision is in
-   src/lib/plan-compare.ts and unit-tested in tests/plan-compare-test.cjs.
+   src/lib/plan-parity.ts, which mirrors the reference comparison's sections
+   and resolves each row against the plan records.
 
    It is a real <table>: the plan names are column headers and the feature
    names are row headers, so a screen reader announces which plan a tick
@@ -11,7 +12,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check } from '@/assets/icons';
-import { buildCompare, compareRowCount, onlyDifferences, type CompareCell } from '@/lib/plan-compare';
+import { type CompareCell } from '@/lib/plan-compare';
+import { buildParity } from '@/lib/plan-parity';
 import {
   PRODUCT_NAME,
   TALK_TO_SALES_PATH,
@@ -36,7 +38,7 @@ const Cell = ({ cell }: { cell: CompareCell }) => {
         &ndash;<span className="sr-only">Not included</span>
       </span>
     );
-  return <span>{cell.text}</span>;
+  return <span className={cell.text === 'Add-on' ? 'pp-addon' : undefined}>{cell.text}</span>;
 };
 
 const CompareTable = ({
@@ -50,10 +52,19 @@ const CompareTable = ({
 }) => {
   const navigate = useNavigate();
   const [diffOnly, setDiffOnly] = useState(false);
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
   const shown = plansForProduct(plans || [], product);
-  const full = buildCompare(shown, cycle, popularUuid(shown));
-  const table = diffOnly ? onlyDifferences(full) : full;
-  const rows = compareRowCount(table);
+  const table = buildParity(shown, cycle, popularUuid(shown), product);
+  /* "Only show what differs" hides rows every plan answers the same way. */
+  const sections = table.sections
+    .map((sec) => ({
+      ...sec,
+      rows: diffOnly
+        ? sec.rows.filter((r) => new Set(r.cells.map((c) => (c.kind === 'text' ? `t:${c.text}` : c.kind))).size > 1)
+        : sec.rows,
+    }))
+    .filter((sec) => sec.rows.length);
+  const rows = sections.reduce((n, sec) => n + sec.rows.length, 0);
 
   if (!table.columns.length)
     return (
@@ -107,30 +118,47 @@ const CompareTable = ({
               ))}
             </tr>
           </thead>
-          {table.groups.map((group) => (
-            <tbody key={group.key}>
-              <tr className="pp-grouprow">
-                <th scope="colgroup" colSpan={table.columns.length + 1}>
-                  {group.label}
-                </th>
-              </tr>
-              {group.rows.map((row) => (
-                <tr key={row.key}>
-                  <th scope="row" className="pp-rowlabel">
-                    {row.label}
-                  </th>
-                  {row.cells.map((cell, i) => (
-                    <td
-                      key={table.columns[i]?.uuid || i}
-                      className={`pp-cell${table.columns[i]?.popular ? ' pp-cell--popular' : ''}`}
+          {sections.map((section) => {
+            const open = !closed[section.key];
+            return (
+              <tbody key={section.key}>
+                <tr className="pp-grouprow">
+                  <th scope="colgroup" colSpan={table.columns.length + 1}>
+                    <button
+                      type="button"
+                      className="pp-groupbtn"
+                      aria-expanded={open}
+                      onClick={() => setClosed((c) => ({ ...c, [section.key]: open }))}
                     >
-                      <Cell cell={cell} />
-                    </td>
-                  ))}
+                      <span className="pp-groupname">{section.title}</span>
+                      <span className="pp-groupcount">
+                        {section.have} of {section.total}
+                      </span>
+                      <span className="pp-groupmark" aria-hidden="true">
+                        {open ? '−' : '+'}
+                      </span>
+                    </button>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          ))}
+                {open &&
+                  section.rows.map((row) => (
+                    <tr key={row.key}>
+                      <th scope="row" className="pp-rowlabel">
+                        {row.label}
+                      </th>
+                      {row.cells.map((cell, i) => (
+                        <td
+                          key={table.columns[i]?.uuid || i}
+                          className={`pp-cell${table.columns[i]?.popular ? ' pp-cell--popular' : ''}`}
+                        >
+                          <Cell cell={cell} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+              </tbody>
+            );
+          })}
         </table>
       </div>
     </div>

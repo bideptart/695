@@ -52,6 +52,12 @@ export interface CreateNewContactProps {
    */
   defaultGroup?: { label: string; value: string } | null;
   hideCancelButton?: boolean;
+  /**
+   * Reports whether the form holds anything the person would mind losing, so
+   * whoever owns the drawer can ask before the X or an outside click throws it
+   * away. Same prop name the other "add new X" forms use.
+   */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export type ContactPrefill = Partial<

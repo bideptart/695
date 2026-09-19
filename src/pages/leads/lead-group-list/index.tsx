@@ -92,19 +92,27 @@ const LeadsGroupList: FC<any> = ({
       accessorKey: isLead ? 'leadCount' : 'contactCount',
       cell: ({ row }: { row: any }) => {
         const count = isLead ? row?.original?.leadCount : row?.original?.contactCount;
+        /* A count is a number, not a badge: a filled blue disc in the middle
+           of the column read as a status and made two rows of plain figures
+           impossible to compare. Quiet, right-aligned and still the way in. */
         return (
           <div
-            className="flex cursor-pointer items-center justify-center"
+            className="flex cursor-pointer items-center justify-start"
             onClick={() => handleNavigateToCallLogs(row?.original)}
+            title={isLead ? 'Open this group' : 'Open this contact group'}
           >
-            <div className="mcm-lg-count inline-flex items-center justify-center min-w-6 min-h-6 px-1.5 py-0.5 text-xs font-medium text-white bg-primary rounded-full">
-              {count}
-            </div>
+            <span
+              className={`mcm-lg-count text-sm tabular-nums ${
+                Number(count) > 0 ? 'font-semibold text-gray-900' : 'text-gray-400'
+              }`}
+            >
+              {Number(count) || 0}
+            </span>
           </div>
         );
       },
       meta: {
-        textAlign: 'center',
+        textAlign: 'left',
       },
     },
     {
@@ -172,7 +180,7 @@ const LeadsGroupList: FC<any> = ({
   };
 
   return (
-    <div className="mcm-lead-groups flex w-full min-h-0 flex-1 flex-col gap-2 p-3 sm:p-4">
+    <div className="mcm-lead-groups contacts-body flex w-full min-h-0 flex-1 flex-col gap-2 p-3 sm:p-4">
       <TableManager
         {...{
           columns,

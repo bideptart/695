@@ -21,7 +21,7 @@ import { meetingList } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Icon as IconComponent } from '@/assets/icons/icon';
 import { useDialpad } from '@/hooks/use-dialpad';
-import { BellOff, Check, CheckCheck, ChevronRight, X } from 'lucide-react';
+import { BellOff, Check, CheckCheck, ChevronRight, Trash2, X } from 'lucide-react';
 
 const ALL_FILTER = notificationFilters?.[0];
 
@@ -35,6 +35,31 @@ const dayGroup = (createdAt: string) => {
   if (date.isSame(now.clone().subtract(1, 'day'), 'day')) return 'Yesterday';
   if (date.isAfter(now.clone().subtract(7, 'days'))) return 'This week';
   return 'Earlier';
+};
+
+/* Hidden notifications live in this browser only: the server has no delete,
+   so the list would come back on the next refresh (and on another device).
+   The panel says so, and every hidden item can be brought back. */
+const hiddenKey = (uuid?: string) => `mcm.notifications.hidden.${uuid || 'me'}`;
+
+const readHidden = (uuid?: string): string[] => {
+  try {
+    const raw = window.localStorage.getItem(hiddenKey(uuid));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeHidden = (uuid: string | undefined, ids: string[]) => {
+  try {
+    /* Keep the newest few hundred: the list itself is capped, and an
+       ever-growing key would outlive every notification in it. */
+    window.localStorage.setItem(hiddenKey(uuid), JSON.stringify(ids.slice(-500)));
+  } catch {
+    /* A browser with storage blocked simply forgets on reload. */
+  }
 };
 
 const NotificationContent = ({ setNotificationState }: { setNotificationState: any }) => {
@@ -88,7 +113,13 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
   const isUnread = (notification: any) =>
     Boolean(notification?.unread) && !markedAll && !locallyRead.has(notification?._id);
 
-  const list: any[] = Array.isArray(notificationArr) ? notificationArr : [];
+  const [hidden, setHidden] = useState<string[]>(() => readHidden(user?.uuid));
+  const [lastHidden, setLastHidden] = useState<{ id: string; description: string } | null>(null);
+
+  const all: any[] = Array.isArray(notificationArr) ? notificationArr : [];
+  const hiddenSet = new Set(hidden);
+  const hiddenHere = all.filter((n: any) => hiddenSet.has(String(n?._id))).length;
+  const list: any[] = all.filter((n: any) => !hiddenSet.has(String(n?._id)));
 
   const filteredNotifications = useMemo(() => {
     const filterValues: string[] = notificationFilterValue?.value || ['all'];
@@ -118,6 +149,40 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
     setLocallyRead((prev) => new Set(prev).add(notification?._id));
     markReadNotification(notification?._id);
   };
+
+
+  const hide = (notification: any) => {
+    const id = String(notification?._id || '');
+    if (!id) return;
+    const next = [...hidden.filter((value) => value !== id), id];
+    setHidden(next);
+    writeHidden(user?.uuid, next);
+    setLastHidden({ id, description: String(notification?.description || 'Notification') });
+    /* Hiding something unread would leave the bell counting it for ever. */
+    if (isUnread(notification)) markOneRead(notification);
+  };
+
+  /* Clears the list on this device: every notification currently loaded is
+     hidden at once, and "Show them" brings the lot back. */
+  const hideAll = () => {
+    const ids = (Array.isArray(notificationArr) ? notificationArr : [])
+      .map((n: any) => String(n?._id || ''))
+      .filter(Boolean);
+    if (!ids.length) return;
+    const next = [...new Set([...hidden, ...ids])];
+    setHidden(next);
+    writeHidden(user?.uuid, next);
+    setLastHidden(null);
+    if (newCount > 0) markAllRead();
+  };
+
+  const unhide = (ids: string[]) => {
+    const next = hidden.filter((value) => !ids.includes(value));
+    setHidden(next);
+    writeHidden(user?.uuid, next);
+    setLastHidden(null);
+  };
+
 
   /* Stays open now. It used to close the window, so you never saw the list
      turn read. */
@@ -152,6 +217,17 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
             >
               <CheckCheck className="h-4 w-4" />
               Mark all as read
+            </button>
+          ) : null}
+          {list.length ? (
+            <button
+              type="button"
+              onClick={hideAll}
+              title="Hide every notification on this device"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <Trash2 className="h-4 w-4" />
+              Clear all
             </button>
           ) : null}
           <button
@@ -251,7 +327,7 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                   <DropdownMenuItem
                     key={filter?.label}
                     className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] ${
-                      active ? 'bg-primary/5 font-medium text-gray-900' : 'text-gray-700'
+                      active ? 'bg-primary/15 font-semibold text-primary' : 'text-gray-700'
                     }`}
                     onClick={() => setNotificationFilterValue(filter)}
                   >
@@ -267,6 +343,33 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
           </DropdownMenu>
         </div>
       </div>
+
+      {lastHidden ? (
+        <div className="flex items-center justify-between gap-3 border-b border-gray-100 bg-gray-50 px-5 py-2 text-[12.5px] text-gray-600">
+          <span className="truncate">Hidden on this device.</span>
+          <button
+            type="button"
+            onClick={() => unhide([lastHidden.id])}
+            className="shrink-0 font-semibold text-primary hover:underline"
+          >
+            Undo
+          </button>
+        </div>
+      ) : null}
+      {!lastHidden && hiddenHere > 0 ? (
+        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-2 text-[12.5px] text-gray-500">
+          <span className="truncate">
+            {hiddenHere} hidden on this device
+          </span>
+          <button
+            type="button"
+            onClick={() => unhide(hidden)}
+            className="shrink-0 font-semibold text-primary hover:underline"
+          >
+            Show them
+          </button>
+        </div>
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {notificationLoading && filteredNotifications?.length == 0 ? (
@@ -432,7 +535,7 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                       markOneRead(notification);
                     }
                   }}
-                  className={`relative mb-1.5 flex w-full cursor-pointer items-start gap-3.5 rounded-xl px-3.5 py-3.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
+                  className={`group/notif relative mb-1.5 flex w-full cursor-pointer items-start gap-3.5 rounded-xl px-3.5 py-3.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
                     unread ? 'bg-primary/[0.05] hover:bg-primary/[0.09]' : 'bg-white hover:bg-gray-50'
                   }`}
                 >
@@ -488,6 +591,18 @@ const NotificationContent = ({ setNotificationState }: { setNotificationState: a
                     {actionButton ? <div className="pt-2">{actionButton}</div> : null}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2">
+                    <button
+                      type="button"
+                      aria-label="Hide this notification"
+                      title="Hide this notification on this device"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        hide(notification);
+                      }}
+                      className="flex size-6 items-center justify-center rounded-md text-gray-400 opacity-0 transition-opacity hover:bg-gray-100 hover:text-gray-700 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary group-hover/notif:opacity-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                     {unread ? (
                       <span
                         className="mt-1.5 h-2 w-2 rounded-full bg-primary"

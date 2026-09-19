@@ -37,6 +37,12 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
 ) {
   const [showPassword, setShowPassword] = React.useState(false);
 
+  /* The message needs an id so the field can name it through
+     aria-describedby - a red border says "wrong" to people who can see it and
+     nothing at all to anybody else. */
+  const errorId = `${React.useId().replace(/:/g, '')}-error`;
+  const errorText = typeof error === 'string' ? error : error ? String(error) : '';
+
   const isSearchInput =
     typeof props.placeholder === 'string' && props.placeholder.toLowerCase().includes('search');
 
@@ -71,6 +77,9 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
             autoComplete="off"
             type={!showPassword ? type : 'text'}
             data-slot="input"
+            aria-invalid={errorText ? true : undefined}
+            aria-required={required || undefined}
+            aria-describedby={errorText ? errorId : undefined}
             className={cn(
               'border normal-case focus:outline-none disabled:bg-gray-300 disabled:text-slate-500 disabled:border-gray-200 disabled:shadow-none text-gray-700 placeholder:text-gray-700 bg-white shadow-sm text-sm  rounded-xl w-full px-3 min-h-10',
               error
@@ -95,6 +104,15 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
           />
         </div>
       </div>
+      {/* The message in words, under the field. It used to live only in the
+          tooltip on that red icon, which means it could not be read at all
+          without a mouse - and the red border on its own is a colour and
+          nothing more. The tooltip stays for the long ones. */}
+      {errorText ? (
+        <p id={errorId} className="text-xs leading-snug text-red-600">
+          {errorText}
+        </p>
+      ) : null}
     </div>
   );
 });

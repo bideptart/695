@@ -274,10 +274,29 @@ const Home = () => {
           {/* ── setup strip ─────────────────────────────────────────────────── */}
           {setupReady && setupDone < setupSteps.length ? (
             <section className="ops-setup h4-span-12 h3-rise" aria-label="Setup">
+              {/* The count as a ring: four steps, and how far round you are. */}
               <div className="ops-setup-title">
-                <span>Setup</span>
-                <span className="ops-chip">
-                  {setupDone}/{setupSteps.length}
+                <span className="ops-setup-ring" aria-hidden="true">
+                  <svg viewBox="0 0 36 36">
+                    <circle className="ops-ring-track" cx="18" cy="18" r="15.5" />
+                    <circle
+                      className="ops-ring-fill"
+                      cx="18"
+                      cy="18"
+                      r="15.5"
+                      style={{
+                        strokeDasharray: `${
+                          (setupDone / Math.max(1, setupSteps.length)) * 97.4
+                        } 97.4`,
+                      }}
+                    />
+                  </svg>
+                </span>
+                <span className="ops-setup-words">
+                  <span className="ops-setup-word">Setup</span>
+                  <span className="ops-setup-count">
+                    {setupDone} / {setupSteps.length}
+                  </span>
                 </span>
               </div>
               <span className="ops-setup-rule" aria-hidden="true" />
@@ -291,7 +310,7 @@ const Home = () => {
                       aria-label={`${step.label}${step.done ? ', done' : ', not done yet'}`}
                     >
                       <span className="ops-check" aria-hidden="true">
-                        {step.done ? <Ic n="check" size={11} /> : null}
+                        {step.done ? <Ic n="check" size={10} /> : null}
                       </span>
                       {step.label}
                     </button>
@@ -301,6 +320,7 @@ const Home = () => {
               {nextSetup ? (
                 <button type="button" className="ops-link" onClick={() => navigate(nextSetup.to)}>
                   Continue setup
+                  <Ic n="arrow-out" size={13} />
                 </button>
               ) : null}
             </section>

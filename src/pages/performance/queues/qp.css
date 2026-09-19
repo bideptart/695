@@ -268,9 +268,9 @@
   cursor: pointer;
 }
 .qp-range-item.is-on {
-  background: #eef2ff;
-  color: #2b59f5;
-  font-weight: 700;
+  background: #dde7fb;
+  color: #1d4ed8;
+  font-weight: 600;
 }
 .qp-switch {
   display: inline-flex;

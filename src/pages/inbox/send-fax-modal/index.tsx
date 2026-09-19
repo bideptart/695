@@ -4,6 +4,7 @@ import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
 import { cn, formatFileSize, getEnv, handleAlert } from '@/lib/utils';
 import { mediaUploadUrl, sendFax } from '@/services/api';
+import { readPdfPageCount } from '@/lib/pdf-page-count';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, Upload, X } from 'lucide-react';
@@ -58,6 +59,9 @@ const SendFaxModal = ({
   const { user } = useUser();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [faxFile, setFaxFile] = useState<File | null>(null);
+  /* Null means "could not be read", which is a different answer from a number
+     and is shown as such rather than being rounded down to one page. */
+  const [pageCount, setPageCount] = useState<number | null>(null);
   const [fileError, setFileError] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -106,6 +110,7 @@ const SendFaxModal = ({
 
   const clearFile = () => {
     setFaxFile(null);
+    setPageCount(null);
     setFileError('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -129,6 +134,9 @@ const SendFaxModal = ({
 
     setFileError('');
     setFaxFile(file);
+    /* Counted here rather than at send time so the number is on screen next to
+       the file, where somebody can see it is wrong before paying for it. */
+    readPdfPageCount(file).then(setPageCount);
   };
 
   const uploadFaxFile = async (file: File) => {
@@ -172,7 +180,12 @@ const SendFaxModal = ({
         from: normalizePhoneNumber(values?.from?.value),
         to: normalizePhoneNumber(values?.to),
         mediaUrl,
-        pageCount: 1,
+        /* The real count. This was hard-coded to 1, and the server bills
+           `fax_rate * pageCount`, so every multi-page fax was charged as a
+           single page and the thread said "1 page" for all of them. A file we
+           cannot count still has to send something the server accepts (a
+           positive integer), and the composer says so above the button. */
+        pageCount: pageCount && pageCount > 0 ? pageCount : 1,
         storePreview: true,
         previewFormat: 'pdf',
       });
@@ -255,7 +268,12 @@ const SendFaxModal = ({
             </span>
             <span className="min-w-0 flex-1">
               <span className="mcm-doc-name block">{faxFile.name}</span>
-              <span className="mcm-doc-sub block">{formatFileSize(faxFile.size)} · PDF</span>
+              <span className="mcm-doc-sub block">
+                {formatFileSize(faxFile.size)} · PDF ·{' '}
+                {pageCount === null
+                  ? 'page count unavailable'
+                  : `${pageCount} page${pageCount === 1 ? '' : 's'}`}
+              </span>
             </span>
             <button
               type="button"
@@ -320,7 +338,11 @@ const SendFaxModal = ({
 
       <div className="mcm-composer">
         <div className="mcm-composer-foot" style={{ marginTop: 0 }}>
-          <span>A fax is one PDF. Attach it above, then send.</span>
+          <span>
+            {faxFile && pageCount === null
+              ? 'A fax is one PDF. This one\u2019s page count could not be read, so it will be sent as a single page - check your bill if it is longer.'
+              : 'A fax is one PDF. Attach it above, then send. Faxes are charged per page.'}
+          </span>
           <span className="ml-auto flex items-center gap-2">
             <button
               type="button"

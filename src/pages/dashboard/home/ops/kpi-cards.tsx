@@ -129,7 +129,7 @@ const KpiCards = ({ range, timeZone }: { range: Range; timeZone: string }) => {
       key: 'aht',
       label: 'Avg handle time',
       icon: 'clock',
-      tone: 'violet',
+      tone: 'green',
       value: now.isPending ? null : now.avgHandleSec,
       pending: now.isPending,
       format: (n) => formatSecsToClock(Math.round(n)),
@@ -147,7 +147,7 @@ const KpiCards = ({ range, timeZone }: { range: Range; timeZone: string }) => {
       key: 'talk',
       label: 'Talk time',
       icon: 'headset',
-      tone: 'green',
+      tone: 'violet',
       value: curTalk,
       pending: now.isPending,
       format: (n) => minutesText(n),
@@ -227,7 +227,13 @@ const KpiCards = ({ range, timeZone }: { range: Range; timeZone: string }) => {
             {deltaChip(card.delta)}
           </div>
           <p className="ops-kpi-sub">
-            {card.previous ? (card.previous.startsWith('no ') ? `Nothing to compare: ${card.previous}` : `vs ${card.previous}`) : ' '}
+            {card.previous
+              ? card.previous.startsWith('no ')
+                ? /* "No answered calls yesterday" - the old line led with
+                     "Nothing to compare:" and then ran out of card. */
+                  card.previous.charAt(0).toUpperCase() + card.previous.slice(1)
+                : `vs ${card.previous}`
+              : ' '}
           </p>
           {card.spark ? (
             <Spark values={card.spark.values} labels={labels} format={card.spark.format} tone={card.tone} note={note} />

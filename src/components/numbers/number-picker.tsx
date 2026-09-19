@@ -36,7 +36,19 @@ export interface PickableNumber {
     region_name?: string | null;
     /** True when it came off our own shelf rather than a carrier search. */
     from_inventory?: boolean;
+    /** Carrier feature codes, e.g. voice_in, sms_out. */
+    features?: string[] | null;
 }
+
+// Carrier feature codes as the customer reads them.
+const featureNames = (numbers: PickableNumber[]): string[] => {
+    const codes = new Set(numbers.flatMap((n) => (Array.isArray(n.features) ? n.features : [])));
+    const out: string[] = [];
+    if ([...codes].some((c) => c.startsWith('voice'))) out.push('Voice calls');
+    if ([...codes].some((c) => c.startsWith('sms'))) out.push('SMS');
+    if ([...codes].some((c) => c === 't38' || c.startsWith('fax'))) out.push('Fax');
+    return out;
+};
 
 export interface PickableOption {
     label: string;
@@ -68,6 +80,18 @@ interface NumberPickerProps {
     countries?: PickableOption[];
     selectedCountry?: string;
     onCountryChange?: (value: string) => void;
+
+    /* The states we hold stock in. Without one the shelf spreads its answer one
+       number per state, which is a good sample but a poor shopping list - a
+       business buying several numbers wants them in one place. Selecting a state
+       narrows the list to it. Rendered only when there is more than one to pick
+       between, for the same reason as `countries`. */
+    regions?: PickableOption[];
+    selectedRegion?: string;
+    onRegionChange?: (value: string) => void;
+    regionLabel?: string;
+    /** The "no state chosen" option's label. */
+    regionAnyLabel?: string;
 
     types?: PickableOption[];
     selectedType?: PickableOption | null;
@@ -102,6 +126,11 @@ const NumberPicker = ({
     countries = [],
     selectedCountry = '',
     onCountryChange,
+    regions = [],
+    selectedRegion = '',
+    onRegionChange,
+    regionLabel = 'State',
+    regionAnyLabel = 'A spread across every state we hold',
     types,
     selectedType = null,
     onTypeChange,
@@ -155,7 +184,34 @@ const NumberPicker = ({
                     </label>
                 ) : null}
 
-                {types && types.length > 0 ? (
+                {regions.length > 1 && onRegionChange ? (
+                    <label className="gs-field">
+                        <span>{regionLabel}</span>
+                        <select
+                            className="mcm-field"
+                            value={selectedRegion}
+                            onChange={(e) => onRegionChange(e.target.value)}
+                        >
+                            <option value="">{regionAnyLabel}</option>
+                            {regions.map((r) => (
+                                <option key={r.value} value={r.value}>
+                                    {r.label}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                ) : null}
+
+                {/* One type on sale: state it and its features instead of offering a one-button choice. */}
+                {types && types.length === 1 ? (
+                    <div className="gs-question">
+                        <div className="gs-q">Number type</div>
+                        <p className="gs-sub">
+                            <strong>{types[0].label}</strong>
+                            {featureNames(numbers).map((f) => ` · ${f}`).join('')}
+                        </p>
+                    </div>
+                ) : types && types.length > 1 ? (
                     <div className="gs-question">
                         <div className="gs-q">Number type</div>
                         <div className="gs-picks">

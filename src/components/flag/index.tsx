@@ -24,13 +24,20 @@ export const toFlagNumber = (value: unknown): string => {
 const Flag = ({
   phoneNumber = '',
   className = '',
+  countryCode: explicitCountryCode = '',
 }: {
-  phoneNumber: string | undefined;
+  phoneNumber?: string | undefined;
   className?: string;
+  /* For places that know the country but have no number to derive it from -
+     the fax offer says "United States" before any number exists. Passing a
+     made-up number to get a flag would be a lie in the source. */
+  countryCode?: string;
   width?: number | undefined;
   height?: number | undefined;
 }) => {
   const countryCode = useMemo(() => {
+    if (explicitCountryCode) return explicitCountryCode.toUpperCase();
+
     try {
       if (phoneNumber && phoneNumber.startsWith('+')) {
         return parsePhoneNumber(phoneNumber)?.country || '';
@@ -40,7 +47,7 @@ const Flag = ({
     }
 
     return '';
-  }, [phoneNumber]);
+  }, [explicitCountryCode, phoneNumber]);
 
   if (!countryCode) return null;
 

@@ -251,6 +251,44 @@
   font-weight: 700;
   letter-spacing: -0.035em;
 }
+
+/* The heading and its (i) sit on one line; the icon keeps the heading's
+   baseline rather than stretching the row. */
+.mcm-page .page-head h1.page-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcm-page .page-infotip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-4, #94a3b8);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.mcm-page .page-infotip:hover,
+.mcm-page .page-infotip[data-state='delayed-open'],
+.mcm-page .page-infotip[data-state='instant-open'] {
+  background: color-mix(in oklab, var(--primary) 12%, #ffffff);
+  color: var(--primary);
+}
+.mcm-page .page-infotip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.mcm-page .page-infotip svg {
+  width: 16px;
+  height: 16px;
+}
 .mcm-page .page-head p {
   margin: 3px 0 0;
   font-size: 13px;
@@ -360,6 +398,139 @@
 }
 
 /* ---- panel card ---- */
+/* Whatever the page carries beside its table - the setup guide on People -
+   stands clear of the card below it. */
+/* The bar under a Directory table. Same shell as the one the Contacts table
+   already had, so the two read as one control rather than two designs. */
+.mcm-page .dir-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.mcm-page .dir-pager-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.mcm-page .dir-pager-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.mcm-page .dir-pager-size select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mcm-page .dir-pager-count {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.mcm-page .dir-pager-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.mcm-page .dir-pager-refresh:hover {
+  background: var(--surface-2);
+  color: var(--primary);
+}
+.mcm-page .dir-pager-refresh svg {
+  width: 15px;
+  height: 15px;
+}
+.mcm-page .dir-pager-refresh svg.is-spinning {
+  animation: dirPagerSpin 0.9s linear infinite;
+}
+@keyframes dirPagerSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mcm-page .dir-pager-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mcm-page .dir-pager-steps button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.mcm-page .dir-pager-steps button:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  color: var(--primary);
+}
+/* A step you cannot take still has to look like a step. At 0.4 the four
+   arrows on a single-page list faded into the bar and read as missing. */
+.mcm-page .dir-pager-steps button:disabled {
+  background: var(--surface-2);
+  color: var(--ink-4);
+  opacity: 1;
+  cursor: not-allowed;
+}
+.mcm-page .dir-pager-steps button svg {
+  width: 15px;
+  height: 15px;
+}
+.mcm-page .dir-pager-page {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.mcm-page .page-aside {
+  margin-bottom: 20px;
+}
+/* how many queues a person answers, with the names on hover */
+.mcm-page .mcm-queue-count {
+  display: inline-flex;
+  min-width: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+}
+
 .mcm-page .panel-card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1639,6 +1810,43 @@
   border-color: var(--accent-edge);
   color: var(--accent-ink);
 }
+/* A figure is not a control. These read-only counts borrowed the filter
+   chip's shell - a border, a fill and a hover that turns it accent blue - so
+   every one of them looked like a button you could press, and pressing did
+   nothing. Plain text, with the number carrying the weight. */
+.mcm-page .mcm-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mcm-page .mcm-stat:hover {
+  color: var(--ink-3);
+}
+.mcm-page .mcm-stat .num {
+  color: var(--ink);
+  font-weight: 700;
+}
+/* the live one keeps its colour, as a dot rather than a pill */
+.mcm-page .mcm-stat.is-live .num {
+  color: var(--live, #17b26a);
+}
+.mcm-page .mcm-stat.is-live::before {
+  content: '';
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--live, #17b26a);
+}
+
 .mcm-page .fchip.live {
   background: var(--live-wash);
   border-color: transparent;
@@ -1731,6 +1939,11 @@
   padding: 9px 12px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
+  /* The heading row sits on its own tint, the way the Contacts table already
+     did. Every other Directory table drew its headings straight onto white, so
+     the row of labels and the first row of data shared a surface and the two
+     ran together. */
+  background: var(--surface-2);
 }
 .mcm-page td {
   padding: 11px 12px;
@@ -2120,7 +2333,8 @@
 .mcm-page .scrim {
   position: fixed;
   inset: 0;
-  background: rgba(13, 21, 38, 0.45);
+  background: rgba(2, 6, 23, 0.3);
+  backdrop-filter: blur(1px);
   z-index: 120;
   animation: mcmp-fade 0.16s ease;
 }
@@ -2132,27 +2346,36 @@
     opacity: 1;
   }
 }
+/* A record opens in the middle of the screen, like every other window in the
+   product, rather than sliding in against the right edge with the row you came
+   from still half-lit behind it. One change here moves all three: the person,
+   the location and the contact. */
 .mcm-page .drw {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(580px, 94vw);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(580px, calc(100vw - 2rem));
+  max-height: min(88vh, 820px);
+  border: 1px solid rgba(203, 213, 225, 0.8);
+  border-radius: 16px;
   background: var(--surface);
   z-index: 130;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-lg);
-  border-left: 1px solid var(--line);
-  animation: mcmp-slidein 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  overflow: hidden;
+  box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.35);
+  animation: mcmp-slidein 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 @keyframes mcmp-slidein {
   from {
-    transform: translateX(24px);
+    transform: translate(-50%, -48%) scale(0.98);
     opacity: 0.6;
   }
   to {
-    transform: none;
+    /* Not `none`: the window is centred BY its transform, so clearing it at
+       the end of the animation would drop it to the bottom-right. */
+    transform: translate(-50%, -50%) scale(1);
     opacity: 1;
   }
 }
@@ -5584,10 +5807,16 @@
    directory shells, so it needs the page title the shell would have given it.
    Same type scale as `.page-head` so the two read as one product.
    ============================================================ */
+/* No white band behind the heading. Locations, Roles, People and the rest put
+   their title straight onto the page and let the table be the only white
+   surface; this page painted its head white with a rule under it, which is the
+   difference you see when the two are put side by side. The gutter is the
+   shared 26px so the title, the filters and the table all share one left
+   edge. */
 .mcm-page .contacts-page-head {
-  padding: 18px 16px 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  padding: 22px 26px 14px;
+  border-bottom: 0;
+  background: transparent;
   flex: none;
 }
 .mcm-page .contacts-page-head h1 {
@@ -5596,6 +5825,227 @@
   font-weight: 700;
   letter-spacing: -0.035em;
 }
+/* The Contacts filter row sits on the page like .tbar does everywhere else,
+   rather than inside a white band of its own. Same 16px gutter as the heading
+   above it, so the two line up. */
+.mcm-page .contacts-tbar {
+  padding: 0 26px 14px;
+}
+/* The groups table: five columns that had no widths, so the browser shared the
+   room out by content and left a gulf between the group name and its count,
+   with the two action buttons floating in the middle of a column of their own.
+   Widths are set where the content is predictable and the name takes what is
+   left; figures and actions sit at the right where they can be compared and
+   reached. */
+.mcm-page .mcm-lead-groups table th:nth-child(1),
+.mcm-page .mcm-lead-groups table td:nth-child(1) {
+  width: 150px;
+  white-space: nowrap;
+}
+.mcm-page .mcm-lead-groups table th:nth-child(2),
+.mcm-page .mcm-lead-groups table td:nth-child(2) {
+  width: auto;
+}
+.mcm-page .mcm-lead-groups table th:nth-child(3),
+.mcm-page .mcm-lead-groups table td:nth-child(3) {
+  width: 130px;
+}
+.mcm-page .mcm-lead-groups table th:nth-child(4),
+.mcm-page .mcm-lead-groups table td:nth-child(4) {
+  width: 220px;
+}
+/* Every column reads from the same left edge, headings included. Pushing the
+   count and the buttons to the right made two columns start where the others
+   finished, so the eye had to jump about the row to read one record. The
+   shared table centres any column called "action" by default, which is why the
+   heading is stated here too. */
+.mcm-page .mcm-lead-groups table th:nth-child(5),
+.mcm-page .mcm-lead-groups table td:nth-child(5) {
+  width: 110px;
+  text-align: left !important;
+}
+.mcm-page .mcm-lead-groups table td:nth-child(5) > span {
+  justify-content: flex-start;
+}
+/* rows the same height as the other Directory tables */
+.mcm-page .mcm-lead-groups table td {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+/* the table keeps the same left edge as the two rows above it */
+.mcm-page .contacts-body {
+  padding: 0 26px 26px !important;
+}
+
+/* One scrollbar, not two. The table had its own scrolling box inside a page
+   that could not scroll, so a long list was read through a letterbox with the
+   pagination pinned under it and the page itself frozen. The page scrolls now
+   and the table is simply as tall as its rows; the column headings stay put on
+   the way down, which is the one thing the inner box was doing for us. */
+.mcm-page:has(.contacts-body) {
+  height: auto !important;
+  min-height: 100%;
+  overflow-y: auto !important;
+}
+/* Every wrapper between the page and the table was `flex-1 min-h-0` inside a
+   full-height column, which is what pinned the card to the viewport and left
+   the rows to scroll inside it. They size to their content now, so the column
+   grows and the page is the thing that scrolls. */
+.mcm-page:has(.contacts-body) > div,
+.mcm-page:has(.contacts-body) > div > div {
+  min-height: 0;
+  flex: 0 0 auto;
+}
+.mcm-page .contacts-body {
+  min-height: 0;
+  flex: 0 0 auto;
+}
+.mcm-page .contacts-body .table-scroll,
+.mcm-page .contacts-body .table-scroll > div {
+  height: auto !important;
+  max-height: none !important;
+  flex: 0 0 auto;
+  overflow: visible !important;
+}
+.mcm-page .contacts-body .table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface-2, #f8fafc);
+}
+/* That card keeps its content visible so the headings can stick, which means
+   the corners have to be drawn on the headings themselves - otherwise the grey
+   row runs square across a card with a 12px radius. */
+.mcm-page .contacts-body .table-scroll thead tr:first-child th:first-child {
+  border-top-left-radius: 11px;
+}
+.mcm-page .contacts-body .table-scroll thead tr:first-child th:last-child {
+  border-top-right-radius: 11px;
+}
+/* the rounded card would otherwise clip the headings as they stick */
+.mcm-page .contacts-body .table-scroll {
+  isolation: isolate;
+}
+
+/* The two views of the contact book, as a segmented switch. Same colours as
+   a selected row in the People page menus, so "this is the one you are on"
+   looks the same wherever it is said. */
+.mcm-page .contacts-viewtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.mcm-page .contacts-viewtabs button {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-page .contacts-viewtabs button:hover {
+  color: var(--ink);
+}
+.mcm-page .contacts-viewtabs button.is-on {
+  background: var(--surface);
+  color: var(--primary, #1d4ed8);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.mcm-page .contacts-viewtabs button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* The Contacts toolbar, sized like every other Contacts page.
+   It used to run its own 40px scale - a 14px search box with a 14px radius
+   between 40px buttons - while People, Groups, Roles, Locations, Favourites
+   and Blocked all use the 30px chip. Same controls, same behaviour; only the
+   measurements move, and they move together so the row stays aligned. */
+.mcm-page .contacts-toolbar {
+  gap: 8px;
+}
+.mcm-page .contacts-toolbar input {
+  height: 30px;
+  min-height: 30px;
+  border-radius: 8px;
+  border-color: var(--line);
+  font-size: 12px;
+  padding-left: 30px;
+}
+.mcm-page .contacts-toolbar input::placeholder {
+  font-size: 12px;
+}
+/* the magnifier that sits inside the search box */
+.mcm-page .contacts-toolbar input + div svg,
+.mcm-page .contacts-toolbar > div > div > svg,
+.mcm-page .contacts-toolbar div[class*='inset-y-0'] svg {
+  width: 13px;
+  height: 13px;
+}
+.mcm-page .contacts-toolbar button {
+  height: 30px;
+  min-height: 30px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+/* upload / export are square icon buttons, so width follows height */
+.mcm-page .contacts-toolbar button:has(svg):not(:has(span)) {
+  width: 30px;
+  min-width: 30px;
+  max-width: 30px;
+  max-height: 30px;
+  padding: 0;
+}
+.mcm-page .contacts-toolbar button svg {
+  width: 15px;
+  height: 15px;
+}
+/* Upload and Export: the fill and the glyph are stated here rather than left
+   to utility classes, which were being out-ranked - hovering turned the button
+   blue and took the icon with it, so it read as the icon disappearing. */
+.mcm-page .contacts-toolbar button:has(svg):not(:has(span)) {
+  border: 1px solid var(--primary);
+  background: var(--surface);
+  color: var(--primary);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-page .contacts-toolbar button:has(svg):not(:has(span)):hover {
+  background: var(--primary);
+  color: #ffffff;
+  opacity: 1;
+}
+.mcm-page .contacts-toolbar button:has(svg):not(:has(span)):hover svg {
+  color: #ffffff;
+  stroke: currentColor;
+  opacity: 1;
+}
+/* The search field wears the same magnifier as the chip on every other
+   Directory page: 13px and grey, not a 20px glyph in body ink. */
+.mcm-page .contacts-toolbar input {
+  padding-left: 28px;
+}
+.mcm-page .contacts-toolbar > div > div > span > svg,
+.mcm-page .contacts-toolbar span[class*='inset-y-0'] svg {
+  width: 13px !important;
+  height: 13px !important;
+  color: var(--ink-4);
+}
+
 .mcm-page .contacts-page-head p {
   margin: 3px 0 0;
   font-size: 13px;
@@ -5710,7 +6160,9 @@
 
 .mcm-page .mcm-people-table th {
   padding: 11px 10px;
-  background: var(--surface);
+  /* Was white, which is what kept this one table's headings on the same
+     surface as its rows while every other table now tints them. */
+  background: var(--surface-2);
 }
 .mcm-page .mcm-people-table td {
   padding: 11px 10px;

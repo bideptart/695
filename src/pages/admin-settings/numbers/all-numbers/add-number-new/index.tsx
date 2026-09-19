@@ -25,6 +25,8 @@ import { GETSCHEMA, initialState, packageName } from '../constants';
 import CreateNewAddress from '../../identities-and-address-page-layout/addresses/create-new-address';
 import Loader from '@/components/custom/loader';
 import { toast } from 'react-toastify';
+import { useGetMyPlanDetails } from '@/hooks/common';
+import { buildFaxBillingDetails } from '@/lib/fax-pricing';
 
 const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
   const [currentStep, setCurrentStep] = useState(1);
@@ -91,7 +93,7 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
     name: ['virtualNumbers', 'groupId', 'quantity', 'numberType', 'location'],
   });
 
-  const { data: billingDetails } = useQuery({
+  const { data: voiceBillingDetails } = useQuery({
     queryKey: ['getDIDBillingDetails', numberType?.label, location?.value],
     queryFn: () =>
       getDIDBillingDetails({
@@ -100,9 +102,33 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
       }),
     select: (data) => data?.data?.data?.result?.rows,
     /* Fetched as soon as the country and type are known, so the table on step 1
-       can quote the price the checkout will charge (the same source, no drift). */
-    enabled: !!numberType?.label && !!location?.value,
+       can quote the price the checkout will charge (the same source, no drift).
+       Never in fax mode: this endpoint prices the VOICE package, and asking it
+       about a country we only sell fax in throws on the server rather than
+       returning nothing. */
+    enabled: !!numberType?.label && !!location?.value && !isFaxNumber,
   });
+
+  /* The plan's own dates, for the prorated share of a fax number's first month.
+     Shares its query key with the rest of the app, so this is a cache read
+     wherever the plan has already been fetched. */
+  const { data: planDetails } = useGetMyPlanDetails(undefined, isFaxNumber);
+
+  /* A fax number is not sold out of the voice package, so it cannot be priced
+     from one. Same shape, different source: the country row the fax country
+     list already returned. */
+  const faxBillingDetails = useMemo(
+    () =>
+      buildFaxBillingDetails({
+        location,
+        numberTypeValue: numberType?.value,
+        planDuration: planDetails?.current_plan_details?.plan_duration,
+        planExpirationDate: planDetails?.current_plan_details?.plan_expiration_date,
+      }),
+    [location, numberType?.value, planDetails],
+  );
+
+  const billingDetails = isFaxNumber ? faxBillingDetails : voiceBillingDetails;
 
   const { mutateAsync: mutateUploadProofs, isPending: isUploadProofPending } = useMutation({
     mutationKey: ['uploadIdentityProof'],
