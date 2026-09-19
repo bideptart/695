@@ -15,7 +15,10 @@ import {
   UserCheck,
   Wrench,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Input } from '@/components/ui/input';
 import { FormattedMessage } from '@/components/captain/FormattedMessage';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
@@ -97,7 +100,12 @@ const Tile = ({ label, value }: { label: string; value: string }) => (
 );
 
 const CaptainPlayground = () => {
-  const { assistants, selectedId: assistantId, selectAssistant } = useSelectedAssistant();
+  const {
+    assistants,
+    selectedId: assistantId,
+    selectAssistant,
+    isLoading: isLoadingAssistants,
+  } = useSelectedAssistant();
   const [mode, setMode] = useState<Mode>('chat');
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
@@ -108,12 +116,34 @@ const CaptainPlayground = () => {
   const voice = useVoiceTest(assistantId || null);
   const assistantName = assistants.find((a) => a.id === assistantId)?.name || '—';
 
-  const handleSelectAssistant = (id: string) => {
-    if (id === assistantId) return;
+  /* Switching assistant clears the transcript, which is the one thing on this
+     screen you cannot get back - somebody twenty turns into a comparison would
+     lose the half they were comparing against. Ask first, and only when there
+     is something to lose. */
+  const [pendingAssistantId, setPendingAssistantId] = useState('');
+
+  const applyAssistant = (id: string) => {
     selectAssistant(id);
     setMessages([]);
     setError('');
     setSayHint('');
+  };
+
+  const { attemptClose: attemptSwitchAssistant, discardConfirmProps: switchConfirmProps } =
+    useDiscardConfirm({
+      isDirty: messages.length > 0,
+      onClose: () => {
+        if (pendingAssistantId) applyAssistant(pendingAssistantId);
+        setPendingAssistantId('');
+      },
+      headerText: 'Switch assistant?',
+      message: 'This clears the conversation you have been testing.',
+    });
+
+  const handleSelectAssistant = (id: string) => {
+    if (id === assistantId) return;
+    setPendingAssistantId(id);
+    attemptSwitchAssistant();
   };
 
   useEffect(() => {
@@ -212,7 +242,7 @@ const CaptainPlayground = () => {
               align="start"
             />
             <span className="rounded-md bg-sky-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary dark:bg-sky-900/40">
-              {mode === 'voice' ? 'Voice agent' : 'Chat agent'}
+              {mode === 'voice' ? 'Voice assistant' : 'Chat assistant'}
             </span>
           </div>
 
@@ -345,13 +375,37 @@ const CaptainPlayground = () => {
             <div className="mt-5 flex flex-col items-center text-center">
               <div className="flex items-center gap-2 text-base font-semibold text-gray-900 dark:text-gray-100">
                 <span
-                  className={`size-2.5 rounded-full ${assistantId ? 'bg-emerald-500' : 'bg-gray-300'}`}
+                  className={`size-2.5 rounded-full ${
+                    isLoadingAssistants
+                      ? 'bg-amber-400'
+                      : assistantId
+                        ? 'bg-emerald-500'
+                        : 'bg-gray-300'
+                  }`}
                 />
-                {isSending ? 'Typing…' : assistantId ? 'Ready to test' : 'No assistant'}
+                {isLoadingAssistants
+                  ? 'Loading assistants…'
+                  : isSending
+                    ? 'Typing…'
+                    : assistantId
+                      ? 'Ready to test'
+                      : 'No assistant yet'}
               </div>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Type a message the way a customer would.
+                {isLoadingAssistants
+                  ? 'One moment.'
+                  : assistantId
+                    ? 'Type a message the way a customer would.'
+                    : 'Build an assistant first, then come back and test it here.'}
               </p>
+              {!isLoadingAssistants && !assistantId && (
+                <Link
+                  to="/admin-settings/captain/assistants"
+                  className="mt-3 text-sm font-semibold text-primary hover:underline"
+                >
+                  Create an assistant
+                </Link>
+              )}
               <div className="mt-5 flex w-full gap-2">
                 <Input
                   type="text"
@@ -371,6 +425,7 @@ const CaptainPlayground = () => {
                   variant="primary"
                   onClick={() => handleSend()}
                   disabled={!input.trim() || isSending || !assistantId}
+                  aria-label="Send message"
                 >
                   <Send className="size-4" />
                 </Button>
@@ -492,7 +547,7 @@ const CaptainPlayground = () => {
                             {m.sources.map((s) => (
                               <span
                                 key={s.id}
-                                title={`Similarity ${s.score}`}
+                                title={`How closely this matched: ${s.score} out of 1`}
                                 className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
                               >
                                 <BookOpen className="size-3" />
@@ -547,6 +602,14 @@ const CaptainPlayground = () => {
           </div>
         </div>
       </div>
+
+      {/* The hook's defaults say "Discard" / "Keep editing", which are a form's
+          words. Nothing is being edited here - you are leaving a conversation. */}
+      <AlertConfirm
+        {...switchConfirmProps}
+        confirmBtnText="Switch assistant"
+        closeBtnText="Stay here"
+      />
     </div>
   );
 };
