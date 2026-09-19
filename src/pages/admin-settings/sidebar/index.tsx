@@ -571,7 +571,9 @@ const Sidebar = () => {
 
       <div className="hidden h-full min-h-0 overflow-y-auto overflow-x-hidden lg:flex lg:flex-col">
         <div className="mcm-adminnav-search">
-          <Icon name={'SearchLine' as IconType} className="h-4 w-4" />
+          {/* 15px, not 16: the same size the hub's search field and the
+              header's use. At 16 this mark read as the heavy one of the three. */}
+          <Icon name={'SearchLine' as IconType} className="h-[15px] w-[15px]" />
           <input
             value={navSearch}
             onChange={(event) => setNavSearch(event.target.value)}

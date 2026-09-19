@@ -4537,7 +4537,9 @@
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface-2);
-  color: var(--ink-3);
+  /* The mark inherits this. --ink-3 made it the darkest of the three search
+     marks on screen; the hub's sits in --ink-4. */
+  color: var(--ink-4);
 }
 /* The mark and the field are flex siblings, and the field takes the free space.
    Nothing held the mark's size, so in a rail this narrow it was squeezed towards
