@@ -16,6 +16,7 @@ import { durationMap } from '../admin-settings/billing/constants';
 import Loader from '@/components/custom/loader';
 import { useOrganization } from '@/hooks/use-organisation';
 import { getPlanDidCountries } from '@/lib/did-countries';
+import { Turnstile } from '@/hooks/use-turnstile';
 export interface ITaxCalculationResult {
   sub_total: number;
   tax_amount: number;
@@ -45,6 +46,20 @@ const SignUpPayment = () => {
   } = state || {};
   const navigate = useNavigate();
   const { mainSiteInfo } = useOrganization();
+
+  /* A Turnstile token is good for five minutes and may be verified with
+     Cloudflare exactly once. The one handed to us in router state was minted on
+     the account form, before the plan and card screens - by the time /signup is
+     called it has usually expired, and on the Google path it was never verified
+     at all, so the server's memo has nothing for it. Cloudflare answers
+     `timeout-or-duplicate` and the sign-up dies at the last step.
+
+     So this screen mints its own, moments before the call that uses it. The
+     carried token stays as a fallback for the case where the widget cannot
+     load: it may still be memoed and valid, and the server decides either way -
+     nothing here is trusted on its own. */
+  const [freshCaptchaToken, setFreshCaptchaToken] = useState('');
+  const [captchaUnavailable, setCaptchaUnavailable] = useState(false);
   useEffect(() => {
     if (!Object.keys(state || {}).length) {
       navigate('/');
@@ -220,7 +235,10 @@ const SignUpPayment = () => {
           amount: isTrailPlan ? '0.00' : taxCalculationData?.total_amount || 0,
           payment_method_id: data.id,
         },
-        ...(captchaToken ? { captchaToken } : {}),
+        /* Fresh first; the carried one only if the widget never produced one. */
+        ...((freshCaptchaToken || captchaToken)
+          ? { captchaToken: freshCaptchaToken || captchaToken }
+          : {}),
       };
       console.log(signupOnTrial, 'signupOnTrial');
 
@@ -351,6 +369,28 @@ const SignUpPayment = () => {
                     </h6>
                   </div>
                   <div className="flex border border-gray-200 bg-white rounded-xl p-3">
+                    {/* Kept above the card form so it has settled by the time
+                        the card details are filled in - managed mode clears
+                        most people without an interaction. */}
+                    <Turnstile
+                      action="signup"
+                      className="w-full pb-3"
+                      onVerify={(token) => {
+                        setFreshCaptchaToken(token);
+                        setCaptchaUnavailable(false);
+                      }}
+                      onExpire={() => setFreshCaptchaToken('')}
+                      onError={() => {
+                        setFreshCaptchaToken('');
+                        setCaptchaUnavailable(true);
+                      }}
+                    />
+                    {captchaUnavailable ? (
+                      <p className="pb-2 text-xs font-medium text-red-500">
+                        Security verification could not load. You can still continue, but if
+                        sign-up fails, reload the page and try again.
+                      </p>
+                    ) : null}
                     <PaymentScreen
                       ref={paymentRef}
                       onSuccessPayment={onSuccessPayment}
