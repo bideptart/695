@@ -5506,6 +5506,12 @@
 }
 .mcm-setcard-ht {
   min-width: 0;
+  /* The header is space-between, so with nothing on the right a card threw its
+     icon to one edge and its own title to the other - 600px apart on the
+     Blocked page. `.cs-section` fixed this for the settings panels only; the
+     cause is the header itself, so it belongs here. Anything in the aside is
+     still pushed to the right edge, exactly as before. */
+  flex: 1;
 }
 .mcm-setcard-h h3 {
   margin: 0;
