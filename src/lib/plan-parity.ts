@@ -221,8 +221,15 @@ export const sectionsForProduct = (product?: ProductLine): ParitySection[] =>
 
 /* Resolving a row against the real records: a row with no module is a gap we
    do not have, so it reads as a dash on every plan rather than being hidden. */
-import { compareColumns, flagOn, type CompareCell, type CompareColumn } from './plan-compare';
-import type { Cycle, PricingPlan, ProductLine } from './pricing-cards';
+import {
+  compareColumns,
+  flagOn,
+  inheritSources,
+  withInheritedTicks,
+  type CompareCell,
+  type CompareColumn,
+} from './plan-compare';
+import { billingModelOf, type Cycle, type PricingPlan, type ProductLine } from './pricing-cards';
 
 export interface ParityResolvedRow { key: string; label: string; cells: CompareCell[] }
 export interface ParityResolvedSection { key: string; title: string; rows: ParityResolvedRow[]; have: number; total: number }
@@ -231,10 +238,17 @@ export interface ParityTable { columns: CompareColumn[]; sections: ParityResolve
 const blobOf = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 const moduleBlob = (plan: PricingPlan, key: string) => blobOf(blobOf(plan.features?.plan_features)[key]);
 
-const seatText = (plan: PricingPlan, field: string): string => {
+/* A seat minimum is a number somebody negotiates on a quoted plan. A record
+   that carries one is printed as it stands, whatever it is sold on; a quoted
+   record that carries none says "As agreed", the same words the seat row in
+   plan-compare.ts uses, because printing "1" there would promise a minimum
+   nobody has agreed to. A priced record with no number keeps the "1" it has
+   always printed. */
+const seatCell = (plan: PricingPlan, field: string): CompareCell => {
   const raw = (plan as unknown as Record<string, unknown>)[field];
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? String(n) : '1';
+  if (Number.isFinite(n) && n > 0) return { kind: 'text', text: String(n) };
+  return { kind: 'text', text: billingModelOf(plan) === 'QUOTE' ? 'As agreed' : '1' };
 };
 
 const includedIn = (row: ParityRow, plan: PricingPlan): boolean => {
@@ -244,14 +258,26 @@ const includedIn = (row: ParityRow, plan: PricingPlan): boolean => {
   return row.access ? flagOn(blobOf(mod.access)[row.access]) : true;
 };
 
-/** One cell. Anything the plan does not carry but we sell separately says so
-    rather than reading as a flat dash, which would understate what is on offer. */
-export const parityCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
+/** One cell as the plan's own record answers it, before a quoted column
+    inherits anything and before the add-on fallback. */
+const ownCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
   if (row.always) return { kind: 'check' };
-  if (row.field) return { kind: 'text', text: seatText(plan, row.field) };
-  if (includedIn(row, plan)) return { kind: 'check' };
-  return row.addon ? { kind: 'text', text: 'Add-on' } : { kind: 'none' };
+  if (row.field) return seatCell(plan, row.field);
+  return includedIn(row, plan) ? { kind: 'check' } : { kind: 'none' };
 };
+
+/** Anything the plan does not carry but we sell separately says so rather than
+    reading as a flat dash, which would understate what is on offer. Applied
+    last, so a quoted column that inherits the capability shows the tick it
+    inherited rather than being told to buy an add-on for something the plans
+    beside it include. */
+const withAddon = (row: ParityRow, cell: CompareCell): CompareCell =>
+  cell.kind === 'none' && row.addon ? { kind: 'text', text: 'Add-on' } : cell;
+
+/** One cell, read against a single plan with nothing else on the page to
+    inherit from. buildParity is what the table uses. */
+export const parityCell = (row: ParityRow, plan: PricingPlan): CompareCell =>
+  withAddon(row, ownCell(row, plan));
 
 export const buildParity = (
   plans: PricingPlan[],
@@ -260,11 +286,20 @@ export const buildParity = (
   product?: ProductLine,
 ): ParityTable => {
   const columns = compareColumns(plans, cycle, popular);
+  /* Which columns a quoted plan inherits from. An enterprise record is usually
+     left unconfigured - nobody buys it through the checkout - and read
+     literally it printed a column of dashes beside the priced plans: a table
+     saying the enterprise plan can do nothing. The rule lives in
+     plan-compare.ts: fill only blanks, only from priced plans below it on the
+     ladder, never invent a capability no priced plan sells. */
+  const from = inheritSources(plans);
   const sections = sectionsForProduct(product).map((section) => {
     const rows = section.rows.map((row, i) => ({
       key: `${section.key}-${i}`,
       label: row.label,
-      cells: plans.map((plan) => parityCell(row, plan)),
+      cells: withInheritedTicks(plans.map((plan) => ownCell(row, plan)), from).map((cell) =>
+        withAddon(row, cell),
+      ),
     }));
     const have = rows.filter((r) => r.cells.some((c) => c.kind !== 'none')).length;
     return { key: section.key, title: section.title, rows, have, total: rows.length };

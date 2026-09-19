@@ -704,3 +704,34 @@ sees the Export button (`report-export-rules.test.ts`: an AGENT never exports
 an agent report).
 
     bash tests/run-stage-d.sh
+
+## The public pricing page, rendered — 19 Sep
+
+The only test here that renders a page rather than a library. It mounts
+`src/pages/pricing/index.tsx` — with the real PlanCards and CompareTable under
+it — to static HTML with `react-dom/server`, stubbing nothing but the plan-list
+hook and the organisation hook (`tests/pricing-stubs/`), and then reads the
+plans, the tabs and the comparison cells back out of the markup.
+
+It exists because on 19 Sep a library test could not have caught what broke.
+One branch moved the comparison table onto a new row builder
+(`src/lib/plan-parity.ts`) while another wrote the quoted-plan fix into the old
+one (`buildCompare` in `src/lib/plan-compare.ts`). Both merged without a
+conflict, every library test kept passing — they call `buildCompare` directly —
+and the page rendered from a function that had never received the fix. What
+broke was *which function the component calls*, and only a rendered page can
+see that.
+
+It proves: the business-phone tab shows the plans the records carry; every
+product line with a plan gets a tab that shows its own; a `?planId=` deep link
+opens the tab that plan lives in; a hidden plan is on no tab; a quoted column
+carries its own "Talk to sales", inherits the ticks of the priced plans below
+it instead of printing a column of dashes, never invents a capability no priced
+plan sells, and says "As agreed" where its record carries no seat minimum; and
+the priced columns come out identical whether or not a quoted plan is beside
+them. It does not test layout, CSS or clicking — a tab is opened by driving
+`?product=`, the way the component reads it.
+
+    node tests/pricing-page-test.cjs
+
+It is also the last step of `node scripts/test-core-regressions.mjs`.

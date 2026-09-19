@@ -30,6 +30,12 @@ try {
   for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
+  /* The pricing page rendered, not just the libraries under it. Its own runner
+     compiles the component tree fresh, so it is spawned from the repo rather
+     than copied into the scratch fixture. Added 19 Sep, after a merge left the
+     comparison table calling a row builder that had never received the
+     quoted-plan fix: every library test passed and the page was still wrong. */
+  run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
