@@ -4510,6 +4510,16 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* ...except where the input sits inside a field wrapper that already shows
+   focus. Both admin search boxes are a bare input inside a pill: the pill
+   lights up on :focus-within (ground, border, ring) and then this outline drew
+   a SECOND indicator around the input itself - a hard-cornered rectangle
+   floating inside the rounded pill. One control, one focus ring, on the thing
+   that looks like the control. */
+.mcm-page .mcm-adminhome-search input:focus-visible,
+.mcm-page .mcm-adminnav-search input:focus-visible {
+  outline: none;
+}
 
 /* Pagination strip at the foot of Admin tables. */
 .mcm-admin .rounded-full {
