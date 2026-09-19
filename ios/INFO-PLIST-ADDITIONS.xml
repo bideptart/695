@@ -1,0 +1,27 @@
+<!-- Merge into ios/MyCountryMobile/Info.plist.
+
+     `voip` in UIBackgroundModes is what allows PushKit to wake the app. `audio`
+     is what keeps the call alive once the screen locks. Without `voip` the
+     handset simply never rings when it is asleep, with no error anywhere. -->
+
+<key>UIBackgroundModes</key>
+<array>
+    <string>voip</string>
+    <string>audio</string>
+    <string>remote-notification</string>
+</array>
+
+<!-- Apple rejects the build outright if a permission is requested without a
+     reason string, and the reason is shown to the person, so it has to be
+     true and readable. -->
+<key>NSMicrophoneUsageDescription</key>
+<string>My Country Mobile needs your microphone so people can hear you on a call.</string>
+
+<key>NSContactsUsageDescription</key>
+<string>My Country Mobile can show names instead of numbers by matching callers against your contacts.</string>
+
+<!-- Required for CallKit to list calls in the phone's own recents. -->
+<key>NSUserActivityTypes</key>
+<array>
+    <string>INStartCallIntent</string>
+</array>

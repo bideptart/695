@@ -1,0 +1,53 @@
+{
+  "name": "mycountrymobile-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile client for the unified platform — calls, messages, voicemail, contacts.",
+  "scripts": {
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "start": "react-native start",
+    "pods": "cd ios && pod install",
+    "lint": "eslint src --ext .ts,.tsx",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && npm run lint"
+  },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "^2.1.0",
+    "@react-native-firebase/app": "^21.6.1",
+    "@react-native-firebase/messaging": "^21.6.1",
+    "@react-navigation/bottom-tabs": "^7.2.0",
+    "@react-navigation/native": "^7.0.14",
+    "@react-navigation/native-stack": "^7.2.0",
+    "axios": "^1.7.9",
+    "date-fns": "^3.6.0",
+    "jssip": "^3.10.1",
+    "libphonenumber-js": "^1.11.17",
+    "react": "19.0.0",
+    "react-native": "0.77.0",
+    "react-native-callkeep": "^4.3.16",
+    "react-native-device-info": "^14.0.1",
+    "react-native-gesture-handler": "^2.22.0",
+    "react-native-incall-manager": "^4.2.1",
+    "react-native-keychain": "^9.2.2",
+    "react-native-safe-area-context": "^5.1.0",
+    "react-native-screens": "^4.5.0",
+    "react-native-svg": "^15.11.1",
+    "react-native-voip-push-notification": "^3.3.3",
+    "react-native-webrtc": "^124.0.5",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.26.0",
+    "@react-native/babel-preset": "0.77.0",
+    "@react-native/eslint-config": "0.77.0",
+    "@react-native/metro-config": "0.77.0",
+    "@react-native/typescript-config": "0.77.0",
+    "@types/react": "^19.0.0",
+    "eslint": "^8.57.1",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

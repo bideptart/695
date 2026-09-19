@@ -1,0 +1,47 @@
+<!-- Merge into android/app/src/main/AndroidManifest.xml.
+
+     Each of these exists for a specific failure it prevents. Dropping one does
+     not produce an error at build time; it produces a call that silently does
+     not work on a real phone. -->
+
+<!-- Audio, and the radio staying awake long enough to signal. -->
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+<uses-permission android:name="android.permission.WAKE_LOCK" />
+
+<!-- ConnectionService: the phone's own incoming-call screen. Without these the
+     app can only show its own window, which Android will not display over the
+     lock screen. -->
+<uses-permission android:name="android.permission.BIND_TELECOM_CONNECTION_SERVICE" />
+<uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+<uses-permission android:name="android.permission.READ_PHONE_STATE" />
+<uses-permission android:name="android.permission.CALL_PHONE" />
+
+<!-- Android 13+ refuses to show any notification without this. A phone that
+     cannot notify cannot ring. -->
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+<!-- Android 14+ requires the foreground service type to be declared, and
+     requires it to match what the service actually does. A mismatch is a
+     crash at runtime, not a build failure. -->
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+
+<!-- Inside <application> -->
+<service
+    android:name="io.wazo.callkeep.VoiceConnectionService"
+    android:label="My Country Mobile"
+    android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE"
+    android:foregroundServiceType="phoneCall|microphone"
+    android:exported="true">
+    <intent-filter>
+        <action android:name="android.telecom.ConnectionService" />
+    </intent-filter>
+</service>
+
+<service
+    android:name="io.wazo.callkeep.RNCallKeepBackgroundMessagingService"
+    android:exported="false" />
