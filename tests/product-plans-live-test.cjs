@@ -69,9 +69,9 @@ const LADDER = [
   plan({ uuid: 's1', product_line: 'SUPPORT', tier: 'Essentials', rank: 1, monthly: 65, yearly: 663, min_seats: 3 }),
   plan({ uuid: 's2', product_line: 'SUPPORT', tier: 'Advanced', rank: 2, monthly: 95, yearly: 969, min_seats: 3, popular: true }),
   plan({ uuid: 's3', product_line: 'SUPPORT', tier: 'Premium', rank: 3, monthly: 125, yearly: 1275, min_seats: 5 }),
-  plan({ uuid: 'd1', product_line: 'SELL', tier: 'Preview', rank: 1, model: 'QUOTE', min_seats: 3 }),
-  plan({ uuid: 'd2', product_line: 'SELL', tier: 'Progressive', rank: 2, model: 'QUOTE', min_seats: 3, popular: true }),
-  plan({ uuid: 'd3', product_line: 'SELL', tier: 'Predictive', rank: 3, model: 'QUOTE', min_seats: 5 }),
+  plan({ uuid: 'd1', product_line: 'SELL', tier: 'Essentials', rank: 1, model: 'QUOTE', min_seats: 3 }),
+  plan({ uuid: 'd2', product_line: 'SELL', tier: 'Advanced', rank: 2, model: 'QUOTE', min_seats: 3, popular: true }),
+  plan({ uuid: 'd3', product_line: 'SELL', tier: 'Premium', rank: 3, model: 'QUOTE', min_seats: 5 }),
   plan({ uuid: 'a1', product_line: 'AI', tier: 'AI voice agent', rank: 1, monthly: 45, yearly: 459 }),
   plan({ uuid: 'a2', product_line: 'AI', tier: 'AI chat agent', rank: 2, monthly: 25, yearly: 255, popular: true }),
 ];
@@ -100,7 +100,7 @@ t('both bundles are newer than their sources (if this fails, rerun the two esbui
    half the merge cases below would fail for a reason that has nothing to do
    with the merge — so it is checked first, by name, and says so plainly. */
 console.log('  --- the ladder these cases are built on ---');
-const CATALOGUE_TIERS = { 'business-phone': ['Standard', 'Pro', 'Enterprise'], 'contact-centre': ['Essentials', 'Advanced', 'Premium'], dialer: ['Preview', 'Progressive', 'Predictive'], 'ai-agent': ['AI voice agent', 'AI chat agent'] };
+const CATALOGUE_TIERS = { 'business-phone': ['Standard', 'Pro', 'Enterprise'], 'contact-centre': ['Essentials', 'Advanced', 'Premium'], dialer: ['Essentials', 'Advanced', 'Premium'], 'ai-agent': ['AI voice agent', 'AI chat agent'] };
 for (const [id, names] of Object.entries(CATALOGUE_TIERS)) {
   const have = (cat.PRODUCTS.find((p) => p.id === id) || { tiers: [] }).tiers.map((x) => x.name);
   t(`the catalogue still has ${id}: ${names.join(', ')}`, names.every((n) => have.includes(n)));
@@ -114,7 +114,7 @@ t('a product whose every plan is switched off the page disappears too', f.produc
 t('no records at all means no products, not a crash', f.productsFromPlans([]).length === 0 && f.productsFromPlans(null).length === 0 && f.productsFromPlans([null, {}, 'x']).length === 0);
 t('tiers come out in ladder order', byId('business-phone').tiers.map((x) => x.name).join() === 'Basic,Standard,Pro,Enterprise'
   && byId('contact-centre').tiers.map((x) => x.name).join() === 'Essentials,Advanced,Premium'
-  && byId('sales-dialer').tiers.map((x) => x.name).join() === 'Preview,Progressive,Predictive'
+  && byId('sales-dialer').tiers.map((x) => x.name).join() === 'Essentials,Advanced,Premium'
   && byId('ai-agent').tiers.map((x) => x.name).join() === 'AI voice agent,AI chat agent');
 t('the rung name is the tier, and the card is keyed on the record', tierOf('business-phone', 'Pro').id === 'b3' && tierOf('ai-agent', 'AI chat agent').id === 'a2');
 t('a record with no tier name falls back to the plan name', f.productsFromPlans([plan({ uuid: 'z', plan_name: 'Something new', tier: null, product_line: 'BUSINESS', rank: 9, monthly: 5 })])[0].tiers[0].name === 'Something new');
@@ -128,7 +128,7 @@ t('the minimum comes from min_seats', tierOf('business-phone', 'Standard').minim
 t('recommended follows is_popular, and only that', tierOf('business-phone', 'Pro').recommended === true
   && byId('business-phone').tiers.filter((x) => x.recommended).length === 1
   && tierOf('contact-centre', 'Advanced').recommended === true
-  && tierOf('sales-dialer', 'Progressive').recommended === true
+  && tierOf('sales-dialer', 'Advanced').recommended === true
   && tierOf('ai-agent', 'AI chat agent').recommended === true
   && tierOf('contact-centre', 'Essentials').recommended === undefined);
 t('nothing is badged when no record is flagged', f.productsFromPlans(LADDER.map((p) => ({ ...p, is_popular: 0 }))).every((p) => p.tiers.every((x) => x.recommended === undefined)));
@@ -157,7 +157,7 @@ t('business phone: who and features are the file\'s, word for word', same(tierOf
 t('contact centre: the same, matched on the rung name', same(tierOf('contact-centre', 'Essentials').features, edTier('contact-centre', 'Essentials').features)
   && same(tierOf('contact-centre', 'Advanced').features, edTier('contact-centre', 'Advanced').features)
   && tierOf('contact-centre', 'Premium').who === edTier('contact-centre', 'Premium').who);
-t('the dialer and the AI agent keep theirs too', same(tierOf('sales-dialer', 'Progressive').features, edTier('dialer', 'Progressive').features)
+t('the dialer and the AI agent keep theirs too', same(tierOf('sales-dialer', 'Advanced').features, edTier('dialer', 'Advanced').features)
   && same(tierOf('ai-agent', 'AI chat agent').features, edTier('ai-agent', 'AI chat agent').features));
 /* Read off the file rather than typed in, so somebody editing the catalogue's
    wording gets a fair test rather than a red one. */
