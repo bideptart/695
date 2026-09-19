@@ -501,7 +501,8 @@ var fromCatalogue = (catalogueId, prose) => {
   const entry = CATALOGUE_ADD_ONS.find((candidate) => candidate.id === catalogueId);
   const available = Boolean(entry?.available);
   return {
-    id: prose.id,
+    id: catalogueId,
+    proseId: prose.id,
     name: entry?.name ?? "",
     summary: entry?.summary ?? "",
     replaces: prose.replaces,
@@ -517,7 +518,10 @@ var fromCatalogue = (catalogueId, prose) => {
   };
 };
 var fromPlan = (tier, summary, allowance, prose) => ({
+  /* Not catalogue-backed (`available: false`, `source.kind: 'plan'`), so this
+     id never correlates with a server row and the prose one stays its identity. */
   id: prose.id,
+  proseId: prose.id,
   name: tier,
   summary,
   replaces: prose.replaces,

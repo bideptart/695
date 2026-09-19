@@ -60,7 +60,12 @@ export type PriceSource =
     };
 
 export interface AddOn {
+  /* The catalogue key for a catalogue-backed card - the identifier the server
+     knows. Correlate held rows and purchases on this, never on `proseId`. */
   id: string;
+  /* The editorial id this card is written under. Kept because the prose is
+     keyed by it; it is NOT a server identifier. */
+  proseId?: string;
   name: string;
   /* One line, in the customer's language, not the platform's. */
   summary: string;
@@ -134,12 +139,22 @@ interface Prose {
    all come from the catalogue entry; only the customer-facing "what it saves
    you" line and the entitlement flag are written here. If the id finds no
    entry the card comes back nameless and unavailable, which the test catches
-   - better than a typo quietly producing a card with an invented price. */
+   - better than a typo quietly producing a card with an invented price.
+
+   The card's `id` is the CATALOGUE key, not the prose one. It is the only
+   identifier the server knows: `/company-addon/catalogue` returns rows keyed
+   `addon_key`, held rows carry `addon_id`, and a purchase posts `addon_id`.
+   This used to take `prose.id`, and for seven of twelve cards the two differ
+   (`ai-copilot`/`ai`, `screen-capture`/`screen_capture`, and five more), so
+   `sellable?.[addOn.id]` missed, the purchase block rendered as null, and five
+   add-ons the server sells could not be bought from this screen at all. The
+   editorial id stays reachable as `proseId` for anything that wants it. */
 const fromCatalogue = (catalogueId: string, prose: Prose): AddOn => {
   const entry = CATALOGUE_ADD_ONS.find((candidate) => candidate.id === catalogueId);
   const available = Boolean(entry?.available);
   return {
-    id: prose.id,
+    id: catalogueId,
+    proseId: prose.id,
     name: entry?.name ?? '',
     summary: entry?.summary ?? '',
     replaces: prose.replaces,
@@ -163,7 +178,10 @@ const fromPlan = (
   allowance: { includedField: string; rateField: string; unit: string },
   prose: Prose,
 ): AddOn => ({
+  /* Not catalogue-backed (`available: false`, `source.kind: 'plan'`), so this
+     id never correlates with a server row and the prose one stays its identity. */
   id: prose.id,
+  proseId: prose.id,
   name: tier,
   summary,
   replaces: prose.replaces,
