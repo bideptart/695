@@ -211,9 +211,12 @@ const Sidebar = () => {
                 // `viewKey` too, for the URL query it can't read - one look at
                 // `link` tells them apart, and it goes back to a plain path
                 // match, since nothing else shares that path with it.
+                const section = (value: string) =>
+                  `/${(value || '').split('?')[0].split('/').filter(Boolean)[0] || ''}`;
                 const activeLink = viewKey && link.includes('?')
                   ? pathname?.startsWith(link.split('?')[0]) && currentView === viewKey
-                  : pathname?.startsWith(link);
+                  : pathname?.startsWith(link) ||
+                    (!!pathname && section(pathname) === section(link));
                 const isEnabled = enabled !== false;
 
                 return (

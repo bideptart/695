@@ -5889,7 +5889,7 @@
    pagination pinned under it and the page itself frozen. The page scrolls now
    and the table is simply as tall as its rows; the column headings stay put on
    the way down, which is the one thing the inner box was doing for us. */
-.mcm-page:has(.contacts-body) {
+.mcm-page:not(.mcm-leads):has(.contacts-body) {
   height: auto !important;
   min-height: 100%;
   overflow-y: auto !important;
@@ -5898,8 +5898,8 @@
    full-height column, which is what pinned the card to the viewport and left
    the rows to scroll inside it. They size to their content now, so the column
    grows and the page is the thing that scrolls. */
-.mcm-page:has(.contacts-body) > div,
-.mcm-page:has(.contacts-body) > div > div {
+.mcm-page:not(.mcm-leads):has(.contacts-body) > div,
+.mcm-page:not(.mcm-leads):has(.contacts-body) > div > div {
   min-height: 0;
   flex: 0 0 auto;
 }
