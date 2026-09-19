@@ -23,6 +23,7 @@ import {
   money,
   plansForProduct,
   popularUuid,
+  showsPriceList,
   withEnterprise,
   priceCadence,
   priceView,
@@ -32,6 +33,7 @@ import {
   type PricingPlan,
   type ProductLine,
 } from '@/lib/pricing-cards';
+import { CURRENCY_SYMBOL } from '@/lib/billing-money';
 
 type Props = {
   plans: PricingPlan[] | undefined;
@@ -141,7 +143,7 @@ const PriceBlock = ({ plan, cycle }: { plan: PricingPlan; cycle: Cycle }) => {
           <span className="pp-amount pp-amount--words">Let&apos;s talk</span>
         ) : (
           <>
-            <span className="pp-amount">{view.kind === 'free' ? '$0' : money(view.perMonth)}</span>
+            <span className="pp-amount">{view.kind === 'free' ? `${CURRENCY_SYMBOL}0` : money(view.perMonth)}</span>
             {view.kind === 'priced' && view.listPerMonth !== null && (
               <span className="pp-was">
                 <span className="sr-only">Usually </span>
@@ -234,6 +236,7 @@ const PlanCards = ({
   signupBase,
   onCompare,
 }: Props) => {
+  const priced = showsPriceList(product);
   const found = plansForProduct(plans || [], product);
   const shown = withEnterprise(found, product);
   const popular = popularUuid(found);
@@ -256,7 +259,8 @@ const PlanCards = ({
           <p className="pp-blurb">{PRODUCT_BLURB[product]}</p>
         </div>
       )}
-      <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(found)} />
+      {priced && <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(found)} />}
+      {priced && (
       <div id={panelId(product)} role="tabpanel" aria-labelledby={tabId(product)} tabIndex={-1}>
         {isLoading ? (
           <div className="flex justify-center py-16">
@@ -286,12 +290,15 @@ const PlanCards = ({
           </div>
         )}
       </div>
-      <p className="pp-foot">
-        Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
-        <button type="button" className="pp-link" onClick={onCompare}>
-          Compare every feature
-        </button>
-      </p>
+      )}
+      {priced && (
+        <p className="pp-foot">
+          Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
+          <button type="button" className="pp-link" onClick={onCompare}>
+            Compare every feature
+          </button>
+        </p>
+      )}
     </section>
   );
 };

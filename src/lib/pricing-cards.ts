@@ -39,6 +39,13 @@ export const PRODUCT_BLURB: Record<ProductLine, string> = {
   AI: 'An agent that answers chats and calls on its own, day and night.',
 };
 
+/* Tabs that sell on a conversation rather than a price list: no plan cards,
+   no billing switch and no comparison table, just the feature band. */
+const NO_PRICE_LIST: ProductLine[] = ['AI'];
+
+/** Does this tab show plan cards and the feature comparison? */
+export const showsPriceList = (product: ProductLine): boolean => !NO_PRICE_LIST.includes(product);
+
 export const PRODUCT_SLUG: Record<ProductLine, string> = {
   BUSINESS: 'business-phone',
   SUPPORT: 'contact-centre',

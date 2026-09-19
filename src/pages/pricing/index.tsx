@@ -12,6 +12,7 @@ import {
   initialProduct,
   orderPlans,
   PRODUCT_SLUG,
+  showsPriceList,
   signupBase,
   TALK_TO_SALES_PATH,
   trialDays,
@@ -264,7 +265,9 @@ const Pricing = () => {
             {menuOpen && (
               <div id="pricing-mobile-menu" className="md:hidden border-t border-gray-100 px-4 py-4 flex flex-col gap-3">
                 <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Plans</button>
-                <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Compare features</button>
+                {showsPriceList(product) && (
+                  <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Compare features</button>
+                )}
                 <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => navigate(TALK_TO_SALES_PATH)}>Talk to sales</button>
                 <Button variant={'outline'} className="w-full" onClick={() => navigate('/')}>Login</Button>
                 {trialPlan && (
@@ -317,9 +320,11 @@ const Pricing = () => {
                 </>
               )}
               <div className="h-8" />
-              <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
-                <CompareTable plans={planData} product={product} cycle={cycle} />
-              </div>
+              {showsPriceList(product) && (
+                <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
+                  <CompareTable plans={planData} product={product} cycle={cycle} />
+                </div>
+              )}
             </div>
           </div>
         </div>
