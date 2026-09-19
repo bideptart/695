@@ -140,21 +140,21 @@ const Compliance = () => {
           ].map(([label, value]) => (
             <div key={String(label)} className="mcm-cadm-kpi rounded-md border border-gray-200 bg-white p-3">
               <p className="mcm-cadm-kpi-k text-[11px] uppercase tracking-wide text-gray-500">{label}</p>
-              <p className={`mcm-cadm-kpi-v text-xl font-semibold tabular-nums ${label === 'Abandon rate' && totals?.overCap ? 'text-red-600' : 'text-gray-900'}`}>{isLoading ? '…' : String(value)}</p>
+              <p className={`mcm-cadm-kpi-v text-xl font-semibold tabular-nums ${(label === 'Abandon rate' && totals?.overCap) || (label === 'Days over the cap' && Number(data?.daysOverCap ?? 0) > 0) ? 'text-red-600' : 'text-gray-900'}`}>{isLoading ? '…' : String(value)}</p>
             </div>
           ))}
         </div>
 
         <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
           <div className="mcm-cadm-card-head flex items-center justify-between px-3 py-2 border-b border-gray-100">
-            <p className="text-sm font-semibold text-gray-900">Per campaign, whole window</p>
+            <p className="text-sm font-semibold text-gray-900">Per campaign, whole date range</p>
             <Button variant="secondary" size="sm" type="button" disabled={!byCampaign.length} onClick={() => download(`abandon-by-campaign-${from}-${to}.csv`, toCsv(byCampaign, ['campaignName', 'dialMethod', 'calls', 'answeredLive', 'abandoned', 'abandonRatePercent', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']))}>
               Download CSV
             </Button>
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full">
-              <thead className="bg-gray-50"><tr>
+              <thead className="bg-gray-50 sticky top-0"><tr>
                 {['Campaign', 'Mode', 'Calls', 'Answered by a person', 'Abandoned', 'Abandon rate', 'Machines', 'No answer', 'Busy', 'Callbacks', 'Talk time'].map((h) => <th key={h} className={head}>{h}</th>)}
               </tr></thead>
               <tbody>
@@ -187,7 +187,7 @@ const Compliance = () => {
               Download CSV
             </Button>
           </div>
-          <div className="overflow-x-auto max-h-[420px]">
+          <div className="overflow-x-auto">
             <table className="min-w-full">
               <thead className="bg-gray-50 sticky top-0"><tr>
                 {['Day', 'Campaign', 'Calls', 'Answered by a person', 'Abandoned', 'Abandon rate', 'Machines', 'No answer', 'Busy', 'Callbacks'].map((h) => <th key={h} className={head}>{h}</th>)}
@@ -224,7 +224,7 @@ const Compliance = () => {
               Download CSV
             </Button>
           </div>
-          <div className="overflow-x-auto max-h-[420px]">
+          <div className="overflow-x-auto">
             <table className="min-w-full">
               <thead className="bg-gray-50 sticky top-0"><tr>
                 {['Day', 'Number shown', 'Calls', 'Answered by a person', 'Answer rate', 'Callbacks', 'Machines', 'No answer'].map((h) => <th key={h} className={head}>{h}</th>)}
