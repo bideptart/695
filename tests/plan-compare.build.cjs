@@ -29,7 +29,8 @@ __export(plan_compare_exports, {
   moduleKeys: () => moduleKeys,
   moduleLabel: () => moduleLabel,
   onlyDifferences: () => onlyDifferences,
-  tidyKey: () => tidyKey
+  tidyKey: () => tidyKey,
+  withInheritedTicks: () => withInheritedTicks
 });
 module.exports = __toCommonJS(plan_compare_exports);
 
@@ -361,7 +362,7 @@ var inheritSources = (plans) => {
   });
   return out;
 };
-var withInherited = (cells, from) => cells.map(
+var withInheritedTicks = (cells, from) => cells.map(
   (cell, i) => cell.kind === "none" && from[i].some((src) => cells[src].kind === "check") ? CHECK : cell
 );
 var featureGroups = (plans) => {
@@ -373,7 +374,7 @@ var featureGroups = (plans) => {
     const rows = [];
     if (flags.length) {
       for (const flag of flags) {
-        const cells = withInherited(
+        const cells = withInheritedTicks(
           plans.map((p) => moduleShown(p, key) && flagOn(accessOf(p, key)[flag]) ? CHECK : NONE),
           from
         );
@@ -381,7 +382,7 @@ var featureGroups = (plans) => {
           rows.push({ key: `${key}.${flag}`, label: flagLabel(key, flag), cells });
       }
     } else {
-      const cells = withInherited(plans.map((p) => moduleShown(p, key) ? CHECK : NONE), from);
+      const cells = withInheritedTicks(plans.map((p) => moduleShown(p, key) ? CHECK : NONE), from);
       if (cells.some((c) => c.kind === "check"))
         rows.push({ key: `${key}.included`, label: MODULE_ONLY_ROW[key] || moduleLabel(key), cells });
     }
@@ -423,5 +424,6 @@ var compareRowCount = (table) => table.groups.reduce((n, g) => n + g.rows.length
   moduleKeys,
   moduleLabel,
   onlyDifferences,
-  tidyKey
+  tidyKey,
+  withInheritedTicks
 });
