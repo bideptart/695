@@ -39,9 +39,12 @@ API_STAGE=/root/patches-staged/addon-catalogue-18sep
 #   curl --resolve admin-unified.mycountrymobile.com:443:142.93.121.121
 #        -> <title>Acepeak</title>           HTTP 200, 1379 bytes
 #
-# 142.93.121.121 answers "Acepeak" for ANY Host - it is a different product.
-# Step 8 below does `rsync -az --delete` into $ADMIN_DIR/dist, so the old value
-# would have deleted and replaced the Acepeak box's web root. Do not restore it.
+# 142.93.121.121 answers "Acepeak" for ANY Host - it is a different product, and
+# docs/PLATFORM-MAP.md records it as RETIRED. Do not restore the old value.
+#
+# Step 8 used to `rsync -az --delete` into $ADMIN_DIR/dist, which made the wrong
+# value destructive in one direction and this corrected value destructive in the
+# other. That step no longer builds or ships anything - see its own note below.
 ADMIN_HOST="${ADMIN_HOST:-mcm-api-new}"
 # The live admin portal is served from /var/www/admin-unified/dist on 104, NOT
 # /var/www/admin-portal. Both directories exist, which is how this went unnoticed:
@@ -121,10 +124,24 @@ ssh "$API_HOST" "set -e; cd $API_DIR; for f in dist/helpers/AddonCatalogue.js di
 echo "== 7. reload (zero-downtime cluster reload)"
 ssh "$API_HOST" "set -e; pm2 reload default-api --update-env >/dev/null; sleep 4; pm2 list | grep -E 'default-api'"
 
-echo "== 8. build admin-portal fresh (the new Add-ons screen) and ship it to $ADMIN_HOST"
-( cd "$ADMIN_REPO" && rm -rf /tmp/admin-portal-deploy-18sep && npx --no-install vite build --mode production --outDir /tmp/admin-portal-deploy-18sep --emptyOutDir )
-ssh "$ADMIN_HOST" "cp -r $ADMIN_DIR/dist $ADMIN_DIR/dist.bak-addon-catalogue-\$(date +%Y%m%d-%H%M%S)"
-rsync -az --delete /tmp/admin-portal-deploy-18sep/ "$ADMIN_HOST:$ADMIN_DIR/dist/"
+echo "== 8. admin-portal: verify only. This step no longer builds or ships."
+# It used to `npx vite build` the admin-portal checkout and rsync -az --delete
+# the result into $ADMIN_DIR/dist. Three reasons that is gone:
+#
+#  1. The Add-ons screen is ALREADY live. The served bundle carries "Included on
+#     these plans"; it was deployed 18 Sep 12:15. There is nothing to ship.
+#  2. $ADMIN_DIR used to be /var/www/admin-portal, a directory nothing serves, so
+#     the rsync was a silent no-op. It now correctly points at the LIVE tree,
+#     which turns the same line from harmless into destructive.
+#  3. /root/UCAAS/mcm-repos/admin-portal has ~37 uncommitted files of unknown
+#     provenance. Building from it would push unreviewed work live, and
+#     `--delete` would remove anything the build did not reproduce.
+#
+# What is missing on production is the API half, not the screen - which is why
+# the live screen answers 404 today. Steps 2-7 fix that. If the admin bundle ever
+# genuinely needs rebuilding, do it as its own reviewed change, from a clean
+# checkout, with its own backup - not as a side effect of an API patch.
+ssh "$ADMIN_HOST" "ls -ld $ADMIN_DIR/dist | sed 's/^/   served tree: /'"
 
 echo "== 9. verify: the catalogue table is seeded and the column default is right"
 ssh "$API_HOST" "cd $API_DIR && node -e '
