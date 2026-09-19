@@ -116,7 +116,11 @@ const AddOnCard = ({
       <SettingRow label="What it saves you" description={addOn.replaces} />
       <SettingRow
         label="How it is charged"
-        description={addOn.available ? addOn.billing : 'Not built yet, so it cannot be bought or charged.'}
+        description={
+          addOn.available
+            ? addOn.billing
+            : (addOn.soldElsewhere ?? 'Not built yet, so it cannot be bought or charged.')
+        }
         control={price}
       />
 

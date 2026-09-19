@@ -20,10 +20,33 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
   // Subscribe internally so the parent memo does not need formValues in deps
   const data = useWatch({ control });
 
-  const getPriceWithTax = () => {
+  /* A price we do not have is said as a dash, never as a number. This used to
+     render `$NaN` and set the checkout button to "Pay $NaN due today" whenever
+     `prorated_cost` was missing - which was every fax number, because it was
+     being priced from a voice package that does not exist in most fax
+     countries. */
+  const money = (value: any) => {
+    /* Null and '' have to be rejected before Number() sees them: it turns both
+       into 0, and "$0.00" reads as free rather than as unknown. */
+    if (value === null || value === undefined || value === '') return '--';
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? `$${parsed.toFixed(2)}` : '--';
+  };
+
+  /* A one-off charge on top of the first month. Only the fax packages carry
+     one; the voice path never sets the field and so never shows the line. */
+  const setupCost = Number(billingDetails?.setup_cost) || 0;
+
+  /* The prorated share of this billing period, before any one-off charge. */
+  const proratedTotal = () => {
     const fullPrice = data?.virtualNumbers?.length
       ? data?.virtualNumbers?.length * billingDetails?.prorated_cost
       : data?.quantity?.value * billingDetails?.prorated_cost;
+    return Number.isFinite(fullPrice) ? fullPrice : null;
+  };
+
+  const getPriceWithTax = () => {
+    const fullPrice = proratedTotal();
     // if (isNaN(billingDetails?.tax) || isNaN(billingDetails?.prorated_cost)) {
     //   setAmount(0);
     //   return 0;
@@ -32,10 +55,16 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
     //   setAmount(fullPrice);
     //   return fullPrice;
     // }
-    const totalPrice = fullPrice;
     // const totalPrice = fullPrice + billingDetails?.tax;
+    if (fullPrice === null) {
+      setAmount(0);
+      return '--';
+    }
+    /* What the card is actually charged: the prorated month plus the one-off
+       setup fee, which is exactly what the server totals for a fax DID. */
+    const totalPrice = Number((fullPrice + setupCost).toFixed(2));
     setAmount(totalPrice);
-    return Number(totalPrice.toFixed(2)); // rounded to 2 decimal places
+    return `$${totalPrice}`; // rounded to 2 decimal places
   };
   // const getPriceWithTax = (isOnlyTax = false) => {
   //   if (isNaN(priceData?.original_price) || isNaN(priceData?.gst)) {
@@ -105,7 +134,7 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
                         </TableCell>
                         <td className="bg-gray-100/10 border-b border-gray font-medium px-4 py-3 text-gray-900 text-left">
                           <p className="font-medium text-gray-800">
-                            ${billingDetails?.prorated_cost}
+                            {money(billingDetails?.prorated_cost)}
                           </p>
                         </td>
                       </TableRow>
@@ -127,7 +156,9 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
                       <p className="font-medium text-gray-800">{data?.numberType?.label}</p>
                     </TableCell>
                     <td className="bg-gray-100/10 border-b border-gray font-medium px-4 py-3 text-gray-900 text-left">
-                      <p className="font-medium text-gray-800">${billingDetails?.prorated_cost}</p>
+                      <p className="font-medium text-gray-800">
+                        {money(billingDetails?.prorated_cost)}
+                      </p>
                     </td>
                   </TableRow>
                 )}
@@ -150,9 +181,17 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
               </li>
               <li className="flex items-center justify-between gap-2">
                 <span className="font-semibold">
-                  Prorated Charge for {numberCount} DID{numberCount === 1 ? '' : 's'} today:
+                  Prorated Charge for {numberCount} DID{numberCount === 1 ? '' : 's'}:
                 </span>{' '}
-                {`$${getPriceWithTax()}`}
+                {money(proratedTotal())}
+              </li>
+              {setupCost > 0 ? (
+                <li className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">One-time setup fee:</span> {money(setupCost)}
+                </li>
+              ) : null}
+              <li className="flex items-center justify-between gap-2 border-t border-gray-100 pt-2">
+                <span className="font-semibold">Total due today:</span> {getPriceWithTax()}
               </li>
             </ul>
 

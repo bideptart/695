@@ -155,7 +155,12 @@ const ListItem = ({
     });
   }, [faxListing, getNameFromNumber, normalizedDid, search]);
 
-  const activeListing = isFaxTab ? faxListing : chatListing;
+  /* The filtered list, not the raw one. Fax search is applied here in the
+     client, so the two effects below - which resolve the id in the URL and pick
+     a first conversation when there is none - were reading rows the person
+     could not see, and could open a conversation the search had just hidden.
+     SMS filters on the server, so its listing is already the visible one. */
+  const activeListing = isFaxTab ? faxListingFiltered : chatListing;
   const activeConversationId = isFaxTab ? faxMessageId : chatId;
 
   /* Resolve the conversation id in the URL to the row it names.

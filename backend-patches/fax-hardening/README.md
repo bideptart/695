@@ -26,6 +26,56 @@ is verified only as far as "applies cleanly to the source tree and its logic is
 unit-tested here". Treat the observe-mode rollout in §2 as the safety net that
 substitutes for the verification that could not happen.
 
+## CORRECTION after live inspection (19 Sep 2026, via SSH to 104.194.8.181)
+
+Everything above was written from the TypeScript source tree. With access to the
+running box, two of its assumptions are wrong and must be read first.
+
+**1. There is no `src/` on the server.** `/var/www/prod/default-api` ships
+compiled `dist/` only. So patches `01`, `02`, `03` and `05` — all written against
+source — **cannot be applied there as they stand.** They have to be re-cut
+against the compiled files, the way `fax-coverage-p1` and `signup-v2` do it:
+edit `dist/**/*.js` directly, guard on an md5, back up beside the file. The dist
+is readable `tsc` output, not minified, so this is workable.
+
+**2. `05` is largely redundant, and the real gap is narrower than described.**
+The deployed `PaymentController.js` ALREADY calls
+`sendDidPurchaseFailureSocketNotification` in the failure path — the live code is
+ahead of the source tree we hold. But that function sets:
+
+    email_notification: null,
+    socket_notification: { ... status: "failed" ... }
+
+**Socket only.** The customer is told if and only if they still have the tab
+open — and the checkout closes the modal on "success", so they usually do not.
+That is the whole of the reported bug: the notification exists and cannot reach
+anybody who walked away.
+
+So the remaining backend fix is ONE thing: give that function an
+`email_notification` as well. It is a small dist patch.
+
+**Blocked on a fact we do not have.** Every `email_notification` in this codebase
+uses `template: true` with a named template (`BUY_DID_NOTIFICATION`,
+`MISSED_CALL_NOTIFICATION`, …) resolved by a remote service
+(`template_folder: 'UCAAS'`). No template table was reachable from the server.
+Inventing a name would send nothing while looking like a fix, so it was not
+done. Needed from whoever owns the mail service: **the template name for a
+failed purchase, or confirmation that `template: false` with a plain body is
+honoured.** With that, this is a ten-line patch.
+
+**3. `fax-coverage-p1` was never applied.** Live
+`dist/controllers/FaxController.js` md5 is `360af3efa638e816da1d7da5618f1477` —
+the PRE-patch hash its own installer guards against. The 31 dead country/type
+combinations are still live server-side. The front end now restricts fax to US
+local (`src/lib/fax-offer.ts`), which sidesteps it, but it is not fixed
+underneath.
+
+**4. Front-end mitigation shipped 19 Sep** (`index-CiRnTv4v.js`): a paid-for
+number appears in Numbers immediately as "Setting up", survives reload, becomes
+"Taking longer than usual" after ten minutes, and removes itself when the real
+number arrives. Status: TESTED + DEPLOYED, **not CONFIRMED** — self-verified,
+which per `docs/WORKING-AGREEMENT.md` does not count.
+
 ## What was found
 
 Reviewed: `default-api/src/controllers/FaxController.ts`, `routers/faxRoute.ts`,
@@ -108,6 +158,51 @@ Not applied here because it needs the live schema, which this box cannot reach,
 and because a blanket unique index also forbids re-selling a released number. If
 numbers are re-sold after release, take an application-level lock on
 `did_number` for the duration of the purchase instead.
+
+### 5. A failed purchase told the customer nothing  (fixed, `05`)
+
+Reported 19 Sep: *"I tried to purchase a FAX number, system shown the purchase
+successful, but the number never appeared in number inventory."*
+
+Reproduced from the code, not guessed. `POST /api/fax/buy-did-numbers` does not
+buy a number. It authorizes a card with Stripe **manual capture** and returns
+`did_status: "processing"` with "Payment authorized successfully. Fax DID
+purchase is being processed." The number is ordered from Telnyx afterwards, by
+the payment webhook (`handleManualCaptureDidPurchase`).
+
+When that later step fails, the backend does the careful thing and then stops
+one step short:
+
+* rolls the order back,
+* cancels the authorization, so the customer is genuinely **not charged**,
+* writes the reason to `did_manual_capture_status` / `did_manual_capture_error`
+  on the payment intent,
+* `console.error`s it,
+* and **notifies nobody**. There is an email on success and none on failure.
+
+So the last thing the customer ever hears is "successful". Their symptom is the
+designed behaviour of the failure path.
+
+`05` adds `sendDidPurchaseFailureNotification`, the counterpart to the success
+notification that already existed, over the same email + socket channels. It
+says explicitly that the card was not charged, because "payment failed" reads as
+money taken when the authorization has just been cancelled.
+
+**Diagnosing a specific report.** The reason is on the payment intent:
+
+    did_manual_capture_status   provisioned | captured | failed
+    did_manual_capture_error    the failure text
+
+and the server log carries
+`Manual-capture DID provisioning failed for payment_intent <id>`. If the status
+is `failed`, the customer was not charged and the number was never ordered.
+
+**Front-end half, already shipped** (19 Sep, `lib/fax-provisioning-watch.ts`):
+checkout no longer reports a purchase it has not observed. It states that the
+payment was authorized and the number is being set up, then watches the numbers
+list and reports what actually happened - `arrived`, or `unconfirmed` with what
+to do next. Unconfirmed is never reported as failed: the browser cannot see the
+webhook, and calling a slow order a broken one is the same error reversed.
 
 ### 4. Still open, not addressed
 
