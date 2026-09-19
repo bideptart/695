@@ -369,7 +369,7 @@ const PlanComparison = ({ currentPlanUuid }: { currentPlanUuid?: string | null }
                       {addOn.name}
                       {!addOn.available ? (
                         <span className="text-[11px] font-normal text-amber-700">
-                          Not available yet
+                          {addOn.soldElsewhere ? 'Sold under Numbers' : 'Not available yet'}
                         </span>
                       ) : null}
                     </span>

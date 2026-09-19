@@ -89,6 +89,9 @@ export interface AddOn {
      or where a plan-priced add-on's record is not on the plan list. The screen
      says "Not available yet" and prints no price. */
   available: boolean;
+  /* Set where the thing is built but not sold from this screen, carrying the
+     sentence that says where it IS sold. */
+  soldElsewhere?: string;
   /* Price in US dollars per month, from the source. Undefined means the source
      has no price, and the screen says so. */
   monthlyPrice?: number;
@@ -164,6 +167,7 @@ const fromCatalogue = (catalogueId: string, prose: Prose): AddOn => {
     featureKey: prose.featureKey,
     detail: prose.detail,
     available,
+    soldElsewhere: entry?.soldElsewhere,
     /* A price on an unbuilt add-on is a price nobody can pay. */
     monthlyPrice: available && entry && entry.price !== null ? entry.price : undefined,
     per: entry?.per,

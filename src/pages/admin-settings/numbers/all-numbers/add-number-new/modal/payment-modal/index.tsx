@@ -3,7 +3,15 @@ import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { buyFaxDidNumbers, didAssign, didCompleteProcess, didCreateOrder } from '@/services/api';
+import {
+  allNumbersList,
+  buyFaxDidNumbers,
+  didAssign,
+  didCompleteProcess,
+  didCreateOrder,
+} from '@/services/api';
+import { watchFaxNumberArrival } from '@/lib/fax-provisioning-watch';
+import { forgetPendingPurchase, rememberPendingPurchase } from '@/lib/pending-number-purchases';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { CloseIcon } from '@/assets/icons';
 
@@ -57,6 +65,56 @@ const PaymentModal = ({
     }
     handleClose();
     invalidateNumberLists(queryClient);
+    /* A fax purchase is not finished here, so it is not announced as finished.
+       The server has authorized a card and queued the order; the number is
+       ordered by the Stripe webhook afterwards, and when THAT fails the
+       customer is currently told nothing at all. Somebody bought a number, was
+       told it worked, and never got one. So: say what is actually true, then
+       watch for the number and report what really happened.
+       (lib/fax-provisioning-watch.ts) */
+    if (isFaxNumber) {
+      const didNumber = String(data?.virtualNumbers?.[0]?.name || '').trim();
+      handleAlert({
+        text: didNumber
+          ? `Payment authorized. Setting up ${didNumber} - it will appear in Numbers shortly.`
+          : 'Payment authorized. Your fax number is being set up.',
+        type: 'success',
+      });
+
+      if (didNumber) {
+        /* Written down before anything else, because a toast is gone on the next
+           render and gone on refresh - which is exactly when somebody goes
+           looking for the number they just paid for. Numbers shows this until
+           the real row arrives. */
+        rememberPendingPurchase({ didNumber, startedAt: Date.now(), isFax: true });
+
+        void watchFaxNumberArrival({
+          didNumber,
+          fetchNumbers: () => allNumbersList({ page: 1, limit: 200 }),
+        }).then((outcome) => {
+          if (outcome === 'arrived') {
+            forgetPendingPurchase(didNumber);
+            invalidateNumberLists(queryClient);
+            handleAlert({
+              text: `${didNumber} is ready. Assign it to a user in Numbers before faxing from it.`,
+              type: 'success',
+            });
+            return;
+          }
+          /* Unconfirmed, NOT failed - we cannot see the webhook from here, and
+             a slow order must not be reported as a broken one. The pending row
+             is deliberately LEFT in place: it carries the number and the advice
+             long after this toast has gone. */
+          invalidateNumberLists(queryClient);
+          handleAlert({
+            text: `${didNumber} has not appeared in Numbers yet - it is still listed there as setting up.`,
+            type: 'error',
+          });
+        });
+      }
+      return;
+    }
+
     if (message) handleAlert({ text: message, type: 'success' });
   };
 
@@ -114,6 +172,21 @@ const PaymentModal = ({
 
   const handle3DSSuccess = () => {
     const confirmedPaymentData = paymentData.current;
+
+    /* A fax DID is finished by the payment webhook, not from here.
+       `/api/fax/buy-did-numbers` authorizes the charge and returns
+       `{requires_action, payment_intent}` - it never returns the
+       `didProcessObj` that only the DIDWW order path builds, so there is
+       nothing for `complete-did-process` to complete. Calling it anyway sent
+       `did_ids: undefined` into the DIDWW purchase routine: the customer
+       cleared the card challenge, was charged, and then watched a modal that
+       never closed and never said anything. */
+    if (isFaxNumber || !confirmedPaymentData) {
+      handleSuccess(
+        'Payment authorized. Your fax number is being set up and will appear in Numbers shortly.',
+      );
+      return;
+    }
 
     mutateDidCompleteProcess(
       {
