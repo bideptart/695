@@ -5288,6 +5288,19 @@
   display: flex;
   align-items: center;
 }
+/* Recently used sits in the grid now rather than behind a tab, so it needs to
+   read as a shortcut rather than as a thirteenth area: its mark is the accent
+   colour, and its Clear sits where the areas carry nothing. */
+.mcm-admincard--recent .mcm-admincard-icon {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.mcm-admincard-h .mcm-adminhome-clear {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
 .mcm-adminhome-clear {
   margin-left: auto;
   padding: 0 10px;

@@ -27,7 +27,7 @@ const AdminHome = () => {
   const { features, user_info } = useCompanyFeatures();
   const { loader } = useUser();
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'all' | 'recent'>('all');
+
   const { recent, clearRecent } = useAdminShortcuts();
 
   const IS_ADMIN = user_info?.role === 'ADMIN';
@@ -104,9 +104,9 @@ const AdminHome = () => {
     return resolved.slice(0, 8);
   }, [recent, resolveEntry]);
 
-  /* The count comes from what actually resolves, so the tab never promises
-     more than it can show. */
-  const recentCount = recentEntries.length;
+  /* Recents stand aside while a search is running: typing a name is asking
+     for a screen, not returning to one. */
+  const showRecent = recentEntries.length > 0 && !search.trim();
 
   if (loader || !user_info) {
     return (
@@ -120,13 +120,14 @@ const AdminHome = () => {
     <section className="mcm-adminhome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="mcm-adminhome-head">
         <div className="mcm-adminhome-title">
-         
-          <div>        
+          <div>
             <h1>Everything you administer</h1>
-            <p>
-              {allEntries.length} screens across {groups.length} areas. Only what your role can
-              reach is listed.
-            </p>
+            {/* The count that used to open this line - "63 screens across 12
+                areas" - measured the software, not the job, and read as a
+                warning about how much there is to wade through. What actually
+                helps is knowing the list is already cut to your role, and that
+                you need not hunt through it. */}
+            <p>Only what your role can reach is listed. Search to go straight to a screen.</p>
           </div>
         </div>
         <div className="mcm-adminhome-search">
@@ -140,83 +141,65 @@ const AdminHome = () => {
         </div>
       </div>
 
-      <div className="ptabstrip mcm-adminhome-tabs">
-        <button type="button" className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>
-          All
-        </button>
-        <button
-          type="button"
-          className={tab === 'recent' ? 'on' : ''}
-          onClick={() => setTab('recent')}
-        >
-          Recently used{recentCount ? ` (${recentCount})` : ''}
-        </button>
-        {tab === 'recent' && recentCount ? (
-          <button type="button" className="mcm-adminhome-clear" onClick={clearRecent}>
-            Clear
-          </button>
-        ) : null}
-      </div>
-
       <div className="mcm-adminhome-body">
-        {tab === 'all' ? (
-          visibleGroups.length ? (
-            <div className="mcm-admingrid">
-              {visibleGroups.map((group) => (
-                <div className="mcm-admincard" key={group.title}>
-                  <div className="mcm-admincard-h">
-                    <span className="mcm-admincard-icon">
-                      <Icon name={group.icon as IconType} className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="mcm-admincard-title">{group.title}</span>
-                    <span className="mcm-admincard-count">{group.entries.length}</span>
-                  </div>
-                  <ul>
-                    {group.entries.map((entry) => (
-                      <li key={entry.path}>
-                        <Link to={entry.path}>
-                          <span>{entry.title}</span>
-                          <Ic n="chev" size={13} className="mcm-admincard-go" />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="mcm-adminhome-empty">
-              <Ic n="search" size={20} />
-              Nothing matches “{search}”.
-            </p>
-          )
-        ) : recentEntries.length ? (
+        {visibleGroups.length || showRecent ? (
           <div className="mcm-admingrid">
-            <div className="mcm-admincard">
-              <div className="mcm-admincard-h">
-                <span className="mcm-admincard-icon">
-                  <Ic n="clock" size={14} />
-                </span>
-                <span className="mcm-admincard-title">Recently used</span>
-                <span className="mcm-admincard-count">{recentCount}</span>
+            {/* Recently used led a tab of its own, so the one thing that saves
+                an admin the area-then-screen hunt was the one thing you had to
+                leave the index to see. It sits first in the list instead, and
+                only when there is something in it. A search is a different
+                question - you are naming a screen, not returning to one - so
+                it stands aside while you type. */}
+            {showRecent ? (
+              <div className="mcm-admincard mcm-admincard--recent">
+                <div className="mcm-admincard-h">
+                  <span className="mcm-admincard-icon">
+                    <Ic n="clock" size={14} />
+                  </span>
+                  <span className="mcm-admincard-title">Recently used</span>
+                  <button type="button" className="mcm-adminhome-clear" onClick={clearRecent}>
+                    Clear
+                  </button>
+                </div>
+                <ul>
+                  {recentEntries.map((entry) => (
+                    <li key={entry.path}>
+                      <Link to={entry.path}>
+                        <span>{entry.title}</span>
+                        <span className="mcm-admincard-group">{entry.group}</span>
+                        <Ic n="chev" size={13} className="mcm-admincard-go" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <ul>
-                {recentEntries.map((entry) => (
-                  <li key={entry.path}>
-                    <Link to={entry.path}>
-                      <span>{entry.title}</span>
-                      <span className="mcm-admincard-group">{entry.group}</span>
-                      <Ic n="chev" size={13} className="mcm-admincard-go" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            ) : null}
+
+            {visibleGroups.map((group) => (
+              <div className="mcm-admincard" key={group.title}>
+                <div className="mcm-admincard-h">
+                  <span className="mcm-admincard-icon">
+                    <Icon name={group.icon as IconType} className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="mcm-admincard-title">{group.title}</span>
+                </div>
+                <ul>
+                  {group.entries.map((entry) => (
+                    <li key={entry.path}>
+                      <Link to={entry.path}>
+                        <span>{entry.title}</span>
+                        <Ic n="chev" size={13} className="mcm-admincard-go" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         ) : (
           <p className="mcm-adminhome-empty">
-            <Ic n="clock" size={20} />
-            Screens you open will show up here.
+            <Ic n="search" size={20} />
+            Nothing matches “{search}”.
           </p>
         )}
       </div>
