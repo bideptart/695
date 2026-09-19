@@ -115,7 +115,46 @@ enough. No root, no deploy rights.
 
 ---
 
-## 3. Your daily checklist — about 10 minutes
+## 3. What we need from you — access
+
+We are not asking for more than the job needs. Here is what we already have, what
+is blocked, and why each one matters.
+
+### Already working — no action needed
+| | |
+|---|---|
+| `ucaas` login on 215 | ✅ |
+| The project directory `/home/ucaas/mycountrymobile-web` | ✅ |
+| `/var/log/mcm-web-deploys.log` | ✅ readable |
+| Some read access to 181 | ✅ — our inspection reached it |
+
+### Blocked today — please fix
+
+| # | What we need | Why it is blocked, and what it costs |
+|---|---|---|
+| **A1** | **`sudo` for `ucaas` on 215** — or run item 8 above | `ucaas` is not in sudoers, and root owns part of `.git`. **Ordinary `git commit` and `git merge` fail partway through.** We are working around it with a script that builds commits elsewhere; that works for commits and **not** for merges |
+| **A2** | **Read access to `/home/mycountrymobile-web/dist`** | Root-owned, unreadable. **We cannot see what is actually deployed.** This is exactly how the live site went backwards on 18 Sep without anyone noticing |
+| **A3** | **Write access to `backend-patches/`** | The directory itself is root-owned, so a **new** backend module cannot be created. Existing ones are fine |
+| **A4** | **A documented read-only login to 181** | Our inspection reached it, but there is no entry for `104.194.8.181` in the SSH config — only for hosts including the **retired** `142.93.121.121`. Access that works by accident is access that breaks by accident |
+| **A5** | **Read-only database access** | To answer questions about real data without asking you each time. **Read-only** — we will never write to the database |
+| **A6** | **GitHub: either give the owner admin, or set the protection yourself** | `main` can currently be changed directly by anyone. See item 9 |
+| **A7** | **Read access on 215 for the Codex agent** | It independently checks our work. Without it, nothing we build can be verified by a second party. No root, no deploy rights |
+
+### Information we need — no access required
+
+| # | Question |
+|---|---|
+| **A8** | **How many servers are there?** The SSH config on 215 lists **five** we have not discussed: `167.99.4.91` (mcm-switch), `151.106.57.254` (mcm-ucaas3), `45.58.113.194` (695-clone), and the retired `142.93.121.121`. **Which are live? Which hold customer data? Which are forgotten?** We have been planning around two servers and there appear to be more |
+| **A9** | Who is the hosting provider for 181 and 215, and do they take snapshots? |
+| **A10** | Who else has root on each box? |
+
+### What we will never ask for
+Production write access. The ability to deploy alone. Credentials or private keys
+— those stay with you, and we will never store one in GitHub.
+
+---
+
+## 4. Your daily checklist — about 10 minutes
 
 | # | Check | Good answer |
 |---|---|---|
@@ -128,7 +167,7 @@ enough. No root, no deploy rights.
 
 ---
 
-## 4. What you send us each day
+## 5. What you send us each day
 
 One short message. Copy this and fill it in:
 
@@ -149,7 +188,7 @@ everything is fine** — a quiet day recorded is how we spot the noisy one.
 
 ---
 
-## 5. Weekly and monthly
+## 6. Weekly and monthly
 
 **Weekly**
 - Restore **one** database from backup into a scratch location and confirm it
@@ -165,7 +204,7 @@ everything is fine** — a quiet day recorded is how we spot the noisy one.
 
 ---
 
-## 6. What we will and will not do
+## 7. What we will and will not do
 
 **We will:**
 - Build the contact-centre application on 215 and in the backend code.
@@ -182,7 +221,7 @@ everything is fine** — a quiet day recorded is how we spot the noisy one.
 
 ---
 
-## 7. Four questions, when you have a moment
+## 8. Four questions, when you have a moment
 
 1. Does the hosting provider take **snapshots** of 181? Any existing backup at all?
 2. What are the other five GitHub remotes for — `uc1`, `uc2`, `uc3`, `ucaas`,
@@ -196,7 +235,7 @@ everything is fine** — a quiet day recorded is how we spot the noisy one.
 
 ---
 
-## 8. Context, if you want it
+## 9. Context, if you want it
 
 The development side now runs on written procedures — start at `docs/README.md`.
 The short version: commit, push, pull request, merge, deploy and live-verified
