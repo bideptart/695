@@ -82,7 +82,9 @@ const quote = { ...byName('Ultimate'), uuid: 'quote', plan_name: 'Enterprise', p
 const mixed = f.buildCompare([seat, pool, quote], 'MONTHLY', 'seat');
 t('a quoted column prints no price', mixed.columns[2].priceLine === 'Priced on a quote');
 t('a pool column is not priced per user', mixed.columns[1].priceLine === '$18 a month' && !mixed.columns[1].priceLine.includes('user'));
-t('the column head carries the tier name, unless it just repeats the plan name', mixed.columns.map((x) => String(x.tier)).join(',') === 'Advanced,Starter,null');
+t('the column head omits a tier already present at the end of the plan name', mixed.columns.map((x) => String(x.tier)).join(',') === 'null,Starter,null');
+t('omitting a duplicate tier badge does not remove the complete plan name', mixed.columns[0].name === 'Contact centre Advanced');
+t('a distinct tier remains visible on the comparison column', f.compareColumns([{ ...seat, plan_name: 'Contact centre' }], 'MONTHLY', null)[0].tier === 'Advanced');
 t('the pool row says what it includes', row(mixed, 'pool') === '-|1,000 conversations|-');
 t('seats: a minimum, everyone, as agreed', row(mixed, 'seats') === 'From 3, up to 50|Everyone|As agreed');
 
