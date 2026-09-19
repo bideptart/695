@@ -4,7 +4,11 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { dropdownList, getCampaignComplianceReport } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+/* The same bar the Directory tables use. It pages rows that are already on the
+   client - no call changes, no new fields - which is all this page needs: the
+   report arrives whole and three tables of it ran to 8305px of scrolling. */
+import { DirectoryPager, pageSlice } from '@/pages/directory/pager';
 import '../campaign-admin-polish.css';
 
 /**
@@ -56,6 +60,12 @@ const Compliance = () => {
   const [from, setFrom] = useState(moment().subtract(29, 'days').format('YYYY-MM-DD'));
   const [to, setTo] = useState(moment().format('YYYY-MM-DD'));
   const [campaign, setCampaign] = useState<ISELECTVALUE | undefined>();
+  const [campPage, setCampPage] = useState(0);
+  const [campSize, setCampSize] = useState(25);
+  const [dayPage, setDayPage] = useState(0);
+  const [daySize, setDaySize] = useState(25);
+  const [numPage, setNumPage] = useState(0);
+  const [numSize, setNumSize] = useState(25);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
   const { data: campaignOptions = [] } = useQuery({
@@ -65,7 +75,7 @@ const Compliance = () => {
       (data?.data?.data?.result?.rows || []).map((c: any) => ({ label: c?.name, value: c?._id })),
   });
 
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['campaignComplianceReport', from, to, campaign?.value, timezone],
     queryFn: () =>
       getCampaignComplianceReport({
@@ -99,6 +109,14 @@ const Compliance = () => {
       return { ...r, abandonRatePercent: Math.round(rate * 100) / 100, overCap: r.answeredLive > 0 && rate > ABANDON_CAP_PERCENT };
     });
   }, [byDay]);
+
+  /* Change the dates or the campaign and you are looking at a different
+     report, so page five of the old one is not a place that still exists. */
+  useEffect(() => {
+    setCampPage(0);
+    setDayPage(0);
+    setNumPage(0);
+  }, [from, to, campaign, data]);
 
   const cell = 'px-3 py-2 text-sm text-gray-800 whitespace-nowrap tabular-nums';
   const head = 'px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 text-left whitespace-nowrap';
@@ -160,7 +178,7 @@ const Compliance = () => {
               <tbody>
                 {byCampaign.length === 0 ? (
                   <tr><td className={`${cell} text-gray-500`} colSpan={11}>{isLoading ? 'Loading…' : 'No campaign calls in this window.'}</td></tr>
-                ) : byCampaign.map((r) => (
+                ) : pageSlice(byCampaign, campPage, campSize).map((r) => (
                   <tr key={r.campaignId || 'none'} className={r.overCap ? 'bg-red-50' : ''}>
                     <td className={cell}>{r.campaignName || r.campaignId || '—'}</td>
                     <td className={cell}>{r.dialMethod || '—'}</td>
@@ -178,6 +196,17 @@ const Compliance = () => {
               </tbody>
             </table>
           </div>
+          <DirectoryPager
+            total={byCampaign.length}
+            page={campPage}
+            pageSize={campSize}
+            onPage={setCampPage}
+            onPageSize={(next) => { setCampSize(next); setCampPage(0); }}
+            onRefresh={() => refetch()}
+            isRefreshing={isFetching}
+            noun="campaign"
+            nounPlural="campaigns"
+          />
         </section>
 
         <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
@@ -195,7 +224,7 @@ const Compliance = () => {
               <tbody>
                 {byDay.length === 0 ? (
                   <tr><td className={`${cell} text-gray-500`} colSpan={10}>{isLoading ? 'Loading…' : 'Nothing in this window.'}</td></tr>
-                ) : byDay.map((r) => (
+                ) : pageSlice(byDay, dayPage, daySize).map((r) => (
                   <tr key={`${r.day}-${r.campaignId}`} className={r.overCap ? 'bg-red-50' : ''}>
                     <td className={cell}>{r.day}</td>
                     <td className={cell}>{r.campaignName || r.campaignId || '—'}</td>
@@ -212,6 +241,17 @@ const Compliance = () => {
               </tbody>
             </table>
           </div>
+          <DirectoryPager
+            total={byDay.length}
+            page={dayPage}
+            pageSize={daySize}
+            onPage={setDayPage}
+            onPageSize={(next) => { setDaySize(next); setDayPage(0); }}
+            onRefresh={() => refetch()}
+            isRefreshing={isFetching}
+            noun="day"
+            nounPlural="days"
+          />
         </section>
 
         <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
@@ -232,7 +272,7 @@ const Compliance = () => {
               <tbody>
                 {byNumber.length === 0 ? (
                   <tr><td className={`${cell} text-gray-500`} colSpan={8}>{isLoading ? 'Loading…' : 'Nothing in this window.'}</td></tr>
-                ) : byNumber.map((r) => (
+                ) : pageSlice(byNumber, numPage, numSize).map((r) => (
                   <tr key={`${r.day}-${r.didNumber}`}>
                     <td className={cell}>{r.day}</td>
                     <td className={cell}>{r.didNumber || '—'}</td>
@@ -247,6 +287,17 @@ const Compliance = () => {
               </tbody>
             </table>
           </div>
+          <DirectoryPager
+            total={byNumber.length}
+            page={numPage}
+            pageSize={numSize}
+            onPage={setNumPage}
+            onPageSize={(next) => { setNumSize(next); setNumPage(0); }}
+            onRefresh={() => refetch()}
+            isRefreshing={isFetching}
+            noun="row"
+            nounPlural="rows"
+          />
         </section>
       </div>
     </div>
