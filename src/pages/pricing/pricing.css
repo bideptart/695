@@ -74,30 +74,37 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
 }
 
 /* --- product tabs ------------------------------------------------------
-   Deliberately not a pill and not a segmented control: the billing switch
-   below is one, and two identical-looking controls a few pixels apart is the
-   thing that makes a price list feel busy. This reads as navigation - a row
-   of words with the current one underlined. On a phone it scrolls sideways
-   rather than wrapping onto a second row. */
+   A segmented control: one tinted track with the chosen product lifted out of
+   it on a white pill. The billing switch below is the same family on purpose -
+   they are read as a pair, one choosing what you are buying and the other how
+   you pay for it - and they are told apart by size and fill rather than by
+   being different kinds of control: the products are large and light, the
+   billing switch is small, dark and set in capitals.
+
+   The track is a fixed width on a wide screen so the segments are equal,
+   which is what makes it read as one control rather than four buttons. On a
+   phone it shrinks to its contents and scrolls sideways rather than wrapping
+   onto a second row. */
 .pp-tabs-wrap {
+  display: flex;
+  justify-content: center;
   width: 100%;
-  border-bottom: 1px solid var(--pp-line);
+  max-width: 100%;
 }
 .pp-tabs {
   display: flex;
-  justify-content: flex-start;
   gap: 4px;
+  max-width: 100%;
+  padding: 5px;
+  border-radius: 18px;
+  background: color-mix(in oklab, var(--pp-ink) 5%, #ffffff);
+  border: 1px solid var(--pp-line-2);
   overflow-x: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
   scroll-snap-type: x proximity;
-  margin-bottom: -1px;
-  padding: 0 2px;
 }
 .pp-tabs::-webkit-scrollbar { display: none; }
-@media (min-width: 900px) {
-  .pp-tabs { justify-content: center; overflow-x: visible; }
-}
 .pp-tab {
   position: relative;
   flex: 0 0 auto;
@@ -105,19 +112,32 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   appearance: none;
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 10px 16px 12px;
-  color: var(--pp-ink-3);
+  border-radius: 13px;
+  padding: 12px 20px;
+  color: var(--pp-ink-2);
   font: inherit;
   font-size: 15px;
   font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
 }
 .pp-tab:hover { color: var(--pp-ink); }
 .pp-tab[aria-selected='true'] {
+  background: var(--pp-surface);
   color: var(--pp-ink);
-  border-bottom-color: var(--pp-accent);
+  font-weight: 700;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.08),
+    0 10px 20px -10px rgba(13, 21, 38, 0.5);
+}
+/* Wide enough for the track to hold every product at an equal width. Below
+   this the segments size to their own words and the track scrolls. */
+@media (min-width: 760px) {
+  .pp-tabs { width: min(100%, 44rem); }
+  /* min-width:0 is what makes the segments equal: without it a long label
+     keeps its own width and the track stops reading as one control. */
+  .pp-tab { flex: 1 1 0; min-width: 0; padding-inline: 12px; }
 }
 .pp-blurb {
   margin: 0;
@@ -128,23 +148,35 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
 }
 
 /* --- billing switch ----------------------------------------------------
-   Both words stay readable: the one that is not chosen is ink-2, not a grey
-   ghost, because a visitor comparing two prices has to be able to read the
-   option they are not on. The saving is said once, here, instead of being
-   repeated on every card. */
+   The same control at a smaller scale, and the only dark fill on the band, so
+   the eye lands on the product first and the cycle second. Both words stay
+   readable: the one that is not chosen is ink-2, not a grey ghost, because a
+   visitor comparing two prices has to be able to read the option they are not
+   on. The saving is said once, here, instead of on every card.
+
+   Every box is given its own line-height: inheriting the page's 1.6 made the
+   chosen pill taller than the track that holds it, which is what put a dark
+   edge through the bottom of the switch. */
 .pp-billing {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 12px;
+  /* On top of the section's own gap, so the switch is not the last thing
+     against the bottom of the tinted band behind it. The band's height is set
+     in index.tsx and the two are read together. */
+  margin-bottom: 16px;
 }
 .pp-switch {
   display: inline-flex;
+  align-items: center;
+  gap: 4px;
   background: var(--pp-surface);
   border: 1px solid var(--pp-line);
   border-radius: 999px;
   padding: 4px;
+  line-height: 1;
   box-shadow: 0 1px 2px rgba(13, 21, 38, 0.05);
 }
 .pp-switch-btn {
@@ -152,16 +184,22 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   border: 0;
   background: none;
   border-radius: 999px;
-  padding: 7px 18px;
+  padding: 9px 20px;
   color: var(--pp-ink-2);
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
+.pp-switch-btn:hover { color: var(--pp-ink); }
 .pp-switch-btn[aria-selected='true'] {
   background: var(--pp-ink);
   color: #ffffff;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.18);
 }
 .pp-save {
   display: inline-flex;
@@ -171,9 +209,10 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   background: var(--pp-accent-wash);
   color: var(--pp-accent-ink);
   border-radius: 999px;
-  padding: 5px 12px;
+  padding: 7px 14px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
 }
 
 /* --- the cards ---------------------------------------------------------- */
@@ -490,4 +529,79 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
 @media (prefers-reduced-motion: no-preference) {
   .pp-tab, .pp-switch-btn, .pp-btn, .pp-card { transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 200ms ease, transform 200ms ease, filter 140ms ease; }
   .pp-card:hover { box-shadow: 0 2px 6px rgba(13, 21, 38, 0.06), 0 26px 50px -28px rgba(13, 21, 38, 0.34); }
+}
+
+/* On a phone the 230px sticky label column left only ~126px of a 356px window
+   for the values, so the last column's centred ticks sat behind the label. */
+@media (max-width: 640px) {
+  .pp-table { min-width: 520px; }
+  .pp-corner, .pp-rowlabel, .pp-grouplabel { width: 42%; min-width: 150px; }
+  .pp-corner { padding: 14px 12px 12px; }
+  .pp-ask { font-size: 15px; }
+  .pp-colhead { padding: 14px 8px; }
+}
+
+/* Collapsible category headers, mirroring the reference comparison's sections.
+   The header row is already sticky, so the button fills it rather than nesting
+   a second background inside it. */
+.pp-grouprow th { padding: 0; }
+.pp-groupbtn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 13px 20px;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
+}
+.pp-groupbtn:hover { color: var(--pp-accent-ink); }
+.pp-groupname { flex: 1 1 auto; min-width: 0; }
+.pp-groupcount {
+  flex: none;
+  color: var(--pp-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.pp-groupmark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--pp-ink);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+@media (max-width: 640px) {
+  .pp-groupbtn { padding: 12px; gap: 8px; }
+  .pp-groupcount { display: none; }
+}
+
+/* Sold separately rather than bundled: said plainly so the row is not read as
+   an absence. */
+.pp-addon {
+  display: inline-block;
+  padding: 3px 9px;
+  border: 1px solid var(--pp-line);
+  border-radius: 999px;
+  background: var(--pp-surface-2);
+  color: var(--pp-ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
