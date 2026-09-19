@@ -7,6 +7,7 @@ import Loader from '@/components/custom/loader';
 import {
   NOT_RECORDED,
   buildChangeLog,
+  entriesForAuditLog,
   changeLogToCsv,
   filterChangeLog,
   sectionLabel,
@@ -16,11 +17,11 @@ import {
 } from '@/lib/change-log';
 import { listAuditLog } from '@/services/api';
 import {
-  isEndpointAbsent,
   isListResult,
   listSections,
   sectionHistory,
 } from '@/lib/company-settings-api';
+import { getCentralAuditHistory } from '@/lib/central-audit-api';
 import { migrateLegacyAllowlist } from '@/lib/ip-allowlist';
 import {
   getPropagationDashboard,
@@ -53,38 +54,47 @@ const PROPAGATION_QUERY_KEY = ['companyPropagationDashboard'];
 interface ChangeLogData {
   entries: ChangeLogEntry[];
   auditAvailable: boolean;
+  warnings: string[];
 }
 
 const fetchChangeLog = async (): Promise<ChangeLogData> => {
-  const listed = await listSections();
-  if (!isListResult(listed)) return { entries: [], auditAvailable: false };
-  const sections = Object.keys(listed.sections || {});
+  const warnings: string[] = [];
+  let settings: Record<string, any> = {};
+  try {
+    const listed = await listSections();
+    if (!isListResult(listed)) throw new Error('Invalid settings response');
+    settings = listed.sections || {};
+  } catch {
+    warnings.push('Company-rule history and security decisions could not be read.');
+  }
+  const sections = Object.keys(settings);
   const histories: Record<string, HistoryRow[]> = {};
   await Promise.all(
     sections.map(async (section) => {
       try {
         histories[section] = await sectionHistory(section, HISTORY_PER_SECTION);
-      } catch (error) {
-        /* One section's history failing must not blank the whole log; the
-           section simply shows nothing and the rest still reads. */
-        if (!isEndpointAbsent(error)) histories[section] = [];
+      } catch {
+        histories[section] = [];
+        warnings.push(`History unavailable: ${sectionLabel(section)}.`);
       }
     }),
   );
-  const security = listed.sections?.security?.settings;
+  const security = settings.security?.settings;
   const allowlist = migrateLegacyAllowlist(security?.ip_allowlist);
   let auditRows: AuditLogRow[] = [];
   let auditAvailable = false;
   try {
     const response: any = await listAuditLog({ limit: 200 });
     const result = response?.data?.data?.result ?? response?.data?.result ?? response?.data;
-    auditRows = Array.isArray(result?.rows) ? result.rows : [];
+    if (!Array.isArray(result?.rows)) throw new Error('Invalid audit response');
+    auditRows = result.rows;
     auditAvailable = true;
   } catch {
     /* Older server without the audit route: the two other sources still read. */
     auditAvailable = false;
+    warnings.push('General audit history could not be read.');
   }
-  return { entries: buildChangeLog(histories, allowlist.audit_log || [], auditRows), auditAvailable };
+  return { entries: buildChangeLog(histories, allowlist.audit_log || [], auditRows), auditAvailable, warnings };
 };
 
 const whenLabel = (iso: string): string => {
@@ -100,7 +110,7 @@ const whenLabel = (iso: string): string => {
 };
 
 const STATE_LABEL: Record<PropagationState, string> = {
-  delivered: 'Delivered',
+  delivered: 'Acknowledged',
   pending: 'Pending',
   failed: 'Failed',
   not_connected: 'Not connected',
@@ -123,7 +133,7 @@ const EventTarget = ({ event, system }: { event: PropagationEvent; system: Propa
       className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold ${STATE_CLASS[target.state]}`}
       title={target.last_error || `${target.label}: ${STATE_LABEL[target.state]}`}
     >
-      {STATE_LABEL[target.state]}
+      {target.deferred ? 'Deferred' : STATE_LABEL[target.state]}
     </span>
   );
 };
@@ -179,7 +189,7 @@ const PropagationDashboardPanel = () => {
 
   const summaryCards = [
     { label: 'Recent changes', value: data.summary.total, tone: 'text-slate-700' },
-    { label: 'Fully delivered', value: data.summary.delivered, tone: 'text-emerald-700' },
+    { label: 'All required acknowledgements', value: data.summary.delivered, tone: 'text-emerald-700' },
     { label: 'Still moving', value: data.summary.pending, tone: 'text-amber-700' },
     { label: 'Need attention', value: data.summary.failed + data.summary.coverage_gaps, tone: 'text-red-700' },
   ];
@@ -199,7 +209,7 @@ const PropagationDashboardPanel = () => {
         <div className="mb-3">
           <h3 className="font-semibold">Central connections</h3>
           <p className="text-sm text-muted-foreground">
-            Connected means a dispatcher is actively registered or this platform has an actual delivery receipt—not merely that a product is online.
+            A fresh dispatcher heartbeat (within five minutes) shows the delivery worker is registered. An acknowledgement shows a consumer accepted a change; neither proves live call behaviour.
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -210,12 +220,12 @@ const PropagationDashboardPanel = () => {
               <div key={item.key} className="rounded-lg border p-3">
                 <div className="flex items-center justify-between gap-2">
                   <strong className="text-sm">{item.label}</strong>
-                  <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${!connected || attention ? 'bg-red-50 text-red-700' : item.pending ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                    {!connected ? 'No evidence' : attention ? 'Attention' : item.pending ? 'Pending' : 'Connected'}
+                  <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${item.deferred ? 'bg-gray-100 text-gray-500' : !connected || attention ? 'bg-red-50 text-red-700' : item.pending ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                    {item.deferred ? 'Deferred' : !connected ? 'Stale / absent' : attention ? 'Attention' : item.pending ? 'Pending' : 'Fresh heartbeat'}
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {connected ? `${item.delivered} delivered · ${item.pending} pending` : 'No dispatcher or delivery receipt has been recorded.'}
+                  {item.deferred ? 'This integration is scheduled for a later phase.' : connected ? `${item.delivered} acknowledged · ${item.pending} pending` : 'No fresh dispatcher heartbeat. Earlier receipts do not establish current health.'}
                 </p>
               </div>
             );
@@ -223,23 +233,44 @@ const PropagationDashboardPanel = () => {
         </div>
       </section>
 
+      <section className="rounded-xl border bg-background p-4">
+        <h3 className="font-semibold">Stored name verification</h3>
+        <p className="text-sm text-muted-foreground">
+          Read-only comparison of central names and profile versions with video and campaign records. Checks up to 25 newest users per company, cached for up to one minute. This does not test a live call, company settings, PBX or billing behaviour.
+        </p>
+        {data.projection_verification?.generated_at ? <p className="mt-2 text-xs text-muted-foreground">
+          {data.projection_verification.sampled_users} of {data.projection_verification.total_users} users checked · {data.projection_verification.unverified_users} outside this sample · {whenLabel(data.projection_verification.generated_at)}
+        </p> : null}
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {data.projection_verification?.systems.map((item) => (
+            <div key={item.system} className="rounded-lg border p-3">
+              <strong className="text-sm">{item.system === 'video' ? 'Video' : 'Campaigns'}: {item.state === 'matched' ? 'Sample matched' : item.state === 'drift' ? 'Mismatch found' : item.state === 'source_changed' ? 'Changed during check — refresh' : item.state === 'no_users' ? 'No active users' : 'Verification unavailable'}</strong>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {item.checked_users !== undefined ? `${item.checked_users} profiles · ${item.checked_references} stored references · ${item.mismatched_profiles} profile mismatches · ${item.mismatched_references} reference mismatches` : item.reason || 'No success is assumed.'}
+              </p>
+            </div>
+          ))}
+          {!data.projection_verification?.systems.length ? <p className="text-sm text-muted-foreground">Verification unavailable. No success is assumed.</p> : null}
+        </div>
+      </section>
+
       <section className="overflow-hidden rounded-xl border bg-background">
         <div className="border-b p-4">
           <h3 className="font-semibold">Coverage map</h3>
           <p className="text-sm text-muted-foreground">
-            This separates a failed delivery from a missing integration. “Missing” means no dispatcher heartbeat or delivery receipt exists.
+            “Stale / absent” means no fresh dispatcher heartbeat. Historical acknowledgements are listed below; every listed target is required.
           </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr><th className="px-3 py-2">Central change</th><th className="px-3 py-2">Must reach</th><th className="px-3 py-2">Receipt evidence</th><th className="px-3 py-2">Missing</th></tr>
+              <tr><th className="px-3 py-2">Central change</th><th className="px-3 py-2">Must reach</th><th className="px-3 py-2">Fresh heartbeat</th><th className="px-3 py-2">Stale / absent</th></tr>
             </thead>
             <tbody>
               {data.coverage.map((row, index) => (
                 <tr key={`${row.label}-${index}`} className="border-t">
                   <td className="px-3 py-2 font-medium">{row.label}</td>
-                  <td className="px-3 py-2">{row.expected.join(', ')}</td>
+                  <td className="px-3 py-2">{row.expected.join(', ')}{row.deferred?.length ? ` (${row.deferred.join(', ')} deferred)` : ''}</td>
                   <td className="px-3 py-2 text-emerald-700">{row.connected.join(', ') || 'None yet'}</td>
                   <td className={row.missing.length ? 'px-3 py-2 font-medium text-red-700' : 'px-3 py-2 text-muted-foreground'}>{row.missing.join(', ') || 'None'}</td>
                 </tr>
@@ -253,7 +284,7 @@ const PropagationDashboardPanel = () => {
         <div className="flex flex-wrap items-center gap-2 border-b p-4">
           <select className="h-9 rounded-md border bg-background px-2 text-sm" value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filter delivery status">
             <option value="">All delivery states</option>
-            <option value="delivered">Fully delivered</option>
+            <option value="delivered">All required acknowledgements</option>
             <option value="pending">Pending</option>
             <option value="failed">Failed</option>
             <option value="coverage_gap">Coverage gap</option>
@@ -298,18 +329,27 @@ const PropagationDashboardPanel = () => {
 };
 
 const CompanyChangeLog = () => {
-  const { data, isLoading, isError, error } = useQuery({
+  const [view, setView] = useState<'delivery' | 'history'>('delivery');
+  const [centralCursors, setCentralCursors] = useState<string[]>([]);
+  const centralCursor = centralCursors[centralCursors.length - 1];
+  const central = useQuery({
+    queryKey: ['companyCentralHistory', centralCursor || 'latest'],
+    queryFn: () => getCentralAuditHistory(centralCursor),
+    enabled: view === 'history',
+    staleTime: 60 * 1000,
+  });
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: CHANGE_LOG_QUERY_KEY,
     queryFn: fetchChangeLog,
     staleTime: 60 * 1000,
   });
-  const entries = data?.entries ?? [];
+  const entries = useMemo(() => [...(data?.entries ?? []), ...entriesForAuditLog(central.data?.rows ?? [])]
+    .sort((a, b) => b.at.localeCompare(a.at)), [data, central.data]);
   const auditAvailable = data?.auditAvailable ?? false;
 
   const [section, setSection] = useState('');
   const [actor, setActor] = useState('');
   const [text, setText] = useState('');
-  const [view, setView] = useState<'delivery' | 'history'>('delivery');
 
   const sections = useMemo(
     () => Array.from(new Set(entries.map((entry) => entry.section))).sort(),
@@ -359,6 +399,24 @@ const CompanyChangeLog = () => {
       </div>
 
       {view === 'delivery' ? <PropagationDashboardPanel /> : <>
+      <div className="rounded-md border p-3 text-sm">
+        <p>Central history includes committed user profiles, company profiles and office policies, with versions and correlation IDs. A commit does not prove delivery or live-call behaviour.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Central page {centralCursors.length + 1} · {central.data?.rows.length ?? 0} events</span>
+          <Button variant="outline" size="sm" disabled={!centralCursors.length || central.isFetching} onClick={() => setCentralCursors((items) => items.slice(0, -1))}>Newer central events</Button>
+          <Button variant="outline" size="sm" disabled={!central.data?.next_cursor || central.isFetching} onClick={() => {
+            if (central.data?.next_cursor) setCentralCursors((items) => [...items, central.data!.next_cursor!]);
+          }}>Older central events</Button>
+          <Button variant="outline" size="sm" disabled={isFetching || central.isFetching} onClick={() => { void refetch(); void central.refetch(); }}>Refresh history</Button>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">Each page also includes the latest 50 company-rule versions per section and 200 general audit events. CSV exports only the visible, filtered rows. Values are redacted and size-limited; this is not yet complete coverage of every application action.</p>
+      </div>
+      {central.isError || data?.warnings.length ? <div role="alert" className="rounded-md border p-3 text-sm text-red-600">
+        Partial history — do not treat missing rows as no changes.
+        {central.isError ? <p>Central transactional history is unavailable.</p> : null}
+        {data?.warnings.map((warning) => <p key={warning}>{warning}</p>)}
+      </div> : null}
+      {central.isLoading ? <p className="text-sm text-muted-foreground">Loading central history…</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <select
           className="h-9 rounded-md border bg-background px-2 text-sm"
@@ -388,7 +446,7 @@ const CompanyChangeLog = () => {
         </select>
         <Input
           className="h-9 w-64"
-          placeholder="Search a setting or a value"
+          placeholder="Search setting, value or correlation"
           value={text}
           onChange={(e) => setText(e.target.value)}
           aria-label="Search the change log"
@@ -406,7 +464,7 @@ const CompanyChangeLog = () => {
         </p>
       ) : !entries.length ? (
         <p className="text-sm text-muted-foreground">
-          No changes recorded yet. The log starts with the first save on any Company Rules page.
+          No changes are available in the loaded history. Check any source warnings above.
         </p>
       ) : (
         <div className="overflow-x-auto rounded-md border">
@@ -419,6 +477,7 @@ const CompanyChangeLog = () => {
                 <th className="px-3 py-2 font-medium">Before</th>
                 <th className="px-3 py-2 font-medium">After</th>
                 <th className="px-3 py-2 font-medium">Who</th>
+                <th className="px-3 py-2 font-medium">Evidence</th>
               </tr>
             </thead>
             <tbody>
@@ -430,11 +489,17 @@ const CompanyChangeLog = () => {
                   <td className={`max-w-[16rem] break-words px-3 py-2 ${entry.before === NOT_RECORDED ? 'italic text-muted-foreground/70' : 'text-muted-foreground'}`}>{entry.before}</td>
                   <td className="max-w-[16rem] break-words px-3 py-2">{entry.after}</td>
                   <td className="whitespace-nowrap px-3 py-2">{entry.actor}</td>
+                  <td className="max-w-[18rem] break-words px-3 py-2 text-xs">
+                    <div>{entry.source === 'central' ? 'Central commit' : entry.source}{entry.version !== undefined ? ` · v${entry.version}` : ''}</div>
+                    {entry.entity_uuid ? <div>Subject: {entry.entity_uuid}</div> : null}
+                    {entry.correlation_id ? <div>Correlation: {entry.correlation_id}</div> : null}
+                    {entry.event_id ? <div>Event: {entry.event_id}</div> : null}
+                  </td>
                 </tr>
               ))}
               {!rows.length ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
                     Nothing matches these filters.
                   </td>
                 </tr>
@@ -445,10 +510,10 @@ const CompanyChangeLog = () => {
       )}
 
       <p className="text-xs text-muted-foreground">
-        Configuration history combines company-rule versions, security decisions and the server audit trail.
+        Configuration history combines central transactional history, company-rule versions, security decisions and the server audit trail.
         {auditAvailable
           ? ' Server audit rows record what was set; some older rows do not include the value they replaced.'
-          : ' This server has not exposed the general audit route, so people, number and recording-access edits may be absent.'}
+          : ' General audit history is unavailable; people, number and recording-access edits may be absent.'}
       </p>
       </>}
 

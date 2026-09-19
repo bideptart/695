@@ -3099,6 +3099,44 @@
 .mcm-console .record-legs {
   padding: 4px 0;
 }
+.mcm-console .vm-retention {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 12px 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-edge);
+  border-radius: var(--r-sm);
+  background: var(--accent-wash);
+  color: var(--ink-2);
+}
+.mcm-console .vm-retention-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--accent);
+}
+.mcm-console .vm-retention strong {
+  display: block;
+  font-size: 12px;
+  color: var(--ink);
+}
+.mcm-console .vm-retention p {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.mcm-console .vm-retention-date {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+.mcm-console .vm-retention-date.expires {
+  color: var(--warn);
+}
 .mcm-console .leg + .leg {
   border-top: 1px solid var(--line-2);
 }
@@ -3382,11 +3420,38 @@
    ============================================================ */
 
 /* record header: one row, and the primary action never wraps away */
+/* The header holds four things and the panel is not always wide enough for
+   all of them on one line. `nowrap` plus buttons that refuse to shrink left
+   the name block as the only thing that could give, so it collapsed to zero
+   width and its text ran underneath the buttons. The name keeps a floor and
+   the buttons move to a second line instead. */
 .mcm-console .record-head {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  row-gap: 10px;
 }
-.mcm-console .record-head > .btn {
+.mcm-console .record-head > .btn,
+.mcm-console .record-head .record-acts .btn {
   flex: none;
+}
+.mcm-console .record-id {
+  min-width: 0;
+  flex: 1 1 150px;
+}
+.mcm-console .record-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+/* a long name shortens rather than pushing the row apart */
+.mcm-console .record-name {
+  min-width: 0;
+}
+.mcm-console .record-name > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mcm-console .record-name {
   min-width: 0;
@@ -3506,21 +3571,6 @@
   flex: 0 1 auto;
   min-width: 0;
   max-width: 62%;
-}
-.mcm-console .col-title .console-datefilter .custom-react-select__control {
-  min-height: 30px !important;
-  height: 30px !important;
-  border-radius: 8px !important;
-  padding-left: 8px !important;
-  padding-right: 6px !important;
-  font-size: 12.5px !important;
-}
-.mcm-console .col-title .console-datefilter .custom-react-select__value-container {
-  width: auto !important;
-  font-size: 12.5px !important;
-}
-.mcm-console .col-title .console-datefilter .custom-react-select__indicator {
-  padding: 2px !important;
 }
 
 /* ============================================================

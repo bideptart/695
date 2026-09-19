@@ -170,8 +170,12 @@ export const REPORT_CATALOG: ReportGroup[] = [
         id: 'skills-performance',
         title: 'Skills Performance',
         description: 'Demand and handling per ACD skill, with staffing',
+        /* Corrected 19 Sep 2026. The old reason said there is no skills model.
+           There is: Admin > Phone system > Skills, twelve /api/campaign/skills
+           routes, queue required-skills and widening, and the live picker
+           honours them. What is missing is this report, not the capability. */
         unavailableReason:
-          'Queues here route by membership, not by skill. There is no skills model in the platform to report against.',
+          'Skills routing is live — see Admin > Phone system > Skills — but this report has not been built yet.',
       },
       {
         id: 'language-performance',
@@ -217,7 +221,12 @@ export const REPORT_CATALOG: ReportGroup[] = [
         id: 'adherence-summary',
         title: 'Adherence Summary',
         description: 'Schedule adherence and exceptions per agent',
-        unavailableReason: 'No workforce-management schedules exist to measure adherence against.',
+        /* Corrected 19 Sep 2026. Schedules do exist, and an adherence screen is
+           already built and routed at Reports > Workforce > Adherence. Telling
+           an admin the capability is absent while the product ships it is worse
+           than saying nothing. */
+        unavailableReason:
+          'Schedules exist and adherence is already available at Reports > Workforce > Adherence. This summary view has not been built yet.',
       },
       {
         id: 'forecast-vs-actual',

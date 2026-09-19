@@ -18,6 +18,9 @@ export interface HistoryRow {
   updated_at?: string;
   updated_by?: string;
   updated_by_name?: string;
+  changed_at?: string;
+  changed_by?: string;
+  changed_by_name?: string;
 }
 
 export interface ChangeLogEntry {
@@ -31,12 +34,16 @@ export interface ChangeLogEntry {
   after: string;
   actor: string;
   actor_uuid?: string;
-  version?: number;
+  version?: number | string;
+  correlation_id?: string;
+  event_id?: string;
+  entity_uuid?: string;
+  evidence?: string;
   /* 'settings' rows come from company_settings_history; 'security' rows are
      the IP-allowlist audit the Security page keeps; 'audit' rows are the
      server's configuration-change log (people, roles, numbers, sites, desk
      phones, recording access). */
-  source: 'settings' | 'security' | 'audit';
+  source: 'settings' | 'security' | 'audit' | 'central';
 }
 
 const isPlainObject = (value: unknown): value is Record<string, any> =>
@@ -129,13 +136,16 @@ const SECTION_LABELS: Record<string, string> = {
   'desk-phones': 'Desk phones',
   recordings: 'Recordings',
   retention: 'Retention',
+  user_profile: 'User profiles',
+  company_profile: 'Company profile',
+  office_policy: 'Office policies',
 };
 
 export const sectionLabel = (section: string): string =>
   SECTION_LABELS[section] || section.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
 const actorOf = (row: HistoryRow): string =>
-  (row.updated_by_name && row.updated_by_name.trim()) || row.updated_by || 'Unknown';
+  row.updated_by_name?.trim() || row.changed_by_name?.trim() || row.updated_by || row.changed_by || 'Unknown';
 
 /* History rows for one section (any order) → change entries. Consecutive
    versions are compared; the oldest row we hold is reported as "saved" with
@@ -145,16 +155,16 @@ export const entriesForSection = (section: string, rows: HistoryRow[]): ChangeLo
     const va = Number(a.version ?? 0);
     const vb = Number(b.version ?? 0);
     if (va !== vb) return va - vb;
-    return String(a.updated_at || '').localeCompare(String(b.updated_at || ''));
+    return String(a.updated_at || a.changed_at || '').localeCompare(String(b.updated_at || b.changed_at || ''));
   });
   const out: ChangeLogEntry[] = [];
   sorted.forEach((row, index) => {
-    const at = String(row.updated_at || '');
+    const at = String(row.updated_at || row.changed_at || '');
     const base = {
       at,
       section,
       actor: actorOf(row),
-      actor_uuid: row.updated_by,
+      actor_uuid: row.updated_by || row.changed_by,
       version: row.version,
       source: 'settings' as const,
     };
@@ -225,6 +235,11 @@ export interface AuditLogRow {
   actor_name?: string | null;
   actor_role?: string | null;
   created_at?: string;
+  version?: number | string;
+  correlation_id?: string;
+  before_recorded?: boolean;
+  source?: 'central';
+  evidence?: string;
 }
 
 /* The action key's first word names the area: "people.update" -> people. */
@@ -240,7 +255,12 @@ export const entriesForAuditLog = (rows: AuditLogRow[]): ChangeLogEntry[] => {
       const at = String(row.created_at || '');
       const area = auditArea(row.action);
       const actor = (row.actor_name && row.actor_name.trim()) || row.actor_uuid || 'Unknown';
-      const base = { at, section: area, actor, actor_uuid: row.actor_uuid || undefined, source: 'audit' as const };
+      const base = {
+        at, section: area, actor, actor_uuid: row.actor_uuid || undefined,
+        source: row.source === 'central' ? 'central' as const : 'audit' as const,
+        version: row.version, correlation_id: row.correlation_id, event_id: row.uuid,
+        entity_uuid: row.entity_uuid || undefined, evidence: row.evidence,
+      };
       const changes = row.changes && typeof row.changes === 'object' ? row.changes : null;
       const keys = changes ? Object.keys(changes) : [];
       if (!keys.length) {
@@ -252,7 +272,7 @@ export const entriesForAuditLog = (rows: AuditLogRow[]): ChangeLogEntry[] => {
         out.push({
           ...base,
           field: `${row.summary || row.action} · ${key}`,
-          before: change.from === null || change.from === undefined ? NOT_RECORDED : showValue(change.from),
+          before: !row.before_recorded && (change.from === null || change.from === undefined) ? NOT_RECORDED : showValue(change.from),
           after: showValue(change.to),
         });
       });
@@ -292,7 +312,7 @@ export const filterChangeLog = (
     if (text) {
       const hay = `${entry.field} ${entry.before} ${entry.after} ${entry.actor} ${sectionLabel(
         entry.section,
-      )}`.toLowerCase();
+      )} ${entry.correlation_id || ''} ${entry.entity_uuid || ''} ${entry.event_id || ''}`.toLowerCase();
       if (!hay.includes(text)) return false;
     }
     return true;
@@ -302,11 +322,18 @@ export const filterChangeLog = (
 /* CSV with the same columns as the table. Every cell is quoted so a value
    holding a comma or a line break cannot break the row. */
 export const changeLogToCsv = (entries: ChangeLogEntry[]): string => {
-  const q = (value: string) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-  const lines = [['When', 'Section', 'Setting', 'Before', 'After', 'Who', 'Source'].map(q).join(',')];
+  const q = (value: string) => {
+    const raw = String(value ?? '');
+    let start = 0;
+    while (start < raw.length && (raw.charCodeAt(start) <= 32 || /\s/.test(raw[start]))) start++;
+    const safe = /^[=+@-]/.test(raw.slice(start)) || /^[\t\r\n]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const lines = [['When', 'Section', 'Setting', 'Before', 'After', 'Who', 'Source', 'Version', 'Correlation', 'Event', 'Subject', 'Evidence'].map(q).join(',')];
   entries.forEach((entry) => {
     lines.push(
-      [entry.at, sectionLabel(entry.section), entry.field, entry.before, entry.after, entry.actor, entry.source]
+      [entry.at, sectionLabel(entry.section), entry.field, entry.before, entry.after, entry.actor, entry.source,
+        String(entry.version ?? ''), entry.correlation_id || '', entry.event_id || '', entry.entity_uuid || '', entry.evidence || '']
         .map(q)
         .join(','),
     );

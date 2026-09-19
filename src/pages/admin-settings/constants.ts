@@ -41,6 +41,7 @@ export const FORWARDING_TAB_CONSTANT = {
   SETTING_PERMISSIONS: 'Settings & Permissions',
   GREETING_NOTIFICATION: 'Media',
   SKILLS: 'Skills',
+  PROFILE_FIELDS: 'Profile fields',
   CALL_RULES: 'Call Rules',
 };
 
@@ -49,6 +50,9 @@ export const ERROR_TYPES = {
   [FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS]: 'settings',
   [FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION]: 'greetings',
   [FORWARDING_TAB_CONSTANT.SKILLS]: 'skills',
+  /* Saved on its own, like Skills, so it has no slot in the main form's
+     error map and never blocks the wizard's Next button. */
+  [FORWARDING_TAB_CONSTANT.PROFILE_FIELDS]: 'profileFields',
   [FORWARDING_TAB_CONSTANT.CALL_RULES]: 'callRules',
 };
 

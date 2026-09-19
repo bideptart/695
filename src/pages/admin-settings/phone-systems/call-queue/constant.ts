@@ -99,14 +99,27 @@ export const DELAY_GREETING_DEFAULT_INTERVAL = 60;
  * "84% against a 80% target" instead of a bare average with nothing to judge it
  * by.
  *
- * As with the waiting settings, these are stored and read back but nothing acts
- * on them yet, and every control says so on screen. */
+ * Verified live 19 Sep 2026 against `queue_agent_service.py` on the switch, so
+ * the old "nothing acts on these yet" note has been removed as untrue:
+ *
+ *   MANDATORY                 works. The agent is held until they label the
+ *                             call, with a 20-minute safety ceiling (619-668).
+ *   MANDATORY_TIMEOUT         the plain timer.
+ *   MANDATORY_FORCED_TIMEOUT  falls through to the same branch as the line
+ *                             above - no distinct "forced" behaviour exists.
+ *   OPTIONAL                  the plain timer. There is no skip action, so the
+ *                             agent cannot actually skip it.
+ *   AGENT_REQUESTED           NEVER FIRES. The picker waits on
+ *                             `wrapup_requested_at`, written only by a
+ *                             `wrapup-request` action that nothing calls.
+ *                             Choosing it gives the agent no wrap-up at all,
+ *                             which is why its label says so on screen. */
 export const WRAPUP_PROMPT_MODES = [
-  { value: 'OPTIONAL', label: 'Optional — the agent may skip it' },
+  { value: 'OPTIONAL', label: 'Optional — the agent may skip it (no skip action yet; behaves as the timer)' },
   { value: 'MANDATORY', label: 'Required — no time limit' },
   { value: 'MANDATORY_TIMEOUT', label: 'Required, then moves on when time runs out' },
-  { value: 'MANDATORY_FORCED_TIMEOUT', label: 'Required, and forced closed when time runs out' },
-  { value: 'AGENT_REQUESTED', label: 'Only when the agent asks for it' },
+  { value: 'MANDATORY_FORCED_TIMEOUT', label: 'Required, and forced closed when time runs out — behaves the same as above' },
+  { value: 'AGENT_REQUESTED', label: 'Only when the agent asks for it — not in effect, gives no wrap-up' },
 ];
 
 /* The mode existing queues get. It is what a plain timer already behaved like,

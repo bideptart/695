@@ -27,6 +27,8 @@ import {
   XIcon,
   LucideUser,
   Loader2,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
@@ -117,7 +119,17 @@ const extractMessageText = (value: any): string => {
   return '';
 };
 
-const getMessagePreviewText = (value: any): string => {
+const withoutMissingName = (text: string): string => {
+  if (!text || !/undefined/i.test(text)) return text;
+  const stripped = text.replace(/^(?:\s*undefined\b[\s,]*)+/i, '').trim();
+  if (!stripped) return '';
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+};
+
+const getMessagePreviewText = (value: any): string =>
+  withoutMissingName(rawMessagePreviewText(value));
+
+const rawMessagePreviewText = (value: any): string => {
   if (value === null || value === undefined) return '';
 
   if (typeof value === 'object' && !Array.isArray(value)) {
@@ -131,7 +143,7 @@ const getMessagePreviewText = (value: any): string => {
       return value.task.name;
     }
     if ('message' in value) {
-      return getMessagePreviewText(value.message);
+      return rawMessagePreviewText(value.message);
     }
   }
 
@@ -151,7 +163,7 @@ const getMessagePreviewText = (value: any): string => {
           return parsed.task.name;
         }
         if ('message' in parsed) {
-          return getMessagePreviewText(parsed.message);
+          return rawMessagePreviewText(parsed.message);
         }
       }
       const fromParsed = extractMessageText(parsed);
@@ -1229,16 +1241,30 @@ const SidebarContent = ({
           placeholder="Search..."
         />
         {!isAgentChat ? (
-          <div className="w-full sm:min-w-28 sm:w-28">
-            <select
-              className="msgr-select border border-gray-300 rounded-xl px-3 min-h-10 text-sm w-full text-gray-700 bg-white"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as MessageStatus)}
-            >
-              <option value="all">All</option>
-              <option value="unread">Unread</option>
-            </select>
-          </div>
+          /* The browser's own select drew a blue highlight bar and a system
+             menu that matched nothing else on the page; this is the app's
+             dropdown, with a tick on the current choice. */
+          <DropdownMenu>
+            <DropdownMenuTrigger className="msgr-filter" aria-label="Filter chats">
+              <span>{statusFilter === 'unread' ? 'Unread' : 'All'}</span>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={6} className="msgr-filter-menu">
+              {[
+                { value: 'all', label: 'All chats' },
+                { value: 'unread', label: 'Unread only' },
+              ].map((option) => (
+                <DropdownMenuItem
+                  key={option.value}
+                  className={`msgr-filter-item${statusFilter === option.value ? ' is-on' : ''}`}
+                  onClick={() => setStatusFilter(option.value as MessageStatus)}
+                >
+                  {option.label}
+                  {statusFilter === option.value ? <Check className="h-3.5 w-3.5" /> : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : null}
       </div>
 

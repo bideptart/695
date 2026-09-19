@@ -91,6 +91,7 @@ const CompanyDutyPolicyPage = lazy(() => import('@/pages/admin-settings/company/
 const CompanyCampaignTimersPage = lazy(() => import('@/pages/admin-settings/company/company-campaign-timers'));
 const CompanyAlertsPage = lazy(() => import('@/pages/admin-settings/company/company-alerts'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
+const CompanyProfileFieldsPage = lazy(() => import('@/pages/admin-settings/company/company-profile-fields'));
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const CompanyChangeLogPage = lazy(() => import('@/pages/admin-settings/company/company-change-log'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
@@ -199,6 +200,9 @@ const Security = lazy(() => import('@/pages/settings/security'));
 const RenewPlan = lazy(() => import('@/pages/login/renew-plan'));
 const VerifyAccessToken = lazy(() => import('@/pages/verify-access-token'));
 const NoOrganization = lazy(() => import('@/pages/no-organization'));
+/* Internal sign-up leads review: a stopgap until the admin console has its
+   own tab. Deliberately not in any navigation - see the page's own header. */
+const LeadsReview = lazy(() => import('@/pages/internal/leads-review'));
 const InvitedMeetings = lazy(() => import('@/pages/video-meetings/invited-meetings'));
 const MyCampaignListStandalone = lazy(
   () => import('@/components/running-campaign-outer/my-campaigns-list-standalone'),
@@ -340,6 +344,14 @@ export const router = createBrowserRouter([
     path: '/no-organization',
     element: <NoOrganization />,
     id: 'no-organization',
+  },
+  {
+    /* Its own top-level route on purpose: it authenticates against the
+       internal admin API itself, so it must inherit none of the
+       company-scoped providers the signed-in shell wraps its pages in. */
+    path: '/internal/leads-review',
+    element: <LeadsReview />,
+    id: 'internal-leads-review',
   },
   {
     path: '/403',
@@ -769,6 +781,20 @@ export const router = createBrowserRouter([
                         element={<CompanySecurityPage />}
                         guard={{ adminOnly: true }}
                         sectionName="Security"
+                      />
+                    ),
+                  },
+                  {
+                    /* Administrator-only, matching Security next door. These
+                       definitions shape every person's record, so they are not
+                       a phone-system setting — and the values are filled in by
+                       an admin on a person, never by the person themselves. */
+                    path: 'profile-fields',
+                    element: (
+                      <ProtectedRoute
+                        element={<CompanyProfileFieldsPage />}
+                        guard={{ adminOnly: true }}
+                        sectionName="Profile fields"
                       />
                     ),
                   },

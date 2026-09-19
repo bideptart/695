@@ -24,11 +24,19 @@ import {
  * so nothing else in that blob is touched on save. Nothing is ever written onto
  * a person's record from here.
  *
- * IMPORTANT — nothing in this product reads `settings.company_profile_fields` yet.
- * No person form renders these, no directory column shows them, and no API
- * accepts them. Every definition below is a saved decision, not a live field,
- * and the card says so on screen. Please keep that note accurate if a person
- * form starts honouring it.
+ * UPDATED 19 Sep 2026 — a person form now honours these, as the old note here
+ * asked whoever did it to record.
+ *
+ * WHAT IS LIVE: People › (a person) › Profile fields renders every definition
+ * below and saves the answers onto that person, under the same key, via
+ * `src/lib/person-profile-fields.ts` — a pure, tested payload builder rather
+ * than logic inside a screen, because `/api/user/update` replaces the whole
+ * record and this codebase has erased voicemail greetings that way before.
+ *
+ * WHAT IS STILL NOT: no directory column shows these, no API accepts them from
+ * anywhere else, and a person cannot edit their own. That is the owner's
+ * decision of 19 Sep, not an oversight — admin-only avoids publishing staff
+ * data. Keep this note accurate if that changes.
  *
  * Why an id and not the label: values recorded against a field must survive the
  * label being reworded. An id minted once at creation and never regenerated is
@@ -339,13 +347,16 @@ const CompanyProfileFields = () => {
             </div>
 
             <div className="flex flex-col gap-4 p-4">
-              {/* The honest bit. Defining a field is real and is saved; nothing
-                  yet puts it on anybody's record, and an admin who saves this
-                  and then opens a colleague's profile must not be surprised. */}
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                Coming soon. What you set here is saved for your company, but these details do not
-                appear on anyone&apos;s profile yet — there is nowhere to fill them in, and nothing
-                to see in the people list. Set them up now and they are ready when it arrives.
+              {/* Still the honest bit, but the honest thing changed on 19 Sep:
+                  there IS now somewhere to fill these in. What remains true is
+                  that they are administrator-only — no directory column, and a
+                  person cannot edit their own. An admin who sets a field up
+                  should know exactly where it turns up, and where it does not. */}
+              <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                What you define here appears on each person&apos;s record, under{' '}
+                <strong>People &rsaquo; (a person) &rsaquo; Profile fields</strong>, where an
+                administrator fills the answers in. They are not shown in the company directory or
+                the people list, and a person cannot edit their own.
               </p>
 
               {!fields.length ? (

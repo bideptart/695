@@ -11,6 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import Loader from '@/components/custom/loader';
+import PickerMenu from '@/components/mcm/picker-menu';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import {
   bucketLabel,
@@ -172,30 +173,18 @@ const QueueSeriesReport = ({ selectedRange }: { selectedRange: { from: string; t
             ))}
           </div>
 
-          <select
+          <PickerMenu
+            ariaLabel="Queue"
             value={queueUuid}
-            onChange={(event) => setQueueUuid(event.target.value)}
-            aria-label="Queue"
-            style={{
-              height: 30,
-              maxWidth: 260,
-              padding: '0 8px',
-              fontSize: 12.5,
-              fontWeight: 600,
-              borderRadius: 8,
-              border: '1px solid var(--line)',
-              background: 'var(--surface)',
-              color: 'var(--ink)',
-              cursor: 'pointer',
-            }}
-          >
-            <option value={ALL}>All queues ({queues.length})</option>
-            {queues.map((queue) => (
-              <option key={queue.queue_uuid} value={queue.queue_uuid}>
-                {queue.queue_name || queue.queue_uuid}
-              </option>
-            ))}
-          </select>
+            onChange={setQueueUuid}
+            options={[
+              { value: ALL, label: `All queues (${queues.length})` },
+              ...queues.map((queue) => ({
+                value: queue.queue_uuid,
+                label: queue.queue_name || queue.queue_uuid,
+              })),
+            ]}
+          />
 
           <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
             Target: <strong>{target.text}</strong>

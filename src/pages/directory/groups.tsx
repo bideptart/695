@@ -4,10 +4,16 @@ import { useQuery } from '@tanstack/react-query';
 import { getDepartmentList } from '@/services/api';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { Ic } from '@/components/mcm/icons';
-import SideDrawer from '@/components/custom/side-drawer';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import NewDepartment from '@/pages/admin-settings/phone-systems/departments/new-department';
 import { DirectoryPage, EmptyRow, SearchChip } from './page-shell';
+import { DirectoryPager, pageSlice } from './pager';
 
 /**
  * Directory ▸ Groups — the departments people belong to.
@@ -47,7 +53,10 @@ const Groups = () => {
   const phoneSystem = features?.plan_features?.phone_system_action;
   const canCreateGroup = Boolean(phoneSystem?.access?.DEPARTMENT && phoneSystem?.action?.add);
 
-  const { data: rows = [], isPending } = useQuery({
+  /* One page of groups at a time, like the contacts table beside it. */
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+  const { data: rows = [], isPending, refetch, isFetching } = useQuery({
     /* The platform's department writes invalidate ['getDepartmentList']; keying
        this list anything else meant a newly created group never appeared. */
     queryKey: ['getDepartmentList', 'directoryGroups'],
@@ -68,7 +77,7 @@ const Groups = () => {
   return (
     <DirectoryPage
       title="Groups"
-      description="Teams that answer calls together. Each group has an extension, a manager and the people in it."
+      description="Teams that answer calls together, each with an extension and a manager."
       actions={
         canCreateGroup ? (
           <button type="button" className="btn primary" onClick={() => setCreating(true)}>
@@ -77,10 +86,22 @@ const Groups = () => {
           </button>
         ) : null
       }
+      pager={
+        <DirectoryPager
+          total={visible.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+          onRefresh={refetch}
+          isRefreshing={isFetching}
+          noun="group"
+        />
+      }
       filters={
         <>
           <SearchChip value={search} onChange={setSearch} placeholder="Search groups" />
-          <span className="fchip live" style={{ marginLeft: 'auto' }}>
+          <span className="mcm-stat is-live" style={{ marginLeft: 'auto' }}>
             <span className="num">{rows.length}</span> groups
           </span>
         </>
@@ -100,7 +121,7 @@ const Groups = () => {
           {isPending ? (
             <EmptyRow span={5} message="Loading groups…" />
           ) : visible.length ? (
-            visible.map((row: any) => {
+            pageSlice(visible, page, pageSize).map((row: any) => {
               const members = parseMembers(row?.members);
               const manager = managerName(row?.manager);
               return (
@@ -141,16 +162,48 @@ const Groups = () => {
       {/* The platform's own department form, opened in place. `rowData` empty
           means create rather than edit. */}
       {creating && (
-        <SideDrawer
-          isOpen={creating}
-          title="Create group"
-          width="min(920px, 78vw)"
-          isTab={false}
-          enableResponsive
-          headerClassName="min-h-8 px-4 sm:px-5"
-          handleClose={() => setCreating(false)}
-          content={<NewDepartment rowData={{}} setDrawerState={setCreating} />}
-        />
+        <Dialog open={creating} onOpenChange={(open) => !open && setCreating(false)}>
+          <DialogContent
+            showCloseButton={false}
+            overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+            className="flex max-h-[min(88vh,860px)] w-[min(920px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+          >
+            <div className="flex items-start gap-3 border-b border-gray-100 px-6 pt-5 pb-4">
+              <span
+                aria-hidden="true"
+                className="flex size-10 flex-none items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <Ic n="users" size={18} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-[17px] leading-tight font-semibold text-gray-900">
+                  Create a group
+                </DialogTitle>
+                {/* The old blurb ran four lines and said "department" - a word
+                    this product retired. One line, in the word we use. */}
+                <DialogDescription className="mt-1 text-[13px] text-gray-500">
+                  A team that answers together on one extension, with its own ring order and
+                  greeting.
+                </DialogDescription>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreating(false)}
+                aria-label="Close"
+                className="-mt-1 -mr-1.5 flex size-9 flex-none items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+              >
+                <Ic n="x" size={14} />
+              </button>
+            </div>
+            {/* The form scrolls its own panel and keeps its tab strip fixed -
+                it was built for a bounded box. Letting this wrapper scroll
+                instead dragged the strip up under the window's edge and sliced
+                the labels in half. */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 pt-2 pb-4">
+              <NewDepartment rowData={{}} setDrawerState={setCreating} />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </DirectoryPage>
   );

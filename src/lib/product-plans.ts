@@ -385,6 +385,11 @@ export interface CatalogueAddOn {
   /* False where the add-on is designed but not yet built. The page says so
      rather than letting somebody order it. */
   available: boolean;
+  /* Set where the thing IS built but is not bought from the add-ons screen -
+     fax, which is sold as a number in Numbers. Without it the screens say "Not
+     built yet", which stopped being true once the fax flow shipped and is
+     exactly the kind of billing-screen untruth this file exists to avoid. */
+  soldElsewhere?: string;
 }
 
 export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
@@ -471,10 +476,11 @@ export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
   {
     id: 'fax',
     name: 'Internet fax',
-    summary: 'Send and receive fax from the portal. Not built yet.',
+    summary: 'Send and receive fax from the portal, on its own fax number.',
     price: null,
     per: 'seat a month',
     available: false,
+    soldElsewhere: 'Bought as a fax number under Numbers, and billed with that number.',
   },
   {
     id: 'porting',

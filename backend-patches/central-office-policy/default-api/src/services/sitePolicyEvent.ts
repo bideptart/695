@@ -1,16 +1,11 @@
+import { OFFICE_POLICY_SECTIONS } from "./policyRegistry";
+import type { OfficePolicySection } from "./policyRegistry";
+
+export { OFFICE_POLICY_SECTIONS } from "./policyRegistry";
+export type { OfficePolicySection } from "./policyRegistry";
+
 export const SITE_POLICY_EVENT_TYPE = "office.policy.updated.v1" as const;
 export const SITE_POLICY_AGGREGATE_TYPE = "site_policy_section" as const;
-
-export const OFFICE_POLICY_SECTIONS = [
-    "voicemail_pin",
-    "recording",
-    "transcription",
-    "ai_call_monitoring",
-    "display_number",
-    "operational_hours",
-] as const;
-
-export type OfficePolicySection = (typeof OFFICE_POLICY_SECTIONS)[number];
 
 export interface SitePolicySnapshot {
     uuid: string;

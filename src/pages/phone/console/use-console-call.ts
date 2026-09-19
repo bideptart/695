@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import type { DialpadSession } from '@/context/dialpad-context';
+import { maySkipWrapup } from '@/lib/wrapup-rule';
+import { makeCallQueueAvailable } from '@/services/api';
 
 /**
  * The five call states the console renders, straight from the artifact's
@@ -96,10 +98,39 @@ export const useConsoleCall = () => {
 
   const wrapupSession = wrapupId ? sessions?.[wrapupId] || null : null;
 
+  /* CC-11, 19 Sep 2026. This used to clear the browser's own session and tell
+     nobody, so the picker on the switch kept the agent in wrap-up until the
+     queue's timer expired regardless. The button hid a panel and changed
+     nothing — which is exactly why the queue rule "Optional — the agent may
+     skip it" behaved like the plain timer.
+
+     It now also puts the agent back in the queue, but ONLY where the rule
+     genuinely permits skipping. `maySkipWrapup` is true for OPTIONAL alone, and
+     answers false for an unreadable rule: putting somebody back is an action
+     taken ON an agent, and delivering a caller to a person still writing their
+     last note is worse than leaving a button as inert as it has always been.
+
+     The panel closes either way. A failed call to the server must not trap the
+     agent in a wrap-up they were entitled to leave, so the local clear happens
+     first and the notification is best-effort. */
   const endWrapup = useCallback(() => {
+    const ending = wrapupId ? sessions?.[wrapupId] || null : null;
+    const queueUuid = String((ending as any)?.queueMetaData?.id || '').trim();
+    const rule = (ending as any)?.queueMetaData?.response?.settings?.after_call?.wrapup_prompt;
+
     if (wrapupId) dialpad.clearSession(wrapupId);
     setWrapupId(null);
-  }, [dialpad, wrapupId]);
+
+    if (queueUuid && maySkipWrapup(rule)) {
+      Promise.resolve(
+        makeCallQueueAvailable({ queue_uuid: queueUuid, status: 'Available', state: 'Waiting' }),
+      ).catch(() => {
+        /* Swallowed on purpose. The agent has already left the panel; the
+           queue's own wrap-up timer remains the backstop, which is the same
+           behaviour they had before this existed. */
+      });
+    }
+  }, [dialpad, wrapupId, sessions]);
 
   const session = liveSession || wrapupSession;
 

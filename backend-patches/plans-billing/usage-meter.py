@@ -37,6 +37,7 @@ import datetime
 import decimal
 
 import pymysql
+from usage_rating_evidence import SNAPSHOT_DDL, snapshot_for, write_report_rows
 
 ENV_FILE = "/var/www/prod/default-api/.env"
 MODE = "report"
@@ -294,13 +295,11 @@ def budget_for(main, company, plan, since, ledger_ready, addons_ready=False):
     return {"domestic": domestic, "pool": pool}
 
 
-def main():
-    apply_ = "--apply" in sys.argv
-    env = load_env(ENV_FILE)
-    main_db = connect(env)
+def run_meter(main_db, env, apply_):
     if apply_:
         with main_db.cursor() as cur:
             cur.execute(LEDGER_DDL)
+            cur.execute(SNAPSHOT_DDL)
     # A dry run may happen before the schema step: read what exists, say what is missing.
     ledger_ready = table_exists(main_db, "usage_meter")
     addons_ready = table_exists(main_db, "company_addons")   # add-on purchases (plans-billing/addons); pool grows with the international add-on
@@ -357,12 +356,18 @@ def main():
         out_rows = []
         for r in rows:
             c = classify(r, company, plan, rates)
+            budget_before = dict(budget)
             covered, charge = cover(c["klass"], c["minutes"], c["rate"], budget)
             rec = {
                 "db_name": db, "call_history_id": int(r["id"]), "xml_cdr_uuid": r.get("xml_cdr_uuid"),
                 "company_uuid": company["uuid"], "plan_uuid": plan["uuid"], "start_stamp": r.get("start_stamp"),
                 "direction": r.get("direction"), **c, "covered_min": covered, "would_charge": charge, "mode": MODE,
             }
+            digits = normalise(r.get("destination_number"))
+            rec["rating_evidence"] = snapshot_for(
+                r, company, plan, match_rate(digits, rates) if digits else None,
+                budget_before, budget, rec,
+            )
             out_rows.append(rec)
             t = totals.setdefault(company["uuid"], {"db": db, "plan": plan["plan_name"], "calls": 0, "by": {}})
             t["calls"] += 1
@@ -372,16 +377,10 @@ def main():
                 b["unrated"] += 1
             else:
                 b["charge"] += charge
-        seen += len(out_rows)
-
         if apply_:
-            with main_db.cursor() as cur:
-                cols = ", ".join(f"`{k}`" for k in LEDGER_COLS)
-                marks = ", ".join(["%s"] * len(LEDGER_COLS))
-                cur.executemany(
-                    f"insert ignore into usage_meter ({cols}) values ({marks})",
-                    [[rec[k] for k in LEDGER_COLS] for rec in out_rows])
+            seen += write_report_rows(main_db, out_rows, LEDGER_COLS)
         else:
+            seen += len(out_rows)
             for rec in out_rows[:8]:
                 print(f"  [{db}] #{rec['call_history_id']} {str(rec['start_stamp'])[:16]} -> {rec['destination']:>16} "
                       f"{rec['klass']:13} {rec['iso2'] or '--':2} {rec['dest_type'] or '':8} "
@@ -399,6 +398,26 @@ def main():
             print(f"      {k:13} {b['min']:8.2f} min  covered {b['covered']:8.2f}  would charge ${b['charge']:.4f}{extra}")
     if not apply_:
         print("  DRY RUN - nothing written")
+
+
+def main():
+    apply_ = "--apply" in sys.argv
+    env = load_env(ENV_FILE)
+    main_db = connect(env)
+    acquired = False
+    try:
+        with main_db.cursor() as cur:
+            cur.execute("select get_lock('unified_usage_meter_report', 0) as acquired")
+            acquired = int(cur.fetchone().get("acquired") or 0) == 1
+        if not acquired:
+            print("Another usage report is running; this tick was skipped")
+            return
+        run_meter(main_db, env, apply_)
+    finally:
+        if acquired:
+            with main_db.cursor() as cur:
+                cur.execute("select release_lock('unified_usage_meter_report')")
+        main_db.close()
 
 
 if __name__ == "__main__":

@@ -11,13 +11,14 @@ import {
   syncWouldChangeAnything,
 } from '@/lib/contact-sync';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FC, useState } from 'react';
+import { FC, useCallback, useState } from 'react';
 import AlertConfirm from '@/components/custom/alert-confirm.tsx';
-import SideDrawer from '@/components/custom/side-drawer.tsx';
 import AllNewContactsList from './all-contacts-list/index.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { SearchLine } from '@/assets/icons/index.tsx';
 import useDebounce from '@/hooks/use-debounce.tsx';
+import { useSearchParams } from 'react-router-dom';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 // import { IContact } from '../leads/index.tsx';
 import CreateContactNew from './create-new-contact.tsx';
 import ContactDetailDrawer, { type ContactRecord } from './contact-detail-drawer.tsx';
@@ -26,7 +27,13 @@ import SendWhatsappMessage from '../messenger/drawers/send-whatsapp-message/inde
 import { useGoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { useUser } from '@/hooks/use-user';
 import { LEAD_CREATE_TYPE } from '../leads/const.ts';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, MessageCircle, StickyNote, UserPlus, X } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import LeadsGroupList from '../leads/lead-group-list/index.tsx';
 import CreateNewLeadGroup from '../leads/add-group-lead-modal/index.tsx';
 import LeadContactLogs from '../leads/lead-contact-logs/index.tsx';
@@ -68,6 +75,22 @@ const NewContact: FC = () => {
     updateContacts: false,
     exportContacts: false,
   });
+  /* The Add Person drawer holds a form, so its X and the click outside it have
+     to ask before throwing away what is in it. The form reports whether there
+     is anything worth keeping through `onDirtyChange`. */
+  const [isAddContactDirty, setIsAddContactDirty] = useState(false);
+  const closeAddContact = () => {
+    setIsAddContactDirty(false);
+    setDrawerState((prev) => ({ ...prev, addContact: false }));
+  };
+  const { attemptClose: attemptCloseAddContact, discardConfirmProps: addContactDiscardProps } =
+    useDiscardConfirm({
+      isDirty: isAddContactDirty,
+      onClose: closeAddContact,
+      headerText: 'Discard this contact?',
+      message: "What you've entered here hasn't been saved.",
+    });
+
   const [notesOpen, setNotesOpen] = useState(false);
   const [whatsappDrawerOpen, setWhatsappDrawerOpen] = useState(false);
   const [selectedContact, setSelectedContact] = useState<any>(null);
@@ -79,7 +102,28 @@ const NewContact: FC = () => {
   /* The one list that is not a group: everybody in the book, including the
      contacts nobody has filed yet. Without it, removing the flat tab would
      have hidden every ungrouped contact. */
-  const [showAllContacts, setShowAllContacts] = useState<boolean>(false);
+  /* Which of the two lists you are on lives in the URL, not in this
+     component. Held in state it was forgotten the moment you opened a contact
+     and came back - the page remounted on its default and dropped you in
+     Groups, having lost the list you were actually working through. */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showAllContacts = searchParams.get('list') === 'all';
+  const setShowAllContacts = useCallback(
+    (next: boolean) => {
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          if (next) params.set('list', 'all');
+          else params.delete('list');
+          return params;
+        },
+        /* Replace, so flipping the toggle does not stack up history entries
+           that Back has to walk through one at a time. */
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const { data: groupList = [] } = useGetGroupList({
@@ -301,10 +345,7 @@ const NewContact: FC = () => {
               <McmIconSprite />
               <div className="contacts-page-head-text">
                 <h1>Contacts</h1>
-                <p>
-                  People outside the organisation — who they work for, how to reach them, and every
-                  channel you can use.
-                </p>
+                <p>People outside the organisation — who they work for and how to reach them.</p>
               </div>
               {canAddContact ? (
                 /* The primary action belongs where somebody looks for it. It
@@ -324,8 +365,13 @@ const NewContact: FC = () => {
                     <Icon name="Plus" className="h-3 w-3 shrink-0" />
                     {openGroupId ? 'Add Contact' : 'Add Person'}
                   </Button>
-                  {!isListOpen ? (
-                    /* The page's own secondary button, beside its own primary
+                  {!openGroupId ? (
+                    /* Shown on both views, not just the group list: it hung on
+                       `isListOpen`, which also turns true for All contacts, so
+                       picking that tab took the button away. Only inside a
+                       single group does "New Group" stop making sense.
+
+                       The page's own secondary button, beside its own primary
                        one. The shared "outline" variant turns its text white on
                        hover and expects a blue fill underneath, which this page's
                        button reset removes - so hovering left an empty white
@@ -339,15 +385,21 @@ const NewContact: FC = () => {
               ) : null}
             </div>
 
-            {/* Header bar */}
-            <div className="border-b border-gray-200 bg-white">
-              <div /* 16px to line the toolbar up with the page heading above it, which
-                   sits at 16px — at 12px the two edges disagreed. */
-                className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
-              >
-                {/* Where you are, not which of two lists you picked. */}
+            {/* The filter row, in the place every other Directory page puts it:
+                under the description, on the page itself, with the table below.
+                It used to be a white band with its own bottom rule - a second
+                header stacked under the real one - which is what made this page
+                read as a different product from People, Groups and Roles. */}
+            <div className="contacts-tbar">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                {/* Two ways to read the same book, as a switch you can see.
+                    Everyone was reachable only through a full-width card that
+                    sat above the table looking like a row of it, so "show me
+                    everybody" read as a record rather than a view. Inside a
+                    single group this gives way to that group's name and the
+                    way back out. */}
                 <div className="flex w-full min-w-0 shrink-0 items-center gap-2 lg:w-auto lg:shrink lg:flex-1">
-                  {isListOpen ? (
+                  {openGroupId ? (
                     <>
                       <button
                         type="button"
@@ -359,28 +411,44 @@ const NewContact: FC = () => {
                       </button>
                       <div className="min-w-0">
                         <h3 className="truncate text-sm font-semibold text-gray-900">
-                          {showAllContacts ? 'All contacts' : openGroupName}
+                          {openGroupName}
                         </h3>
                         <p className="truncate text-xs text-gray-500">
-                          {showAllContacts
-                            ? 'Everyone in the book, including contacts in no group.'
-                            : 'Contacts in this group. Anything added here is a contact.'}
+                          Contacts in this group. Anything added here is a contact.
                         </p>
                       </div>
                     </>
                   ) : (
                     <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold text-gray-900">
-                        Contact Groups
-                      </h3>
-                      <p className="truncate text-xs text-gray-500">
-                        Open a group to see its contacts and add more.
-                      </p>
+                      <div
+                        className="contacts-viewtabs"
+                        role="tablist"
+                        aria-label="What to show"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={showAllContacts}
+                          className={showAllContacts ? 'is-on' : ''}
+                          onClick={handleOpenAllContacts}
+                        >
+                          All contacts
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={!showAllContacts}
+                          className={!showAllContacts ? 'is-on' : ''}
+                          onClick={handleBackToGroups}
+                        >
+                          Groups
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
 
-                <div className="flex w-full flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-end sm:pb-0 md:max-lg:flex-row md:max-lg:flex-nowrap md:max-lg:items-center md:max-lg:pb-3 lg:w-auto lg:min-w-0 lg:flex-none lg:pb-0">
+                <div className="contacts-toolbar flex w-full flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-end sm:pb-0 md:max-lg:flex-row md:max-lg:flex-nowrap md:max-lg:items-center md:max-lg:pb-3 lg:w-auto lg:min-w-0 lg:flex-none lg:pb-0">
                   {!isListOpen && (
                     <Button
                       onClick={() => login()}
@@ -535,28 +603,6 @@ const NewContact: FC = () => {
                 />
               ) : (
                 <div className="flex w-full min-h-0 flex-1 flex-col gap-2">
-                  {/* A contact does not have to be in a group, so the book keeps
-                      one entry that is not one — otherwise every ungrouped
-                      contact would be unreachable from this screen. */}
-                  <div className="px-3 pt-3 sm:px-4">
-                    <button
-                      type="button"
-                      onClick={handleOpenAllContacts}
-                      className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left hover:border-primary hover:bg-primary/5"
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                        <Icon name="ContactIcon" className="h-5 w-5" />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-gray-900">
-                          All contacts
-                        </span>
-                        <span className="block truncate text-xs text-gray-500">
-                          Everyone in the book, including contacts in no group.
-                        </span>
-                      </span>
-                    </button>
-                  </div>
                   <LeadsGroupList
                     {...{
                       setConfirmState,
@@ -600,6 +646,8 @@ const NewContact: FC = () => {
         />
       </section>
 
+      <AlertConfirm {...addContactDiscardProps} />
+
       <AlertConfirm
         {...{
           apiLoading: isPendingDeleteGroup,
@@ -616,65 +664,160 @@ const NewContact: FC = () => {
         }}
       />
 
-      {/* Add / Edit Contact Drawer */}
+      {/* Adding a person is a short, focused job, so it holds the middle of
+          the screen rather than sliding in from the edge - the same window
+          Invite people uses, down to the 30% dim and 1px blur that keeps the
+          list behind it faintly visible so nobody loses their place.
+          Escape, the backdrop and the X all go through the discard check once
+          something has been typed; the form's own Cancel asks for itself. */}
       {canAddContact && drawerState?.addContact && (
-        <SideDrawer
-          width="min(500px, 94vw)"
-          isHeader
-          isOpen={drawerState?.addContact}
-          title={
-            drawerState?.selectedContact
-              ? `Update Contact (${drawerState?.selectedContact?.name?.first || ''} ${drawerState?.selectedContact?.name?.last || ''})`
-              : openGroupName
-                ? `Add Contact to ${openGroupName}`
-                : 'Add Person'
-          }
-          handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
-          content={
-            <CreateContactNew
-              contactData={drawerState?.selectedContact}
-              isDisable={false}
-              setIsDisable={() => void 0}
-              setDrawerState={() => void 0}
-              keepFormDataAfterSave
-              isLead={false}
-              defaultGroup={openGroupId ? { label: openGroupName, value: openGroupId } : null}
-              handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
-            />
-          }
-        />
+        <Dialog
+          open={drawerState?.addContact}
+          onOpenChange={(open) => !open && attemptCloseAddContact()}
+        >
+          <DialogContent
+            showCloseButton={false}
+            overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+            className="flex max-h-[min(88vh,860px)] w-[min(680px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+          >
+            <div className="flex items-start gap-3 border-b border-gray-100 px-6 pb-4 pt-5">
+              <span
+                aria-hidden="true"
+                className="flex size-10 flex-none items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <UserPlus className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-[17px] font-semibold leading-tight text-gray-900">
+                  {drawerState?.selectedContact
+                    ? `Edit ${[drawerState?.selectedContact?.name?.first, drawerState?.selectedContact?.name?.last].filter(Boolean).join(' ') || 'contact'}`
+                    : openGroupName
+                      ? `Add a contact to ${openGroupName}`
+                      : 'Add a person'}
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] text-gray-500">
+                  {drawerState?.selectedContact
+                    ? 'Change what your company has on file for them.'
+                    : 'Someone outside your organisation. A name and a number is enough to start.'}
+                </DialogDescription>
+              </div>
+              <button
+                type="button"
+                onClick={attemptCloseAddContact}
+                aria-label="Close"
+                className="-mr-1.5 -mt-1 flex size-9 flex-none items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <X className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col px-6 pb-5 pt-3">
+              <CreateContactNew
+                contactData={drawerState?.selectedContact}
+                isDisable={false}
+                setIsDisable={() => void 0}
+                setDrawerState={() => void 0}
+                keepFormDataAfterSave
+                isLead={false}
+                defaultGroup={openGroupId ? { label: openGroupName, value: openGroupId } : null}
+                onDirtyChange={setIsAddContactDirty}
+                handleClose={closeAddContact}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
+      {/* Notes and WhatsApp are short, focused jobs about one person, so they
+          hold the middle of the screen like the rest of them - not a panel
+          sliding in from the edge with the row you came from still half
+          visible behind it. */}
       {notesOpen && (
-        <SideDrawer
-          width="min(500px, 94vw)"
-          isOpen={notesOpen}
-          title={`Contact Notes (${selectedContact?.name?.first || ''} ${selectedContact?.name?.last || ''})`}
-          handleClose={() => setNotesOpen(false)}
-          content={
-            <NotesWidget
-              customClass="h-full"
-              extraPayload={{ phone: selectedContact?.contact?.phone }}
-              contactId={selectedContact?._id || ''}
-            />
-          }
-        />
+        <Dialog open={notesOpen} onOpenChange={(open) => !open && setNotesOpen(false)}>
+          <DialogContent
+            showCloseButton={false}
+            overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+            className="flex max-h-[min(88vh,760px)] w-[min(560px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+          >
+            <div className="flex items-start gap-3 border-b border-gray-100 px-6 pt-5 pb-4">
+              <span
+                aria-hidden="true"
+                className="flex size-10 flex-none items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <StickyNote className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-[17px] leading-tight font-semibold text-gray-900">
+                  Notes
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] text-gray-500">
+                  {[selectedContact?.name?.first, selectedContact?.name?.last]
+                    .filter(Boolean)
+                    .join(' ') || 'This contact'}
+                  {' · only your company sees these'}
+                </DialogDescription>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotesOpen(false)}
+                aria-label="Close"
+                className="-mt-1 -mr-1.5 flex size-9 flex-none items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+              >
+                <X className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col px-5 pt-3 pb-4">
+              <NotesWidget
+                customClass="h-full"
+                extraPayload={{ phone: selectedContact?.contact?.phone }}
+                contactId={selectedContact?._id || ''}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {whatsappDrawerOpen && (
-        <SideDrawer
-          width="min(500px, 94vw)"
-          // isHeader
-          isOpen={whatsappDrawerOpen}
-          title="Send WhatsApp Message"
-          handleClose={() => setWhatsappDrawerOpen(false)}
-          content={
-            <SendWhatsappMessage
-              handleClose={() => setWhatsappDrawerOpen(false)}
-              initialNumber={selectedContact?.contact?.phone}
-            />
-          }
-        />
+        <Dialog
+          open={whatsappDrawerOpen}
+          onOpenChange={(open) => !open && setWhatsappDrawerOpen(false)}
+        >
+          <DialogContent
+            showCloseButton={false}
+            overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+            className="flex max-h-[min(88vh,760px)] w-[min(560px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+          >
+            <div className="flex items-start gap-3 border-b border-gray-100 px-6 pt-5 pb-4">
+              <span
+                aria-hidden="true"
+                className="flex size-10 flex-none items-center justify-center rounded-xl bg-green-50 text-green-600"
+              >
+                <MessageCircle className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-[17px] leading-tight font-semibold text-gray-900">
+                  Send a WhatsApp message
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] text-gray-500">
+                  Outside a 24-hour window WhatsApp only delivers an approved template.
+                </DialogDescription>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWhatsappDrawerOpen(false)}
+                aria-label="Close"
+                className="-mt-1 -mr-1.5 flex size-9 flex-none items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+              >
+                <X className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto px-5 pt-3 pb-4">
+              <SendWhatsappMessage
+                handleClose={() => setWhatsappDrawerOpen(false)}
+                initialNumber={selectedContact?.contact?.phone}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Delete confirmation */}

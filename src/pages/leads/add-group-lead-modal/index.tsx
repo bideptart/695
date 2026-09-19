@@ -97,11 +97,11 @@ function CreateNewLeadGroup({
   /* A new list starts on the way most lists are actually made — typing the
      people in. An existing one opens on who is already in it. */
   const [fillMode, setFillMode] = useState<FillMode>(group?._id ? 'pick' : 'type');
-  const [people, setPeople] = useState<TypedPersonRow[]>([
-    emptyPersonRow(),
-    emptyPersonRow(),
-    emptyPersonRow(),
-  ]);
+  /* One blank row. Two and three were standing room: they filled the window
+     before anybody had typed anything, which is what made it feel cramped.
+     "Add another" is right underneath, and pasting a column makes its own
+     rows, so nothing is harder to reach. */
+  const [people, setPeople] = useState<TypedPersonRow[]>([emptyPersonRow()]);
   /* The sheet, when that is the way in. It is picked here rather than in a
      window that opens afterwards: making the list and filling it is one job,
      and splitting it across two dialogs is what the owner called out. */
@@ -436,7 +436,7 @@ function CreateNewLeadGroup({
   return (
     <Dialog open={modalState} onOpenChange={setModalState}>
       <DialogContent className="mcm-leads-dialog mcm-leads-group sm:w-1/2 md:w-1/3 w-full p-4 max-h-[99%] overflow-y-auto">
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3">
+        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-2.5">
           {/* HEADER */}
           <div className="mcm-ld-title flex justify-between font-semibold">
             {isEditing
@@ -447,6 +447,10 @@ function CreateNewLeadGroup({
             </div> */}
           </div>
 
+          {/* Only the middle scrolls. The whole card used to, which carried the
+              close button out of reach and put the Save row below the fold once
+              the window was capped. */}
+          <div className="mcm-ld-scroll flex flex-col gap-3.5">
           {/* KIND — asked, never inferred from the URL */}
           <div className="flex flex-col gap-1.5">
             <span className="mcm-ld-label text-sm font-medium text-gray-700">What is this list for?</span>
@@ -469,9 +473,9 @@ function CreateNewLeadGroup({
                       type="button"
                       onClick={() => setKind(option)}
                       aria-pressed={active}
-                      className={`mcm-ld-option flex flex-col items-start rounded-lg border p-3 text-left transition ${
+                      className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
                         active
-                          ? 'is-active border-primary bg-primary/5 ring-1 ring-primary'
+                          ? 'is-active border-primary bg-primary/5'
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
@@ -516,9 +520,9 @@ function CreateNewLeadGroup({
                     type="button"
                     onClick={() => setFillMode(option.value)}
                     aria-pressed={active}
-                    className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
+                    className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2 text-left transition ${
                       active
-                        ? 'is-active border-primary bg-primary/5 ring-1 ring-primary'
+                        ? 'is-active border-primary bg-primary/5'
                         : 'border-gray-200 hover:border-gray-300'
                     }`}
                   >
@@ -537,7 +541,7 @@ function CreateNewLeadGroup({
                 <span>Phone number</span>
                 <span />
               </div>
-              <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto">
+              <div className="flex max-h-[184px] flex-col gap-2 overflow-y-auto">
                 {people.map((row, index) => (
                   <div key={index} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2">
                     <input
@@ -576,9 +580,8 @@ function CreateNewLeadGroup({
                 <Plus className="h-4 w-4" /> Add another
               </button>
               <p className="text-xs text-gray-500">
-                Include the country code, e.g. +91 or +1. Paste a whole column from a spreadsheet
-                into any row and it fills one row per line. A number with no name is saved under the
-                number; a name with no number is skipped.
+                Include the country code, e.g. +91. Paste a column from a spreadsheet to fill a row
+                per line. A number with no name is saved under the number.
               </p>
             </div>
           )}
@@ -746,6 +749,8 @@ function CreateNewLeadGroup({
           ) : null}
 
           {/* ACTIONS */}
+          </div>
+
           <div className="mcm-ld-foot mt-2 flex items-center justify-between gap-2">
             <div className="mcm-ld-count text-sm font-medium text-gray-500">
               {fillMode === 'pick'
@@ -817,7 +822,6 @@ const ContactSelectionList = React.memo(({ isLeadList, selectedIds, onSelect }: 
       return name.includes(searchTerm.toLowerCase()) || phone.includes(searchTerm.toLowerCase());
     });
   }, [contacts, searchTerm]);
-  console.log(filteredContacts, 'filteredContactsfilteredContacts');
 
   const isContactsEmpty = contacts.length === 0;
 
@@ -825,12 +829,14 @@ const ContactSelectionList = React.memo(({ isLeadList, selectedIds, onSelect }: 
     <div className="flex flex-col gap-3">
       {!isContactsEmpty && (
         <Input
-          placeholder="Search contacts..."
-          className="min-h-10 w-full rounded-lg pl-10"
-          IconPosition="left-0 pl-2 inset-y-0"
+          placeholder="Search by name or number"
+          /* Same height and radius as the fields above it in this window; the
+             magnifier at the size the rest of the product uses. */
+          className="mcm-ld-input mcm-ld-searchinput h-9 min-h-9 w-full rounded-md text-sm"
+          IconPosition="left-0 pl-2.5 inset-y-0"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          Icon={<SearchLine className="text-gray-700" />}
+          Icon={<SearchLine className="h-4 w-4 text-gray-400" />}
         />
       )}
 
@@ -864,7 +870,10 @@ const ContactSelectionList = React.memo(({ isLeadList, selectedIds, onSelect }: 
         </div>
       )}
 
-      <div className="max-h-[300px] overflow-y-auto">
+      {/* The window already scrolls. This list scrolled too, so the picker sat
+          in a box inside a box with a scrollbar down each - two bars a few
+          pixels apart, and neither one obviously the one you wanted. */}
+      <div>
         {isLoading ? (
           <Skeleton className="h-10 w-full" />
         ) : isContactsEmpty ? (

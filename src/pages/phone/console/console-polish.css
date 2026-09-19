@@ -98,32 +98,34 @@
 .mcm-console .keypad {
   gap: 10px;
 }
+/* The keys were a top-to-bottom gradient with a white inset highlight and a
+   drop shadow, which read as glossy plastic against flat surfaces everywhere
+   else in the product. Flat fill, one hairline, no shadow - the press is
+   carried by the fill and the scale alone. */
 .mcm-console .key {
   position: relative;
   height: 58px;
   border: 1px solid var(--line-2);
-  border-radius: 16px;
-  background: linear-gradient(180deg, var(--surface), var(--surface-2));
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset,
-    0 1px 2px rgba(13, 21, 38, 0.06);
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: none;
   color: var(--ink);
   cursor: pointer;
   transition:
     transform 0.08s ease,
     background 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color 0.15s ease;
 }
 .mcm-console .key:hover {
   border-color: var(--accent-edge);
-  background: linear-gradient(180deg, var(--surface), var(--accent-wash));
-  box-shadow: 0 6px 14px -8px rgba(37, 99, 235, 0.45);
+  background: var(--accent-wash);
+  box-shadow: none;
 }
 .mcm-console .key:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
   background: var(--accent-wash);
-  box-shadow: inset 0 2px 4px rgba(13, 21, 38, 0.08);
+  border-color: var(--accent);
+  box-shadow: none;
 }
 .mcm-console .key:focus-visible {
   outline: 2px solid var(--accent);
@@ -150,17 +152,17 @@
   border-radius: 14px;
   font-size: 14.5px;
 }
+/* Flat green, for the same reason as the keys above: it sits directly under
+   them, so a glossy button there would undo the change. */
 .mcm-console .dial-actions > .btn.primary {
   border: 0;
-  background: linear-gradient(180deg, #22c55e, #16a34a);
+  background: #16a34a;
   color: #ffffff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 10px 22px -10px rgba(22, 163, 74, 0.7);
+  box-shadow: none;
 }
 .mcm-console .dial-actions > .btn.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #16a34a, #15803d);
-  transform: translateY(-1px);
+  background: #15803d;
+  box-shadow: none;
 }
 .mcm-console .dial-actions > .btn.primary:disabled {
   opacity: 1;
@@ -293,28 +295,92 @@
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px rgba(13, 21, 38, 0.04);
 }
+/* The list is read by scanning, so it is set small and quiet: a 13.5px bold
+   name over a 12px number, with three filled chips under it, made every row
+   shout and the column read as one dense block. Everything steps down a size
+   and the weight comes off the name. */
 .mcm-console .cr-name {
-  font-size: 13.5px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--ink);
 }
-/* A full international number never shortens (see .cr-name.is-num), so on a
-   narrow column the time drops under it instead of pushing the row wider. */
+/* The title line is two columns, not a wrapping row: whatever the title is -
+   a short name, a full international number - the stamp keeps the same corner.
+   It used to wrap under the long numbers and sit inline on the rest, so the
+   date landed somewhere different on every other row, and those rows stood
+   19px taller than their neighbours. */
 .mcm-console .cr-top {
-  flex-wrap: wrap;
-  row-gap: 2px;
+  display: grid;
+  /* title | call-count badge | stamp. The badge gets a column of its own:
+     sharing the title's column dropped it onto a second grid row and took the
+     stamp down with it, so rows carrying a badge stood 26px taller. An absent
+     badge collapses its column to nothing. */
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 6px;
+  flex-wrap: nowrap;
+}
+.mcm-console .cr-top > .cr-name {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  /* With the stamp gone from this line there is room for the whole number, so
+     it neither shortens nor runs over anything. */
+  overflow: hidden;
+}
+.mcm-console .cr-top > .cr-count {
+  grid-column: 2;
+  grid-row: 1;
+}
+/* The title line is now just the title and its badge. */
+.mcm-console .cr-top {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+/* Who the call was with, and - in the corner - how long it ran and when. */
+.mcm-console .cr-num {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mcm-console .cr-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console .cr-when {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 7px;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-console .cr-dur {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+.mcm-console .cr-time {
+  margin-left: 0;
+  font-size: 10.5px;
+  color: var(--ink-4);
+  white-space: nowrap;
 }
 .mcm-console .cr-count {
   display: inline-grid;
   place-items: center;
   flex: none;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 5px;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
   border-radius: 99px;
   background: var(--surface-3);
-  color: var(--ink-3);
-  font-size: 10.5px;
-  font-weight: 700;
+  color: var(--ink-4);
+  font-size: 9.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .mcm-console .call-row.on .cr-count {
@@ -323,23 +389,26 @@
 }
 .mcm-console .cr-time {
   color: var(--ink-4);
-  font-size: 11px;
+  font-size: 10.5px;
 }
 .mcm-console .cr-num {
-  margin-top: 2px;
+  margin-top: 1px;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: 11px;
 }
+/* The chips are a footnote to the row, not its headline: hairline outlines at
+   a smaller size instead of three filled pills. */
 .mcm-console .cr-tags {
-  gap: 5px;
-  margin-top: 7px;
+  gap: 4px;
+  margin-top: 5px;
 }
 .mcm-console .tag {
-  gap: 4px;
-  padding: 2px 8px;
+  gap: 3px;
+  padding: 1px 6px;
   border-radius: 99px;
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 600;
+  letter-spacing: 0.01em;
 }
 .mcm-console .cr-call {
   width: 34px;
@@ -490,5 +559,98 @@
 @media (prefers-reduced-motion: reduce) {
   .mcm-console .cr-skel {
     animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   LAPTOP SCREENS — measured against the Mac range
+
+   A MacBook gives the page roughly 660–950px once the browser's own chrome and
+   the app header are taken out. The dialer column asks for 718px: an 18px card
+   round a 26px "calling as" row, a 58px search field, a 262px keypad and a 50px
+   call row, then the ready-state card under it. So on every 13-inch Mac the
+   Call button and the ready state were below the fold, and the person had to
+   scroll a dialpad to place a call.
+
+   Everything steps down together under 900px of height. Nothing changes on a
+   desktop monitor.
+   --------------------------------------------------------------------------- */
+@media (max-height: 900px) {
+  .mcm-console .stage-inner {
+    gap: 10px;
+    padding: 12px;
+  }
+  .mcm-console .stage-inner > .card.card-pad {
+    padding: 12px;
+  }
+  .mcm-console .stage-inner > .card.card-pad > * + * {
+    margin-top: 0;
+  }
+  .mcm-console .keypad {
+    gap: 8px;
+  }
+  .mcm-console .key {
+    height: 46px;
+  }
+  .mcm-console .key b {
+    font-size: 19px;
+  }
+  .mcm-console .key i {
+    font-size: 8.5px;
+  }
+  .mcm-console .dial-actions > .btn {
+    height: 44px;
+  }
+}
+
+/* Shorter still — an 11-inch laptop, or a Mac with a browser toolbar and the
+   plan banner both showing. */
+@media (max-height: 720px) {
+  .mcm-console .key {
+    height: 40px;
+  }
+  .mcm-console .keypad {
+    gap: 6px;
+  }
+  .mcm-console .stage-inner {
+    gap: 8px;
+    padding: 10px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   WIDE SCREENS — the 15" and 16" Macs, and any external display
+
+   The stage column takes the slack left by the list and the panel, so at 1512
+   and 1728 the three keypad keys stretched to nearly 300px each and the dialer
+   read as a wall of buttons. The card keeps a sensible width and sits in the
+   middle of the room it is given.
+   --------------------------------------------------------------------------- */
+@media (min-width: 1400px) {
+  .mcm-console .col.stage .stage-inner > .card {
+    width: 100%;
+    max-width: 520px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+/* On a 15"/16" Mac the extra width all landed in the middle column, so the
+   dialpad floated in a wide empty bay while the call list stayed at its 320px
+   minimum - the densest content on the page, in the narrowest column - and the
+   transcript panel stayed capped at 460. The room is shared out instead: the
+   list and the panel take most of it, and the dialer grows a little. */
+@media (min-width: 1600px) {
+  .mcm-console .phone-grid {
+    grid-template-columns: 380px minmax(440px, 1fr) minmax(460px, 540px);
+  }
+  .mcm-console .col.stage .stage-inner > .card {
+    max-width: 560px;
+  }
+}
+
+@media (min-width: 1800px) {
+  .mcm-console .phone-grid {
+    grid-template-columns: 420px minmax(460px, 1fr) minmax(500px, 600px);
   }
 }

@@ -43,7 +43,21 @@ export const normalizeMessageNodes = (message: any): any[] => {
   return [];
 };
 
-export const getMessagePreviewText = (value: any): string => {
+/* Some system lines arrive built from a first and last name the chat service
+   did not have, so the literal "undefined undefined has started the
+   conversation" reaches the screen. Nothing here can supply the name, but the
+   word is worse than no name at all: the line is read back without it. */
+const withoutMissingName = (text: string): string => {
+  if (!text || !/undefined/i.test(text)) return text;
+  const stripped = text.replace(/^(?:\s*undefined\b[\s,]*)+/i, '').trim();
+  if (!stripped) return '';
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+};
+
+export const getMessagePreviewText = (value: any): string =>
+  withoutMissingName(rawMessagePreviewText(value));
+
+const rawMessagePreviewText = (value: any): string => {
   if (value === null || value === undefined) return '';
 
   if (typeof value === 'object' && !Array.isArray(value)) {
@@ -57,7 +71,7 @@ export const getMessagePreviewText = (value: any): string => {
       return value.task.name;
     }
     if ('message' in value) {
-      return getMessagePreviewText(value.message);
+      return rawMessagePreviewText(value.message);
     }
   }
 
@@ -77,7 +91,7 @@ export const getMessagePreviewText = (value: any): string => {
           return parsed.task.name;
         }
         if ('message' in parsed) {
-          return getMessagePreviewText(parsed.message);
+          return rawMessagePreviewText(parsed.message);
         }
       }
       const fromParsed = extractMessageText(parsed);

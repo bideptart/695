@@ -55,6 +55,13 @@ export const COMPANY_SECTIONS: CompanySection[] = [
   /* Queue metric alerts: who is told when a queue is in trouble. */
   { path: 'alerts', label: 'Alerts' },
   { path: 'security', label: 'Security' },
+  /* Extra details on a person's record - Employee ID, Start date and the like.
+     This screen defines the SHAPE; an admin fills the values in on each person.
+     It existed unreachable from 5 Sep to 19 Sep: the page was written and never
+     added here or to the router, so nobody could open it even by typing the URL.
+     The header of this file says a section needs a row here AND a route; that
+     rule is why it was findable at all. */
+  { path: 'profile-fields', label: 'Profile fields' },
   /* Who changed which rule, and what it was before (audit row 9.10). */
   { path: 'change-log', label: 'Change log' },
   /* Company-wide handset rules (admin password, self setup). The list of

@@ -1,6 +1,7 @@
 import CallRules from '@/pages/admin-settings/people/update-forwarding/call-rules';
 import { buildBusyActionPayload, readBusyActionForm } from '@/lib/busy-action';
-import { updateUserSettings } from '@/services/api';
+import { getUserDetails, updateUserSettings } from '@/services/api';
+import { saveConfirmedDnd } from '@/lib/save-confirmed-dnd';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
@@ -45,6 +46,20 @@ const IncomingCalls = () => {
 
   const { handleSubmit } = methods;
   const dndOn = watch('callRules.doNotDisturb') === true;
+
+  const { mutate: saveDnd, isPending: isSavingDnd } = useMutation({
+    mutationFn: (enabled: boolean) => saveConfirmedDnd(enabled, getUserDetails, updateUserSettings),
+    onSuccess: (enabled) => {
+      setValue('callRules.doNotDisturb', enabled, { shouldDirty: false });
+      // Do not refetch this form while it has unsaved device/routing edits.
+      queryClient.invalidateQueries({ queryKey: ['getUsersDetails'] });
+      queryClient.invalidateQueries({ queryKey: ['userInfo'], refetchType: 'none' });
+      handleAlert({ text: enabled ? 'Do Not Disturb saved.' : 'Do Not Disturb turned off.', type: 'success' });
+    },
+    onError: () => {
+      handleAlert({ text: 'Do Not Disturb was not saved. Please try again.', type: 'error' });
+    },
+  });
 
   const { mutate: mutateUpdateMember, isPending: isPendingUpdateMember } = useMutation({
     mutationFn: updateUserSettings,
@@ -527,7 +542,7 @@ const IncomingCalls = () => {
           </div>
           <MyDeskPhones isAdmin={isAdmin} role={me?.user_info?.role} />
           {/* Do Not Disturb. The person's own switch for `call_forwarding.dnd`,
-              saved with the rest of the page by the one write in onSubmit -
+              saved immediately and confirmed by reading it back -
               never through update-status, which would move their queue rows
               to On Break. The shared CallRules editor below has no control for
               this key (its summary line only reports `callRules.doNotDisturb`,
@@ -542,7 +557,7 @@ const IncomingCalls = () => {
                   Do Not Disturb
                 </label>
                 <span className={`mcm-rule-rank ${dndOn ? 'off' : ''}`}>
-                  {dndOn ? 'Calls go to voicemail' : 'Off'}
+                  {isSavingDnd ? 'Saving…' : dndOn ? 'Saved · On' : 'Off'}
                 </span>
               </div>
               <div className="flex items-center gap-3">
@@ -550,15 +565,14 @@ const IncomingCalls = () => {
                   id="doNotDisturb"
                   className="cursor-pointer"
                   checked={dndOn}
-                  onCheckedChange={(checked) =>
-                    setValue('callRules.doNotDisturb', checked === true, { shouldDirty: true })
-                  }
+                  disabled={isSavingDnd || isPendingUpdateMember || !userDetails}
+                  onCheckedChange={(checked) => saveDnd(checked === true)}
                 />
               </div>
             </div>
             <div className="mcm-rule-b">
               <p className="text-xs leading-relaxed text-gray-600">
-                When on, every call dialled straight to you goes to your voicemail without ringing
+                Saves immediately. When on, every call dialled straight to you goes to your voicemail without ringing
                 any of your devices. Calls from a queue or a menu still reach you. If Forward All Calls
                 is also on, that rule is checked first and wins. Setting Do not disturb from your
                 avatar menu does the same thing and also shows colleagues you are unavailable.
@@ -578,7 +592,7 @@ const IncomingCalls = () => {
               `mcm-stickyfoot` used to supply is kept here directly so the
               button does not lose its separation from the content above. */}
           <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
-            <Button variant={'primary'} type="submit" disabled={isPendingUpdateMember}>
+            <Button variant={'primary'} type="submit" disabled={isPendingUpdateMember || isSavingDnd}>
               {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
             </Button>
           </div>

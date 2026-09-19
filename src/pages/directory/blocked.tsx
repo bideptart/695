@@ -37,6 +37,11 @@ import {
   rowsToCsv,
 } from '@/lib/contact-blocking';
 import { DirectoryPage, EmptyRow, SearchChip } from './page-shell';
+import { DirectoryPager, pageSlice } from './pager';
+/* The five choices on this form were browser <select>s, so each one opened the
+   operating system's own list - a plain box with a bright blue row that matched
+   nothing else in the product. Same values, our own menu. */
+import PickerMenu from '@/components/mcm/picker-menu';
 
 /**
  * Directory ▸ Blocked — the numbers you have stopped hearing from.
@@ -80,7 +85,9 @@ const Blocked = () => {
   }, [myCallerId]);
   const ownNumbers = useMemo(() => (myCallerId ? [myCallerId] : []), [myCallerId]);
 
-  const { data: entries = [], isPending, isError } = useQuery({
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+  const { data: entries = [], isPending, isError, refetch, isFetching } = useQuery({
     queryKey: ['blockedNumbers', 'all'],
     queryFn: () => listBlockedNumbers({ line: 'all', limit: 1000 }),
     select: (res: any) => (res?.data?.data?.rows || []) as BlockedEntry[],
@@ -189,13 +196,25 @@ const Blocked = () => {
           </button>
         </span>
       }
+      pager={
+        <DirectoryPager
+          total={visible.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+          onRefresh={refetch}
+          isRefreshing={isFetching}
+          noun="block"
+        />
+      }
       filters={
         <>
           <SearchChip value={search} onChange={setSearch} placeholder="Search by number, name, reason or who" />
-          <span className="fchip live" style={{ marginLeft: 'auto' }}>
+          <span className="mcm-stat is-live" style={{ marginLeft: 'auto' }}>
             <span className="num">{rows.length}</span> blocked
           </span>
-          <span className="fchip">
+          <span className="mcm-stat">
             <span className="num">{stopped}</span> calls and texts stopped
           </span>
         </>
@@ -221,18 +240,16 @@ const Blocked = () => {
               label="Who to block"
               description="A single number, several at once, everyone from an area or country, or callers who hide their number."
               control={
-                <select
-                  className="mcm-field"
+                <PickerMenu
+                  ariaLabel="Who to block"
                   value={choice.kind}
-                  onChange={(event) => set('kind', event.target.value as BlockKind)}
-                  aria-label="Who to block"
-                >
-                  {(Object.keys(KIND_LABELS) as BlockKind[]).map((key) => (
-                    <option key={key} value={key}>
-                      {KIND_LABELS[key]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => set('kind', next as BlockKind)}
+                  maxWidth={260}
+                  options={(Object.keys(KIND_LABELS) as BlockKind[]).map((key) => ({
+                    value: key,
+                    label: KIND_LABELS[key],
+                  }))}
+                />
               }
             />
 
@@ -272,18 +289,16 @@ const Blocked = () => {
               label="What to stop"
               description="Blocking calls blocks faxes too — they arrive over the same line."
               control={
-                <select
-                  className="mcm-field"
+                <PickerMenu
+                  ariaLabel="What to stop"
                   value={choice.scope}
-                  onChange={(event) => set('scope', event.target.value as BlockScope)}
-                  aria-label="What to stop"
-                >
-                  {(Object.keys(SCOPE_LABELS) as BlockScope[]).map((key) => (
-                    <option key={key} value={key}>
-                      {SCOPE_LABELS[key]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => set('scope', next as BlockScope)}
+                  maxWidth={260}
+                  options={(Object.keys(SCOPE_LABELS) as BlockScope[]).map((key) => ({
+                    value: key,
+                    label: SCOPE_LABELS[key],
+                  }))}
+                />
               }
             />
 
@@ -292,18 +307,16 @@ const Blocked = () => {
                 label="What the caller gets"
                 description={TREATMENT_DESCRIPTIONS[choice.treatment]}
                 control={
-                  <select
-                    className="mcm-field"
+                  <PickerMenu
+                    ariaLabel="What the caller gets"
                     value={choice.treatment}
-                    onChange={(event) => set('treatment', event.target.value as BlockTreatment)}
-                    aria-label="What the caller gets"
-                  >
-                    {(Object.keys(TREATMENT_LABELS) as BlockTreatment[]).map((key) => (
-                      <option key={key} value={key}>
-                        {TREATMENT_LABELS[key]}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => set('treatment', next as BlockTreatment)}
+                    maxWidth={260}
+                    options={(Object.keys(TREATMENT_LABELS) as BlockTreatment[]).map((key) => ({
+                      value: key,
+                      label: TREATMENT_LABELS[key],
+                    }))}
+                  />
                 }
               />
             ) : null}
@@ -312,18 +325,13 @@ const Blocked = () => {
               label="Whose numbers"
               description={reach?.message || 'Your own numbers, or the lines you run, or the whole company - whichever your role reaches.'}
               control={
-                <select
-                  className="mcm-field"
+                <PickerMenu
+                  ariaLabel="Whose numbers"
                   value={choice.line}
-                  onChange={(event) => set('line', event.target.value as BlockLine)}
-                  aria-label="Whose numbers"
-                >
-                  {lines.map((key) => (
-                    <option key={key} value={key}>
-                      {LINE_LABELS[key]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => set('line', next as BlockLine)}
+                  maxWidth={260}
+                  options={lines.map((key) => ({ value: key, label: LINE_LABELS[key] }))}
+                />
               }
             />
 
@@ -352,19 +360,16 @@ const Blocked = () => {
               label="Reason"
               description="Why — so the list still makes sense in six months."
               control={
-                <select
-                  className="mcm-field"
+                <PickerMenu
+                  ariaLabel="Reason"
                   value={choice.reason}
-                  onChange={(event) => set('reason', event.target.value)}
-                  aria-label="Reason"
-                >
-                  <option value="">Not given</option>
-                  {BLOCK_REASONS.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => set('reason', next)}
+                  maxWidth={260}
+                  options={[
+                    { value: '', label: 'Not given' },
+                    ...BLOCK_REASONS.map((item) => ({ value: item, label: item })),
+                  ]}
+                />
               }
             />
 
@@ -455,7 +460,7 @@ const Blocked = () => {
           ) : isError ? (
             <EmptyRow span={8} message="The block list could not be loaded. Try again in a moment." />
           ) : visible.length ? (
-            visible.map((row) => (
+            pageSlice(visible, page, pageSize).map((row) => (
               <tr key={row.key}>
                 <td>
                   <span style={{ fontWeight: 700 }}>{row.title}</span>

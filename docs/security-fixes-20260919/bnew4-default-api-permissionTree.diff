@@ -1,0 +1,28 @@
+--- a/src/helpers/permissionTree.ts	2026-09-19 08:25:31.735980950 +0000
++++ b/src/helpers/permissionTree.ts	2026-09-19 08:25:41.063031455 +0000
+@@ -239,9 +239,23 @@
+ 
+ export type PermissionMode = "report" | "enforce";
+ 
+-/** PERMISSION_ENFORCE: "enforce" refuses; anything else (or unset) reports. */
++/** PERMISSION_ENFORCE selects the mode, and the DEFAULT IS SAFE (enforce).
++ *
++ * Only the exact word "report" turns enforcement off; anything else - unset,
++ * empty, a typo, a value lost in a bad deploy - enforces. This is a deliberate
++ * reversal of the original "unset means report" default (B-NEW-4, 19 Sep 2026):
++ * a missing env var must never be able to silently disable authorisation
++ * platform-wide, which is exactly what fail-open does. Fail closed instead.
++ *
++ * Routes that must stay in shadow/report mode while their trees are still being
++ * tuned pass `mode: "report"` to RequirePermission explicitly (the `mcmShadow`
++ * constant, and the noisy campaign/did routes); that per-route override is
++ * unaffected by this default and keeps working. What changes is only the
++ * process-wide fallback for guards that do NOT pass an explicit mode: those now
++ * enforce unless PERMISSION_ENFORCE is explicitly set to "report".
++ */
+ export function permissionMode(raw: unknown): PermissionMode {
+-    return String(raw ?? "").trim().toLowerCase() === "enforce" ? "enforce" : "report";
++    return String(raw ?? "").trim().toLowerCase() === "report" ? "report" : "enforce";
+ }
+ 
+ export type ModeOutcome =

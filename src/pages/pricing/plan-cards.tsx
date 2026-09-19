@@ -23,6 +23,7 @@ import {
   money,
   plansForProduct,
   popularUuid,
+  withEnterprise,
   priceCadence,
   priceView,
   seatLine,
@@ -233,8 +234,9 @@ const PlanCards = ({
   signupBase,
   onCompare,
 }: Props) => {
-  const shown = plansForProduct(plans || [], product);
-  const popular = popularUuid(shown);
+  const found = plansForProduct(plans || [], product);
+  const shown = withEnterprise(found, product);
+  const popular = popularUuid(found);
   const cols = {
     '--pp-cols-md': String(cardColumns(shown.length, 2)),
     '--pp-cols-lg': String(cardColumns(shown.length, 4)),
@@ -254,13 +256,13 @@ const PlanCards = ({
           <p className="pp-blurb">{PRODUCT_BLURB[product]}</p>
         </div>
       )}
-      <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(shown)} />
+      <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(found)} />
       <div id={panelId(product)} role="tabpanel" aria-labelledby={tabId(product)} tabIndex={-1}>
         {isLoading ? (
           <div className="flex justify-center py-16">
             <Loader variant="blue" />
           </div>
-        ) : shown.length ? (
+        ) : found.length ? (
           <div className="pp-grid" style={cols}>
             {shown.map((plan) => (
               <PlanCard

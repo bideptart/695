@@ -223,10 +223,11 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     applied and locked, the person's (else the company's) when
                     it is applied but open, and the person's otherwise - so
                     the only time this page's choice is not used is when the
-                    field is greyed out. Recording, transcription and AI
-                    monitoring are still the company's rule; the router reads
-                    no personal key for any of the three (checked 15 Sep 2026),
-                    so the personal copies saved here are not read. */}
+                    field is greyed out. Recording uses the legacy company
+                    rule until the office adopts a recording policy; after
+                    adoption, the resolver includes the personal preference
+                    subject to company/office locks. Transcription and AI
+                    monitoring personal copies remain deferred. */}
                 <div className="mb-3 flex flex-col gap-2">
                   <LiveNote title="Business Hours and Display Number: Active">
                     Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
@@ -234,8 +235,17 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     locked it — then the field is greyed out and the company's number is shown
                     instead.
                   </LiveNote>
+                  <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600">
+                    <strong className="text-gray-900">Recording: depends on your office policy</strong>
+                    <p className="mt-1">
+                      Until your office has a recording policy, calls use your company's recording
+                      rule. Once an office policy is configured, your personal recording preference
+                      can apply unless a company or office rule locks it. Saving a preference here
+                      does not by itself confirm that a call will be recorded.
+                    </p>
+                  </div>
                   <NotAppliedNote title={NOT_APPLIED_WORDING}>
-                    Covers Recording, Transcription and AI Monitoring — set under{' '}
+                    Covers Transcription and AI Monitoring — set under{' '}
                     <Link to={COMPANY_RULES_PATH} className="font-semibold underline">
                       Company Rules
                     </Link>

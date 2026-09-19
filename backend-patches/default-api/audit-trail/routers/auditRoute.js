@@ -28,5 +28,7 @@ const PermissionGuard_1 = require("../middlewares/PermissionGuard");
 const AuditLogController_1 = __importDefault(require("../controllers/AuditLogController"));
 const auditRoute = express_2.default.Router();
 const Main = new AuditLogController_1.default();
+const { listCentralAuditHistory } = require("../controllers/CentralAuditHistoryController");
+auditRoute.get("/timeline", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)("phone_system_action.action.edit"), (0, responseHelper_1.catchErrors)(listCentralAuditHistory));
 auditRoute.get("/log", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)("phone_system_action.action.edit"), (0, responseHelper_1.catchErrors)(Main.list.bind(Main)));
 exports.default = auditRoute;

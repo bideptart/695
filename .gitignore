@@ -43,3 +43,20 @@ secrets-backup/
 # Generated lint report
 eslint-output.json
 tests/.build/
+
+# --- Rescue commit, 18 Sep 2026 ---------------------------------------------
+# Deploy artifacts and rollback copies left beside the patch sources. 195 MB
+# across two modules; every byte is reproducible from the source next to it.
+# The source is what is irreplaceable, not the bundle built from it.
+backend-patches/**/web-dist/
+backend-patches/**/web-backup*/
+backend-patches/**/preimages/
+dist.addons-bak*/
+
+# macOS resource forks ("._Foo.ts"). Binary, meaningless off a Mac, and they
+# shadow real filenames in a listing.
+._*
+
+# Local Claude settings, same reasoning as .claude/settings.json above:
+# live-managed and accumulates local command text.
+.claude/settings.local.json

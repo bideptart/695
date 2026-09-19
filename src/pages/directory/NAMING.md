@@ -15,6 +15,7 @@ Decided 2026-08-23. Add a row here **before** shipping a label for a new concept
 | The number a person answers on                       | **Extension**       | — (keeps its name; never means a human)         | —                                                                       | `extension`                             | `Extension`  |
 | Someone outside the org                              | **Contact**         | Lead                                  | `/api/contact/list`, `/api/contact/upsert`                              | `_id`                                   | `Contact`    |
 | The tenant — it is the default Location's record     | **Company**         | Account, Organisation                           | `company_info` on the auth user                                         | `company_info.uuid`                     | `Company`    |
+| The area holding all of the above                     | **Directory**       | Contacts (as an area name)                      | —                                                                       | —                                       | —            |
 
 ## Rules
 

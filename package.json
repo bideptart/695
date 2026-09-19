@@ -6,9 +6,10 @@
   "scripts": {
     "start": "vite",
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run test:core && tsc -b && vite build",
+    "test:core": "node scripts/test-core-regressions.mjs",
     "lint": "tsc -b && eslint .",
-    "test": "tsc -b && eslint .",
+    "test": "npm run test:core && tsc -b && eslint .",
     "preview": "vite preview",
     "prepare": "husky"
   },

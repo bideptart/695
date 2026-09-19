@@ -21,12 +21,27 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, MoreHorizontal } from 'lucide-react';
+import {
+  Ban,
+  ChevronDown,
+  Eye,
+  MessageCircle,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Phone,
+  ShieldOff,
+  Star,
+  StickyNote,
+  Trash2,
+} from 'lucide-react';
 import AgentDetailsModal from '@/pages/auto-dialer/campaign/modal/agent-details-modal';
 import { defaultKindForLocation, isLeadKind } from '@/lib/contact-kind';
 const extractUpdatedByName = (
@@ -397,6 +412,58 @@ const AllNewContactsList: FC<any> = ({
     },
   });
 
+  /* What each of the three marks means, in one place, so the window that asks
+     can say it and the button can name the thing it does. */
+  const tagConfirmCopy = useMemo(() => {
+    const contact = tagUpdateState?.contact;
+    const who =
+      [contact?.name?.first, contact?.name?.last].filter(Boolean).join(' ') || 'This contact';
+    const number = contact?.contact?.phone || 'No number saved';
+
+    if (tagUpdateState?.tag === 'STANDARD') {
+      return {
+        title: 'Back to standard',
+        action: 'Remove the mark',
+        who,
+        number,
+        tone: 'bg-gray-100 text-gray-500',
+        icon: <Star className="h-5 w-5" />,
+        what: 'They go back to being an ordinary contact. Nothing else about the record changes.',
+      };
+    }
+    if (tagUpdateState?.tag === 'VIP') {
+      return {
+        title: 'Mark as VIP',
+        action: 'Mark as VIP',
+        who,
+        number,
+        tone: 'bg-orange-50 text-orange-500',
+        icon: <Star className="h-5 w-5" />,
+        what: 'Their calls are flagged as important, so whoever answers can see it straight away.',
+      };
+    }
+    if (tagUpdateState?.tag === 'DNC') {
+      return {
+        title: 'Add to Do Not Call',
+        action: 'Add to DNC',
+        who,
+        number,
+        tone: 'bg-purple-50 text-purple-500',
+        icon: <ShieldOff className="h-5 w-5" />,
+        what: 'Campaigns will skip this number. You can still call and message them by hand.',
+      };
+    }
+    return {
+      title: 'Block this contact',
+      action: 'Block contact',
+      who,
+      number,
+      tone: 'bg-red-50 text-red-500',
+      icon: <Ban className="h-5 w-5" />,
+      what: 'Calls and texts from this number stop reaching your company. You can unblock them from the same menu at any time.',
+    };
+  }, [tagUpdateState]);
+
   const handleTagUpdate = async () => {
     if (!tagUpdateState) return;
     mutateUpdateTag({
@@ -715,9 +782,43 @@ const AllNewContactsList: FC<any> = ({
                 <MoreHorizontal className="w-5 h-5" />
               </span>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
+            {/* Ten items in one flat column of words: it ran past the bottom
+                of the table and told you nothing at a glance. The same ten,
+                in the three groups they actually belong to - reach them, work
+                on the record, change what they are - each with its own icon,
+                and capped so it can never run off the screen again. */}
+            <DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              collisionPadding={12}
+              className="max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] w-52 overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
               {canViewContact && (
                 <>
+                  <DropdownMenuLabel className="px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">
+                    Reach them
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem onClick={() => handleContactCall(contact)}>
+                    <Phone className="h-4 w-4 text-gray-400" />
+                    Call
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      navigate(`/inbox?formState=contact&number=${contact?.contact?.phone || ''}`)
+                    }
+                  >
+                    <MessageSquare className="h-4 w-4 text-gray-400" />
+                    Message
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => handleWhatsappOpen(contact)}>
+                    <MessageCircle className="h-4 w-4 text-gray-400" />
+                    WhatsApp
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">
+                    The record
+                  </DropdownMenuLabel>
                   <DropdownMenuItem
                     onClick={() =>
                       navigate(`/contact-activity?contactId=${contact._id}`, {
@@ -725,28 +826,32 @@ const AllNewContactsList: FC<any> = ({
                       })
                     }
                   >
+                    <Eye className="h-4 w-4 text-gray-400" />
                     View
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => handleNotesOpen(contact)}>
+                    <StickyNote className="h-4 w-4 text-gray-400" />
                     Notes
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      navigate(`/inbox?formState=contact&number=${contact?.contact?.phone || ''}`)
-                    }
-                  >
-                    Message
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleWhatsappOpen(contact)}>
-                    WhatsApp
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleContactCall(contact)}>
-                    Call
                   </DropdownMenuItem>
                 </>
               )}
               {canEditContact && (
                 <>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      setDrawerState({
+                        addContact: true,
+                        selectedContact: contact,
+                      })
+                    }
+                  >
+                    <Pencil className="h-4 w-4 text-gray-400" />
+                    Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">
+                    Mark as
+                  </DropdownMenuLabel>
                   <DropdownMenuItem
                     onClick={() =>
                       setTagUpdateState({
@@ -756,6 +861,7 @@ const AllNewContactsList: FC<any> = ({
                       })
                     }
                   >
+                    <Star className={`h-4 w-4 ${is_vip ? 'text-orange-500' : 'text-gray-400'}`} />
                     {is_vip ? 'Remove from VIP' : 'Add to VIP'}
                   </DropdownMenuItem>
                   <DropdownMenuItem
@@ -767,6 +873,9 @@ const AllNewContactsList: FC<any> = ({
                       })
                     }
                   >
+                    <ShieldOff
+                      className={`h-4 w-4 ${is_dnc ? 'text-purple-500' : 'text-gray-400'}`}
+                    />
                     {is_dnc ? 'Remove from DNC' : 'Add to DNC'}
                   </DropdownMenuItem>
                   <DropdownMenuItem
@@ -778,27 +887,22 @@ const AllNewContactsList: FC<any> = ({
                       })
                     }
                   >
+                    <Ban className={`h-4 w-4 ${is_blocked ? 'text-red-500' : 'text-gray-400'}`} />
                     {is_blocked ? 'Unblock' : 'Block'}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      setDrawerState({
-                        addContact: true,
-                        selectedContact: contact,
-                      })
-                    }
-                  >
-                    Edit
                   </DropdownMenuItem>
                 </>
               )}
               {canDeleteContact && (
+                <>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   variant="destructive"
                   onClick={() => setShowDeleteConfirmation(contact)}
                 >
+                  <Trash2 className="h-4 w-4" />
                   Delete
                 </DropdownMenuItem>
+                </>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -808,7 +912,7 @@ const AllNewContactsList: FC<any> = ({
   ];
 
   return (
-    <div className="flex w-full min-h-0 flex-1 flex-col gap-2 p-3 sm:p-4">
+    <div className="contacts-body flex w-full min-h-0 flex-1 flex-col gap-2 p-3 sm:p-4">
       {selectedContactIds.length > 0 && (
         <div className="flex items-center justify-between p-3 bg-red-50 border border-red-200 rounded-lg animate-fade-in mb-2 shadow-2xs">
           <span className="text-sm font-semibold text-red-800">
@@ -861,21 +965,33 @@ const AllNewContactsList: FC<any> = ({
           </div>
         }
       />
+      {/* "Please confirm / Are you sure, you want to make this contact DNC?"
+          over a question mark asked you to agree to a word. Each of the three
+          says which person it is about and what the mark actually does, in the
+          colour the tag carries everywhere else, and the button names the
+          action instead of saying Confirm. */}
       <AlertConfirm
         open={!!tagUpdateState}
         setOpen={() => setTagUpdateState(null)}
-        headerText="Please confirm"
+        headerText={tagConfirmCopy.title}
+        confirmBtnText={tagConfirmCopy.action}
         onConfirm={handleTagUpdate}
         apiLoading={isApiLoading}
         descriptionTextComp={
-          <div className="flex flex-col items-center justify-center gap-4 py-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-ucass-active-bg text-ucass-active">
-              <Icon name="QuestionIcon" className="h-8 w-8" />
+          <div className="flex flex-col gap-3 py-1">
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tagConfirmCopy.tone}`}
+              >
+                {tagConfirmCopy.icon}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900">{tagConfirmCopy.who}</p>
+                <p className="text-[13px] text-gray-500">{tagConfirmCopy.number}</p>
+              </div>
             </div>
-            <p className="text-center text-gray-600">
-              Are you sure, you want to {tagUpdateState?.tag === 'STANDARD' ? 'remove' : 'make'}{' '}
-              this contact {tagUpdateState?.label}?
-            </p>
+            <p className="text-[13px] leading-6 text-gray-600">{tagConfirmCopy.what}</p>
           </div>
         }
       />

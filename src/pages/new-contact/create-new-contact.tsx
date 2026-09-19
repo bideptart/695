@@ -28,6 +28,7 @@ import ErrorTooltip from '@/components/custom/error-tooltip';
 import { useNavigate } from 'react-router-dom';
 import Loader from '@/components/custom/loader';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Label } from '@/components/ui/label';
 import { newContactValidationSchema } from './schema';
 import { useGetGroupList } from '@/hooks/common';
@@ -43,6 +44,7 @@ import {
   type ContactKind,
   defaultKindForLocation,
   isLeadKind,
+  groupLabel,
   kindFromIsLead,
   kindLabel,
   toContactKind,
@@ -65,6 +67,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
   prefill,
   defaultGroup = null,
   hideCancelButton = false,
+  onDirtyChange,
 }) => {
   /* Lead or Contact is a decision, not a guess. Order of precedence:
      the record's own saved type when editing, then whatever the caller asked
@@ -127,7 +130,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
     setValue,
     reset,
     getValues,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<any>({
     defaultValues: contactsInitialValues,
     resolver: yupResolver(newContactValidationSchema),
@@ -139,6 +142,27 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
       if (imagePreview) URL.revokeObjectURL(imagePreview);
     };
   }, [imagePreview]);
+
+  /* A picked photo counts as unsaved work too: it is held in form state but
+     arrives through a file input, so it is watched rather than trusted to
+     `isDirty` alone. */
+  const hasUnsavedInput = isDirty || Boolean(imagePreview);
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedInput);
+  }, [hasUnsavedInput, onDirtyChange]);
+
+  /* Cancel used to close on the first click and take everything typed with
+     it. The same hook the other add-new screens use. */
+  const { attemptClose: attemptCancel, discardConfirmProps } = useDiscardConfirm({
+    isDirty: hasUnsavedInput,
+    onClose: () => {
+      handleClose?.();
+      setIsDisable((prevState) => !prevState);
+      setDrawerState(false);
+    },
+    headerText: 'Discard this contact?',
+    message: "What you've entered here hasn't been saved.",
+  });
 
   const { mutateAsync: uploadMediaMutate, isPending: PendingImageUpload } = useMutation({
     mutationFn: mediaUploadUrl,
@@ -152,7 +176,9 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
     onSuccess: (data, variables: any) => {
       setShowLoader(false);
       handleAlert({
-        text: data?.data?.data?.message || `${isLead ? 'Lead' : 'Contact'} Updated successfully`,
+        /* This is the add mutation: the record did not exist a moment ago, so
+           the fallback cannot say "updated". */
+        text: data?.data?.data?.message || `${kindLabel(kind)} added.`,
         type: 'success',
       });
       queryClient.invalidateQueries({
@@ -684,19 +710,47 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
           file_name: (avatar as File).name || 'contact_avatar',
         });
         const result = uploadMediaResponse?.data?.data?.result;
+        /* The photo is the one optional thing on this form, so it must never
+           be what stops the save. Every one of these paths used to end in
+           nothing at all: no mutation fired, the loader was never cleared, and
+           Submit sat disabled behind a spinner with no error and no way back
+           except reloading the page. The record goes in without the picture
+           instead, and says so. */
+        const saveRecord = () => {
+          if (contactData?._id) {
+            upsertUserContact(payload);
+          } else {
+            addUserContact(payload);
+          }
+        };
+        const savePhotoless = () => {
+          payload.profile.contactPic = contactData?.contactPic || '';
+          handleAlert({
+            text: 'The photo could not be uploaded, so it has not been saved. You can add it from this record later.',
+            type: 'error',
+          });
+          saveRecord();
+        };
+
         if (result?.file_name && result?.url) {
           payload.profile.contactPic = result.file_name;
-          const uploadFileResponse = await fetch(result.url, {
-            method: 'PUT',
-            body: avatar as File,
-          });
-          if (uploadFileResponse.status === 200) {
-            if (contactData?._id) {
-              upsertUserContact(payload);
-            } else {
-              addUserContact(payload);
-            }
+          let uploadOk = false;
+          try {
+            const uploadFileResponse = await fetch(result.url, {
+              method: 'PUT',
+              body: avatar as File,
+            });
+            uploadOk = uploadFileResponse.ok;
+          } catch {
+            uploadOk = false;
           }
+          if (uploadOk) {
+            saveRecord();
+          } else {
+            savePhotoless();
+          }
+        } else {
+          savePhotoless();
         }
       } else if (contactData?.contactPic && !avatar) {
         payload.profile.contactPic = null;
@@ -729,9 +783,14 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
           symmetric — it used to have 4px on the right and none on the left. */}
       <div className="flex flex-col flex-1 min-h-0 overflow-auto gap-4 px-1.5 pt-2 pb-4">
         {!isDisable && (
+          /* It was a bare grey circle: nothing said it could be clicked, and a
+             screen reader had no name to read for it. Same control, now with a
+             name beside it and one for assistive tech too. */
+          <div className="flex items-center gap-3">
           <label
             htmlFor="file-upload"
-            className="rounded-full border border-gray-200 relative w-14 h-14 cursor-pointer"
+            aria-label={avatar || imagePreview ? 'Change the photo' : 'Add a photo'}
+            className="rounded-full border border-gray-200 relative w-14 h-14 cursor-pointer shrink-0"
           >
             {watch('avatar') || imagePreview || avatar ? (
               <div className="h-full w-full rounded-full relative group">
@@ -806,6 +865,13 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               disabled={isDisable}
             />
           </label>
+          <label htmlFor="file-upload" className="min-w-0 cursor-pointer">
+            <span className="block text-sm font-medium text-gray-800">
+              {avatar || imagePreview ? 'Change photo' : 'Add a photo'}
+            </span>
+            <span className="block text-xs text-gray-500">Optional</span>
+          </label>
+          </div>
         )}
 
         {/* Am I saving a lead or a contact? Asked here rather than inferred
@@ -838,7 +904,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
                       aria-pressed={active}
                       className={`flex-1 rounded-lg border px-3 py-2 text-left transition ${
                         active
-                          ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                          ? 'border-primary bg-primary/5'
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
@@ -859,9 +925,10 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
         )}
 
         <div className="flex gap-4 flex-col">
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               label={'First Name'}
+              required
               {...register('first_name')}
               placeholder="Enter first name"
               type="text"
@@ -871,7 +938,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
             />
 
             <Input
-              label={'Last Name (optional)'}
+              label={'Last Name'}
               {...register('last_name')}
               placeholder="Enter last name"
               type="text"
@@ -880,7 +947,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               maxLength={50}
             />
           </div>
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               {...register('email')}
               placeholder="Enter email"
@@ -891,7 +958,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
             />
             <div className="flex flex-col gap-1.5 w-full">
               <div className="flex items-center justify-between">
-                <Label>Phone Number</Label>
+                <Label required>Phone Number</Label>
                 {errors?.phone?.message && <ErrorTooltip text={errors?.phone?.message} />}
               </div>
               <div className="flex gap-1">
@@ -934,7 +1001,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               </ul>
             </div>
           ) : null}
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               placeholder="Enter company"
               {...register('company')}
@@ -956,7 +1023,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
           </button>
           {showMore ? (
           <>
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <CustomSelect
               label={'Gender'}
               options={genderOptions}
@@ -986,7 +1053,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               />
             </div>
           </div>
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               placeholder="Enter webpage"
               {...register('webpage')}
@@ -996,7 +1063,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               maxLength={150}
             />
           </div>
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               placeholder="Enter title"
               {...register('title')}
@@ -1015,7 +1082,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
             />
           </div>
 
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               placeholder="Enter facebook ID"
               {...register('facebook')}
@@ -1036,7 +1103,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               `social` map as the profiles above — the server takes whatever
               keys it is given — so Directory can offer a real action per
               channel instead of only dialling a number. */}
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               placeholder="e.g. +1 256 808 1010"
               {...register('whatsapp')}
@@ -1053,7 +1120,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
             />
           </div>
 
-          <div className="flex gap-4 flex-wrap">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <Input
               placeholder="e.g. @acme"
               {...register('telegram')}
@@ -1065,7 +1132,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
 
           <div className="flex flex-col w-full gap-4">
             <p className="font-semibold text-gray-900">Address Information</p>
-            <div className="flex gap-4 flex-wrap">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
               <Input
                 placeholder="Enter street"
                 {...register('street')}
@@ -1083,7 +1150,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
                 maxLength={50}
               />
             </div>
-            <div className="flex gap-4 flex-wrap">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
               <Input
                 placeholder="Enter state"
                 {...register('state')}
@@ -1146,6 +1213,9 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
                         setValue('belongsTo', value, { shouldValidate: true });
                       }}
                       options={groupOptions}
+                      /* "No options" is the library's words, not ours, and it
+                         reads like a fault rather than an empty shelf. */
+                      noOptionsMessage={() => `No ${groupLabel(kind, { lower: true })}s yet`}
                       placeholder="Select Group"
                       className={`w-full ${belongsToErrorMessage ? 'select-group-control-error' : ''}`}
                       menuPlacement="top"
@@ -1221,15 +1291,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
       {!isDisable && (
         <div className="flex shrink-0 pt-2 justify-end gap-2 border-t border-gray-100 bg-white">
           {!hideCancelButton ? (
-            <Button
-              type="button"
-              variant="transparent"
-              onClick={() => {
-                handleClose?.();
-                setIsDisable((prevState) => !prevState);
-                setDrawerState(false);
-              }}
-            >
+            <Button type="button" variant="transparent" onClick={attemptCancel}>
               Cancel
             </Button>
           ) : null}
@@ -1242,12 +1304,17 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               <div className="flex items-center justify-center p-5">
                 <Loader variant="blue" size="sm" />
               </div>
+            ) : isEditingRecord ? (
+              'Save changes'
             ) : (
-              'Submit'
+              /* "Submit" named the mechanism, not the outcome. */
+              `Add ${kindLabel(kind, { lower: true })}`
             )}
           </Button>
         </div>
       )}
+
+      <AlertConfirm {...discardConfirmProps} />
 
       {/* The number is taken. Who by, and is this the name it should carry? */}
       {duplicate ? (

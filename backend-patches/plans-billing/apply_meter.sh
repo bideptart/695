@@ -11,13 +11,13 @@ D=/var/www/prod/default-api
 
 echo "== 0. stage"
 ssh "$R" "mkdir -p $S"
-scp -q "$HERE/usage-meter.py" "$HERE/usage-meter.sql" "$HERE/usage-meter.service" "$HERE/usage-meter.timer" "$R:$S/"
+scp -q "$HERE/usage-meter.py" "$HERE/usage_rating_evidence.py" "$HERE/usage-meter.sql" "$HERE/usage-meter.service" "$HERE/usage-meter.timer" "$R:$S/"
 
 echo "== 1. schema: plans.intl_pool_*, the 20 countries on Standard/Pro/Contact centre, the ledger table"
 ssh "$R" "cd $D && set -a && . ./.env && set +a && mysql -h\"\$DB_HOST\" -P\"\${DB_PORT:-3306}\" -u\"\$DB_USER\" -p\"\$DB_PASSWORD\" \"\$DB_NAME\" < $S/usage-meter.sql"
 
 echo "== 2. install the meter next to the CDR ingest"
-ssh "$R" "install -m 0755 $S/usage-meter.py /opt/usage-meter.py && python3 -m py_compile /opt/usage-meter.py && echo compiled"
+ssh "$R" "install -m 0644 $S/usage_rating_evidence.py /opt/usage_rating_evidence.py && install -m 0755 $S/usage-meter.py /opt/usage-meter.py && python3 -m py_compile /opt/usage-meter.py /opt/usage_rating_evidence.py && echo compiled"
 
 echo "== 3. ONE dry run - nothing written. Read this before enabling."
 ssh "$R" "python3 /opt/usage-meter.py" | tail -80

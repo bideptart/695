@@ -1,14 +1,25 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ic } from '@/components/mcm/icons';
-import SideDrawer from '@/components/custom/side-drawer';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import AlertConfirm from '@/components/custom/alert-confirm';
-import NewSiteSteps from '@/pages/admin-settings/company/new-site-steps';
+/* Loaded only when somebody opens the form. Its address step imports the
+   `country-state-city` dataset - 8.6MB of world cities, 2.4MB over the wire -
+   and a static import here put that on the critical path of every Directory
+   page: Contacts, People, Groups and Roles all paid seven seconds for a city
+   list none of them show. */
+const NewSiteSteps = lazy(() => import('@/pages/admin-settings/company/new-site-steps'));
 import { siteDelete, siteList } from '@/services/api';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { handleAlert } from '@/lib/utils';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
+import { DirectoryPager, pageSlice } from './pager';
 import { usePeopleRows } from './people-rows';
 
 /**
@@ -51,7 +62,9 @@ const Locations = () => {
   const canEdit = Boolean(siteAccess?.edit);
   const canDelete = Boolean(siteAccess?.delete);
 
-  const { data: sites = [], isLoading } = useQuery({
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+  const { data: sites = [], isLoading, refetch, isFetching } = useQuery({
     queryKey: ['siteList'],
     queryFn: () => siteList({ page: 1, limit: 1000 }),
     enabled: canView,
@@ -130,7 +143,7 @@ const Locations = () => {
     <>
       <DirectoryPage
         title="Locations"
-        description="The sites your organisation operates from — address, timezone and who works there."
+        description="The sites your organisation operates from — address, timezone and people."
         actions={
           canAdd ? (
             <button type="button" className="btn primary" onClick={() => setCreating(true)}>
@@ -139,11 +152,23 @@ const Locations = () => {
             </button>
           ) : null
         }
+        pager={
+        <DirectoryPager
+          total={visible.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+          onRefresh={refetch}
+          isRefreshing={isFetching}
+          noun="location"
+        />
+      }
         filters={
           <>
             <FilterChip label="Country" value={country} options={countries} onChange={setCountry} />
             <SearchChip value={search} onChange={setSearch} placeholder="Search locations" />
-            <span className="fchip live" style={{ marginLeft: 'auto' }}>
+            <span className="mcm-stat is-live" style={{ marginLeft: 'auto' }}>
               {visible.length} of {sites.length}
             </span>
           </>
@@ -165,7 +190,7 @@ const Locations = () => {
             {isLoading ? (
               <EmptyRow span={7} message="Loading locations…" />
             ) : visible.length ? (
-              visible.map((site: Site) => (
+              pageSlice<Site>(visible, page, pageSize).map((site) => (
                 <tr key={site?.uuid || site?.site_id} onClick={() => setOpen(site)}>
                   <td>
                     <div className="list-row-name">
@@ -283,22 +308,52 @@ const Locations = () => {
 
       {/* The platform's own site form — `data` empty means create. */}
       {(creating || editing) && (
-        <SideDrawer
-          isOpen={creating || Boolean(editing)}
-          title={editing ? `Update location (${editing?.name || ''})` : 'New location'}
-          width="min(880px, 76vw)"
-          isTab={false}
-          enableResponsive
-          handleClose={attemptCloseSiteForm}
-          content={
-            <NewSiteSteps
-              data={editing || {}}
-              handleClose={closeForm}
-              onCancel={attemptCloseSiteForm}
-              onDirtyChange={setIsSiteFormDirty}
-            />
-          }
-        />
+        <Dialog
+          open={creating || Boolean(editing)}
+          onOpenChange={(open) => !open && attemptCloseSiteForm()}
+        >
+          <DialogContent
+            showCloseButton={false}
+            overlayClassName="bg-slate-950/30 backdrop-blur-[1px]"
+            className="flex max-h-[min(88vh,860px)] w-[min(880px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-0 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)]"
+          >
+            <div className="flex items-start gap-3 border-b border-gray-100 px-6 pt-5 pb-4">
+              <span
+                aria-hidden="true"
+                className="flex size-10 flex-none items-center justify-center rounded-xl bg-primary/10 text-primary"
+              >
+                <Ic n="pin" size={18} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-[17px] leading-tight font-semibold text-gray-900">
+                  {editing ? `Update ${editing?.name || 'location'}` : 'New location'}
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] text-gray-500">
+                  An office or site your company works from — its address, its timezone and the
+                  people who work there.
+                </DialogDescription>
+              </div>
+              <button
+                type="button"
+                onClick={attemptCloseSiteForm}
+                aria-label="Close"
+                className="-mt-1 -mr-1.5 flex size-9 flex-none items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+              >
+                <Ic n="x" size={14} />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 pt-2 pb-4">
+              <Suspense fallback={<div className="p-6 text-sm text-gray-500">Loading…</div>}>
+                <NewSiteSteps
+                  data={editing || {}}
+                  handleClose={closeForm}
+                  onCancel={attemptCloseSiteForm}
+                  onDirtyChange={setIsSiteFormDirty}
+                />
+              </Suspense>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       <AlertConfirm {...siteDiscardConfirmProps} />

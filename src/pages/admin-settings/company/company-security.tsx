@@ -1,3 +1,14 @@
+/* Corrected 19 Sep 2026, after reading the running default-api on 181.
+
+   The idle timeout was badged "app-only" and described as reaching this app
+   alone. It is enforced server-side: AuthMiddleware.js:154-164 deletes the
+   device-session row and returns 401 {"reason":"idle_timeout"} once the limit
+   passes; idleSecondsFor() is ScimService.js:38-42; values under 60 seconds are
+   ignored.
+
+   Understating a security control is not a harmless caution. This page is what
+   an enterprise buyer is shown, and it was answering "no" to a question the
+   platform answers "yes". */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -714,7 +725,7 @@ const CompanySecurity = () => {
           >
             <p className="text-sm font-semibold text-gray-900">
               {MFA_ENFORCEMENT_LIVE
-                ? 'Everything on this page is enforced, apart from the idle timeout, which works in this app only.'
+                ? 'Everything on this page is enforced by the sign-in server, including the idle timeout.'
                 : 'The IP lists and single sign-on are enforced by the sign-in server. The MFA rule is built and waiting to be switched on there.'}
             </p>
             <p className="mt-1 text-xs text-gray-700">
@@ -868,8 +879,8 @@ const CompanySecurity = () => {
             icon={<Timer className="h-5 w-5" />}
             title="Idle timeout"
             description="How long someone can leave the console untouched before they are signed out."
-            status="app-only"
-            note="Works in this app. Somebody who leaves this app untouched for this long is signed out of it, with a warning first and a chance to stay signed in, and the clock waits while they are on a call. It only reaches this app — it does not sign anybody out of anything else."
+            status="active"
+            note="Enforced by the sign-in server, not only here. This app still gives a warning first and a chance to stay signed in, and the clock waits while somebody is on a call — but the server also checks on every request, deletes the session and refuses with a 401 once the limit passes. A value under 60 seconds is ignored."
           >
             <SettingRow
               label="Sign people out when idle"
@@ -1253,8 +1264,8 @@ const CompanySecurity = () => {
                   their password, or an admin removes the device — the server checks the session
                   record on every request, so a removed session stops at once. The
                   &ldquo;skip the code on this device&rdquo; choice also lasts{' '}
-                  {TRUSTED_DEVICE_DAYS} days, and the idle timeout above ends a session sooner in
-                  this app only.
+                  {TRUSTED_DEVICE_DAYS} days, and the idle timeout above ends a session sooner —
+                  on the server as well as here, so the session is gone, not just this tab.
                 </p>
               </div>
             </div>

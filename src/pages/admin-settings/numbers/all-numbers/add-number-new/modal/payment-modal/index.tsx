@@ -57,7 +57,14 @@ const PaymentModal = ({
     }
     handleClose();
     invalidateNumberLists(queryClient);
-    if (message) handleAlert({ text: message, type: 'success' });
+    /* Buying a fax number does not put it in anybody's Fax inbox: that list is
+       the numbers assigned to the signed-in user (`fax/did/number/assigned`
+       filters on user_uuid). Somebody who bought one and went looking for it
+       found an empty tab and nothing explaining why. */
+    const text = isFaxNumber
+      ? `${message || 'Order Created Successfully'} Assign it to a user in Numbers before faxing from it.`
+      : message;
+    if (text) handleAlert({ text, type: 'success' });
   };
 
   const { mutate: mutateDidCompleteProcess, isPending: didCompletePending } = useMutation({
@@ -114,6 +121,21 @@ const PaymentModal = ({
 
   const handle3DSSuccess = () => {
     const confirmedPaymentData = paymentData.current;
+
+    /* A fax DID is finished by the payment webhook, not from here.
+       `/api/fax/buy-did-numbers` authorizes the charge and returns
+       `{requires_action, payment_intent}` - it never returns the
+       `didProcessObj` that only the DIDWW order path builds, so there is
+       nothing for `complete-did-process` to complete. Calling it anyway sent
+       `did_ids: undefined` into the DIDWW purchase routine: the customer
+       cleared the card challenge, was charged, and then watched a modal that
+       never closed and never said anything. */
+    if (isFaxNumber || !confirmedPaymentData) {
+      handleSuccess(
+        'Payment authorized. Your fax number is being set up and will appear in Numbers shortly.',
+      );
+      return;
+    }
 
     mutateDidCompleteProcess(
       {

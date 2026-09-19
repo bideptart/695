@@ -49,6 +49,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = require("../config/database");
 const CompanyAuditLog_1 = __importDefault(require("../models/CompanyAuditLog"));
 const auditDiff_1 = require("../helpers/auditDiff");
+const { redactAuditValue } = require("../helpers/auditRedaction");
 /* Mirrors migrations/20260908180000-create-company-audit-logs-table.js.
    Tenant migrations are not re-applied here, so the table is created on first
    use as well - same approach as sip_devices and retention_policies. */
@@ -105,7 +106,7 @@ class AuditLogService {
                     entity_type: (_d = event.entity_type) !== null && _d !== void 0 ? _d : null,
                     entity_uuid: (_e = event.entity_uuid) !== null && _e !== void 0 ? _e : null,
                     summary: event.summary ? String(event.summary).slice(0, 255) : null,
-                    changes: event.changes ? JSON.stringify(event.changes) : null,
+                    changes: event.changes ? JSON.stringify(redactAuditValue(event.changes)) : null,
                     client_ip: (_f = actor.client_ip) !== null && _f !== void 0 ? _f : null,
                 });
             }
@@ -144,7 +145,14 @@ class AuditLogService {
                 raw: true,
             });
             return {
-                rows: rows,
+                // Protect historical entries on read without rewriting evidence.
+                rows: rows.map((row) => {
+                    if (!row.changes) return row;
+                    let changes;
+                    try { changes = typeof row.changes === "string" ? JSON.parse(row.changes) : row.changes; }
+                    catch (_) { changes = { unparsed: { from: null, to: "[historical value hidden]" } }; }
+                    return { ...row, changes: JSON.stringify(redactAuditValue(changes)) };
+                }),
                 total: count,
                 page,
                 limit,

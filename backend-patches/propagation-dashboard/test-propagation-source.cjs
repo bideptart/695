@@ -7,7 +7,8 @@ const read = (name) => fs.readFileSync(new URL(name, `file://${__dirname}/`), 'u
 test('dashboard query is tenant scoped and bounded', () => {
   const source = read('backend/PropagationAuditService.ts');
   assert.match(source, /where tenant_id = \?/i);
-  assert.match(source, /Math\.min\(Math\.max\(Number\(limit\) \|\| 100, 1\), 250\)/);
+  assert.match(source, /safeDashboardLimit\(limit\)/);
+  assert.match(read('backend/propagationHealth.ts'), /Math\.min\(Math\.floor\(number\) \|\| 1, 250\)/);
   assert.match(source, /where company_uuid = \? and deleted_at is null/i);
 });
 

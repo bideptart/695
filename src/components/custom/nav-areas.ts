@@ -29,7 +29,11 @@ export type NavArea = {
  */
 export const NAV_AREAS: NavArea[] = [
   { id: 'home', label: 'Dashboard', icon: 'HomeIcon', items: ['Home'] },
-  { id: 'directory', label: 'Contacts', icon: 'ContactIcon', items: ['Contact', 'Groups'] },
+  /* "Directory", not "Contacts": contacts are one of the seven things in here,
+     alongside People, Groups, Roles, Locations, Favourites and Blocked, so the
+     area was named after a single section of itself. The section keeps the
+     name Contacts. See src/pages/directory/NAMING.md. */
+  { id: 'directory', label: 'Directory', icon: 'ContactIcon', items: ['Contact', 'Groups'] },
   {
     /**
      * Campaign stays here on purpose. `/campaign` is where an agent works a
@@ -211,6 +215,11 @@ export const AREA_EXTRA_PATHS: Partial<Record<AreaId, string[]>> = {
      routed outside /video, so without this the top nav reads "Dashboard" and
      the Interactions rail disappears on the one page you got to from it. */
   activity: ['/calendar', '/my-campaigns', '/video-meet'],
+  /* Opening a contact from the Directory lands on /contact-activity, which is
+     routed outside /directory - so without this the top nav reads "Dashboard"
+     and the Directory rail vanishes on a page you reached from it. Same reason
+     as /video-meet above. */
+  directory: ['/contact-activity', '/contact'],
 };
 
 /** The views an area carries in its rail, if it carries any. */
