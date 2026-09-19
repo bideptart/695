@@ -386,8 +386,13 @@ commit is at least off this disk. On 18 Sep, `b0c6a68` was a stale local `main`.
 
 ### 5.2 What would have to be committed to make the current live build reproducible
 
-The canonical checkout `/home/ucaas/mycountrymobile-web` on **215** is on branch
-`rescue/deployed-source` at `6035c54`, **5 ahead and 21 behind** the
+> **Read the timestamps.** This section was observed at **08:00 UTC** and is a
+> snapshot of a tree somebody is working in *right now*. By 08:12 it had already
+> moved — see 5.2.1. The named files are an illustration of a standing problem,
+> not a live to-do list. Re-run `git status` before acting on any of it.
+
+At 08:00 the canonical checkout `/home/ucaas/mycountrymobile-web` on **215** was
+on branch `rescue/deployed-source` at `6035c54`, **5 ahead and 21 behind** the
 `a30a1a2` lineage, with **14 uncommitted entries**:
 
 ```
@@ -436,7 +441,36 @@ So, to make the current live build reproducible:
 
 These are this checkout's own files, not another builder's, so they are safe to
 commit — but they belong to the person mid-edit in this tree, and committing
-someone's half-finished UI under their nose is its own way to lose work. **Flagged, not committed.**
+someone's half-finished UI under their nose is its own way to lose work.
+**Flagged, not committed.**
+
+### 5.2.1 The example above closed itself while this was being written
+
+At **08:03:19 UTC**, commit **`dab9da1`** — *"Profile fields are a real feature
+now, not a saved decision"* — committed `profile-fields-tab.tsx` (182 lines)
+together with the `index.tsx` change that imports it, and pushed to
+`origin/rescue/deployed-source`. Row 1 of the table above is **done**, by the
+builder whose work it was, three minutes after it was written down.
+
+That is the right outcome and it is recorded rather than quietly deleted,
+because leaving the section as if it were still true would be the exact
+reporting failure this project keeps naming: *a claim true of one moment, read
+as true of all of them.*
+
+**What is still true at 08:12 UTC:**
+
+- Rows 2–6 stand. Nine modified `src/` files and three untracked
+  `docs/`+`tests/` files remain uncommitted, and the tree has since picked up
+  more — 19 modified and 6 new untracked `backend-patches/fs-xml-api/patch_*.py`
+  files, plus `src/context/socket-events-context.tsx`, all from a different
+  builder working in the same checkout while this was being written.
+- **`git tag` count is still 0.** Row 6 is untouched.
+- The structural finding in §5.1 is unaffected: one commit still served two
+  different bundles today, twice.
+
+The useful lesson is not the file. It is that one commit closed the gap in three
+minutes once somebody could see it — and that **nothing in the process would
+have surfaced it.** That is what §5.3's gates are for.
 
 ### 5.3 The procedure that stops it recurring
 
@@ -822,7 +856,7 @@ All on **215** unless marked **181**. Read-only throughout.
 | §4.2 campaign-api claim refuted | `git grep` across all 18 refs for 5 workforce symbols + invented control; `git ls-tree` on `fix/dialer-work-order` |
 | §4.3 source-less modules | `find` for `dist` vs `*/src` under `backend-patches/`; `.ts` count 0 for all three |
 | §5.1 five deploys today | `/var/log/mcm-web-deploys.log`, full file |
-| §5.2 the orphan import | `git show --stat 6035c54`; `git ls-tree` for `profile-fields-tab` across every head → absent; `grep -rn` finds the import in tracked `index.tsx` |
+| §5.2 the orphan import | at 08:00: `git show --stat 6035c54`; `git ls-tree` for `profile-fields-tab` across every head → absent; `grep -rn` finds the import in tracked `index.tsx`. At 08:12, re-run: present on `HEAD` and `origin/rescue/deployed-source` via `dab9da1` — §5.2.1 |
 | §6.3 the lock works | `bash tests/deploy-lock-test.sh` → `pass=23 fail=0`; `bash -n` clean |
 | §7 cdr-ingest | **181** `systemctl --failed` (0), `status cdr-ingest.path` (not found), `ls /etc/systemd/system/cdr-ingest*`, `systemctl show -p StartLimitBurst -p StartLimitIntervalUSec`, `journalctl -u cdr-ingest.path`, `find … -mtime -1 \| wc -l` (2,274) |
 | §8 dead upload path | **181** `docker exec` greps of both `config.lua` copies; `command -v curl` (absent) vs `ls scripts/curl` (present); 48 h log counts with two positive controls and one negative; matching mtimes 13 Sep 13:18:56 |
