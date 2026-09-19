@@ -161,9 +161,25 @@ export const priceView = (plan: PricingPlan, cycle: Cycle): PriceView => {
   if (billingModelOf(plan) === 'QUOTE') return { kind: 'quote', reason: 'priced on a quote' };
   const monthlyCost = costFor(plan, 'MONTHLY');
   const yearlyCost = costFor(plan, 'YEARLY');
-  const monthly = num(monthlyCost?.original_price);
+  /* The page must print the price the till takes. dist/helpers/CommonHelper.js
+     getPlanCost() is the only thing that decides money, and it reads
+
+         plan_cost_obj.discount_enabled === true ? discount_price : original_price
+
+     for EVERY row. This used to read original_price for the month and honour a
+     discount only on the year, so arming a monthly discount changed what a
+     customer was charged without changing what they were shown - a 95% gap on
+     Business phone Standard, whose live MONTHLY row carries discount_enabled
+     true against original_price 20. The same rule now applies to both cycles,
+     and the list price is carried in listPerMonth so a genuine discount reads
+     as one: was $20, now $1. */
+  const monthlyList = num(monthlyCost?.original_price);
+  const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
+  const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
   if (monthly === null) return { kind: 'quote', reason: 'no monthly price on the record' };
   if (monthly < 0) return { kind: 'quote', reason: 'negative monthly price' };
+  if (monthlyList !== null && monthlyDiscounted !== null && monthlyDiscounted > monthlyList)
+    return { kind: 'quote', reason: 'discounted month above the list month' };
 
   const yearList = num(yearlyCost?.original_price);
   const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
@@ -196,7 +212,20 @@ export const priceView = (plan: PricingPlan, cycle: Cycle): PriceView => {
       savePct: savePct > 0 ? savePct : null,
     };
   }
-  return { kind: 'priced', cycle: 'MONTHLY', perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+  /* A discounted month shows what it costs and what it was, the way the yearly
+     column already does, rather than quietly printing the lower number. */
+  const monthSavePct =
+    monthlyList !== null && monthlyList > 0 && monthly < monthlyList
+      ? Math.round((1 - monthly / monthlyList) * 100)
+      : 0;
+  return {
+    kind: 'priced',
+    cycle: 'MONTHLY',
+    perMonth: monthly,
+    perYear: null,
+    listPerMonth: monthSavePct > 0 ? monthlyList : null,
+    savePct: monthSavePct > 0 ? monthSavePct : null,
+  };
 };
 
 /* The biggest annual saving across the plans, for the "Save up to N%" pill. */
