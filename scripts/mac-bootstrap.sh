@@ -102,7 +102,9 @@ step "Installing JavaScript dependencies"
 if [[ -d node_modules ]]; then
   ok "node_modules already present — skipping (delete it to force a reinstall)"
 else
-  npm install --no-audit --no-fund
+  # .npmrc in this project sets legacy-peer-deps, which is what makes this
+  # resolve at all — see the comment in that file.
+  npm install
   ok "installed"
 fi
 
