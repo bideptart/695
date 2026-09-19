@@ -300,7 +300,7 @@ const CaptainPlayground = () => {
                     type="button"
                     onClick={voice.inCall ? voice.toggleMute : voice.start}
                     disabled={!voice.numbers.length || voice.status === 'connecting'}
-                    className="relative flex size-24 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-blue-500 text-white shadow-lg transition hover:scale-105 disabled:bg-none disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none"
+                    className="relative flex size-24 items-center justify-center rounded-full bg-primary text-white shadow-lg transition hover:scale-105 disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none"
                     aria-label={
                       voice.inCall ? (voice.muted ? 'Unmute' : 'Mute') : 'Start voice test'
                     }
@@ -334,7 +334,7 @@ const CaptainPlayground = () => {
                   variant="primary"
                   onClick={voice.start}
                   disabled={!voice.numbers.length}
-                  className="mt-5 h-11 rounded-full bg-gradient-to-r from-sky-400 to-blue-500 px-8 shadow-md disabled:bg-none disabled:shadow-none"
+                  className="mt-5 h-11 rounded-full px-8 shadow-md disabled:shadow-none"
                 >
                   <Phone className="size-4" />
                   {voice.status === 'ended' || voice.status === 'error'
@@ -589,7 +589,7 @@ const CaptainPlayground = () => {
                       {s.hint}
                     </span>
                   </span>
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-blue-500 text-white">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white">
                     {mode === 'voice' ? (
                       <Phone className="size-4" />
                     ) : (
