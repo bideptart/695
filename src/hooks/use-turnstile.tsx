@@ -11,6 +11,10 @@ const TURNSTILE_SCRIPT_ID = 'cloudflare-turnstile-script';
 const TURNSTILE_SCRIPT_URL =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const DEFAULT_TURNSTILE_SITE_KEY = '0x4AAAAAAAJIystrqehYNKVT';
+/* How long `getToken` waits for the widget to produce one. Past this the
+   challenge is almost certainly waiting on a click, and the caller is told so
+   rather than left with a spinner. */
+const TOKEN_WAIT_MS = 12000;
 
 type TurnstileTheme = 'auto' | 'light' | 'dark';
 type TurnstileSize = 'normal' | 'compact' | 'flexible';
@@ -110,6 +114,12 @@ export const useTurnstile = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const callbacksRef = useRef({ onVerify, onExpire, onError });
+  /* The live token, and whoever is waiting for the next one. A token is
+     single-use at the verifier, so a caller that is about to spend one asks
+     for its own through `getToken` instead of reading state that another
+     request may already have used up. */
+  const tokenRef = useRef<string | null>(null);
+  const waitersRef = useRef<{ resolve: (value: string) => void; reject: (reason: Error) => void }[]>([]);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +128,17 @@ export const useTurnstile = ({
     callbacksRef.current = { onVerify, onExpire, onError };
   }, [onError, onExpire, onVerify]);
 
+  const settleWaiters = useCallback((value: string | null, reason?: string) => {
+    const waiting = waitersRef.current;
+    waitersRef.current = [];
+    for (const waiter of waiting) {
+      if (value) waiter.resolve(value);
+      else waiter.reject(new Error(reason || 'The human check did not finish.'));
+    }
+  }, []);
+
   const clearVerification = useCallback(() => {
+    tokenRef.current = null;
     setToken(null);
     setIsLoading(true);
   }, []);
@@ -150,9 +170,11 @@ export const useTurnstile = ({
           size,
           callback: (verificationToken) => {
             if (isCancelled) return;
+            tokenRef.current = verificationToken;
             setToken(verificationToken);
             setIsLoading(false);
             setError(null);
+            settleWaiters(verificationToken);
             callbacksRef.current.onVerify?.(verificationToken);
           },
           'expired-callback': () => {
@@ -162,9 +184,11 @@ export const useTurnstile = ({
           },
           'error-callback': (errorCode) => {
             if (isCancelled) return;
+            tokenRef.current = null;
             setToken(null);
             setIsLoading(false);
             setError('Security verification failed. Please try again.');
+            settleWaiters(null, 'Security verification failed.');
             callbacksRef.current.onError?.(errorCode);
           },
           'timeout-callback': () => {
@@ -179,6 +203,7 @@ export const useTurnstile = ({
       .catch((loadError: unknown) => {
         if (isCancelled) return;
         setIsLoading(false);
+        settleWaiters(null, 'The human check could not be loaded.');
         setError(
           loadError instanceof Error
             ? loadError.message
@@ -189,13 +214,54 @@ export const useTurnstile = ({
 
     return () => {
       isCancelled = true;
+      settleWaiters(null, 'The human check was closed.');
 
       if (widgetIdRef.current && window.turnstile) {
         window.turnstile.remove(widgetIdRef.current);
         widgetIdRef.current = null;
       }
     };
-  }, [action, clearVerification, siteKey, size, theme]);
+  }, [action, clearVerification, settleWaiters, siteKey, size, theme]);
+
+  /* An unspent token, waited for rather than read.
+
+     Cloudflare refuses a token that has already been verified once, and any
+     token at all after five minutes. A form that makes two server calls
+     therefore cannot send the same one twice, and a form someone took their
+     time over cannot send the one it got on load. Callers await this
+     immediately before each request instead.
+
+     Without `force` a token nothing has spent yet is handed straight back,
+     and a caller that arrives while the challenge is still running waits for
+     it rather than sending nothing. With `force` the widget is re-run and the
+     next token is waited for, which is what a caller wants after spending
+     one. */
+  const getToken = useCallback(
+    (force = false): Promise<string> => {
+      if (!force && tokenRef.current) return Promise.resolve(tokenRef.current);
+      if (!widgetIdRef.current || !window.turnstile) {
+        return Promise.reject(new Error('The human check is not ready yet.'));
+      }
+
+      const waiting = new Promise<string>((resolve, reject) => {
+        const waiter = { resolve, reject };
+        waitersRef.current.push(waiter);
+        window.setTimeout(() => {
+          if (!waitersRef.current.includes(waiter)) return;
+          waitersRef.current = waitersRef.current.filter((entry) => entry !== waiter);
+          reject(new Error('The human check timed out.'));
+        }, TOKEN_WAIT_MS);
+      });
+
+      if (force) {
+        clearVerification();
+        setError(null);
+        window.turnstile.reset(widgetIdRef.current);
+      }
+      return waiting;
+    },
+    [clearVerification],
+  );
 
   return {
     containerRef,
@@ -204,11 +270,13 @@ export const useTurnstile = ({
     isLoading,
     error,
     reset,
+    getToken,
   };
 };
 
 export type TurnstileHandle = {
   reset: () => void;
+  getToken: (force?: boolean) => Promise<string>;
 };
 
 export type TurnstileProps = UseTurnstileOptions & {
@@ -217,9 +285,9 @@ export type TurnstileProps = UseTurnstileOptions & {
 
 export const Turnstile = forwardRef<TurnstileHandle, TurnstileProps>(
   ({ className = '', ...options }, ref) => {
-    const { containerRef, isVerified, isLoading, error, reset } = useTurnstile(options);
+    const { containerRef, isVerified, isLoading, error, reset, getToken } = useTurnstile(options);
 
-    useImperativeHandle(ref, () => ({ reset }), [reset]);
+    useImperativeHandle(ref, () => ({ reset, getToken }), [getToken, reset]);
 
     return (
       <div className={className}>
