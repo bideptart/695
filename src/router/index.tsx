@@ -199,6 +199,9 @@ const Security = lazy(() => import('@/pages/settings/security'));
 const RenewPlan = lazy(() => import('@/pages/login/renew-plan'));
 const VerifyAccessToken = lazy(() => import('@/pages/verify-access-token'));
 const NoOrganization = lazy(() => import('@/pages/no-organization'));
+/* Internal sign-up leads review: a stopgap until the admin console has its
+   own tab. Deliberately not in any navigation - see the page's own header. */
+const LeadsReview = lazy(() => import('@/pages/internal/leads-review'));
 const InvitedMeetings = lazy(() => import('@/pages/video-meetings/invited-meetings'));
 const MyCampaignListStandalone = lazy(
   () => import('@/components/running-campaign-outer/my-campaigns-list-standalone'),
@@ -340,6 +343,14 @@ export const router = createBrowserRouter([
     path: '/no-organization',
     element: <NoOrganization />,
     id: 'no-organization',
+  },
+  {
+    /* Its own top-level route on purpose: it authenticates against the
+       internal admin API itself, so it must inherit none of the
+       company-scoped providers the signed-in shell wraps its pages in. */
+    path: '/internal/leads-review',
+    element: <LeadsReview />,
+    id: 'internal-leads-review',
   },
   {
     path: '/403',

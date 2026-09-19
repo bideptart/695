@@ -81,6 +81,9 @@ const initialValues = {
      rewriting those, and it keeps the single-number carrier flow working
      untouched. */
   did_numbers: [] as { label: string; value: string }[],
+  /* Which state to draw stock from. Empty means "no preference", which is what
+     the shelf answers with a spread - one number per state we hold. */
+  stock_region: '',
   groupId: { label: '', value: '', sku_id: '' },
   quantity: { label: 1, value: 1 },
   isQuantity: false,
@@ -150,6 +153,7 @@ const PhoneLines = () => {
     watchQuantity,
     watchIsQuantity,
     watchDIDNumbers,
+    watchStockRegion,
   ] = watch([
     'location',
     'did_type',
@@ -160,6 +164,7 @@ const PhoneLines = () => {
     'quantity',
     'isQuantity',
     'did_numbers',
+    'stock_region',
   ]);
 
   /* Read through this everywhere rather than `watchDIDNumbers` directly: the
@@ -332,6 +337,7 @@ const PhoneLines = () => {
       watchRegion?.label,
       watchCity?.value,
       watchGroupId?.value,
+      watchStockRegion,
     ],
     /* Our own stock first, the carrier only when a state has run dry.
        This is the sign-up path, so it is the one that matters most: a number
@@ -346,10 +352,11 @@ const PhoneLines = () => {
       const stock = await lookupInventory({
         countryIso: selectedCountryIso,
         numberType: watchDIDType,
-        /* No region, for the same reason as the Add Number screen: scoping
-           to a stale selection emptied the result and fell through to the
-           carrier. */
-        regionName: null,
+        /* The state the customer asked for, or none. What must not happen is
+           scoping to `watchRegion` - that is the carrier search's own state
+           picker, and reusing it here emptied the shelf result and fell through
+           to the carrier. This is a separate, stock-only choice. */
+        regionName: String(watchStockRegion || '') || null,
         /* This lookup runs on country alone, before a type is chosen and even
            if the type list never loads (see `enabled` below). Untyped, the
            shelf would answer with a spread across every kind we hold, and
@@ -402,6 +409,19 @@ const PhoneLines = () => {
     select: (res: any) => res?.data?.data?.result ?? res?.data?.result ?? null,
     staleTime: 60000,
   });
+  /* Only states we actually hold local stock in, with their counts, straight
+     from the shelf's own options call. A state we hold nothing for is not
+     offered - the whole point of asking the shelf rather than the carrier. */
+  const stockRegionOptions = useMemo(() => {
+    const local = (inventoryOptions?.types || []).find((t: any) => t?.did_type === 'local');
+    return (local?.regions || [])
+      .filter((r: any) => r?.name && Number(r?.available) > 0)
+      .map((r: any) => ({
+        label: `${r.name} (${r.available} available)`,
+        value: String(r.name),
+      }));
+  }, [inventoryOptions]);
+
   const hasUsStock = Boolean(
     (inventoryOptions?.types || []).some((t: any) => Number(t?.total || 0) > 0),
   );
@@ -866,6 +886,17 @@ const PhoneLines = () => {
                                 ? [{ label: usCountryOption.label, value: usCountryOption.value }]
                                 : []
                             }
+                            regions={stockRegionOptions}
+                            selectedRegion={String(watchStockRegion || '')}
+                            onRegionChange={(value) => {
+                              setValue('stock_region', value);
+                              /* The list is about to be replaced, so anything
+                                 picked from the old one has to go with it -
+                                 otherwise the confirm dialog charges for numbers
+                                 that are no longer on screen. */
+                              setValue('did_numbers', []);
+                              setValue('did_number', { label: '', value: '' });
+                            }}
                             selectedCountry={selectedCountryIso}
                             onCountryChange={(value) => {
                               const next = (locationOptions as any[]).find((c) => c.value === value);

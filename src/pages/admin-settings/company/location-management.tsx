@@ -597,7 +597,9 @@ const LocationManagement = () => {
       const conflicts = result.results.filter((item) => item.conflict).length;
       if (!failed) setSelected({});
       handleAlert({
-        text: failed
+        text: result.preview_only
+          ? `Nothing was changed. ${failed} update${failed === 1 ? '' : 's'} require review before this command can run.`
+          : failed
           ? `${changed} updates saved; ${failed} failed${conflicts ? ` (${conflicts} changed by another admin)` : ''}. Refresh and review the selected offices.`
           : `${changed} updates saved${unchanged ? `; ${unchanged} already matched` : ''}. Every change is versioned and audited.`,
         type: failed ? 'error' : 'success',

@@ -326,6 +326,33 @@ const CaptainDocuments = () => {
     }
   };
 
+  /* Both hooks must stay above the "no assistant" return below: that branch is
+     taken on the second render (the first has isLoading true), so a hook called
+     after it disappears mid-life and React unmounts the page. */
+  const { attemptClose: attemptCloseCreateDoc, discardConfirmProps: createDocDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty: Boolean(createUrl.trim() || createFile || createName.trim()),
+      onClose: () => {
+        setIsCreateOpen(false);
+        resetCreateForm();
+      },
+      headerText: 'Discard this document?',
+      message: "What you've entered hasn't been saved.",
+    });
+
+  const { attemptClose: attemptCloseEditDoc, discardConfirmProps: editDocDiscardConfirmProps } =
+    useDiscardConfirm({
+      isDirty:
+        editName !== openedEditRef.current.name ||
+        editContent !== openedEditRef.current.content ||
+        Boolean(generatedFaqs?.some((f) => f.selected)),
+      onClose: () => setEditingDoc(null),
+      headerText: 'Discard these changes?',
+      message: generatedFaqs?.some((f) => f.selected)
+        ? "Your edits, and the FAQs you've picked from this document, haven't been saved."
+        : "What you've changed hasn't been saved.",
+    });
+
   if (!selectedId && !isLoading) {
     return (
       <div className="flex h-full w-full flex-col gap-5 p-6">
@@ -353,30 +380,6 @@ const CaptainDocuments = () => {
       </div>
     );
   }
-
-  const { attemptClose: attemptCloseCreateDoc, discardConfirmProps: createDocDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: Boolean(createUrl.trim() || createFile || createName.trim()),
-      onClose: () => {
-        setIsCreateOpen(false);
-        resetCreateForm();
-      },
-      headerText: 'Discard this document?',
-      message: "What you've entered hasn't been saved.",
-    });
-
-  const { attemptClose: attemptCloseEditDoc, discardConfirmProps: editDocDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty:
-        editName !== openedEditRef.current.name ||
-        editContent !== openedEditRef.current.content ||
-        Boolean(generatedFaqs?.some((f) => f.selected)),
-      onClose: () => setEditingDoc(null),
-      headerText: 'Discard these changes?',
-      message: generatedFaqs?.some((f) => f.selected)
-        ? "Your edits, and the FAQs you've picked from this document, haven't been saved."
-        : "What you've changed hasn't been saved.",
-    });
 
   return (
     <div className="flex h-full w-full flex-col gap-5 p-6">

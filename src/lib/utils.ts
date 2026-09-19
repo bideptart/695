@@ -936,10 +936,12 @@ export const handleDownloadFile = async ({
   fileUrl,
   name = 'file',
   setLoading,
+  waitForProcessing = false,
 }: {
   fileUrl: string;
   name?: string;
   setLoading?: React.Dispatch<React.SetStateAction<boolean>>;
+  waitForProcessing?: boolean;
 }) => {
   if (!fileUrl) {
     handleAlert({ text: 'Invalid file', type: 'error' });
@@ -953,11 +955,42 @@ export const handleDownloadFile = async ({
       typeof window !== 'undefined' && /\/api\/media(?:\/|\?|$)/.test(fileUrl)
         ? localStorage.getItem(SESSION_NAME)
         : '';
-    const response = await fetch(fileUrl, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-    });
-    if (!response.ok) {
-      throw new Error('Failed to fetch file');
+    let response: Response | undefined;
+    const attempts = waitForProcessing ? 25 : 1;
+
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        response = await fetch(fileUrl, {
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        });
+      } catch (error) {
+        if (!waitForProcessing || attempt === attempts - 1) throw error;
+      }
+
+      if (response?.ok) break;
+
+      const retryable =
+        !response ||
+        response.status === 404 ||
+        response.status === 408 ||
+        response.status === 425 ||
+        response.status === 429 ||
+        response.status >= 500;
+      if (!waitForProcessing || !retryable) {
+        throw new Error('Failed to fetch file');
+      }
+
+      if (attempt < attempts - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 5000));
+      }
+    }
+
+    if (!response?.ok) {
+      throw new Error(
+        waitForProcessing
+          ? 'Voicemail is still being prepared. Please try again.'
+          : 'Failed to fetch file',
+      );
     }
 
     const blob = await response.blob();

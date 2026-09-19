@@ -8,6 +8,7 @@ import SendWhatsappMessage from '@/pages/messenger/drawers/send-whatsapp-message
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { Ic } from '@/components/mcm/icons';
 import { DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
+import { DirectoryPager, pageSlice } from './pager';
 import { usePeopleRows, type PersonRow } from './people-rows';
 import { useDirectoryFavourites } from './use-directory-favourites';
 
@@ -67,7 +68,9 @@ const Favourites = () => {
 
   const { rows: people, isLoading: peopleLoading } = usePeopleRows();
 
-  const { data: contacts = [], isPending: contactsLoading } = useQuery({
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+  const { data: contacts = [], isPending: contactsLoading, refetch, isFetching } = useQuery({
     /* Shares the ['getContactList'] prefix, so editing a contact refreshes
        this list too. */
     queryKey: ['getContactList', 'directoryFavourites'],
@@ -141,7 +144,19 @@ const Favourites = () => {
     <>
       <DirectoryPage
         title="Favourites"
-        description="The people you reach most, colleagues and outside contacts together, one click from here."
+        description="The people you reach most, colleagues and outside contacts together."
+        pager={
+        <DirectoryPager
+          total={visible.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+          onRefresh={refetch}
+          isRefreshing={isFetching}
+          noun="favourite"
+        />
+      }
         filters={
           <>
             <FilterChip
@@ -151,7 +166,7 @@ const Favourites = () => {
               onChange={setKind}
             />
             <SearchChip value={search} onChange={setSearch} placeholder="Search favourites" />
-            <span className="fchip live" style={{ marginLeft: 'auto' }}>
+            <span className="mcm-stat is-live" style={{ marginLeft: 'auto' }}>
               <span className="num">{rows.length}</span> favourite{rows.length === 1 ? '' : 's'}
             </span>
           </>
@@ -174,7 +189,7 @@ const Favourites = () => {
             {isLoading ? (
               <EmptyRow span={8} message="Loading favourites…" />
             ) : visible.length ? (
-              visible.map((row) => (
+              pageSlice(visible, page, pageSize).map((row) => (
                 <tr key={row.key}>
                   <td>
                     <span className="flex items-center gap-2.5">

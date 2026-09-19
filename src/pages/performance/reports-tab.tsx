@@ -46,6 +46,7 @@ import type { ReportTable } from './reports/builders';
 import QueueSeriesReport from './reports/queue-series-report';
 import ScriptAnswersReportScreen from './reports/script-answers-report';
 import { useSearchParamManager } from '@/hooks/use-search-params';
+import PickerMenu from '@/components/mcm/picker-menu';
 
 const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -288,38 +289,21 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           Definitions
         </button>
 
-        <select
+        <PickerMenu
+          ariaLabel="Report"
           value={selectedId}
-          onChange={(event) => setSelectedId(event.target.value)}
-          style={{
-            height: 30,
-            maxWidth: 250,
-            padding: '0 8px',
-            fontSize: 12.5,
-            fontWeight: 600,
-            borderRadius: 8,
-            border: '1px solid var(--line)',
-            background: 'var(--surface)',
-            color: 'var(--ink)',
-            cursor: 'pointer',
-          }}
-        >
-          {REPORT_CATALOG.map((group) => (
-            <optgroup key={group.group} label={group.group}>
-              {group.reports.map((definition) => (
-                <option
-                  key={definition.id}
-                  value={definition.id}
-                  disabled={!isReportAvailable(definition)}
-                  title={definition.unavailableReason}
-                >
-                  {definition.title}
-                  {isReportAvailable(definition) ? '' : ' — no data source'}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+          onChange={setSelectedId}
+          maxWidth={250}
+          options={REPORT_CATALOG.flatMap((group) =>
+            group.reports.map((definition) => ({
+              value: definition.id,
+              group: group.group,
+              disabled: !isReportAvailable(definition),
+              title: definition.unavailableReason,
+              label: `${definition.title}${isReportAvailable(definition) ? '' : ' — no data source'}`,
+            })),
+          )}
+        />
 
         <span style={{ fontSize: 12, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>
           {selectedRange.from} <span style={{ color: 'var(--ink-4)' }}>→</span> {selectedRange.to}

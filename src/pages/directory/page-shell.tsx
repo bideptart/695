@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Info } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 
 /**
@@ -20,10 +21,26 @@ import { Ic, McmIconSprite } from '@/components/mcm/icons';
  * Create and edit flows use `DirectoryDrawer` below for the same reason.
  */
 
+/** The (i) beside a page heading. Hover or focus it and the app's dark tip
+    says the rest, in the same skin as every other tip in the product. */
+export const InfoTip = ({ label, children }: { label: string; children: ReactNode }) => (
+  <Tooltip>
+    <TooltipTrigger className="page-infotip" aria-label={label}>
+      <Info aria-hidden="true" />
+    </TooltipTrigger>
+    <TooltipContent side="bottom" align="start" sideOffset={6} className="mcm-infotip">
+      {children}
+    </TooltipContent>
+  </Tooltip>
+);
+
 export const DirectoryPage = ({
   title,
   description,
   note,
+  info,
+  aside,
+  pager,
   actions,
   filters,
   children,
@@ -33,6 +50,19 @@ export const DirectoryPage = ({
   /* An honest caveat about how far this screen really reaches, shown under the
      description. Optional, so every page that does not need one is unchanged. */
   note?: ReactNode;
+  /* Something that belongs to the page but not to the table - the setup guide
+     on People. Passed as a child it landed inside the table's own card and the
+     two read as one merged panel. */
+  aside?: ReactNode;
+  /* The bar under the table: rows per page, the count, and the way through the
+     pages. Below the card, not inside it, so it reads as a control of the list
+     rather than a row of it. */
+  pager?: ReactNode;
+  /* The same kind of caveat, but folded behind an (i) next to the heading.
+     A paragraph that long sitting open under every heading pushed the table
+     down the page and was read once and then skipped; here it is one click
+     away for whoever wants it and out of the way for everybody else. */
+  info?: ReactNode;
   actions?: ReactNode;
   filters?: ReactNode;
   children: ReactNode;
@@ -41,16 +71,21 @@ export const DirectoryPage = ({
     <McmIconSprite />
     <div className="page-head">
       <div>
-        <h1>{title}</h1>
+        <h1 className="page-title-row">
+          <span>{title}</span>
+          {info ? <InfoTip label={`About ${title}`}>{info}</InfoTip> : null}
+        </h1>
         <p>{description}</p>
       </div>
       {actions}
     </div>
     {note ? <div className="page-caveat">{note}</div> : null}
     {filters ? <div className="tbar">{filters}</div> : null}
+    {aside ? <div className="page-aside">{aside}</div> : null}
     <div className="panel-card">
       <div className="tbl-wrap">{children}</div>
     </div>
+    {pager}
   </div>
 );
 
@@ -90,7 +125,11 @@ export const FilterChip = ({
             key={option}
             onSelect={() => onChange(option)}
             className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-[13px] ${
-              active ? 'bg-primary/5 font-medium text-gray-900' : 'text-gray-700'
+              active
+                ? /* A light blue fill, dark enough to spot at a glance but far
+                     lighter than the primary button. */
+                  'bg-primary/15 font-semibold text-primary'
+                : 'text-gray-700 hover:bg-gray-100'
             }`}
           >
             <span className="truncate">{option}</span>

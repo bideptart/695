@@ -334,6 +334,14 @@
   color: var(--msgr-ink-4);
   font-size: 11px;
   font-weight: 500;
+  /* The preview truncates right up to the date, so "what did you guys thi…"
+     and "Sep 17" ran into one another with nothing between them. */
+  flex: none;
+  margin-left: 10px;
+  align-self: flex-start;
+}
+.mcm-page.mcm-messenger .msgr-row-preview {
+  min-width: 0;
 }
 
 /* Unread: heavier name, darker preview, accent timestamp. */
@@ -926,4 +934,76 @@
   .mcm-page.mcm-messenger .msgr-composer-wrap {
     padding: 8px 10px 12px;
   }
+}
+
+/* Chat list filter: the app's dropdown in place of the browser's select. */
+.mcm-page.mcm-messenger .msgr-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 112px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--msgr-line);
+  border-radius: 10px;
+  background: var(--msgr-surface-2);
+  color: var(--msgr-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+@media (min-width: 640px) {
+  .mcm-page.mcm-messenger .msgr-filter {
+    width: 118px;
+  }
+}
+.mcm-page.mcm-messenger .msgr-filter svg {
+  flex: none;
+  color: var(--msgr-ink-3);
+}
+.mcm-page.mcm-messenger .msgr-filter:hover {
+  border-color: var(--msgr-line-hover);
+  background: var(--msgr-surface);
+}
+.mcm-page.mcm-messenger .msgr-filter[data-state='open'],
+.mcm-page.mcm-messenger .msgr-filter:focus-visible {
+  outline: none;
+  border-color: var(--msgr-primary);
+  background: var(--msgr-surface);
+  box-shadow: var(--msgr-ring);
+}
+.msgr-filter-menu {
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid #dfe5f0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.25);
+}
+.msgr-filter-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: #3d4a63;
+  font-size: 13px;
+  cursor: pointer;
+}
+.msgr-filter-item:hover,
+.msgr-filter-item[data-highlighted] {
+  background: #f1f4fa;
+  color: #0d1526;
+}
+.msgr-filter-item.is-on {
+  background: #dde7fb;
+  color: #1d4ed8;
+  font-weight: 600;
 }

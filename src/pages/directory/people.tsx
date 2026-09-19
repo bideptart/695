@@ -5,6 +5,7 @@ import { Ic } from '@/components/mcm/icons';
 import SideDrawer from '@/components/custom/side-drawer';
 import UpdateForwarding from '@/pages/admin-settings/people/update-forwarding';
 import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
+import { DirectoryPager } from './pager';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { useInstantMeeting } from '@/hooks/use-instant-meeting';
@@ -52,13 +53,17 @@ import {
   MoreHorizontal,
   PauseCircle,
   Pencil,
+  MessageSquare,
+  Phone,
   PhoneOff,
   PhoneOutgoing,
   PlayCircle,
   Send,
   ShieldCheck,
+  Star,
   Trash2,
   UserPlus,
+  Video,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -259,7 +264,10 @@ const SortHeader = ({
   );
 };
 
-const PAGE_SIZE = 50;
+/* The default page size. It is a starting value now rather than a constant:
+   the bar under the table lets you change it, the way every other Directory
+   list does. */
+const DEFAULT_PAGE_SIZE = 50;
 
 const People = () => {
   const navigate = useNavigate();
@@ -286,13 +294,23 @@ const People = () => {
      is in play the screen needs the whole company in hand, not one page of it,
      or a match on page two would simply not exist. */
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [exportAll, setExportAll] = useState(false);
   const needsWholeRoster =
     department !== 'All' || presence !== 'Any' || status !== 'Any' || Boolean(sort) || exportAll;
 
-  const { rows, isLoading, isFetching, total, totalPages, locationNames, myScope } = usePeopleRows({
+  const {
+    rows,
+    isLoading,
+    isFetching,
+    total,
+    totalPages,
+    locationNames,
+    myScope,
+    refetch: refetchPeople,
+  } = usePeopleRows({
     page,
-    limit: PAGE_SIZE,
+    limit: pageSize,
     search: debouncedSearch,
     location,
     loadAll: needsWholeRoster,
@@ -493,13 +511,13 @@ const People = () => {
      the page is cut here; otherwise the server already sent one page. */
   const visible = useMemo(
     () =>
-      needsWholeRoster ? matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : matching,
-    [matching, needsWholeRoster, page],
+      needsWholeRoster ? matching.slice((page - 1) * pageSize, page * pageSize) : matching,
+    [matching, needsWholeRoster, page, pageSize],
   );
 
   const shownTotal = needsWholeRoster ? matching.length : total;
   const shownTotalPages = needsWholeRoster
-    ? Math.max(1, Math.ceil(matching.length / PAGE_SIZE))
+    ? Math.max(1, Math.ceil(matching.length / pageSize))
     : totalPages;
 
   /* A filter or a sort can leave the current page past the end of the result. */
@@ -613,8 +631,8 @@ const People = () => {
 
   const onQueue = rows.filter((row) => row.tone === 'good').length;
 
-  const pageFirst = shownTotal ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const pageLast = Math.min(page * PAGE_SIZE, shownTotal);
+  const pageFirst = shownTotal ? (page - 1) * pageSize + 1 : 0;
+  const pageLast = Math.min(page * pageSize, shownTotal);
 
   /* Take the roster away as a spreadsheet.
    *
@@ -731,7 +749,7 @@ const People = () => {
               onChange={setStatus}
             />
             <SearchChip value={search} onChange={setSearch} placeholder="Search people" />
-            <span className="fchip" style={{ marginLeft: 'auto' }}>
+            <span className="mcm-stat" style={{ marginLeft: 'auto' }}>
               {total ? (
                 <>
                   Showing <span className="num">{pageFirst}</span>–
@@ -741,17 +759,32 @@ const People = () => {
                 'Nobody to show'
               )}
             </span>
-            <span className="fchip live">
+            <span className="mcm-stat is-live">
               <span className="num">{onQueue}</span> available on this page
             </span>
           </>
         }
+        /* A new admin adding their first people is exactly who needs to see
+           how far through setup they are. The guide hides itself once
+           everything is done, so an established account never sees it. It sits
+           above the roster's card, not inside it - as a child of the page it
+           shared the table's panel and the two read as one. */
+        aside={<SetupGuide companyInfo={user?.company_info} />}
+        pager={
+          <DirectoryPager
+            total={shownTotal}
+            /* This page counts from one; the bar counts from zero. */
+            page={Math.max(0, page - 1)}
+            pageSize={pageSize}
+            onPage={(next) => setPage(next + 1)}
+            onPageSize={setPageSize}
+            onRefresh={() => refetchPeople()}
+            isRefreshing={isFetching}
+            noun="person"
+            nounPlural="people"
+          />
+        }
       >
-        {/* A new admin adding their first people is exactly who needs to see
-            how far through setup they are. The guide hides itself once
-            everything is done, so an established account never sees it. */}
-        <SetupGuide companyInfo={user?.company_info} />
-
         {/* Two views of the same roster: the people here now, and the people
             removed in the last 72 hours who can still be brought back. */}
         <div className="mcm-people-tabsrow">
@@ -941,9 +974,19 @@ const People = () => {
                       <span className="mcm-cell-sub mcm-nowrap">{row.callerId}</span>
                     ) : null}
                   </td>
-                  <td className={row.queues.length ? '' : 'mcm-col-center'}>
+                  {/* Every queue name printed in full turned one cell into a
+                      paragraph, made the row four times taller than its
+                      neighbours and dragged the table into a sideways scroll.
+                      The count is what you scan for; the names are on the
+                      person's own record, and on hover here. */}
+                  <td className="mcm-col-center">
                     {row.queues.length ? (
-                      row.queues.join(', ')
+                      <span
+                        className="mcm-queue-count"
+                        title={row.queues.join(', ')}
+                      >
+                        {row.queues.length}
+                      </span>
                     ) : (
                       <span style={{ color: 'var(--ink-4)' }}>—</span>
                     )}
@@ -1001,63 +1044,48 @@ const People = () => {
                       checks and lock reasons, as the button it replaces. */}
                   <td className="mcm-people-actions" onClick={(event) => event.stopPropagation()}>
                     <span className="mcm-rowacts">
-                      <button
-                        type="button"
-                        className={`mcm-rowact${isFavourite('person', row.uuid) ? ' mcm-fav-on' : ''}`}
-                        title={
-                          isFavourite('person', row.uuid)
-                            ? `Remove ${row.name} from favourites`
-                            : `Add ${row.name} to favourites`
-                        }
-                        aria-label={
-                          isFavourite('person', row.uuid)
-                            ? `Remove ${row.name} from favourites`
-                            : `Add ${row.name} to favourites`
-                        }
-                        aria-pressed={isFavourite('person', row.uuid)}
-                        onClick={() => toggleFavourite('person', row.uuid)}
-                      >
-                        <Ic n="star" size={14} fill={isFavourite('person', row.uuid)} />
-                      </button>
-                      <button
-                        type="button"
-                        className="mcm-rowact"
-                        title={row.extension ? `Call ${row.name}` : `${row.name} has no extension to call`}
-                        aria-label={`Call ${row.name}`}
-                        disabled={!row.extension}
-                        onClick={() =>
-                          row.extension && dial(row.extension, { forceRefreshContactInfo: true })
-                        }
-                      >
-                        <Ic n="phone" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="mcm-rowact"
-                        title={`Message ${row.name}`}
-                        aria-label={`Message ${row.name}`}
-                        onClick={() => navigate(`/messenger?chatId=${row.uuid}&chatType=chat`)}
-                      >
-                        <Ic n="chat" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="mcm-rowact"
-                        title={`Start video with ${row.name}`}
-                        aria-label={`Start video with ${row.name}`}
-                        disabled={isStarting}
-                        onClick={() =>
-                          startVideoCall(
-                            { user_uuid: row.uuid, name: row.name, email: row.email },
-                            `Call with ${row.name}`,
-                          )
-                        }
-                      >
-                        <Ic n="video" size={14} />
-                      </button>
+                      {/* Four icon buttons and a menu made the widest column on
+                          the page the one carrying the least, and pushed the
+                          table into a sideways scroll. One button, everything
+                          inside it - the way the Contacts table does it. */}
                       <PersonRowActions
                         items={[
+                          {
+                            key: 'favourite',
+                            label: isFavourite('person', row.uuid)
+                              ? 'Remove from favourites'
+                              : 'Add to favourites',
+                            icon: Star,
+                            onSelect: () => toggleFavourite('person', row.uuid),
+                          },
+                          {
+                            key: 'call',
+                            label: 'Call',
+                            icon: Phone,
+                            lock: row.extension ? '' : 'No extension to call',
+                            onSelect: () =>
+                              row.extension && dial(row.extension, { forceRefreshContactInfo: true }),
+                          },
+                          {
+                            key: 'message',
+                            label: 'Message',
+                            icon: MessageSquare,
+                            onSelect: () =>
+                              navigate(`/messenger?chatId=${row.uuid}&chatType=chat`),
+                          },
+                          {
+                            key: 'video',
+                            label: 'Start video',
+                            icon: Video,
+                            lock: isStarting ? 'Starting…' : '',
+                            onSelect: () =>
+                              startVideoCall(
+                                { user_uuid: row.uuid, name: row.name, email: row.email },
+                                `Call with ${row.name}`,
+                              ),
+                          },
                           canEdit && {
+                            separated: true,
                             key: 'edit',
                             label: 'Edit person',
                             icon: Pencil,

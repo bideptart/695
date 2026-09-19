@@ -13,7 +13,10 @@ import * as yup from 'yup';
 
 export const newContactValidationSchema = yup.object().shape({
   id: yup.string().nullable(),
-  first_name: requiredString('First name'),
+  /* One letter is a real first name: an initial, or a mononym like "X".
+     The shared helper's floor of two characters rejected both, while the line
+     below already accepts a contact with no last name at all. */
+  first_name: requiredString('First name', 1),
   /* One name is enough: "Plumber" is a real contact. */
   last_name: yup.string().nullable().notRequired().max(50, 'Last name must not exceed 50 characters'),
   // email: requiredEmail(),

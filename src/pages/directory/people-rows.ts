@@ -240,7 +240,12 @@ export const usePeopleRows = (query?: PeopleQuery) => {
 
   const loadAll = Boolean(query?.loadAll);
 
-  const { data: page, isPending: isRosterLoading, isFetching } = useQuery({
+  const {
+    data: page,
+    isPending: isRosterLoading,
+    isFetching,
+    refetch: refetchRoster,
+  } = useQuery({
     /* 'directoryPeople' stays the first key so the existing invalidations
        (remove person, change role, caller ID) still refresh every page. */
     queryKey: ['directoryPeople', payload, loadAll],
@@ -512,6 +517,8 @@ export const usePeopleRows = (query?: PeopleQuery) => {
     rows,
     isLoading: isRosterLoading,
     isFetching,
+    /* So the bar under the table can ask for the roster again. */
+    refetch: refetchRoster,
     /* Fall back to what is on screen when the server sends no total, so a
        count is never shown as zero for a list that is plainly not empty. */
     total: Number.isFinite(total) ? total : rows.length,

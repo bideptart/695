@@ -7,6 +7,9 @@ import { sequelize } from "../config/database";
 import { lockedFieldViolations, PolicyField } from "../helpers/companyRuleFlags";
 import {
     OfficePolicySection,
+    validateOfficePolicySettings,
+} from "./policyRegistry";
+import {
     SITE_POLICY_AGGREGATE_TYPE,
     SITE_POLICY_EVENT_TYPE,
     SitePolicySnapshot,
@@ -67,6 +70,8 @@ export interface BulkSitePolicyResult {
     changed?: boolean;
     row?: SitePolicyRow;
     event_id?: string | null;
+    replayed?: boolean;
+    proposed_settings?: any;
     status?: number;
     message?: string;
     conflict?: boolean;
@@ -235,10 +240,16 @@ export default class SitePolicyService {
         actorUuid: string;
         actorName?: string | null;
         correlationId?: string | null;
-    }): Promise<{ row: SitePolicyRow; changed: boolean; event_id: string | null; correlation_id: string | null }> => {
+    }): Promise<{ row: SitePolicyRow; changed: boolean; event_id: string | null; correlation_id: string | null; replayed?: boolean }> => {
         const section = requireSection(input.section);
         if (!isSectionSettings(input.settings)) {
-            throw new SitePolicyError("settings must be a JSON object or array.", 400);
+            throw new SitePolicyError("settings must be a JSON object.", 400);
+        }
+        const validationErrors = validateOfficePolicySettings(section, input.settings);
+        if (validationErrors.length) {
+            throw new SitePolicyError("Office policy settings are not valid.", 400, {
+                validation_errors: validationErrors,
+            });
         }
         const sectionSettings = sanitizeSectionSettings(section, input.settings);
         const expectedVersion = Number(input.expectedVersion);
@@ -246,9 +257,43 @@ export default class SitePolicyService {
             throw new SitePolicyError("version is required and must be a non-negative integer.", 400);
         }
 
+        /* A valid caller-supplied correlation UUID is the idempotency key. The
+           generated fallback keeps ordinary one-off saves unchanged. */
+        const correlationId = acceptedSitePolicyCorrelationId(input.correlationId, uuidv4());
+
         return sequelize.transaction(async (transaction) => {
             await assertSite(input.companyUuid, input.siteUuid, transaction, true);
             const current = await selectOne(input.companyUuid, input.siteUuid, section, transaction, true);
+
+            const priorRows: any[] = await sequelize.query(
+                `select event_id, after_state from site_policy_history
+                  where company_uuid = ? and site_uuid = ? and section = ? and correlation_id = ?
+                  order by id desc limit 1`,
+                {
+                    replacements: [input.companyUuid, input.siteUuid, section, correlationId],
+                    type: QueryTypes.SELECT,
+                    transaction,
+                },
+            );
+            if (priorRows[0]) {
+                const priorState = parsePolicyJson(priorRows[0].after_state);
+                const prior = priorState ? toRow(priorState) : null;
+                if (!prior || canonicalPolicyJson(prior.settings) !== canonicalPolicyJson(sectionSettings)) {
+                    throw new SitePolicyError(
+                        "This correlation ID was already used for a different office policy value.",
+                        409,
+                        { idempotency_conflict: true, current },
+                    );
+                }
+                return {
+                    row: prior,
+                    changed: false,
+                    event_id: String(priorRows[0].event_id),
+                    correlation_id: correlationId,
+                    replayed: true,
+                };
+            }
+
             const currentVersion = current?.version ?? 0;
             if (expectedVersion !== currentVersion) {
                 throw new SitePolicyError(
@@ -294,8 +339,11 @@ export default class SitePolicyService {
             const saved = await selectOne(input.companyUuid, input.siteUuid, section, transaction);
             if (!saved) throw new SitePolicyError("Saved office policy could not be read back.", 500);
             const eventId = uuidv4();
-            const correlationId = acceptedSitePolicyCorrelationId(input.correlationId, uuidv4());
             const occurredAt = new Date().toISOString();
+            /* MySQL DATETIME does not accept the ISO `T`/`Z` form in strict mode.
+               Keep ISO-8601 in the event contract, but bind the same UTC instant
+               in the database's accepted millisecond DATETIME representation. */
+            const occurredAtSql = occurredAt.slice(0, 23).replace("T", " ");
             const event = buildSitePolicyEvent({
                 eventId,
                 correlationId,
@@ -324,7 +372,7 @@ export default class SitePolicyService {
                         correlationId,
                         current ? JSON.stringify(current) : null,
                         JSON.stringify(saved),
-                        occurredAt,
+                        occurredAtSql,
                     ],
                     transaction,
                 },
@@ -352,6 +400,82 @@ export default class SitePolicyService {
 
             return { row: saved, changed: true, event_id: eventId, correlation_id: correlationId };
         });
+    };
+
+    /* Read-only validation for a bulk command. It performs the same section,
+       schema, tenant and optimistic-version checks as save, but creates no
+       policy row, history row or outbox event. */
+    static bulkPreview = async (input: {
+        companyUuid: string;
+        changes: unknown;
+        correlationId?: string | null;
+    }): Promise<{ correlation_id: string; preview: true; results: BulkSitePolicyResult[] }> => {
+        if (!Array.isArray(input.changes) || input.changes.length < 1) {
+            throw new SitePolicyError("changes must contain at least one office policy update.", 400);
+        }
+        if (input.changes.length > 300) {
+            throw new SitePolicyError("A bulk office policy command may contain at most 300 section updates.", 400);
+        }
+
+        const changes = input.changes as BulkSitePolicyChange[];
+        const seen = new Set<string>();
+        const correlationId = acceptedSitePolicyCorrelationId(input.correlationId, uuidv4());
+        const results: BulkSitePolicyResult[] = [];
+
+        for (const change of changes) {
+            const siteUuid = String(change?.site_uuid || "").trim();
+            const requestedSection = String(change?.section || "");
+            try {
+                const section = requireSection(change?.section);
+                if (!siteUuid) throw new SitePolicyError("Every bulk update requires site_uuid.", 400);
+                const key = `${siteUuid}:${section}`;
+                if (seen.has(key)) throw new SitePolicyError(`Duplicate office policy update for ${key}.`, 400);
+                seen.add(key);
+                if (!isSectionSettings(change.settings)) {
+                    throw new SitePolicyError("settings must be a JSON object.", 400);
+                }
+                const validationErrors = validateOfficePolicySettings(section, change.settings);
+                if (validationErrors.length) {
+                    throw new SitePolicyError("Office policy settings are not valid.", 400, {
+                        validation_errors: validationErrors,
+                    });
+                }
+                await assertSite(input.companyUuid, siteUuid);
+                const current = await selectOne(input.companyUuid, siteUuid, section);
+                const expectedVersion = Number(change.version);
+                if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
+                    throw new SitePolicyError("version is required and must be a non-negative integer.", 400);
+                }
+                const currentVersion = current?.version ?? 0;
+                const proposed = sanitizeSectionSettings(section, change.settings);
+                const conflict = expectedVersion !== currentVersion;
+                results.push({
+                    site_uuid: siteUuid,
+                    section,
+                    ok: !conflict,
+                    changed: !conflict && (!current || canonicalPolicyJson(current.settings) !== canonicalPolicyJson(proposed)),
+                    proposed_settings: proposed,
+                    current,
+                    conflict,
+                    ...(conflict ? {
+                        status: 409,
+                        message: `This office policy is at version ${currentVersion}, not ${expectedVersion}.`,
+                    } : {}),
+                });
+            } catch (error: any) {
+                const policyError = error instanceof SitePolicyError ? error : null;
+                results.push({
+                    site_uuid: siteUuid,
+                    section: requestedSection,
+                    ok: false,
+                    status: policyError?.status || 500,
+                    message: policyError?.message || "Office policy could not be previewed.",
+                    conflict: Boolean(policyError?.data?.conflict),
+                    current: policyError?.data?.current || null,
+                });
+            }
+        }
+        return { correlation_id: correlationId, preview: true, results };
     };
 
     /* One HTTP command may update several offices, while every office section
@@ -409,6 +533,7 @@ export default class SitePolicyService {
                     changed: saved.changed,
                     row: saved.row,
                     event_id: saved.event_id,
+                    replayed: saved.replayed,
                 });
             } catch (error: any) {
                 const policyError = error instanceof SitePolicyError ? error : null;

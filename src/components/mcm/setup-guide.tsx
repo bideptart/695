@@ -18,9 +18,29 @@ import { useSetupProgress } from '@/hooks/use-setup-progress';
 
 const DISMISS_KEY = 'mcm.setup-guide.dismissed';
 
+/* Closing it used to be for ever: the × wrote a flag with nothing in the app
+   able to clear it, so one stray click and the guide was gone from that
+   browser permanently - on an account still only part way through setup. It
+   steps out of the way for a week instead, and the old permanent flag is
+   cleared on sight so anybody already stuck with one gets the guide back. */
+const DISMISS_DAYS = 7;
+
 const readDismissed = (): boolean => {
   try {
-    return localStorage.getItem(DISMISS_KEY) === '1';
+    const stored = localStorage.getItem(DISMISS_KEY);
+    if (!stored) return false;
+    if (stored === '1') {
+      localStorage.removeItem(DISMISS_KEY);
+      return false;
+    }
+    const at = Number(stored);
+    if (!Number.isFinite(at)) return false;
+    const expired = Date.now() - at > DISMISS_DAYS * 24 * 60 * 60 * 1000;
+    if (expired) {
+      localStorage.removeItem(DISMISS_KEY);
+      return false;
+    }
+    return true;
   } catch {
     /* Private windows and blocked site data throw. Showing the guide is the
        safer default — it is dismissable again. */
@@ -62,7 +82,7 @@ const SetupGuide = ({ companyInfo }: { companyInfo?: any }) => {
   const handleDismiss = () => {
     setDismissed(true);
     try {
-      localStorage.setItem(DISMISS_KEY, '1');
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
     } catch {
       /* Not being able to remember the dismissal is a small annoyance, not a
          reason to leave the panel stuck open. */
@@ -92,7 +112,7 @@ const SetupGuide = ({ companyInfo }: { companyInfo?: any }) => {
             type="button"
             onClick={handleDismiss}
             aria-label="Hide setup guide"
-            title="Hide this"
+            title="Hide this for a week"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-gray-500 hover:bg-white/60"
           >
             <X className="h-4 w-4" />

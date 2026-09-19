@@ -370,6 +370,98 @@
     overflow: hidden !important;
   }
 
+  /* The Phone console's date range sits in a column heading next to "Phone",
+     not on a filter bar, so the full-size field read as the loudest thing on
+     the screen. It has to live in this layer: the base rule above pins the
+     field at 2.5rem with !important, and a layered !important beats an
+     unlayered one, so the same override written in console.css never applied. */
+  .mcm-console .col-title .console-datefilter {
+    max-width: 138px !important;
+  }
+
+  /* Same reason as the block above: the Contacts toolbar's Group and Tag
+     pickers have to be sized from inside this layer, or the 2.5rem base rule
+     wins and they stand 10px taller than the chips beside them. */
+  .mcm-page .contacts-toolbar .custom-react-select__control {
+    min-height: 30px !important;
+    height: 30px !important;
+    border-radius: 8px !important;
+    padding-left: 8px !important;
+    padding-right: 4px !important;
+    font-size: 12px !important;
+    /* The base rule leaves these fields scrollable. At the app's 40px that
+       never showed; at 30px the field's own contents are taller than the box,
+       so each picker grew a scrollbar down its right edge. */
+    overflow: hidden !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__value-container {
+    padding: 0 !important;
+    font-size: 12px !important;
+    line-height: 1.1 !important;
+    /* react-select lays this out as a grid, and at this height the value and
+       the hidden input took a row each - so "Group" and "Tag" sat on the
+       second row with a band of empty space above them. One row, centred. */
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__input-container {
+    position: absolute !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__input-container,
+  .mcm-page .contacts-toolbar .custom-react-select__input {
+    margin: 0 !important;
+    padding: 0 !important;
+    line-height: 1.1 !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__single-value,
+  .mcm-page .contacts-toolbar .custom-react-select__placeholder {
+    margin: 0 !important;
+    line-height: 1.1 !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__indicator {
+    padding: 0 !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__indicator svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__control {
+    min-height: 28px !important;
+    height: 28px !important;
+    border-radius: 8px !important;
+    padding-left: 8px !important;
+    padding-right: 4px !important;
+    font-size: 12px !important;
+    line-height: 1rem !important;
+    overflow: hidden !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__value-container {
+    padding: 0 !important;
+    font-size: 12px !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__single-value {
+    font-size: 12px !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__indicator {
+    padding: 0 !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__indicator svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+
   .custom-react-select__control:hover {
     border-color: var(--primary) !important;
   }
@@ -592,7 +684,7 @@
     position: absolute !important;
     z-index: 9999 !important;
     margin-top: 0.25rem !important;
-    border-radius: 0.5rem !important;
+    border-radius: 0.75rem !important;
     border-width: 1px !important;
     /* `width: 100%` pinned every menu to the width of its own control, so a
        long option — "Forward to External Number — not yet" in the call-rules
@@ -604,22 +696,20 @@
     width: max-content !important;
     max-width: 22rem !important;
     background-color: var(--color-white) !important;
-    box-shadow:
-      0 10px 15px -3px rgba(0, 0, 0, 0.1),
-      0 4px 6px -2px rgba(0, 0, 0, 0.05) !important;
+    box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.25) !important;
     border-style: solid !important;
-    border-color: var(--primary) !important;
-    padding: 0.25rem !important;
+    border-color: var(--color-gray-200) !important;
+    padding: 0.375rem !important;
   }
 
   .custom-react-select__option {
-    padding-top: 0.5rem !important;
-    padding-bottom: 0.5rem !important;
-    padding-left: 0.75rem !important;
-    padding-right: 0.75rem !important;
-    font-size: 0.875rem !important;
+    padding-top: 0.375rem !important;
+    padding-bottom: 0.375rem !important;
+    padding-left: 0.625rem !important;
+    padding-right: 0.625rem !important;
+    font-size: 0.8125rem !important;
     line-height: 1.25rem !important;
-    color: var(--color-black) !important;
+    color: var(--color-gray-700) !important;
     cursor: pointer !important;
     border-radius: 0.5rem !important;
   }
@@ -631,8 +721,9 @@
   }
 
   .custom-react-select__option--is-selected {
-    background-color: var(--primary) !important;
-    color: var(--color-white) !important;
+    background-color: color-mix(in oklab, var(--primary) 15%, #ffffff) !important;
+    color: var(--primary) !important;
+    font-weight: 600 !important;
   }
 
   .custom-react-select__indicator,
@@ -1775,32 +1866,27 @@ a:has(> div > .mcm-rail-label)::after {
 /* 40px: the logo is the one mark of identity in the bar, and at 36px with 4px
    padding the uploaded icon shrank to 28px inside a tinted tile - a blue box in
    a blue box. Now a clean white tile with a hairline, and the logo fills it. */
+/* The mark alone - no tile, border or shadow behind it. Smaller than it was
+   in the tile: without a container around it, 40px read as oversized. */
 .mcm-brand-mark {
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
   flex: none;
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
-}
-
-.mcm-brand:hover .mcm-brand-mark {
-  border-color: #cbd5e1;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  background: none;
+  border: 0;
+  box-shadow: none;
 }
 
 /* No uploaded logo: the initial keeps the soft brand tint so it still reads
    as a mark rather than an empty box. */
+/* No uploaded logo: the initial still needs its soft brand tint, or it is a
+   letter floating on the bar. */
 .mcm-brand-mark:has(.mcm-brand-initial) {
   background: color-mix(in oklab, var(--primary) 12%, #ffffff);
-  border-color: transparent;
 }
 
 .mcm-brand-mark img {

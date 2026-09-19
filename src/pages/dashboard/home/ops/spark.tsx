@@ -60,7 +60,10 @@ const Spark = ({ values, labels, format, tone, note }: Props) => {
 
   return (
     <div
-      className={`ops-spark tone-${tone}`}
+      /* Nothing to plot yet: the line goes dotted and the end point hollow,
+         so a flat run of zeros reads as "no calls" rather than as a measured
+         trend that happens to be flat. */
+      className={`ops-spark tone-${tone}${allZero ? ' is-flat' : ''}`}
       onMouseMove={(e) => pick(e.clientX, e.currentTarget.getBoundingClientRect())}
       onMouseLeave={() => setHover(null)}
       role="img"

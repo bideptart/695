@@ -74,5 +74,13 @@ t('the area comes from the action key', auditArea('desk-phones.add') === 'desk-p
 t('an actor without a name falls back to the uuid', audit.find((e) => e.section === 'recordings').actor === 'a2');
 const merged = buildChangeLog({}, [], [{ action: 'sites.upsert', created_at: '2026-09-14T13:00:00Z', changes: { name: { from: null, to: 'Delhi' } } }]);
 t('audit rows merge into the log with source audit', merged.length === 1 && merged[0].source === 'audit' && merged[0].section === 'sites');
+const legacy = entriesForSection('recording', [{version:1,changed_at:'2026-09-18T01:00:00Z',changed_by:'id',changed_by_name:'Recorded actor',settings:{}}])[0];
+t('actual changed_* history metadata is recognized',legacy.at==='2026-09-18T01:00:00Z' && legacy.actor==='Recorded actor' && legacy.actor_uuid==='id');
+const central=entriesForAuditLog([{uuid:'event',action:'user_profile.updated',source:'central',before_recorded:true,version:'7',correlation_id:'correlation-42',entity_uuid:'person-42',evidence:'transactional_history',changes:{job_title:{from:null,to:'Manager'}}}]);
+t('central recorded null is empty, not an invented missing value',central[0].before==='empty');
+t('central evidence and version survive',central[0].source==='central' && central[0].version==='7' && central[0].event_id==='event');
+t('correlation and subject searchable',filterChangeLog(central,{text:'correlation-42'}).length===1 && filterChangeLog(central,{text:'person-42'}).length===1);
+t('CSV includes central correlation, subject and evidence',changeLogToCsv(central).includes('correlation-42') && changeLogToCsv(central).includes('transactional_history'));
+t('CSV neutralizes spreadsheet formula prefixes',changeLogToCsv([{...central[0],actor:' =HYPERLINK("bad")',after:'\t=cmd'}]).includes("' =HYPERLINK") && changeLogToCsv([{...central[0],after:'@SUM(1)'}]).includes("'@SUM(1)"));
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

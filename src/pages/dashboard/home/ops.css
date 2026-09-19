@@ -48,6 +48,20 @@
   gap: 26px;
 }
 
+/* A 15" or 16" Mac, or any external display. The 1320px cap was set for a
+   1440 screen; at 1680 it leaves 180px of empty page down each side while the
+   KPI cards and the floor squeeze into the middle. They get the room. */
+@media (min-width: 1600px) {
+  .mcm-page.home-v3 .page > .h4 {
+    max-width: 1480px;
+  }
+}
+@media (min-width: 1800px) {
+  .mcm-page.home-v3 .page > .h4 {
+    max-width: 1560px;
+  }
+}
+
 .home-v3 .ops-mono {
   font-family: var(--ops-mono);
   font-variant-numeric: tabular-nums;
@@ -242,6 +256,49 @@
   font-size: 13.5px;
   font-weight: 700;
 }
+/* The ring says how far round the four steps you are, which the bare "3/4"
+   chip never showed at a glance. */
+.home-v3 .ops-setup-ring {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+.home-v3 .ops-setup-ring svg {
+  width: 34px;
+  height: 34px;
+  transform: rotate(-90deg);
+}
+.home-v3 .ops-ring-track,
+.home-v3 .ops-ring-fill {
+  fill: none;
+  stroke-width: 3.5;
+}
+.home-v3 .ops-ring-track {
+  stroke: var(--ops-empty);
+  opacity: 0.45;
+}
+.home-v3 .ops-ring-fill {
+  stroke: var(--ops-primary);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
+}
+.home-v3 .ops-setup-words {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.home-v3 .ops-setup-word {
+  font-size: 13px;
+  font-weight: 700;
+}
+.home-v3 .ops-setup-count {
+  color: var(--ops-primary);
+  font-family: var(--ops-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
 .home-v3 .ops-chip {
   padding: 2px 7px;
   border-radius: 6px;
@@ -289,7 +346,7 @@
   width: 17px;
   height: 17px;
   border: 1.5px solid var(--ops-empty);
-  border-radius: 6px;
+  border-radius: 999px;
   background: #ffffff;
   color: #ffffff;
 }
@@ -297,18 +354,35 @@
   border-color: var(--ops-primary);
   background: var(--ops-primary);
 }
+/* A step still to do reads as an outline and grey words; a finished one keeps
+   its tick and full-strength ink, so the eye lands on what is left. */
+.home-v3 .ops-step {
+  color: var(--ops-muted);
+}
+.home-v3 .ops-step.is-done {
+  color: var(--ops-ink);
+}
 .home-v3 .ops-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   margin-left: auto;
+  padding: 7px 14px;
+  border-radius: 9px;
+  background: var(--ops-primary-tint);
   color: var(--ops-primary);
   font-family: var(--ops-sans);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 .home-v3 .ops-link:hover {
-  color: var(--ops-primary-hover);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: var(--ops-primary);
+  color: #ffffff;
+  text-decoration: none;
 }
 
 @media (max-width: 720px) {
@@ -1408,9 +1482,11 @@
   background: var(--ops-bad-bg);
   color: var(--ops-bad-ink);
 }
+/* Hidden, not restyled: on a quiet day every card carried a "No change" pill,
+   which is four pills to say nothing happened. A real rise or fall still shows
+   its badge. */
 .home-v3 .ops-kdelta.neutral {
-  background: var(--ops-control);
-  color: var(--ops-ink-2);
+  display: none;
 }
 .home-v3 .ops-kpi-sub {
   min-height: 18px;
@@ -1464,6 +1540,15 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.home-v3 .ops-spark.is-flat .ln {
+  stroke-dasharray: 3 4;
+  opacity: 0.5;
+}
+.home-v3 .ops-spark.is-flat .dot.is-last {
+  background: #ffffff;
+  border: 2px solid currentColor;
+  box-shadow: none;
 }
 .home-v3 .ops-spark .guide {
   stroke: #c3cadb;
@@ -1996,4 +2081,66 @@
 }
 .home-v3 .ops-queues-card .ops-qempty .d {
   max-width: 420px;
+}
+
+/* ---------------------------------------------------------------------------
+   LAPTOP HEIGHTS
+
+   A 13-inch laptop gives the page about 590px once the browser's own chrome
+   and the app header are taken out. The furniture above the live numbers was
+   using 400px of that - a 134px title card, a 59px setup strip and a 207px
+   KPI row - so the floor, the queues and the calls all started below the fold
+   and the first screen carried no live figure at all.
+
+   Everything above the floor gets tighter under this height, and nothing
+   changes on a desktop monitor. Measured on the pages, not guessed: the KPI
+   card's own sparkline was 56px of its 207px.
+   --------------------------------------------------------------------------- */
+@media (max-height: 860px) {
+  .home-v3 .ops-head {
+    gap: 10px 20px;
+    padding: 14px 20px;
+  }
+  .home-v3 .ops-setup {
+    gap: 8px 18px;
+    padding: 10px 18px;
+  }
+  .home-v3 .ops-kpi {
+    padding: 12px 16px 10px;
+  }
+  /* The sparkline keeps its 56px. Its end dot is placed by an inline
+     `top` in pixels worked out against that height, so shrinking the box here
+     left the dot hanging below the line - the height has to change with the
+     chart's own maths, not behind its back. Only the space above it moves. */
+  .home-v3 .ops-spark {
+    margin-top: 6px;
+  }
+  .home-v3 .ops-kpi-head {
+    margin-bottom: 2px;
+  }
+  /* The two large cards below the KPIs give back a little of their own
+     padding, so more of the floor reaches the first screen on a laptop. The
+     sparklines are left alone - their end dot is placed by the chart's own
+     maths against a fixed height. */
+  .home-v3 .ops-board-top {
+    padding-top: 14px;
+    padding-bottom: 10px;
+  }
+  .mcm-page.home-v3 .page > .h4 {
+    gap: 18px;
+  }
+  .home-v3 .page {
+    padding-top: 16px;
+  }
+}
+
+/* An 11-inch laptop, or a Mac showing both a bookmarks bar and the plan
+   banner. */
+@media (max-height: 720px) {
+  .mcm-page.home-v3 .page > .h4 {
+    gap: 14px;
+  }
+  .home-v3 .ops-kpi {
+    padding: 10px 14px 8px;
+  }
 }

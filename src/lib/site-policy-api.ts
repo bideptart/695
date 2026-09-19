@@ -8,6 +8,7 @@
 
 import { apiClient, type CustomAxiosRequestConfig } from '@/services/api/axios';
 import { parseMaybeJson, unwrapResult } from '@/lib/company-settings-api';
+import { v4 as uuidV4 } from 'uuid';
 
 export const OFFICE_POLICY_SECTIONS = [
   'voicemail_pin',
@@ -117,16 +118,21 @@ export interface BulkOfficePolicyResult {
   changed?: boolean;
   row?: OfficePolicyRow;
   event_id?: string | null;
+  replayed?: boolean;
+  proposed_settings?: any;
   status?: number;
   message?: string;
   conflict?: boolean;
   current?: OfficePolicyRow | null;
 }
 
-export const bulkSaveOfficePolicies = async (
-  changes: BulkOfficePolicyChange[],
-): Promise<{ correlation_id: string; results: BulkOfficePolicyResult[] }> => {
-  const response = await quietPost('/api/site/policy/bulk', { changes });
+export interface BulkOfficePolicyCommandResult {
+  correlation_id: string;
+  results: BulkOfficePolicyResult[];
+  preview_only?: boolean;
+}
+
+const parseBulkResult = (response: any): BulkOfficePolicyCommandResult => {
   const result = unwrapResult(response);
   return {
     correlation_id: `${result?.correlation_id || ''}`,
@@ -138,6 +144,41 @@ export const bulkSaveOfficePolicies = async (
         }))
       : [],
   };
+};
+
+export const previewOfficePolicies = async (
+  changes: BulkOfficePolicyChange[],
+  correlationId: string = uuidV4(),
+): Promise<BulkOfficePolicyCommandResult> => {
+  const response = await apiClient({
+    method: 'POST',
+    url: '/api/site/policy/bulk/preview',
+    data: { changes },
+    headers: { 'x-correlation-id': correlationId },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+  return parseBulkResult(response);
+};
+
+/* Preview first so a stale/invalid target cannot produce a half-applied bulk
+   command. The same correlation UUID makes a retry idempotent if the response
+   is lost after some or all writes committed. */
+export const bulkSaveOfficePolicies = async (
+  changes: BulkOfficePolicyChange[],
+): Promise<BulkOfficePolicyCommandResult> => {
+  const correlationId = uuidV4();
+  const preview = await previewOfficePolicies(changes, correlationId);
+  if (preview.results.some((item) => !item.ok)) {
+    return { ...preview, preview_only: true };
+  }
+  const response = await apiClient({
+    method: 'POST',
+    url: '/api/site/policy/bulk',
+    data: { changes },
+    headers: { 'x-correlation-id': correlationId },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+  return parseBulkResult(response);
 };
 
 export const isOfficePolicyConflict = (error: any): boolean =>

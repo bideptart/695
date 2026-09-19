@@ -157,12 +157,17 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
           onSubmit={form.handleSubmit(onSubmit)}
           className="mcm-page mcm-userform flex h-full min-h-0 flex-col gap-4 pt-3 sm:pt-4"
         >
-          {isFetched ? (
+          {/* The name and the description need nothing from the server, and the
+              preset picker fills itself in the moment the roles arrive. Holding
+              the whole form behind that one request meant a spinner where the
+              form should be, for as long as it took. */}
+          {true ? (
             <div className="flex h-full min-h-0 w-full flex-col justify-between gap-4">
               <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
                 <SelectRole
                   {...{
                     rolesListData: allRoleList,
+                    isRolesLoading: !isFetched,
                     setSelectedRole,
                     selectedRole,
                     /* The agent workday group is not a plan feature - everybody

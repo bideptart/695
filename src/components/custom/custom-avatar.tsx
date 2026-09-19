@@ -236,13 +236,21 @@ const CustomAvatar = ({
         }}
       >
         {showPresence && (
+          /* The dot is 8px and lands correctly on the avatar's lower-right,
+             but it used to be centred inside a transparent box the full size
+             of the avatar, pinned at -90% - so every presence avatar trailed a
+             dead 36px box about 31px off its right edge. On the rightmost
+             avatar in a header that box crossed the window and gave the page a
+             horizontal scrollbar. The box now hugs the dot. */
           <div
-            className={`flex items-center justify-content-center absolute top-[25%] -right-[90%]`}
+            className="absolute flex items-center justify-center"
             style={{
-              width: `${size}px`,
-              minWidth: `${size}px`,
-              height: `${size}px`,
+              right: `-${Math.max(2, Math.round(Number(size || 36) * 0.08))}px`,
+              bottom: `${Math.round(Number(size || 36) * 0.04)}px`,
+              width: `${Math.round(Number(size || 36) * 0.34)}px`,
+              height: `${Math.round(Number(size || 36) * 0.34)}px`,
               background: 'transparent',
+              pointerEvents: 'none',
             }}
           >
             <CustomTooltip

@@ -182,7 +182,7 @@ const DialpadGlobalOverlay = () => {
   );
 
   const syncDragBounds = useCallback(
-    (placeAtBottomRight = false) => {
+    (placeAtCentre = false) => {
       const overlayNode = overlayRef.current;
       const frameNode = draggableNodeRef.current;
       if (!overlayNode || !frameNode) return;
@@ -207,8 +207,12 @@ const DialpadGlobalOverlay = () => {
         bottom: maxY,
       };
 
-      const nextPosition = placeAtBottomRight
-        ? { x: maxX, y: maxY }
+      /* A call opens in the middle of the screen, not hard against the
+         bottom-right corner where it read as a notification that had slid in
+         and half of it sat under the plan banner. It is still dragged
+         anywhere from here. */
+      const nextPosition = placeAtCentre
+        ? { x: Math.round(maxX / 2), y: Math.round(maxY / 2) }
         : clampDragPosition(dragPositionRef.current, dragBoundsRef.current);
 
       commitDragPosition(nextPosition);
@@ -297,11 +301,11 @@ const DialpadGlobalOverlay = () => {
       return;
     }
 
-    const shouldPlaceAtBottomRight = !hasPositionedOnOpenRef.current;
+    const shouldPlaceAtCentre = !hasPositionedOnOpenRef.current;
     hasPositionedOnOpenRef.current = true;
 
     const frame = window.requestAnimationFrame(() => {
-      syncDragBounds(shouldPlaceAtBottomRight);
+      syncDragBounds(shouldPlaceAtCentre);
     });
 
     return () => window.cancelAnimationFrame(frame);

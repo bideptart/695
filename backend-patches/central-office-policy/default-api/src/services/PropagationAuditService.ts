@@ -1,5 +1,7 @@
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../config/database";
+import { DISPATCHER_FRESH_SECONDS, DEFERRED_PROPAGATION_SYSTEMS, registrationState, safeDashboardLimit } from "./propagationHealth";
+import ProjectionVerificationService from "./ProjectionVerificationService";
 
 export const PROPAGATION_SYSTEMS = ["pbx", "video", "campaign", "ai", "billing"] as const;
 export type PropagationSystem = (typeof PROPAGATION_SYSTEMS)[number];
@@ -75,7 +77,7 @@ const deliveryState = (status: string): "delivered" | "pending" | "failed" => {
 
 export default class PropagationAuditService {
     static dashboard = async (companyUuid: string, limit: unknown = 100): Promise<any> => {
-        const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 250);
+        const safeLimit = safeDashboardLimit(limit);
         const eventTypes = [...PROPAGATION_EVENT_TYPES];
         const placeholders = eventTypes.map(() => "?").join(",");
 
@@ -100,15 +102,11 @@ export default class PropagationAuditService {
                 { replacements: [companyUuid, ...eventTypes], type: QueryTypes.SELECT },
             ),
             sequelize.query(
-                `select event_type, consumer_key
+                `select event_type, consumer_key, last_seen_at,
+                        timestampdiff(second, last_seen_at, now()) heartbeat_age_seconds
                    from domain_outbox_consumer_registry
-                  where event_type in (${placeholders})
-                  union
-                 select distinct o.event_type, d.consumer_key
-                   from domain_outbox_deliveries d
-                   join domain_outbox o on o.event_id = d.event_id
-                  where o.event_type in (${placeholders})`,
-                { replacements: [...eventTypes, ...eventTypes], type: QueryTypes.SELECT },
+                  where event_type in (${placeholders})`,
+                { replacements: eventTypes, type: QueryTypes.SELECT },
             ),
             sequelize.query(
                 `select uuid, name from sites where company_uuid = ? and deleted_at is null`,
@@ -118,10 +116,17 @@ export default class PropagationAuditService {
 
         const siteNames = new Map(siteRows.map((row) => [String(row.uuid || ""), String(row.name || "Office")]));
         const configured = new Map<string, Set<string>>();
+        const registrations = new Map<string, any>();
         configuredRows.forEach((row) => {
             const type = String(row.event_type || "");
+            const key = String(row.consumer_key || "");
+            const state = registrationState(row.heartbeat_age_seconds);
+            registrations.set(`${type}:${key}`, {
+                event_type: type, state, last_seen_at: row.last_seen_at || null,
+                heartbeat_age_seconds: row.heartbeat_age_seconds == null ? null : Number(row.heartbeat_age_seconds),
+            });
             if (!configured.has(type)) configured.set(type, new Set());
-            configured.get(type)!.add(String(row.consumer_key || ""));
+            if (state === "fresh") configured.get(type)!.add(key);
         });
 
         const grouped = new Map<string, any>();
@@ -139,9 +144,18 @@ export default class PropagationAuditService {
             const justCreated = createdAt > 0 && now - createdAt < 30_000;
             const targets = PROPAGATION_SYSTEMS.map((system) => {
                 const delivery = deliveries.get(system);
-                const required = expected.includes(system);
+                const deferred = (DEFERRED_PROPAGATION_SYSTEMS as readonly string[]).includes(system) && expected.includes(system);
+                const required = expected.includes(system) && !deferred;
+                const registration = registrations.get(`${row.event_type}:${system}`);
+                const evidence = {
+                    deferred,
+                    dispatcher_state: registration?.state || "unknown",
+                    dispatcher_last_seen_at: registration?.last_seen_at || null,
+                    runtime_verified: false,
+                };
                 if (delivery) {
                     return {
+                        ...evidence,
                         system,
                         label: SYSTEM_LABELS[system],
                         required,
@@ -154,10 +168,11 @@ export default class PropagationAuditService {
                     };
                 }
                 return {
+                    ...evidence,
                     system,
                     label: SYSTEM_LABELS[system],
                     required,
-                    state: required ? (justCreated ? "pending" : "not_connected") : "not_required",
+                    state: required ? (justCreated || registration?.state === "fresh" ? "pending" : "not_connected") : "not_required",
                     attempts: 0,
                     delivered_at: null,
                     response_code: null,
@@ -196,6 +211,9 @@ export default class PropagationAuditService {
             return {
                 key: system,
                 label: SYSTEM_LABELS[system],
+                deferred: (DEFERRED_PROPAGATION_SYSTEMS as readonly string[]).includes(system),
+                registrations: eventTypes.map((type) => registrations.get(`${type}:${system}`)).filter(Boolean),
+                runtime_verified: false,
                 connected_event_types: evidenceTypes,
                 delivered: relevant.filter((target: any) => target.state === "delivered").length,
                 pending: relevant.filter((target: any) => target.state === "pending").length,
@@ -219,10 +237,20 @@ export default class PropagationAuditService {
             { event_type: "office.policy.updated.v1", label: "Office transcription and AI", expected: ["pbx", "ai"] },
         ].map((item) => ({
             ...item,
+            deferred: item.expected.filter((system) => (DEFERRED_PROPAGATION_SYSTEMS as readonly string[]).includes(system)),
+            expected: item.expected.filter((system) => !(DEFERRED_PROPAGATION_SYSTEMS as readonly string[]).includes(system)),
             connected: item.expected.filter((system) => configured.get(item.event_type)?.has(system)),
-            missing: item.expected.filter((system) => !configured.get(item.event_type)?.has(system)),
+            missing: item.expected.filter((system) => !(DEFERRED_PROPAGATION_SYSTEMS as readonly string[]).includes(system) && !configured.get(item.event_type)?.has(system)),
         }));
 
-        return { generated_at: new Date().toISOString(), summary, systems, coverage, events };
+        return {
+            generated_at: new Date().toISOString(), summary, systems, coverage, events,
+            projection_verification: await ProjectionVerificationService.dashboard(companyUuid),
+            evidence_contract: {
+                connected: "dispatcher_heartbeat", heartbeat_max_age_seconds: DISPATCHER_FRESH_SECONDS,
+                delivered: "consumer_http_acknowledgement", runtime_verified: false,
+                deferred_systems: [...DEFERRED_PROPAGATION_SYSTEMS],
+            },
+        };
     };
 }

@@ -1,0 +1,81 @@
+name: CI
+
+# The project had NO automatic checks at all before 18 Sep 2026. This is the
+# first gate. It deliberately starts small and honest: it runs what genuinely
+# exists today rather than pretending to a coverage we do not have.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Core regression tests
+        run: npm run test:core
+
+      # Verified locally 18 Sep: passes, exit 0, ~3m46s on this codebase.
+      - name: Types
+        run: npx tsc -b
+
+      # Lint is REPORT-ONLY, deliberately, and this is not permanent.
+      # Measured 18 Sep 2026: 88 errors — but 82 of them are a config gap (test
+      # and config files are not covered by any tsconfig project, so the parser
+      # refuses them). Only SIX are real rule violations: no-empty x2,
+      # no-unused-expressions x2, rules-of-hooks x1, no-constant-condition x1.
+      # Blocking on this today would make the very first CI run red for reasons
+      # nobody introduced. Board row CI-1 tracks getting it to zero and flipping
+      # this to blocking.
+      - name: Lint (report-only — see CI-1)
+        continue-on-error: true
+        run: npx eslint .
+
+      - name: Build
+        run: npx vite build
+
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Refuse obvious secrets and build artifacts
+        run: |
+          set -e
+          echo "--- private keys ---"
+          if git grep -nE 'BEGIN (RSA|OPENSSH|DSA|EC|PGP) PRIVATE KEY' -- . ; then
+            echo "::error::A private key is committed."; exit 1
+          fi
+          echo "  none"
+
+          echo "--- .env files ---"
+          if git ls-files | grep -E '(^|/)\.env$' ; then
+            echo "::error::A .env file is committed."; exit 1
+          fi
+          echo "  none"
+
+          echo "--- build artifacts that must never be committed ---"
+          if git ls-files | grep -E '/(web-dist|web-backup[^/]*|preimages)/' ; then
+            echo "::error::Build artifacts committed. These are 195MB of reproducible output."; exit 1
+          fi
+          echo "  none"
+
+          echo "--- macOS resource forks ---"
+          if git ls-files | grep -E '(^|/)\._' ; then
+            echo "::error::macOS ._ resource forks committed."; exit 1
+          fi
+          echo "  none"

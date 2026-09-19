@@ -547,13 +547,9 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
   return (
     <>
       <div className="flex h-full min-h-0 w-full flex-col justify-between gap-3 pt-2 sm:pt-3">
-        {!isEdit && (
-          <span className="text-sm leading-5 text-gray-700">
-            Create a department to organize your company’s workflow. This allows you to route calls
-            to specific teams (e.g., Support or Billing) and assign multiple users to a single
-            extension so they can handle incoming calls together.
-          </span>
-        )}
+        {/* The four-line blurb that used to sit here said "department" - a word
+            the product retired for "group" - and repeated what the window's own
+            heading says. The heading carries it in one line now. */}
         <Tabs
           value={currentStep}
           onValueChange={handleTabChange}

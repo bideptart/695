@@ -7,6 +7,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const identity = require("./videoIdentityLogic");
 const company = require("./companyProfileLogic");
+const verification = require("./projectionVerification");
 
 const HOST = process.env.IDENTITY_CONSUMER_HOST || "127.0.0.1";
 const PORT = Math.max(1024, Math.min(65535, Number(process.env.IDENTITY_CONSUMER_PORT || 3034)));
@@ -85,6 +86,12 @@ const start = async () => {
   app.disable("x-powered-by");
   app.get("/health", (_req, res) => res.status(connection.readyState === 1 ? 200 : 503).json({ service: "video-central-consumer", status: connection.readyState === 1 ? "ok" : "degraded", event_types: [identity.EVENT_TYPE, company.EVENT_TYPE] }));
   app.post("/events/identity-profile", raw, signed("identity", identity.parseIdentityEvent, applyIdentity));
+  let verifying = false;
+  app.post("/verify/identity-projections", raw, signed("verification", (body, headers) => verification.parseRequest(body, headers, "video"), async (request) => {
+    if (verifying) throw new Error("verification busy; retry later");
+    verifying = true;
+    try { return await verification.verify("video", c, request); } finally { verifying = false; }
+  }));
   app.post("/events/company-profile", raw, signed("company", (body, headers) => company.parseCompanyEvent(body, headers, "video"), applyCompany));
   const server = app.listen(PORT, HOST, () => console.log(`[video-central] listening on http://${HOST}:${PORT}`));
   const stop = (signal) => server.close(async () => { console.log(`[video-central] stopping on ${signal}`); await connection.close(false).catch(() => undefined); process.exit(0); });

@@ -15,6 +15,7 @@ const {
   versionDisposition,
 } = require("./identityConsumerLogic");
 const companyProfile = require("./companyProfileLogic");
+const verification = require("./projectionVerification");
 
 dotenv.config({ path: process.env.CAMPAIGN_ENV_FILE || path.resolve(process.cwd(), ".env") });
 
@@ -256,6 +257,12 @@ const start = async () => {
     applyCompanyEvent,
   ));
   app.post("/reconcile/identity-profile", rawJson, signedJson("reconciliation", parseReconcileRequest, reconcileIdentity));
+  let verifying = false;
+  app.post("/verify/identity-projections", rawJson, signedJson("verification", (body, headers) => verification.parseRequest(body, headers, "campaign"), async (request) => {
+    if (verifying) throw new Error("verification busy; retry later");
+    verifying = true;
+    try { return await verification.verify("campaign", { ...collections, identity: collections.projections }, request); } finally { verifying = false; }
+  }));
   const server = app.listen(PORT, HOST, () => console.log(`[campaign-identity] listening on http://${HOST}:${PORT}`));
 
   const stop = async (signal) => {

@@ -37,7 +37,8 @@ export const inventoryTypeFor = (numberType: any): InventoryType | null => {
    Mobile does not exist in the US or Canada at all, because North America has no
    separate mobile range. Offering a type we cannot fill is a dead end dressed up
    as a choice, so the pickers are filtered to these. */
-const SELLABLE_TYPE_NAMES = ['local', 'toll-free', 'toll free', 'tollfree'];
+// Toll-free hidden from sale since 18 Sep 2026; add 'toll-free', 'toll free', 'tollfree' back to offer it.
+const SELLABLE_TYPE_NAMES = ['local'];
 
 export const isSellableNumberType = (item: any): boolean =>
     SELLABLE_TYPE_NAMES.includes(String(item?.name ?? item?.label ?? '').trim().toLowerCase());

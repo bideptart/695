@@ -25,6 +25,14 @@ import { useUser } from '@/hooks/use-user';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { useWatch } from 'react-hook-form';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import Flag from '@/components/flag';
+import {
+  FAX_COUNTRY_ISO,
+  FAX_COUNTRY_LABEL,
+  FAX_NUMBER_TYPE_LABEL,
+  offeredFaxCountries,
+  offeredFaxTypes,
+} from '@/lib/fax-offer';
 
 const TOLL_FREE_NUMBER_TYPE_IDS = ['1b8076db-df6c-42ee-bdc0-392367b7e070'];
 
@@ -470,21 +478,25 @@ const StepOne = ({
             }
           : undefined,
         fax_package_uuid: isFaxNumber ? location?.uuid : undefined,
+        /* The prices the checkout has to quote. `isAvailable` above answers
+           whether we can sell this type at all; these answer what it costs -
+           a different question, and the one checkout was getting wrong by
+           pricing the voice package instead (lib/fax-pricing.ts). */
+        fax_costs: isFaxNumber
+          ? { local: location?.local, toll_free: location?.toll_free }
+          : undefined,
         region_available:
           !isFaxNumber &&
           ['CA', 'US', 'GB'].includes(
             location?.country_code_iso2 || location?.country_iso || location?.code,
           ),
       }))
-      /* Ten of the fifty-six countries can sell neither a local nor a toll-free
-         fax number. Offering them is offering a dead end: the customer picks a
-         country, waits, and is told there is nothing there. Only list countries
-         we can actually fill. */
-      .filter((option: any) =>
-        isFaxNumber
-          ? Boolean(option?.fax_number_types?.local || option?.fax_number_types?.toll_free)
-          : true,
-      );
+      /* Fax is sold as a United States local number and nothing else, so the
+         country list collapses to one entry - or to none, when even that cannot
+         be filled, which the step says out loud rather than rendering an empty
+         picker. The rule lives in lib/fax-offer.ts because the type list, the
+         empty state and the copy all have to agree with it. */
+      .filter((option: any) => !isFaxNumber || offeredFaxCountries([option]).length > 0);
   }, [isFaxNumber, locationData]);
 
   const usOption = useMemo(
@@ -570,14 +582,11 @@ const StepOne = ({
 
   const numberTypeOptions = useMemo(
     () =>
+      /* Local only. Toll-free fax used to be offered wherever the country row
+         happened to carry the flag, which put a second choice in front of the
+         customer that we do not sell. */
       (isFaxNumber
-        ? [
-            watchLocation?.fax_number_types?.toll_free && {
-              name: 'Toll Free',
-              id: 'toll_free',
-            },
-            watchLocation?.fax_number_types?.local && { name: 'Local', id: 'local' },
-          ].filter(Boolean)
+        ? offeredFaxTypes(watchLocation)
         : (numberTypesData || []).filter(isSellableNumberType)
       )?.map((item: any) => ({
         label: item?.name,
@@ -602,11 +611,10 @@ const StepOne = ({
     }
   }, [isFaxNumber, numberTypeOptions, setValue, watchNumberType?.value]);
 
-  const hasNoFaxNumbersForLocation =
-    isFaxNumber &&
-    Boolean(watchLocation?.value) &&
-    !watchLocation?.fax_number_types?.local &&
-    !watchLocation?.fax_number_types?.toll_free;
+  /* The one country we sell fax in cannot fill a local order today. Not the
+     same thing as "still loading", which is why the loading flag is in here -
+     an empty list on the way to being full must not be announced as a fault. */
+  const faxOfferUnavailable = isFaxNumber && !locationLoading && locationOptions.length === 0;
 
   const stateOptions = useMemo(
     () =>
@@ -690,6 +698,33 @@ const StepOne = ({
               </RadioGroup>
             </div>
           </div>
+
+          {/* Says what answering "Yes" just bought you.
+
+              Fax collapses the two questions above it - country and type - to a
+              single possible answer, so both controls hide themselves. Hiding
+              them silently left the step looking like it had simply lost its
+              pickers, and nothing on screen said the number would be American
+              or local until the tiles arrived. Stating the offer is the whole
+              point of the panel: it replaces two controls with one sentence
+              that cannot be got wrong. */}
+          {isFaxNumber && !faxOfferUnavailable ? (
+            <div className="flex w-full items-center gap-3">
+              {/* Hugs its content rather than filling the row: with the
+                  explanation gone there is not enough in here to justify a
+                  full-width bar, and a mostly-empty panel reads as something
+                  that failed to load rather than as a statement. */}
+              <div className="flex w-auto items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2">
+                <Flag countryCode={FAX_COUNTRY_ISO} className="text-base leading-none" />
+                <span className="text-sm font-semibold text-gray-900">
+                  {FAX_COUNTRY_LABEL}
+                </span>
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                  {FAX_NUMBER_TYPE_LABEL}
+                </span>
+              </div>
+            </div>
+          ) : null}
           <div className="flex w-full items-center gap-3">
             <div className="flex w-full flex-col gap-4 md:flex-row">
               {/* One country in stock means one possible answer, so the picker
@@ -771,9 +806,10 @@ const StepOne = ({
                   fax numbers the step rendered nothing at all: no picker, no
                   list, no reason why. The one thing that explains an empty step
                   must not be hidden by the thing that empties it. */}
-              {hasNoFaxNumbersForLocation && (
+              {faxOfferUnavailable && (
                 <p className="w-full text-xs font-medium text-red-500 md:w-1/2">
-                  No fax numbers are available for this location. Choose another country.
+                  No fax numbers are free right now. Please try again shortly, or contact
+                  support.
                 </p>
               )}
             </div>
@@ -909,6 +945,7 @@ const StepOne = ({
                       area_name: item?.area_name ?? null,
                       region_name: item?.region_name ?? null,
                       from_inventory: Boolean(item?.from_inventory),
+                      features: Array.isArray(item?.features) ? item.features : null,
                     }))}
                     selectedId={
                       watchVirtualNumbers?.length ? String(watchVirtualNumbers[0]?.value) : null
@@ -977,8 +1014,8 @@ const StepOne = ({
                     emptyMessage={
                       isFaxNumber
                         ? typedFaxAreaCode
-                          ? `No fax numbers are free in area code ${typedFaxAreaCode} right now. Try another area code, or clear it to see numbers from anywhere.`
-                          : 'No fax number is available for this selection.'
+                          ? `No fax numbers are free in area code ${typedFaxAreaCode} right now. Try another area code, or clear it to see numbers from anywhere in the US.`
+                          : 'No US local fax numbers are free right now. Please try again shortly, or contact support.'
                         : 'No numbers are available in our inventory right now. Please contact support to get a number.'
                     }
                   />
