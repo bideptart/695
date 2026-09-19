@@ -33,6 +33,15 @@ export interface PendingPurchase {
   didNumber: string;
   startedAt: number;
   isFax?: boolean;
+  /* Who this line was bought FOR, when it was bought from their row rather
+     than from the numbers page.
+
+     A fax number cannot be assigned at purchase: the purchase only authorizes a
+     card, and the number does not exist until the webhook provisions it. So the
+     intention is written down here and acted on when the number turns up. Kept
+     on the pending record rather than in a variable so it survives the reload
+     that happens while somebody waits - which is most of them. */
+  assignTo?: { uuid: string; name: string } | null;
 }
 
 export interface PendingPurchaseView extends PendingPurchase {
