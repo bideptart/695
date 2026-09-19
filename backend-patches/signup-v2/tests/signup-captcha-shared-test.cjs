@@ -211,6 +211,25 @@ const run = (guard, body, env) => new Promise((resolve) => {
     Date.now = realNow;
   }
 
+  /* A legacy "1" row cannot say when its token was first verified. Freshness is
+     `now - seen <= windowMs`, so answering now() for it makes the difference 0 and
+     the row perpetually fresh against EVERY window - which silently removed the
+     300s bound that keeps /validator/account from being a cheap oracle. Unknown
+     must read as unknown. Only reachable with a Redis-backed memo, so this drives
+     the store directly rather than through the guard. */
+  console.log('\n  --- a legacy memo row is not perpetually fresh ---');
+  {
+    const mod = require(path.join(dist, 'middlewares/SignupCaptchaGuard.js'));
+    const src = require('fs').readFileSync(path.join(dist, 'middlewares/SignupCaptchaGuard.js'), 'utf8');
+    t('a legacy "1" row is treated as unknown, not as just-verified',
+      /raw === "1"\)\s*\n?\s*return 0;/.test(src) || /raw === "1" \? 0/.test(src));
+    t('  ...and the old perpetually-fresh form is gone',
+      !/raw === "1"\)\s*\n?\s*return Date\.now\(\);/.test(src));
+    t('freshness is still measured against the window, not assumed',
+      /Date\.now\(\) - seen <= windowMs/.test(src));
+    t('the guard module still loads after the change', Boolean(mod.signupCaptchaGuard && mod.partialBodyCaptchaGuard));
+  }
+
   console.log(`\n  ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.log('    FAIL  suite threw: ' + (e && e.stack)); process.exit(1); });

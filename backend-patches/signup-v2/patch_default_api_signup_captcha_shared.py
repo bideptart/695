@@ -198,11 +198,27 @@ const captchaMemoStore = () => {
     return captchaMemoRedis;
 };
 const captchaMemoKey = (token) => "signup:captcha:" + captcha_crypto.createHash("sha256").update(token).digest("hex");
-/* When this token was FIRST verified with Cloudflare, or 0 if it was not.
-   A row written "1" is a legacy row from patch_default_api_signup_captcha_memo.py:
-   it was written under the old semantics and its own expiry already bounds it, so
-   it is honoured rather than thrown out, which keeps sign-ups that are mid-flight
-   across the deploy working. */
+/* When this token was FIRST verified with Cloudflare, or 0 if it was not, or if
+   we cannot tell.
+
+   A row written "1" is a legacy row from patch_default_api_signup_captcha_memo.py,
+   which stored a flag rather than a time. An earlier version of this function
+   answered Date.now() for those, reasoning that the row's own expiry bounded it.
+   That was wrong, and the mistake is worth keeping written down: the row's expiry
+   bounds how long the ROW lives, not how long the LOOKUP WINDOW counts it fresh.
+   Because freshness is `Date.now() - seen <= windowMs`, answering Date.now() makes
+   the difference 0 on every read - perpetually fresh, against every window, for
+   the row's whole 60-minute life. The 300s bound on /validator/account, which is
+   the only thing holding the account-existence oracle shut, was not enforced for
+   those rows at all.
+
+   They are now treated as unknown. A legacy row cannot say when it was first
+   verified, and a window that cannot be measured must not be assumed to be open.
+   The concession was only ever for sign-ups in flight across the 19 Sep rollout;
+   every such row expired within 60 minutes of it, so nothing is now traded away -
+   and if one somehow appeared, the caller re-verifies, is refused for a spent
+   token, and the front-end mints a fresh one. A momentary re-press is the right
+   price for keeping the oracle shut. */
 const captchaMemoFirstSeen = async (key) => {
     const r = captchaMemoStore();
     if (r) {
@@ -211,7 +227,7 @@ const captchaMemoFirstSeen = async (key) => {
             if (raw === null || raw === undefined)
                 return 0;
             if (raw === "1")
-                return Date.now();
+                return 0;
             const at = Number(raw);
             return Number.isFinite(at) && at > 0 ? at : 0;
         }
