@@ -13,6 +13,7 @@ Prepared 19 Sep 2026. **Not deployed.**
 |---|---|---|
 | `POST /api/campaign/disposition/general-summary` | `disposition/general-summary` | `AuthMiddleware`, `RequirePermission("campaign.action.summary", {mode:"report"})` |
 | `POST /api/campaign/disposition/general-single-summary` | `disposition/general-single-summary` | same |
+| `POST /api/campaign/call-script/answers-report` | `call-script/answers-report` | same — **CC-14** |
 | `POST /api/call-queue/notes-disposition/summary` | `notes-disposition/summary` | `AuthMiddleware` |
 
 The permission guard runs in **shadow mode** (`{mode:"report"}`) on this bundle,
@@ -57,21 +58,37 @@ the same grep finds seven other `disposition` methods). Express would be handed
 This patch therefore adds new lines in the router's current idiom rather than
 reviving old ones.
 
-## The third defect, recorded not fixed
+## CC-14, folded in
 
-`call-script/answers-report` **exists in the live campaign-api bundle** (16 hits;
-control: an invented route name returns 0) and has **no line in this gateway**
-(control: the same grep finds `call-script/list`, `detail`, `upsert`, `delete`).
-So Performance › Reports › Script Answers calls a dead endpoint for the same
-reason Disposition Logs did — a missing gateway line, not a missing feature.
-One line fixes it. It is out of scope for CC-2/CC-3 and is written up in
-`docs/BUILD-CC2-CC3.md` for the owner to schedule.
+`call-script/answers-report` **exists in the live campaign-api bundle** (1 route
+line + 16 supporting hits; control: an invented route name returns 0) and had
+**no line in this gateway** (control: the same search finds `call-script/list`,
+`/detail`, `/upsert`, `/delete`). Performance › Reports › Script Answers has been
+calling a dead endpoint for the same reason Disposition Logs was. Approved and
+included, 19 Sep.
+
+Its validator is `scriptAnswersReportValidation`, which **requires `scriptId`,
+`from` and `to`** and is `.unknown(false)` — so a test that omits any of them
+dies at Joi and never reaches the report. `verify-live.sh` sends all three, and
+separately asserts that omitting `from`/`to` gives **422 and not 404**: a 404
+would mean this gateway line never landed.
+
+## Thirteen routes are stranded, not three
+
+A full diff of the two route tables (19 Sep, both from 181, `.bak-*` excluded)
+found **13 of campaign-api's 100 routes with no gateway line**. Only two are
+called by a real screen: `call-script/answers-report` (fixed here) and
+`queue/agent/duty/idle-settings` — **a write**, from Admin › Company › Duty
+policy, whose value is silently discarded (control: `agent/duty` found twice in
+the same `callQueueRoute.js` where `idle-settings` is found zero times). Not
+fixed, by instruction. The full list and the method are in
+`docs/BUILD-CC2-CC3.md`.
 
 ## Test
 
 ```bash
-node tests/gateway-routes.test.cjs <patched dist root>    # expect: all passed
-node tests/gateway-routes.test.cjs <unpatched dist root>  # expect: 10 FAILED, 3 CONTROLS PASS
+node tests/gateway-routes.test.cjs <patched dist root>    # expect: 19 assertions, all passed
+node tests/gateway-routes.test.cjs <unpatched dist root>  # expect: 13 FAILED, 5 CONTROLS PASS
 ```
 
 The second run is the point. It proves the test can tell the difference.

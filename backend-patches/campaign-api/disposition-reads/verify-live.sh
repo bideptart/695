@@ -15,6 +15,10 @@
 #   /api/campaign/disposition/general-single-summary  same as above
 #   /api/call-queue/notes/list                        AuthMiddleware -> campaign-api Auth + Joi notesListValidation, which REQUIRES `phone`   [CONTROL]
 #   /api/call-queue/notes-disposition/summary         AuthMiddleware -> campaign-api Auth, NO Joi
+#   /api/campaign/call-script/answers-report          AuthMiddleware + RequirePermission -> campaign-api Auth
+#                                                     + Joi scriptAnswersReportValidation, which REQUIRES
+#                                                     scriptId (24 hex), from AND to, and is .unknown(false)
+#   /api/campaign/call-script/list                    AuthMiddleware -> campaign-api Auth + Joi   [CC-14 CONTROL]
 # The permission guard runs in shadow mode on this bundle ({mode:"report"}), so
 # it reports and never refuses — the same as every other campaign route.
 #
@@ -170,6 +174,53 @@ if [[ -n "$QUEUE" ]]; then
   fi
 else
   say "per-queue narrowing" "PASS  SKIPPED — set QUEUE=<24-char queue id>; a SKIP is not a pass"
+fi
+
+# ---------------------------------------------------------------- CC-14
+echo
+echo "== CC-14: Script Answers, dead for want of one gateway line =="
+
+# CONTROL: a sibling call-script route that ALWAYS had its gateway line. This is
+# what proves a call-script route reaches campaign-api perfectly well once it is
+# written down — so answers-report was missing a line, not a feature.
+OUT="$(call POST /api/campaign/call-script/list '{"page":1,"limit":5}')"
+CODE="$(head -1 <<<"$OUT")"; BODY="$(tail -n +2 <<<"$OUT")"
+say "CONTROL call-script/list answers 200 (the sibling line that always existed)" \
+    "$([[ "$CODE" == "200" ]] && echo PASS || echo "FAIL  code=$CODE body=$(head -c 200 <<<"$BODY")")"
+
+SCRIPT_ID="$(python3 -c "
+import json,sys
+try:
+    d=json.loads(sys.stdin.read()); rows=d['data']['result']['rows']
+    print(rows[0]['_id'] if rows else '')
+except Exception: print('')
+" <<<"$BODY" 2>/dev/null || true)"
+
+if [[ -n "$SCRIPT_ID" ]]; then
+  # scriptAnswersReportValidation REQUIRES scriptId, from AND to. Omitting any of
+  # them is a 422 from Joi that never reaches the report — the Q-2 trap again.
+  # So send all three, and prove the refusal path separately below.
+  FROM="$(date -u -d '30 days ago' +%Y-%m-%d)"; TO="$(date -u +%Y-%m-%d)"
+  OUT="$(call POST /api/campaign/call-script/answers-report "{\"scriptId\":\"$SCRIPT_ID\",\"from\":\"$FROM\",\"to\":\"$TO\"}")"
+  CODE="$(head -1 <<<"$OUT")"; BODY="$(tail -n +2 <<<"$OUT")"
+  if [[ "$CODE" == "200" ]] && json_has "all(k in d['data']['result'] for k in ('script','holders','from','to'))" <<<"$BODY"; then
+    say "answers-report answers 200 with script/holders/from/to" "PASS"
+  else
+    say "answers-report answers 200 with script/holders/from/to" "FAIL  code=$CODE body=$(head -c 300 <<<"$BODY")"
+  fi
+
+  # The refusal, named: this 422 is Joi's, NOT the handler's. Asserting it proves
+  # the gateway line exists and reaches campaign-api's validator — a missing
+  # gateway line would give 404, not 422.
+  OUT="$(call POST /api/campaign/call-script/answers-report "{\"scriptId\":\"$SCRIPT_ID\"}")"
+  CODE="$(head -1 <<<"$OUT")"; BODY="$(tail -n +2 <<<"$OUT")"
+  if [[ "$CODE" == "422" || "$CODE" == "400" ]] && grep -qiE "date is required|from|to" <<<"$BODY"; then
+    say "no from/to -> 422 from scriptAnswersReportValidation, NOT 404 (so the line lands)" "PASS"
+  else
+    say "no from/to -> 422 from Joi (a 404 would mean the gateway line is missing)" "FAIL  code=$CODE body=$(head -c 300 <<<"$BODY")"
+  fi
+else
+  say "answers-report (no call script exists on this company)" "PASS  SKIPPED — and a SKIP is not a pass; try a company with a call script"
 fi
 
 echo

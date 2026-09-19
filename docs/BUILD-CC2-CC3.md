@@ -1,4 +1,4 @@
-# CC-2 and CC-3 — build record
+# CC-2, CC-3 and CC-14 — build record
 
 19 September 2026. Full-Stack Engineer, second workstream.
 **Nothing is deployed.** Everything below is prepared and tested; the owner
@@ -22,8 +22,9 @@ their own row.
 |---|---|
 | **CC-2 Disposition Logs** | The defect is **real and still there**. A routed screen calls two endpoints that nothing answers. Ready to deploy. |
 | **CC-3 queue wrap-up read** | The defect is real, but **its stated reason was wrong**. "No read route exists anywhere" is not true — one is live. It just cannot answer the question. Ready to deploy. |
-| **A third defect found on the way** | Performance › Reports › **Script Answers** calls a dead endpoint for exactly the same reason. One line fixes it. **Not fixed here** — needs your go-ahead. |
-| **Needs a decision** | Two frontend labels go stale the moment this deploys, and the frontend deploy is not a free action right now. See "What needs an owner decision". |
+| **CC-14 Script Answers** | Found while building CC-2, **identical cause**. campaign-api has served `call-script/answers-report` all along; the gateway never had the line. **Folded in, approved 19 Sep.** |
+| **The route-table diff** | Done. **13 of campaign-api's 100 routes have no gateway line.** Only **two** are called by a real screen: CC-14 (fixed) and one **write** that silently discards an admin's setting (not fixed — see below). |
+| **Still owed** | `catalog.ts:155` goes stale on deploy; deliberately left for the next frontend release. |
 
 ---
 
@@ -315,8 +316,8 @@ then simply goes uncalled, which is inert.
 | campaign-api rollback | PROVEN — marker gone, control found, md5 back to `8caf03ed…` |
 | gateway rollback | PROVEN — all four bit-for-bit back to their live md5s |
 | `tests/disposition-reads.test.cjs` | **47 assertions, all passed** |
-| `tests/gateway-routes.test.cjs`, patched tree | **15 assertions, all passed** |
-| `tests/gateway-routes.test.cjs`, **unpatched** tree | **3 controls PASS, 10 assertions FAIL** |
+| `tests/gateway-routes.test.cjs`, patched tree | **19 assertions, all passed** |
+| `tests/gateway-routes.test.cjs`, **unpatched** tree | **5 controls PASS, 13 assertions FAIL** |
 
 That last row is the one that matters. A test that passes on the patched tree
 proves nothing unless it fails on the unpatched one. It does, and the three
@@ -335,6 +336,8 @@ a field a validator required and the requests died before reaching the gate. So:
 | `/api/campaign/disposition/general-single-summary` | same |
 | `/api/call-queue/notes/list` **(control)** | `AuthMiddleware` → campaign-api `Auth` → Joi `notesListValidation`, which **requires `phone`** |
 | `/api/call-queue/notes-disposition/summary` | `AuthMiddleware` → campaign-api `Auth` → **no Joi** |
+| `/api/campaign/call-script/answers-report` **(CC-14)** | `AuthMiddleware`, `RequirePermission(...)` → campaign-api `Auth` → Joi `scriptAnswersReportValidation`, which **requires `scriptId`, `from` and `to`** and is `.unknown(false)` |
+| `/api/campaign/call-script/list` **(CC-14 control)** | `AuthMiddleware` → campaign-api `Auth` → Joi |
 
 The three new routes carry **no Joi schema** on purpose: each handler validates
 its own body and answers 422 itself. So a 422 from them is always the handler's
@@ -365,6 +368,13 @@ with a real token. Read-only. Controls first:
    24-character queue id."*
 8. **CC-3's required control** — narrowing to one queue returns **only** that
    queue; no other queue's figures leak in.
+9. **Control** — `call-script/list` answers 200 (the sibling gateway line that
+   always existed).
+10. CC-14 — `answers-report` with `scriptId`, `from` and `to` answers 200 with
+    `script`/`holders`/`from`/`to`.
+11. CC-14 refusal, and it is the sharpest check on the page — omitting `from`/`to`
+    must give **422, not 404**. A 404 would mean the gateway line never landed;
+    a 422 proves the request reached campaign-api's own validator.
 
 A SKIP is printed as a SKIP and is not a pass.
 
@@ -435,10 +445,10 @@ here too, and it is the standing cost of P0-16.
 
 ---
 
-# A third defect, found on the way
+# CC-14 — Script Answers, dead for want of one line
 
-**Performance › Reports › Script Answers calls a dead endpoint, for exactly the
-same reason Disposition Logs did.**
+**Found while building CC-2. Identical cause. Folded in on the coordinator's
+instruction, 19 Sep, to the same standard as the rest.**
 
 `src/pages/performance/reports/script-answers-report.tsx` calls
 `getScriptAnswersReport` → `POST /api/campaign/call-script/answers-report`
@@ -448,70 +458,157 @@ On **181**:
 
 | Where | `call-script/answers-report` | Control, same search, same file |
 |---|---|---|
-| campaign-api live bundle | **present**, 1 route + 16 supporting hits | — |
-| default-api gateway, whole `dist/` | **absent** | `call-script/list`, `detail`, `upsert`, `delete` all found |
+| campaign-api live bundle | **present** — 1 route line + 16 supporting hits | invented route name = 0 |
+| default-api gateway, every live `.js` in `dist/` | **absent** | `call-script/list`, `/detail`, `/upsert`, `/delete` all found |
 
-The feature is **built and running**. It has no gateway line, so the browser
-cannot reach it. **One line in `campaignRoute.js` fixes it.**
+**The feature is built, deployed and running.** The report has been dead purely
+because nobody wrote the gateway line. The fix is one route plus one forward,
+`campaign.callScriptAnswersReport`.
 
-Not fixed here — it is outside CC-2/CC-3 and belongs in a change the owner has
-approved. Worth ten minutes.
+**Its validator matters for testing.** `scriptAnswersReportValidation` in the
+live campaign-api bundle **requires `scriptId` (24 hex), `from` AND `to`**, and
+is `.unknown(false)`. A verification that omits any of them gets a 422 from Joi
+and never reaches the report — the Q-2 trap exactly. So `verify-live.sh` sends
+all three for the positive check, and then **separately asserts that omitting
+`from`/`to` gives 422 and not 404**: a 404 would mean the gateway line never
+landed, while a 422 proves the request reached campaign-api's validator.
 
-It also suggests a **class** of defect rather than three incidents: the gateway
-is a hand-maintained list, and campaign-api has grown past it. Somebody should
-diff the campaign-api route table against the gateway's once and see what else
-is stranded. That is a half-day, and it is the kind of check that stops this
-recurring.
+Its control is the sibling `call-script/list`, which always had its gateway line
+— proof that a call-script route reaches campaign-api perfectly well once it is
+written down.
 
 ---
 
-# What needs an owner decision
+# The route-table diff — how many more are stranded?
 
-### 1. Two frontend labels go stale the moment this deploys
+Asked for by the coordinator. **Cheap: about twenty minutes.** Both tables read
+from **181**, 19 Sep; `.bak-*` files excluded, so a stranded route cannot be
+"covered" by a line that survives only in a backup.
 
-| Where | What it says now | After this deploys |
+Method: every `this.router.<verb>(\`${this.path}…\`)` in campaign-api's live
+routes module, against every endpoint string the live gateway forwards — both
+`callCampaignApi("…")` and the `forwardToCampaignApi("…")` helper in
+`CallQueueControllerNew`, plus the `skills/*` wildcard passthrough.
+
+Controls: `disposition/list` is present in the extracted gateway set (1);
+an invented endpoint is absent (0).
+
+| | Count |
+|---|---|
+| campaign-api routes | **100** |
+| Reachable through the gateway | **83** |
+| Switch/internal by design (`calls/contact-activity`, `calls/wallet-update-webhook`, `dnc/verify`, `dnc/sync-ftc`) | 4 |
+| **STRANDED — no gateway line** | **13** |
+
+## The 13, and which ones matter
+
+Only **two** are called by a real screen. Control for that column:
+`campaign/disposition/list` has a frontend URL constant (1), and every row marked
+0 below was searched the same way.
+
+| Stranded route | A screen calls it? | Verdict |
 |---|---|---|
-| `src/pages/performance/reports/catalog.ts:155`, **Wrap-up by Queue** | *"…the platform exposes no endpoint to read them back in aggregate."* | Untrue. The endpoint exists. |
-| Disposition Logs | works | works, for the first time |
+| `POST call-script/answers-report` | **YES** — Performance › Reports › Script Answers | **CC-14. Fixed in this patch set.** |
+| `POST queue/agent/duty/idle-settings` | **YES** — Admin › Company › Duty policy (`company-duty-policy.tsx:79`, `saveAgentDutyIdleSettings`) | **NOT FIXED. See below — this one is a write.** |
+| `POST global-search` | no | built, unexposed |
+| `POST lead/group/global-search` | no | built, unexposed |
+| `POST queue/member/state` | no | built, unexposed (this is the route audit item N6 flags for its `x-user-role` fallback) |
+| `POST template/queue/upsert` | no | queue templates, built, unexposed |
+| `POST template/queue/list` | no | " |
+| `DELETE template/queue/delete` | no | " |
+| `POST template/queue/info` | no | " |
+| `POST test/live-call-list` | no | test endpoint |
+| `POST test/active-campaign-list` | no | test endpoint |
+| `POST test/campaign-ai-agent-data` | no | test endpoint |
+| `POST test/campaign-call-flow-funnel` | no | test endpoint |
 
-This is the N5 complaint in the audit — *"an honest 'we can't' label that has gone
-stale is worse than a blank"* — and this deploy creates a new instance of it.
+The eleven with no caller are **not broken screens**. They are capability that
+exists and has never been exposed — worth knowing, not worth fixing blind.
 
-**The catch: fixing the label means deploying the frontend, and that is not free
-today.** `docs/RELEASE-LOG.md` records that the live site is built from
-`b0c6a68` while `main` is 13 commits ahead, so *"the next deploy from `main` will
-change the live sign-up flow"* — the money path, and the owner's lane.
+## The one that is worse than a dead report
 
-**I have deliberately not touched the frontend.** Three options:
+**`queue/agent/duty/idle-settings` is a WRITE, and it is silently discarded.**
 
-1. Deploy the backend now, fix the label in the next planned frontend release.
-   The label is wrong in the meantime, and it under-promises rather than
-   over-promises — the safer direction.
-2. Hold the backend until a frontend release is scheduled, and ship both.
-3. Plan the frontend release properly now, sign-up change included.
+Admin › Company › Duty policy lets an administrator set the idle sign-out
+minutes. `saveAgentDutyIdleSettings` posts to
+`/api/call-queue/agent/duty/idle-settings`. On **181**:
 
-**My recommendation: option 1.** Disposition Logs is broken today and a stale
-"we can't" on one report row is a smaller harm than a broken screen — and than an
-unplanned sign-up change.
+| | Hits |
+|---|---|
+| `idle-settings` in the live campaign-api bundle | **1** |
+| `idle-settings` in `callQueueRoute.js` | **0** |
+| `idle-settings` anywhere in the live default-api `dist/` | **0** |
+| **CONTROL** `agent/duty` in the same `callQueueRoute.js` | **2** |
 
-### 2. Should "Wrap-up by Queue" get a screen?
+Every other dead route on this list loses a *reading*. This one loses an
+administrator's *decision* — they set a policy, the screen accepts it, and
+nothing on the platform ever hears about it. By the labelling rule in
+`BUILD-SCOPE.md` §1 that is squarely **NOT WORKING**.
 
-CC-3 delivers the read. Nothing renders it yet. Building the report row is
-roughly half a day and is a natural follow-up, but it is new frontend work and
-was not asked for.
+**Not fixed**, per instruction: report the list, do not fix it. It is one line
+of the same kind, and it should be the next thing scheduled.
 
-### 3. The stranded `call-script/answers-report` line — go ahead?
+## Why this keeps happening
 
-See above. One line, same deploy mechanism.
+The gateway is a hand-maintained list of forwards, and campaign-api has grown
+past it. Nothing checks that the two agree, so a route added on one side and
+forgotten on the other fails **silently** — no error, no log, just a screen that
+does nothing. **13 out of 100 have drifted.**
+
+The cheap durable fix is a test that fails when they disagree: extract both
+tables, diff them, and require every campaign-api route to be either forwarded or
+on a named exception list. Half a day, and it stops this recurring. The
+extraction is already written down in this section.
 
 ---
 
-# Two observations, not mine to act on
+# Decisions taken, 19 September
 
-- **`campaign-api` has restarted 260 times and sits at 100% CPU** (`pm2 list` on
-  181, 19 Sep 13:0x UTC). `default-api` shows 169 restarts and a 57-minute
-  uptime. Neither is caused by anything here and neither blocks this work, but a
-  service restarting that often is worth somebody's attention.
+| Question | Answer |
+|---|---|
+| Fold CC-14 (`call-script/answers-report`) into this patch set? | **Yes.** Shipping two dead reports fixed while knowingly leaving a third dead one beside them makes no sense. Done, to the same standard. |
+| Fix the stale `catalog.ts:155` label now? | **No.** It needs a frontend deploy, and `main` is 13 commits ahead of live, so it would ship the owner's sign-up rewrite as a side effect. **Owed follow-up — see below.** |
+| Build a "Wrap-up by Queue" screen? | **No. Phase 2.** The read exists; rendering it is new capability nobody asked for. |
+
+## OWED — do not lose this
+
+**`src/pages/performance/reports/catalog.ts:155` becomes untrue the moment this
+deploys.** It says *"Queue dispositions can be saved but the platform exposes no
+endpoint to read them back in aggregate."* After this release the endpoint
+exists. The fix is one sentence, and it goes in the **next planned frontend
+release** — not before, because that release also carries the sign-up rewrite and
+must be planned, not discovered (`docs/RELEASE-LOG.md`).
+
+Until then the label under-promises rather than over-promises, which is the safer
+direction, but it is still wrong and it is exactly the N5 complaint in
+`CC-AUDIT-AGENT-REPORTING.md`: *an honest "we can't" label that has gone stale is
+worse than a blank.*
+
+## PHASE 2 — one line, not specced
+
+- **Wrap-up by Queue report screen.** The read is live; nothing renders it.
+
+---
+
+# Notes
+
+## A correction I owe — the pm2 figure I flagged was not real
+
+I reported `campaign-api` at **100% CPU with 260 restarts** and suggested it
+needed attention. **The coordinator rechecked it and I was wrong.**
+
+Live reading: **6.4% CPU**, and the 260 restarts carry **0 `unstable_restarts`**
+against 3.8 days of uptime. That is deploy churn, not crash-looping.
+`default-api` is the same shape.
+
+The mistake: `pm2 list` shows CPU from a **single instantaneous sample**, which
+can read arbitrarily high, and a raw restart count says nothing on its own. The
+number that means something is **`unstable_restarts`** — restarts fast enough
+that pm2 considers the process to be failing.
+
+Recorded because it is the same error as everything else on this page in
+miniature: *a claim true of one moment, read as true of all of them.* I read one
+sample and reported a condition.
 - **I stayed out of `agentDay` / `agent-day` entirely**, per the brief. Nothing
   in this change reads or writes those files, and `campaign_number`'s agent-day
   fields are untouched.

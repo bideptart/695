@@ -1,19 +1,29 @@
 #!/usr/bin/env python3
-"""CC-2 + CC-3: the default-api gateway lines that let the browser reach the three
-new campaign-api reads.
+"""CC-2 + CC-3 + CC-14: the default-api gateway lines that let the browser reach
+four campaign-api reads.
 
 The browser only ever talks to default-api (api2.mycountrymobile.com). campaign-api
 is not public. So a read that exists in campaign-api and has no line here is dead
-to the screen — which is exactly the shape of the defect this patch closes, and
-also the shape of a THIRD one found on the way (call-script/answers-report exists
-in the live campaign-api bundle and has no gateway line; not fixed here, recorded
-in docs/BUILD-CC2-CC3.md).
+to the screen. That single cause accounts for all three items:
+
+  CC-2   disposition/general-summary, general-single-summary  — absent from BOTH tiers
+  CC-3   notes-disposition/summary                            — new read, new line
+  CC-14  call-script/answers-report                           — ALREADY LIVE in
+         campaign-api, never written down here, so Performance > Reports >
+         Script Answers has been calling nothing.
+
+A full diff of the two route tables (19 Sep, both read from 181) found 13 of
+campaign-api's 100 routes with no gateway line. Only two of those are called by a
+real screen: call-script/answers-report (fixed here) and
+queue/agent/duty/idle-settings (NOT fixed — it is a WRITE, and it is reported in
+docs/BUILD-CC2-CC3.md for the owner).
 
 Four files, all read from the RUNNING tree on 104.194.8.181 ("181"):
 
   controllers/Campaign/campaignController.js      + dispositionGeneralSummary
                                                   + dispositionGeneralSingleSummary
-  routers/campaignRoute.js                        + 2 POST routes
+                                                  + callScriptAnswersReport
+  routers/campaignRoute.js                        + 3 POST routes
   controllers/CallQueue/CallQueueControllerNew.js + summaryCallNotesDisposition
   routers/callQueueRoute.js                       + 1 POST route
 
@@ -53,7 +63,28 @@ CONTROL_ABSENT = "zzz_not_a_real_marker_mcm"
 
 CTRL_ANCHOR = "        this.dispositionDelete = (request, response) => __awaiter(this, void 0, void 0, function* () {"
 
-CTRL_INSERT = """        /* mcm:disposition-reads:v1 — Disposition Logs (src/pages/auto-dialer/disposition-logs)
+CTRL_INSERT = """        /* mcm:disposition-reads:v1 — CC-14. Script Answers (Performance > Reports)
+           calls /api/campaign/call-script/answers-report. campaign-api HAS that
+           route and has had it for some time; this gateway never had the line, so
+           the report has been dead for the same reason Disposition Logs was.
+           One forward, in the same shape as callScriptList next door. */
+        this.callScriptAnswersReport = (request, response) => __awaiter(this, void 0, void 0, function* () {
+            try {
+                const req = request.auth;
+                const apiResponse = yield CampaignApiService_1.CampaignApiService.callCampaignApi("call-script/answers-report", "POST", request.body || {}, req);
+                return response.status(200).json(apiResponse.data);
+            }
+            catch (error) {
+                const statusCode = error instanceof CampaignApiService_1.CampaignApiError ? error.statusCode : 500;
+                const message = error instanceof Error ? error.message : "Unknown error occurred";
+                const service = error instanceof CampaignApiService_1.CampaignApiError ? error.service : undefined;
+                return response.status(statusCode).send(new ResponseModel_1.ResponseModel({
+                    success: false,
+                    error: { message, service },
+                }));
+            }
+        });
+        /* mcm:disposition-reads:v1 — Disposition Logs (src/pages/auto-dialer/disposition-logs)
            was routed against these two endpoints and nothing answered them. Plain
            forwards to campaign-api, in the same shape as dispositionList above;
            campaign-api scopes both to the caller's company. */
@@ -102,7 +133,12 @@ CAMP_ROUTE_INSERT = """
    longer exist in this bundle); they are not these routes switched off, and
    uncommenting them would reference undefined controller methods. */
 campaignRoute.post("/disposition/general-summary", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)("campaign.action.summary", mcmShadow), (0, responseHelper_1.catchErrors)(campaign.dispositionGeneralSummary));
-campaignRoute.post("/disposition/general-single-summary", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)("campaign.action.summary", mcmShadow), (0, responseHelper_1.catchErrors)(campaign.dispositionGeneralSingleSummary));"""
+campaignRoute.post("/disposition/general-single-summary", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)("campaign.action.summary", mcmShadow), (0, responseHelper_1.catchErrors)(campaign.dispositionGeneralSingleSummary));
+/* mcm:disposition-reads:v1 — CC-14. The line this gateway never had. campaign-api
+   already serves call-script/answers-report; the sibling call-script/list,
+   /detail, /upsert and /delete lines above are the control that proves a
+   call-script route reaches it perfectly well once it is written down. */
+campaignRoute.post("/call-script/answers-report", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)("campaign.action.summary", mcmShadow), (0, responseHelper_1.catchErrors)(campaign.callScriptAnswersReport));"""
 
 # --- CallQueueControllerNew.js ------------------------------------------------
 

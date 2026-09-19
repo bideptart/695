@@ -1,6 +1,7 @@
 # mcm:disposition-reads:v1 — campaign-api half
 
-CC-2 (Disposition Logs) and CC-3 (queue wrap-up read-back). Prepared 19 Sep 2026.
+CC-2 (Disposition Logs), CC-3 (queue wrap-up read-back) and CC-14 (Script Answers,
+whose one missing line is in the default-api half). Prepared 19 Sep 2026.
 **Not deployed.** Owner approval is required, per item and per occasion.
 
 ## What this adds to the running campaign-api bundle
@@ -26,6 +27,9 @@ whole reason the Q-2 verification reported three failures that were not real.
 | `deploy.sh` | Both halves in the safe order. **`--check` is the default**; `--apply` and `--reload` are separate. |
 | `verify-live.sh` | Live checks, every one with a control, judged by shape. |
 | `tests/disposition-reads.test.cjs` | 47 assertions against the module lifted out of the **patched bundle**. |
+
+CC-14 needs no campaign-api change at all — that route is already live here. Its
+fix is one gateway line, in `backend-patches/default-api/disposition-reads/`.
 
 ## Anchored, not rebuilt
 

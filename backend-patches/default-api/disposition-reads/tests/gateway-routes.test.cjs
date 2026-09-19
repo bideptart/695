@@ -9,6 +9,7 @@
  * Middleware named, so a refusal can never be mistaken for a pass:
  *   /api/campaign/disposition/general-summary         AuthMiddleware, RequirePermission("campaign.action.summary", {mode:"report"})
  *   /api/campaign/disposition/general-single-summary  AuthMiddleware, RequirePermission("campaign.action.summary", {mode:"report"})
+ *   /api/campaign/call-script/answers-report          AuthMiddleware, RequirePermission("campaign.action.summary", {mode:"report"})
  *   /api/call-queue/notes-disposition/summary         AuthMiddleware
  * The permission guard runs in shadow mode ({mode:"report"}) on this bundle, the
  * same as every other campaign route, so it reports and does not refuse.
@@ -125,6 +126,17 @@ ok(campaignPaths.includes("POST /disposition/general-single-summary"),
   "CC-2: /disposition/general-single-summary is registered", campaignPaths.filter((p) => p.includes("disposition")));
 ok(queuePaths.includes("POST /notes-disposition/summary"),
   "CC-3: /notes-disposition/summary is registered", queuePaths);
+ok(campaignPaths.includes("POST /call-script/answers-report"),
+  "CC-14: /call-script/answers-report is registered", campaignPaths.filter((p) => p.includes("call-script")));
+
+/* CC-14's own control: the sibling call-script routes were ALWAYS there. They are
+   what proves a call-script line reaches campaign-api perfectly well once it is
+   written down — so the report was dead for want of one line, not for want of a
+   feature. */
+ok(["POST /call-script/list", "POST /call-script/detail", "POST /call-script/upsert", "DELETE /call-script/delete"]
+     .every((p) => campaignPaths.includes(p)),
+  "CONTROL: the sibling call-script routes are present, so answers-report's absence was the only gap",
+  campaignPaths.filter((p) => p.includes("call-script")));
 
 /* --- middleware count: Auth + guard + handler on the campaign routes, Auth + handler on the queue one --- */
 const layerFor = (router, p) => (router.stack || []).find((l) => l.route && l.route.path === p);
@@ -140,7 +152,7 @@ ok(stackLen(queueRouter, "/notes-disposition/summary") === stackLen(queueRouter,
 const EXPECTED_CAMPAIGN = [
   "POST /list", "POST /upsert", "POST /detail", "POST /analytics",
   "POST /disposition/upsert", "POST /disposition/list", "DELETE /disposition/delete",
-  "POST /call-script/list", "POST /notes-disposition/save",
+  "POST /call-script/list", "POST /call-script/detail", "POST /notes-disposition/save",
 ];
 const missing = EXPECTED_CAMPAIGN.filter((p) => !campaignPaths.includes(p));
 ok(missing.length === 0, "every campaign route that was there before is still there", missing);
@@ -159,6 +171,10 @@ ok(campaignCtrl.includes('callCampaignApi("disposition/general-summary", "POST"'
   "the gateway forwards to campaign-api's disposition/general-summary");
 ok(queueCtrl.includes('callCampaignApi("notes-disposition/summary", "POST"'),
   "the gateway forwards to campaign-api's notes-disposition/summary");
+ok(campaignCtrl.includes("this.callScriptAnswersReport = (request, response)"),
+  "campaignController defines callScriptAnswersReport");
+ok(campaignCtrl.includes('callCampaignApi("call-script/answers-report", "POST"'),
+  "the gateway forwards to campaign-api's call-script/answers-report");
 ok(!campaignCtrl.includes("zzz_not_a_real_marker_mcm"),
   "CONTROL: an invented marker is absent from the controller, so the finds above mean something");
 
