@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useGetPlans } from '@/hooks/common';
 import PlanCards from './plan-cards';
 import CompareTable from './compare-table';
+import AiAgentBand from './ai-agent-band';
 import './pricing.css';
 import {
   initialProduct,
@@ -309,6 +310,12 @@ const Pricing = () => {
                 signupBase={signupPath()}
                 onCompare={() => compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
               />
+              {product === 'AI' && (
+                <>
+                  <div className="h-4" />
+                  <AiAgentBand />
+                </>
+              )}
               <div className="h-8" />
               <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
                 <CompareTable plans={planData} product={product} cycle={cycle} />
