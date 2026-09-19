@@ -18,7 +18,7 @@ import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-
 import { getCompanyDefaultCountryOption } from '@/lib/company-default-country';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { featuresLookUp, featuresObj } from '../constants';
-import { isSellableNumberType, lookupInventory } from '@/lib/did-inventory';
+import { lookupInventory } from '@/lib/did-inventory';
 import NumberPicker from '@/components/numbers/number-picker';
 import { useUser } from '@/hooks/use-user';
 import CustomTooltip from '@/components/custom/custom-tooltip';
@@ -577,14 +577,27 @@ const StepOne = ({
     if (seed) setValue('location', seed, { shouldValidate: true });
   }, [companyDefaults, getValues, isFaxNumber, locationOptions, setValue, siteListData]);
 
+  /* This wizard sells LOCAL numbers off our own inventory. Nothing else.
+
+     Toll-free is deliberately not offered here: what the shelf actually holds
+     is local stock, so a toll-free choice leads to an empty list at best and a
+     carrier order we cannot fill at worst.
+
+     Filtered here rather than in `isSellableNumberType`, which looks like the
+     tidier place and is not: that predicate is shared with the sign-up flow
+     (`signup/phone-lines.tsx`, `lib/get-started-flow.ts`) and has its own test.
+     Narrowing it would silently change what a new customer is offered on the
+     way in, which is somebody else's screen and somebody else's decision. */
+  const isLocalNumberType = (item: any): boolean =>
+    String(item?.name ?? item?.label ?? '')
+      .trim()
+      .toLowerCase() === 'local';
+
   const numberTypeOptions = useMemo(
     () =>
-      /* Local only. Toll-free fax used to be offered wherever the country row
-         happened to carry the flag, which put a second choice in front of the
-         customer that we do not sell. */
       (isFaxNumber
         ? offeredFaxTypes(watchLocation)
-        : (numberTypesData || []).filter(isSellableNumberType)
+        : (numberTypesData || []).filter(isLocalNumberType)
       )?.map((item: any) => ({
         label: item?.name,
         value: item?.id,
