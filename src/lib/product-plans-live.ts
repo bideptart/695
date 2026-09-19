@@ -142,11 +142,26 @@ const lower = (s: string | null | undefined): string => String(s || '').trim().t
  * gets its lines from the record instead.
  *
  * `used` stops one piece of prose being attached to two different tiers, which
- * would put the same "who this is for" sentence on two cards side by side. */
+ * would put the same "who this is for" sentence on two cards side by side.
+ *
+ * A rung that has been renamed lists the name it used to go by in
+ * `alsoKnownAs`, and a record still carrying the old name matches on that.
+ * Renaming a rung in this catalogue and renaming it in the database are two
+ * separate acts on two separate days; the card would otherwise lose every
+ * written line in the gap between them, which is the worst possible moment for
+ * a pricing page to go quiet.
+ *
+ * An old name never takes a rung that another record on this ladder claims by
+ * its current name — `claimed` is every name the line's records go by, and it
+ * is what makes that true whatever order the records come in. Without it the
+ * first record to be read wins, so a half-finished rename could hand one
+ * rung's writing to the record beneath it, which is worse than no writing at
+ * all: a card that is confidently wrong rather than visibly thin. */
 const proseFor = (
   line: ProductLine,
   plan: PricingPlan,
   used: Set<string>,
+  claimed: Set<string>,
 ): ProductTier | null => {
   const product = editorialProduct(line);
   if (!product) return null;
@@ -155,7 +170,17 @@ const proseFor = (
      name. */
   const name = lower(tierLabel(plan)) || lower(plan.plan_name);
   if (!name) return null;
-  return product.tiers.find((t) => !used.has(t.id) && lower(t.name) === name) || null;
+  const free = (t: ProductTier): boolean => !used.has(t.id);
+  return (
+    product.tiers.find((t) => free(t) && lower(t.name) === name) ||
+    product.tiers.find(
+      (t) =>
+        free(t) &&
+        !claimed.has(lower(t.name)) &&
+        (t.alsoKnownAs || []).some((old) => lower(old) === name),
+    ) ||
+    null
+  );
 };
 
 /* ------------------------------------------------------------------ */
@@ -193,10 +218,16 @@ export const productsFromPlans = (rows: unknown[]): Product[] => {
 
     const editorial = editorialProduct(line);
     const used = new Set<string>();
+    /* Every rung name these records go by, so a retired name cannot take a
+       rung one of them still claims outright. Read before the loop, because
+       the record that would lose out may be the one read last. */
+    const claimed = new Set<string>(
+      forLine.map((p) => lower(tierLabel(p)) || lower(p.plan_name)).filter(Boolean),
+    );
     const tiers: ProductTier[] = [];
 
     for (const plan of forLine) {
-      const prose = proseFor(line, plan, used);
+      const prose = proseFor(line, plan, used, claimed);
       if (prose) used.add(prose.id);
 
       const name = tierLabel(plan) || String(plan.plan_name || '').trim();

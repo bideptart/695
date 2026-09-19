@@ -16,9 +16,10 @@
  *    live nor being built is simply absent from this file; there is no third
  *    state, on purpose.
  *
- * 2. **`monthlyPerSeat: null` means we quote it, not that it is free.** Four
- *    dialer editions are priced by conversation. The page prints "Talk to us"
- *    and shows no number rather than inventing one.
+ * 2. **`monthlyPerSeat: null` means we quote it, not that it is free.** Every
+ *    rung of the sales dialer is quoted on volume — list size and how many
+ *    agents — so this file carries no figure for any of them. The page prints
+ *    "Talk to us" and shows no number rather than inventing one.
  *
  * 3. **Tiers inherit upwards and say so.** Each tier lists only what it adds,
  *    and names the tier beneath it. Repeating thirty lines on every card is
@@ -58,6 +59,13 @@ export interface ProductTier {
   who: string;
   /* The tier immediately beneath this one, whose features this one also has. */
   builtOn?: string;
+  /* Names this rung used to go by, so a plan record still carrying an old one
+     finds the prose written about it instead of falling back to its own
+     record. A rename here and a rename in the database do not land on the same
+     day; without this the cards go blank in the gap between them. Retired
+     names only — never a second live name for the same rung, which would let
+     two records claim one piece of prose. */
+  alsoKnownAs?: string[];
   features: PlanFeature[];
   /* Marks the tier a customer most often wants, for the page to highlight. */
   recommended?: boolean;
@@ -264,9 +272,9 @@ export const PRODUCTS: Product[] = [
 
   {
     id: 'dialer',
-    name: 'Dialer',
-    summary: 'Outbound campaigns. Three dialing modes, priced on your volume.',
-    note: 'Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one — the two sit side by side and share the same agents. The seat price is quoted on your volume: tell us your list size and how many agents.',
+    name: 'Sales dialer',
+    summary: 'Outbound campaigns — work a list, keep the talking time, log every outcome.',
+    note: 'Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one — the two sit side by side and share the same agents. Preview, progressive and predictive are settings on a campaign rather than plans of their own: a rung decides which pacing you may switch on, and you switch it on campaign by campaign. The seat price is quoted on your volume: tell us your list size and how many agents.',
     includedMinutesPerSeat: 2000,
     usage: [
       {
@@ -281,49 +289,58 @@ export const PRODUCTS: Product[] = [
     ],
     tiers: [
       {
-        id: 'dialer-preview',
-        name: 'Preview',
+        id: 'dialer-essentials',
+        name: 'Essentials',
+        /* Named for the dialling mode until Sep 2026. The rung is the same
+           rung; a record still saying "Preview" keeps these words. */
+        alsoKnownAs: ['Preview'],
         monthlyPerSeat: null,
         minimumSeats: 3,
-        who: 'High-value lists where the agent must read before calling.',
+        who: 'A small team working one list at a time, where the agent reads before calling.',
+        builtOn: 'Business phone Pro',
         features: [
           live('2,000 connected minutes a seat', 'Pooled across the account, so a quiet agent funds a busy one.'),
-          live('Lead shown before the call is placed'),
-          live('Agent chooses to call or skip'),
-          live('Preview and wrap-up timers'),
-          live('Call scripts and dispositions'),
+          live('Preview campaigns', 'The lead is shown first, and the agent calls it or skips it.'),
+          live('Preview and wrap-up timers', 'How long to read, and how long to finish afterwards. Set per campaign.'),
           live('Lead lists, groups and imports'),
+          live('Call scripts'),
+          live('Dispositions', 'An outcome recorded on every call, and a report of them.'),
+          live('Campaign reports and call logs'),
         ],
       },
       {
-        id: 'dialer-progressive',
-        name: 'Progressive',
+        id: 'dialer-advanced',
+        name: 'Advanced',
+        alsoKnownAs: ['Progressive'],
         monthlyPerSeat: null,
         minimumSeats: 3,
-        who: 'Steady volume with no dead air between calls.',
-        builtOn: 'Preview',
+        who: 'A sales floor that wants no dead air between calls, dialling inside the rules.',
+        builtOn: 'Essentials',
         recommended: true,
         features: [
-          live('One call placed per free agent'),
+          live('Progressive campaigns', 'One call placed for each free agent, so nobody sits waiting.'),
           live('Answering machine detection'),
           live('Calling-hour compliance', 'Legal calling windows per country.'),
           live('Do-not-call and blocked lists'),
           live('Attempt limits and retry rules'),
+          live('Consent-only dialling', 'A contact with no consent recorded is never offered to an agent.'),
+          building('Voicemail drop', 'Leave a recorded message without waiting out the beep.'),
         ],
       },
       {
-        id: 'dialer-predictive',
-        name: 'Predictive',
+        id: 'dialer-premium',
+        name: 'Premium',
+        alsoKnownAs: ['Predictive'],
         monthlyPerSeat: null,
         minimumSeats: 5,
-        who: 'Large floors that need every agent talking.',
-        builtOn: 'Progressive',
+        who: 'A large floor that needs every agent talking, with a supervisor watching it happen.',
+        builtOn: 'Advanced',
         features: [
-          live('Dials ahead and paces to the answer rate'),
+          live('Predictive campaigns', 'Dials ahead of the floor and paces itself to the answer rate.'),
           live('Abandon-rate control'),
-          live('Two-party consent announcements'),
-          live('Live campaign monitor'),
-          live('Screen capture'),
+          live('A floor predictive will not run below', 'Under five agents on duty it paces one call per agent instead. Predicting an answer rate needs a crowd to predict from.'),
+          live('Live campaign monitor', 'Who is on a call, who is waiting, and how the list is going down.'),
+          live('Screen capture', "The agent's screen recorded alongside the call."),
           live('Dedicated onboarding'),
         ],
       },
