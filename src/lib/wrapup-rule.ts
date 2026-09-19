@@ -67,6 +67,29 @@ export const holdsForLabel = (raw: unknown): boolean =>
   readWrapupMode(raw) === WRAPUP_MODES.MANDATORY;
 
 /**
+ * May the agent end their own wrap-up early, before the timer runs out?
+ *
+ * Only OPTIONAL. That mode's own label is "the agent may skip it", so it is the
+ * one rule that promises this in so many words; every other mode either holds
+ * for a label or is a plain countdown the agent does not control.
+ *
+ * WHY THIS EXISTS (CC-11, 19 Sep 2026). The skip control was already on screen
+ * and already inert: "Close wrap-up" called `endWrapup`, which cleared the
+ * browser's own session and told nobody, so the picker on the switch kept the
+ * person in wrap-up until the queue's timer expired anyway. The button hid a
+ * panel and changed nothing. That is why "Optional" behaved exactly like the
+ * plain timer.
+ *
+ * Deliberately narrow, and deliberately not the safe-direction default the rest
+ * of this file uses. An unreadable mode returns false here: putting somebody
+ * back in the queue is an action taken ON an agent, and the cost of getting it
+ * wrong — a caller delivered to a person still writing their last note — is
+ * worse than the cost of leaving a skip button working the way it always has.
+ */
+export const maySkipWrapup = (raw: unknown): boolean =>
+  readWrapupMode(raw) === WRAPUP_MODES.OPTIONAL;
+
+/**
  * What a call is labelled with when its wrap-up ran out and nobody chose.
  *
  * Not a new code: "No Disposition" is what campaign-api's own lead model

@@ -110,6 +110,7 @@ implementation choices. Pick the sensible option and proceed.
 | Question | Owner's answer |
 |---|---|
 | Profile fields scope | **Admin only.** Admin defines and fills them; not shown in the directory; staff do not edit their own. The smallest version that makes the feature real. |
+| CC-10 hold-when-nobody-on-duty | **Ship it as-is, 19 Sep.** No Mongo backfill of live customer data. 35 queues will change to what their own admin's screen already promised; 9 keep holding; 142 unset keep today's behaviour. The owner accepted that 35 customers' call handling changes on deploy day, because those admins chose "leave" and the product has been ignoring them. |
 | `mfa.required` switch | **Leave MFA always on.** Do not wire the switch. A customer must not be able to turn MFA off. The existing honest label stays. |
 
 ---

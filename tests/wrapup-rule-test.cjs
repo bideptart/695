@@ -9,6 +9,7 @@ const {
   WRAPUP_DEFAULT_MODE,
   readWrapupMode,
   wrapupVerdict,
+  maySkipWrapup,
 } = require('./wrapup-rule.build.cjs');
 
 let passed = 0;
@@ -108,6 +109,34 @@ check('the mode is read case-insensitively and trimmed', () => {
   assert.strictEqual(readWrapupMode('  optional '), 'OPTIONAL');
   assert.strictEqual(readWrapupMode('Mandatory'), 'MANDATORY');
   assert.strictEqual(readWrapupMode('nope'), WRAPUP_DEFAULT_MODE);
+});
+
+/* CC-11: may the agent end their own wrap-up early?
+   Only OPTIONAL promises this in words, and the unreadable case deliberately
+   answers NO — putting somebody back in the queue is an action taken ON an
+   agent, so the safe direction here is the opposite of the rest of this file. */
+check('OPTIONAL may be skipped', () => {
+  assert.strictEqual(maySkipWrapup(WRAPUP_MODES.OPTIONAL), true);
+});
+check('MANDATORY may not — the agent must label the call', () => {
+  assert.strictEqual(maySkipWrapup(WRAPUP_MODES.MANDATORY), false);
+});
+check('MANDATORY_TIMEOUT may not — the timer owns it, not the agent', () => {
+  assert.strictEqual(maySkipWrapup(WRAPUP_MODES.MANDATORY_TIMEOUT), false);
+});
+check('MANDATORY_FORCED_TIMEOUT may not', () => {
+  assert.strictEqual(maySkipWrapup(WRAPUP_MODES.MANDATORY_FORCED_TIMEOUT), false);
+});
+check('AGENT_REQUESTED may not — there is no wrap-up to skip', () => {
+  assert.strictEqual(maySkipWrapup(WRAPUP_MODES.AGENT_REQUESTED), false);
+});
+check('an unreadable mode may NOT be skipped, unlike the rest of this file', () => {
+  assert.strictEqual(maySkipWrapup('nonsense'), false);
+  assert.strictEqual(maySkipWrapup(undefined), false);
+  assert.strictEqual(maySkipWrapup(null), false);
+  /* The default mode is MANDATORY_TIMEOUT, and that is not skippable — so an
+     unreadable mode and the default agree, which is what keeps this safe. */
+  assert.strictEqual(maySkipWrapup(WRAPUP_DEFAULT_MODE), false);
 });
 
 console.log('\n  ' + passed + ' checks passed');
