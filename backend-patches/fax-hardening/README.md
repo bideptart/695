@@ -54,6 +54,24 @@ anybody who walked away.
 So the remaining backend fix is ONE thing: give that function an
 `email_notification` as well. It is a small dist patch.
 
+**RESOLVED 19 Sep, applied.** The blocker was thought to be a missing mail
+template. It was not: `template: false` with a raw HTML body is supported and is
+already how inbound-SMS, missed-call and voicemail mail is sent
+(`dist/helpers/personNotify.js`, line 248, which builds exactly
+`{ subject, body: html, template: false }`). No new template was needed.
+
+`apply-failure-email.sh` in this directory is the dist patch: md5-guarded on
+`1887f93fc0ddb45b6914d773214bd913`, idempotent (it no-ops if its marker is
+present), backs the file up beside itself, and restores the backup if the result
+fails `node --check`. Applied to 104.194.8.181 at 07:16 UTC on 19 Sep;
+`pm2 restart default-api` done, API verified answering, no errors in the log.
+Status: TESTED + DEPLOYED, **not CONFIRMED** - a real failed purchase has not
+been observed end to end, because forcing one on production was not worth it.
+
+Rollback is printed by the script and is one `cp` plus a restart.
+
+**Superseded note - what the blocker looked like before it was resolved.**
+
 **Blocked on a fact we do not have.** Every `email_notification` in this codebase
 uses `template: true` with a named template (`BUY_DID_NOTIFICATION`,
 `MISSED_CALL_NOTIFICATION`, …) resolved by a remote service
