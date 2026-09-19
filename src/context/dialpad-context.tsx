@@ -13,6 +13,9 @@ import {
   makeCallQueueAvailable,
 } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
+import { toCountryCode } from '@/lib/home-country';
+import { toE164DialTarget } from '@/lib/outgoing-dial-number';
+import type { CountryCode } from 'libphonenumber-js/max';
 import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
@@ -395,22 +398,11 @@ export const DialpadContext = createContext<DialpadContextType>({
 });
 
 const normalizeDialTarget = (target: string) => target?.replace(/\s+/g, '')?.trim();
-const normalizeOutgoingDialTarget = (target: string) => {
-  const normalizedTarget = normalizeDialTarget(target);
-  if (!normalizedTarget) return normalizedTarget;
-
-  const isSipUri = normalizedTarget.toLowerCase().startsWith('sip:');
-  const isFeatureCode = normalizedTarget.startsWith('*') || normalizedTarget.startsWith('#');
-  const isDigitsOnly = /^\d+$/.test(normalizedTarget);
-  const shouldPrependPlus =
-    normalizedTarget.length > 4 &&
-    !normalizedTarget.startsWith('+') &&
-    !isSipUri &&
-    !isFeatureCode &&
-    isDigitsOnly;
-
-  return shouldPrependPlus ? `+${normalizedTarget}` : normalizedTarget;
-};
+/* The switch is handed a fully qualified number, so a national one is read in
+   the account's own country first. See lib/outgoing-dial-number.ts for why a
+   bare "+" prepend sent US and Indian calls to Switzerland and Iran. */
+const normalizeOutgoingDialTarget = (target: string, homeCountry?: CountryCode | null) =>
+  toE164DialTarget(normalizeDialTarget(target), homeCountry);
 const SELF_CALL_ERROR_MESSAGE = 'You cannot call yourself';
 const DUPLICATE_CALL_ERROR_MESSAGE = 'Call already running for this number or extension';
 const normalizeSelfCallTarget = (target?: string) => {
@@ -420,7 +412,7 @@ const normalizeSelfCallTarget = (target?: string) => {
   const targetUserPart = normalizedTarget.replace(/^sip:/i, '').split('@')[0];
   return targetUserPart.replace(/_web$/i, '');
 };
-const getDialTargetVariants = (target?: string): string[] => {
+const getDialTargetVariants = (target?: string, homeCountry?: CountryCode | null): string[] => {
   const normalizedTarget = normalizeDialTarget(target || '');
   if (!normalizedTarget) return [];
 
@@ -432,18 +424,21 @@ const getDialTargetVariants = (target?: string): string[] => {
   };
 
   pushVariant(normalizedTarget);
-  pushVariant(normalizeOutgoingDialTarget(normalizedTarget));
+  pushVariant(normalizeOutgoingDialTarget(normalizedTarget, homeCountry));
 
   const selfTarget = normalizeSelfCallTarget(normalizedTarget);
   pushVariant(selfTarget);
-  pushVariant(normalizeOutgoingDialTarget(selfTarget));
+  pushVariant(normalizeOutgoingDialTarget(selfTarget, homeCountry));
 
   return Array.from(variants);
 };
-const getContactInfoLookupKeysForTarget = (target?: string): string[] => {
+const getContactInfoLookupKeysForTarget = (
+  target?: string,
+  homeCountry?: CountryCode | null,
+): string[] => {
   const lookupValues = new Set<string>();
 
-  getDialTargetVariants(target).forEach((variant) => {
+  getDialTargetVariants(target, homeCountry).forEach((variant) => {
     const normalizedVariant = normalizeDialTarget(variant);
     if (!normalizedVariant) return;
 
@@ -895,6 +890,19 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const aiLastAuthMetaRef = useRef<{ token: string; socketId: string; at: number } | null>(null);
   const { user, loader } = useUser();
 
+  /* The account's own country, used to read a number dialled the national way.
+     Same field the caller-ID flag and the toll-fraud gates already read. */
+  const homeCountry = useMemo(
+    () => toCountryCode(user?.countryInfo?.alpha2code),
+    [user?.countryInfo?.alpha2code],
+  );
+  /* Read at call time, not closure time: the callbacks below are memoised with
+     empty dependency lists, and the country is null until the user loads. */
+  const homeCountryRef = useRef<CountryCode | null>(null);
+  useEffect(() => {
+    homeCountryRef.current = homeCountry;
+  }, [homeCountry]);
+
   const clearCampaignClearingTimer = useCallback((resetSeconds = true) => {
     if (campaignClearingIntervalRef.current) {
       clearInterval(campaignClearingIntervalRef.current);
@@ -1072,7 +1080,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const invalidateSessionContactInfoCache = useCallback((target?: string) => {
-    getContactInfoLookupKeysForTarget(target).forEach((lookupKey) => {
+    getContactInfoLookupKeysForTarget(target, homeCountryRef.current).forEach((lookupKey) => {
       sessionContactInfoCacheBustRef.current[lookupKey] =
         (sessionContactInfoCacheBustRef.current[lookupKey] || 0) + 1;
       delete sessionContactInfoCacheRef.current[lookupKey];
@@ -1715,13 +1723,13 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     if (!sessionState) return;
 
     const speakFirstTargetVariants = new Set(
-      getDialTargetVariants(currentSpeakFirstTransfer.target),
+      getDialTargetVariants(currentSpeakFirstTransfer.target, homeCountryRef.current),
     );
     if (speakFirstTargetVariants.size === 0) return;
 
     const sessionTargetVariants = new Set([
-      ...getDialTargetVariants(sessionState.remoteNumber),
-      ...getDialTargetVariants(sessionState.extension || ''),
+      ...getDialTargetVariants(sessionState.remoteNumber, homeCountryRef.current),
+      ...getDialTargetVariants(sessionState.extension || '', homeCountryRef.current),
     ]);
     const matchesSpeakFirstTarget = Array.from(sessionTargetVariants).some((sessionTargetVariant) =>
       speakFirstTargetVariants.has(sessionTargetVariant),
@@ -2211,11 +2219,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
             !currentSpeakFirstTransfer.consultSessionId
           ) {
             const speakFirstTargetVariants = new Set(
-              getDialTargetVariants(currentSpeakFirstTransfer.target),
+              getDialTargetVariants(currentSpeakFirstTransfer.target, homeCountryRef.current),
             );
             const outgoingSessionTargetVariants = new Set([
-              ...getDialTargetVariants(remoteNumber),
-              ...getDialTargetVariants(remoteMetaData.extension || ''),
+              ...getDialTargetVariants(remoteNumber, homeCountryRef.current),
+              ...getDialTargetVariants(remoteMetaData.extension || '', homeCountryRef.current),
             ]);
             const isLikelyConsultSession = Array.from(outgoingSessionTargetVariants).some(
               (outgoingSessionTargetVariant) =>
@@ -2494,7 +2502,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
   const makeCall = useCallback(
     (target: string, makeCallOptions?: DialpadMakeCallOptions) => {
-      const normalizedTarget = normalizeOutgoingDialTarget(target);
+      const normalizedTarget = normalizeOutgoingDialTarget(target, homeCountryRef.current);
       if (!normalizedTarget) return false;
 
       if (makeCallOptions?.forceRefreshContactInfo) {
@@ -2516,13 +2524,15 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
-      const targetVariants = new Set(getDialTargetVariants(normalizedTarget));
+      const targetVariants = new Set(
+        getDialTargetVariants(normalizedTarget, homeCountryRef.current),
+      );
       const hasMatchingLiveSession = Object.values(sessionsStateRef.current)
         .filter((session) => isLiveSessionStatus(session.status))
         .some((session) => {
           const sessionTargetVariants = new Set([
-            ...getDialTargetVariants(session.remoteNumber),
-            ...getDialTargetVariants(session.extension || ''),
+            ...getDialTargetVariants(session.remoteNumber, homeCountryRef.current),
+            ...getDialTargetVariants(session.extension || '', homeCountryRef.current),
           ]);
 
           return Array.from(sessionTargetVariants).some((variant) => targetVariants.has(variant));
