@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import DialpadMaxiTabDispositions from '@/components/dialpad/components/dialpad-maxi-tab-dispositions';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
@@ -11,6 +12,8 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
+import { willThisCallRecord } from '@/lib/recording-policy';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
 import { getDialpadSessionState } from '@/components/dialpad/session-status';
 import NumberWithFlag from '@/components/custom/number-with-flag';
@@ -139,6 +142,32 @@ const CallerBlock = ({
   /* Same source as the idle chip, so a person calling from a company number
      (no number of their own) sees that number here rather than a blank. */
   const { defaultCallerIdOption } = useDialpadCallerIdOptions();
+
+  /* The company rule, because recording is not the person's decision alone.
+     A company rule that is applied and locked overrides them, and this screen
+     used to have no idea such a rule existed — see the header of
+     src/lib/recording-policy.ts for the call this got wrong on 20 Sep 2026. */
+  const { data: companyDefaults = null } = useQuery({
+    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
+    queryFn: fetchCompanyDefaults,
+    refetchOnWindowFocus: false,
+  });
+
+  /* Resolved the way the switch resolves it, not the way this screen used to
+     guess. `session.isRecording` is browser-local state that only the manual
+     Record button sets, so on its own it reads "Off" for every automatically
+     recorded call, forever. It is still OR-ed in: a person can start an
+     on-demand recording on a call that is not recorded automatically. */
+  const recordingState = willThisCallRecord({
+    companyRecording: (companyDefaults?.settings as any)?.recording,
+    /* Always absent today: site_policy_sections has no rows on any of the 82
+       tenants. Passed explicitly so the day an office policy exists, this
+       screen honours it without another change. */
+    officeRecording: (user as any)?.site_settings?.recording ?? null,
+    userRecording: (user as any)?.settings?.recording,
+    direction: session?.direction === 'incoming' ? 'inbound' : 'outbound',
+    manuallyRecording: Boolean(session?.isRecording),
+  });
   const shownAs =
     session?.direction === 'incoming'
       ? ''
@@ -204,8 +233,17 @@ const CallerBlock = ({
         ) : null}
         <div className="popcell">
           <div className="k">Recording</div>
-          <div className="v" style={{ color: session?.isRecording ? 'var(--crit)' : undefined }}>
-            {session?.isRecording ? 'On' : 'Off'}
+          <div
+            className="v"
+            style={{ color: recordingState.recording ? 'var(--crit)' : undefined }}
+            title={recordingState.reason}
+          >
+            {recordingState.recording ? 'On' : 'Off'}
+            {recordingState.recording && recordingState.locked ? (
+              <span className="mcm-field-note" style={{ marginLeft: 6 }}>
+                by your company
+              </span>
+            ) : null}
           </div>
         </div>
       </div>
@@ -965,6 +1003,20 @@ const StageColumn = ({
               onClose={onEndWrapup}
             />
           </div>
+          {/* CC-11, 19 Sep 2026. This closes the PANEL, nothing more:
+              `endWrapup` (use-console-call.ts) calls dialpad.clearSession and
+              tells nobody. The agent picker on the switch keeps the person in
+              wrap-up until the queue's timer runs out (or, on the Required
+              rule, until they actually label the call), so hiding this panel
+              does not put them back in the queue.
+
+              That is why the queue setting "Optional - the agent may skip it"
+              behaves as the plain timer: the skip control exists and is inert.
+              Making it real means calling the same pair the disposition save
+              already calls - makeCallQueueAvailable, and campaign-api's relay
+              of wrapup-end to the picker - and only when the queue's wrap-up
+              rule permits skipping. Sized in docs/BUILD-SWITCH-FIXES.md.
+              REMOVE the "you are still in wrap-up" line below when that lands. */}
           <button
             type="button"
             className="btn ghost"
@@ -974,6 +1026,10 @@ const StageColumn = ({
             <Ic n="x" />
             Close wrap-up
           </button>
+          <p style={{ margin: '6px 2px 0', fontSize: 11, opacity: 0.7 }}>
+            Closing this panel hides it. You stay in wrap-up until the timer ends or you
+            save a disposition.
+          </p>
         </div>
       </div>
     );
