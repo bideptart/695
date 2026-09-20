@@ -312,12 +312,11 @@ one), and one brittle string-index assertion of my own.
 
 These are deliberate omissions, not oversights.
 
-1. **One dist patch written, one deliberately not.** Anchors arrived from the
-   coordinator partway through this lane. See "The two patches" below. The
-   switch patch is written and proven; the greeting in-use check is **not**,
-   because following the evidence put it in a different service from the one the
-   anchor pointed at. Writing it anyway would have produced a racy guard over
-   data the patched service does not hold.
+1. **Both dist patches are written and proven; neither is installed.** Anchors
+   arrived from the coordinator partway through this lane. The greeting guard
+   went into `tenant-api`, not the `default-api` file the first anchor named —
+   see "The two patches" below. **Neither patch restarts anything**, so neither
+   is running.
 2. **The `/site/policy/effective` endpoints are still uncalled.** I wired the
    screens to the in-browser mirror (`settings-lock` → `resolvePolicyNode`)
    instead, because that mirror is already in the core gate and already used by
@@ -396,12 +395,22 @@ timezone has no expiry test of its own and refreshes only when
 **This patch never restarts anything.** Restarting `fs-xml-api` drops every call
 in progress, and since nothing here changes behaviour there is no reason to.
 
-### Patch B — the greeting in-use check. NOT WRITTEN, deliberately.
+### Patch B — the greeting in-use check. WRITTEN AND PROVEN.
+
+| | |
+|---|---|
+| Target | `/var/www/prod/tenant-api/dist/repositories/IvrFilesRepository.js` on 181 |
+| Recorded md5 | `99813ab2265bf83cc34a76b53c5ee34e` (coordinator; informational) |
+| Anchor | the `:136` assignment line, asserted exactly once **with comments stripped** |
+| Files | `backend-patches/tenant-api/patch_greeting_in_use_guard.py`, `rollback-greeting-in-use-guard.sh`, `tests/verify-greeting-in-use-guard.sh`, `tests/make-greeting-fixture.sh`, `tests/behaviour-greeting-in-use.cjs`, `greeting-in-use-guard.patch` |
+| Verify | `bash backend-patches/tenant-api/tests/verify-greeting-in-use-guard.sh` → **exit 0, 15/15 checks + 20/20 behavioural assertions** |
 
 Full reasoning: `backend-patches/tenant-api/GREETING-IN-USE-WHERE-IT-BELONGS.md`.
 
-**Decision: it belongs in `tenant-api`, not in the `default-api` file I was given
-an anchor for.** Three facts from reading the handler:
+**It went in `tenant-api`, not the `default-api` file the first anchor named.**
+The coordinator confirmed the original brief pointer was right and supplied live
+`tenant-api` anchors. Three facts from reading the `default-api` handler ruled it
+out, and they are kept because they are why the patch is where it is:
 
 1. **`default-api` does not hold the data.** IVRs live in the tenant database;
    `default-api` proxies (`api.ts:261` routes `ivr/listing` to `ivr.ivrList`).
@@ -416,15 +425,49 @@ In `tenant-api` the row and its filename are already fetched for the ownership
 check, `ivrs` is in the same database, check and delete can share a transaction,
 and it guards every caller.
 
-**Also recorded: the anchor did not match anything I can reach.** Coordinator md5
-`11feac22…` vs local mirror `590ec40e…`, and the two anchor statements are at
-`:1148`/`:1153` locally, not `:1212`/`:1217` — **64 lines apart**. Local line
-1212 is `const ivr = req.body;`, a different handler. Searched excluding `.bak`
-and `.candidate`; exactly one non-excluded `TenantController*` exists, so this is
-divergence, not the stale-artefact trap. **Line numbers must not be used as
-anchors here** — a line-anchored patch would land inside the IVR upsert handler.
+**How it is inserted without having read the function body.** The guard is
+prepended as the first statement *inside* the existing body; the original body
+is neither read, reformatted nor moved. A test asserts the original statements
+survive byte-identical, including its own 404 path.
 
-The four items I need to write it are listed in that memo.
+**The dependency is discovered, not guessed.** The guard must turn `{ uuid }`
+into a **filename** — lane B: *"matching on uuid would return zero findings for
+every greeting on the platform and look like a clean bill of health."* So the
+patch reads the target's own `require("../models/…")` lines and **refuses**
+(exit 5) unless exactly one greetings model matches. A control proves the
+refusal fires on an ambiguous file.
+
+**The connection idiom was determined, not invented**, from a live tenant-api
+dist file in this repository: `backend-patches/tenant-api/running/CallListRepository.js`
+uses `(0, database_1.default)(tenantDbName)` 20 times, `initIvrModel` at `:3304`,
+and `HttpException(422, …)` at `:175` — which is how the guard returns a real
+**409** rather than a 500.
+
+**Does it actually guard?** 20 behavioural assertions run the *patched* function
+against stub siblings: an in-use recording is refused with 409 naming the menu
+and the key; the same delete succeeds when nothing uses it (**the control**); an
+acknowledged delete proceeds; the original 404 survives; both `ivr_option`
+shapes are read; the four per-menu sound slots count; **a failed scan proceeds,
+logs `GREETING_IN_USE_CHECK_FAILED`, and never claims nothing is using it**.
+
+**The commented-out duplicate at `api.js:137`** — the shape that nearly took out
+lane R on `/agent/status`. This patch touches `api.js` not at all and counts its
+anchor with comments stripped. The fixture carries a dead copy on purpose; two
+checks prove it was seen and excluded.
+
+**A trap I documented and then walked into.** `node --check` decides the module
+format from the *extension*, so checking a backup named `…js.bak-<stamp>` fails
+with `ERR_UNKNOWN_FILE_EXTENSION` — which reads exactly like "your backup is
+corrupt, do not restore it". Lane H lost a run to this on the apply side; my
+rollback lost one on the restore side, in the same lane where I had written the
+warning. It copies to a `.js` name and checks that.
+
+**The anchor-mismatch finding stands and is now lane K evidence.** Live dist
+`11feac22…`; the two source mirrors on 215 disagree with each other (2311 vs
+2221 lines) and both with live; my local mirror is `590ec40e…` with the
+statements 64 lines from the quoted numbers, where line 1212 is a different
+handler entirely. **Line numbers across hosts are unusable. Text anchors
+asserted exactly once are the only safe form.**
 
 ---
 
@@ -437,10 +480,9 @@ The four items I need to write it are listed in that memo.
   that.
 - **Hands to the VoIP Engineer:** the switch reading `sites.timezone`. The
   screen now tells the truth about the gap; closing it lives on the switch.
-- **Hands to whoever owns the tenant API:** the server-side greeting in-use
-  check, with the four items named in
-  `backend-patches/tenant-api/GREETING-IN-USE-WHERE-IT-BELONGS.md` collected
-  first.
+- **Hands to whoever owns the tenant API, ready to go:** patch B applies the
+  in-use guard. It needs a `pm2 restart tenant-api` to take effect, which is a
+  separate approved act this lane did not perform.
 - **Hands to the VoIP Engineer, ready to go:** patch A applies the column and
   changes no call. Wiring `site_timezone()` into `business_hours_state` is the
   behavioural half and needs the owner's decision.
@@ -492,12 +534,13 @@ working day by several hours, and that is your decision, not ours. It has been
 proved to leave 147 of the 148 pieces of that file untouched, and it comes with
 an undo that proves it put everything back exactly as it was.
 
-**The recording-deletion check on the server is not built**, and I want to be
-clear why. We were pointed at one service; reading the code showed the check
-belongs in a different one, because the service we were pointed at does not hold
-the menu data and does not even know the file's name until after it has deleted
-it. Building it in the wrong place would have produced a check that can be
-beaten by timing. I wrote down exactly what is needed instead.
+**The recording-deletion check on the server is now built too**, and installed
+nowhere yet. It stops the phone system quietly deleting a recording a menu is
+still playing: it answers back naming the menu and the key a caller presses. It
+never refuses outright — if you meant it, you can say so and it goes. We tested
+it by actually running it, not just by reading it: 20 checks, including the
+important one, which is that if the safety check itself breaks, deleting still
+works and the system says so loudly instead of pretending everything was fine.
 
 **Two honest limits, both important.** First, I could not read the live server
 this time — the safety system blocked it — so every number above comes from what
