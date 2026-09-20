@@ -28,7 +28,7 @@ R=$D/routers/TenantRouter/tenantCompanySettings.js
 C=$D/controllers/Tenant/TenantCompanySettingsController.js
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PATCHER="$HERE/patch_company_settings_read_guard.py"
-GUARD="$HERE/dist/middlewares/CompanySettingsReadGuard.js"
+GUARD="$HERE/CompanySettingsReadGuard.dist.js"
 
 MODE=check; RELOAD=0
 for a in "$@"; do

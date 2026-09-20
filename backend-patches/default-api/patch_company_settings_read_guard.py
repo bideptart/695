@@ -96,7 +96,7 @@ Usage
     python3 patch_company_settings_read_guard.py [DIST_ROOT]
 
 The new middleware file is shipped beside this script as
-    backend-patches/default-api/dist/middlewares/CompanySettingsReadGuard.js
+    backend-patches/default-api/CompanySettingsReadGuard.dist.js
 and must be copied to /tmp/CompanySettingsReadGuard.js on the target before the
 patcher runs; apply-company-settings-read-guard.sh does that.
 

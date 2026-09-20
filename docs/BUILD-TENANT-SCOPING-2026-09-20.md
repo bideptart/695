@@ -257,7 +257,7 @@ backend-patches/default-api/rollback-site-admin-role.sh
 backend-patches/default-api/patch_company_settings_read_guard.py
 backend-patches/default-api/apply-company-settings-read-guard.sh
 backend-patches/default-api/rollback-company-settings-read-guard.sh
-backend-patches/default-api/dist/middlewares/CompanySettingsReadGuard.js    the new middleware, as shipped
+backend-patches/default-api/CompanySettingsReadGuard.dist.js                the new middleware, as shipped
 backend-patches/default-api/src/middlewares/CompanySettingsReadGuard.ts     its source twin
 backend-patches/default-api/src-twin-site-tenant-scope.diff                 source twin for TS-1 and TS-1b
 backend-patches/default-api/tests/verify-site-tenant-scope.sh               post-deploy

@@ -19,7 +19,7 @@ const Module = require('module');
    shipped bytes under the module system they actually run under. */
 const fs = require('fs');
 const os = require('os');
-const SHIPPED = path.join(__dirname, '..', 'dist', 'middlewares', 'CompanySettingsReadGuard.js');
+const SHIPPED = path.join(__dirname, '..', 'CompanySettingsReadGuard.dist.js');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mcm-readguard-'));
 fs.writeFileSync(path.join(scratch, 'package.json'), '{"type":"commonjs"}');
 const GUARD = path.join(scratch, 'CompanySettingsReadGuard.js');
