@@ -18,16 +18,16 @@ const run = (program, args) => {
 };
 
 try {
-  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields']) {
+  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields', 'person-transfer']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
       `--outfile=${join(tests, `${name}.build.cjs`)}`,
     ]);
   }
-  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs']) {
+  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'person-transfer-test.cjs']) {
     copyFileSync(join(root, 'tests', name), join(tests, name));
   }
-  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs']) {
+  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'person-transfer-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
   console.log('Core regression gate passed against freshly compiled source.');
