@@ -1,5 +1,41 @@
 # Platform map
 
+## THIS IS A STAGING PLATFORM. THERE ARE NO REAL CUSTOMERS.
+
+**Stated by the owner, 20 September 2026, and reaffirmed when challenged:**
+*"none is real customers please keep that in mind all the time — this is just
+staging place building software, nothing is live."*
+
+All 82 tenants on `104.194.8.181` are test accounts. Read this before you decide
+how carefully to tread, because **every agent on this project so far has
+concluded the opposite** from the live call volume, the 82 tenants and the 4,164
+users — and then worked at full production caution, refusing destructive proofs,
+designing migrations for data that will be discarded, and escalating decisions
+that did not need escalating.
+
+The challenge has been made and answered, so do not repeat it: 45 of the 83
+tenant databases placed **12,008 calls in 7 days**, the busiest six running
+750–1,250 each. The owner confirmed regardless.
+
+**What this changes**
+- A cross-tenant or destructive proof MAY be fired against a tenant. Say which
+  tenant and why.
+- Do not build compatibility shims or migrations to preserve existing rows.
+  Prefer the correct model; note the migration that would be needed.
+- Blast-radius numbers are still worth measuring — they size a change — but they
+  are no longer grounds to escalate to the owner.
+
+**What this does NOT change**
+- **The owner's developer performs every deploy.** Builders finish at a pushed
+  branch plus a written handover. Status ends at CLAIMED or TESTED.
+- Control discipline, idempotency proofs, rollbacks and the six status words all
+  stand. They exist to keep the work honest, not only to protect customers.
+- Calls genuinely connect through real carriers to real numbers, and DIDs are
+  genuinely billed — the Numbers audit found 11 billed nightly. No real
+  customers does not mean no real-world effects.
+
+---
+
 Opened 18 September 2026 because Claude's and Codex's records disagreed about
 where the phone system runs, and neither could safely guess.
 
