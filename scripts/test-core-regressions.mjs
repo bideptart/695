@@ -36,6 +36,17 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+
+  /* The backend twin of the audit-outcome decision, and the patched
+     middleware driven as Express drives it. Plain CommonJS against the real
+     dist files in backend-patches/default-api/audit-outcome/, so they need no
+     bundling - but they do belong in the same gate as the specification they
+     have to agree with. A specification and an implementation that were never
+     compared are two opinions, not one answer. */
+  for (const name of ['audit-outcome-dist.test.cjs', 'audit-trail-dist.test.cjs']) {
+    run(process.execPath, [join(root, 'backend-patches/default-api/audit-outcome/tests', name)]);
+  }
+
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
