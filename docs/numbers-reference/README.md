@@ -79,3 +79,26 @@ undercut only by naming — we call two unrelated things "address".
   toll-free numbers will incur additional fees" is the whole of it.
 - **The numbers-per-line ceiling on our side is unverified.** No limit appears in the
   screens, which is not proof the switch has none.
+
+---
+
+## Added 20 September 2026 — the reference model, written before comparison
+
+| File | What it is |
+|---|---|
+| `REFERENCE-MODEL.md` | **Start here.** A structural audit of how the reference product models phone numbers — the object, the lifecycle states, the assignment targets, why each of their screens exists, how identity/address/compliance bind, how Numbers touches every other section, porting, and the commercial model. Written deliberately *before* any comparison with our product. Ends with a vocabulary table and ten decisions for the owner. |
+| `reference-number-api-schema.json` | The number-related schemas and API paths, extracted from the reference product's public OpenAPI document. This is the authoritative source for the state enum, the target-type enum and the licence ("line") types. |
+
+### Corpus — do not re-fetch
+
+- Help-centre mirror: `/home/ucaas/UCAAS/research/dialpad-kb/articles/` — 918
+  markdown articles, retrieved 29 Aug 2026. Full index of 1,361 article titles in
+  `index.txt` alongside it.
+- API reference pages with the embedded OpenAPI document:
+  `/home/ucaas/UCAAS/research/dialpad-api/pages/` — retrieved 20 Sep 2026.
+
+**443 indexed articles were never mirrored, including 46 country porting guides.**
+`help.dialpad.com` is behind a Cloudflare challenge as of 20 Sep 2026 — a control
+fetch of an article already on disk returned the same 403, so that is host-wide
+bot blocking and not evidence the pages are gone. Getting them needs a real
+browser session.
