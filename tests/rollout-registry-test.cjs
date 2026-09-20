@@ -366,3 +366,175 @@ test('the host map is the one in docs/PLATFORM-MAP.md', () => {
   assert.equal(R.KNOWN_HOSTS['134.119.214.215'], 'source');
   assert.equal(R.KNOWN_HOSTS['142.93.121.121'], 'retired');
 });
+
+/* ============================================================ Lane U, row 58
+ *
+ * The estate as measured, not as imagined. Every number below came from one
+ * query against information_schema on 104.194.8.181 on 20 Sep 2026:
+ *
+ *   select table_name, count(*) from information_schema.tables
+ *    where table_schema like 'mcm\_%' group by table_name;
+ *
+ * 83 tenant databases, 22 distinct table names, 12 present in all 83, and a
+ * per-tenant table count running 12 to 21 (average 16.2).
+ */
+
+const LIVE_TENANTS = 83;
+
+/* All 22, verbatim. */
+const LIVE_TABLES = {
+  ai_agent_integrations: 83,
+  ai_chat_agents_new: 83,
+  ai_knowledge_bases: 83,
+  ai_knowledge_chunks: 83,
+  ai_receptionists: 83,
+  call_forwarding_template: 83,
+  call_history: 83,
+  contacts: 83,
+  ivrfiles: 83,
+  ivrs: 83,
+  ring_groups: 83,
+  user_template: 83,
+  company_settings: 82,
+  company_settings_history: 82,
+  coaching_teams: 50,
+  screen_recordings: 42,
+  report_schedules: 25,
+  voicemail_actions: 23,
+  call_history_bak_pre_d2d3_20260909: 23,
+  call_history_bak_20260904_140135: 18,
+  call_history_bak_20260904_122457: 1,
+  call_history_bak_20260904_123755: 1,
+};
+
+const LIVE_CENSUS = { tenants: LIVE_TENANTS, tables: LIVE_TABLES };
+
+/* SequelizeMeta is in `mycountrymobile_db` only, holding 65 rows, and in none
+   of the 83. Controls of the same shape, same query: call_history 83, ivrs 83,
+   company_settings 82. */
+const TENANTS_WITH_MIGRATION_TRACKING = 0;
+
+test('control: the census is the real one — 22 tables, and the known ones are there', () => {
+  assert.equal(Object.keys(LIVE_TABLES).length, 22);
+  assert.equal(LIVE_TABLES.call_history, 83, 'the control table really is in all 83');
+  assert.equal(LIVE_TABLES.ivrs, 83);
+  assert.equal(LIVE_TABLES.company_settings, 82, 'and one tenant really is missing it');
+});
+
+test('only twelve tables exist in every customer database', () => {
+  const drift = R.schemaDrift(LIVE_CENSUS);
+  assert.equal(drift.tenants, 83);
+  assert.equal(drift.distinctTables, 22);
+  assert.equal(drift.universal.length, 12);
+  assert.ok(drift.universal.includes('call_history'));
+  assert.ok(!drift.universal.includes('company_settings'), 'in 82, not 83');
+});
+
+test('the uneven tables come out worst-gap first', () => {
+  const drift = R.schemaDrift(LIVE_CENSUS);
+  assert.deepEqual(
+    drift.divergent.map((row) => [row.table, row.present, row.missingFrom]),
+    [
+      ['voicemail_actions', 23, 60],
+      ['report_schedules', 25, 58],
+      ['screen_recordings', 42, 41],
+      ['coaching_teams', 50, 33],
+      ['company_settings', 82, 1],
+      ['company_settings_history', 82, 1],
+    ],
+  );
+});
+
+test('the left-over backup tables are separated out, not counted as features', () => {
+  const drift = R.schemaDrift(LIVE_CENSUS);
+  assert.equal(drift.leftovers.length, 4);
+  assert.ok(drift.leftovers.every((row) => row.table.includes('_bak')));
+  assert.ok(
+    !drift.divergent.some((row) => row.table.includes('_bak')),
+    'a leftover must never appear as a table someone forgot to add',
+  );
+  assert.ok(
+    !drift.universal.some((row) => row.includes('_bak')),
+    'and must never be treated as something every tenant is meant to have',
+  );
+});
+
+test('uniformity is a number, and it is not close to 100', () => {
+  const drift = R.schemaDrift(LIVE_CENSUS);
+  /* 1,343 of a possible 83 x 22 = 1,826 (tenant, table) pairs exist. */
+  const pairs = Object.values(LIVE_TABLES).reduce((total, n) => total + n, 0);
+  assert.equal(pairs, 1343, 'the arithmetic is checked, not asserted from memory');
+  assert.equal(drift.uniformityPercent, 74);
+});
+
+test('the estate reads UNTRACKED AND DRIFTED, which is the honest answer', () => {
+  const reading = R.readEstate(LIVE_CENSUS, TENANTS_WITH_MIGRATION_TRACKING);
+  assert.equal(reading.verdict, 'UNTRACKED AND DRIFTED');
+  assert.equal(reading.tenantsWithMigrationTracking, 0);
+  assert.ok(reading.nextSteps[0].includes('83'), 'it names how many are untracked');
+  assert.ok(reading.nextSteps.some((step) => /left-over backup/i.test(step)));
+});
+
+test('tracking alone would not make it uniform — it would still read DRIFTED', () => {
+  const reading = R.readEstate(LIVE_CENSUS, 83);
+  assert.equal(reading.verdict, 'DRIFTED');
+  assert.ok(
+    !reading.nextSteps.some((step) => /migration record/i.test(step)),
+    'the tracking step drops away once tracking exists',
+  );
+});
+
+test('a uniform, tracked estate reads UNIFORM with nothing to do', () => {
+  const reading = R.readEstate({ tenants: 4, tables: { a: 4, b: 4, c: 4 } }, 4);
+  assert.equal(reading.verdict, 'UNIFORM');
+  assert.deepEqual(reading.nextSteps, []);
+  assert.equal(reading.drift.uniformityPercent, 100);
+});
+
+test('a census that cannot be true is UNPROVEN, never UNIFORM', () => {
+  assert.equal(R.readEstate({ tenants: 0, tables: {} }, 0).verdict, 'UNPROVEN');
+  assert.equal(R.readEstate({ tenants: 3, tables: { a: 9 } }, 0).verdict, 'UNPROVEN');
+  assert.equal(R.readEstate({ tenants: 3, tables: { a: 3 } }, 99).verdict, 'UNPROVEN');
+});
+
+test('drift never throws on missing or malformed input', () => {
+  for (const bad of [undefined, null, {}, { tenants: 'x' }, { tenants: 3, tables: null }]) {
+    const drift = R.schemaDrift(bad);
+    assert.equal(drift.distinctTables, 0);
+    assert.deepEqual(drift.universal, []);
+  }
+});
+
+test('uniformity responds to the size of the gap, not merely to its existence', () => {
+  const asMeasured = R.schemaDrift(LIVE_CENSUS).uniformityPercent;
+
+  /* Close the four big holes, leave the leftovers and the one-tenant gap. */
+  const fourHolesClosed = R.schemaDrift({
+    tenants: 83,
+    tables: {
+      ...LIVE_TABLES,
+      coaching_teams: 83,
+      screen_recordings: 83,
+      report_schedules: 83,
+      voicemail_actions: 83,
+    },
+  }).uniformityPercent;
+
+  /* Now clear the leftovers too: 18 tables, 16 of them everywhere. */
+  const leftoversGone = R.schemaDrift({
+    tenants: 83,
+    tables: {
+      ai_agent_integrations: 83, ai_chat_agents_new: 83, ai_knowledge_bases: 83,
+      ai_knowledge_chunks: 83, ai_receptionists: 83, call_forwarding_template: 83,
+      call_history: 83, contacts: 83, ivrfiles: 83, ivrs: 83, ring_groups: 83,
+      user_template: 83, coaching_teams: 83, screen_recordings: 83,
+      report_schedules: 83, voicemail_actions: 83,
+      company_settings: 82, company_settings_history: 82,
+    },
+  }).uniformityPercent;
+
+  assert.equal(asMeasured, 74);
+  assert.ok(fourHolesClosed > asMeasured, 'closing the four big holes must move the number');
+  assert.ok(leftoversGone > fourHolesClosed, 'and clearing the leftovers must move it again');
+  assert.ok(leftoversGone > 95, 'one tenant missing one table is a small number');
+});

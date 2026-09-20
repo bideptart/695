@@ -478,3 +478,205 @@ export function rollbackPlan(record: MigrationRecord, status: RolloutStatus): Ro
   }
   return { can: true, undo, targets: [...touched].reverse(), order: 'reverse-cohort' };
 }
+
+/* ------------------------------------------- the estate, as it actually is */
+
+/* WHY THIS SECTION EXISTS — added 20 Sep 2026, Lane U.
+ *
+ * Everything above plans a rollout. This says whether the estate a rollout
+ * would run against is in a fit state to be planned for, because on
+ * 104.194.8.181 it is not, and the numbers are worse than "no migration
+ * tracking":
+ *
+ *   83 tenant databases. 22 distinct table names between them. Only TWELVE
+ *   tables exist in all 83. The per-tenant table count runs from 12 to 21,
+ *   averaging 16.2.
+ *
+ *   `SequelizeMeta` exists in exactly ONE database — the central
+ *   `mycountrymobile_db`, where it holds 65 rows — and in NONE of the 83.
+ *   Controls, same query, same shape: `call_history` in 83, `ivrs` in 83,
+ *   `company_settings` in 82. So the zero is a real zero.
+ *
+ *   `company_settings` being in 82 and not 83 is the whole problem in one
+ *   line. Nobody can say which tenant is missing it, or why, or when, because
+ *   nothing recorded what was run where.
+ *
+ *   And four `call_history_bak_*` tables are still sitting in 1, 1, 18 and 23
+ *   databases, left over from September repairs that were never cleaned up.
+ *
+ * A rollout planned against "the tenants" is planned against a fiction. This
+ * measures the fiction. */
+
+export type TenantTableCensus = {
+  /** How many tenant databases there are in total. */
+  tenants: number;
+  /** Table name -> how many of those databases hold it. */
+  tables: Record<string, number>;
+};
+
+export type DriftTable = { table: string; present: number; missingFrom: number };
+
+export type SchemaDrift = {
+  tenants: number;
+  distinctTables: number;
+  /** Tables every tenant has. The only ones a migration can assume. */
+  universal: string[];
+  /** Tables some tenants have and some do not, worst gap first. */
+  divergent: DriftTable[];
+  /** Left-over `*_bak*` tables, which no migration should ever find. */
+  leftovers: DriftTable[];
+  /** 100 means every tenant has every table. */
+  uniformityPercent: number;
+};
+
+const looksLikeLeftover = (table: string): boolean =>
+  /(^|_)bak(_|$)|_backup(_|$)|_backup$|_old$|(^|_)tmp(_|$)/i.test(table);
+
+/**
+ * How far apart the tenant databases are.
+ *
+ * Uniformity is deliberately measured as "of every (tenant, table) pair that
+ * would exist if the estate were uniform, how many actually exist" — not as a
+ * count of matching tenants. A single tenant missing one table out of 22 is a
+ * small number and should read as one; twelve tables out of 22 being optional
+ * is a large one and should read as that too.
+ */
+export function schemaDrift(census: TenantTableCensus): SchemaDrift {
+  const tenants = Number(census?.tenants) || 0;
+  const entries = Object.entries(census?.tables || {})
+    .map(([table, present]) => ({ table: String(table), present: Number(present) || 0 }))
+    .filter((row) => row.present > 0);
+
+  const asDrift = (row: { table: string; present: number }): DriftTable => ({
+    table: row.table,
+    present: row.present,
+    missingFrom: Math.max(0, tenants - row.present),
+  });
+
+  const universal = entries
+    .filter((row) => tenants > 0 && row.present >= tenants && !looksLikeLeftover(row.table))
+    .map((row) => row.table)
+    .sort();
+
+  const worstFirst = (a: DriftTable, b: DriftTable) =>
+    b.missingFrom - a.missingFrom || a.table.localeCompare(b.table);
+
+  const divergent = entries
+    .filter((row) => row.present < tenants && !looksLikeLeftover(row.table))
+    .map(asDrift)
+    .sort(worstFirst);
+
+  const leftovers = entries.filter((row) => looksLikeLeftover(row.table)).map(asDrift).sort(worstFirst);
+
+  const possiblePairs = tenants * entries.length;
+  const actualPairs = entries.reduce((total, row) => total + Math.min(row.present, tenants), 0);
+
+  return {
+    tenants,
+    distinctTables: entries.length,
+    universal,
+    divergent,
+    leftovers,
+    uniformityPercent: possiblePairs === 0 ? 0 : Math.round((actualPairs / possiblePairs) * 100),
+  };
+}
+
+export type EstateVerdict = 'UNIFORM' | 'DRIFTED' | 'UNTRACKED AND DRIFTED' | 'UNPROVEN';
+
+export type EstateReading = {
+  verdict: EstateVerdict;
+  drift: SchemaDrift;
+  /** Tenant databases that record which migrations they have had. */
+  tenantsWithMigrationTracking: number;
+  /** The single sentence to put in front of the owner. */
+  why: string;
+  /** In order. */
+  nextSteps: string[];
+};
+
+/**
+ * Whether this estate can be migrated as one thing.
+ *
+ * `UNTRACKED AND DRIFTED` is the state 181 is in, and it is worse than either
+ * word alone: the databases differ AND nothing recorded how they came to
+ * differ, so there is no way to work out the right per-tenant starting point
+ * except by reading all 83.
+ *
+ * `UNPROVEN` is reserved for a census that cannot be believed — no tenants, or
+ * a table claiming to be in more databases than exist. Lane F's
+ * `livenessVerdict()` is allowed to answer UNPROVEN for the same reason and
+ * this follows it on purpose: a verdict that cannot say "I do not know" gets
+ * used to say "yes".
+ */
+export function readEstate(
+  census: TenantTableCensus,
+  tenantsWithMigrationTracking: number,
+): EstateReading {
+  const drift = schemaDrift(census);
+  const tracked = Number(tenantsWithMigrationTracking) || 0;
+
+  /* Judged from the raw census, not from `drift`: a table claiming to be in
+     more databases than exist is folded into `universal` by the time drift is
+     built, so asking drift would never see it. */
+  const impossible = Object.values(census?.tables || {}).some(
+    (present) => (Number(present) || 0) > drift.tenants,
+  );
+
+  if (drift.tenants <= 0 || drift.distinctTables === 0 || impossible || tracked > drift.tenants) {
+    return {
+      verdict: 'UNPROVEN',
+      drift,
+      tenantsWithMigrationTracking: tracked,
+      why: 'The census does not add up, so nothing can be concluded from it.',
+      nextSteps: ['Re-read the table inventory from the database and try again.'],
+    };
+  }
+
+  const drifted = drift.divergent.length > 0 || drift.leftovers.length > 0;
+
+  if (!drifted && tracked >= drift.tenants) {
+    return {
+      verdict: 'UNIFORM',
+      drift,
+      tenantsWithMigrationTracking: tracked,
+      why: 'Every customer database has the same tables and records what has been run on it.',
+      nextSteps: [],
+    };
+  }
+
+  const steps: string[] = [];
+  if (tracked < drift.tenants) {
+    steps.push(
+      `Give all ${drift.tenants} customer databases a migration record; ${drift.tenants - tracked} have none.`,
+    );
+    steps.push('Backfill each one from what it actually has, not from what it should have.');
+  }
+  if (drift.divergent.length > 0) {
+    steps.push(
+      `Decide, per table, whether the ${drift.divergent.length} uneven tables are wanted everywhere or nowhere.`,
+    );
+  }
+  if (drift.leftovers.length > 0) {
+    steps.push(
+      `Remove the ${drift.leftovers.length} left-over backup tables, or say in writing why they stay.`,
+    );
+  }
+
+  if (tracked === 0 && drifted) {
+    return {
+      verdict: 'UNTRACKED AND DRIFTED',
+      drift,
+      tenantsWithMigrationTracking: tracked,
+      why: 'The customer databases are not the same as each other, and nothing recorded how they got that way.',
+      nextSteps: steps,
+    };
+  }
+
+  return {
+    verdict: 'DRIFTED',
+    drift,
+    tenantsWithMigrationTracking: tracked,
+    why: 'The customer databases do not all have the same tables.',
+    nextSteps: steps,
+  };
+}
