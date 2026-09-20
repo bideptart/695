@@ -163,6 +163,27 @@ export interface TierInfo {
    * Role names in the platform's own list that mean this tier. Matched without
    * case, and with spaces, hyphens and underscores treated as the same thing,
    * because "SUB-ADMIN", "Sub Admin" and "sub_admin" have all been seen.
+   *
+   * WHICH BUILT-IN NAME MEANS WHICH TIER IS NOT OURS TO CHOOSE. The server
+   * decides it, and the server is the authority here — see
+   * default-api `dist/helpers/adminScope.js` on 181 (`effectiveScope`,
+   * `levelFitsRole`, `decideScopeChange`), mirrored in the source twin on 215
+   * at `mcm-repos/default-api/src/helpers/adminScope.ts`:
+   *
+   *   MANAGER    a LOCATION admin. Defaults to their own site, may be widened
+   *              to the whole company, and is refused a group-level scope
+   *              ("Groups are for group admins."). Only ADMIN and MANAGER may
+   *              set anybody's admin scope at all.
+   *   SUB-ADMIN  a GROUP admin. Always group level, refused a location or
+   *              company scope, and refused every identity action
+   *              (GROUP_IDENTITY_KEYS: delete, restore, suspend, reactivate,
+   *              and any edit carrying identity fields).
+   *
+   * Until 20 Sep 2026 these two were the wrong way round below — 'sub admin'
+   * sat under location_admin and 'manager' under department_admin — so the
+   * Default permissions screen based a location admin's tree on the SUB-ADMIN
+   * built-in and vice versa, proposing person-management to a role the server
+   * refuses it to, and withholding it from the role the server grants it to.
    */
   aliases: string[];
 }
@@ -185,7 +206,11 @@ export const TIERS: TierInfo[] = [
       'Runs one or more locations day to day: adds and removes people, sets up call handling, hands out numbers, connects other software, reads the reports.',
     boundary:
       'No spending and no changing the shape of the account — no buying numbers, no plan changes, no billing, no new locations.',
-    aliases: ['sub admin', 'subadmin', 'location admin', 'site admin', 'branch admin'],
+    /* 'manager' is here because the platform's built-in MANAGER *is* the
+       location admin on the server. 'department manager', 'team manager' and
+       'team lead' stay with department_admin below: the match is on the whole
+       flattened name, never a substring, so they are unaffected. */
+    aliases: ['manager', 'location admin', 'site admin', 'branch admin'],
   },
   {
     tier: 'department_admin',
@@ -195,8 +220,12 @@ export const TIERS: TierInfo[] = [
       'Runs one or more departments: their call handling, their opening hours, who is in them, and watching them work. Reads their reports and hears their recordings.',
     boundary:
       'Cannot create, delete or edit a person, cannot buy anything, and cannot connect other software.',
+    /* 'sub admin' / 'subadmin' are here because the platform's built-in
+       SUB-ADMIN *is* the group admin on the server, and "group admin" is the
+       word the server's own refusal messages use for it. */
     aliases: [
-      'manager',
+      'sub admin',
+      'subadmin',
       'department admin',
       'department manager',
       'group admin',
