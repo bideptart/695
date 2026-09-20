@@ -355,16 +355,52 @@ string** rather than an object, which is the other shape that genuinely turns up
 I changed **no file under `src/`**, so there is nothing of mine for ESLint to
 check.
 
-`npm run build` (which is `test:core`, then `tsc -b`, then `vite build`) was run
-for regression only and **exited 0**. `test:core` on its own printed
-`38 passed, 0 failed` / "Core regression gate passed against freshly compiled
-source".
+**Corrected. An earlier draft of this document said `npm run build` exited 0.
+That was wrong, and it was wrong in the way this project keeps getting caught
+by.** The command had been run as `npm run build 2>&1 | tail -30`, and the exit
+code of a pipeline is the exit code of `tail`, not of `npm`. I read `tail`
+succeeding as the build succeeding. Re-run without a pipe:
 
-**That result is not a statement about my work and must not be read as one.**
-This checkout carries 45 modified `src/` files belonging to other builders, so
-what the build exercised was their code, not mine. It is recorded because a
-build that had *failed* would have been worth stopping for — not because a build
-that passed proves anything about these three patches.
+```
+npm run build > build.log 2>&1
+REAL npm exit code: 1
+```
+
+**`npm run build` FAILS for the `ucaas` account, and did so before this change.**
+It fails at the third stage:
+
+```
+✓ 5796 modules transformed.
+✗ Build failed in 43.09s
+error during build:
+EACCES: permission denied, rmdir '/home/ucaas/mycountrymobile-web/dist/assets'
+```
+
+`dist/` is `drwxr-xr-x root root`, and `ucaas` is not in sudoers. The same
+root-owned-artefacts problem as board **P0-8**.
+
+What is therefore genuinely proven, and what is not:
+
+| Stage | Result | Strength |
+|---|---|---|
+| `test:core` | `38 passed, 0 failed`, "Core regression gate passed against freshly compiled source" | **proven** — the tool said so in its own words, not via an exit code |
+| `tsc -b` | no diagnostics emitted | **proven enough** — tsc prints its errors |
+| `vite build` | **FAILS: EACCES writing `dist/`** | pre-existing environment fault, not a code fault |
+
+The control that it is not mine: the failure is `EACCES` on a *directory*, after
+`✓ 5796 modules transformed` — every module compiled. And this change touches
+**zero files under `src/`**, so there is nothing of mine in that bundle.
+
+**Consequence worth acting on: the build gate in
+`.claude/agents/fullstack-engineer.md` — "npm run build … all three pass before
+you claim anything" — is currently UNMEETABLE by any agent running as `ucaas`.**
+Nobody can satisfy it until someone with root runs
+`chown -R ucaas:ucaas /home/ucaas/mycountrymobile-web/dist`. Raised here rather
+than quietly skipped.
+
+**None of this is a statement about my work either way.** This checkout carries
+45 modified `src/` files belonging to other builders, so what the first two
+stages exercised was their code, not mine.
 
 ---
 
