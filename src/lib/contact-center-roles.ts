@@ -1069,16 +1069,91 @@ export interface QueueAdminScope {
 
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** `cleanUuidList` from adminScope.ts, to the letter: trim, drop blanks and
-    non-uuids, de-duplicate, keep order. Restated rather than approximated so
-    the merged file has one rule and not two that disagree at the edges. */
-export const cleanQueueUuids = (list: unknown): string[] => {
+/** A MongoDB ObjectId as a string: exactly 24 hexadecimal characters. */
+const OBJECT_ID_LIKE = /^[0-9a-f]{24}$/i;
+
+/**
+ * **CORRECTION, 20 September 2026 — the right rule aimed at the wrong shape.**
+ *
+ * `cleanQueueUuids` was written as a restatement of `cleanUuidList` in
+ * `helpers/adminScope.js`, which accepts a dashed UUID and nothing else. That
+ * is correct for `location_uuids` and `group_uuids`, which are MySQL `sites`
+ * and group uuids. **It is wrong for a contact centre**, and it silently threw
+ * away every real queue id.
+ *
+ * A contact centre is a MongoDB document and its identity is its `_id`:
+ *
+ *   * `dist/models/QueueModel.js` on 181 declares no `uuid` field at all
+ *     (`grep -n uuid` finds only `company_uuid`, `user_uuid`, `site_uuid`,
+ *     `campaign_uuid` and three index lines; positive control `extension`
+ *     appears 3 times in the same file). So the `row.uuid || row._id` in
+ *     `TenantController.callQueueSeries` always falls through to `_id`.
+ *   * `dialplan_service.py` on 181 (`/opt/fs-xml-api-1.2.5`, the running
+ *     service) sets `sip_h_X-Queue = str(record["_id"])` at lines 6131 and
+ *     6316, and `sip_h_X-Queue = route_value` at 5787.
+ *   * The running switch agrees: `esl-manager` logged 177 `QUEUE CALL HANGUP
+ *     DETECTED ... Queue: 6aacf4017adc6367741233f6` and 34 `QUEUE CALL BRIDGE
+ *     DETECTED ... Queue: 6aab941a7adc636774859aa5` lines in 48 hours
+ *     (positive control `ESL` 72,703 lines, negative control 0).
+ *
+ * `6aacf4017adc6367741233f6` is 24 hex characters. `UUID_LIKE.test()` returns
+ * false for it. Left as it was, `effectiveQueueScope` would return `[]` for
+ * every SUPERVISOR and CONTACT-CENTER-ADMIN, `queueMode: "required"` would
+ * refuse the legitimate request as well as the attack, and the guard would
+ * look like it worked: **a 403 on the attack and a 403 on the control**. That
+ * is the failure this programme has written down six times.
+ *
+ * Both shapes are accepted because both are reachable: the ObjectId is what
+ * the data and the switch carry today, and a dashed uuid is what a queue would
+ * carry if one is ever added. Neither is guessed at — anything that is neither
+ * is still dropped.
+ */
+export const QUEUE_ID_LIKE = /^(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** Is this a contact-centre id of either shape the platform actually uses? */
+export const isQueueIdLike = (value: unknown): boolean =>
+  QUEUE_ID_LIKE.test(String(value ?? '').trim());
+
+/** The queue id shapes, as data, so a patch script and the tests read one rule. */
+export const QUEUE_ID_SHAPES = {
+  objectId: OBJECT_ID_LIKE.source,
+  uuid: UUID_LIKE.source,
+  /** What the live platform stores and the live switch carries today. */
+  liveShape: 'objectId' as const,
+  evidence:
+    'QueueModel.js declares no uuid field (control: extension 3); ' +
+    'dialplan_service.py sets sip_h_X-Queue = str(record["_id"]); ' +
+    'esl-manager logged Queue: 6aacf4017adc6367741233f6 (24 hex) 177 times in 48h, ' +
+    'control ESL 72,703 lines, negative control 0.',
+} as const;
+
+/**
+ * `cleanUuidList` from `adminScope.js`, to the letter and UNCHANGED: a dashed
+ * uuid or nothing. This is the rule for `location_uuids` and `group_uuids`,
+ * and it stays exactly as adminScope has it so the merged file has one rule
+ * for those two lists and not two that disagree at the edges.
+ */
+export const cleanSiblingUuids = (list: unknown): string[] => {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const item of list) {
     const value = String(item ?? '').trim();
     if (!value || !UUID_LIKE.test(value) || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+};
+
+/** Trim, drop blanks and ids of neither shape, de-duplicate, keep order. */
+export const cleanQueueUuids = (list: unknown): string[] => {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    const value = String(item ?? '').trim();
+    if (!value || !QUEUE_ID_LIKE.test(value) || seen.has(value)) continue;
     seen.add(value);
     out.push(value);
   }
@@ -1111,8 +1186,11 @@ export const normaliseQueueScope = (raw: unknown): QueueAdminScope | null => {
   if (!['company', 'location', 'group', 'queue'].includes(level)) return null;
   return {
     level: level as QueueAdminScope['level'],
-    location_uuids: level === 'location' ? cleanQueueUuids(source.location_uuids) : [],
-    group_uuids: level === 'group' ? cleanQueueUuids(source.group_uuids) : [],
+    /* The two sibling lists keep adminScope's UUID-only rule. Widening those to
+       accept an ObjectId would be the same mistake in the other direction:
+       `sites.uuid` and the group uuids are MySQL uuids and nothing else. */
+    location_uuids: level === 'location' ? cleanSiblingUuids(source.location_uuids) : [],
+    group_uuids: level === 'group' ? cleanSiblingUuids(source.group_uuids) : [],
     queue_uuids: level === 'queue' ? cleanQueueUuids(source.queue_uuids) : [],
   };
 };
@@ -1561,7 +1639,19 @@ export interface MonitorRequest {
 export interface MonitorDecision {
   ok: boolean;
   status: 200 | 401 | 403;
-  reason: 'allowed' | 'not-verified' | 'wrong-tenant' | 'role-may-not' | 'not-attached-to-queue';
+  /* `queue-unresolved` and `not-a-queue-call` were added by the S-3 correction.
+     They are kept as their OWN reasons rather than folded into
+     `not-attached-to-queue`, because "we could not tell" and "it is somebody
+     else's contact centre" need different answers from whoever reads the log:
+     the first is a switch problem to chase, the second is working as designed. */
+  reason:
+    | 'allowed'
+    | 'not-verified'
+    | 'wrong-tenant'
+    | 'role-may-not'
+    | 'not-attached-to-queue'
+    | 'queue-unresolved'
+    | 'not-a-queue-call';
   message?: string;
   audit: {
     capability: string;
@@ -1667,15 +1757,19 @@ export const decideMonitorAccess = (
 };
 
 /**
- * **STILL OPEN AFTER THIS LANE, named so the patch is not read as more than
- * it is.**
+ * **STILL OPEN ON THE LIVE SYSTEM, named so no patch is read as more than it
+ * is.** This constant describes `104.194.8.181` as it runs today, not this
+ * library: nothing in this programme has been deployed, so a supervisor of one
+ * contact centre can still monitor a call in another on the live platform.
  *
- * `decideMonitorAccess` refuses an AGENT outright, which closes the finding
- * lane L reported. It does NOT yet stop a supervisor of one contact centre
- * listening to a call in another, because socket-api is not told which queue
- * the target channel is in. Closing that needs esl-manager to return the queue
- * on `callcenter.monitor` — a change on the switch side, in the VoIP
- * engineer's lane, not this one.
+ * It also describes the TWO-ARGUMENT form of `decideMonitorAccess`, which is
+ * lane R's and is unchanged. That form honours `target_queue_uuid` when it is
+ * supplied and passes on the role alone when it is not — and nothing supplied
+ * it, which is exactly what the audit rejected.
+ *
+ * The three-argument form below takes a resolved queue fact and refuses when
+ * the queue cannot be established. See `resolveTargetQueue` and
+ * `MONITOR_QUEUE_RESOLUTION`.
  */
 export const MONITOR_QUEUE_NARROWING_IS_OPEN = true;
 
@@ -1694,6 +1788,367 @@ export const MONITOR_PROOF_REQUIRED = {
   why: 'Without the control, a refusal only proves the event stopped working.',
   needs: "Two handsets on a disposable tenant, and the owner's approval to place a call.",
   fired: false,
+} as const;
+
+/* ======================================================================== */
+/* CORRECTION S-3, 20 September 2026                                         */
+/* Queue-level authorization on the monitoring path                          */
+/* ======================================================================== */
+
+/**
+ * **Where the queue is resolved, and why it can only be resolved there.**
+ *
+ * The audit's sentence was exact: *role-level monitoring is not queue-level
+ * authorization*. Lane R narrowed monitoring by role and left the queue half
+ * open, because socket-api is not told which contact centre the target call is
+ * in. The browser names a call uuid or an agent extension. Nothing on the path
+ * names a queue. So nothing downstream could authorize by queue.
+ *
+ * It is resolvable, and in exactly one place: **esl-manager, off the live
+ * FreeSWITCH channel**. That is already where the tenant is proved, for the
+ * same reason — it is the only participant that can read the truth of the
+ * target channel rather than a claim about it.
+ *
+ * The chain, every link measured on 104.194.8.181 (`reliablesite`) on
+ * 2026-09-20:
+ *
+ *  1. `dialplan_service.py` (running service `/opt/fs-xml-api-1.2.5`, pid
+ *     3104258, started 2026-09-20 06:10:37) sets `sip_h_X-Queue` to the queue
+ *     document's `_id` — lines 6131 and 6316 `str(record["_id"])`, line 5787
+ *     `route_value`.
+ *  2. `/etc/freeswitch/scripts/callcenter-queue.lua` line 33 reads
+ *     `sip_h_X-Queue` into `queue_uuid`, line 45 `queue_key = queue_uuid`,
+ *     line 55 `cc_queue_call = "true"`, line 56
+ *     `session:setVariable("cc_queue_id", queue_key)`.
+ *  3. **The agent leg gets it too**, which is the leg monitoring targets:
+ *     `stamp_queue_bridge_vars` (line 242) runs
+ *     `uuid_setvar <bridge_uuid> cc_queue_id <queue_key>` on the bridged
+ *     channel, alongside `cc_queue_call`, `cc_agent` and `agent_extension`.
+ *  4. `esl-manager` already reads it: `variable_cc_queue_id` appears in its
+ *     running bundle at the queue-bridge and queue-hangup handlers, and it
+ *     logged 34 `QUEUE CALL BRIDGE DETECTED ... Queue: <id>` and 177 `QUEUE
+ *     CALL HANGUP DETECTED ... Queue: <id>` lines in 48 hours (positive
+ *     control `ESL` 72,703 lines in the same journal, negative control 0).
+ *  5. `MonitorController.monitorCall` in that same bundle already does
+ *     `sw.api("uuid_getvar", target.uuid + " sip_h_X-Domain")` to prove the
+ *     tenant. Reading `cc_queue_id` off the same channel is the same call with
+ *     a different variable name — no new transport, no new service, no second
+ *     queue system.
+ *
+ * **The live negative, stated rather than hidden.** At the time of writing the
+ * switch carried 22 channels and not one was a queue call, so `uuid_getvar
+ * <uuid> cc_queue_id` returned `_undef_` on every one of them. That is not a
+ * failure of the mechanism: on the four channels that had a tenant,
+ * `sip_h_X-Domain` returned a real domain (positive control) while an invented
+ * variable returned `_undef_` (negative control), so `_undef_` provably means
+ * "not set on this channel" and the 48 hours of queue-call log lines provably
+ * mean it is set on channels that are queue calls. A queue call had to be live
+ * to read it directly, and placing one is a real call, which this work order
+ * forbids.
+ */
+export const MONITOR_QUEUE_RESOLUTION = {
+  resolvedIn: 'esl-manager, MonitorController.monitorCall',
+  resolvedFrom: 'uuid_getvar <target channel uuid> cc_queue_id',
+  alsoRead: ['cc_queue_call', 'cc_queue_name'] as const,
+  setBy: '/etc/freeswitch/scripts/callcenter-queue.lua (caller leg line 56, agent leg via stamp_queue_bridge_vars line 250)',
+  originatesFrom: 'sip_h_X-Queue, set by dialplan_service.py to str(queue._id)',
+  idShape: 'objectId' as const,
+  /** The same place, and the same API call, that already proves the tenant. */
+  besideExistingCheck: 'sw.api("uuid_getvar", target.uuid + " sip_h_X-Domain")',
+  whyNotSocketApi:
+    'socket-api is handed a call uuid or an agent extension by the browser and has no ' +
+    'view of the switch. Asking it to authorize by queue would mean trusting a queue id ' +
+    'the browser supplied, which is not authorization.',
+  whyNotDefaultApi:
+    'default-api holds the role tree and the stored scope but is not on the monitoring ' +
+    'path at all. It mints the reach at socket-verify; it never sees the target call.',
+} as const;
+
+/**
+ * The raw channel facts esl-manager reads back, as data, so the decision can be
+ * tested here rather than only on a switch.
+ */
+export interface TargetChannelFacts {
+  /** `uuid_getvar <uuid> cc_queue_id`. `_undef_`, `-ERR ...`, '' all mean absent. */
+  cc_queue_id?: unknown;
+  /** `uuid_getvar <uuid> cc_queue_call`. The string "true" on a queue call. */
+  cc_queue_call?: unknown;
+  /** True when the `uuid_getvar` round trip itself failed (switch away, timeout). */
+  lookupFailed?: boolean;
+}
+
+export interface TargetQueueResolution {
+  /** Did we establish the queue fact at all? False means the lookup failed. */
+  resolved: boolean;
+  /** Is this call a contact-centre call? A direct dial is not. */
+  isQueueCall: boolean;
+  /** The contact centre, when there is one. */
+  queue_uuid: string | null;
+}
+
+/**
+ * FreeSWITCH's `uuid_getvar` answers for a variable that is not set with the
+ * literal `_undef_`, and for a channel that has gone with `-ERR No such
+ * channel!`. Both are strings and neither is a value. esl-manager already has
+ * a `varValue` helper that strips exactly these two; this is that rule,
+ * restated here so the decision can be tested without a switch.
+ */
+const channelVarValue = (raw: unknown): string => {
+  const value = String(raw ?? '').trim();
+  if (!value || value === '_undef_' || value.startsWith('-ERR')) return '';
+  return value;
+};
+
+/**
+ * Channel facts -> the queue fact the decision needs.
+ *
+ * `resolved: false` is reserved for a lookup that FAILED. A lookup that
+ * succeeded and found nothing is `resolved: true, isQueueCall: false` — a real
+ * answer, and a different one. Collapsing the two would turn a switch outage
+ * into "this is a direct call", which is the wrong kind of wrong.
+ */
+export const resolveTargetQueue = (
+  facts: TargetChannelFacts | null | undefined,
+): TargetQueueResolution => {
+  if (!facts || facts.lookupFailed === true) {
+    return { resolved: false, isQueueCall: false, queue_uuid: null };
+  }
+  const id = channelVarValue(facts.cc_queue_id);
+  const flag = channelVarValue(facts.cc_queue_call).toLowerCase();
+  /* The id is what authorizes. `cc_queue_call` is corroboration, not the test:
+     the lua sets both together, and an id present without the flag is still a
+     queue this caller must be entitled to. An id of the wrong SHAPE is treated
+     as no id, because a malformed value must never be compared against a
+     reach list and quietly matched. */
+  if (!id || !isQueueIdLike(id)) {
+    return { resolved: true, isQueueCall: flag === 'true', queue_uuid: null };
+  }
+  return { resolved: true, isQueueCall: true, queue_uuid: id };
+};
+
+export type MonitorQueueReason =
+  | 'allowed'
+  | 'company-wide'
+  | 'queue-unresolved'
+  | 'not-a-queue-call'
+  | 'not-attached-to-queue';
+
+export interface MonitorQueueDecision {
+  ok: boolean;
+  status: 200 | 403;
+  reason: MonitorQueueReason;
+  message?: string;
+  queue_uuid: string | null;
+}
+
+/**
+ * **The queue-level half. This is what the audit asked for.**
+ *
+ * Reach comes from `MonitorAuthz.queue_uuids`, which default-api mints at
+ * socket-verify from the caller's resolved system role and stored scope.
+ * `null` means company-wide.
+ *
+ *   company-wide reach            allowed, whatever the call is. An owner's
+ *                                 reach is not narrowed by a stale row, which
+ *                                 is the rule `effectiveScope` already applies.
+ *   narrow reach, unresolved      REFUSED. The switch could not say which
+ *                                 contact centre this is. A guard that cannot
+ *                                 see the queue must not pretend it did.
+ *   narrow reach, not a queue call REFUSED. A direct dial between two
+ *                                 colleagues belongs to no contact centre, so
+ *                                 it is in none of this caller's. This is the
+ *                                 possessive rule — *your* Contact Centres —
+ *                                 applied honestly rather than read as "any
+ *                                 call I cannot attribute is fair game".
+ *   narrow reach, queue in reach  allowed.
+ *   narrow reach, queue not in it REFUSED.
+ *
+ * Fail-closed throughout, for the reason on `decideMonitorAccess`: losing the
+ * ability to barge for a few minutes costs nobody anything.
+ */
+export const decideMonitorQueue = (
+  authz: MonitorAuthz | null | undefined,
+  resolution: TargetQueueResolution | null | undefined,
+): MonitorQueueDecision => {
+  const reach = authz?.queue_uuids;
+  if (!Array.isArray(reach)) {
+    /* null (or anything that is not a list) is company-wide reach. It is only
+       ever minted for ADMIN, SUPER-ADMIN and MANAGER. */
+    return { ok: true, status: 200, reason: 'company-wide', queue_uuid: resolution?.queue_uuid ?? null };
+  }
+  if (!resolution || resolution.resolved !== true) {
+    return {
+      ok: false,
+      status: 403,
+      reason: 'queue-unresolved',
+      message: 'We could not tell which contact centre that call is in, so it was not joined.',
+      queue_uuid: null,
+    };
+  }
+  const queueUuid = resolution.queue_uuid;
+  if (!queueUuid) {
+    return {
+      ok: false,
+      status: 403,
+      reason: 'not-a-queue-call',
+      message: 'That call is not in one of your contact centres.',
+      queue_uuid: null,
+    };
+  }
+  const allow = new Set(cleanQueueUuids(reach));
+  if (!allow.has(queueUuid)) {
+    return {
+      ok: false,
+      status: 403,
+      reason: 'not-attached-to-queue',
+      message: 'That contact centre is not one of yours.',
+      queue_uuid: queueUuid,
+    };
+  }
+  return { ok: true, status: 200, reason: 'allowed', queue_uuid: queueUuid };
+};
+
+/**
+ * Role first, then queue — the whole monitoring decision in one call.
+ *
+ * The order matters and is not cosmetic. An AGENT is refused on the role
+ * before any queue is read, so an agent who happens to be a member of the
+ * target's contact centre is still refused, and the refusal sentence they see
+ * is about their role rather than about a contact centre they might not know
+ * exists.
+ *
+ * `decideMonitorAccess` is left exactly as lane R wrote it and is still the
+ * role half; this composes it rather than replacing it.
+ */
+export const decideMonitorAccessWithQueue = (
+  authz: MonitorAuthz | null | undefined,
+  request: MonitorRequest | null | undefined,
+  resolution: TargetQueueResolution | null | undefined,
+): MonitorDecision => {
+  const roleDecision = decideMonitorAccess(authz, request);
+  if (!roleDecision.ok) return roleDecision;
+
+  const queueDecision = decideMonitorQueue(authz, resolution);
+  if (queueDecision.ok) {
+    return {
+      ...roleDecision,
+      audit: { ...roleDecision.audit, target_queue_uuid: queueDecision.queue_uuid ?? '' },
+    };
+  }
+  return {
+    ok: false,
+    status: 403,
+    reason: queueDecision.reason as MonitorDecision['reason'],
+    message: queueDecision.message,
+    audit: {
+      ...roleDecision.audit,
+      target_queue_uuid: queueDecision.queue_uuid ?? '',
+      outcome: 'refused',
+      reason: queueDecision.reason,
+    },
+  };
+};
+
+/**
+ * What the cross-queue proof has to look like, as data, so a report cannot
+ * quietly describe a weaker test than the one that was asked for.
+ *
+ * **A denial without an allow control proves only that something is broken.**
+ * Lane R's own test fixtures are the cautionary case: they used dashed uuids
+ * for queue ids, so every assertion passed against a `cleanQueueUuids` that
+ * would have dropped every real queue id on the platform. The control has to
+ * be of the same SHAPE as the thing, not merely of the same kind.
+ */
+export const CROSS_QUEUE_PROOF_REQUIRED = {
+  allowed: 'A SUPERVISOR of contact centre X emits call-monitor against a live call in X. Expect it to connect (200).',
+  denied: 'The same supervisor, same route, same request shape, emits call-monitor against a live call in contact centre Y. Expect 403 "That contact centre is not one of yours."',
+  crossTenant: 'The same supervisor against a live call in another company. Expect 403 wrong-tenant — already enforced today by esl-manager.',
+  shapeRule: 'Both queue ids must be real 24-hex ObjectIds, not dashed uuids. A dashed uuid would be dropped by cleanQueueUuids and BOTH halves would refuse.',
+  needs: 'Two live queue calls on a disposable tenant and two handsets. Placing them is a real call.',
+  fired: false,
+} as const;
+
+/* ======================================================================== */
+/* CORRECTION S-3 · Recordings — a separate surface, measured               */
+/* ======================================================================== */
+
+/**
+ * **Recordings are not a contact-centre route and never were.**
+ *
+ * Lane R's assertion 9.42 was right: no route on the 32-route contact-centre
+ * surface serves a recording. Playback is `/api/media/:uuid/:type/:file_name`
+ * on default-api, which fans out to `media-api`. So "recordings are still
+ * incomplete" is a question about a different surface with its own answer.
+ *
+ * **Measured on 181 on 2026-09-20, and it is no longer browser-only.** The
+ * P0-5 work is on disk AND running:
+ *
+ *   * `dist/routers/mediaRoute.js` mtime 2026-09-19 10:58:44, default-api
+ *     started 2026-09-20 07:46:18 — the process is newer, so this is what it
+ *     loaded. It carries `AuthMiddleware`, then
+ *     `RequirePermission("reports.action.call_recording_listen")` gated on
+ *     `params.type === "recording"`.
+ *   * `dist/controllers/Media/MediaController.js` `getMediaFile` refuses 403
+ *     when `req.auth.company_uuid !== params.uuid`.
+ *   * `dist/middlewares/PermissionGuard.js` mtime 2026-09-19 10:59:37 carries
+ *     `MCM_PERMISSION_FAILCLOSED_V1`: only the literal string `report` selects
+ *     report mode, anything else enforces.
+ *   * `media-api/dist/src/index.js` mtime 2026-09-20 08:18:16, media-api
+ *     started 2026-09-20 08:20:52 — also newer, also loaded. It carries
+ *     `MCM_MEDIA_PEER_GATE_V1`, which admits only a loopback TCP peer, so the
+ *     bypass round default-api is shut.
+ *
+ * **The allowed/denied pair, fired, from 215 against `api2.mycountrymobile.com`,
+ * with no credential and no account created:** the same route
+ * `/api/media/direct/:uuid/:type/:file_name`, the same request shape, one
+ * unauthenticated GET per type.
+ *
+ *   recording 401 · voicemail 401 · mms 401 · greeting 401 · prompt 401
+ *   fax 404 · video_recording 404
+ *
+ * The two 404s are the control that makes the five 401s mean something: the
+ * type guard let them through and the file simply is not there. An invented
+ * route on the same host returned 404 as well, so 404 is "reached, nothing
+ * here" and 401 is the guard refusing.
+ *
+ * **What is still open, and it is the S-3 question:** the reach is
+ * COMPANY-scoped. There is no queue in it anywhere. Within one company, any
+ * caller holding `call_recording_listen` can play back any recording — a call
+ * handled in a contact centre they do not supervise, or a private call that
+ * went through no contact centre at all.
+ *
+ * **It is expressible.** A queue-scoped recording rule needs a recording ->
+ * queue attribution, and one exists: `tenant-api/dist/schemas/Calls.js` on 181
+ * carries `queue_uuid` (3) and `recording` (2) on the same row, and
+ * `CallListRepository.js` carries `queue_uuid` 26 and `recording` 42 (negative
+ * control 0 in both). What is missing is that `mediaRoute` never consults it.
+ * Adding that is a new decision about a different surface, so it is written
+ * down here and NOT built: this package was told to add no features beyond
+ * closing what was rejected.
+ */
+export const RECORDING_SURFACE = {
+  isContactCentreRoute: false,
+  route: 'GET /api/media/:uuid/:type/:file_name (default-api) -> media-api',
+  browserOnly: false,
+  checks: ['AuthMiddleware', 'RequirePermission reports.action.call_recording_listen', 'company-ownership on the path uuid'] as const,
+  bypassClosed: 'media-api MCM_MEDIA_PEER_GATE_V1, loopback TCP peer only',
+  running: true,
+  runningEvidence:
+    'mediaRoute.js 2026-09-19 10:58:44 < default-api start 2026-09-20 07:46:18; ' +
+    'media-api index.js 2026-09-20 08:18:16 < media-api start 2026-09-20 08:20:52',
+  scope: 'company' as const,
+  queueScoped: false,
+  queueScopingIsExpressible: true,
+  queueScopingEvidence:
+    'tenant-api schemas/Calls.js carries queue_uuid and recording on one row ' +
+    '(queue_uuid 3, recording 2; CallListRepository queue_uuid 26, recording 42; negative control 0)',
+  firedProof: {
+    denied: { recording: 401, voicemail: 401, mms: 401, greeting: 401, prompt: 401 },
+    allowedPastTheGate: { fax: 404, video_recording: 404 },
+    control: 'an invented route on the same host returned 404',
+    host: 'api2.mycountrymobile.com, requested from 134.119.214.215',
+    date: '2026-09-20',
+  },
 } as const;
 
 export default decideContactCentreAccess;
