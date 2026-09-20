@@ -49,11 +49,24 @@ exports.MCM_PERSON_OFFICE_TRANSFER_V1 = MCM_PERSON_OFFICE_TRANSFER_V1;
 const text = (value) => String(value === null || value === undefined ? "" : value).trim();
 const upper = (value) => text(value).toUpperCase();
 
-/** The six keys a person's `settings` blob holds. Listed so that anything
-    assembling a transfer can be checked for never carrying them: /api/user/update
-    REPLACES the whole record, and this codebase has already erased a voicemail
-    greeting through exactly that shape. A transfer that never holds the settings
-    blob cannot destroy a voicemail PIN with it. */
+/* The keys a person's `settings` blob is KNOWN to hold. Fourteen, counted on
+   104.194.8.181 over the 4,166 records that have one:
+
+     display_number 4165  group 4165  operational_hours 4165  recording 4165
+     role 4165  voicemail_pin 4165  ai_call_monitoring 50  transcription 45
+     international_calling 11  away 1  profile_fields 1  ringtone 1
+     scim_external_id 1  vm_setting 1
+
+   NOT AN ALLOWLIST, and it must never become one. The rare keys are the
+   dangerous ones precisely because they are rare: a key on 4,165 records is
+   missed the day it vanishes, a key on ONE record is missed in six months. And
+   `international_calling` is the only per-person key the switch reads, so
+   erasing it changes who can call abroad for eleven real people.
+
+   A transfer's defence is ABSENCE, not preservation: it never holds this blob,
+   and it writes users.site_uuid as a named column, never through a
+   full-record path. That is stronger than an allowlist because it cannot go
+   out of date when a fifteenth key appears. */
 exports.PERSON_SETTINGS_KEYS = [
     "role",
     "group",
@@ -61,6 +74,14 @@ exports.PERSON_SETTINGS_KEYS = [
     "voicemail_pin",
     "display_number",
     "operational_hours",
+    "ai_call_monitoring",
+    "transcription",
+    "international_calling",
+    "away",
+    "ringtone",
+    "vm_setting",
+    "profile_fields",
+    "scim_external_id",
 ];
 
 /** Roles that administer people at all. The same three as helpers/roleGuard.js. */

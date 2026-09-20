@@ -598,8 +598,31 @@ export interface TransferDecision {
   message: string;
 }
 
-/** The six keys a person's `settings` blob holds. Listed so the tests can
- *  prove a transfer request carries none of them. */
+/**
+ * The keys a person's `settings` blob is KNOWN to hold. Fourteen, measured on
+ * 104.194.8.181 across the 4,166 records that have one:
+ *
+ *   role 4165   group 4165   recording 4165   voicemail_pin 4165
+ *   display_number 4165      operational_hours 4165
+ *   ai_call_monitoring 50    transcription 45   international_calling 11
+ *   away 1   ringtone 1   vm_setting 1   profile_fields 1   scim_external_id 1
+ *
+ * THIS LIST IS NOT AN ALLOWLIST AND MUST NEVER BECOME ONE. It exists so the
+ * tests can name what would be lost; it is not the set of keys anything
+ * preserves. The rare keys are the dangerous ones, exactly because they are
+ * rare: a key on 4,165 records is missed within a day of vanishing, and a key
+ * on ONE record is missed in six months. `international_calling` is the only
+ * per-person key the switch itself reads, so erasing it changes who can call
+ * abroad, on a real call path, for eleven real people.
+ *
+ * A transfer's defence is not preservation but ABSENCE: it never holds the
+ * settings blob at all, and it writes `users.site_uuid` as a named column
+ * rather than through any full-record path. That is strictly stronger than any
+ * allowlist, because it cannot be out of date. The tests assert both — that
+ * none of these fourteen appears, AND that the string "settings" appears
+ * nowhere in the request or the audit record, which catches a fifteenth key
+ * nobody has measured yet.
+ */
 export const PERSON_SETTINGS_KEYS = [
   'role',
   'group',
@@ -607,6 +630,14 @@ export const PERSON_SETTINGS_KEYS = [
   'voicemail_pin',
   'display_number',
   'operational_hours',
+  'ai_call_monitoring',
+  'transcription',
+  'international_calling',
+  'away',
+  'ringtone',
+  'vm_setting',
+  'profile_fields',
+  'scim_external_id',
 ] as const;
 
 /** Roles that administer people at all. Same three as `helpers/roleGuard.js`. */
