@@ -178,6 +178,57 @@ first office row silently stops recording for 8 tenants) — both stand.
 
 ---
 
+## CORRECTION — admin scope has NO PERSISTENCE ANYWHERE
+
+Found while verifying a lane's claim for the final register. It corrects **two**
+statements, in opposite directions, and it changes the size of the work.
+
+**The measurement**, all on 181 with controls:
+
+| Where I looked | Result |
+|---|---|
+| `admin_scope` as a column on `users` | **0** (control: `settings` → 1) |
+| `admin_scope` as a column in **any** database | **none** |
+| `admin_scope` as a **table** | **none** |
+| `location_uuids` / `group_uuids` / `site_uuids` as a column anywhere | **none** |
+| Inside `users.settings` JSON | **0** (control: `settings.recording` → 4,165) |
+| Inside `custom_roles.permission` | **0** (control: 16 rows exist) |
+| Any column named `%scope%` or `%_uuids` | **none** |
+| All **seven** JSON/text columns on `users` | **none** (control: the same LIKE finds `recording` in 4,165) |
+
+`adminScope.js` reads the lists off `source` — the **request** — and the
+"both are written back" in its own comment refers to `withSiteAlias` writing both
+*names* into the same in-memory object, not to any database.
+
+**So an administrator's scope is computed from what the request carries and is
+never stored.**
+
+### What this corrects
+
+**1. Board row P1-4 says "Scoping an administrator to one location — saved, never
+enforced." It is NOT saved either.** It is neither saved nor enforced. The row
+understated it.
+
+**2. Lane R concluded `queue_uuids` "needs no DDL and no backfill — a code change
+only."** That rested on `admin_scope` being empty on all 4,185 users. The stronger
+truth inverts the conclusion: **there is nothing to add a field to.** A scope
+store has to exist before `queue_uuids` can live in it.
+
+**My own first query was wrong in a way worth recording**: `SELECT COUNT(*) …
+WHERE admin_scope IS NOT NULL` returned **empty, not 0**, because the column does
+not exist. Empty is an error, not a finding — and the negative control returned
+empty too, so the pair proved nothing until I checked whether the column existed
+at all. A zero and a blank are different answers.
+
+### Consequence for the programme
+Persisting administrator scope is a **prerequisite** for Regional Admin, Contact
+Center Admin scoping, and the owner's requirement that *"all lists, searches,
+reports and exports respect the administrator's scope."* It is a schema change
+plus a write path plus a read path — not a field added to an existing store.
+**Owner decision on sizing; recorded here rather than assumed away.**
+
+---
+
 ## CONFIRMED — the corrected documentation, commit `1055810`, 20 Sep 2026
 
 **The first CONFIRMED on this project.** Marked by an independent auditor, not by
