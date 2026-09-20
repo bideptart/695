@@ -225,6 +225,68 @@ under an "off" policy.
 | **Control** | The four existing recordings on this tenant from 18 Sep, with durations 3–6s against talk times 16–19s |
 | **Negative control** | Set the person's recording OFF, keep the company unlocked, call again — expect `mode: "off"` and **no** recording file |
 
+### Additions required before approval (all five now included)
+
+**1. Exact before-values, and why they must be RE-CAPTURED at run time.**
+
+Current values, read 10:4x UTC 20 Sep:
+
+```
+company  mcm_1788249250757.company_settings section='recording'
+  {"apply": true, "locked": true, "override": true,
+   "automatic": {"label":"All","value":"all","enabled":true, ...},
+   "on_demand": {"enabled": false, ...}}
+
+person   mycountrymobile_db.users 97f6ac8b-ea68-4bd6-84d3-2daf630bef75
+  {"automatic": {"label":"All","value":"all","enabled":false, ...},
+   "on_demand": {"enabled": false, ...}}
+```
+
+**The existing backup at `/root/recording-backup-20260920-062516/` is STALE and
+MUST NOT be used to restore.** It holds `apply:false, locked:false,
+override:false`; the live rule is now `apply:true, locked:true, override:true` —
+the owner changed it after that backup was taken. Restoring from it would have
+silently left the company in a different state from where it started. This is
+exactly why before-values are re-captured at run time and never assumed.
+
+So step 1 of the test is: capture both values fresh into
+`/root/recording-test-<UTC timestamp>/`, print them, and build the restoration
+statements **from that capture**, not from any earlier file or from this document.
+
+**2. Policy cache — wait at least 60 seconds after each settings change.**
+`CALLING_RULES_CACHE_SECONDS = 60` (`dialplan_service.py:1656`), and nine caches
+key off it, including `_effective_recording_cache` and `_user_policy_cache`. A
+call placed sooner can resolve against the **previous** values and produce a
+result that looks like a failure but is a stale cache. **Wait 75 seconds** and
+record the wall-clock time of both the change and the call.
+
+**3. One call UUID linking log, CDR and recording file.** Capture the channel
+UUID and assert the same identifier appears in all three places, so the evidence
+is about one call and not three coincidences:
+
+| Where | Field |
+|---|---|
+| Journal | `Channel-Call-UUID` / `Unique-ID` on the dialplan request |
+| CDR | `call_history.xml_cdr_uuid` (and `bridge_uuid` for the b-leg) |
+| Recording | `call_history.recording_file`, and the object actually retrievable |
+
+A `recording policy resolved` line with no matching CDR row proves the resolver
+ran, **not** that this call was recorded.
+
+**4. Restoration proof, as an assertion and not a claim.** After the test,
+re-read both values and assert **byte-equality against the run-time capture**,
+printing both. The test is not complete until that assertion passes. If it fails,
+say so loudly rather than retrying — a half-restored live setting is worse than
+an unrun test. Also re-assert that **nothing else on either record changed**: the
+person row carries greetings, forwarding, holidays and closed-hour action, and
+this platform has already erased a voicemail greeting through a careless
+full-record write.
+
+**5. The negative-control call needs its OWN separate approval.** It is a second
+real call through a real carrier and a second live settings change. It is **not**
+covered by approving the first. Propose it separately, after the first has run and
+been read.
+
 ### What it would and would not prove
 
 **Would prove:** the person tier is read and decides, which is exactly what P1-9
