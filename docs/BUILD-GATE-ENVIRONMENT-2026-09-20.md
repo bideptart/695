@@ -290,6 +290,57 @@ chown -R ucaas:ucaas /home/ucaas/mycountrymobile-web/dist \
 
 I did not attempt to work around the permission, and I have not run this.
 
+#### That scope is too narrow, and I only found out afterwards
+
+The scope was agreed on what was known at the time. Measured properly since,
+the checkout holds **2,424 root-owned entries** outside the worktrees:
+
+| Directory | Root-owned entries |
+|---|---|
+| `backend-patches` | 1,570 |
+| `dist` | 552 |
+| `src` | 163 |
+| `src.bak-reconcile-20260918-045457` | 101 |
+| `tests` | 15 |
+| `docs` | 15 |
+| `public` | 3 |
+| `scripts` | **2** |
+| `deliverables` | 2 |
+| `.claude` | 1 |
+
+Control for that sweep: it returns **0** against `.git/objects`, which is
+all-`ucaas`, and non-zero against `dist`, which is not. It can see both answers.
+
+**The two in `scripts/` matter more than their number suggests. One of them is
+`scripts/deploy-frontend.sh` itself** — `-rwxr-xr-x root:root` in the main
+checkout, which is board **P0-7**'s blocker:
+
+```
+$ stat -c '%A %U:%G %n' /home/ucaas/mycountrymobile-web/scripts/deploy-frontend.sh
+-rwxr-xr-x root:root /home/ucaas/mycountrymobile-web/scripts/deploy-frontend.sh
+```
+
+**So the fix in this branch cannot land in the main checkout under the approved
+scope.** Merging this branch requires git to rewrite that file in the working
+tree, and `ucaas` cannot. The hand-back would sit in GitHub and never reach the
+script that is actually run.
+
+Recommended instead — the whole checkout, which is what
+`scripts/git-commit-nonroot.sh` already recommends in its own header:
+
+```bash
+chown -R ucaas:ucaas /home/ucaas/mycountrymobile-web
+```
+
+This is raised rather than assumed. The narrower command above is still correct
+as far as it goes; it just does not go far enough to land this change.
+
+**Also worth the owner's attention: board P0-8 is understated.** It records
+"153 of 1,447 files under `src/`". Re-measured today: **156 of 1,453** — it has
+not been shrinking. The two examples P0-8 names have since been repaired
+(`src/router/index.tsx` is `ucaas`-owned now), so the row is being worked
+around file by file rather than fixed.
+
 ### 2. The cure. **APPROVED, and widened for a reason found after the decision.**
 
 Approved: `deploy-frontend.sh` hands the build directory back. Done — a new
