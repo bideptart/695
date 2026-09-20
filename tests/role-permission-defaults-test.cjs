@@ -78,10 +78,28 @@ t('no rule grants nobody', RULES.every((r) => r.tiers.length > 0));
 
 console.log('  --- reading the platform\'s role names ---');
 t('ADMIN is recognised', tierForRoleName('ADMIN') === 'company_admin');
-t('SUB-ADMIN is recognised', tierForRoleName('SUB-ADMIN') === 'location_admin');
-t('the same name with a space is the same role', tierForRoleName('Sub Admin') === 'location_admin');
-t('and with an underscore', tierForRoleName('sub_admin') === 'location_admin');
-t('MANAGER is recognised', tierForRoleName('MANAGER') === 'department_admin');
+/* These four expected the opposite until 20 Sep 2026, and the old expectation
+   was wrong — it was written from the frontend's alias table rather than from
+   the server that decides. On 181, default-api `dist/helpers/adminScope.js`
+   (and its source twin on 215) gives SUB-ADMIN a group scope and refuses it a
+   location or company one, and gives MANAGER a location scope, refuses it a
+   group one, and lets it set other people's scope. So SUB-ADMIN is the
+   department/group tier and MANAGER is the location tier, not the reverse. */
+t('SUB-ADMIN is the group admin, as the server has it', tierForRoleName('SUB-ADMIN') === 'department_admin');
+t('the same name with a space is the same role', tierForRoleName('Sub Admin') === 'department_admin');
+t('and with an underscore', tierForRoleName('sub_admin') === 'department_admin');
+t('MANAGER is the location admin, as the server has it', tierForRoleName('MANAGER') === 'location_admin');
+/* The guard that stops the pair silently crossing over again: the reach each
+   built-in name resolves to must be the reach default-api's adminScope helper
+   actually enforces for that name. */
+t('so a MANAGER reaches a location, the way the server scopes them',
+  tierInfo(tierForRoleName('MANAGER')).scope === 'location');
+t('and a SUB-ADMIN reaches departments only, the way the server scopes them',
+  tierInfo(tierForRoleName('SUB-ADMIN')).scope === 'department');
+/* The match is on the whole name, never a substring, so the longer names that
+   merely contain "manager" are not dragged along with the built-in MANAGER. */
+t('a department manager is still a department admin', tierForRoleName('Department manager') === 'department_admin');
+t('and so is a team lead', tierForRoleName('team lead') === 'department_admin');
 t('AGENT is recognised', tierForRoleName('AGENT') === 'agent');
 t('a Supervisor is recognised', tierForRoleName('Supervisor') === 'supervisor');
 t('a plain user is recognised', tierForRoleName('User') === 'user');
