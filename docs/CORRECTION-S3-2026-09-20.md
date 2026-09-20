@@ -8,7 +8,7 @@ and the real test runs.
 Branch: `security/correction-s3-queue-authz-20260920`
 Remote: `origin` → `https://github.com/bideptart/mycountrymobile-web.git`
 Base: `204d0f60` (lane R tip, which carries lane L's `2a5a7e4b`)
-Tip: `f4d9fa8d`
+Tip: `b631ff37` (the commit that adds this file; the bundle was remade after it)
 
 ---
 
@@ -464,9 +464,9 @@ Git bundle, made this session, verified, complete history:
 
 ```
 /tmp/claude-1001/-home-ucaas-mycountrymobile-web/985bc836-0c95-476a-ad3c-f80cea01ca92/scratchpad/correction-s3-2026-09-20.bundle
-sha256  fe907accd95619521cc9c0c574a328cd6218a7757094bf5d89dbe1d75f2f25a6
-ref     f4d9fa8de4715e1d63c1f9fe5fc1ad4a367e93b7 refs/heads/security/correction-s3-queue-authz-20260920
-size    75,475,646 bytes
+sha256  219bb5a19915556d1140edabc4e1026eb3389b948e716524e2405e16b828e4af
+ref     b631ff37be82c16be794bf9e0e5df3eba35f0366 refs/heads/security/correction-s3-queue-authz-20260920
+size    75,494,912 bytes
 ```
 
 It is not committed into the repository: a bundle of a branch, stored inside that
