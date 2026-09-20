@@ -178,6 +178,48 @@ first office row silently stops recording for 8 tenants) — both stand.
 
 ---
 
+## CORRECTION — the settings blob has FOURTEEN keys, not six. My briefs said six.
+
+Caught by lane S and confirmed. I had told several lanes the person's `settings`
+blob holds six keys, and used that figure to size the blast radius of a careless
+full-record write. It is wrong, and **the eight I omitted are the dangerous ones.**
+
+Measured across all 4,166 records with a settings blob on 181:
+
+| Key | Rows | | Key | Rows |
+|---|---:|---|---|---:|
+| `role` | 4165 | | `ai_call_monitoring` | 50 |
+| `group` | 4165 | | `transcription` | 45 |
+| `recording` | 4165 | | **`international_calling`** | **11** |
+| `voicemail_pin` | 4165 | | `away` | 1 |
+| `display_number` | 4165 | | `ringtone` | 1 |
+| `operational_hours` | 4165 | | `vm_setting` | 1 |
+| | | | `profile_fields` | 1 |
+| | | | `scim_external_id` | 1 |
+
+**Why the rare keys matter MORE, not less.** A key on 4,165 records is noticed the
+day it vanishes. A key on **one** record vanishes in silence. And
+**`international_calling` is the only per-person key the switch actually reads** —
+erasing it changes who may call abroad, on a real call path, for 11 real people.
+
+**Consequence: do not allowlist.** A full-record write must carry back every key
+it did not set, not a named list. Lane S reached this independently and
+allowlisted nothing. Lanes P and T were briefed with the wrong figure and have
+been corrected.
+
+### Two further corrections from lane S, measured against the real builders
+- **`dnd` IS owned by My Phone** (`dnd: callRules?.doNotDisturb === true`). The key
+  that screen must not touch is **`status`** — the presence. Posting it once moved
+  agents' queue rows to **On Break**.
+- **The stale save is real and closed nowhere.** Every screen builder starts from
+  the record as it was minutes ago, so Save writes that stale copy over whatever
+  changed since. **Nothing is deleted, so no erasure guard fires** — the
+  protections built this weekend would not catch it. `rebaseOwnedKeys` is built and
+  tested on `build/lane-s-build-and-isolation-20260920` and **no screen re-reads
+  before sending**, so nothing uses it yet. OPEN.
+
+---
+
 ## CORRECTION — admin scope has NO PERSISTENCE ANYWHERE
 
 Found while verifying a lane's claim for the final register. It corrects **two**
