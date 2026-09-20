@@ -220,7 +220,53 @@ been corrected.
 
 ---
 
-## CORRECTION — admin scope has NO PERSISTENCE ANYWHERE
+## ⚠️ WITHDRAWN — "admin scope has no persistence anywhere" was MY error
+
+**I was wrong. Lane R was right. This is a correction of my own correction, and
+the third time today a well-formed search aimed at the wrong shape has caught me.**
+
+**What I did wrong.** I searched for `$.location_uuids` at the **top level** of
+`users.settings`. The documented path is **nested**: `adminScope.js`'s own header
+says `users.settings.admin_scope = { level, location_uuids, group_uuids }`. My
+query looked one level too shallow, returned 0, and I read that as "no storage
+exists". I then wrote a correction claiming P1-4 understated the problem and that
+lane R's conclusion inverted. **Both of those claims were mine and both are
+withdrawn.**
+
+**The correct measurement**, at the right path with working controls:
+
+| Query | Result |
+|---|---|
+| `settings.admin_scope` | **0** users |
+| `settings.admin_scope.level` | **0** |
+| `settings.admin_scope.location_uuids` | **0** |
+| **positive control** `settings.recording` | **4,165** |
+| **negative control** `settings.zzz_invented` | 0 |
+| files in `default-api/dist` mentioning `admin_scope` | **4** |
+
+**So the storage location is defined, the code reads and writes it, and not one
+of 4,166 users has a scope set.** That is lane R's original finding, stated
+correctly.
+
+**Consequences, restored:**
+- **Lane R's conclusion stands:** `queue_uuids` needs **no DDL and no backfill** —
+  it is a key in an existing JSON column, and there is nothing to migrate.
+- **P1-4 stands as written**: scoping is *saved-capable, never used, never
+  enforced*. My "not saved either" was wrong.
+
+**Why this keeps happening, recorded as a rule rather than an apology.** Three
+times today: a top-level JSON path where the key was nested; `did_numbers.settings`
+where the routing lives in `forward_call_actions`; and a `COUNT(*)` on a column
+that does not exist returning **blank**, which is an error and not a zero. In all
+three the *query form* was fine and the *shape* was wrong. **A control must share
+the shape of the thing whose absence is claimed — same column, same nesting depth,
+same table — and a blank is never a zero.**
+
+---
+
+## SUPERSEDED — the original text of that correction follows, for the record
+
+
 
 Found while verifying a lane's claim for the final register. It corrects **two**
 statements, in opposite directions, and it changes the size of the work.
