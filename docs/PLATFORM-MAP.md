@@ -18,8 +18,21 @@ tenant databases placed **12,008 calls in 7 days**, the busiest six running
 750–1,250 each. The owner confirmed regardless.
 
 **What this changes**
-- A cross-tenant or destructive proof MAY be fired against a tenant. Say which
-  tenant and why.
+- **Staging does NOT mean unrestricted deletion.** A destructive or cross-tenant
+  proof is permitted **only** against an **approved disposable account and
+  approved disposable data**, named in advance, with the owner's agreement. It is
+  not a general licence to delete. State the tenant, the rows, why no
+  non-destructive proof would do, and clean up afterwards — the location-tier
+  lane is the worked example: a site with **0 users and 0 numbers**, controls run
+  first, one row inserted, read back, deleted, and the side effect on the
+  auto-increment counter disclosed.
+- **Real calls, real charges and deployments are NOT covered by this and still
+  need the agreed approval each time.** Calls connect through real carriers to
+  real numbers, DIDs are genuinely billed (11 nightly), SMS reaches real handsets
+  and 10DLC registration is a real submission. "No real customers" does not mean
+  "no real-world effects".
+- **Anything not explicitly approved stays read-only.** If in doubt, prove it
+  from a read and say what a destructive proof would have added.
 - Do not build compatibility shims or migrations to preserve existing rows.
   Prefer the correct model; note the migration that would be needed.
 - Blast-radius numbers are still worth measuring — they size a change — but they

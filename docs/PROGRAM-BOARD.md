@@ -298,7 +298,16 @@ manage-a-main-line, differences-between-departments-contact-centers.
 Three questions the parity work could not answer. Answered by the owner, recorded
 here so no builder re-opens them.
 
-### D-1. "Apply to everyone" means EVERYONE, including people who already chose
+### D-1. ⛔ SUPERSEDED — DO NOT IMPLEMENT
+
+**This section describes a bulk overwrite that was REJECTED. It is kept only as
+a record of how the decision moved. Nothing in it is to be built.** The governing
+rule is R-1/R-2 above: the person's own exception wins unless locked, and
+*default*, *lock* and *required value* are three separate instructions. Lane H
+has shipped the overwrite planner **unwired**, with its behavioural switch
+defaulting to `keep`, so a careless caller changes nothing.
+
+#### (historical) "Apply to everyone" means EVERYONE, including people who already chose
 
 **Owner: "apply to everyone."** Today an admin ticking apply-without-lock reaches
 only people who never set a preference; anyone who already chose keeps theirs.
@@ -316,7 +325,7 @@ the defect this entire programme exists to remove.
 The owner was shown both options in plain terms and picked (b) — so this is a decision on record, not a builder's preference. **(b) also matches the words already on the screen**, and it is the only option
 where a person's own setting page is not lying to them afterwards.
 
-**Two consequences that must ship with it.** A push is a bulk write to many
+**(historical — these were the conditions had it shipped; it did not.)** A push is a bulk write to many
 person records, and `/api/user/update` replaces the whole record — so it must use
 the safe full-record echo (`src/lib/person-profile-fields.ts` is the worked
 example) or it will erase greetings, forwarding and holidays across the company.
@@ -373,19 +382,19 @@ close carries a control.
 
 ### Corrections this round forced
 
-- **The Office Policy screen IS linked** — two links, one in the deployed production chunk. My earlier "unreachable" was wrong. And `site_policy_sections` has `AUTO_INCREMENT=4` on 0 rows: **three rows were created and deleted**. The tier was tried and abandoned, not ignored.
+- **The Office Policy screen IS linked** — two links, one in the deployed production chunk. My earlier "unreachable" was wrong. ~~And `site_policy_sections` has `AUTO_INCREMENT=4` on 0 rows: three rows were created and deleted. The tier was tried and abandoned, not ignored.~~ **DISPROVED, later the same day.** A raw scan of the MySQL binlogs on 181 — which reach back past the table's own `CREATE` — found **zero row events for `site_policy_sections`, ever**. Controls: `company_profile_history` shows exactly its three INSERT events, and a deliberate proof row appeared as one INSERT plus one DELETE. So `AUTO_INCREMENT=4` records **three save transactions that allocated ids and rolled back** — the saves FAILED. The screen was used, the save errored, nobody tried again. The historical reading is kept above, struck through, because it was reported to the owner and should not silently vanish.
 - **The office branch has still never executed.** `operational-hours policy resolved` **0**, `display-number policy resolved` **0** over 14 days / 282,749 lines, control **130,192**. The screen saves; the switch has never obeyed it.
 - **Holiday diversions are 141, not the 282 I reported.** My count double-matched a follow-on log line.
 - **`fs-configuration-manager` source was never missing** — it is `fs-configuration-**api**` on 215, three checkouts. Identity proven: `ivr_option` 5 and `skill` 0 match the deployed binary exactly, control `func ` 57. That `skill` 0 **is** the row-37 defect in source form. Third naming false negative on this project.
 - **The audit trail records successes only.** `AuditTrail.js:49` returns early outside 2xx, and `company_audit_logs` has **no outcome column** (control: 13 columns). The one audited read it was built for logged **0** rows against **661** 302-redirects.
-- **Permission data cannot express the owner's role model.** AGENT = MANAGER = SUB-ADMIN byte-identical; ADMIN differs from MANAGER in 2 leaves; **17 of 82 companies** have no agent/manager distinction. Enforcing the ~100 report-mode guards cannot work until that is migrated.
-- **SUPERVISOR is smaller than feared** — behaviour already implemented across 8 live files; only the `roles` row is missing, and **0 people** need backfilling.
+- **Permission data cannot express the owner's role model.** AGENT = MANAGER = SUB-ADMIN byte-identical; ADMIN differs from MANAGER in 2 leaves. **The "17 of 82 companies" framing is misleading and is corrected here:** `roles` holds **4 rows, all `company_uuid = 'PREDEFINED'`** — one shared set every company uses — so this is not a property of 17 companies, it is one shared definition affecting all of them. Any per-company variation lives in `custom_roles` (16 rows) and `role_features` (51 rows), not `roles`. Enforcing the report-mode guards cannot work until the shared trees are migrated.
+- **SUPERVISOR is smaller than feared, but is BLOCKED on a missing structure.** The behaviour is implemented across 8 live files and **0 people** need backfilling — but lane G found **no `call_queues` table in any of the 83 tenant databases** (controls: `ring_groups` 83, `call_history` 83), and no `callcenter.conf.xml` in FreeSWITCH (control: 33 config files present). A call queue here is a **reporting dimension, not a team with members**. Since the reference product scopes Supervisor to contact centres, Supervisor **and Contact Center Admin** are blocked on a structure that does not exist — a missing *structure*, not a missing row.
 
-### Owner decisions outstanding
+### Owner decisions — ALL THREE ANSWERED, none outstanding
 
-1. **"Apply to everyone" without locking only reaches people who never chose.** Default, or rule? Both deployed implementations do the former; three tests now pin it so nobody changes it silently.
-2. Whether a colleague may see and disconnect another person's CRM integration.
-3. Current-identity vs snapshot semantics for meeting history (row 20) — coherent today, just undecided.
+1. **"Apply to everyone" without locking only reaches people who never chose.** **ANSWERED: that is correct and stays.** It matches the reference product. What an admin needs in addition is the **lock** — see R-1/R-2. Lane B's three tests protect this behaviour; leave them alone.
+2. **May a colleague see or disconnect another person's CRM integration?** **ANSWERED: no.** Built in lane H. Note the real hole turned out to be a **write**, not a read, and it crosses tenants.
+3. **Meeting history: current identity or a snapshot?** **ANSWERED: current identity, no build.** The platform already resolves identity at read time everywhere — 0 of 867 rows store a name, control 300 store a uuid. Row 20 closes as working.
 
 ---
 
