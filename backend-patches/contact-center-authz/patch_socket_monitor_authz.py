@@ -61,12 +61,31 @@ hiccup must not lock a whole company out of their own shift buttons. Losing
 the ability to barge for a few minutes costs nobody anything. Letting an agent
 barge into a colleague's call because a lookup failed is the whole finding.
 
-WHAT IS STILL OPEN AFTER THIS
------------------------------
-This refuses an AGENT outright. It does NOT stop a supervisor of one contact
-centre listening to a call in another, because socket-api is not told which
-queue the target channel is in. Closing that needs esl-manager to return the
-queue on `callcenter.monitor` — switch-side work, in the VoIP lane.
+WHAT THIS HALF DECIDES, AND WHAT IT DOES NOT (corrected 20 September 2026)
+--------------------------------------------------------------------------
+It refuses an AGENT outright, which closes the finding lane L reported, and it
+CARRIES the caller's contact-centre reach to the one participant that can
+resolve the target's queue.
+
+It does not decide the queue itself, and V1's attempt to was inert: it checked
+`data.queue_uuid || data.target_queue_uuid` and nothing ever set either. The
+audit was right to call S-3 partial on exactly that. socket-api is handed a call
+uuid or an agent extension by the browser and has no view of the switch, so any
+queue id it could see would be one the browser chose, which is not
+authorization. It now DELETES any queue the browser did send, so a caller
+cannot talk past the resolver by naming one of their own.
+
+The queue decision is made in esl-manager, off the live channel, beside the
+tenant proof it already does. See patch_esl_monitor_queue.py, which is the
+third half and lands with these two.
+
+  1. default-api   mints `monitor` on socket-verify   ]  this script
+  2. socket-api    forwards it as `monitor_scope`     ]
+  3. esl-manager   resolves cc_queue_id and refuses   ]  the other script
+
+Applying 3 without 1 and 2 refuses everybody, because a missing `monitor_scope`
+fails closed. Applying 1 and 2 without 3 leaves the queue half open, which is
+where lane R stopped.
 
 NOT PROVED BEHAVIOURALLY, AND MUST NOT BE MARKED CONFIRMED
 ----------------------------------------------------------
@@ -109,7 +128,7 @@ MARKER = "MCM_MONITOR_AUTHZ_V1"
 # --------------------------------------------------------------------------
 SOCKET_ANCHOR = r'data.type = \"call-monitor\";\n            delete data.endpoint_override;'
 
-SOCKET_INSERT = r"""data.type = \"call-monitor\";\n            delete data.endpoint_override;\n            /* MCM_MONITOR_AUTHZ_V1: a server-side role check. Until this, listen,\n               whisper, barge, take-over and hang-up had none anywhere on the path.\n               The block is minted by default-api on socket-verify and carries the\n               caller's RESOLVED system role - a custom role reads as its parent,\n               and the free-text users.role column is never trusted on its own.\n               Fails CLOSED: an unreadable block refuses, because the cost of\n               refusing a barge for a minute is nothing and the cost of allowing\n               one wrongly is the finding. */\n            const mcmMonitorAuthz = (user && user.monitor) || null;\n            const mcmRole = String((mcmMonitorAuthz && mcmMonitorAuthz.system_role) || \"\").trim().toUpperCase().replace(/_/g, \"-\");\n            const mcmMode = String(data.code || data.mode || data.action || \"listen\").trim().toLowerCase();\n            const mcmMayMonitor = [\"ADMIN\", \"SUPER-ADMIN\", \"MANAGER\", \"CONTACT-CENTER-ADMIN\", \"SUPERVISOR\"].indexOf(mcmRole) !== -1;\n            if (!mcmMonitorAuthz || !mcmMayMonitor) {\n                console.log(JSON.stringify({ kind: \"monitor-refused\", reason: mcmMonitorAuthz ? \"role-may-not\" : \"not-verified\", role: mcmRole, mode: mcmMode, domain: trustedDomain, requested_by: data.requested_by, target_call_uuid: data.call_uuid || data.uuid || \"\", at: new Date().toISOString() }));\n                if (typeof callback === \"function\") callback({ status: mcmMonitorAuthz ? 403 : 401, ok: false, error: mcmMonitorAuthz ? (mcmMode === \"listen\" ? \"Listening to a colleague's call is for supervisors and administrators.\" : \"Joining or ending a colleague's call is for supervisors and administrators.\") : \"Sign in again to monitor calls.\" });\n                return;\n            }\n            /* The queue half is NOT closed here: socket-api is not told which\n               contact centre the target channel is in. When esl-manager starts\n               returning it, this is where it is checked. Honoured already if it\n               ever arrives on the request, so the narrowing lands with one edit. */\n            const mcmReach = mcmMonitorAuthz.queue_uuids;\n            const mcmTargetQueue = String(data.queue_uuid || data.target_queue_uuid || \"\").trim();\n            if (Array.isArray(mcmReach) && mcmTargetQueue && mcmReach.indexOf(mcmTargetQueue) === -1) {\n                console.log(JSON.stringify({ kind: \"monitor-refused\", reason: \"not-attached-to-queue\", role: mcmRole, mode: mcmMode, domain: trustedDomain, requested_by: data.requested_by, target_queue_uuid: mcmTargetQueue, at: new Date().toISOString() }));\n                if (typeof callback === \"function\") callback({ status: 403, ok: false, error: \"That contact centre is not one of yours.\" });\n                return;\n            }"""
+SOCKET_INSERT = r"""data.type = \"call-monitor\";\n            delete data.endpoint_override;\n            /* MCM_MONITOR_AUTHZ_V1: a server-side role check. Until this, listen,\n               whisper, barge, take-over and hang-up had none anywhere on the path.\n               The block is minted by default-api on socket-verify and carries the\n               caller's RESOLVED system role - a custom role reads as its parent,\n               and the free-text users.role column is never trusted on its own.\n               Fails CLOSED: an unreadable block refuses, because the cost of\n               refusing a barge for a minute is nothing and the cost of allowing\n               one wrongly is the finding. */\n            const mcmMonitorAuthz = (user && user.monitor) || null;\n            const mcmRole = String((mcmMonitorAuthz && mcmMonitorAuthz.system_role) || \"\").trim().toUpperCase().replace(/_/g, \"-\");\n            const mcmMode = String(data.code || data.mode || data.action || \"listen\").trim().toLowerCase();\n            const mcmMayMonitor = [\"ADMIN\", \"SUPER-ADMIN\", \"MANAGER\", \"CONTACT-CENTER-ADMIN\", \"SUPERVISOR\"].indexOf(mcmRole) !== -1;\n            if (!mcmMonitorAuthz || !mcmMayMonitor) {\n                console.log(JSON.stringify({ kind: \"monitor-refused\", reason: mcmMonitorAuthz ? \"role-may-not\" : \"not-verified\", role: mcmRole, mode: mcmMode, domain: trustedDomain, requested_by: data.requested_by, target_call_uuid: data.call_uuid || data.uuid || \"\", at: new Date().toISOString() }));\n                if (typeof callback === \"function\") callback({ status: mcmMonitorAuthz ? 403 : 401, ok: false, error: mcmMonitorAuthz ? (mcmMode === \"listen\" ? \"Listening to a colleague's call is for supervisors and administrators.\" : \"Joining or ending a colleague's call is for supervisors and administrators.\") : \"Sign in again to monitor calls.\" });\n                return;\n            }\n            /* THE QUEUE HALF, corrected 20 September 2026.\n\n               V1 checked `data.queue_uuid || data.target_queue_uuid` and\n               nothing ever set either, so the check was inert and the audit\n               was right to call S-3 partial. socket-api cannot resolve the\n               queue: the browser hands it a call uuid or an extension and it\n               has no view of the switch. Trusting a queue id the browser sent\n               would not be authorization.\n\n               So socket-api's job here is to CARRY the reach, not to decide on\n               it. esl-manager reads the target channel's cc_queue_id and\n               intersects the two, beside the tenant proof it already does.\n               See patch_esl_monitor_queue.py.\n\n               This block is minted by default-api and never touched by the\n               browser - the same trust chain `domain` already uses. Any\n               queue_uuid the browser did send is DELETED, so a caller cannot\n               talk past the resolver by naming a queue of their own. */\n            delete data.queue_uuid;\n            delete data.target_queue_uuid;\n            data.monitor_scope = { system_role: mcmRole, queue_uuids: mcmMonitorAuthz.queue_uuids };"""
 
 # --------------------------------------------------------------------------
 # The default-api half: put the decision material on socket-verify's reply.
@@ -145,7 +164,74 @@ AUTH_INSERT = """                /* MCM_MONITOR_AUTHZ_V1: socket-api has no role
                 if (mcmRoleKey === "ADMIN" || mcmRoleKey === "SUPER-ADMIN" || mcmRoleKey === "MANAGER") {
                     mcmQueueUuids = null;
                 }
+                else if (mcmRoleKey === "SUPERVISOR") {
+                    /* CORRECTED 20 September 2026. A SUPERVISOR's reach is
+                       DERIVED from queue membership, never written by hand -
+                       the same rule adminScope already applies to a
+                       supervisor's group scope. V1 read `settings.admin_scope`
+                       for every non-admin role, and admin_scope is set on 0 of
+                       4,166 users (positive control settings.recording 4,165),
+                       so every supervisor would have been minted an EMPTY reach
+                       and esl-manager would have refused the legitimate
+                       supervisor exactly as readily as the attacker: a refusal
+                       on the attack AND on the control, which reads as a
+                       working guard.
+
+                       Query shape from helpers/CommonHelper.js around line
+                       2087, which already asks this when a person is removed,
+                       and which handles BOTH stored shapes - `members` and
+                       `manager` as objects carrying user_uuid, and the legacy
+                       form where they are a JSON string. Scoped to the
+                       caller's own company. */
+                    try {
+                        const mcmQueueModelMod = require("../models/QueueModel");
+                        const mcmQueueModel = (mcmQueueModelMod && mcmQueueModelMod.default) || mcmQueueModelMod;
+                        const mcmUserUuid = String((user && (user.uuid || user.user_uuid)) || "").trim();
+                        const mcmCompanyUuid = String((user && user.company_uuid) || "").trim();
+                        if (mcmUserUuid && mcmCompanyUuid) {
+                            /* The legacy shape stores `members`/`manager` as a
+                               JSON STRING, so matching it needs a regex. Rather
+                               than escape the uuid into one - two levels of
+                               escaping in a generated patch is how a character
+                               class ends up unterminated - the legacy clauses
+                               are only used when the uuid is plainly safe to
+                               put in a pattern. A uuid that is not is still
+                               matched by the two object clauses, which are
+                               exact equality and need no escaping at all. */
+                            const mcmSafeId = /^[A-Za-z0-9_-]+$/.test(mcmUserUuid);
+                            const mcmClauses = [
+                                { "members.user_uuid": mcmUserUuid },
+                                { "manager.user_uuid": mcmUserUuid },
+                            ];
+                            if (mcmSafeId) {
+                                const mcmLoose = new RegExp(mcmUserUuid);
+                                mcmClauses.push({ members: { $type: "string", $regex: mcmLoose } });
+                                mcmClauses.push({ manager: { $type: "string", $regex: mcmLoose } });
+                            }
+                            const mcmRows = yield mcmQueueModel
+                                .find({
+                                    company_uuid: mcmCompanyUuid,
+                                    type: "QUEUE",
+                                    $or: mcmClauses,
+                                })
+                                .select("_id")
+                                .lean();
+                            mcmQueueUuids = (mcmRows || [])
+                                .map((row) => String((row && row._id) || "").trim())
+                                .filter(Boolean);
+                        }
+                    }
+                    catch (mcmError) {
+                        /* Fail closed: an empty reach refuses every contact
+                           centre, and a supervisor who cannot barge for a
+                           minute has lost nothing. */
+                        console.warn("socket-verify: supervisor reach not resolved, monitoring will refuse:", (mcmError && mcmError.message) || mcmError);
+                        mcmQueueUuids = [];
+                    }
+                }
                 else {
+                    /* CONTACT-CENTER-ADMIN and everything else: the stored
+                       scope, and nothing stored means an EMPTY reach. */
                     try {
                         const mcmSettings = typeof user.settings === "string" ? JSON.parse(user.settings) : user.settings;
                         const mcmScope = mcmSettings && mcmSettings.admin_scope;
@@ -248,12 +334,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true",
                         help="write the changes. Without it, nothing is written.")
+    parser.add_argument("--socket-bundle", default=SOCKET_BUNDLE,
+                        help="socket-api's bundle. Point it at a COPY to "
+                             "rehearse this off the live box.")
+    parser.add_argument("--auth-controller", default=AUTH_CONTROLLER,
+                        help="default-api's AuthController.js. Point it at a "
+                             "COPY to rehearse this off the live box.")
     args = parser.parse_args()
+    socket_bundle = args.socket_bundle
+    auth_controller = args.auth_controller
+    rehearsal = (socket_bundle != SOCKET_BUNDLE) or (auth_controller != AUTH_CONTROLLER)
 
     say("=" * 70)
     say("Live-call monitoring authorisation — {0}".format(
         "APPLY" if args.apply else "CHECK (default; nothing will be written)"))
     say("Host: {0}".format(os.uname().nodename))
+    if rehearsal:
+        say("REHEARSAL - pointed at copies, not at the live files")
     say("=" * 70)
     say("")
     say("BOTH halves must land together. The socket half fails CLOSED, so")
@@ -262,23 +359,28 @@ def main() -> int:
 
     say("")
     say("1. default-api — put the decision material on socket-verify's reply")
-    a = patch_one(AUTH_CONTROLLER, AUTH_ANCHOR, AUTH_INSERT, args.apply)
+    a = patch_one(auth_controller, AUTH_ANCHOR, AUTH_INSERT, args.apply)
 
     say("")
     say("2. socket-api — refuse on what it was handed")
-    b = patch_one(SOCKET_BUNDLE, SOCKET_ANCHOR, SOCKET_INSERT, args.apply)
+    b = patch_one(socket_bundle, SOCKET_ANCHOR, SOCKET_INSERT, args.apply)
 
     say("")
-    say("STILL OPEN after this, and not to be reported as closed:")
-    say("  A supervisor of one contact centre can still monitor a call in")
-    say("  another, because socket-api is not told which queue the target")
-    say("  channel is in. esl-manager must return it on callcenter.monitor.")
+    say("THESE TWO ARE NOT THE WHOLE FIX. The third half is")
+    say("  patch_esl_monitor_queue.py, which reads the target channel's")
+    say("  cc_queue_id and intersects it with the reach carried here. All")
+    say("  three land together: this pair without it leaves the queue half")
+    say("  open, and it without this pair refuses everybody.")
     say("")
     say("NOT PROVED BEHAVIOURALLY. Firing it joins a real call on a real")
     say("handset. Owed before anyone writes CONFIRMED:")
-    say("  ATTACK   an AGENT's token emits call-monitor  -> expect a refusal")
-    say("  CONTROL  a SUPERVISOR's emits the same        -> expect it to work")
-    say("  Without the control a 403 only proves the event stopped working.")
+    say("  DENIED   an AGENT's token emits call-monitor  -> expect a refusal")
+    say("  ALLOWED  a SUPERVISOR's emits the same        -> expect it to work")
+    say("  DENIED   that SUPERVISOR against a call in a contact centre that is")
+    say("           NOT theirs, same event, same shape -> expect a refusal")
+    say("  Without the allow, a 403 only proves the event stopped working.")
+    say("  Both queue ids must be real 24-hex ObjectIds. A dashed uuid is")
+    say("  dropped by the id check and BOTH halves would refuse.")
 
     if args.apply and (a or b):
         say("")
