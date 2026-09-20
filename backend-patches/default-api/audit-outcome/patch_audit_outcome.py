@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""The dist half of the audit-outcome change. STEP 2 OF 2.
+
+Run apply-audit-outcome-columns.sh --apply FIRST. This script is normally
+driven by apply-audit-outcome.sh, which checks that ordering for you.
+
+WHAT IT CHANGES, AND WHY EACH ONE IS NEEDED
+
+  helpers/auditOutcome.js      NEW. The pure decision: given the status the
+                               response finished with, is there something to
+                               record and what happened. No imports, so it can
+                               be tested without a database.
+
+  middlewares/AuditTrail.js    Drops the `statusCode < 200 || >= 300` early
+                               return and asks auditOutcome instead, after the
+                               rule is found (a rule may opt in to recording
+                               ordinary rejections). Passes the outcome and the
+                               status code to the service.
+
+  services/AuditLogService.js  Writes those two new fields, and adds the two
+                               columns to CREATE_TABLE_SQL so a table created
+                               on first use has them too.
+
+  models/CompanyAuditLog.js    Declares the two columns. WITHOUT THIS the
+                               service's extra fields are silently dropped by
+                               Sequelize and every denial is recorded as a
+                               success - which is the one outcome worse than
+                               recording nothing.
+
+DEFAULT MODE IS --check. It reads and writes nothing.
+
+IDEMPOTENT. Every edit is guarded by the marker MCM_AUDIT_OUTCOME_V1. A second
+run prints ALREADY APPLIED and leaves every file byte-identical.
+
+REFUSES rather than guesses: if a file's md5 is not the one this patch was
+written against, it stops and says so. `--expect-current` re-states the md5s it
+wants, so a later dist build can be checked against them deliberately.
+"""
+
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+MARKER = "MCM_AUDIT_OUTCOME_V1"
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# The file to install, kept OUTSIDE a directory called dist/ because this
+# repo gitignores dist/ and a patch whose payload is not in git is the
+# source-loss this project has already had once.
+NEW_HELPER_SOURCE = os.path.join(HERE, "install", "helpers", "auditOutcome.js")
+
+# The md5 of each file as it stood on 104.194.8.181 on 20 Sep 2026, which is
+# also the md5 of the copy kept in this repo at
+# backend-patches/default-api/audit-trail/. The two were compared and matched.
+EXPECTED_PRE = {
+    "dist/middlewares/AuditTrail.js": "3fec0fc696f721ec319a2ce3bcb9ed72",
+    "dist/services/AuditLogService.js": "231e993b12c58621633f4112f9c7c21e",
+    "dist/models/CompanyAuditLog.js": "16d4d32d20af327106281fd0289f95f2",
+}
+
+# ---------------------------------------------------------------- the edits
+
+AUDIT_TRAIL_EDITS = [
+    (
+        'const { redactBody } = require("../helpers/auditRedaction");\n'
+        'exports.redactBody = redactBody;\n',
+
+        'const { redactBody } = require("../helpers/auditRedaction");\n'
+        '/*MCM_AUDIT_OUTCOME_V1*/\n'
+        'const { auditDecision } = require("../helpers/auditOutcome");\n'
+        'exports.redactBody = redactBody;\n',
+    ),
+    (
+        '        try {\n'
+        '            if (res.statusCode < 200 || res.statusCode >= 300)\n'
+        '                return;\n'
+        '            const auth = req.auth;\n'
+        '            if (!auth || !auth.company_uuid)\n'
+        '                return;\n',
+
+        '        try {\n'
+        '            /*MCM_AUDIT_OUTCOME_V1: the status is judged further down,\n'
+        '               after the rule is found, because a rule may opt in to\n'
+        '               recording ordinary rejections. The old early return here\n'
+        '               was `res.statusCode < 200 || res.statusCode >= 300`, which\n'
+        '               kept successes and nothing else. */\n'
+        '            const auth = req.auth;\n'
+        '            /* An unauthenticated 401 still leaves nothing to record HERE:\n'
+        '               company_audit_logs.company_uuid is NOT NULL and there is no\n'
+        '               authenticated company on the request. Taking the company\n'
+        '               from the URL instead would let anyone who knows a company\n'
+        '               uuid write rows into that company\'s audit log. A refused\n'
+        '               sign-in belongs in company_security_audit_logs, which is\n'
+        '               the sign-in-decision log. 403 IS recorded: the caller is\n'
+        '               authenticated, so the company is known. */\n'
+        '            if (!auth || !auth.company_uuid)\n'
+        '                return;\n',
+    ),
+    (
+        '            if (rule.when && !rule.when(req))\n'
+        '                return;\n'
+        '            const entityUuid = (0, exports.entityOf)(rule, req);\n',
+
+        '            if (rule.when && !rule.when(req))\n'
+        '                return;\n'
+        '            /*MCM_AUDIT_OUTCOME_V1*/\n'
+        '            const decision = auditDecision(res.statusCode, { recordRejections: rule.record_rejections === true });\n'
+        '            if (!decision.record)\n'
+        '                return;\n'
+        '            const entityUuid = (0, exports.entityOf)(rule, req);\n',
+    ),
+    (
+        '                    summary: String(summary).slice(0, 255),\n'
+        '                    changes: Object.keys(changes).length ? changes : null,\n'
+        '                });\n',
+
+        '                    summary: String(summary).slice(0, 255),\n'
+        '                    changes: Object.keys(changes).length ? changes : null,\n'
+        '                    /*MCM_AUDIT_OUTCOME_V1*/\n'
+        '                    outcome: decision.outcome,\n'
+        '                    status_code: res.statusCode,\n'
+        '                });\n',
+    ),
+]
+
+AUDIT_LOG_SERVICE_EDITS = [
+    (
+        'const { redactAuditValue } = require("../helpers/auditRedaction");\n',
+
+        'const { redactAuditValue } = require("../helpers/auditRedaction");\n'
+        '/*MCM_AUDIT_OUTCOME_V1*/\n'
+        'const { normaliseOutcome, normaliseStatusCode } = require("../helpers/auditOutcome");\n',
+    ),
+    (
+        '  \\`client_ip\\` VARCHAR(45) NULL,\n'
+        '  \\`created_at\\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n',
+
+        # MCM_AUDIT_OUTCOME_V1 - mirrors
+        # migrations/20260920120000-company-audit-logs-outcome.js, so a table
+        # created here on first use has the columns the migration adds.
+        '  \\`client_ip\\` VARCHAR(45) NULL,\n'
+        '  \\`outcome\\` VARCHAR(12) NOT NULL DEFAULT \'succeeded\',\n'
+        '  \\`status_code\\` SMALLINT UNSIGNED NULL,\n'
+        '  \\`created_at\\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n',
+    ),
+    (
+        '  KEY \\`company_audit_logs_actor\\` (\\`company_uuid\\`, \\`actor_uuid\\`)\n',
+
+        '  KEY \\`company_audit_logs_actor\\` (\\`company_uuid\\`, \\`actor_uuid\\`),\n'
+        '  KEY \\`company_audit_logs_company_outcome_time\\` (\\`company_uuid\\`, \\`outcome\\`, \\`created_at\\`)\n',
+    ),
+    (
+        '                    client_ip: (_f = actor.client_ip) !== null && _f !== void 0 ? _f : null,\n'
+        '                });\n',
+
+        '                    client_ip: (_f = actor.client_ip) !== null && _f !== void 0 ? _f : null,\n'
+        '                    /*MCM_AUDIT_OUTCOME_V1: normalised rather than trusted.\n'
+        '                       outcome is NOT NULL VARCHAR(12) and status_code is\n'
+        '                       SMALLINT UNSIGNED; a caller that hands over neither\n'
+        '                       gets "succeeded" and NULL, which is what every row\n'
+        '                       written before this change meant. */\n'
+        '                    outcome: normaliseOutcome(event.outcome),\n'
+        '                    status_code: normaliseStatusCode(event.status_code),\n'
+        '                });\n',
+    ),
+]
+
+COMPANY_AUDIT_LOG_EDITS = [
+    (
+        '    client_ip: { type: sequelize_1.DataTypes.STRING(45), allowNull: true },\n'
+        '    created_at:',
+
+        '    client_ip: { type: sequelize_1.DataTypes.STRING(45), allowNull: true },\n'
+        '    /*MCM_AUDIT_OUTCOME_V1: without these two the service\'s extra fields\n'
+        '       are silently dropped and every denial is stored as a success. */\n'
+        '    outcome: { type: sequelize_1.DataTypes.STRING(12), allowNull: false, defaultValue: "succeeded" },\n'
+        '    status_code: { type: sequelize_1.DataTypes.SMALLINT.UNSIGNED, allowNull: true },\n'
+        '    created_at:',
+    ),
+]
+
+TARGETS = [
+    ("dist/middlewares/AuditTrail.js", AUDIT_TRAIL_EDITS),
+    ("dist/services/AuditLogService.js", AUDIT_LOG_SERVICE_EDITS),
+    ("dist/models/CompanyAuditLog.js", COMPANY_AUDIT_LOG_EDITS),
+]
+
+NEW_FILE = "dist/helpers/auditOutcome.js"
+
+
+def md5(path):
+    with open(path, "rb") as handle:
+        return hashlib.md5(handle.read()).hexdigest()
+
+
+def md5_bytes(data):
+    return hashlib.md5(data).hexdigest()
+
+
+def say(*parts):
+    print(*parts, flush=True)
+
+
+def node_check(path):
+    """A file that does not parse must never be left where node will load it."""
+    result = subprocess.run(
+        ["node", "--check", path], capture_output=True, text=True
+    )
+    return result.returncode == 0, (result.stderr or result.stdout).strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--root", default="/var/www/prod/default-api",
+                        help="the service directory that holds dist/ (default: the live one)")
+    parser.add_argument("--apply", action="store_true",
+                        help="actually write. Without it nothing is touched.")
+    parser.add_argument("--expect-current", action="store_true",
+                        help="print the md5s this patch was written against and exit")
+    args = parser.parse_args()
+
+    if args.expect_current:
+        for name, digest in EXPECTED_PRE.items():
+            say(digest, name)
+        say(md5(NEW_HELPER_SOURCE), NEW_FILE, "(new file)")
+        return 0
+
+    root = os.path.abspath(args.root)
+    say("root  :", root)
+    say("mode  :", "--apply" if args.apply else "--check (nothing is written)")
+    say("-" * 63)
+
+    if not os.path.isdir(os.path.join(root, "dist")):
+        say("REFUSING:", root, "has no dist/ directory.")
+        return 3
+
+    helper_bytes = open(NEW_HELPER_SOURCE, "rb").read()
+    helper_md5 = md5_bytes(helper_bytes)
+    helper_path = os.path.join(root, NEW_FILE)
+
+    # ---------------------------------------------------------- read state
+    state = {}
+    for rel, _edits in TARGETS:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            say("REFUSING:", rel, "is missing.")
+            return 3
+        digest = md5(path)
+        text = open(path, encoding="utf-8").read()
+        state[rel] = {
+            "path": path,
+            "md5": digest,
+            "text": text,
+            "applied": MARKER in text,
+            "pre_ok": digest == EXPECTED_PRE[rel],
+        }
+
+    helper_state = "absent"
+    if os.path.isfile(helper_path):
+        helper_state = "present, matching" if md5(helper_path) == helper_md5 else "present, DIFFERENT"
+
+    say("%-34s %-34s %s" % ("file", "md5 now", "state"))
+    say("%-34s %-34s %s" % (NEW_FILE, md5(helper_path) if os.path.isfile(helper_path) else "-", helper_state))
+    for rel, _edits in TARGETS:
+        info = state[rel]
+        if info["applied"]:
+            what = "already patched"
+        elif info["pre_ok"]:
+            what = "matches the expected pre-image"
+        else:
+            what = "UNEXPECTED md5 - refusing"
+        say("%-34s %-34s %s" % (rel, info["md5"], what))
+    say("-" * 63)
+
+    all_applied = all(state[rel]["applied"] for rel, _ in TARGETS) and helper_state == "present, matching"
+    none_applied = not any(state[rel]["applied"] for rel, _ in TARGETS)
+
+    if all_applied:
+        say("ALREADY APPLIED - all four files carry", MARKER, "and nothing changed.")
+        return 0
+
+    if not none_applied:
+        say("REFUSING: this is half applied. Some files carry", MARKER, "and some do not.")
+        say("Look at the list above and at the .bak files beside them before going on.")
+        return 4
+
+    if helper_state == "present, DIFFERENT":
+        say("REFUSING:", NEW_FILE, "already exists and is not the file this patch installs.")
+        return 4
+
+    bad = [rel for rel, _ in TARGETS if not state[rel]["pre_ok"]]
+    if bad:
+        say("REFUSING: these files are not what this patch was written against:")
+        for rel in bad:
+            say("   ", rel, "is", state[rel]["md5"], "- expected", EXPECTED_PRE[rel])
+        say("A dist rebuild has happened since 20 Sep 2026. Re-derive the edits")
+        say("against the new file rather than forcing this one on.")
+        return 5
+
+    # --------------------------------------------------------- plan the edits
+    planned = {}
+    for rel, edits in TARGETS:
+        text = state[rel]["text"]
+        for index, (old, new) in enumerate(edits, start=1):
+            count = text.count(old)
+            if count != 1:
+                say("REFUSING:", rel, "edit", index, "matched", count, "times, expected exactly 1.")
+                return 6
+            text = text.replace(old, new, 1)
+        planned[rel] = text
+        say("%s: %d edit(s) ready, %d -> %d bytes"
+            % (rel, len(edits), len(state[rel]["text"].encode()), len(text.encode())))
+    say("%s: would be created, %d bytes" % (NEW_FILE, len(helper_bytes)))
+    say("-" * 63)
+
+    if not args.apply:
+        say("--check only. NOTHING was written.")
+        say("Nothing restarts either: installing the files does not reload the")
+        say("service. The developer restarts it deliberately, afterwards.")
+        return 0
+
+    # ----------------------------------------------------------------- write
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    written = []
+    try:
+        os.makedirs(os.path.dirname(helper_path), exist_ok=True)
+        with open(helper_path, "wb") as handle:
+            handle.write(helper_bytes)
+        written.append((helper_path, None))
+        say("created", NEW_FILE)
+
+        for rel, _edits in TARGETS:
+            path = state[rel]["path"]
+            backup = "%s.bak.%s" % (path, stamp)
+            # The backup is written here, in the same run, immediately before
+            # the file it protects is overwritten. A backup taken in a separate
+            # command is a backup somebody can forget.
+            shutil.copy2(path, backup)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(planned[rel])
+            written.append((path, backup))
+            say("patched", rel, "(backup:", os.path.basename(backup) + ")")
+    except Exception as error:  # noqa: BLE001 - report and roll back, whatever it was
+        say("FAILED while writing:", error)
+        for path, backup in reversed(written):
+            if backup:
+                shutil.copy2(backup, path)
+                say("restored", path)
+            else:
+                os.remove(path)
+                say("removed", path)
+        return 7
+
+    # ------------------------------------------------- prove it still parses
+    say("-" * 63)
+    failures = []
+    for path, _backup in written:
+        ok, detail = node_check(path)
+        say("node --check %-45s %s" % (os.path.relpath(path, root), "ok" if ok else "FAILED"))
+        if not ok:
+            failures.append((path, detail))
+
+    if failures:
+        say("")
+        say("node --check FAILED. Rolling every file back; nothing is left broken.")
+        for path, detail in failures:
+            say("   ", path, ":", detail)
+        for path, backup in reversed(written):
+            if backup:
+                shutil.copy2(backup, path)
+            else:
+                os.remove(path)
+        say("Rolled back. The service is exactly as it was.")
+        return 8
+
+    say("-" * 63)
+    say("APPLIED. Every file parses.")
+    say("")
+    say("THE SERVICE HAS NOT BEEN RESTARTED AND IS STILL RUNNING THE OLD CODE.")
+    say("Restarting it is a deploy, and a deploy is the owner's developer's to")
+    say("perform, per item and per occasion.")
+    say("")
+    say("Rollback:")
+    for path, backup in written:
+        if backup:
+            say("  cp -p %s %s" % (backup, path))
+        else:
+            say("  rm %s" % path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

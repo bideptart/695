@@ -30,6 +30,16 @@ try {
   for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
+  /* The backend twin of the audit-outcome decision, and the patched
+     middleware driven as Express drives it. Plain CommonJS against the real
+     dist files in backend-patches/default-api/audit-outcome/, so they need no
+     bundling - but they do belong in the same gate as the specification they
+     have to agree with. A specification and an implementation that were never
+     compared are two opinions, not one answer. */
+  for (const name of ['audit-outcome-dist.test.cjs', 'audit-trail-dist.test.cjs']) {
+    run(process.execPath, [join(root, 'backend-patches/default-api/audit-outcome/tests', name)]);
+  }
+
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
