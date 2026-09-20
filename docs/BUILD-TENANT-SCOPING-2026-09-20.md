@@ -353,10 +353,18 @@ string** rather than an object, which is the other shape that genuinely turns up
 ### Build gates
 
 I changed **no file under `src/`**, so there is nothing of mine for ESLint to
-check. `npm run build` was run for regression only, and its result is reported
-separately below — the working tree contains ~30 modified `src/` files belonging
-to other builders, so a build result here is **not** a statement about my work
-and must not be read as one.
+check.
+
+`npm run build` (which is `test:core`, then `tsc -b`, then `vite build`) was run
+for regression only and **exited 0**. `test:core` on its own printed
+`38 passed, 0 failed` / "Core regression gate passed against freshly compiled
+source".
+
+**That result is not a statement about my work and must not be read as one.**
+This checkout carries 45 modified `src/` files belonging to other builders, so
+what the build exercised was their code, not mine. It is recorded because a
+build that had *failed* would have been worth stopping for — not because a build
+that passed proves anything about these three patches.
 
 ---
 
