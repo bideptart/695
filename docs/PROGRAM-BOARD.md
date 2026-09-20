@@ -178,6 +178,70 @@ first office row silently stops recording for 8 tenants) — both stand.
 
 ---
 
+## CONFIRMED — the corrected documentation, commit `1055810`, 20 Sep 2026
+
+**The first CONFIRMED on this project.** Marked by an independent auditor, not by
+the builder, from the exact commit — which is what the word requires.
+
+Verified: five commits above `main`; only `docs/PLATFORM-MAP.md` and
+`docs/PROGRAM-BOARD.md` changed; no force-push or rewritten history; no
+formatting errors; the contact-center structure described correctly; all six
+authorization areas listed; Main Line still PARTIAL; deployment and destructive
+testing still paused.
+
+**READ THE SCOPE LIMIT.** In the auditor's words: *"This confirms the corrected
+documentation — not every technical claim elsewhere on the board."*
+
+So: the **document** is confirmed. The **findings it records** are not. Every row
+elsewhere on this board remains at whatever status it carries — mostly CLAIMED or
+TESTED — until each is independently reviewed from its own exact commit. Do not
+cite this confirmation as evidence for any technical claim.
+
+---
+
+## PROPOSED TEST — the recording fix, awaiting owner authorization
+
+**Not yet authorized. Do not run this without the owner's explicit approval**, per
+the standing rule that a production-like call needs separate sign-off.
+
+**Why it is still owed.** P1-9 is **DEPLOYED and executing** — its log line went
+from **0 occurrences in 14 days** to **5**. But all five resolved
+`source: company, locked_by: company`, so every one was decided by the company
+lock. **No call has yet shown a person's own preference deciding the outcome**,
+which is the specific thing the fix was built for. Across all 83 tenant databases
+there has been exactly **one** answered call since the fix went live, and it fell
+under an "off" policy.
+
+### The proposed test
+
+| | |
+|---|---|
+| **Account** | The owner's own tenant `mcm_1788249250757`, user `97f6ac8b-…` (extension 1000). Their own account, their own 2-person company — no third party involved |
+| **Precondition 1** | Company recording rule set to **`apply: true, locked: FALSE`**. Today it is `locked: true`, which is why the company keeps deciding |
+| **Precondition 2** | The person's own recording set to **ON**. Today it is `enabled: false` — the untouched factory default that **4,162 of 4,164** people carry |
+| **The call** | One outbound call, **answered**, with about **20 seconds** of speech. Prior test calls ran 1–5 seconds and were cancelled while ringing; the four known-good recordings on this tenant show recording length running roughly 13 seconds behind talk time, so a short call captures nothing |
+| **Expected log line** | `recording policy resolved … "source": "user", … "mode": "all"` — **`source: user`, not `source: company`.** That single word is the whole proof |
+| **Expected result** | A recording row with a non-zero `recording_duration`, and audio that plays back |
+| **Control** | The four existing recordings on this tenant from 18 Sep, with durations 3–6s against talk times 16–19s |
+| **Negative control** | Set the person's recording OFF, keep the company unlocked, call again — expect `mode: "off"` and **no** recording file |
+
+### What it would and would not prove
+
+**Would prove:** the person tier is read and decides, which is exactly what P1-9
+changed, and moves the row from DEPLOYED to LIVE VERIFIED.
+
+**Would not prove:** the office tier, which has still never executed; the lock
+behaviour, which needs its own test; or the badge fix, which is on a branch and
+undeployed.
+
+### Approval needed because
+It is a **real call through a real carrier to a real number**, and it requires
+**changing two settings on a live account** — the company lock and one person's
+preference. Both are the owner's own, both are reversible, and the previous
+values are recorded in `/root/recording-backup-20260920-062516/` on 181.
+
+---
+
 ## THE REFERENCE MODEL GOVERNS — 20 September 2026, researched
 
 **Owner: match Dialpad, "all everything."** The reference product decides every
