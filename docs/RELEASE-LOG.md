@@ -11,6 +11,8 @@ it, whether the database changed, and the undo command.
 
 | When (UTC) | What | Host | File before → after | DB? | Approved by | Result | Undo |
 |---|---|---|---|---|---|---|---|
+| 2026-09-20 06:10 | **P1-9 recording: a person's own choice is no longer thrown away.** The owner reported switching recording on for a person, placing a call, and getting no recording. `effective_recording_policy()` returned the company-wide answer at line 3367 and first read the person's node at 3368 — one line too late — and the gate above it fired on *every* call, because `site_policy_sections` has 0 rows across all 82 tenants. The gate is narrowed, not deleted: it now also requires the person's node to be absent. **21 people across 8 tenants** had an explicit recording opt-out discarded on every call; 13 more are under an applied-and-locked company rule and deliberately still overridden. | 181 `reliablesite` | `dialplan_service.py` `f99be0d0c518395eea30f7d245d92d66` → `390acb4386a1696ad8fb7ade24bd4449` (exactly the md5 predicted in testing) | no | **Owner, explicitly, 20 Sep** | **DEPLOYED — not yet LIVE VERIFIED** | `cp -a /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-policy-person-fallback /opt/fs-xml-api-1.2.5/dialplan_service.py && systemctl restart fs-xml-api` — backup holds the original bytes, md5 verified `f99be0d0…` |
+
 | 2026-09-19 08:58 | **Q-2 logout privilege gate.** Closed the one exposure on the board a customer could exploit: `/api/logout` took `user_uuid` from the request body with no privilege check, so any signed-in user could end a colleague's sessions and a company admin could do it across companies. | 181 `reliablesite` | `AuthController.js` `7c8d8424…` → `52f2989a…` (exactly the md5 predicted in testing) | no | **Owner, explicitly, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-logout-privilege-gate.sh` — restores `AuthController.js.bak-logoutgate-20260919-085832`, one file, one block, no schema change |
 
 | 2026-09-19 09:38 | **CC-8 ring strategy rotation.** Round robin now rotates and Random is random. 38 ring groups across 82 tenants: 24 ring_all and 5 linear unchanged, 5 random + 2 round_robin begin behaving as named, 2 longest_idle unchanged and labelled not-in-effect. | 181 `reliablesite` | `dialplan_service.py` `5a6c7e4f06c8` → `d110cea85466` | no | **Owner, explicitly, 19 Sep** | **DEPLOYED — not yet LIVE VERIFIED** | `cp -a /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-ringrotation-20260919-093816 /opt/fs-xml-api-1.2.5/dialplan_service.py && systemctl restart fs-xml-api` |
@@ -19,6 +21,43 @@ it, whether the database changed, and the undo command.
 | 2026-09-19 10:59 | **B-NEW-4 permissions fail closed.** `PermissionGuard` no longer defaults to log-and-allow when `PERMISSION_ENFORCE` is missing or malformed. Narrow by design — a local reader for the two `PERMISSION_ENFORCE` sites only. | 181 | `PermissionGuard.js` `203ffadd` → `ad7734fa` | no | **Owner, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-permission-failclosed.sh --reload` |
 
 | 2026-09-19 13:50 | **CC-2 + CC-3 + CC-14 — three dead reports reconnected.** Disposition Logs, Script Answers and a queue wrap-up-code read. All three existed in campaign-api and had no gateway line, so the browser could never reach them. campaign-api patched first so the gateway never pointed at a missing route. | 181 | campaign-api bundle `8caf03ed`→`32a3b8a9`; 4 default-api files, all four md5s as predicted | no | **Owner, 19 Sep** | **DEPLOYED — gateway proven, data not yet** | `rollback_disposition_reads.sh` + `rollback_gateway_disposition_reads.sh`, both proven bit-for-bit |
+
+### P1-9 verification, 06:10 UTC — DEPLOYED, NOT LIVE VERIFIED
+
+Deploy discipline, all six checks recorded:
+
+| Check | Result |
+|---|---|
+| Live file matched the anchor bytes the patch was built against | `f99be0d0…`, anchor found **exactly once** |
+| Dry run is the default (P0-21) | no flag → nothing written, md5 unchanged, **no backup file created** |
+| Backup written in the same operation as the rewrite | `…bak-policy-person-fallback`, md5 `f99be0d0…` = the original, byte for byte |
+| `py_compile` on the file actually on disk | OK |
+| Idempotent | second `--apply` → `ALREADY APPLIED … Nothing written, md5 unchanged` |
+| **Process newer than file** | file 06:08:29, process 06:10:37 — **started 128s after**. pid 2919376 → 3104258, `NRestarts=0` |
+
+Service healthy and carrying real traffic within two seconds of the restart
+(voicemail lights across nine tenant domains, one request answered at 06:10:39).
+
+**THE DISCRIMINATING MARKER, recorded before the restart.** The resolved branch
+emits `"recording policy resolved"`. Over the 14 days before this deploy that
+line appears **0** times in `journalctl -u fs-xml-api`, against a control in the
+same journal — `"voicemail light answered"` — appearing **130,079** times. So the
+absence is real and the search works. That zero is the baseline: the first time
+that line appears, the fix has demonstrably executed.
+
+**STILL OWED, and not claimable from a terminal.** A real person with recording
+switched on, in a company whose rule is off, places a real call, and the
+recording exists and plays. Until then this row stays DEPLOYED. It does **not**
+say the owner's bug is fixed — it says the code that was skipping their setting
+no longer skips it.
+
+**What this does NOT fix, stated plainly.** The entire office policy level stays
+dead — recording, business hours, display number, voicemail PIN, transcription
+and AI call monitoring all still resolve to nothing at that level, because
+`site_policy_sections` still has no rows. The Office Policy screen that would
+create one is built, deployed and reachable at `locations/:locationId/policies`
+and has never been saved once across 82 tenants and 98 locations. That is board
+row P1-10 and it is untouched by this deploy.
 
 ### CC-2/CC-3/CC-14 verification, 13:52 UTC
 
