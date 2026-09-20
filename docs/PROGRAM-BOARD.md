@@ -142,6 +142,79 @@ behaviour. The UI Engineer removes the on-screen label in a *separate* change,
 
 ---
 
+## THE REFERENCE MODEL GOVERNS — 20 September 2026, researched
+
+**Owner: match Dialpad, "all everything."** The reference product decides every
+structural question. Researched from Dialpad's own help documentation, not from
+memory. This section **supersedes D-1 below.**
+
+### R-1. Settings cascade: Company -> Office -> User, MOST SPECIFIC WINS
+
+Dialpad's own words: *"A company policy restricting international calls applies
+to all offices unless you create an office-level exception, which then applies to
+all users in that office unless you create individual exceptions."*
+
+### R-2. Locking is READ-ONLY, not a value overwrite
+
+"User Settings Policies" make a setting **read-only** so a user cannot create an
+exception at all — admins define policies at Company, Office or User level,
+*"making unselected settings read-only to prevent unauthorized changes."* An
+admin who wants everyone recorded **locks the setting**; they do not overwrite
+each person's saved choice.
+
+### **D-1 IS REVERSED, AND TODAY'S BEHAVIOUR WAS ALREADY CORRECT**
+
+D-1 chose a write-time push that overrides people who already chose. **Research
+shows that diverges from the reference product.** Both deployed implementations
+already end the unlocked branch with `else if (userHasValue)`, and
+`resolve_policy_node()` already implements company -> office -> user with a lock
+that outranks. **Lane B was right to assert that behaviour in three tests rather
+than change it.**
+
+So the "defect" I reported to the owner this morning — *"apply to everyone only
+reaches people who never chose"* — **is the correct, reference-matching
+behaviour.** Recorded rather than quietly dropped: I raised it as a defect, the
+owner decided to change it, research showed the original was right, and the owner
+reversed. The remaining work is the **read-only lock**, which is what Dialpad
+actually gives an admin who wants no exceptions.
+
+### R-3. FIVE admin tiers, not four
+
+| Tier | Scope |
+|---|---|
+| Company Admin | Everything. Creates offices, invites users, billing, licensing. **Only a Company Admin may grant Company Admin** (already enforced in `decideRoleChange`) |
+| **Regional Admin** | **Multiple offices, not all** — Dialpad's own *fixed access type*, not merely an office admin with several offices |
+| Office Admin | A single office |
+| Department Admin | Assigned by a Company or Office Admin; needs permission for Global Department Settings |
+| User | Standard access |
+
+The owner's spec called Regional Admin "simply a Location Admin assigned to
+several locations." Dialpad treats it as its own access type. Whether a
+multi-location assignment reproduces it is a modelling decision to settle with
+evidence, not to assume.
+
+### R-4. Departments and Contact Centers are DIFFERENT, and Supervisor belongs to Contact Centers
+
+Departments suit smaller operations; contact centers add *"call monitoring and
+advanced analytics"* as volume grows. **Supervisor is a contact-center role** —
+*"Contact Center Admins and Supervisors can monitor agent availability."*
+
+Unified already has both underneath: **ring groups and call queues**. The owner's
+spec merged them into "Groups / Departments" with Supervisors. **Split them, and
+attach SUPERVISOR to the contact-center side.**
+
+### R-5. Main Line — the owner's spec was nearly exact; two additions
+
+Confirmed: operators, business hours, holiday hours **overriding** normal hours,
+separate open/closed routing, welcome greeting, and "no operator" routing to
+voicemail, a workflow, an AI agent or a contact center. **Add: split business
+hours, and room phones** (a shared handset at a reception desk).
+
+**Sources:** help.dialpad.com — admin-permissions-in-dialpad, user-settings-policies,
+manage-a-main-line, differences-between-departments-contact-centers.
+
+---
+
 ## OWNER DECISIONS — 20 September 2026
 
 Three questions the parity work could not answer. Answered by the owner, recorded
