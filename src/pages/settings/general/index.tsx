@@ -9,6 +9,12 @@ import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-f
 import { updateUserSettings } from '@/services/api';
 import { buildPreferencesPayload, parseSettings } from './preferences-payload';
 import { VoicemailPinSettings } from './voicemail-pin-settings';
+import {
+  accountLoadState,
+  accountSaveGate,
+  buildAccountColumnSave,
+} from '@/lib/account-record-save';
+import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -64,7 +70,15 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
     return () => subscription.unsubscribe();
   }, [watch]);
 
-  const { data: userInfoData } = useUserDetails();
+  /* The whole query, not just `data`. This page replaces the person's entire
+     `settings` column, so a read that failed must stop the save rather than let
+     the form's defaults be written over real values — including the voicemail
+     PIN, which buildPreferencesPayload preserves by reading the stored record
+     and therefore cannot preserve when the stored record never arrived. */
+  const userDetailsQuery = useUserDetails();
+  const { data: userInfoData } = userDetailsQuery;
+  const { loadFailed } = accountLoadState(userDetailsQuery);
+
   const currentVoicemailPin = String(
     parseSettings(userInfoData?.settings)?.voicemail_pin?.value || '',
   ).trim();
@@ -87,9 +101,15 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
 
   const { mutateAsync: saveVoicemailPin, isPending: savingVoicemailPin } = useMutation({
     mutationFn: (pin: string) => {
+      /* Setting a PIN also rewrites the whole `settings` column, so it is gated
+         exactly like the main save. Without this, the one action on the page a
+         person takes when something is wrong would be the one that wipes the
+         rest of their settings. */
       const storedSettings = parseSettings(userInfoData?.settings);
-      return updateUserSettings({
-        key: 'settings',
+      const built = buildAccountColumnSave({
+        loaded: userInfoData,
+        loadFailed,
+        column: 'settings',
         value: {
           ...storedSettings,
           voicemail_pin: {
@@ -98,6 +118,8 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
           },
         },
       });
+      if (!built.ok) return Promise.reject(new Error(built.reason));
+      return updateUserSettings(built.payload);
     },
     onSuccess: () => {
       handleAlert({ text: 'Voicemail PIN updated successfully.', type: 'success' });
@@ -106,15 +128,29 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
     },
   });
 
+  /* Four words for one button: loading, load failed, already saving, or go.
+     The company rule is folded in as a second "still loading", because saving
+     before it arrives could write a value the company does not allow. */
+  const gate = accountSaveGate(userDetailsQuery, { saving: PendingGeneralSettings });
+
   const onSubmit = () => {
     /* The save endpoint replaces the whole `settings` column, so the body is
        built from the stored record with the form's keys laid over it — see
-       preferences-payload.ts, where that rule is tested. */
-    const payload = {
-      key: 'settings',
+       preferences-payload.ts, where that rule is tested. And it is only built
+       at all when that stored record really arrived: laying the form over an
+       empty record is how a person's voicemail PIN and international-calling
+       rule get written away. */
+    const built = buildAccountColumnSave({
+      loaded: userInfoData,
+      loadFailed,
+      column: 'settings',
       value: buildPreferencesPayload(parseSettings(userInfoData?.settings), watch('settings')),
-    };
-    mutateGeneralSettings(payload);
+    });
+    if (!built.ok) {
+      handleAlert({ text: built.reason, type: 'error' });
+      return;
+    }
+    mutateGeneralSettings(built.payload);
   };
 
   useEffect(() => {
@@ -223,25 +259,44 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     applied and locked, the person's (else the company's) when
                     it is applied but open, and the person's otherwise - so
                     the only time this page's choice is not used is when the
-                    field is greyed out. Recording uses the legacy company
-                    rule until the office adopts a recording policy; after
-                    adoption, the resolver includes the personal preference
-                    subject to company/office locks. Transcription and AI
-                    monitoring personal copies remain deferred. */}
+                    field is greyed out. Recording reads the person's own
+                    preference on every call as of 20 Sep 2026, subject to a
+                    company or office lock - the office-adoption condition that
+                    used to stand here was removed from the switch that morning
+                    and never applied to anybody, because no office has ever
+                    saved a recording policy. Transcription and AI monitoring
+                    personal copies remain deferred. */}
                 <div className="mb-3 flex flex-col gap-2">
+                  <SaveBlockedNote reason={gate.reason} show={loadFailed} />
                   <LiveNote title="Business Hours and Display Number: Active">
                     Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
                     display number you pick here is shown on calls you make, unless your company has
                     locked it — then the field is greyed out and the company's number is shown
                     instead.
                   </LiveNote>
+                  {/* Rewritten 20 Sep 2026 against the running switch on 181.
+                      It used to say a personal recording preference was only
+                      read once an office had a recording policy. That was true
+                      until this morning and is not true now: the person is read
+                      FIRST (dialplan_service.py effective_recording_policy, the
+                      MCM_POLICY_PERSON_FALLBACK change, running since 06:10
+                      UTC), and no office anywhere has ever saved a recording
+                      policy — site_policy_sections holds 0 rows across all 82
+                      tenants, against a control of 111 sites and 4,185 people.
+                      Under the old sentence, the gate threw the person away
+                      unread on every call, so the screen described a path that
+                      nobody could reach.
+                      The last sentence stays, because it is still true: an
+                      applied-and-locked company rule still outranks this
+                      choice, and six real calls on 181 today resolved exactly
+                      that way. */}
                   <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600">
-                    <strong className="text-gray-900">Recording: depends on your office policy</strong>
+                    <strong className="text-gray-900">Recording: your choice, unless your company locks it</strong>
                     <p className="mt-1">
-                      Until your office has a recording policy, calls use your company's recording
-                      rule. Once an office policy is configured, your personal recording preference
-                      can apply unless a company or office rule locks it. Saving a preference here
-                      does not by itself confirm that a call will be recorded.
+                      Your recording preference is read on your calls. Your company (or your office,
+                      if it has its own rule) can lock this setting — then the field is greyed out
+                      and the company's choice is used instead. Saving a preference here does not by
+                      itself confirm that a call will be recorded.
                     </p>
                   </div>
                   <NotAppliedNote title={NOT_APPLIED_WORDING}>
@@ -258,6 +313,7 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     minimumLength={companyPolicy.voicemailPinMinimum}
                     saving={savingVoicemailPin}
                     onSave={saveVoicemailPin}
+                    blockedReason={loadFailed ? gate.reason : null}
                   />
                 </div>
                 <CommonSettingPermission
@@ -299,7 +355,8 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                   <Button
                     variant={'primary'}
                     type="submit"
-                    disabled={PendingGeneralSettings || companyPolicy.isLoading}
+                    disabled={gate.disabled || companyPolicy.isLoading}
+                    title={gate.reason || undefined}
                   >
                     {PendingGeneralSettings ? 'Submitting...' : 'Save preferences'}
                   </Button>

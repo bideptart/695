@@ -9,6 +9,8 @@ import { basicInitialState } from '@/pages/admin-settings/constants';
 import ProfileForm, { JOB_TITLE_MAX } from './profile-form';
 import '@/components/mcm/mcm-page.css';
 import { userProfileUpdate } from '@/services/api';
+import { accountLoadState, accountSaveGate } from '@/lib/account-record-save';
+import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -71,7 +73,14 @@ const BasicInfoSettings = () => {
 
   const { handleSubmit, setValue, watch } = methods;
 
-  const { data: userInfoData, isPending: PendingUserData } = useUserDetails();
+  /* The whole query. The legacy write below is `/api/user/update`, which
+     REPLACES the record: a column the request does not carry comes back
+     cleared. buildProfileUpdatePayload reads call_forwarding, greetings and
+     settings off the loaded record and omits any it cannot resolve - correct
+     when the record arrived, and a three-column wipe when it did not. */
+  const userDetailsQuery = useUserDetails();
+  const { data: userInfoData, isPending: PendingUserData } = userDetailsQuery;
+  const { loadFailed } = accountLoadState(userDetailsQuery);
 
   /* Pronouns and interface language live on the new five-field endpoint;
      /api/user/info does not return them. `null` here means the server has no
@@ -83,6 +92,11 @@ const BasicInfoSettings = () => {
     retry: false,
   });
   const selfProfileAvailable: boolean | null = PendingSelfProfile ? null : selfProfile !== null;
+
+  /* Loading and load-failure only. The two in-flight mutations are already on
+     the button's own `disabled`, and folding them in here would mean moving
+     this above their declarations for no gain. */
+  const gate = accountSaveGate(userDetailsQuery);
 
   const afterSave = (message: string, type: 'success' | 'warning' = 'success') => {
     handleAlert({ text: message, type });
@@ -188,6 +202,12 @@ const BasicInfoSettings = () => {
      and the page says pronouns and language were not saved rather than
      letting them vanish quietly. */
   const onSubmit = async () => {
+    /* Refused rather than sent. This is the one account screen whose save can
+       clear three other screens' columns at once, so it does not get to guess. */
+    if (loadFailed) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
     const basic = {
       first_name: watch('basic.first_name'),
       last_name: watch('basic.last_name'),
@@ -297,6 +317,11 @@ const BasicInfoSettings = () => {
           </div>
         ) : (
           <div className="w-full flex-1 overflow-y-auto p-4">
+            {loadFailed ? (
+              <div className="mb-4 w-full">
+                <SaveBlockedNote reason={gate.reason} show={loadFailed} />
+              </div>
+            ) : null}
             <div className="mb-4 w-full">
               {/* Reads the extension and location off `user_info` and fetches
                   the person's own assigned numbers itself. */}
@@ -425,7 +450,8 @@ const BasicInfoSettings = () => {
                         <Button
                           variant={'primary'}
                           type="submit"
-                          disabled={PendingProfileUpdate || PendingSelfUpdate}
+                          disabled={gate.disabled || PendingProfileUpdate || PendingSelfUpdate}
+                          title={gate.reason || undefined}
                         >
                           {PendingProfileUpdate || PendingSelfUpdate ? 'Saving...' : 'Save profile'}
                         </Button>
