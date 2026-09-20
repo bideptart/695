@@ -27,6 +27,7 @@
 const {
   resolveEffectivePolicy,
   describeEffectivePolicy,
+  describeFieldLock,
   explainPolicyOwner,
   officeTierReadiness,
   REGISTRY_VERSION,
@@ -377,6 +378,106 @@ const beforePerson = JSON.stringify(PERSON_RECORDING_OFF);
 resolve(COMPANY_RECORDING_LEGACY_FREEZE, OFFICE_RECORDING_APPLIED, PERSON_RECORDING_OFF);
 is('the company record is not mutated', JSON.stringify(COMPANY_RECORDING_LEGACY_FREEZE), beforeCompany);
 is('the person record is not mutated', JSON.stringify(PERSON_RECORDING_OFF), beforePerson);
+
+
+/* ==========================================================================
+ * LANE O: THE TWO RESOLVERS ARE PINNED TO EACH OTHER.
+ *
+ * This repo ends up with TWO implementations of one cascade:
+ *
+ *   resolveEffectivePolicy   here, reading a settings blob by field path
+ *   resolvePolicyNode        recording-policy.ts, the line-for-line mirror of
+ *                            the switch's resolve_policy_node
+ *                            (dialplan_service.py:1958), called by
+ *                            settings-lock.ts, which is what the SCREENS use
+ *
+ * Two copies of the rule that decides call recording is two things to keep in
+ * step, and this project has already lost a week to exactly that. Deleting one
+ * was not the answer either: the three tests above that pin `else if
+ * (userHasValue)` are protecting correct reference-matching behaviour and were
+ * left alone. So instead the two are PINNED — every combination of the two
+ * flags at each tier, with and without a stored person value, must give the
+ * same `source` and `lockedBy` from both. If they ever diverge, a test fails
+ * rather than somebody being shown the wrong sentence.
+ * ========================================================================== */
+
+const { resolvePolicyNode } = require('./recording-policy.build.cjs');
+
+const FLAG_SETS = [
+  { name: 'silent', flags: {} },
+  { name: 'apply', flags: { apply: true, locked: false } },
+  { name: 'lock', flags: { apply: false, locked: true } },
+  { name: 'apply+lock', flags: { apply: true, locked: true } },
+  { name: 'legacy true', flags: { override: true } },
+  { name: 'legacy false', flags: { override: false } },
+];
+
+let conformanceCases = 0;
+
+FLAG_SETS.forEach((company) => {
+  FLAG_SETS.forEach((office) => {
+    [true, false].forEach((userHasValue) => {
+      /* `recording` is used because it is office-governed, so both modules
+         consult the office tier for it. A field with no office tier would make
+         half the matrix vacuous. */
+      const companyNode = { ...company.flags, automatic: { enabled: true } };
+      const officeNode = { ...office.flags, automatic: { enabled: false } };
+      const userNode = userHasValue
+        ? { automatic: { enabled: true, value: 'incoming' } }
+        : undefined;
+
+      const mine = resolveEffectivePolicy({
+        company: { recording: companyNode },
+        office: { recording: officeNode },
+        user: userHasValue ? { recording: userNode } : null,
+        field: 'recording',
+      });
+      const theirs = resolvePolicyNode(companyNode, officeNode, userNode ?? null);
+
+      const label = `company ${company.name} / office ${office.name} / user ${userHasValue ? 'has' : 'none'}`;
+      is(`conformance source: ${label}`, mine.source, theirs.source);
+      is(`conformance lockedBy: ${label}`, mine.lockedBy, theirs.lockedBy);
+      conformanceCases += 1;
+    });
+  });
+});
+
+is('the conformance matrix covered every flag combination at both tiers', conformanceCases, 72);
+
+/* THE CONTROL for that group. A comparison that can only ever pass proves
+   nothing, so here is a case the two resolvers genuinely answer differently:
+   this module reads a value by PATH and treats a stored `null` as present,
+   while `resolvePolicyNode` is handed a node and treats `null` as absent. The
+   difference is real and documented, and its existence is what shows the 72
+   agreements above were measured rather than assumed. */
+ok('the conformance comparison is capable of failing (control)',
+  resolveEffectivePolicy({
+    company: { recording: { apply: false, locked: false } },
+    office: null,
+    user: { recording: null },
+    field: 'recording',
+  }).source !== resolvePolicyNode({ apply: false, locked: false }, null, null).source);
+
+/* ---- describeFieldLock: the wording, from settings-lock's resolved shape --- */
+
+is('a company lock freezing the person own value says so',
+  describeFieldLock({ lockedBy: 'company', source: 'user' }),
+  'Your company has locked this, so your saved choice stays as it is and cannot be changed here.');
+is('a company lock that replaced it says something different',
+  describeFieldLock({ lockedBy: 'company', source: 'company' }),
+  'Your company sets this, and you cannot change it.');
+is('an office lock freezing the person own value names the location',
+  describeFieldLock({ lockedBy: 'office', source: 'user' }),
+  'Your location has locked this, so your saved choice stays as it is and cannot be changed here.');
+is('an office lock that replaced it names the location too',
+  describeFieldLock({ lockedBy: 'office', source: 'office' }),
+  'Your location sets this, and you cannot change it.');
+is('a company lock with nothing in force at all',
+  describeFieldLock({ lockedBy: 'company', source: 'none' }),
+  'Your company has locked this setting.');
+ok('the two tiers never share a sentence',
+  describeFieldLock({ lockedBy: 'company', source: 'user' }) !==
+    describeFieldLock({ lockedBy: 'office', source: 'user' }));
 
 /* -------------------------------------------------------------------------- */
 

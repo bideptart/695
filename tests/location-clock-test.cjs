@@ -26,6 +26,7 @@ const {
   describePersonClock,
   auditLocationClocks,
   describeTimezoneChangeImpact,
+  describeTimezoneChangeFromHeadcount,
   SWITCH_FALLBACK_ZONE,
 } = require('./location-clock.build.cjs');
 
@@ -233,6 +234,54 @@ auditLocationClocks([KOLKATA], people);
 personClock({ settings: people[0].settings, location: KOLKATA });
 is('the people are not mutated', JSON.stringify(people), beforePeople);
 is('the location is not mutated', JSON.stringify(KOLKATA), beforeLocation);
+
+/* -------------------------------------------------------------------------- */
+
+
+/* ==========================================================================
+ * LANE O: THE FORECAST A SCREEN CAN GIVE WITHOUT READING EVERY PERSON.
+ *
+ * Location Management counts its people with one `limit: 1` request per
+ * location (`use-site-headcount.ts`) because the directory endpoint caps at 200
+ * rows against more than four thousand users. So the screen knows HOW MANY
+ * people are at a location and nothing about what each has saved.
+ *
+ * The headline fact needs none of that: changing a location's timezone moves
+ * nobody already assigned to it, because the switch never reads
+ * `sites.timezone`. These assertions pin the wording to saying exactly that and
+ * nothing it cannot support.
+ * ========================================================================== */
+
+is('with people at the location, the forecast says nobody moves',
+  describeTimezoneChangeFromHeadcount('Leeds', 12, 'Europe/London'),
+  '12 people are assigned to Leeds, and changing it to Europe/London does NOT move them: each keeps the clock they were given when they were assigned, or UTC if they were never given one. Only people added afterwards get Europe/London.');
+
+is('one person reads as one person',
+  describeTimezoneChangeFromHeadcount('Leeds', 1, 'Europe/London'),
+  '1 person is assigned to Leeds, and changing it to Europe/London does NOT move them: each keeps the clock they were given when they were assigned, or UTC if they were never given one. Only people added afterwards get Europe/London.');
+
+is('an empty location says the change is free',
+  describeTimezoneChangeFromHeadcount('Old warehouse', 0, 'Europe/London'),
+  'Nobody is assigned to Old warehouse, so changing it to Europe/London affects no working hours today. People added afterwards will be given Europe/London.');
+
+/* A COUNT THAT FAILED IS NOT A COUNT OF ZERO. `useSiteHeadcount` leaves the
+   number undefined when its request fails, and reading that as "nobody is
+   here, this is free" is how a safeguard turns into a rubber stamp. */
+is('an unknown headcount never claims the location is empty',
+  describeTimezoneChangeFromHeadcount('Leeds', undefined, 'Europe/London'),
+  'Changing Leeds to Europe/London does not move anybody who is already assigned to it — each person keeps the clock they were given when they were assigned. Only people added afterwards get Europe/London.');
+
+ok('an unknown headcount does not say "Nobody is assigned"',
+  describeTimezoneChangeFromHeadcount('Leeds', undefined, 'Europe/London').indexOf('Nobody is assigned') === -1);
+
+ok('a location with no name still reads as a sentence',
+  describeTimezoneChangeFromHeadcount('', 3, 'Europe/London').indexOf('assigned to this location') > -1);
+
+ok('an empty next zone is named rather than left blank',
+  describeTimezoneChangeFromHeadcount('Leeds', 0, '').indexOf('(none)') > -1);
+
+ok('the forecast never promises the change reaches a call',
+  describeTimezoneChangeFromHeadcount('Leeds', 12, 'Europe/London').indexOf('does NOT move') > -1);
 
 /* -------------------------------------------------------------------------- */
 

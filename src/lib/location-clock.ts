@@ -255,6 +255,43 @@ export const auditLocationClocks = (
   });
 
 /**
+ * The same forecast, for a screen that knows HOW MANY people are at a location
+ * but not what each of them has saved.
+ *
+ * Location Management counts its people with one `limit: 1` request per
+ * location and reads the total off the response (`use-site-headcount.ts`) —
+ * because the directory endpoint caps at 200 rows and this tenant has over four
+ * thousand users. Pulling every person's settings to work out who carries their
+ * own clock would undo that on a screen an admin opens to look at addresses.
+ *
+ * So this says only what is true WITHOUT that data, and says nothing it cannot
+ * support. The headline fact needs no per-person read at all: changing a
+ * location's timezone moves nobody who is already assigned to it, because the
+ * switch never reads `sites.timezone` — the zone reaches a call only by being
+ * copied onto a person when they are assigned. `describeTimezoneChangeImpact`
+ * above is the fuller version for any caller that does hold the people.
+ */
+export const describeTimezoneChangeFromHeadcount = (
+  locationName: string,
+  headcount: number | undefined,
+  nextZone: string,
+): string => {
+  const name = trimmed(locationName) || 'this location';
+  const next = trimmed(nextZone) || '(none)';
+
+  if (headcount === undefined) {
+    return `Changing ${name} to ${next} does not move anybody who is already assigned to it — each person keeps the clock they were given when they were assigned. Only people added afterwards get ${next}.`;
+  }
+
+  if (headcount === 0) {
+    return `Nobody is assigned to ${name}, so changing it to ${next} affects no working hours today. People added afterwards will be given ${next}.`;
+  }
+
+  const people = `${headcount} ${headcount === 1 ? 'person is' : 'people are'}`;
+  return `${people} assigned to ${name}, and changing it to ${next} does NOT move ${headcount === 1 ? 'them' : 'them'}: each keeps the clock they were given when they were assigned, or ${SWITCH_FALLBACK_ZONE} if they were never given one. Only people added afterwards get ${next}.`;
+};
+
+/**
  * What changing this location's timezone would and would not do.
  *
  * The answer today is "nothing to anybody", and that is the point of showing it

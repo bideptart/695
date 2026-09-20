@@ -259,6 +259,50 @@ export const describeEffectivePolicy = (resolved: EffectivePolicy): string => {
   return 'Nobody has set this yet. You can choose it.';
 };
 
+/* ---- The same sentences, from the resolver the screens actually use ------ */
+
+/**
+ * The shape `settings-lock.ts` returns. Declared structurally rather than
+ * imported, so this module stays free of `site-policy-api` and its network
+ * client and can go on being tested without a browser.
+ */
+export interface ResolvedLockLike {
+  lockedBy: 'company' | 'office' | null;
+  source: 'none' | 'company' | 'office' | 'user';
+}
+
+/**
+ * THE WIRE. One sentence for a person, built from an ALREADY-RESOLVED lock.
+ *
+ * `resolveEffectivePolicy` above and `resolveFieldLock` in `settings-lock.ts`
+ * are two implementations of one cascade, and this repo does not need two
+ * deciding call recording. `settings-lock` is the one the screens call (it
+ * delegates to `resolvePolicyNode`, the line-for-line mirror of the switch's
+ * `resolve_policy_node`), so it decides; this function contributes only the
+ * wording, which is the half `settings-lock` does not have. The two resolvers
+ * are pinned to each other by the conformance group in
+ * `tests/effective-policy-test.cjs`, so a future divergence fails a test rather
+ * than showing somebody the wrong sentence.
+ *
+ * Why the wording is worth having at all: today a locked control says "Set by
+ * your company, so you cannot change it here" and stops. That leaves out the
+ * thing the person is actually looking at — which value is in force. When a
+ * company locks without applying, THEIR OWN saved choice is what is still
+ * running, and telling them only that they cannot change it invites them to
+ * assume the company's value replaced theirs. It did not.
+ */
+export const describeFieldLock = (lock: ResolvedLockLike): string =>
+  describeEffectivePolicy({
+    value: null,
+    source: lock.source,
+    lockedBy: lock.lockedBy,
+    editable: lock.lockedBy === null,
+    company: { apply: false, locked: lock.lockedBy === 'company', hasValue: false },
+    office: { apply: false, locked: lock.lockedBy === 'office', hasValue: false },
+    userHasValue: lock.source === 'user',
+    officeGoverned: true,
+  });
+
 /**
  * The sentence for the admin who has to work out why somebody's setting is not
  * doing what they expect. Names the owning level, which the person-facing one

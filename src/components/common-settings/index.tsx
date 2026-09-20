@@ -36,6 +36,7 @@ import {
   readPersonInternationalRule,
   type PersonInternationalRule,
 } from '@/lib/international-calling';
+import { describePersonClock, personClock } from '@/lib/location-clock';
 
 /* Whether one person may phone other countries.
  *
@@ -98,6 +99,20 @@ const CompanyLockNote: FC<{ show: boolean; wording?: string }> = ({ show, wordin
     <p className="text-xs text-gray-500">{wording || COMPANY_LOCK_WORDING}</p>
   ) : null;
 
+/* WHICH VALUE IS ACTUALLY RUNNING, said at a locked control.
+ *
+ * A lock does not assert a value — it freezes whatever is in force. When a
+ * company or office locks a setting WITHOUT also applying one, the person's own
+ * saved choice is what is still running, and "Set by your company, so you cannot
+ * change it here" invites them to assume it was replaced. On 181 that is the
+ * difference between believing recording is on and 4,162 people having it off.
+ *
+ * Shown only when the person's own value is the one in force, because that is
+ * the only case the short sentence above gets wrong. The wording comes from
+ * `effective-policy.ts`; nothing here resolves anything. */
+const FrozenOwnValueNote: FC<{ show: boolean; note?: string }> = ({ show, note }) =>
+  show && note ? <p className="text-xs text-amber-700">{note}</p> : null;
+
 const CommonSettingPermission: FC<any> = ({
   data,
   isEditable = true,
@@ -143,6 +158,7 @@ const CommonSettingPermission: FC<any> = ({
      other screens using this editor are an admin configuring a number, department,
      IVR or queue, where a lock meant for staff would make no sense. */
   const isOwnSettingsPage = origin === 'general_settings';
+
   /* This editor is shared by a person, a number, a department, a menu and a
      queue, and three of its controls reach nothing on a queue: automatic
      transcription, AI call monitoring and the display number. They were shown
@@ -243,6 +259,13 @@ const CommonSettingPermission: FC<any> = ({
     setValue,
     formState: { errors },
   } = useFormContext();
+
+  /* Which clock this person's working hours are judged on. Read from the form's
+     own `settings`, so it answers for what is on screen rather than for what was
+     last saved. No location is passed: this screen does not hold one, and the
+     question that matters — is a clock saved on this person at all — does not
+     need it. See `src/lib/location-clock.ts`. */
+  const personalClock = personClock({ settings: watch('settings') });
   const {
     operational_hours = {},
     recording = {},
@@ -391,6 +414,30 @@ const CommonSettingPermission: FC<any> = ({
                   {/* : 'Regional settings are not configured.'} */}
                 </p>
                 <CompanyLockNote show={isCompanyLocked('regional')} wording={companyPolicy.lockWording('regional')} />
+                <FrozenOwnValueNote
+                  show={isCompanyLocked('regional') && companyPolicy.freezesOwnValue('regional')}
+                  note={companyPolicy.lockNote('regional')}
+                />
+                {/* WHICH CLOCK YOUR HOURS ARE ACTUALLY JUDGED ON.
+                  *
+                  * The product says opening hours follow your location's
+                  * timezone. The switch never reads `sites.timezone` — the zone
+                  * reaches a call only as a copy taken onto the person when they
+                  * were assigned, and a person who was never given one is judged
+                  * on UTC. On 181, 20 Sep 2026, that is 15 of the 146 people who
+                  * have a location.
+                  *
+                  * Shown only on somebody's own settings page, and only when it
+                  * is not what they would assume. The location is not fetched
+                  * here: this screen holds the person's own record, and
+                  * `personClock` with no location still answers the question
+                  * that matters — is a clock saved on you at all. */}
+                {isOwnSettingsPage &&
+                  personalClock.fallsBackToUtc && (
+                    <p className="text-xs text-amber-700">
+                      {describePersonClock(personalClock)}
+                    </p>
+                  )}
               </div>
               <Button
                 type="button"
@@ -424,6 +471,10 @@ const CommonSettingPermission: FC<any> = ({
                       : 'Voicemail settings are not configured.'}
                   </p>
                   <CompanyLockNote show={isCompanyLocked('voicemail')} wording={companyPolicy.lockWording('voicemail')} />
+                <FrozenOwnValueNote
+                  show={isCompanyLocked('voicemail') && companyPolicy.freezesOwnValue('voicemail')}
+                  note={companyPolicy.lockNote('voicemail')}
+                />
                 </div>
                 <Button
                   type="button"
@@ -474,6 +525,10 @@ const CommonSettingPermission: FC<any> = ({
                     </p>
                   )}
                   <CompanyLockNote show={isCompanyLocked('business_hours')} wording={companyPolicy.lockWording('business_hours')} />
+                <FrozenOwnValueNote
+                  show={isCompanyLocked('business_hours') && companyPolicy.freezesOwnValue('business_hours')}
+                  note={companyPolicy.lockNote('business_hours')}
+                />
                 </div>
                 <Button
                   type="button"
@@ -503,6 +558,10 @@ const CommonSettingPermission: FC<any> = ({
                         : 'Automatic & on demand call recording is disabled.'}
                     </p>
                     <CompanyLockNote show={isCompanyLocked('recording')} wording={companyPolicy.lockWording('recording')} />
+                <FrozenOwnValueNote
+                  show={isCompanyLocked('recording') && companyPolicy.freezesOwnValue('recording')}
+                  note={companyPolicy.lockNote('recording')}
+                />
                   </div>
                   <Button
                     type="button"
@@ -531,6 +590,10 @@ const CommonSettingPermission: FC<any> = ({
                         {readToggle('settings.transcription') ? 'enabled' : 'disabled'}.
                       </p>
                       <CompanyLockNote show={isCompanyLocked('transcription')} wording={companyPolicy.lockWording('transcription')} />
+                <FrozenOwnValueNote
+                  show={isCompanyLocked('transcription') && companyPolicy.freezesOwnValue('transcription')}
+                  note={companyPolicy.lockNote('transcription')}
+                />
                     </div>
                     <Switch
                       checked={readToggle('settings.transcription')}
@@ -557,6 +620,10 @@ const CommonSettingPermission: FC<any> = ({
                     {watch('settings.ai_call_monitoring') ? 'enabled' : 'disabled'}. */}
                       </p>
                       <CompanyLockNote show={isCompanyLocked('ai_call_monitoring')} wording={companyPolicy.lockWording('ai_call_monitoring')} />
+                <FrozenOwnValueNote
+                  show={isCompanyLocked('ai_call_monitoring') && companyPolicy.freezesOwnValue('ai_call_monitoring')}
+                  note={companyPolicy.lockNote('ai_call_monitoring')}
+                />
                     </div>
                     <Switch
                       checked={readToggle('settings.ai_call_monitoring')}
@@ -592,6 +659,10 @@ const CommonSettingPermission: FC<any> = ({
                       : `Masking is ${display_number?.masking?.type?.label?.toLowerCase()} with ${display_number?.masking?.value} `}
                   </p>
                   <CompanyLockNote show={isCompanyLocked('display_number')} wording={companyPolicy.lockWording('display_number')} />
+                <FrozenOwnValueNote
+                  show={isCompanyLocked('display_number') && companyPolicy.freezesOwnValue('display_number')}
+                  note={companyPolicy.lockNote('display_number')}
+                />
                 </div>
                 <Button
                   type="button"

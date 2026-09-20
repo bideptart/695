@@ -69,6 +69,7 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
+import { describeTimezoneChangeFromHeadcount } from '@/lib/location-clock';
 import { readCompanyHolidays } from '@/lib/company-holiday-import';
 import { SITE_HOURS_KEY, readSiteHours, setSiteHours, siteHoursFor, type OperationalHoursBlock } from '@/lib/site-hours';
 import LocationHoursDialog from './location-hours-dialog';
@@ -740,7 +741,22 @@ const LocationManagement = () => {
         >
           <SettingRow
             label="Right now"
-            description="Your company opening hours and holidays, judged on the location's timezone rather than yours. A location with no timezone is judged on your own clock, and is flagged as incomplete below."
+            /* THIS SENTENCE USED TO BE UNTRUE, and it is the screen's own claim
+               about its own column. It said opening hours are "judged on the
+               location's timezone rather than yours". The switch never reads
+               `sites.timezone`: `dialplan_service.py` selects from `sites` twice
+               (line 523 for caller ID, line 1809 for tenant ownership) and
+               neither takes the timezone. The only clock a call is judged on is
+               `regional.timezone.value` inside the operational-hours node the
+               switch was handed — the person's own copy, taken once when they
+               were assigned. Measured on 181, 20 Sep 2026: of 146 people with a
+               location, 131 carry a clock, 127 of those match their location, 4
+               do not, and 15 carry none at all and are judged on UTC.
+
+               The preview below IS judged on the location's zone, which is why
+               the row can still say "right now" honestly — it is this screen's
+               own calculation, not the switch's. */
+            description="The preview below uses each location's own timezone. A real call does not: a person is judged on the clock copied onto them when they were assigned, so changing a location later does not move anybody already in it, and a person who was never given one is judged on UTC."
             control={
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
                 <Clock className="h-3.5 w-3.5 text-gray-400" />
@@ -798,6 +814,35 @@ const LocationManagement = () => {
                   </span>
                 ) : null}
               </div>
+
+              {/* WHAT THIS BUTTON WILL AND WILL NOT DO, before it is pressed.
+                *
+                * An admin moving a branch to a new zone reasonably expects that
+                * branch's people to move with it. They do not. The zone reaches
+                * a call only by having been copied onto a person at assignment,
+                * so this changes the record and nobody's working hours.
+                *
+                * Counted, not listed: the headcount already on this screen comes
+                * from one `limit: 1` request per location, and pulling four
+                * thousand people's settings to say something this screen can say
+                * without them would be the wrong trade. The wording is in
+                * `src/lib/location-clock.ts` with its own tests. */}
+              {bulkZone?.value && selectedRows.length > 0 ? (
+                <ul className="mt-3 flex flex-col gap-1.5">
+                  {selectedRows.map((row: any) => (
+                    <li
+                      key={row.uuid}
+                      className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                    >
+                      {describeTimezoneChangeFromHeadcount(
+                        row?.site?.name,
+                        counts[row.uuid],
+                        bulkZone.value,
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </SettingRow>
             <SettingRow
               label="Phone and AI policy"

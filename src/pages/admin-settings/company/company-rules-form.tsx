@@ -29,6 +29,7 @@ import {
 } from '@/lib/company-defaults';
 import { buildTemplatePayload, hydrateTemplateForm } from '@/lib/user-settings-template-form';
 import { companySaveGate } from '@/lib/company-settings-save';
+import { summariseInstructions } from '@/lib/policy-instruction';
 
 import SettingPermission from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/settings';
 import GreetingNotification from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/greetings';
@@ -174,20 +175,52 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
      The note reads better at the end — by the time somebody has been through the
      switches, "this is what happens when you save" is the next thing they want,
      where at the top it was a wall to get past first. */
+  /* What this form is about to instruct, read back before Save.
+   *
+   * Read from `watch('settings')` rather than from the saved record, so it
+   * tracks the switches as they are moved. `summariseInstructions` names only
+   * the combinations that do something other than what they sound like, so this
+   * banner is absent on a well-formed record and worth reading when it appears. */
+  const instructionSummary = isRules ? summariseInstructions(watch('settings')) : null;
+
   const footer = (
     <div className="flex flex-col gap-3">
+      {/* THE SENTENCE THAT WAS WRONG.
+        *
+        * This paragraph described a single "Let people change this themselves"
+        * switch, which was replaced by two — "Give this to everyone" (apply) and
+        * "Lock it" (locked) — and it asserted the opposite of what the platform
+        * does. "Leave it off and the company setting stands for everyone" is
+        * exactly backwards: with `apply` off the company value is copied onto
+        * NOBODY, and with `locked` on everybody is frozen where they stand.
+        *
+        * On 181 that is the difference between recording 4,166 people and
+        * recording 4. The three instructions are now named separately, in the
+        * order an admin has to satisfy them. */}
       {isRules && (
         <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-gray-700">
           <p className="font-semibold text-gray-900 mb-1">How these settings are used</p>
           <p className="mb-1">
-            These are what everybody at your company starts with. Each one has a{' '}
-            <strong>Let people change this themselves</strong> switch: leave it off and the company
-            setting stands for everyone, turn it on and a person may change that one thing on their
-            own phone.
+            Each setting has <strong>two</strong> switches, and they do different jobs.{' '}
+            <strong>Give this to everyone</strong> copies your company's choice onto people.{' '}
+            <strong>Lock it</strong> stops people changing it on their own phone.
+          </p>
+          <p className="mb-1">
+            <strong>Locking on its own does not switch anything on.</strong> It freezes whatever
+            each person already has. To make a setting apply to everybody with no exceptions, turn
+            on <em>both</em> switches.
           </p>
           <p className="text-gray-600">
             Saving here does not rewrite phones that are already set up.
           </p>
+        </div>
+      )}
+
+      {/* The one line worth stopping for, when there is one. */}
+      {instructionSummary?.headline && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <p className="font-semibold mb-1">Check this before you save</p>
+          <p>{instructionSummary.headline}</p>
         </div>
       )}
 

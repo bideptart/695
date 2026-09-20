@@ -32,6 +32,7 @@ import { readRuleFlags } from '@/lib/company-rule-flags';
 import { useUser } from '@/hooks/use-user';
 import { listOfficePolicies, type OfficePolicyRows } from '@/lib/site-policy-api';
 import { LOCK_WORDING, resolveFieldLock, type LockTier } from '@/lib/settings-lock';
+import { describeFieldLock } from '@/lib/effective-policy';
 
 export { POLICY_FIELDS, type PolicyField } from '@/lib/company-policy-fields';
 import type { PolicyField } from '@/lib/company-policy-fields';
@@ -67,6 +68,13 @@ export interface CompanyPolicy {
   lockedBy: (field: PolicyField) => LockTier | null;
   /* The sentence to show AT the control, already chosen for the right tier. */
   lockWording: (field: PolicyField) => string;
+  /* The fuller sentence: who locked it AND which value is still in force. A
+     lock without an apply leaves the person's OWN choice running, and saying
+     only "you cannot change this" invites them to assume it was replaced. */
+  lockNote: (field: PolicyField) => string;
+  /* True when the person's own saved value is what is still in force, and the
+     lock is freezing it rather than replacing it. */
+  freezesOwnValue: (field: PolicyField) => boolean;
   /* Whether the company value should be copied onto a person. */
   applies: (field: PolicyField) => boolean;
   /* Whether the person may change this recording on their own Greetings page. */
@@ -136,10 +144,22 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
      See the precedence warning in `settings-lock.ts`: this is a faithful copy
      of what this platform does, not a per-feature claim about the reference
      product. */
+  /* THE PERSON'S OWN BLOB, which was not being passed.
+   *
+   * `resolveFieldLock` computes `freezesOwnValue` and a `source` from it, and
+   * without it `source` could never be `user` — so the one case that most needs
+   * explaining, a lock that freezes somebody's own choice rather than replacing
+   * it, was invisible to every caller. This hook only runs with `enabled` on
+   * somebody's OWN settings page (an admin editing a colleague is a different
+   * screen and passes `enabled: false`), so the signed-in person is the right
+   * person, for exactly the same reason `site_uuid` above is the right office. */
+  const userSettings = (user as any)?.settings ?? (user as any)?.user_info?.settings ?? null;
+
   const lockOf = (field: PolicyField) =>
     resolveFieldLock({
       companySettings: settings,
       officePolicies: officeRows,
+      userSettings,
       field,
       enabled: isActive,
     });
@@ -166,6 +186,14 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
       const tier = lockOf(field).lockedBy;
       return tier ? LOCK_WORDING[tier] : '';
     },
+    /* The wording lives in `effective-policy.ts`; the decision stays here, in
+       the one resolver that mirrors the switch. Nothing re-resolves anything. */
+    lockNote: (field: PolicyField) => {
+      if (!isActive) return '';
+      const lock = lockOf(field);
+      return lock.lockedBy ? describeFieldLock(lock) : '';
+    },
+    freezesOwnValue: (field: PolicyField) => (isActive ? lockOf(field).freezesOwnValue : false),
     /* The other half: whether this company value should be put onto a person. */
     applies: (field: PolicyField) => {
       if (!isActive) return false;
