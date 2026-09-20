@@ -142,6 +142,54 @@ behaviour. The UI Engineer removes the on-screen label in a *separate* change,
 
 ---
 
+## PARITY SHEET — all 42 rows examined, 20 Sep 2026
+
+Six builders in parallel, one git worktree each, covering rows 10–49 and 55–58
+of the sheet. Rows 47–48 and 50–54 (AI and billing) are **IN PROGRESS (owner)**
+and were not touched.
+
+**The headline is the close rate, not the build rate: 20 of 42 were already
+working.** Queue ring strategies, caller ID, away dates, extension assignment,
+country blocking, MFA and SSO were all on record as broken and are all live —
+several had been "broken" on paper for weeks while carrying real traffic. Every
+close carries a control.
+
+| Lane | Rows | Already works | Built | Branch |
+|---|---|---|---|---|
+| A Identity | 10–18 | **7 of 9** | profile-photo data loss | `sheet/lane-a-identity-rows-10-18` `fd8e23e` |
+| B Company | 21–28 | 3, +4 partial | effective-policy, location-clock, greeting-in-use (172 assertions) | `build/lane-b-company-locations-20260920` `fc56532` |
+| C Access | 29–33 | 2 of 5 | people-access holes, custom-role ceiling (50) | `security/lane-c-people-access-20260920` `ae29c53` |
+| D Routing | 34–41 | **5 of 8** | holiday attribution (25 cases) | `worktree-agent-a7b5dd73335e4b974` `562c4d3` |
+| E Channels | 19,20,42–46,49 | 2 of 8 | integration health (56) | `claude/sheet-lane-e-channels-20260920` `2819dcf` |
+| F Foundations | 55–58 | 1 of 4 | save-confirmed, rollout-registry, audit-outcome (69) | `lane-f-foundations-20260920` `3854c9c` |
+
+### The four that need attention before the rest
+
+| # | Finding | Evidence + control |
+|---|---|---|
+| **PS-1** | `POST /api/user/info/via/email` has **no auth** and returns the tenant's own `db_name`, payment status, plan and address for one email. Chains with tenant-api, which verifies nothing and needs exactly that db_name. | **422** from inside the handler vs **401** for `user/list` and **404** for an invented route, same client, same minute. Closing it breaks nothing: **0** frontend callers (control 3+ for `user/list`), **2** log hits in 8 days (control **201,248**). |
+| **PS-2** | The live SMS bundle handles **no** STOP/START/HELP — a US legal requirement since April. The code existed **only uncommitted in one working tree**. | `isOptedOut` 0, `handleInboundKeyword` 0, `STOP` 0, `optOut` 0; controls `SmsRepository` 6, invented 0. Bundle dated 13 Aug. **Rescued** — commit `75c4a6e`, branch `compliance/sms-stop-start-help-20260920`, plus a verified git bundle handed to the owner. Untested, unreviewed, undeployed. HEAD honestly declared `subscriberOptout:false`, so the registry was **not** misled — and the four files must never ship split. |
+| **PS-3** | Saving a voicemail greeting **deletes the profile photo**. `UserController.js:1479` assigns `profile` with no `if`; 3 of 8 payload builders omit it. | The four neighbouring assignments (1481/1484/1487/1491) are all guarded — the absence is real, not a grep artefact. |
+| **PS-4** | **No tenant database tracks its migrations.** `SequelizeMeta` in **0** of 83 (control: `call_history` **83**). Drift measurable: `company_settings` 82, `coaching_teams` 50, `screen_recordings` 42, `report_schedules` 25, `voicemail_actions` 23. | No health/version route in `dist/app.js`; the release log's newest row names a bundle the live site is not serving. |
+
+### Corrections this round forced
+
+- **The Office Policy screen IS linked** — two links, one in the deployed production chunk. My earlier "unreachable" was wrong. And `site_policy_sections` has `AUTO_INCREMENT=4` on 0 rows: **three rows were created and deleted**. The tier was tried and abandoned, not ignored.
+- **The office branch has still never executed.** `operational-hours policy resolved` **0**, `display-number policy resolved` **0** over 14 days / 282,749 lines, control **130,192**. The screen saves; the switch has never obeyed it.
+- **Holiday diversions are 141, not the 282 I reported.** My count double-matched a follow-on log line.
+- **`fs-configuration-manager` source was never missing** — it is `fs-configuration-**api**` on 215, three checkouts. Identity proven: `ivr_option` 5 and `skill` 0 match the deployed binary exactly, control `func ` 57. That `skill` 0 **is** the row-37 defect in source form. Third naming false negative on this project.
+- **The audit trail records successes only.** `AuditTrail.js:49` returns early outside 2xx, and `company_audit_logs` has **no outcome column** (control: 13 columns). The one audited read it was built for logged **0** rows against **661** 302-redirects.
+- **Permission data cannot express the owner's role model.** AGENT = MANAGER = SUB-ADMIN byte-identical; ADMIN differs from MANAGER in 2 leaves; **17 of 82 companies** have no agent/manager distinction. Enforcing the ~100 report-mode guards cannot work until that is migrated.
+- **SUPERVISOR is smaller than feared** — behaviour already implemented across 8 live files; only the `roles` row is missing, and **0 people** need backfilling.
+
+### Owner decisions outstanding
+
+1. **"Apply to everyone" without locking only reaches people who never chose.** Default, or rule? Both deployed implementations do the former; three tests now pin it so nobody changes it silently.
+2. Whether a colleague may see and disconnect another person's CRM integration.
+3. Current-identity vs snapshot semantics for meeting history (row 20) — coherent today, just undecided.
+
+---
+
 ## QUEUED — high priority, not started (owner's explicit deferral)
 
 | # | Item | Owner | Note |
