@@ -297,11 +297,32 @@ CRM_API_REPO=/home/ucaas/UCAAS/mcm-repos/crm-integration-api \
 
 ### Bundles verify and land on a fresh clone
 
+These are **thin** bundles: they carry the one commit and name the base as a
+prerequisite. So they must be verified **from inside a clone of the canonical
+repository**, which has that base:
+
 ```
-git bundle verify backend-patches/default-api/s1-tenant-scope-info-via-email.bundle       -> 0
-git bundle verify backend-patches/crm-integration-api/s2-crm-owner-scope.bundle           -> 0
+cd <clone of /home/ucaas/UCAAS/mcm-repos/default-api>
+git bundle verify <...>/s1-tenant-scope-info-via-email.bundle       -> 0
+cd <clone of /home/ucaas/UCAAS/mcm-repos/crm-integration-api>
+git bundle verify <...>/s2-crm-owner-scope.bundle                   -> 0
 # fetched into fresh clones of both canonical repos; base matched the declared
-# base in each; behavioural test re-run from the landed commit                            -> 0
+# base in each; behavioural test re-run from the landed commit       -> 0
+```
+
+> **Caveat an auditor will hit.** Running `git bundle verify` from inside *this*
+> repository prints `error: Repository lacks these prerequisite commits:
+> 97553ab…`. That is **not corruption** — the frontend repo simply does not
+> contain the backend's history. Verify from a clone of the canonical repo.
+
+**Round-trip through GitHub, checked:** after pushing and re-cloning the branch,
+both bundle files are byte-identical to the local copies (md5 `b054db73…` and
+`5b9e9dc1…`). Using **only** the re-cloned copy, each bundle was fetched into a
+fresh clone of its canonical repo and its test re-run:
+
+```
+s1 : 9bb9f70   passed 19, failed 0   -> 0
+s2 : e1a845d   passed 23, failed 0   -> 0
 ```
 
 ### Dist patch, proven in a sandbox built from the exact live bytes
