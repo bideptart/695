@@ -74,6 +74,10 @@ export interface TransferOffice {
   country?: string;
   /** The billing band two offices must share before a cross-border move. */
   price_level?: string | number | null;
+  /** `sites.company_uuid`, as the SERVER read it. Lane P: the enforcement half
+   *  refuses a destination whose company nobody established, so this is not
+   *  optional in practice — only in the plan, which may be partial. */
+  company_uuid?: string;
 }
 
 export interface TransferPersonNumber {
@@ -110,6 +114,10 @@ export interface TransferPerson {
   status?: string;
   deleted_at?: string | null;
   role?: string;
+  /** Lane P. `users.company_uuid`, for the cross-tenant refusal. */
+  company_uuid?: string;
+  /** Lane P. `users.updated_at`, for the concurrent-save refusal. */
+  updated_at?: string | null;
 }
 
 export interface TransferContext {
@@ -466,5 +474,513 @@ export const buildTransferWrite = (
     release_numbers: crossBorder
       ? numbers.map((entry) => text(entry.did_number)).filter(Boolean)
       : [],
+  };
+};
+
+/* =============================================================================
+ * LANE P — THE ENFORCEMENT HALF
+ *
+ * Everything above this line is lane M's PLAN: what an admin is shown before
+ * they agree. It is advisory, it is allowed to be partial, and a screen that
+ * has not finished loading gets a partial answer rather than an exception.
+ *
+ * Everything below this line is the DECISION the endpoint makes, and it has
+ * the opposite disposition: it FAILS CLOSED. Absent input is a refusal, not a
+ * shrug. The two are deliberately separate functions rather than one function
+ * with a flag, because a permissive default that is right for a dialog is the
+ * wrong default for a write, and a shared flag is how the wrong one gets
+ * picked. Nothing above was rewritten; `planTransfer` still answers exactly as
+ * it did, and its 75 assertions still hold.
+ *
+ * -----------------------------------------------------------------------------
+ * THE SCOPE HOLE THIS CLOSES
+ *
+ * `helpers/adminScope.js` on 104.194.8.181 already decides WHO an admin may act
+ * on. At `level: 'location'` it reads ONE office — the target's current one:
+ *
+ *     const site = String(target.site_uuid ?? "").trim();
+ *     return scope.location_uuids.includes(site) ? ok : outside_location
+ *
+ * For every other verb that is the whole question. For a transfer it is half of
+ * it. A location admin for London passes that check on anybody standing in
+ * London, and the destination is never looked at — so the same admin can push a
+ * Londoner into an office they have no authority over, and has just put a
+ * person on another manager's books. `site_uuid` is already in that helper's
+ * `GROUP_IDENTITY_FIELDS`, so a GROUP admin is refused outright; the hole is
+ * location-scoped admins only, and it is a hole in the destination, not the
+ * source.
+ *
+ * **A transfer is in scope only when BOTH ends are.** That is the rule this
+ * half adds, and it is the reason this cannot be closed by widening
+ * `/api/user/update`.
+ *
+ * -----------------------------------------------------------------------------
+ * WHAT A TRANSFER MUST NEVER WRITE
+ *
+ * `/api/user/update` REPLACES the whole record. In the live handler
+ * `obj["profile"] = profile ?? null` runs unconditionally, so a caller that
+ * omits `profile` CLEARS it. `settings` holds six keys — role, group,
+ * recording, voicemail_pin, display_number, operational_hours — and this
+ * codebase has already erased a voicemail greeting through exactly this shape.
+ *
+ * So the transfer request carries the office and NOTHING ELSE. It does not echo
+ * `settings`, `profile`, `greetings` or `call_forwarding` back, because the
+ * safest way to not destroy a voicemail PIN is to never be holding it.
+ * `buildTransferRequest` is tested for the ABSENCE of those keys, not only for
+ * the presence of the ones it needs.
+ * ===========================================================================*/
+
+/** The three levels `users.settings.admin_scope.level` can hold, as the live
+ *  helper spells them. */
+export type TransferScopeLevel = 'company' | 'location' | 'group';
+
+/**
+ * The caller's effective scope. `site_uuids` is the same list under the name
+ * the website's location pickers use; the live helper writes both and reads
+ * either, with `location_uuids` winning, and so does this.
+ */
+export interface TransferScope {
+  level?: TransferScopeLevel | string;
+  location_uuids?: string[] | null;
+  site_uuids?: string[] | null;
+  group_uuids?: string[] | null;
+}
+
+export interface TransferCaller {
+  uuid?: string;
+  company_uuid?: string;
+  /** The RESOLVED system role, never the free-text `users.role` column. */
+  systemRole?: string;
+  /** Absent means "not worked out yet", which is a refusal, not company-wide. */
+  scope?: TransferScope | null;
+}
+
+/**
+ * What the screen believed when it drew the dialog.
+ *
+ * A transfer dialog can sit open while somebody else moves the same person.
+ * Without this the second admin's click silently overwrites the first one's
+ * move, and the activity log reads as though only one thing happened.
+ */
+export interface TransferPrecondition {
+  /** The office the record held when the screen loaded it. */
+  site_uuid?: string | null;
+  /** `users.updated_at` as loaded, when the screen has it. */
+  updated_at?: string | null;
+}
+
+export type TransferDenyReason =
+  | 'unresolved-caller'
+  | 'no-person'
+  | 'no-destination'
+  | 'wrong-company'
+  | 'not-an-admin'
+  | 'group-admin-identity'
+  | 'supervisor-configures-nothing'
+  | 'scope-unknown'
+  | 'scope-covers-nobody'
+  | 'source-outside-scope'
+  | 'destination-outside-scope'
+  | 'person-has-no-office'
+  | 'own-office'
+  | 'plan-excludes'
+  | 'person-removed'
+  | 'same-office'
+  | 'release-not-confirmed'
+  | 'stale-record';
+
+export interface TransferDecision {
+  ok: boolean;
+  /** HTTP status the endpoint returns. 404 where saying 403 would confirm that
+   *  a uuid exists in somebody else's company. */
+  status: number;
+  reason: TransferDenyReason | 'allowed';
+  message: string;
+}
+
+/** The six keys a person's `settings` blob holds. Listed so the tests can
+ *  prove a transfer request carries none of them. */
+export const PERSON_SETTINGS_KEYS = [
+  'role',
+  'group',
+  'recording',
+  'voicemail_pin',
+  'display_number',
+  'operational_hours',
+] as const;
+
+/** Roles that administer people at all. Same three as `helpers/roleGuard.js`. */
+const ADMIN_SYSTEM_ROLES = ['ADMIN', 'MANAGER', 'SUB-ADMIN'];
+
+export const TRANSFER_DENY_MESSAGES: Record<TransferDenyReason, string> = {
+  'unresolved-caller':
+    'Your role could not be determined, so nobody was moved. Ask an administrator to check your account.',
+  'no-person': 'Choose the person to move.',
+  'no-destination': 'Choose the office to move them to.',
+  /* Deliberately the same sentence for "not in your company" and "does not
+     exist". Two different sentences would let anyone map another company's
+     people and offices by watching which one comes back. */
+  'wrong-company': 'That person or office could not be found.',
+  'not-an-admin': 'Only an administrator can move somebody to another office.',
+  'group-admin-identity':
+    'A group admin can change duty, skills and group membership. Moving a person to another office needs a location admin or the account owner.',
+  'supervisor-configures-nothing':
+    'A supervisor watches and helps the people in their groups. Moving a person to another office needs a location admin or the account owner.',
+  'scope-unknown':
+    'Your admin scope could not be read, so nobody was moved. Ask the account owner to check it.',
+  'scope-covers-nobody': 'Your admin scope covers nobody. Ask the account owner to check it.',
+  'source-outside-scope': 'That person is at a location you do not manage.',
+  'destination-outside-scope':
+    'You do not manage that location, so you cannot move anybody into it. Ask the account owner, or an admin for that location.',
+  'person-has-no-office':
+    'That person has no location set, so a location admin cannot move them. Set their location first.',
+  'own-office': 'You cannot move yourself to another office. Ask another administrator to do it.',
+  'plan-excludes': 'Moving people between offices is not part of this plan.',
+  'person-removed': 'That person has been removed. Restore them first, then move them.',
+  'same-office': 'They are already at that office. Nothing to move.',
+  /* Lane M's plan says the number comes off them on a cross-border move, and
+     that stands. Lane P adds only that the admin has to SAY so. Taking a paid
+     number off somebody's account is the mirror image of buying one, and lane M
+     already refused to buy one silently inside an action nobody called a
+     purchase; releasing one silently is the same mistake pointing the other way. */
+  'release-not-confirmed':
+    'Moving them to an office in another country takes their number off them, because it cannot be used there. Confirm that first, then move them.',
+  'stale-record':
+    'Somebody else changed this person while this was open. Close it, look at where they are now, and move them again if you still want to.',
+};
+
+const denyTransfer = (reason: TransferDenyReason, status: number): TransferDecision => ({
+  ok: false,
+  status,
+  reason,
+  message: TRANSFER_DENY_MESSAGES[reason],
+});
+
+/** The scope list, under either name, cleaned. `location_uuids` wins when both
+ *  are present — the same precedence the live helper uses. */
+export const scopeLocations = (scope: TransferScope | null | undefined): string[] => {
+  const primary = Array.isArray(scope?.location_uuids) ? scope?.location_uuids : null;
+  const alias = Array.isArray(scope?.site_uuids) ? scope?.site_uuids : null;
+  const list = primary ?? alias ?? [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    const value = text(item);
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+};
+
+const scopeLevelOf = (scope: TransferScope | null | undefined): string =>
+  text(scope?.level).toLowerCase();
+
+export interface TransferDecisionInput {
+  caller: TransferCaller;
+  person: TransferPerson;
+  /** The destination site row as the SERVER read it, not as the body claimed. */
+  destination: TransferOffice | null | undefined;
+  /** What the screen believed. Omitted means the caller did not send one. */
+  expected?: TransferPrecondition | null;
+  planAllowsTransfer?: boolean;
+  /** Whether a freshness check is required. Default true: a transfer that
+   *  cannot say what it was looking at is a transfer nobody can audit. */
+  requirePrecondition?: boolean;
+  /** The office the person is leaving, as the SERVER read it. Only its country
+   *  is used, and only to see whether their number can follow them. */
+  source?: TransferOffice | null;
+  /** The numbers assigned to this person, as the SERVER read them. */
+  numbers?: TransferPersonNumber[];
+  /** The admin's explicit "yes, take their number off them". */
+  confirmReleaseNumbers?: boolean;
+}
+
+/**
+ * May this transfer go ahead?
+ *
+ * Fail closed at every branch. The order matters and is the order below, so
+ * that the answer a caller gets names the FIRST thing wrong rather than an
+ * arbitrary one, and so that a cross-company probe is refused before anything
+ * else in the request is read.
+ */
+export const decideOfficeTransfer = (input: TransferDecisionInput): TransferDecision => {
+  const { caller, person, destination, expected, requirePrecondition = true } = input;
+  const planAllowsTransfer = input.planAllowsTransfer !== false;
+
+  /* 1. Who is asking. An unresolvable role is refused before anything else is
+        read: everything downstream is a question about a role. */
+  const role = upper(caller?.systemRole);
+  if (!role) return denyTransfer('unresolved-caller', 403);
+
+  /* 2. What was asked. */
+  if (!text(person?.uuid)) return denyTransfer('no-person', 422);
+  if (!text(destination?.uuid)) return denyTransfer('no-destination', 422);
+
+  /* 3. Whose. Both the person AND the office have to belong to the caller's
+        company, and both answer with the same sentence. Checked before the
+        role rules so that a probe from a signed-in stranger cannot tell an
+        existing uuid from an invented one by the wording of the refusal. */
+  const company = text(caller?.company_uuid);
+  if (!company) return denyTransfer('wrong-company', 404);
+  if (text(person?.company_uuid) && text(person.company_uuid) !== company) {
+    return denyTransfer('wrong-company', 404);
+  }
+  /* A destination whose company nobody established is not assumed to be ours.
+     Guessing here is how a site uuid from another tenant gets written onto a
+     person. */
+  if (text(destination?.company_uuid) !== company) {
+    return denyTransfer('wrong-company', 404);
+  }
+
+  /* 4. The role. */
+  if (!ADMIN_SYSTEM_ROLES.includes(role)) {
+    if (role === 'SUPERVISOR') return denyTransfer('supervisor-configures-nothing', 403);
+    return denyTransfer('not-an-admin', 403);
+  }
+
+  /* 5. Yourself. Mirrors "nobody changes their own role": an administrator who
+        can move themselves can walk into any office on the account. The owner
+        is not exempt — there is one owner, and an owner who wants to move is
+        exactly the case where a second pair of eyes is cheap. */
+  if (text(caller?.uuid) && text(caller.uuid) === text(person?.uuid)) {
+    return denyTransfer('own-office', 403);
+  }
+
+  /* 6. Scope. The account owner is never scoped; everybody else is, and an
+        unreadable scope is a refusal rather than a default to "company". */
+  if (role !== 'ADMIN') {
+    const scope = caller?.scope;
+    if (scope === undefined || scope === null) return denyTransfer('scope-unknown', 403);
+
+    const level = scopeLevelOf(scope);
+
+    /* A group admin never changes who a person is, and `site_uuid` is on the
+       live helper's own GROUP_IDENTITY_FIELDS list. Refused whoever the target
+       is, and refused by LEVEL rather than by role so that a custom role
+       hanging off SUB-ADMIN is refused by the same line. */
+    if (level === 'group') return denyTransfer('group-admin-identity', 403);
+
+    if (level !== 'company') {
+      if (level !== 'location') return denyTransfer('scope-unknown', 403);
+
+      const reach = scopeLocations(scope);
+      if (reach.length === 0) return denyTransfer('scope-covers-nobody', 403);
+
+      const source = text(person?.site_uuid);
+      if (!source) return denyTransfer('person-has-no-office', 403);
+      if (!reach.includes(source)) return denyTransfer('source-outside-scope', 403);
+
+      /* THE NEW RULE. The live helper stops one line above this one. */
+      if (!reach.includes(text(destination?.uuid))) {
+        return denyTransfer('destination-outside-scope', 403);
+      }
+    }
+  }
+
+  /* 7. The plan the company is on. */
+  if (!planAllowsTransfer) return denyTransfer('plan-excludes', 403);
+
+  /* 8. The state of the person. */
+  if (text(person?.deleted_at)) return denyTransfer('person-removed', 409);
+  if (text(person?.site_uuid) && text(person.site_uuid) === text(destination?.uuid)) {
+    return denyTransfer('same-office', 422);
+  }
+
+  /* 8b. The money. A cross-border move takes a paid number off the account.
+         Checked only when the person actually HAS a number, so the two offices
+         being in different countries is not on its own a refusal. */
+  const leaving = input.source ?? null;
+  const carrying = (input.numbers ?? []).filter((entry) => text(entry.did_number));
+  if (carrying.length > 0 && !sameCountry(leaving, destination) && !input.confirmReleaseNumbers) {
+    return denyTransfer('release-not-confirmed', 409);
+  }
+
+  /* 9. Freshness. Last, so that a stale request is still told about a refusal
+        it would have got anyway — otherwise an admin fixes the staleness and
+        only then discovers they were never allowed. */
+  if (requirePrecondition) {
+    const claimed = text(expected?.site_uuid);
+    const claimedAt = text(expected?.updated_at);
+    if (!claimed && !claimedAt) return denyTransfer('stale-record', 409);
+    if (claimed && claimed !== text(person?.site_uuid)) return denyTransfer('stale-record', 409);
+    if (claimedAt && text(person?.updated_at) && claimedAt !== text(person.updated_at)) {
+      return denyTransfer('stale-record', 409);
+    }
+  }
+
+  return { ok: true, status: 200, reason: 'allowed', message: 'This move can go ahead.' };
+};
+
+/**
+ * The body the screen posts to the transfer endpoint.
+ *
+ * Returns null when the decision refuses, so a refused decision cannot be
+ * turned into a request by accident — the same shape `buildTransferWrite` uses
+ * for a blocked plan.
+ *
+ * It carries the office, the two preconditions, and the desk phones the admin
+ * confirmed are physically going. It carries NO profile, NO settings, NO
+ * greetings and NO call forwarding: see the note at the top of this section.
+ */
+export interface TransferRequest {
+  user_uuid: string;
+  site_uuid: string;
+  expected_site_uuid: string | null;
+  expected_updated_at: string | null;
+  move_device_uuids: string[];
+  /** The answer to "does their number follow them?", taken from the PLAN rather
+   *  than from the screen, so the two cannot disagree. */
+  numbers_follow: boolean;
+  /** Sent only when it is true, and only because the admin was shown the
+   *  sentence that says what it costs them. */
+  confirm_release_numbers?: true;
+}
+
+export const buildTransferRequest = (
+  context: TransferContext,
+  decision: TransferDecision,
+  expected: TransferPrecondition | null | undefined,
+  movingDeviceUuids: string[] = [],
+): TransferRequest | null => {
+  if (!decision?.ok) return null;
+  const write = buildTransferWrite(context, movingDeviceUuids);
+  if (!write) return null;
+
+  const releases = write.release_numbers.length > 0;
+  return {
+    user_uuid: write.user_uuid,
+    site_uuid: write.site_uuid,
+    expected_site_uuid: text(expected?.site_uuid) || null,
+    expected_updated_at: text(expected?.updated_at) || null,
+    move_device_uuids: write.device_site_updates.map((row) => row.uuid),
+    numbers_follow: !releases,
+    /* Present only when something is actually given up, so a routine move
+       inside one country never carries a key that says a number was released. */
+    ...(releases ? { confirm_release_numbers: true as const } : {}),
+  };
+};
+
+/**
+ * The activity-log row.
+ *
+ * An entry that records only the destination cannot answer the question an
+ * audit is for — "who moved them, from where, and what else moved with them".
+ * It quotes the plan's stable CODES rather than its prose, because the prose is
+ * meant to be reworded, and a record that changes meaning when somebody
+ * improves a sentence is not a record.
+ */
+export interface TransferAuditEntry {
+  action: 'person.office.transfer';
+  actor_uuid: string;
+  company_uuid: string;
+  target_uuid: string;
+  from_site_uuid: string | null;
+  to_site_uuid: string;
+  numbers_moved: string[];
+  numbers_released: string[];
+  devices_moved: string[];
+  /** Untouched on purpose, named so the record SAYS so rather than implying it
+   *  by omission. */
+  history_left_at: string | null;
+  decision_reason: string;
+  plan_codes: string[];
+}
+
+export const buildTransferAudit = (
+  context: TransferContext,
+  caller: TransferCaller,
+  decision: TransferDecision,
+  movingDeviceUuids: string[] = [],
+): TransferAuditEntry | null => {
+  const write = buildTransferWrite(context, movingDeviceUuids);
+  if (!write || !decision?.ok) return null;
+  const from = text(context.person?.site_uuid) || text(context.from?.uuid) || null;
+
+  return {
+    action: 'person.office.transfer',
+    actor_uuid: text(caller?.uuid),
+    company_uuid: text(caller?.company_uuid),
+    target_uuid: write.user_uuid,
+    from_site_uuid: from,
+    to_site_uuid: write.site_uuid,
+    numbers_moved: write.number_site_updates.map((row) => row.did_number),
+    numbers_released: [...write.release_numbers],
+    devices_moved: write.device_site_updates.map((row) => row.uuid),
+    history_left_at: from,
+    decision_reason: decision.reason,
+    plan_codes: planTransfer(context).map((line) => line.code),
+  };
+};
+
+/**
+ * What the endpoint does when the write half-fails.
+ *
+ * The three rows are in one database but they are not one statement, and a
+ * transfer that writes the person and then fails on the number leaves exactly
+ * the half-moved person this lane exists to prevent. The endpoint runs them in
+ * a transaction; this says what RECOVERY looks like when the transaction itself
+ * could not be completed, so the answer is tested rather than improvised at
+ * three in the morning.
+ *
+ * The rule is: **the person's own row is written LAST.** Numbers and devices
+ * first. A failure part-way then leaves numbers and devices at the new office
+ * and the person still at the old one — which reads, correctly, as "the move
+ * did not finish", and which repeating the same request completes. The other
+ * order leaves a person with no number, which reads as "they have been moved"
+ * and is not recoverable by repeating.
+ */
+export type TransferStage = 'numbers' | 'devices' | 'person' | 'audit';
+
+export const TRANSFER_STAGE_ORDER: TransferStage[] = ['numbers', 'devices', 'person', 'audit'];
+
+export interface TransferRecovery {
+  /** Did anything change at all? */
+  changed: boolean;
+  /** Is the person's own office already at the destination? */
+  personMoved: boolean;
+  /** Safe to send the identical request again? */
+  retryable: boolean;
+  message: string;
+}
+
+export const describeTransferFailure = (failedAt: TransferStage | null): TransferRecovery => {
+  if (!failedAt) {
+    return { changed: true, personMoved: true, retryable: false, message: 'They have been moved.' };
+  }
+  if (failedAt === 'numbers') {
+    return {
+      changed: false,
+      personMoved: false,
+      retryable: true,
+      message: 'Nothing was moved. Try again.',
+    };
+  }
+  if (failedAt === 'devices') {
+    return {
+      changed: true,
+      personMoved: false,
+      retryable: true,
+      message:
+        'Their number was moved but their desk phone was not, so they are still at their old office. Try again and it will finish.',
+    };
+  }
+  if (failedAt === 'person') {
+    return {
+      changed: true,
+      personMoved: false,
+      retryable: true,
+      message:
+        'Their number and desk phone were moved but they were not, so they are still at their old office. Try again and it will finish.',
+    };
+  }
+  /* audit: the move itself is done. Refusing to acknowledge a completed move
+     because the record of it failed would be worse — the person IS moved. */
+  return {
+    changed: true,
+    personMoved: true,
+    retryable: false,
+    message:
+      'They have been moved, but it could not be written to the activity log. Tell an administrator, because the move will not appear there.',
   };
 };

@@ -340,5 +340,512 @@ is('a person with no name falls back to their e-mail', personName({ email: 'x@y.
 is('and with nothing at all, to a phrase', personName({}), 'this person');
 is('sorting puts blocks first', sortTransfer(planTransfer(base({ to: MUMBAI })))[0].level, 'blocked');
 
+
+const passedBeforeLaneP = passed;
+const failedBeforeLaneP = failed;
+console.log(`person-transfer (lane M plan): ${passed} passed, ${failed} failed`);
+
+/* =============================================================================
+ * LANE P — the enforcement half.
+ *
+ * Everything above is lane M's plan and is untouched. Below is
+ * `decideOfficeTransfer`, which the endpoint mirrors, and which fails CLOSED:
+ * where the plan shrugs at missing input, the decision refuses.
+ *
+ * Every category below carries a CONTROL — a case of the same shape that is
+ * ALLOWED — because a refusal that refuses everything proves nothing. Where a
+ * loop asserts a refusal, the control is the row outside the loop that passes.
+ * ===========================================================================*/
+
+const {
+  decideOfficeTransfer,
+  buildTransferRequest,
+  buildTransferAudit,
+  describeTransferFailure,
+  scopeLocations,
+  TRANSFER_STAGE_ORDER,
+  TRANSFER_DENY_MESSAGES,
+  PERSON_SETTINGS_KEYS,
+} = require('./person-transfer.build.cjs');
+
+const CO = 'company-acme';
+const OTHER_CO = 'company-rival';
+
+const siteP = (uuid, name, country, company = CO) => ({
+  uuid,
+  name,
+  country,
+  price_level: '1',
+  company_uuid: company,
+});
+
+const P_LONDON = siteP('site-london', 'London', 'GB');
+const P_LEEDS = siteP('site-leeds', 'Leeds', 'GB');
+const P_AUSTIN = siteP('site-austin', 'Austin', 'US');
+const P_FOREIGN = siteP('site-rival', 'Rival HQ', 'GB', OTHER_CO);
+
+const SAM_P = {
+  uuid: 'user-sam',
+  first_name: 'Sam',
+  last_name: 'Okoro',
+  email: 'sam@example.com',
+  extension: '1042',
+  site_uuid: 'site-london',
+  status: 'ACTIVE',
+  deleted_at: null,
+  role: 'AGENT',
+  company_uuid: CO,
+  updated_at: '2026-09-20T09:00:00Z',
+};
+
+const OWNER = { uuid: 'user-owner', company_uuid: CO, systemRole: 'ADMIN' };
+const locationAdmin = (...sites) => ({
+  uuid: 'user-manager',
+  company_uuid: CO,
+  systemRole: 'MANAGER',
+  scope: { level: 'location', location_uuids: sites },
+});
+const groupAdmin = {
+  uuid: 'user-groupadmin',
+  company_uuid: CO,
+  systemRole: 'SUB-ADMIN',
+  scope: { level: 'group', group_uuids: ['group-sales'] },
+};
+
+/** The freshness token the screen loaded with. */
+const FRESH = { site_uuid: 'site-london', updated_at: '2026-09-20T09:00:00Z' };
+
+const decide = (over = {}) =>
+  decideOfficeTransfer({
+    caller: OWNER,
+    person: SAM_P,
+    destination: P_LEEDS,
+    expected: FRESH,
+    planAllowsTransfer: true,
+    ...over,
+  });
+
+/* --------------------------------------------------------- P1. ALLOWED */
+
+{
+  const d = decide();
+  ok('P1 the owner may move somebody between two offices', d.ok);
+  is('P1 and the status is 200', d.status, 200);
+  is('P1 and the reason says allowed', d.reason, 'allowed');
+}
+
+{
+  /* A location admin who holds BOTH ends is allowed. This is the control for
+     every scope refusal below: same role, same shape, one office added. */
+  const d = decide({ caller: locationAdmin('site-london', 'site-leeds') });
+  ok('P1 a location admin holding both offices may move between them', d.ok);
+}
+
+{
+  /* A company-wide MANAGER — the owner explicitly widened them — is allowed. */
+  const d = decide({ caller: { ...locationAdmin(), scope: { level: 'company' } } });
+  ok('P1 a manager the owner made company-wide may move anybody', d.ok);
+}
+
+/* ---------------------------------------------------------- P2. DENIED */
+
+{
+  is('P2 an agent is refused', decide({ caller: { ...OWNER, systemRole: 'AGENT' } }).reason, 'not-an-admin');
+  is('P2 with 403', decide({ caller: { ...OWNER, systemRole: 'AGENT' } }).status, 403);
+  is(
+    'P2 a supervisor is refused in their own words',
+    decide({ caller: { ...OWNER, systemRole: 'SUPERVISOR' } }).reason,
+    'supervisor-configures-nothing',
+  );
+  is(
+    'P2 a caller whose role could not be read is refused, not defaulted',
+    decide({ caller: { ...OWNER, systemRole: '' } }).reason,
+    'unresolved-caller',
+  );
+  is(
+    'P2 a removed person cannot be moved',
+    decide({ person: { ...SAM_P, deleted_at: '2026-09-19T10:00:00Z' } }).reason,
+    'person-removed',
+  );
+  is(
+    'P2 and a removed person is a conflict, not a permission problem',
+    decide({ person: { ...SAM_P, deleted_at: '2026-09-19T10:00:00Z' } }).status,
+    409,
+  );
+  is(
+    'P2 a plan without multi-office management refuses',
+    decide({ planAllowsTransfer: false }).reason,
+    'plan-excludes',
+  );
+  is(
+    'P2 moving somebody to the office they are already at is refused',
+    decide({ destination: P_LONDON }).reason,
+    'same-office',
+  );
+}
+
+{
+  /* Nobody moves themselves, owner included. The control is the same owner
+     moving somebody else, which is P1 above and passes. */
+  const d = decide({ caller: { ...OWNER, uuid: 'user-sam' } });
+  is('P2 an administrator cannot move themselves', d.reason, 'own-office');
+  const control = decide({ caller: { ...OWNER, uuid: 'user-someone-else' } });
+  ok('P2 CONTROL the same owner moving somebody else is allowed', control.ok);
+}
+
+/* --------------------------------------------------- P3. WRONG COMPANY */
+
+{
+  const d = decide({ destination: P_FOREIGN });
+  is('P3 an office in another company is refused', d.reason, 'wrong-company');
+  is('P3 as not-found, so it cannot be used to map another tenant', d.status, 404);
+  is(
+    'P3 and a person in another company is refused with the SAME sentence',
+    decide({ person: { ...SAM_P, company_uuid: OTHER_CO } }).message,
+    d.message,
+  );
+}
+
+{
+  /* A destination whose company nobody established is not assumed to be ours. */
+  const bare = { uuid: 'site-unknown', name: 'Somewhere', country: 'GB' };
+  is('P3 a destination with no company is refused', decide({ destination: bare }).reason, 'wrong-company');
+  /* CONTROL: the identical office WITH our company on it is allowed. */
+  ok('P3 CONTROL the same office stamped with our company is allowed', decide({ destination: { ...bare, company_uuid: CO } }).ok);
+}
+
+{
+  is(
+    'P3 a caller with no company of their own is refused',
+    decide({ caller: { ...OWNER, company_uuid: '' } }).reason,
+    'wrong-company',
+  );
+}
+
+/* ------------------------------------------- P4. WRONG OFFICE OR GROUP */
+
+{
+  /* THE HOLE THIS LANE CLOSES. The live helper checks the SOURCE only; a
+     London admin passes that and lands somebody in Leeds. */
+  const d = decide({ caller: locationAdmin('site-london') });
+  is('P4 a London admin cannot move a Londoner into Leeds', d.reason, 'destination-outside-scope');
+  is('P4 with 403', d.status, 403);
+  ok(
+    'P4 and the refusal names the way round rather than the column',
+    /Ask the account owner/.test(d.message) && !/site_uuid/.test(d.message),
+  );
+}
+
+{
+  /* The other end, which the live helper already gets right — asserted here so
+     a future change cannot quietly drop it. */
+  const d = decide({ caller: locationAdmin('site-leeds'), destination: P_LEEDS });
+  is('P4 a Leeds admin cannot move somebody who is in London', d.reason, 'source-outside-scope');
+}
+
+{
+  const d = decide({ caller: groupAdmin });
+  is('P4 a group admin never moves a person between offices', d.reason, 'group-admin-identity');
+  ok(
+    'P4 and is told what they CAN do',
+    /duty, skills and group membership/.test(d.message),
+  );
+  /* CONTROL: the same person, same destination, a location admin holding both
+     ends — allowed. So the refusal is about the level, not about the fixture. */
+  ok('P4 CONTROL the same move by a location admin holding both ends is allowed', decide({ caller: locationAdmin('site-london', 'site-leeds') }).ok);
+}
+
+{
+  /* Both office lists are read, under either name. */
+  is('P4 location_uuids is read', scopeLocations({ location_uuids: ['a', 'b'] }), ['a', 'b']);
+  is('P4 site_uuids is read under the picker name', scopeLocations({ site_uuids: ['c'] }), ['c']);
+  is(
+    'P4 location_uuids wins when both are sent',
+    scopeLocations({ location_uuids: ['a'], site_uuids: ['z'] }),
+    ['a'],
+  );
+  is('P4 blanks and duplicates are dropped', scopeLocations({ location_uuids: ['a', '', 'a', '  '] }), ['a']);
+  ok(
+    'P4 a manager scoped by the picker name alone still works',
+    decide({
+      caller: { uuid: 'm', company_uuid: CO, systemRole: 'MANAGER', scope: { level: 'location', site_uuids: ['site-london', 'site-leeds'] } },
+    }).ok,
+  );
+}
+
+/* ------------------------------------------------- P5. MISSING PERMISSION */
+
+{
+  /* An unreadable scope is a refusal, not a default to company-wide. This is
+     the difference between failing closed and failing open, so it is asserted
+     for every spelling of "unreadable". */
+  const noScope = { uuid: 'm', company_uuid: CO, systemRole: 'MANAGER' };
+  is('P5 a manager with no scope at all is refused', decide({ caller: noScope }).reason, 'scope-unknown');
+  is('P5 a null scope is refused', decide({ caller: { ...noScope, scope: null } }).reason, 'scope-unknown');
+  is(
+    'P5 a scope at a level nobody recognises is refused',
+    decide({ caller: { ...noScope, scope: { level: 'galaxy' } } }).reason,
+    'scope-unknown',
+  );
+  is(
+    'P5 a location scope covering nowhere is refused',
+    decide({ caller: { ...noScope, scope: { level: 'location', location_uuids: [] } } }).reason,
+    'scope-covers-nobody',
+  );
+  /* CONTROL: the same manager, one office in the list at each end — allowed. */
+  ok('P5 CONTROL the same manager with both offices in scope is allowed', decide({ caller: locationAdmin('site-london', 'site-leeds') }).ok);
+}
+
+{
+  /* A location admin cannot move somebody who has no office, because "probably
+     mine" is how an admin edits a stranger. */
+  const d = decide({
+    caller: locationAdmin('site-london', 'site-leeds'),
+    person: { ...SAM_P, site_uuid: '' },
+    expected: { site_uuid: '', updated_at: SAM_P.updated_at },
+  });
+  is('P5 a person with no office is out of a location admin reach', d.reason, 'person-has-no-office');
+  /* CONTROL: the OWNER can move the same office-less person, because the owner
+     is never scoped. So the refusal is about scope, not about the blank. */
+  ok(
+    'P5 CONTROL the owner can move the same office-less person',
+    decide({ person: { ...SAM_P, site_uuid: '' }, expected: { site_uuid: '', updated_at: SAM_P.updated_at } }).ok,
+  );
+}
+
+/* ------------------------------------------- P6. STALE / CONCURRENT SAVE */
+
+{
+  const d = decide({ expected: { site_uuid: 'site-leeds', updated_at: SAM_P.updated_at } });
+  is('P6 a screen that loaded a different office is refused', d.reason, 'stale-record');
+  is('P6 as a conflict', d.status, 409);
+  ok('P6 and told to look again', /look at where they are now/.test(d.message));
+}
+
+{
+  const d = decide({ expected: { site_uuid: 'site-london', updated_at: '2026-09-19T00:00:00Z' } });
+  is('P6 a screen that loaded an older version is refused', d.reason, 'stale-record');
+}
+
+{
+  is('P6 a request carrying no precondition at all is refused', decide({ expected: null }).reason, 'stale-record');
+  is('P6 an empty precondition is refused', decide({ expected: {} }).reason, 'stale-record');
+  /* Either half on its own is enough — a screen that only has one still works. */
+  ok('P6 the office alone is an acceptable precondition', decide({ expected: { site_uuid: 'site-london' } }).ok);
+  ok('P6 the timestamp alone is an acceptable precondition', decide({ expected: { updated_at: SAM_P.updated_at } }).ok);
+}
+
+{
+  /* A stale request that ALSO has no permission hears about the permission,
+     not the staleness: otherwise the admin refreshes and only then finds out
+     they were never allowed. */
+  const d = decide({ caller: locationAdmin('site-london'), expected: { site_uuid: 'site-leeds' } });
+  is('P6 a refusal names the permission before the staleness', d.reason, 'destination-outside-scope');
+}
+
+{
+  /* Opting out is possible but must be explicit, and is asserted so it cannot
+     become the default by accident. */
+  ok('P6 a caller may opt out of the freshness check only on purpose', decide({ expected: null, requirePrecondition: false }).ok);
+}
+
+/* --------------------------------------------------- P7. EMPTY / DEFAULT */
+
+{
+  is('P7 no person chosen', decide({ person: {} }).reason, 'no-person');
+  is('P7 and that is the caller getting it wrong, not a refusal', decide({ person: {} }).status, 422);
+  is('P7 no destination chosen', decide({ destination: null }).reason, 'no-destination');
+  is('P7 a destination with a blank uuid is the same as none', decide({ destination: { uuid: '   ', company_uuid: CO } }).reason, 'no-destination');
+}
+
+{
+  /* Every refusal has a sentence, and no sentence leaks a column name at the
+     reader. The loop is over the whole message table, so a reason added later
+     without a sentence fails here. */
+  const reasons = Object.keys(TRANSFER_DENY_MESSAGES);
+  ok('P7 there are refusal sentences at all', reasons.length >= 15);
+  ok('P7 every refusal has a sentence longer than a label', reasons.every((r) => TRANSFER_DENY_MESSAGES[r].length > 20));
+  ok(
+    'P7 and none of them says a column name',
+    !reasons.some((r) => /site_uuid|did_numbers|sip_devices|user_uuid|company_uuid/.test(TRANSFER_DENY_MESSAGES[r])),
+  );
+  /* CONTROL for that zero: the same regex DOES fire on a sentence that leaks. */
+  ok('P7 CONTROL the leak check fires on a sentence that leaks', /site_uuid/.test('their site_uuid is wrong'));
+}
+
+/* ------------------------------------------- P8. FAILURE AND RECOVERY */
+
+{
+  is('P8 the person is written last', TRANSFER_STAGE_ORDER, ['numbers', 'devices', 'person', 'audit']);
+  ok('P8 a failure on the first stage changed nothing', !describeTransferFailure('numbers').changed);
+  ok('P8 and can simply be tried again', describeTransferFailure('numbers').retryable);
+}
+
+{
+  ['devices', 'person'].forEach((stage) => {
+    const r = describeTransferFailure(stage);
+    ok(`P8 a failure at ${stage} leaves the person where they were`, !r.personMoved);
+    ok(`P8 a failure at ${stage} can be finished by repeating`, r.retryable);
+    ok(`P8 a failure at ${stage} says so plainly`, /still at their old office/.test(r.message));
+  });
+  /* CONTROL: a failure AFTER the person moved does NOT claim they are still at
+     the old office, so the loop above is reading the stage rather than always
+     saying the same thing. */
+  ok('P8 CONTROL a log failure does not claim the move did not happen', describeTransferFailure('audit').personMoved);
+  ok('P8 and it is not retryable, because the move is already done', !describeTransferFailure('audit').retryable);
+  ok('P8 but the admin is told the log is missing', /activity log/.test(describeTransferFailure('audit').message));
+}
+
+{
+  const done = describeTransferFailure(null);
+  ok('P8 a clean run reports the move done', done.personMoved && done.changed && !done.retryable);
+}
+
+/* ------------------------------------------------- P9. AUDIT EVIDENCE */
+
+{
+  const ctx = base({ to: P_LEEDS, from: P_LONDON, person: SAM_P });
+  const entry = buildTransferAudit(ctx, OWNER, decide(), []);
+  is('P9 the action is named once and stably', entry.action, 'person.office.transfer');
+  is('P9 the actor is recorded', entry.actor_uuid, 'user-owner');
+  is('P9 where they came FROM is recorded, not only where they went', entry.from_site_uuid, 'site-london');
+  is('P9 and where they went', entry.to_site_uuid, 'site-leeds');
+  is('P9 the number that travelled is named', entry.numbers_moved, ['+442071234567']);
+  is('P9 nothing was released', entry.numbers_released, []);
+  is('P9 history is recorded as left behind, rather than left out', entry.history_left_at, 'site-london');
+  ok('P9 the plan the admin was shown is quoted by code', entry.plan_codes.includes('number-moves'));
+  ok(
+    'P9 and the codes are codes, not prose',
+    entry.plan_codes.every((c) => /^[a-z-]+$/.test(c)),
+  );
+}
+
+{
+  /* A cross-border move records the release. This is the audit case that
+     matters most: a number came off somebody's account. */
+  const ctx = base({ to: P_AUSTIN, from: P_LONDON, person: SAM_P });
+  const d = decide({ destination: P_AUSTIN });
+  const entry = buildTransferAudit(ctx, OWNER, d, []);
+  is('P9 a released number is named in the record', entry.numbers_released, ['+442071234567']);
+  is('P9 and nothing is recorded as having moved', entry.numbers_moved, []);
+}
+
+{
+  ok('P9 a refused decision writes no audit row', buildTransferAudit(base(), OWNER, decide({ caller: groupAdmin })) === null);
+}
+
+/* ------------------------------ THE REQUEST BODY: what it must NOT carry */
+
+{
+  const req = buildTransferRequest(base({ to: P_LEEDS, person: SAM_P }), decide(), FRESH, []);
+  is(
+    'the request carries the office, the preconditions and nothing else',
+    Object.keys(req).sort(),
+    ['expected_site_uuid', 'expected_updated_at', 'move_device_uuids', 'numbers_follow', 'site_uuid', 'user_uuid'],
+  );
+  /* The five that exist only to prove a transfer does not delete someone
+     else's data. `/api/user/update` replaces the whole record and this
+     codebase has already erased a greeting that way; a transfer that never
+     holds the settings blob cannot destroy a voicemail PIN with it. */
+  PERSON_SETTINGS_KEYS.forEach((key) => {
+    ok(`a transfer request does not carry settings.${key}`, !(key in req));
+  });
+  ['settings', 'profile', 'greetings', 'call_forwarding'].forEach((key) => {
+    ok(`a transfer request does not carry ${key}`, !(key in req));
+  });
+  ok(
+    'and the whole body, serialised, mentions none of them',
+    !/voicemail_pin|greetings|call_forwarding|"profile"/.test(JSON.stringify(req)),
+  );
+  /* CONTROL for that zero: the same regex fires on a body that DOES carry one,
+     so the assertion above is proving absence rather than passing vacuously. */
+  ok(
+    'CONTROL the leak check fires on a body that does carry the PIN',
+    /voicemail_pin/.test(JSON.stringify({ ...req, settings: { voicemail_pin: '1234' } })),
+  );
+}
+
+{
+  is('the request repeats the freshness token it was built from', buildTransferRequest(base({ to: P_LEEDS, person: SAM_P }), decide(), FRESH).expected_site_uuid, 'site-london');
+  ok('a refused decision produces no request at all', buildTransferRequest(base(), decide({ caller: groupAdmin }), FRESH) === null);
+  const abroad = buildTransferRequest(base({ to: P_AUSTIN, person: SAM_P }), decide({ destination: P_AUSTIN }), FRESH);
+  ok('a cross-border request says the number does NOT follow', abroad.numbers_follow === false);
+  const home = buildTransferRequest(base({ to: P_LEEDS, person: SAM_P }), decide(), FRESH);
+  ok('CONTROL a same-country request says it does', home.numbers_follow === true);
+}
+
+
+/* ------------------- P10. THE MONEY: a number taken off the account */
+
+const WITH_NUMBER = [{ did_number: '+442071234567', site_uuid: 'site-london', country: 'GB', kind: 'local' }];
+
+{
+  /* Lane M's plan already says the number comes off them when the destination
+     is in another country. Lane P adds only that the admin has to say so out
+     loud, for the same reason lane M refused to BUY one silently. */
+  const d = decide({ destination: P_AUSTIN, source: P_LONDON, numbers: WITH_NUMBER });
+  is('P10 a cross-border move is held until the release is confirmed', d.reason, 'release-not-confirmed');
+  is('P10 as a conflict, not a permission problem', d.status, 409);
+  ok('P10 and the sentence says what it costs them', /takes their number off them/.test(d.message));
+
+  const confirmed = decide({
+    destination: P_AUSTIN,
+    source: P_LONDON,
+    numbers: WITH_NUMBER,
+    confirmReleaseNumbers: true,
+  });
+  ok('P10 CONTROL and goes ahead once they confirm', confirmed.ok);
+}
+
+{
+  /* The rule is about the NUMBER, not about the border. Somebody with no
+     number crosses one without being asked anything. */
+  ok(
+    'P10 a person with no number crosses a border unasked',
+    decide({ destination: P_AUSTIN, source: P_LONDON, numbers: [] }).ok,
+  );
+  /* CONTROL: the same border, the same offices, one number — held. So the
+     line above is reading the number rather than always allowing. */
+  is(
+    'P10 CONTROL the same move with a number is held',
+    decide({ destination: P_AUSTIN, source: P_LONDON, numbers: WITH_NUMBER }).reason,
+    'release-not-confirmed',
+  );
+}
+
+{
+  /* Two offices in the same country never trigger it, confirmed or not. */
+  ok(
+    'P10 a move inside one country is never held for a release',
+    decide({ destination: P_LEEDS, source: P_LONDON, numbers: WITH_NUMBER }).ok,
+  );
+  /* An office with no country recorded is treated as the SAME country, so
+     missing reference data cannot cost somebody a working number. */
+  ok(
+    'P10 an office with no country recorded does not count as abroad',
+    decide({
+      destination: { uuid: 'site-x', name: 'Somewhere', company_uuid: CO },
+      source: P_LONDON,
+      numbers: WITH_NUMBER,
+    }).ok,
+  );
+}
+
+{
+  /* And the request body says so, once, in the place that is auditable. */
+  const abroadReq = buildTransferRequest(
+    base({ to: P_AUSTIN, from: P_LONDON, person: SAM_P }),
+    decide({ destination: P_AUSTIN, source: P_LONDON, numbers: WITH_NUMBER, confirmReleaseNumbers: true }),
+    FRESH,
+  );
+  is('P10 the request carries the confirmation', abroadReq.confirm_release_numbers, true);
+  const homeReq = buildTransferRequest(base({ to: P_LEEDS, person: SAM_P }), decide(), FRESH);
+  ok('P10 CONTROL and a same-country request does not carry it at all', !('confirm_release_numbers' in homeReq));
+}
+
+console.log(
+  `person-transfer (lane P enforcement): ${passed - passedBeforeLaneP} passed, ${failed - failedBeforeLaneP} failed`,
+);
+
 console.log(`person-transfer: ${passed} passed, ${failed} failed`);
 if (failed) process.exitCode = 1;
