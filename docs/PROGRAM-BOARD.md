@@ -190,39 +190,57 @@ Dialpad's own words: *"A company policy restricting international calls applies
 to all offices unless you create an office-level exception, which then applies to
 all users in that office unless you create individual exceptions."*
 
-### R-2. Locking is READ-ONLY, not a value overwrite
+### R-2. DEFAULT, LOCK and REQUIRED VALUE are three different instructions
 
-"User Settings Policies" make a setting **read-only** so a user cannot create an
-exception at all — admins define policies at Company, Office or User level,
-*"making unselected settings read-only to prevent unauthorized changes."* An
-admin who wants everyone recorded **locks the setting**; they do not overwrite
-each person's saved choice.
+**This was conflated in an earlier version of this section and is corrected here.**
+Treating them as one thing produces a control that does not do what the admin
+believes it does.
 
-### **D-1 IS REVERSED, AND TODAY'S BEHAVIOUR WAS ALREADY CORRECT**
+| Instruction | Means | Does NOT mean |
+|---|---|---|
+| **Default** | "use this unless an allowed exception exists" | that anyone is prevented from changing it |
+| **Lock** | "the person cannot change this" | that any particular value is in force |
+| **Required value** | "recording must be ON" | that exceptions are prevented |
 
-D-1 chose a write-time push that overrides people who already chose. **Research
-shows that diverges from the reference product.** Both deployed implementations
-already end the unlocked branch with `else if (userHasValue)`, and
-`resolve_policy_node()` already implements company -> office -> user with a lock
-that outranks. **Lane B was right to assert that behaviour in three tests rather
-than change it.**
+**A lock does not assert a value.** It freezes whatever value is in force. An
+admin who wants everyone recorded needs **two** instructions: a value set at
+company or office level, **and** a lock preventing exceptions. A lock with no
+value behind it freezes each person on whatever they already hold — model and
+test that case explicitly; it is the one an admin is most likely to be surprised
+by.
 
-So the "defect" I reported to the owner this morning — *"apply to everyone only
-reaches people who never chose"* — **is the correct, reference-matching
-behaviour.** Recorded rather than quietly dropped: I raised it as a defect, the
-owner decided to change it, research showed the original was right, and the owner
-reversed. The remaining work is the **read-only lock**, which is what Dialpad
-actually gives an admin who wants no exceptions.
+The reference product's read-only mechanism — *"making unselected settings
+read-only to prevent unauthorized changes"* — is the **lock** half only.
 
-### R-3. FIVE admin tiers, not four
+### R-2b. Precedence is PER FEATURE. Do not assume one global rule.
+
+The settings cascade is company -> office -> user with the most specific winning.
+**But the reference product also allows administrator-assigned user-level
+permission policies to override office and company policies, and the rules differ
+per feature.** So "company always wins" is not a safe general assumption.
+
+**Establish the rule for each feature you touch, and state in your report which
+features you verified against the reference product and which you assumed.** An
+assumption presented as a finding is the specific failure mode being watched for
+on this project.
+
+### R-3. SEVEN roles. My research said five, then six. Both were wrong.
 
 | Tier | Scope |
 |---|---|
 | Company Admin | Everything. Creates offices, invites users, billing, licensing. **Only a Company Admin may grant Company Admin** (already enforced in `decideRoleChange`) |
 | **Regional Admin** | **Multiple offices, not all** — Dialpad's own *fixed access type*, not merely an office admin with several offices |
 | Office Admin | A single office |
-| Department Admin | Assigned by a Company or Office Admin; needs permission for Global Department Settings |
+| Department Admin | Assigned by a Company or Office Admin; needs permission for Global Department Settings. Attaches to **departments** (ring groups in Unified) |
+| **Contact Center Admin** | **Missed in my first research pass and added after independent review.** A distinct role, not a variant. Attaches to **contact centers** (call queues in Unified) |
+| Supervisor | Monitoring and analytics, no administration. Also **contact-center** scoped |
 | User | Standard access |
+
+**Two of these seven hang off the contact-center side**, which makes the
+Departments / Contact Centers split load-bearing rather than incidental.
+**My role list has been wrong twice. Treat it as a starting point to verify
+against the reference product's own documentation, not as an authority** — where
+they disagree, the documentation wins, and say in your report which you checked.
 
 The owner's spec called Regional Admin "simply a Location Admin assigned to
 several locations." Dialpad treats it as its own access type. Whether a
@@ -239,12 +257,36 @@ Unified already has both underneath: **ring groups and call queues**. The owner'
 spec merged them into "Groups / Departments" with Supervisors. **Split them, and
 attach SUPERVISOR to the contact-center side.**
 
-### R-5. Main Line — the owner's spec was nearly exact; two additions
+### R-5. Main Line — spec confirmed, and the BUILD IS **PARTIAL**
 
-Confirmed: operators, business hours, holiday hours **overriding** normal hours,
-separate open/closed routing, welcome greeting, and "no operator" routing to
-voicemail, a workflow, an AI agent or a contact center. **Add: split business
-hours, and room phones** (a shared handset at a reception desk).
+**STATUS: PARTIAL. Do not read the branch as a finished feature, and do not
+deploy it.** Confirmed by independent review, and it matches what the builder
+itself reported.
+
+| Built and tested | NOT built |
+|---|---|
+| Ownership rules, location-then-company resolution, the invariant (a main-line DID has `user_uuid` NULL), the person-removal plan, the migration with its own reverse | **the `main_lines` table** (DDL written, never run) |
+| **55 assertions**, every shape a real row from 181, wired into `test:core` | **`/api/main-line/*`** (shape settled, not implemented) |
+| | **the deletion guard** in `UserController` |
+| | **the screen** |
+
+**A passing helper test does not prove the feature works.** The 55 tests cover the
+ownership rules only. Main Line stays PARTIAL until it is connected screen -> API
+-> call handling and proven end to end.
+
+**What it did establish, and this part is solid:** deleting a person runs
+`DIDNumber.update({user_uuid:null, type:"P", forward_call_actions:null,
+settings:null})` at `UserController.js:820`, which nulls the number's **entire**
+routing record — hours, holidays, greeting, hold music, voicemail, recording
+rules and destination. **35 of 47 live numbers carry a `user_uuid`.** Four of the
+five companies that declared a main number declared one belonging to a person,
+three of them to their own ADMIN on extension 1000. And `removalRouting.ts`,
+written to prevent exactly this, excludes the very numbers it was meant to protect
+because it runs after the blanket update has already nulled them.
+
+**Spec confirmed against the reference product**, with two additions to the
+owner's original: **split business hours**, and **room phones** (a shared handset
+at a reception desk).
 
 **Sources:** help.dialpad.com — admin-permissions-in-dialpad, user-settings-policies,
 manage-a-main-line, differences-between-departments-contact-centers.
