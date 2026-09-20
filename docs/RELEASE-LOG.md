@@ -21,6 +21,35 @@ it, whether the database changed, and the undo command.
 | 2026-09-19 13:50 | **CC-2 + CC-3 + CC-14 — three dead reports reconnected.** Disposition Logs, Script Answers and a queue wrap-up-code read. All three existed in campaign-api and had no gateway line, so the browser could never reach them. campaign-api patched first so the gateway never pointed at a missing route. | 181 | campaign-api bundle `8caf03ed`→`32a3b8a9`; 4 default-api files, all four md5s as predicted | no | **Owner, 19 Sep** | **DEPLOYED — gateway proven, data not yet** | `rollback_disposition_reads.sh` + `rollback_gateway_disposition_reads.sh`, both proven bit-for-bit |
 | 2026-09-19 14:58 | **CC-1 agent-day queue calls.** A queue call now counts towards an agent's day. **Recorded retrospectively on 20 September** — the deploy happened but no row was written at the time, which is why the board still read CLAIMED for a week. | 181 `reliablesite` | campaign-api bundle `32a3b8a9`→`b3638aed` | no | **Not recorded at the time — approver unknown** | **DEPLOYED — not LIVE VERIFIED.** The three-extension retest (ext 1000 / 3640 / 9717) that defines CC-1 has not been re-run since. | `cp -a /var/www/prod/campaign-api/dist/src/index.js.bak-agentdayqueuecalls-20260919-145825 /var/www/prod/campaign-api/dist/src/index.js` then reload campaign-api |
 | 2026-09-20 03:59 | **CC-13 disposition agent name.** The person who picks a wrap-up code is now saved with the code, not just their extension. **Recorded retrospectively on 20 September**, found while auditing CC-3's caveat — no row was written at the time and the board still read CLAIMED. | 181 `reliablesite` | campaign-api bundle `b3638aed`→`2d160752` — **exactly the md5 CC-13's dry run predicted**, so the tested patch is what landed | no | **Not recorded at the time — approver unknown** | **DEPLOYED — not LIVE VERIFIED.** Process started 03:59:59, two seconds after the file; `unstable_restarts` 0. `verify-live.sh` has not been run. | `bash backend-patches/campaign-api/disposition-agent-name/rollback_disposition_agent_name.sh --apply` (restores `…bak-dispositionagentname-20260920-035957` = `b3638aed`) |
+| 2026-09-20 06:40 | **CC-18 agent-name caveat scoped by counting.** The queue wrap-up report no longer asserts that agent names were dropped; it counts how many of the rows in front of it actually lack a name and says so, or stays silent. **Recorded at the time, not reconstructed.** | 181 `reliablesite` | campaign-api bundle `2d160752`→`27bb810a` — exactly the md5 the dry run predicted | no | **Owner, explicitly, 20 Sep**, conditional on the call path being quiet; condition verified before writing (no call-path `.py` change for 20 min, `fs-xml-api` active, no deploy lock held) | **DEPLOYED — not LIVE VERIFIED, and behaviourally a no-op today.** See below. | `bash backend-patches/campaign-api/disposition-caveat-scope/rollback_disposition_caveat_scope.sh --apply --reload` (restores `…bak-dispositioncaveatscope-20260920-064026` = `2d160752`) |
+
+### CC-18 verification, 06:41 UTC — and why it changes nothing you can see yet
+
+| Check | Result |
+|---|---|
+| file written | `2d160752` → `27bb810a`, the md5 the dry run predicted |
+| backup | `…bak-dispositioncaveatscope-20260920-064026` = `2d160752`, written in the same operation |
+| `node --check` on the live file | PASS |
+| other builders' markers | CC-3 `mcm:disposition-reads` **2**, CC-13 `mcm:disposition-agent-name` **1** — both unchanged |
+| controls | `queueWrapupSummary` found 2×; invented marker 0 |
+| process vs file | file 06:40:26, process **06:41:20** — the process is newer, so the patch is running |
+| stability | `status=online`, `unstable_restarts` **0** |
+| route still serves | `notes-disposition/summary` → **401** (exists). Controls: `notes/list` → 401, an invented route → **404**, so the test discriminates |
+| new errors | **none.** Two lines matched an error grep and both were false: one was the log's own *filename*, the other a MySQL `ECONNREFUSED` at log line 10310 — the restart's own output is at 10344–10346, so it **predates** the deploy. Nothing mentioning `namedRows`, `named_rows` or `$trim` appears in the log at all |
+
+**Say this plainly: today this deploy changes nothing anybody can observe.**
+The Auditor measured zero wrap-up dispositions saved platform-wide since CC-13
+went live, so no row carries a name, so `namedRows` is 0 on every reply and the
+caveat still fires exactly as it did before. That is the design working as
+intended — the patch is order-independent on purpose — but it means
+**deploying it proved only that it does no harm.** It is not LIVE VERIFIED and
+must not be recorded as such.
+
+What would verify it: once a real agent saves a wrap-up code, read the queue
+wrap-up summary over a range containing that row. The caveat should either
+disappear (if every counted row is named) or report a count smaller than
+`totals.rows`, and `totals.named_rows` should be non-zero. Until then there is
+nothing to see, and no amount of re-reading will produce it.
 
 ### Two deploys in a row went unrecorded, and that is the finding
 
