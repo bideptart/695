@@ -304,8 +304,8 @@ here so no builder re-opens them.
 a record of how the decision moved. Nothing in it is to be built.** The governing
 rule is R-1/R-2 above: the person's own exception wins unless locked, and
 *default*, *lock* and *required value* are three separate instructions. Lane H
-has shipped the overwrite planner **unwired**, with its behavioural switch
-defaulting to `keep`, so a careless caller changes nothing.
+**built the planner on its branch; it is unwired, unmerged and undeployed**, with
+its behavioural switch defaulting to `keep`, so a careless caller changes nothing.
 
 #### (historical) "Apply to everyone" means EVERYONE, including people who already chose
 
@@ -383,12 +383,16 @@ close carries a control.
 ### Corrections this round forced
 
 - **The Office Policy screen IS linked** — two links, one in the deployed production chunk. My earlier "unreachable" was wrong. ~~And `site_policy_sections` has `AUTO_INCREMENT=4` on 0 rows: three rows were created and deleted. The tier was tried and abandoned, not ignored.~~ **DISPROVED, later the same day.** A raw scan of the MySQL binlogs on 181 — which reach back past the table's own `CREATE` — found **zero row events for `site_policy_sections`, ever**. Controls: `company_profile_history` shows exactly its three INSERT events, and a deliberate proof row appeared as one INSERT plus one DELETE. So `AUTO_INCREMENT=4` records **three save transactions that allocated ids and rolled back** — the saves FAILED. The screen was used, the save errored, nobody tried again. The historical reading is kept above, struck through, because it was reported to the owner and should not silently vanish.
-- **The office branch has still never executed.** `operational-hours policy resolved` **0**, `display-number policy resolved` **0** over 14 days / 282,749 lines, control **130,192**. The screen saves; the switch has never obeyed it.
+- **The office branch has still never executed.** `operational-hours policy resolved` **0**, `display-number policy resolved` **0** over 14 days / 282,749 lines, control **130,192**. **The screen is connected, but a successful save after the deployed fix has not yet been tested.**
 - **Holiday diversions are 141, not the 282 I reported.** My count double-matched a follow-on log line.
 - **`fs-configuration-manager` source was never missing** — it is `fs-configuration-**api**` on 215, three checkouts. Identity proven: `ivr_option` 5 and `skill` 0 match the deployed binary exactly, control `func ` 57. That `skill` 0 **is** the row-37 defect in source form. Third naming false negative on this project.
 - **The audit trail records successes only.** `AuditTrail.js:49` returns early outside 2xx, and `company_audit_logs` has **no outcome column** (control: 13 columns). The one audited read it was built for logged **0** rows against **661** 302-redirects.
 - **Permission data cannot express the owner's role model.** AGENT = MANAGER = SUB-ADMIN byte-identical; ADMIN differs from MANAGER in 2 leaves. **The "17 of 82 companies" framing is misleading and is corrected here:** `roles` holds **4 rows, all `company_uuid = 'PREDEFINED'`** — one shared set every company uses — so this is not a property of 17 companies, it is one shared definition affecting all of them. Any per-company variation lives in `custom_roles` (16 rows) and `role_features` (51 rows), not `roles`. Enforcing the report-mode guards cannot work until the shared trees are migrated.
-- **SUPERVISOR is smaller than feared, but is BLOCKED on a missing structure.** The behaviour is implemented across 8 live files and **0 people** need backfilling — but lane G found **no `call_queues` table in any of the 83 tenant databases** (controls: `ring_groups` 83, `call_history` 83), and no `callcenter.conf.xml` in FreeSWITCH (control: 33 config files present). A call queue here is a **reporting dimension, not a team with members**. Since the reference product scopes Supervisor to contact centres, Supervisor **and Contact Center Admin** are blocked on a structure that does not exist — a missing *structure*, not a missing row.
+- **SUPERVISOR: ~~blocked on a missing structure~~ — WRONG, and corrected here. The contact-center structure EXISTS.** Lane G searched for a MySQL table named `call_queues` and a static `callcenter.conf.xml`, found neither, and concluded the structure was absent. **Neither absence proves anything**, because the structure is not stored that way: it lives in **MongoDB queue collections** and in API models, and the FreeSWITCH configuration is **generated dynamically from a template**, which is precisely why no static file exists. The fourth naming/shape false negative on this project.
+
+  Verified on both hosts: `QueueModel`, `QueueAgentModel`, `QueueMemberModel`, `QueueTierModel` and `QueueMembershipService` are all **deployed** under `default-api/dist` on 181; `/call-queue/*` routes are live (control: an invented prefix → 0); `callcenter` appears **57 times** in the running `fs-configuration-manager` binary (control: `ivr.conf` → 2); and `fs-configuration-api/templates/callcenter.conf.xml` exists on 215 beside `ivr.conf.xml`. `campaign-api` carries matching queue models and membership services.
+
+  **The correct statement:** the contact-center structure exists, but it is **not yet proven** that Supervisor and Contact Center Admin permissions are correctly attached to **queue membership, monitoring, analytics, recordings and agent-status controls**. That is an **authorization and scoping audit and build — not a new contact-center data model**. The behaviour is already implemented across 8 live files and **0 people** need backfilling.
 
 ### Owner decisions — ALL THREE ANSWERED, none outstanding
 
