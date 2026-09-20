@@ -392,7 +392,7 @@ close carries a control.
 
   Verified on both hosts: `QueueModel`, `QueueAgentModel`, `QueueMemberModel`, `QueueTierModel` and `QueueMembershipService` are all **deployed** under `default-api/dist` on 181; `/call-queue/*` routes are live (control: an invented prefix → 0); `callcenter` appears **57 times** in the running `fs-configuration-manager` binary (control: `ivr.conf` → 2); and `fs-configuration-api/templates/callcenter.conf.xml` exists on 215 beside `ivr.conf.xml`. `campaign-api` carries matching queue models and membership services.
 
-  **The correct statement:** the contact-center structure exists, but it is **not yet proven** that Supervisor and Contact Center Admin permissions are correctly attached to **queue membership, monitoring, analytics, recordings and agent-status controls**. That is an **authorization and scoping audit and build — not a new contact-center data model**. The behaviour is already implemented across 8 live files and **0 people** need backfilling.
+  **The correct statement:** the contact-center structure exists, but it is **not yet proven** that Supervisor and Contact Center Admin permissions are correctly attached to **queue membership, monitoring, analytics, recordings, agent availability and administrative controls**. That is an **authorization and scoping audit and build — not a new contact-center data model**. The behaviour is already implemented across 8 live files and **0 people** need backfilling.
 
 ### Owner decisions — ALL THREE ANSWERED, none outstanding
 
