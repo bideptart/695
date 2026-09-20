@@ -62,6 +62,37 @@
  * This file answers only "may this KIND of person do this KIND of thing".
  * Both halves are needed; neither substitutes for the other.
  *
+ * It is also **not the settings cascade**, and the two are easy to confuse
+ * because both are called "permissions" in conversation. They are separate
+ * mechanisms:
+ *
+ *   - The settings cascade — company -> office -> user, with locking — decides
+ *     what VALUE a setting has for a person. It lives in `resolve_policy_node()`
+ *     and the company-settings work, and this file does not touch it.
+ *   - The permission tree — this file — decides whether a person may perform an
+ *     ACTION at all.
+ *
+ * **No global precedence rule is encoded here, deliberately.** The reference
+ * product's precedence differs per feature — an administrator-assigned
+ * user-level policy can outrank office and company for some features and not
+ * others — so a single rule written into a migration would be wrong for
+ * whichever features it did not match. This file therefore states none, and
+ * the migration built on it changes no setting values.
+ *
+ * For completeness, the one ordering this file DOES rely on is not that
+ * cascade: it is the tree-resolution order inside
+ * `services/PermissionTreeService.js`, which was read on 181 and is NOT
+ * changed —
+ *
+ *     custom_roles.permission
+ *       -> role_features (the company's plan + role)
+ *       -> roles.permission (the PREDEFINED row)
+ *       -> users.permission
+ *       -> role_features for the platform's default plan
+ *
+ * — most specific first, each candidate used only if it is a non-empty object.
+ * That is a lookup order for one tree, not a per-feature value cascade.
+ *
  * A NOTE ON THE TIER TABLE NEXT DOOR
  * ----------------------------------
  * `src/lib/role-permission-defaults.ts` also maps role names to tiers. On this
@@ -83,26 +114,63 @@ import { permissionLeaves, planFeaturesOf, isGranted } from './custom-role-ceili
 /* ------------------------------------------------------------------------ */
 
 /**
- * HOW MANY ROLE ROWS THIS PROPOSES: **one new row, five in total.**
+ * HOW MANY ROLE ROWS THIS PROPOSES: **one new row now, two more blocked.**
  *
- * The reference product's five fixed access types map onto this platform's
- * roles like this. Two of them are the same role at different breadths, which
- * is why five access types need only four admin rows.
+ * WHICH HALF OF THIS IS VERIFIED. The Unified column below was read off 181 and
+ * every count in this file carries its control. The reference-product column is
+ * **the programme lead's relayed summary of Dialpad's documentation. This lane
+ * did not open that documentation.** That summary has been corrected twice
+ * already — five tiers, then six, then seven — so it is treated here as a thing
+ * to build against, not as a thing verified. Where it and Dialpad's own docs
+ * disagree, the docs win and this file is wrong.
  *
- *   Dialpad access type   This platform            New row?
- *   -------------------   ----------------------   --------
- *   Company Admin         ADMIN                    no, exists
- *   Regional Admin        MANAGER, several sites   no — see REGIONAL ADMIN below
- *   Office Admin          MANAGER, one site        no, exists (the role default)
- *   Department Admin      SUB-ADMIN                no, exists
- *   User                  AGENT                    no, exists
- *   Supervisor            SUPERVISOR               **YES — the one missing row**
+ *   Reference concept       This platform              New row?
+ *   ---------------------   ------------------------   --------
+ *   Company Admin           ADMIN                      no, exists
+ *   Regional Admin          MANAGER, several sites     no — see REGIONAL ADMIN
+ *   Office Admin            MANAGER, one site          no, exists (role default)
+ *   Department Admin        SUB-ADMIN                  no, exists
+ *   User                    AGENT                      no, exists
+ *   Supervisor              SUPERVISOR                 **YES — the missing row**
+ *   Contact Center Admin    *(nothing)*                **BLOCKED — see below**
  *
- * Supervisor is the sixth concept the board names, and it is not an admin tier:
- * `roleGuard.js` keeps it out of `ADMIN_ROLES` deliberately. Department Admin
- * and Supervisor sit on the same structure today and differ in what they may
- * do, not in what they can reach — see the SUPERVISOR section near the bottom
- * for why that is a divergence the owner still has open.
+ * That is seven concepts against five existing rows. One row is buildable
+ * today. The seventh is not, and the reason is the same one that stops
+ * Supervisor being scoped correctly.
+ *
+ * **TWO OF THE SEVEN HANG OFF A STRUCTURE THAT DOES NOT EXIST HERE.**
+ * Contact Center Admin and Supervisor both attach to the contact-centre side.
+ * Measured on 181, 20 Sep, each with a control that discriminates: there is no
+ * contact-centre structure in this platform's data at all — no `call_queues`
+ * table in any of the 83 tenant databases (control: `ring_groups` 83,
+ * `call_history` 83), no queue membership routes in tenant-api (only three
+ * *report* routes, against seven department routes), and no
+ * `callcenter.conf.xml` in FreeSWITCH (control: 33 config files present). The
+ * evidence is set out in full in the SUPERVISOR section near the bottom.
+ *
+ * So Contact Center Admin is not a missing row; it is a missing *structure*,
+ * and adding a role row for it would produce a role that reaches nothing.
+ * It is recorded here as blocked rather than quietly dropped.
+ *
+ * Supervisor is different only in degree: the row is worth creating because
+ * eight live files already implement the behaviour, but it will reach
+ * departments until contact centres exist. That is a stated divergence, not a
+ * silent one.
+ *
+ * WHAT THIS MODEL IS NOT — a default, a lock and a required value are three
+ * different instructions and this file is only the first kind of thing:
+ *
+ *   - a **ceiling**: the widest set of leaves a kind of person may ever hold.
+ *   - NOT a **default**: it never says what a new person should start with.
+ *     That is `role-permission-defaults.ts`.
+ *   - NOT a **lock**: withholding a leaf here refuses an action. It does not
+ *     make a setting read-only, and it asserts no value. A lock prevents
+ *     change without saying what the value is; nothing in this file does that.
+ *   - NOT a **required value**: it never writes a setting to a value. The
+ *     migration built on it only ever removes a grant.
+ *
+ * Anyone reading a withheld leaf as "this setting is now locked to false" has
+ * read it wrong.
  */
 
 /** Exactly `SYSTEM_ROLE_KEYS` in `helpers/roleGuard.js` on 181, same order. */
