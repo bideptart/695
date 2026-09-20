@@ -82,6 +82,29 @@ import { permissionLeaves, planFeaturesOf, isGranted } from './custom-role-ceili
 /* The roles                                                                 */
 /* ------------------------------------------------------------------------ */
 
+/**
+ * HOW MANY ROLE ROWS THIS PROPOSES: **one new row, five in total.**
+ *
+ * The reference product's five fixed access types map onto this platform's
+ * roles like this. Two of them are the same role at different breadths, which
+ * is why five access types need only four admin rows.
+ *
+ *   Dialpad access type   This platform            New row?
+ *   -------------------   ----------------------   --------
+ *   Company Admin         ADMIN                    no, exists
+ *   Regional Admin        MANAGER, several sites   no — see REGIONAL ADMIN below
+ *   Office Admin          MANAGER, one site        no, exists (the role default)
+ *   Department Admin      SUB-ADMIN                no, exists
+ *   User                  AGENT                    no, exists
+ *   Supervisor            SUPERVISOR               **YES — the one missing row**
+ *
+ * Supervisor is the sixth concept the board names, and it is not an admin tier:
+ * `roleGuard.js` keeps it out of `ADMIN_ROLES` deliberately. Department Admin
+ * and Supervisor sit on the same structure today and differ in what they may
+ * do, not in what they can reach — see the SUPERVISOR section near the bottom
+ * for why that is a divergence the owner still has open.
+ */
+
 /** Exactly `SYSTEM_ROLE_KEYS` in `helpers/roleGuard.js` on 181, same order. */
 export const SYSTEM_ROLES = ['ADMIN', 'SUB-ADMIN', 'MANAGER', 'AGENT', 'SUPERVISOR'] as const;
 
@@ -620,18 +643,57 @@ export const sentinelBreaches = (role: unknown, tree: unknown): string[] => {
  * fired: custom roles whose name contains "supervis" on 181 = **0** (positive
  * control: 16 custom roles exist; negative control "zzqq": 0).
  *
- * **This is a divergence from the reference product and it is raised, not
- * settled here.** Creating the row as scoped below makes Unified's supervisor a
- * department supervisor. Matching Dialpad would make it a contact-centre
- * supervisor, which is a different reach and would mean changing
- * `AdminScopeService`, not just adding a row — and that is a product decision
- * about whether Unified's queues are its contact centres.
+ * THE OWNER HAS DECIDED: attach SUPERVISOR to contact centres (board R-4).
+ * That decision cannot be carried out today, and the reason is structural
+ * rather than a matter of effort. **There are no contact centres to attach to.**
+ * Measured on 181, 20 Sep, every count with a control that discriminates:
  *
- * The row below is written to match **what the code already enforces**, because
- * shipping a row whose meaning the eight live files do not implement would
- * produce a role that half-works, which is worse than the current honest
- * refusal. If the owner wants the contact-centre reading, the row does not
- * change — `AdminScopeService.memberGroups` does.
+ *   tenant databases carrying `ring_groups`           **83**  (control)
+ *   tenant databases carrying `call_queues`/`queues`   **0**
+ *   tenant databases carrying `call_history`          **83**  (control)
+ *   tenant databases carrying an invented table name    **0**  (control)
+ *
+ *   `ring_groups` columns: uuid, site, name, manager, members(json), extension,
+ *   forward_call_actions … — a real structure with a manager and members.
+ *   There is no type or discriminator column, so queues are not ring groups
+ *   wearing a flag.
+ *
+ *   tenant-api routes for departments: **7** — listing, upsert, delete, info,
+ *   role-based-list, delete-member-status, profile-update-call (control).
+ *   tenant-api routes for call queues: **3**, and all three are *reports* —
+ *   `report/call-queue/list`, `report/call-queue/series`, `report/call-queue`.
+ *   There is no queue create, no queue membership, nothing to be a member of.
+ *
+ *   FreeSWITCH `autoload_configs/callcenter.conf.xml`: **absent** (control: 33
+ *   config files are present in that directory, so the look discriminates).
+ *
+ * So on this platform a call queue is a **reporting dimension over call
+ * history**, not a stored team. Scoping a role to it is not currently possible
+ * because there is no membership to read.
+ *
+ * The nearest existing structure to a contact centre is `coaching_teams`:
+ * `coaches(json)`, `trainees(json)`, `record_calls`, `record_screen` — a
+ * supervisor and the people they watch, purpose-built. It is present in **50 of
+ * 83** tenants (control: `ring_groups` 83), so it is a partial rollout, and it
+ * is a coaching structure rather than a routing one.
+ *
+ * **What this means for the build, stated plainly rather than worked around.**
+ * Attaching SUPERVISOR to contact centres is not a role-row change; it needs
+ * contact centres to exist first, as a stored team with members. That is a
+ * separate and much larger piece of work. Two things follow, and the second is
+ * the reason the interim is acceptable:
+ *
+ *   1. The row below is written to match **what the eight live files already
+ *      enforce** — departments / ring groups. Shipping a row whose meaning no
+ *      live file implements would produce a role that half-works, which is
+ *      worse than today's honest refusal.
+ *   2. Re-pointing it later is **one function, not a data migration**. The row,
+ *      the permission tree and every rule in this file are silent about which
+ *      structure a "group" is; only `AdminScopeService.memberGroups` names
+ *      `department/listing`. So the interim does not have to be unpicked.
+ *
+ * This is on the owner's desk as written, with the blocker named. It is not
+ * closed and must not be described as matching the reference product.
  */
 
 export const SUPERVISOR_ROLE_ROW = {
