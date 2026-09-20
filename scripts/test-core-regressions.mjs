@@ -30,6 +30,24 @@ try {
   for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'person-transfer-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
+  // Two suites that live beside the backend change they guard rather than in
+  // tests/, because they are about a patch rather than about a src/lib module.
+  // They are run from the repository root, not from the scratch fixture: each
+  // one compiles or reads what it needs itself.
+  //
+  //   parity     the hand-written CommonJS twin shipped into default-api's dist
+  //              must answer exactly as src/lib/person-transfer.ts does. A twin
+  //              that drifts makes the screen offer a move the server refuses.
+  //   rehearsal  the greetings backfill, run as logic over the six real blobs
+  //              from 181: it changes what it should, twice changes nothing,
+  //              and the reverse gets the bytes back.
+  for (const script of [
+    'backend-patches/default-api/person-office-transfer/tests/parity.test.cjs',
+    'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
+  ]) {
+    run(process.execPath, [join(root, script)]);
+  }
+
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
