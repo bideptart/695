@@ -160,9 +160,9 @@ the defect this entire programme exists to remove.
 | | What it means | Verdict |
 |---|---|---|
 | **(a) Read-time** — the company value wins on every read unless locked | The person's own control still saves, and is then ignored. **`apply` becomes indistinguishable from `locked`**, and the personal setting becomes an inert control that lies to the user | **Rejected** |
-| **(b) Write-time push** — ticking apply writes the value onto every person's record once | The admin's intent is honoured immediately for everyone. `apply` and `locked` stay meaningfully different: apply = "everyone gets this now", locked = "and they may not change it back". The personal control remains truthful | **RECOMMENDED, and what we will build** |
+| **(b) Write-time push** — ticking apply writes the value onto every person's record once | The admin's intent is honoured immediately for everyone. `apply` and `locked` stay meaningfully different: apply = "everyone gets this now", locked = "and they may not change it back". The personal control remains truthful | **CHOSEN BY THE OWNER**, 20 Sep, after the fork was put to them explicitly |
 
-**(b) also matches the words already on the screen**, and it is the only option
+The owner was shown both options in plain terms and picked (b) — so this is a decision on record, not a builder's preference. **(b) also matches the words already on the screen**, and it is the only option
 where a person's own setting page is not lying to them afterwards.
 
 **Two consequences that must ship with it.** A push is a bulk write to many
