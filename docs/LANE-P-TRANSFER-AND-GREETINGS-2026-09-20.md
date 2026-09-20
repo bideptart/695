@@ -473,13 +473,29 @@ Not on 181, not on a copy, not anywhere. It is prepared and unapplied.
 
 Each run alone, no pipe, into a writable log, as `ucaas`.
 
-| Gate | Exit |
-|---|---|
-| `npm run test:core` | **0** — 269 person-transfer, 60 parity, 99 rehearsal, plus the existing suites |
-| `npx tsc -b` | **0**, empty log |
-| `npx vite build` | **0**, as `ucaas` into a writable outDir, **not as root** |
+| Gate | Exit | |
+|---|---|---|
+| `npm run test:core` | **0** | 269 person-transfer, 60 parity, 99 rehearsal, plus the existing suites |
+| `npx tsc -b` | **0** | log 0 bytes |
+| `npx vite build --outDir <writable> --emptyOutDir` | **0** | 46.77 s, run as `ucaas` (`whoami` → `ucaas`), **not as root** |
 
 `npx eslint` clean on `src/lib/person-transfer.ts`.
+
+## 181 verified untouched, afterwards
+
+Re-read at the end of the lane, and compared against the values recorded when I
+first read them:
+
+| | |
+|---|---|
+| `dist/routers/userRoute.js` | `ac41dd7ede656e708d5925be91fea952` — **unchanged** |
+| `dist/controllers/UserController.js` | `b346ec0601c72e79bf94fdd17a98aa4d` — **unchanged** |
+| `dist/helpers/personOfficeTransfer.js` | does not exist |
+| `dist/controllers/PersonOfficeTransferController.js` | does not exist |
+| `greetings_backfill_backup_20260920` | **0** tables (control: `users` → **1**) |
+| rows still needing the backfill | **6** — unchanged |
+| rows carrying `welcome_greeting` | **23** — unchanged |
+| `company_audit_logs` rows with `action='people.office.transfer'` | **0** |
 
 The root-build guidance is withdrawn per the handover register; `vite.config.ts:12`
 reading a root-only `envDir` remains a build-pipeline defect for another lane, and
