@@ -19,7 +19,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-package-lock.json
+# package-lock.json was ignored here, and CI could therefore never pass:
+# .github/workflows/ci.yml runs `npm ci`, which REQUIRES this file. The
+# workflow was added 19 Sep and never ran green; the cause was found by a
+# second agent auditing the repo on 20 Sep, not by whoever wrote the CI.
+# A lockfile is what makes a build reproducible by anybody other than the
+# machine that happens to have node_modules already. It belongs in git.
 .env
 # Compiled Python bytecode. Two .pyc files under backend-patches/ were tracked
 # by accident, so every run of those services dirtied the working tree with an
