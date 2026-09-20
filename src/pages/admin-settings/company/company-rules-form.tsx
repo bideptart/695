@@ -28,6 +28,12 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { buildTemplatePayload, hydrateTemplateForm } from '@/lib/user-settings-template-form';
+import {
+  PHONE_RULE_CONTRACTS,
+  PHONE_RULE_SECTIONS,
+  enforcementLabel,
+  phoneRuleSaveScope,
+} from '@/lib/company-phone-rules';
 
 import SettingPermission from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/settings';
 import GreetingNotification from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/greetings';
@@ -146,10 +152,16 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
       greetings: payload.greetings,
       /* Each tab replaces only the keys it edits. The other tab's keys, and every
          other company screen's, are re-read at save time rather than written
-         back from this form's possibly stale copy. */
-      only: isRules
-        ? ['operational_hours', 'recording', 'display_number', 'transcription', 'ai_call_monitoring']
-        : ['greetings'],
+         back from this form's possibly stale copy.
+
+         The list used to be written out here by hand, beside a Greetings list
+         written out by hand somewhere else. Two hand-written lists over one
+         record is how one tab comes to overwrite the other: add a section to one
+         and forget the other, and whichever saves second wins. They come from
+         one function now, and a test asserts the two are disjoint and that
+         neither reaches company_policies, company_calling_permissions or any
+         other company screen's keys. */
+      only: phoneRuleSaveScope(isRules ? 'rules' : 'greetings'),
     });
   };
 
@@ -175,6 +187,35 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
           <p className="text-gray-600">
             Saving here does not rewrite phones that are already set up.
           </p>
+
+          {/* WHICH OF THESE THE PHONE SYSTEM ITSELF ACTS ON.
+              The five settings on this page look alike and are not alike. Three
+              are read by the call switch; two are read when a call is processed
+              afterwards, by a different service. An admin turning on AI call
+              monitoring and then listening for it on the switch would be waiting
+              for something that was never going to happen there. The list is
+              generated from the contracts in src/lib/company-phone-rules.ts, each
+              of which names the exact code the claim was read from, so this note
+              cannot quietly drift away from the truth. */}
+          <div className="mt-2 border-t border-blue-200 pt-2">
+            <p className="font-semibold text-gray-900 mb-1">What acts on each one</p>
+            <ul className="space-y-0.5">
+              {PHONE_RULE_SECTIONS.map((section) => (
+                <li key={section} className="text-gray-700">
+                  <strong>{PHONE_RULE_CONTRACTS[section].label}</strong> — {enforcementLabel(section)}
+                  {PHONE_RULE_CONTRACTS[section].dependsOn.length ? (
+                    <>
+                      {' '}It does nothing while{' '}
+                      {PHONE_RULE_CONTRACTS[
+                        PHONE_RULE_CONTRACTS[section].dependsOn[0]
+                      ].label.toLowerCase()}{' '}
+                      is off, whatever you set here.
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
 
