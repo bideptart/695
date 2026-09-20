@@ -490,9 +490,38 @@ regression gate pass, and the bundler cannot write its output as this user.
 > done in a quiet window.
 > **Testing:** 26 offline checks passed, including a before/after control.
 > A live behavioural test is written and waiting (`verify-live.sh`).
-> **Saving:** committed to branch `rescue/deployed-source` in this repository.
+> **Saving:** committed as `48d193e` and **pushed to GitHub** on its own branch,
+> `cc13/disposition-agent-name` (remote SHA verified equal to local). It is not
+> on `rescue/deployed-source` — see below.
 > **Release:** **ready to deploy — not deployed.** Awaiting the owner, per
 > occasion, as BUILD-SCOPE §4a requires.
+
+### Where the work is saved, and why not on the usual branch
+
+Committed locally as **`48d193e`** on `rescue/deployed-source`, touching ten
+files and nothing else — the eight files of the patch, this document, and the
+CC-13 board row.
+
+Pushing it to `rescue/deployed-source` on GitHub was **rejected as
+non-fast-forward**, and it was not forced. The branch has genuinely diverged:
+
+| | |
+|---|---|
+| On the remote, not here | 5 commits — `f9a8cdf` CC-10 deployed, `27bcfeb` board sync, `d2647ba` CC-9 deployed, `aa7bb95` the bad number closed, `8b8f3dc` occupancy |
+| Here, not on the remote | 2 commits — `48d193e` (this work) and `9f9cf52` (`fs-xml-api`, already present when this session started; not mine) |
+
+Those five are other agents' deploys. Merging or rebasing them is not this
+session's job, and the non-root commit workaround is explicitly **not proven for
+merges** (WORKING-AGREEMENT §9). So the work was pushed to its own named branch
+instead:
+
+```
+origin refs/heads/cc13/disposition-agent-name = 48d193e62967be466c239870422adeb3a6bef1a8
+local  HEAD                                    = 48d193e62967be466c239870422adeb3a6bef1a8
+```
+
+Backed up off this disk, nothing forced, nobody's work touched. Whoever
+reconciles `rescue/deployed-source` should pick it up from there.
 
 ### The live verification, and its one sharp edge
 
