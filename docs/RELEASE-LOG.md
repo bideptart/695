@@ -19,6 +19,45 @@ it, whether the database changed, and the undo command.
 | 2026-09-19 10:59 | **B-NEW-4 permissions fail closed.** `PermissionGuard` no longer defaults to log-and-allow when `PERMISSION_ENFORCE` is missing or malformed. Narrow by design — a local reader for the two `PERMISSION_ENFORCE` sites only. | 181 | `PermissionGuard.js` `203ffadd` → `ad7734fa` | no | **Owner, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-permission-failclosed.sh --reload` |
 
 | 2026-09-19 13:50 | **CC-2 + CC-3 + CC-14 — three dead reports reconnected.** Disposition Logs, Script Answers and a queue wrap-up-code read. All three existed in campaign-api and had no gateway line, so the browser could never reach them. campaign-api patched first so the gateway never pointed at a missing route. | 181 | campaign-api bundle `8caf03ed`→`32a3b8a9`; 4 default-api files, all four md5s as predicted | no | **Owner, 19 Sep** | **DEPLOYED — gateway proven, data not yet** | `rollback_disposition_reads.sh` + `rollback_gateway_disposition_reads.sh`, both proven bit-for-bit |
+| 2026-09-19 14:58 | **CC-1 agent-day queue calls.** A queue call now counts towards an agent's day. **Recorded retrospectively on 20 September** — the deploy happened but no row was written at the time, which is why the board still read CLAIMED for a week. | 181 `reliablesite` | campaign-api bundle `32a3b8a9`→`b3638aed` | no | **Not recorded at the time — approver unknown** | **DEPLOYED — not LIVE VERIFIED.** The three-extension retest (ext 1000 / 3640 / 9717) that defines CC-1 has not been re-run since. | `cp -a /var/www/prod/campaign-api/dist/src/index.js.bak-agentdayqueuecalls-20260919-145825 /var/www/prod/campaign-api/dist/src/index.js` then reload campaign-api |
+| 2026-09-20 03:59 | **CC-13 disposition agent name.** The person who picks a wrap-up code is now saved with the code, not just their extension. **Recorded retrospectively on 20 September**, found while auditing CC-3's caveat — no row was written at the time and the board still read CLAIMED. | 181 `reliablesite` | campaign-api bundle `b3638aed`→`2d160752` — **exactly the md5 CC-13's dry run predicted**, so the tested patch is what landed | no | **Not recorded at the time — approver unknown** | **DEPLOYED — not LIVE VERIFIED.** Process started 03:59:59, two seconds after the file; `unstable_restarts` 0. `verify-live.sh` has not been run. | `bash backend-patches/campaign-api/disposition-agent-name/rollback_disposition_agent_name.sh --apply` (restores `…bak-dispositionagentname-20260920-035957` = `b3638aed`) |
+
+### Two deploys in a row went unrecorded, and that is the finding
+
+CC-1 (19 Sep 14:58) and CC-13 (20 Sep 03:59) both deployed cleanly — correct
+backup, correct md5, process restarted, zero unstable restarts — and **neither
+wrote a row here.** Both board rows therefore said CLAIMED while the code was
+live on 181, CC-1's for a week.
+
+CC-13's is the sharper case. It was found **during** the follow-up work its own
+build document had scheduled for "once CC-13 is deployed". The follow-up was
+being written on the assumption the deploy had not happened; it had, 77 minutes
+earlier. Nothing broke, but the next piece of work planned around a deploy date
+could easily have been written against the wrong one.
+
+**The deploy scripts write their backups faithfully. It is the human step —
+writing the row — that is being skipped.** Until a deploy cannot complete
+without recording itself, the board's DEPLOYED column is not trustworthy, and
+"is it live?" has to be answered by reading 181 rather than by reading the board.
+
+### The 14:58 row was reconstructed, not remembered
+
+Found on 20 September while checking whether CC-3 was live. The evidence is the
+backup chain on 181, not anybody's memory:
+
+| File | md5 | What it proves |
+|---|---|---|
+| `index.js.bak-dispositionreads-20260919-135018` | `8caf03ed` | the state before CC-3 |
+| `index.js.bak-agentdayqueuecalls-20260919-145825` | `32a3b8a9` | the state after CC-3 and before CC-1 — matches the md5 the 13:50 row predicted |
+| `index.js` (live) | `b3638aed` | the state after CC-1 |
+
+`MCM_AGENTDAY_QUEUE_CALLS_V1` occurs once in the live bundle and **0** times in
+the 14:58 backup, so the 14:58 change is CC-1's and nothing else. Controls:
+`queueWrapupSummary` found in both, an invented marker found in neither.
+
+**The lesson is the gap, not the deploy.** A deploy that writes its backup
+correctly but never writes its row leaves the board claiming something is not
+live for as long as nobody checks. Two rows were wrong for a week.
 
 ### CC-2/CC-3/CC-14 verification, 13:52 UTC
 
