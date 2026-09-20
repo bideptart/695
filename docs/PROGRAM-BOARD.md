@@ -287,6 +287,57 @@ real call through a real carrier and a second live settings change. It is **not*
 covered by approving the first. Propose it separately, after the first has run and
 been read.
 
+**6. Hash the COMPLETE affected records, not the recording fields.** Capture
+canonical JSON (`sort_keys=True, separators=(',',':')`) and its SHA-256 for the
+**whole** record on both sides, before and after.
+
+This is not pedantry — the person's `settings` blob holds **six keys** and
+recording is one of them:
+
+```
+role · group · recording · voicemail_pin · display_number · operational_hours
+```
+
+A hash covering only `recording` would not notice a destroyed **voicemail PIN**,
+or the holiday schedule and closed-hour action sitting beside it. The `users`
+table has **42 columns**, of which `site_uuid`, `caller_id`, `profile`,
+`settings`, `greetings` and `call_forwarding` all carry data a careless
+full-record write can erase — and this platform has already erased a voicemail
+greeting exactly that way. The `company_settings` row likewise carries
+`version`, `updated_by`, `updated_by_name` and `updated_at` alongside `settings`.
+
+Reference hashes at the time of writing, for shape only — **re-compute at run
+time, never compare against these**:
+
+```
+company 'recording' section   sha256[:16]  99be6866fe61d734
+person WHOLE settings blob    sha256[:16]  c4cb63c5291ea291
+```
+
+**7. Restoration runs in a guaranteed cleanup step, and still fails loudly.**
+Put the restore in a `trap ... EXIT` (or equivalent) so it runs on **every** exit
+path — success, assertion failure, error, or interrupt. A test that aborts
+half-way must still put the live settings back.
+
+The two requirements do not conflict and both must hold:
+
+- **Guaranteed:** the restore is attempted unconditionally, on every exit path.
+- **Loud:** if the restore or the byte-equality assertion fails, the script exits
+  **non-zero** with the before and after hashes printed side by side and the word
+  **NOT RESTORED** in the output. A cleanup trap must never swallow its own
+  failure — the usual failure mode of `trap` is that a non-zero inside it
+  disappears, and that would turn a broken live setting into a silent pass.
+
+Do not retry a failed restore automatically. Stop, report, and leave it to a
+person — a half-restored live setting is worse than an unrun test.
+
+### What approving the positive call would NOT authorize
+
+Stated plainly so approval cannot be read wider than it is: **not** the
+negative-control call, **not** any deployment, **not** a service restart, **not**
+a database migration, and **not** any unrelated setting change. One call, two
+named settings, restored and proven.
+
 ### What it would and would not prove
 
 **Would prove:** the person tier is read and decides, which is exactly what P1-9
