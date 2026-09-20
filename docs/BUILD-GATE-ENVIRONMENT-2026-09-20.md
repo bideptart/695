@@ -10,7 +10,7 @@ confirms; the builder never does.
 | Host all evidence came from | **`134.119.214.215` ("215", hostname `host-134-119-214-215`)** — read on the box itself, as `ucaas`, 20 Sep 2026. Nothing here concerns 181, and `142.93.121.121` appears nowhere. |
 | Branch | `claude/heuristic-pare-2670e0` |
 | Follows | `docs/BUILD-TENANT-SCOPING-2026-09-20.md` (commit `7b1f8ba`), "Build gates" |
-| Changes made | One new file, `scripts/build-gate.sh`. No source change, no deploy. |
+| Changes made | Two new scripts (`build-gate.sh`, `build-as-root.sh`) and a hand-back step in `deploy-frontend.sh`. No `src/` change, no chown, no deploy. |
 
 ---
 
@@ -240,7 +240,7 @@ merges", which is a separate question from whether it is still needed.
 
 ---
 
-## What I changed: `scripts/build-gate.sh`
+## What I changed: three files
 
 `npm run build` chains three stages with `&&`, so the first failure hides the
 rest and gives one number — `1` — for "cannot write the output folder" and "does
@@ -276,42 +276,79 @@ writable, so it is not stuck on one answer. It left no probe files behind.
 
 ---
 
-## What still needs deciding — questions, not decisions I have taken
+## The owner's decisions, 20 Sep 2026 — and what I built against them
 
-1. **`chown -R ucaas:ucaas /home/ucaas/mycountrymobile-web/dist`** needs somebody
-   with root. I did not attempt to work around the permission.
+### 1. The chown. **APPROVED. Still needs root. NOT DONE.**
 
-2. **The chown alone does not hold.** The next deploy build must run as root
-   (that is what `deploy-frontend.sh` instructs) and will re-root-own `dist/`.
-   Worth considering, in the owner's hands:
-   - have `deploy-frontend.sh` finish with `chown -R ucaas:ucaas "$HERE/dist"`,
-     so a root build hands the folder back; or
-   - let the deploy build write to its own root-owned directory and leave the
-     checkout's `dist/` to `ucaas`; or
-   - make `/etc/mycountrymobile-web` readable by one dedicated group, so a
-     deployable build does not need root at all. This one also removes the
-     "exits 0 with no API origin" trap. It is a change to a secrets directory
-     and should not be done casually.
+Agreed scope: `dist` and `backend-patches`, and **not** `.git/objects`, which the
+evidence above shows no longer needs it. The exact command, for someone with root:
 
-3. **Fault 2 is a code fix and needs an owner.** The exports exist on
-   `fix/role-alias-tier-reversal` (`eb4e620`). Somebody has to decide whether
-   that lands on `main` and the other branches rebase, or each branch is fixed.
-   **One builder per feature** — I have not touched those files.
+```bash
+chown -R ucaas:ucaas /home/ucaas/mycountrymobile-web/dist \
+                     /home/ucaas/mycountrymobile-web/backend-patches
+```
 
-4. **`backend-patches/` is also root-owned** (`drwxrwxr-x root:root`, 18 Sep
-   15:42) and `ucaas` cannot write it. Same class. Worth adding to the same
-   chown pass if the owner agrees.
+I did not attempt to work around the permission, and I have not run this.
 
-5. **`/home/ucaas/mycountrymobile-web` itself is `drwxrwxrwx`** — world-writable.
-   Noted in passing, not part of this work, and not something to change without
-   understanding who relies on it.
+### 2. The cure. **APPROVED, and widened for a reason found after the decision.**
+
+Approved: `deploy-frontend.sh` hands the build directory back. Done — a new
+step 11 chowns `$BUILD` to `${SUDO_USER:-ucaas}` after publishing, and runs
+whether the deploy succeeded or not.
+
+**But on its own that would not have prevented the incident this document is
+about, and the owner should know that.** The damage is done by the **build**,
+not the deploy, and the build that broke the gate was never deployed:
+
+```
+dist/index.html names:                          assets/index-BWi6zxLP.js
+that hash in /var/log/mcm-web-deploys.log:      0
+CONTROL, a hash that WAS deployed (index-CClJm9O2): 1
+```
+
+A hand-back that only runs at deploy time never executes for a build nobody
+ships. So the same hand-back is also in a new `scripts/build-as-root.sh`, which
+is now what `deploy-frontend.sh` tells you to build with. Two places, because
+the deploy-time one is a backstop and the build-time one is the actual guard.
+
+This is more than was approved. It is recorded here rather than done quietly,
+and it can be dropped if the owner would rather keep the change to one file.
+
+### 3. The broken import. **APPROVED route: land `eb4e620` on `main`, branches rebase.**
+
+Not mine to do — I have not touched `pricing-cards.ts`, `plan-cards.tsx` or
+`billing-money.ts`, and `fix/role-alias-tier-reversal` has a builder already.
+**One builder per feature.** Raised, and left with its owner.
+
+Until that lands, four branches do not compile, and the chown will not change
+that.
+
+---
+
+## Still open, not decided
+
+- **`/home/ucaas/mycountrymobile-web` is `drwxrwxrwx`** — world-writable. Noted
+  in passing, not part of this work, and not safe to change without knowing who
+  relies on it.
+- **Board P0-8** (`/home/mycountrymobile-web/dist`) untouched, and it is not the
+  same fix: that path carries an explicit deny ACL, `user:ucaas:---`, so
+  ownership alone would not open it.
+- **`scripts/git-commit-nonroot.sh`** still in place. The condition it works
+  around is gone (evidence above); retiring it is the owner's call.
 
 ---
 
 ## Honest limits
 
 - Nothing here is CONFIRMED. I am the builder; an Auditor has to re-derive it.
-- No chown was run. No deploy. No source file changed. One file added.
+- No chown was run. No deploy. No file under `src/` changed. Two scripts
+  added, one deploy script edited and smoke-tested in report-only mode, which
+  stops safely before it changes anything.
+- `scripts/build-as-root.sh` has **not** been run, because running it needs root.
+  Only its non-root guard is tested (it refuses, exit 2). The hand-back inside it
+  is unproven until someone with root runs it once.
+- The new step 11 in `deploy-frontend.sh` is likewise unproven in a real deploy;
+  its owner-resolution logic was unit-tested on a scratch directory.
 - I did not run a full build against the root-owned `dist/`. The exact failing
   syscall was reproduced on its own instead, which is the same evidence without
   pointing a bundler at a directory it cannot empty.
