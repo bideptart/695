@@ -142,6 +142,54 @@ behaviour. The UI Engineer removes the on-screen label in a *separate* change,
 
 ---
 
+## OWNER DECISIONS — 20 September 2026
+
+Three questions the parity work could not answer. Answered by the owner, recorded
+here so no builder re-opens them.
+
+### D-1. "Apply to everyone" means EVERYONE, including people who already chose
+
+**Owner: "apply to everyone."** Today an admin ticking apply-without-lock reaches
+only people who never set a preference; anyone who already chose keeps theirs.
+That is now wrong.
+
+**There is an implementation fork inside this, and it decides what the feature
+is.** Recorded because picking the wrong one produces an inert control, which is
+the defect this entire programme exists to remove.
+
+| | What it means | Verdict |
+|---|---|---|
+| **(a) Read-time** — the company value wins on every read unless locked | The person's own control still saves, and is then ignored. **`apply` becomes indistinguishable from `locked`**, and the personal setting becomes an inert control that lies to the user | **Rejected** |
+| **(b) Write-time push** — ticking apply writes the value onto every person's record once | The admin's intent is honoured immediately for everyone. `apply` and `locked` stay meaningfully different: apply = "everyone gets this now", locked = "and they may not change it back". The personal control remains truthful | **RECOMMENDED, and what we will build** |
+
+**(b) also matches the words already on the screen**, and it is the only option
+where a person's own setting page is not lying to them afterwards.
+
+**Two consequences that must ship with it.** A push is a bulk write to many
+person records, and `/api/user/update` replaces the whole record — so it must use
+the safe full-record echo (`src/lib/person-profile-fields.ts` is the worked
+example) or it will erase greetings, forwarding and holidays across the company.
+And recording is the one section where overwriting a person's saved **opt-out**
+has legal weight; the push must be recorded in the audit trail with who did it.
+
+### D-2. A colleague may NOT see or disconnect another person's CRM integration
+
+**Owner: "no they can't."** Today the code allows it — lane E left the `userId`
+match alone pending this answer. Now scoped work: a person sees and manages only
+their own integrations.
+
+### D-3. Meeting history shows CURRENT identity, not a snapshot
+
+Owner delegated this one. **Recommendation, and the decision: keep today's
+behaviour.** The platform is already coherent — `meet_participant_logs` carries a
+name in **0 of 867** rows (control: 300 carry `userUuid`), so identity is resolved
+at read time everywhere. It matches the reference product, and it is what people
+expect: a renamed colleague appears under their new name in history. **No build.
+Row 20 closes as working, with the decision recorded** so it is not re-raised as a
+defect.
+
+---
+
 ## PARITY SHEET — all 42 rows examined, 20 Sep 2026
 
 Six builders in parallel, one git worktree each, covering rows 10–49 and 55–58
