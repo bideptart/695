@@ -13,12 +13,16 @@ answers with the counts **and a warning underneath**. The warning says the
 agents' names were thrown away when the codes were saved, so only their
 extension numbers are known.
 
-That warning used to be true. It is not any more. On 20 September the fix that
-saves the name (CC-13) went live, so every code saved from then on **does** carry
-the agent's name.
+That warning is still true today — but it is true by accident, and it will stop
+being true without anybody touching it. On 20 September the fix that saves the
+name (CC-13) went live, so every code saved from now on **will** carry the
+agent's name. The Auditor checked the same day and found **no code has been
+saved anywhere on the platform since**, so for the moment every record really is
+name-less and the warning happens to be right.
 
-The warning does not know that. It prints itself on every single reply, whatever
-the data says.
+The problem is that it is not *checking*. It prints itself on every single reply,
+whatever the data says. The first time somebody saves a code, it starts lying,
+and nothing will notice.
 
 **This change makes the warning look before it speaks.** It counts how many of
 the rows in front of it actually have a name, and:
@@ -37,9 +41,13 @@ identified by extension only."* That was the original suggestion and it is worse
 
 - a date has to be typed in by hand, and typed in **correctly**;
 - it has to wait for CC-13 to deploy, and be edited if that date moves;
-- **it would already have been wrong.** CC-13 deployed unannounced at 03:59 UTC
-  on 20 September, part-way through this work, while the follow-up was still
-  being written on the assumption that it had not.
+- **it would already have been wrong, twice over.** CC-13 deployed unannounced at
+  03:59 UTC on 20 September, part-way through this work, while the follow-up was
+  still being written on the assumption that it had not — so the date would
+  have been guessed. And the Auditor then found no row has been saved since, so
+  *"rows saved before 20 September are identified by extension only"* would be
+  **actively misleading**: every row is extension-only, including the ones after
+  that date, because there are none.
 
 A count needs no date, needs no coordination, and corrects itself.
 
