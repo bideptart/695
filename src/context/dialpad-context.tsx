@@ -31,9 +31,15 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { Mic, Video } from 'lucide-react';
+import { Mic } from 'lucide-react';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
 import { toNullableString } from '@/components/notes';
+import {
+  microphoneConstraint,
+  readWebRtcAudioDevicePreferences,
+  setAudioOutputDevice,
+  WEBRTC_AUDIO_DEVICE_EVENT,
+} from '@/lib/webrtc-audio-devices';
 
 /* A skip in progress: everything the side panel needs to ask the agent why,
    plus the way back to the card that started it. onConfirm is the card's own
@@ -325,6 +331,7 @@ interface DialpadContextType {
   patchSession: (sessionId: string, patch: Partial<DialpadSession>) => void;
   dialpadAiSocket: any | null;
   requestDialpadAiSocketAuth: (token: string) => void;
+  getSessionPeerConnection: (sessionId: string) => RTCPeerConnection | null;
 }
 
 const EMPTY_FN = () => void 0;
@@ -392,6 +399,7 @@ export const DialpadContext = createContext<DialpadContextType>({
   patchSession: EMPTY_FN,
   dialpadAiSocket: null,
   requestDialpadAiSocketAuth: EMPTY_FN,
+  getSessionPeerConnection: EMPTY_NULL_FN,
 });
 
 const normalizeDialTarget = (target: string) => target?.replace(/\s+/g, '')?.trim();
@@ -467,7 +475,7 @@ const INCOMING_RINGTONE_SOURCE = '/tones/incoming-call.ogg';
 const AI_AUTH_EMIT_DELAY_MS = 350;
 const DEFAULT_STUN_URL = 'stun:stun.l.google.com:19302';
 const ICE_CANDIDATE_READY_DEBOUNCE_MS = 3000;
-type DialpadMediaPermissionName = 'microphone' | 'camera';
+type DialpadMediaPermissionName = 'microphone';
 
 type DialpadMandatoryPermissionPrompt = {
   permissionName: DialpadMediaPermissionName;
@@ -492,22 +500,11 @@ const DIALPAD_MANDATORY_PERMISSION_PROMPTS: DialpadMandatoryPermissionPrompt[] =
     constraints: { audio: true, video: false },
     prePromptTitle: 'Microphone Access Required',
     prePromptMessage:
-      'Microphone permission is mandatory for audio and video calls. Please click "Allow" in the next browser popup.',
+      'Microphone permission is required for phone calls. Please click "Allow" in the next browser popup.',
     allowActionLabel: 'Allow Microphone',
     blockedTitle: 'Microphone Access Blocked',
     blockedMessage:
-      'Microphone permission is mandatory for audio and video calls. Please allow microphone access from browser site settings and reload the page.',
-  },
-  {
-    permissionName: 'camera',
-    constraints: { audio: false, video: true },
-    prePromptTitle: 'Camera Access Required',
-    prePromptMessage:
-      'Camera permission is mandatory for video calls. Please click "Allow" in the next browser popup.',
-    allowActionLabel: 'Allow Camera',
-    blockedTitle: 'Camera Access Blocked',
-    blockedMessage:
-      'Camera permission is mandatory for video calls. Please allow camera access from browser site settings and reload the page.',
+      'Microphone permission is required for phone calls. Please allow microphone access from browser site settings and reload the page.',
   },
 ];
 
@@ -754,7 +751,7 @@ const parseRemoteMetaDataHeader = (request: any): SessionRemoteMetaData => {
   return {};
 };
 
-const buildPcConfig = (credentials: SipCredentials) => {
+export const buildWebRtcPeerConfiguration = (credentials: SipCredentials): RTCConfiguration => {
   const { stun_url, turn_url, turn_urls, turn_username, turn_password } = credentials;
   const stunUrl = stun_url || DEFAULT_STUN_URL;
   const turnUsername = turn_username || '';
@@ -914,6 +911,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const speakerStateRef = useRef<Record<string, boolean>>({});
   const answeredSessionIdsRef = useRef<Set<string>>(new Set());
   const incomingRingtoneRef = useRef<HTMLAudioElement | null>(null);
+  const selectedAudioInputRef = useRef(readWebRtcAudioDevicePreferences().inputId);
   const incomingRingingSessionIdsRef = useRef<Set<string>>(new Set());
   const speakFirstTransferRef = useRef<SpeakFirstTransferState | null>(null);
   const permissionPopupResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
@@ -1498,7 +1496,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     [],
   );
 
-  const ensureMandatoryAvPermissions = useCallback(async () => {
+  const ensureMandatoryMicrophonePermission = useCallback(async () => {
     if (typeof window === 'undefined') return;
     if (!navigator?.mediaDevices?.getUserMedia) return;
 
@@ -1524,7 +1522,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       await showPermissionPopup({
         title: 'Permissions Blocked',
         description:
-          'Microphone and Camera access are blocked. Please allow them in your browser settings to make calls.',
+          'Microphone access is blocked. Please allow it in your browser settings to make calls.',
         actionLabel: 'I Understand',
       });
       return;
@@ -1533,13 +1531,13 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     const confirmed = await showPermissionPopup({
       title: 'Permissions Required',
       description:
-        'Microphone and camera permissions are mandatory for audio and video calls. Please click "Allow Access" and then "Allow" in the browser popup.',
+        'Microphone access is required for phone calls. Click "Allow Access" and then "Allow" in the browser popup.',
       actionLabel: 'Allow Access',
       pendingPermissions: pendingPermissions.map((p) => p.permissionName),
     });
 
     if (!confirmed) {
-      setLastError('Microphone and camera permissions are mandatory for audio and video calls.');
+      setLastError('Microphone access is required for phone calls.');
       return;
     }
 
@@ -1562,10 +1560,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         await showPermissionPopup({
           title: 'Access Blocked',
           description:
-            'Permission was denied. Please allow microphone and camera access from browser site settings and reload the page.',
+            'Permission was denied. Please allow microphone access from browser site settings and reload the page.',
           actionLabel: 'I Understand',
         });
-        setLastError('Permissions mandatory for audio/video calls.');
+        setLastError('Microphone access is required for phone calls.');
       } else {
         const fallbackMessage = error?.message || 'Unable to access media devices.';
         setLastError(fallbackMessage);
@@ -1575,8 +1573,8 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     if (loader || !user?.token) return;
-    void ensureMandatoryAvPermissions();
-  }, [ensureMandatoryAvPermissions, loader, user?.token]);
+    void ensureMandatoryMicrophonePermission();
+  }, [ensureMandatoryMicrophonePermission, loader, user?.token]);
 
   useEffect(() => {
     return () => {
@@ -1586,6 +1584,15 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       }
     };
   }, []);
+
+  const applyPreferredAudioSink = useCallback(
+    (element: HTMLMediaElement, kind: 'call' | 'ringer') => {
+      const preferences = readWebRtcAudioDevicePreferences();
+      const deviceId = kind === 'ringer' ? preferences.ringerId : preferences.outputId;
+      void setAudioOutputDevice(element, deviceId).catch(() => undefined);
+    },
+    [],
+  );
 
   const ensureSessionAudioElement = useCallback((sessionId: string) => {
     if (typeof window === 'undefined') return null;
@@ -1601,6 +1608,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       existingElement.setAttribute('webkit-playsinline', 'true');
       existingElement.hidden = true;
       existingElement.muted = !(speakerStateRef.current[sessionId] ?? true);
+      applyPreferredAudioSink(existingElement, 'call');
       sessionAudioRef.current[sessionId] = existingElement;
       return existingElement;
     }
@@ -1612,10 +1620,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     audioElement.setAttribute('webkit-playsinline', 'true');
     audioElement.hidden = true;
     audioElement.muted = !(speakerStateRef.current[sessionId] ?? true);
+    applyPreferredAudioSink(audioElement, 'call');
     document.body.appendChild(audioElement);
     sessionAudioRef.current[sessionId] = audioElement;
     return audioElement;
-  }, []);
+  }, [applyPreferredAudioSink]);
 
   const ensureIncomingRingtoneElement = useCallback(() => {
     if (typeof window === 'undefined') return null;
@@ -1631,6 +1640,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       existingElement.src = INCOMING_RINGTONE_SOURCE;
       existingElement.setAttribute('playsinline', 'true');
       existingElement.setAttribute('webkit-playsinline', 'true');
+      applyPreferredAudioSink(existingElement, 'ringer');
       incomingRingtoneRef.current = existingElement;
       return existingElement;
     }
@@ -1643,10 +1653,56 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     audioElement.hidden = true;
     audioElement.setAttribute('playsinline', 'true');
     audioElement.setAttribute('webkit-playsinline', 'true');
+    applyPreferredAudioSink(audioElement, 'ringer');
     document.body.appendChild(audioElement);
     incomingRingtoneRef.current = audioElement;
     return audioElement;
-  }, []);
+  }, [applyPreferredAudioSink]);
+
+  useEffect(() => {
+    const applySelectedDevices = async (event: Event) => {
+      Object.values(sessionAudioRef.current).forEach((element) =>
+        applyPreferredAudioSink(element, 'call'),
+      );
+      if (incomingRingtoneRef.current) {
+        applyPreferredAudioSink(incomingRingtoneRef.current, 'ringer');
+      }
+
+      const eventPreferences = (event as CustomEvent)?.detail;
+      const preferences = eventPreferences || readWebRtcAudioDevicePreferences();
+      if (preferences.inputId === selectedAudioInputRef.current) return;
+      selectedAudioInputRef.current = preferences.inputId;
+
+      const audioSenders = Object.values(sessionRef.current)
+        .map((session: any) => session?.connection as RTCPeerConnection | undefined)
+        .filter(Boolean)
+        .flatMap((connection) => connection?.getSenders?.() || [])
+        .filter((sender) => sender.track?.kind === 'audio');
+      if (audioSenders.length === 0) return;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: microphoneConstraint(preferences.inputId),
+          video: false,
+        });
+        const sourceTrack = stream.getAudioTracks()[0];
+        if (!sourceTrack) return;
+        await Promise.all(
+          audioSenders.map(async (sender, index) => {
+            const oldTrack = sender.track;
+            const replacement = index === audioSenders.length - 1 ? sourceTrack : sourceTrack.clone();
+            await sender.replaceTrack(replacement);
+            oldTrack?.stop();
+          }),
+        );
+      } catch (error: any) {
+        setLastError(error?.message || 'Unable to switch microphone.');
+      }
+    };
+    const handleSelectedDevices = (event: Event) => void applySelectedDevices(event);
+    window.addEventListener(WEBRTC_AUDIO_DEVICE_EVENT, handleSelectedDevices);
+    return () => window.removeEventListener(WEBRTC_AUDIO_DEVICE_EVENT, handleSelectedDevices);
+  }, [applyPreferredAudioSink]);
 
   const playIncomingRingtone = useCallback(
     (sessionId: string) => {
@@ -2717,7 +2773,8 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
-      const pcConfig = buildPcConfig(sipCredentials);
+      const pcConfig = buildWebRtcPeerConfiguration(sipCredentials);
+      const audioPreferences = readWebRtcAudioDevicePreferences();
       const campaignAutomaticRecordingEnabled = Boolean(
         activeCampaign?.settings?.recording?.automatic?.enabled,
       );
@@ -2781,7 +2838,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       }
 
       const options: any = {
-        mediaConstraints: { audio: true, video: false },
+        mediaConstraints: {
+          audio: microphoneConstraint(audioPreferences.inputId),
+          video: false,
+        },
         RTCConstraints: {
           optional: [{ DtlsSrtpKeyAgreement: 'false' }],
         },
@@ -2870,12 +2930,16 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
          `pcConfig`. The answer needs the same STUN/TURN configuration, and
          the same audio-only constraints: JsSIP defaults `answer` to
          {audio: true, video: true}, which would ask for the camera. */
+      const audioPreferences = readWebRtcAudioDevicePreferences();
       const answerOptions: any = {
-        mediaConstraints: { audio: true, video: false },
+        mediaConstraints: {
+          audio: microphoneConstraint(audioPreferences.inputId),
+          video: false,
+        },
         rtcAnswerConstraints: { offerToReceiveAudio: 1, offerToReceiveVideo: 0 },
       };
       if (sipCredentials) {
-        const pcConfig = buildPcConfig(sipCredentials);
+        const pcConfig = buildWebRtcPeerConfiguration(sipCredentials);
         if (pcConfig) answerOptions.pcConfig = pcConfig;
       }
 
@@ -3564,6 +3628,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     };
   }, [clearCampaignClearingTimer, removeSessionAudioResources, stopIncomingRingtone]);
 
+  const getSessionPeerConnection = useCallback((sessionId: string): RTCPeerConnection | null => {
+    const connection = sessionRef.current[sessionId]?.connection;
+    return connection instanceof RTCPeerConnection ? connection : null;
+  }, []);
+
   return (
     <DialpadContext.Provider
       value={{
@@ -3622,6 +3691,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         patchSession,
         dialpadAiSocket,
         requestDialpadAiSocketAuth,
+        getSessionPeerConnection,
       }}
     >
       {children}
@@ -3659,11 +3729,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
                     {permissionPopup.pendingPermissions.map((permission) => (
                       <div key={permission} className="flex items-center gap-3">
                         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-primary/10">
-                          {permission === 'microphone' ? (
-                            <Mic className="h-4 w-4 text-primary" />
-                          ) : (
-                            <Video className="h-4 w-4 text-primary" />
-                          )}
+                          <Mic className="h-4 w-4 text-primary" />
                         </div>
                         <span className="text-sm font-medium capitalize text-gray-800">
                           {permission} Access

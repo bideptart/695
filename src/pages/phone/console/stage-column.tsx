@@ -13,6 +13,7 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { useLiveWebRtcQuality } from '@/hooks/use-live-webrtc-quality';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { willThisCallRecord } from '@/lib/recording-policy';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
@@ -30,7 +31,6 @@ import {
   buildEnrichment,
   CHECKLIST,
   initialsOf,
-  lineHealth,
   type ConsoleTurn,
 } from './copilot-adapter';
 
@@ -457,6 +457,19 @@ const StageColumn = ({
   const { dial: dial2 } = useConsoleDialer();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
+  const liveQuality = useLiveWebRtcQuality(session?.id);
+  const lineHealthMetrics = [
+    {
+      k: 'Status',
+      v: session?.isOnHold ? 'On hold' : session?.hasAnswered ? 'Connected' : '—',
+      source: 'live',
+    },
+    { k: 'MOS', v: liveQuality?.mos?.toFixed(1) ?? 'n/a', source: liveQuality?.mos == null ? 'stub' : 'live' },
+    { k: 'Jitter', v: liveQuality?.jitterMs == null ? 'n/a' : `${liveQuality.jitterMs} ms`, source: liveQuality?.jitterMs == null ? 'stub' : 'live' },
+    { k: 'Loss', v: liveQuality?.packetLossPct == null ? 'n/a' : `${liveQuality.packetLossPct}%`, source: liveQuality?.packetLossPct == null ? 'stub' : 'live' },
+    { k: 'Round trip', v: liveQuality?.roundTripMs == null ? 'n/a' : `${liveQuality.roundTripMs} ms`, source: liveQuality?.roundTripMs == null ? 'stub' : 'live' },
+    { k: 'Quality', v: liveQuality?.band === 'unknown' || !liveQuality ? 'n/a' : liveQuality.band, source: liveQuality?.band === 'unknown' || !liveQuality ? 'stub' : 'live' },
+  ];
 
   // same resolution order the dialpad's maxi side panel uses
   const scriptId = String(
@@ -1331,8 +1344,8 @@ const StageColumn = ({
           <div className="sect-title">
             <Ic n="bolt" size={13} /> Line health · this leg
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
-            {lineHealth(session).map((m) => (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
+            {lineHealthMetrics.map((m) => (
               <div key={m.k}>
                 <div
                   style={{
@@ -1361,8 +1374,8 @@ const StageColumn = ({
             ))}
           </div>
           <div style={{ fontSize: 11, color: 'var(--ink-4)' }}>
-            MOS and jitter need WebRTC stats piped through the SIP layer — not wired yet, so they
-            read <strong>n/a</strong> rather than showing a made-up score.
+            Live browser WebRTC measurements refresh every two seconds. MOS is an estimate from
+            delay, jitter and packet loss; it is labelled separately from switch-side call records.
           </div>
         </div>
       </div>
