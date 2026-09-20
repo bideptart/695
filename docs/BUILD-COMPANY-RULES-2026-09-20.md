@@ -293,20 +293,53 @@ is the owner's, not mine. Both are backend changes on 181 and outside this lane.
 
 ### The three exit codes
 
-| Command | Exit |
-|---|---|
-| `npm run test:core` | **0** — 38 new assertions, plus the existing gate |
-| `npx tsc -b` | **0** |
-| `npx vite build` | **1**, for a reason that is not this change — see below |
-| `npx vite build --outDir <writable>` | **0** — 5796 modules, built in 49s |
+Measured against the **committed tree** (`34209c6`), extracted clean into a
+scratch directory with its own writable output directory — not against the
+shared working tree, for the reason in §7.
 
-`vite build` transformed all 5796 modules and then failed emptying its output
-directory: `EACCES: permission denied, rmdir '/home/ucaas/mycountrymobile-web/dist/assets'`.
-`dist/` is owned by root from a build on 19 September, before this session. It is
-the same class of problem as the root-owned `.git/objects` that makes
-`scripts/git-commit-nonroot.sh` necessary, and it is pre-existing. Building to a
-writable directory with the identical config gives **0**. I am reporting both
-rather than only the one that looks better.
+| Command | Exit | Note |
+|---|---|---|
+| `npm run test:core` | **0** | 38 new assertions plus the existing gate — with the caveat below |
+| `npx tsc -b` | **0** | |
+| `npx vite build` | **0** | 5796 modules, 49s |
+
+**The caveat on `test:core`, reported rather than smoothed over.** Run against
+`34209c6` exactly as committed, `test:core` exits **1**:
+
+```
+x [ERROR] No matching export in "src/lib/billing-money.ts" for import "CURRENCY_SYMBOL"
+x [ERROR] No matching export in "src/lib/billing-money.ts" for import "MONEY_LOCALE"
+    src/lib/pricing-cards.ts:1
+```
+
+That failure is not this change and not these files. **Control:** the same
+command, run the same way against the base commit `13041cb` with none of this
+work present, fails with the **identical two errors**. The gate is green in the
+shared tree only because another agent holds an uncommitted edit to
+`src/lib/billing-money.ts` there. Overlaying that one file onto the committed
+tree gives **0**, and that is the run in the table.
+
+The honest reading: *this change does not break the gate, and the gate is
+already broken in the committed line of descent by something else.* Somebody
+should commit `billing-money.ts`.
+
+Verified separately, so the claim about these tests leans on none of the above:
+`src/lib/company-settings-save.ts` compiled on its own, with
+`tests/company-settings-save-test.cjs` run against it, gives **38 passed, 0
+failed**, exit **0**.
+
+**A fourth exit code, and why it is not in the table.** `npx vite build` in the
+shared working tree exits **1**:
+
+```
+EACCES: permission denied, rmdir '/home/ucaas/mycountrymobile-web/dist/assets'
+```
+
+It transforms all 5796 modules and fails only when emptying its output
+directory. `dist/` is owned by root from a build on 19 September, before this
+session — the same class of problem as the root-owned `.git/objects` that makes
+`scripts/git-commit-nonroot.sh` necessary. Pre-existing, and nothing to do with
+this change.
 
 ### What has NOT been proven
 
@@ -333,3 +366,40 @@ rather than only the one that looks better.
    `dist/helpers/companyRuleFlags.js` and `greeting_file_for()` in
    `dialplan_service.py`. **Control:** the same read must find `recording` in
    `APPLY_FIELDS` and `apply` being read for `display_number`.
+
+---
+
+## 7. A hazard worth recording: the working tree is shared
+
+Partway through this session another agent ran `git checkout` in
+`/home/ucaas/mycountrymobile-web`, moving it to `fix/role-alias-tier-reversal`.
+**Every uncommitted edit in this build would have been lost** had it not already
+been committed and pushed.
+
+Two things followed, and both deserve attention:
+
+1. **The push saved the work.** `34209c6` was committed and pushed to
+   `origin/build/company-rules-save-guard-20260920` before the checkout. The
+   working agreement's "push early, backup comes BEFORE testing" is not a
+   formality; it was the difference here.
+
+2. **It very nearly produced a false pass.** Immediately after the checkout,
+   `npm run test:core` and `npx tsc -b` in the shared tree both returned **0** —
+   against a tree that no longer held a single line of this change. Two green
+   exit codes proving nothing whatever. Everything in §6 was then re-measured
+   against an extraction of the real commit, which is also what surfaced the
+   `billing-money.ts` problem.
+
+**Recommendation:** agents working this repo in parallel should use
+`git worktree` rather than sharing one checkout, or at minimum should not
+`git checkout` a tree they did not dirty. Nothing about the repo's setup was
+changed here — that is a decision for the owner and the lead, not for me.
+
+## 8. One lane note
+
+`src/pages/admin-settings/roles/default-permissions/index.tsx` is edited here.
+It is not `src/lib/role-*.ts` or `tests/*role*`, which were explicitly another
+agent's, and it was changed only where it writes to the **company settings
+record** — the save call, the query's error flag, and the two Save buttons. None
+of its role logic was touched. It is flagged because the file sits next to
+another builder's lane and a rebase may be wanted.
