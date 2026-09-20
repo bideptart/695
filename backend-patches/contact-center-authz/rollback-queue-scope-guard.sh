@@ -26,9 +26,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# Every file the V2 patch writes. V1 listed two; the patch now touches six,
+# and a rollback that restores two of six leaves four routers calling a guard
+# option that no longer exists.
 FILES=(
+  "$ROOT/constants/workdayPermissions.js"
   "$ROOT/middlewares/WorkdayPermissionGuard.js"
   "$ROOT/routers/callQueueRoute.js"
+  "$ROOT/routers/tenantRoute.js"
+  "$ROOT/routers/TenantRouter/tenantQueueAlerts.js"
+  "$ROOT/routers/campaignRoute.js"
 )
 
 echo "======================================================================"

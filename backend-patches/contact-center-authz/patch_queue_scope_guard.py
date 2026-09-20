@@ -72,7 +72,17 @@ import tempfile
 
 PROD_DEFAULT = "/var/www/prod/default-api/dist"
 
-MARKER = "MCM_QUEUE_SCOPE_V1"
+# V2, 20 September 2026. Bumped from V1 because the JavaScript this script
+# emits CHANGED in a way that matters: V1 accepted only a dashed uuid as a
+# contact-centre id, which dropped every real queue id on the platform (they
+# are MongoDB ObjectIds, 24 hex characters) and so refused the legitimate
+# caller exactly as readily as the attacker. A box carrying V1 must not be
+# left alone by an idempotence check; it must be rolled back and re-applied.
+# V1 was never applied anywhere - nothing in this programme is deployed - so
+# this costs nobody anything today, and the bump is here so it still says the
+# right thing if that stops being true.
+MARKER = "MCM_QUEUE_SCOPE_V2"
+SUPERSEDED_MARKER = "MCM_QUEUE_SCOPE_V1"
 
 # --------------------------------------------------------------------------
 # The middleware extension.
@@ -82,7 +92,7 @@ MARKER = "MCM_QUEUE_SCOPE_V1"
 # reviewer, and nothing existing changes shape.
 # --------------------------------------------------------------------------
 GUARD_BLOCK = r"""
-/* MCM_QUEUE_SCOPE_V1: the contact-centre half of the workday guard.
+/* MCM_QUEUE_SCOPE_V2: the contact-centre half of the workday guard.
  *
  * Reach is derived from the role; a stored scope narrows it and never widens
  * it. Mirrors effectiveQueueScope in the website's src/lib/contact-center-roles.ts,
@@ -98,7 +108,15 @@ GUARD_BLOCK = r"""
  *   SUPERVISOR             the queues they BELONG to, never a stored key.
  *   AGENT / unresolved     an empty list.
  */
-const mcmUuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/* A contact centre's id is a MongoDB ObjectId - 24 hex characters - because
+   QueueModel.js declares no uuid field and TenantController's
+   `row.uuid || row._id` therefore always falls through to _id. The dashed
+   form is accepted too, in case a queue ever carries one. V1 of this patch
+   accepted ONLY the dashed form, which dropped every real queue id and made
+   the guard refuse the legitimate supervisor as well as the attacker.
+   Mirrors QUEUE_ID_LIKE in the website's src/lib/contact-center-roles.ts,
+   which is the tested half. */
+const mcmUuidLike = /^(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const mcmCleanQueueUuids = (list) => {
     if (!Array.isArray(list)) return [];
     const seen = new Set();
@@ -166,29 +184,129 @@ const mcmReadStoredQueueScope = (settings) => {
     if (level !== "queue") return null;
     return { level: "queue", queue_uuids: mcmCleanQueueUuids(scope.queue_uuids) };
 };
+
+/* A SUPERVISOR's reach has to be LOOKED UP, and V1 of this patch did not.
+ *
+ * V1 read it from `auth.queue_uuids || auth.member_queue_uuids`. Neither
+ * exists. AuthMiddleware builds req.auth as `{...user.toJSON(), ...company}`
+ * (AuthMiddleware.js around line 223), so req.auth carries the `users` row -
+ * which is why `auth.settings` above IS right and admin_scope IS readable -
+ * and the `users` table has no queue column, because a person's contact
+ * centres live in MongoDB. So mcmEffectiveQueueScope would have been handed
+ * `undefined` for every supervisor, returned an EMPTY reach, and refused the
+ * legitimate supervisor exactly as readily as the attacker: a 403 on the
+ * attack AND a 403 on the control, which reads as a working guard.
+ *
+ * The query shape is not invented. helpers/CommonHelper.js around line 2087
+ * already asks this exact question when a person is removed, and it handles
+ * BOTH stored shapes: `members`/`manager` as arrays/objects carrying
+ * `user_uuid`, and the legacy form where they are a JSON string. Restated
+ * here rather than imported, because that one sits inside a deletion routine
+ * and is not exported.
+ *
+ * Scoped to the caller's own company, so a uuid collision across tenants
+ * cannot widen anybody. The model is required LAZILY so a require cycle
+ * cannot turn this into a start-up failure. */
+let mcmQueueModelCache = null;
+const mcmQueueModel = () => {
+    if (!mcmQueueModelCache) {
+        const mod = require("../models/QueueModel");
+        mcmQueueModelCache = mod && mod.default ? mod.default : mod;
+    }
+    return mcmQueueModelCache;
+};
+/* The legacy string shape is matched with a regex, so the uuid is escaped
+   before it goes in. It comes from a verified token and not from the browser,
+   and it is escaped anyway: a value that is trusted today is a value somebody
+   widens tomorrow. */
+const mcmEscapeRegex = (value) => String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const mcmMemberQueueUuids = (auth) => {
+    const userUuid = String((auth && (auth.uuid || auth.user_uuid)) || "").trim();
+    const companyUuid = String((auth && auth.company_uuid) || "").trim();
+    if (!userUuid || !companyUuid) return Promise.resolve([]);
+    const loose = new RegExp(mcmEscapeRegex(userUuid));
+    return mcmQueueModel()
+        .find({
+            company_uuid: companyUuid,
+            type: "QUEUE",
+            $or: [
+                { "members.user_uuid": userUuid },
+                { "manager.user_uuid": userUuid },
+                { members: { $type: "string", $regex: loose } },
+                { manager: { $type: "string", $regex: loose } },
+            ],
+        })
+        .select("_id")
+        .lean()
+        .then((rows) => (rows || [])
+            .map((row) => String((row && row._id) || "").trim())
+            .filter(Boolean));
+};
 """
 
 # The queue branch, spliced into RequireWorkdayPermission just before it calls
 # next(). Kept as one contiguous block so a reviewer reads one insertion.
-QUEUE_BRANCH = r"""        /* MCM_QUEUE_SCOPE_V1: which contact centre is this about? */
+QUEUE_BRANCH = r"""        /* MCM_QUEUE_SCOPE_V2: which contact centre is this about? */
         if (options.queueMode && options.queueMode !== "none") {
-            const asked = options.queue ? options.queue(req) : undefined;
+            /* NOT `asked`: the guard already has a variable of that name holding
+               the permission KEY, and V1 shadowed it here with the queue
+               value, so every refusal body and every log line reported a
+               queue id in the `permission` field. Caught by reading the
+               harness output rather than the code. */
+            const mcmAskedQueue = options.queue ? options.queue(req) : undefined;
+            const mcmRoleKey = mcmNormaliseRole(systemRole || auth.role);
+            /* A SUPERVISOR's reach is derived from queue membership, which
+               lives in MongoDB and is NOT on req.auth. Looked up only for the
+               role that needs it: ADMIN and MANAGER are company-wide, a
+               CONTACT-CENTER-ADMIN reads their stored scope, an AGENT reaches
+               nothing, and none of those should pay for a query. */
+            let mcmMemberQueues = [];
+            if (mcmRoleKey === "SUPERVISOR") {
+                try {
+                    mcmMemberQueues = yield mcmMemberQueueUuids(auth);
+                }
+                catch (mcmError) {
+                    /* FAIL CLOSED, and deliberately unlike this guard's other
+                       fallback. A tree lookup that fails falls back to the role
+                       string because a database hiccup must not lock a company
+                       out of its own shift buttons. This one cannot: if we do
+                       not know which contact centres are this supervisor's,
+                       every answer we could give is either a refusal or a leak,
+                       and the refusal is the recoverable one. */
+                    console.error("queueScope: supervisor reach not resolved, refusing:", JSON.stringify({ user: auth.uuid, company: auth.company_uuid, key: asked_key_for_log, route: routeOf(req) }), (mcmError && mcmError.message) || mcmError);
+                    return res.status(403).json({
+                        success: false,
+                        message: "We could not work out which contact centres are yours, so nothing was changed. Try again in a moment.",
+                        permission: asked_key_for_log,
+                    });
+                }
+            }
             const scope = mcmEffectiveQueueScope(
                 systemRole || auth.role,
                 mcmReadStoredQueueScope(auth.settings),
-                auth.queue_uuids || auth.member_queue_uuids
+                mcmMemberQueues
             );
             const answerAbout = mcmQueuesToAnswerAbout(
-                Array.isArray(asked) ? asked : (asked ? [asked] : []),
+                Array.isArray(mcmAskedQueue) ? mcmAskedQueue : (mcmAskedQueue ? [mcmAskedQueue] : []),
                 scope
             );
             if (options.queueMode === "required") {
-                const named = mcmCleanQueueUuids(Array.isArray(asked) ? asked : (asked ? [asked] : []));
+                const named = mcmCleanQueueUuids(Array.isArray(mcmAskedQueue) ? mcmAskedQueue : (mcmAskedQueue ? [mcmAskedQueue] : []));
                 /* A write that names no queue is a caller bug, not a permission.
                    Refusing it is what stops a company-wide answer by omission.
                    The ONE exception is a self-action: changing your own duty
-                   names no contact centre and must not start needing one. */
-                if (!named.length && !isSelf) {
+                   names no contact centre and must not start needing one.
+
+                   `isSelf` alone is NOT that test, and V1 used it as if it
+                   were. The guard sets `isSelf = !target || target === self`,
+                   so on a route that configures no `target` at all - every
+                   workforce write, every configuration write - `isSelf` is
+                   ALWAYS true and this refusal never fired. The exception has
+                   to be "this route is about a person AND that person is me",
+                   which needs both halves. Caught by driving the patched
+                   middleware rather than by reading it. */
+                const mcmRouteNamesAPerson = Boolean(options.target);
+                if (!named.length && !(mcmRouteNamesAPerson && isSelf)) {
                     return res.status(422).json({
                         success: false,
                         message: "Say which contact centre this is about.",
@@ -278,71 +396,301 @@ def patch_guard(source: str) -> str:
 
 # Which routes gain which guard. Generated from ROUTE_GUARD_PLAN in
 # src/lib/contact-center-roles.ts; the `because` for each is in that file.
-# Only the /api/call-queue routes are here — the seven on tenantRoute and
-# campaignRoute are listed by `--report` and left for a second, separate
-# change, because a first application should be as small as it can be.
-ROUTE_PLAN = [
-    ('post("/agent/status"', "duty.own", 'othersKey: "duty.others", target: (req) => req.body?.user_uuid, queue: (req) => req.body?.queue_uuid, queueMode: "required"'),
-    ('post("/agent-day/summary"', "reports.agents.view", 'queue: (req) => req.body?.queue_uuids, queueMode: "filter"'),
-    ('post("/agent-day/intervals"', "reports.agents.view", 'queue: (req) => req.body?.queue_uuids, queueMode: "filter"'),
-    ('post("/agent-day/breaks"', "reports.agents.view", 'queue: (req) => req.body?.queue_uuids, queueMode: "filter"'),
-    ('post("/agent-day/preview"', "reports.agents.view", 'queue: (req) => req.body?.queue_uuids, queueMode: "filter"'),
-    ('post("/workforce/timeoff/decide"', "workforce.decide", 'queue: (req) => req.body?.queue_uuid, queueMode: "required"'),
-    ('post("/workforce/schedule/save"', "workforce.decide", 'queue: (req) => req.body?.queue_uuid, queueMode: "required"'),
-    ('post("/workforce/schedule/publish"', "workforce.decide", 'queue: (req) => req.body?.queue_uuid, queueMode: "required"'),
+#
+# ALL THIRTY-TWO, across FOUR files. V1 of this script did eight, all on
+# callQueueRoute.js, and left the rest for "a second, separate change". The
+# audit found that partial and was right to: twenty-four unguarded routes is
+# not a smaller version of the fix, it is the gap.
+#
+# WHERE THE OTHER SEVEN ACTUALLY LIVE, and a correction to lane R's own note.
+# Lane R recorded the three queue-alert routes as being on `tenantRoute`. They
+# are not in that FILE: `grep -c 'queue-alerts' tenantRoute.js` returns 0 while
+# `report/call-queue` returns 1 and `AuthMiddleware_1.default, ` returns 37 in
+# the same file, so the search worked and the absence is real. They live in
+# `routers/TenantRouter/tenantQueueAlerts.js`, which `tenantRoute.js` line 81
+# pulls in with `tenantRoute.use(...)`. Lane R's count of 32 is right and its
+# file attribution was not, and a patch aimed at the file rather than the URL
+# would have written nothing and reported it as "nothing matched".
+#
+# That is this project's named failure mode caught one more time: the control
+# proved the FILE was searchable and said nothing about whether a route
+# declared in a sub-router would appear in it. A control has to be of the same
+# shape as the thing.
+#
+# Router variable names read off the live files:
+#   callQueueRoute.js                  callQueueRoute        (25 routes)
+#   tenantRoute.js                     tenantRoute           (3)
+#   TenantRouter/tenantQueueAlerts.js  tenantQueueAlertsRoute(3)
+#   campaignRoute.js                   campaignRoute         (1)
+
+CALL_QUEUE_PLAN = [
+    # --- configuration -----------------------------------------------------
+    ('post("/save"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
+    ('delete("/remove"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
+    ('post("/info"', "queue.view", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
+    ('post("/list"', "queue.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/callbacks/cancel"', "queue.configure", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "required"'),
+    ('post("/notes-disposition/save"', "queue.configure", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "required"'),
+    # --- membership --------------------------------------------------------
+    ('post("/role-based-queue"', "queue.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/queue-involvement"', "queue.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    # --- agent availability ------------------------------------------------
+    ('post("/agent/status"', "duty.own", 'othersKey: "duty.others", target: (req) => (req.body || {}).user_uuid, queue: (req) => (req.body || {}).queue_uuid, queueMode: "required"'),
+    ('post("/workforce/timeoff/request"', "duty.own", 'othersKey: "duty.others", target: (req) => (req.body || {}).user_uuid, queue: (req) => (req.body || {}).queue_uuid, queueMode: "required"'),
+    # --- analytics ---------------------------------------------------------
+    ('post("/agent-day/summary"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/agent-day/intervals"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/agent-day/breaks"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/agent-day/preview"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/notes/list"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "filter"'),
+    ('post("/notes-disposition/summary"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "filter"'),
+    ('post("/callbacks/list"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "filter"'),
+    ('post("/workforce/schedule/list"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/workforce/timeoff/list"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/workforce/coverage"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    # --- workforce decisions -----------------------------------------------
+    ('post("/workforce/schedule/save"', "workforce.decide", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "required"'),
+    ('post("/workforce/schedule/publish"', "workforce.decide", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "required"'),
+    ('post("/workforce/timeoff/decide"', "workforce.decide", 'queue: (req) => (req.body || {}).queue_uuid, queueMode: "required"'),
 ]
+
+TENANT_PLAN = [
+    ('post("/report/call-queue"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/report/call-queue/list"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/report/call-queue/series"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+]
+
+# An alert rule carries its queues inside `rules[]`, not at the top of the body,
+# so the accessor flattens them. Every queue named in every rule must be one the
+# caller reaches or the whole save is refused: a rule saved half-applied is worse
+# than a rule refused.
+ALERTS_PLAN = [
+    ('post("/queue-alerts/rules"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/queue-alerts/history"', "reports.agents.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
+    ('post("/queue-alerts/save"', "queue.configure",
+     'queue: (req) => [].concat.apply([], ((req.body || {}).rules || []).map(function (r) { return (r && r.queue_uuids) || []; })), queueMode: "required"'),
+]
+
+CAMPAIGN_PLAN = [
+    ('post("/queue/public-info"', "queue.view", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
+]
+
+# Two routes on callQueueRoute.js ALREADY carry a workday guard and must be
+# UPGRADED rather than have a second guard bolted on beside the first. Each is
+# an exact literal replacement and each is asserted to occur exactly once in the
+# file, so nothing is guessed: if the file has moved on, the script refuses and
+# says so instead of writing something plausible.
+UPGRADES = [
+    (
+        'callQueueRoute.js',
+        '/agent/duty',
+        'othersKey: "duty.others" })',
+        'othersKey: "duty.others", queue: (req) => (req.body || {}).queue_uuid, queueMode: "required" })',
+    ),
+    (
+        'callQueueRoute.js',
+        '/agent/duty/list',
+        'RequireWorkdayPermission)("reports.agents.view")',
+        'RequireWorkdayPermission)("reports.agents.view", { queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter" })',
+    ),
+]
+
+# file -> (router variable, plan, how deep the file sits under dist/routers)
+ROUTE_FILES = [
+    ("routers/callQueueRoute.js", "callQueueRoute", CALL_QUEUE_PLAN, "../middlewares/WorkdayPermissionGuard"),
+    ("routers/tenantRoute.js", "tenantRoute", TENANT_PLAN, "../middlewares/WorkdayPermissionGuard"),
+    ("routers/TenantRouter/tenantQueueAlerts.js", "tenantQueueAlertsRoute", ALERTS_PLAN, "../../middlewares/WorkdayPermissionGuard"),
+    ("routers/campaignRoute.js", "campaignRoute", CAMPAIGN_PLAN, "../middlewares/WorkdayPermissionGuard"),
+]
+
+REQUIRE_LINE = 'const WorkdayPermissionGuard_1 = require("{path}");'
+
+
+
+# --------------------------------------------------------------------------
+# STEP 0, AND IT IS FIRST FOR A REASON: the three keys the plan uses do not
+# exist in the DEPLOYED constants file, and putting a route guard on a key that
+# does not exist STOPS default-api FROM STARTING.
+#
+#   RequireWorkdayPermission throws at module load for an unknown key:
+#     if (!isWorkdayKey(key)) throw new Error(...)
+#   and `resolveWorkdayPermission` would throw a TypeError at request time on
+#   `WORKDAY_DEFAULTS[input.key][column]` even if it got past that.
+#
+# `dist/constants/workdayPermissions.js` on 181 declares nine keys:
+#   duty.own, duty.others, breaks.reasons.manage, breaks.limits.manage,
+#   campaign.timers.manage, reports.agents.view, reports.agents.export,
+#   reports.agents.schedule, duty.lock
+#
+# `queue.view`, `queue.configure` and `workforce.decide` are NOT among them.
+# V1 of this script used `workforce.decide` on three routes, so applying V1 and
+# restarting would have taken default-api down on start-up. Nothing was ever
+# applied, so it never did - but that is luck, and this is the fix.
+#
+# WHAT THE COLUMNS SAY, AND WHAT THEY DELIBERATELY DO NOT.
+# The live file has three columns: AGENT, SUPERVISOR, ADMIN, and
+# workdayColumnForRole folds MANAGER and SUB-ADMIN into SUPERVISOR. The model
+# in contact-center-roles.ts wants a fourth, CONTACT-CENTER-ADMIN, and wants
+# `duty.others` FALSE for a supervisor. Both of those are role-model changes
+# and role-model.ts is FROZEN UNDER AUDIT, so neither is made here.
+#
+# These three rows therefore refuse an AGENT - which is what the finding asks
+# for - and allow everyone above them, which is what they can do today. A
+# narrower column would refuse a MANAGER something they can do right now with
+# no audit finding asking for that, and this package was told to add no
+# features beyond closing what was rejected. The QUEUE is what narrows a
+# supervisor here; the column is not.
+KEYS_MARKER = "MCM_QUEUE_KEYS_V1"
+
+NEW_KEYS = [
+    ("queue.view", "May open a contact centre and see how it is set up",
+     "{ AGENT: false, SUPERVISOR: true, ADMIN: true }"),
+    ("queue.configure", "May create, change and delete a contact centre",
+     "{ AGENT: false, SUPERVISOR: true, ADMIN: true }"),
+    ("workforce.decide", "May approve time off and publish a roster",
+     "{ AGENT: false, SUPERVISOR: true, ADMIN: true }"),
+]
+
+
+def patch_keys(source: str) -> str:
+    """Add the three keys to WORKDAY_KEYS, WORKDAY_SENTENCES and WORKDAY_DEFAULTS.
+
+    Appended after the three declarations rather than spliced into their
+    literals, so the existing nine keys are not retyped and a reviewer reads
+    three short statements instead of a rewritten file."""
+    if KEYS_MARKER in source:
+        return source
+
+    needed = [
+        "exports.WORKDAY_KEYS = [",
+        "exports.WORKDAY_SENTENCES = {",
+        "exports.WORKDAY_DEFAULTS = {",
+        "const resolveWorkdayPermission = (input) => {",
+    ]
+    for needle in needed:
+        if needle not in source:
+            raise RuntimeError(
+                "workdayPermissions.js does not contain `{0}`. The file has "
+                "moved on; the patch must be re-derived. Refusing to "
+                "guess.".format(needle)
+            )
+
+    lines = ["", "/* " + KEYS_MARKER + ": the three contact-centre keys. Added after the",
+             "   declarations above rather than inside them, so the nine that were",
+             "   already here are not retyped. A route guard on a key that is not in",
+             "   WORKDAY_KEYS throws at module load and default-api never starts, which",
+             "   is why this lands BEFORE any route does. */"]
+    for key, sentence, defaults in NEW_KEYS:
+        lines.append('exports.WORKDAY_KEYS.push("{0}");'.format(key))
+        lines.append('exports.WORKDAY_SENTENCES["{0}"] = "{1}";'.format(key, sentence))
+        lines.append('exports.WORKDAY_DEFAULTS["{0}"] = {1};'.format(key, defaults))
+    lines.append("")
+
+    anchor = "/* The one decision, in order:"
+    if anchor not in source:
+        anchor = "const resolveWorkdayPermission = (input) => {"
+    return source.replace(anchor, "\n".join(lines) + "\n" + anchor, 1)
+
 
 GUARD_CALL = (
     '(0, WorkdayPermissionGuard_1.RequireWorkdayPermission)("{key}", {{ {opts} }}), '
 )
 
 
-def patch_routes(source: str) -> tuple:
-    """Put the guard on each planned route. Returns (source, applied, skipped)."""
-    applied, skipped = [], []
+def ensure_guard_import(source: str, require_path: str) -> str:
+    """The three files outside callQueueRoute.js do not import the guard.
+
+    Inserted directly after the LAST top-level `const ... = require(...)` line,
+    so it lands with the other imports and before the first route, and never
+    inside a function. callQueueRoute.js already has it and is left alone."""
+    if "WorkdayPermissionGuard_1" in source:
+        return source
     lines = source.split("\n")
-    out = []
-    # NEVER touch the commented-out previous generation at the top of the file.
-    # It is a `/* ... */` block holding an OLDER copy of the same route paths,
-    # including a `/monitoring` route that does not exist any more. Its lines
-    # still begin with `callQueueRoute.`, so a prefix test alone walks straight
-    # into it — the rehearsal caught exactly that, matching `/agent/status`
-    # twice. It survived only because the dead copy has no AuthMiddleware to
-    # anchor on, which is luck and not a design. Tracked explicitly instead.
-    in_comment_block = False
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("/*") and not stripped.endswith("*/") and "*/" not in stripped:
-            in_comment_block = True
-            out.append(line)
-            continue
-        if in_comment_block:
-            if stripped.endswith("*/") or stripped == "*/":
-                in_comment_block = False
-            out.append(line)
-            continue
-        matched = False
-        if stripped.startswith("callQueueRoute.") and MARKER not in line:
-            for needle, key, opts in ROUTE_PLAN:
-                if needle in line:
+    last = None
+    for index, line in enumerate(lines):
+        if line.startswith("const ") and "= require(" in line:
+            last = index
+    if last is None:
+        raise RuntimeError(
+            "no top-level require() to anchor the guard import on. Refusing to guess."
+        )
+    lines.insert(last + 1, "/*" + MARKER + "*/" + REQUIRE_LINE.format(path=require_path))
+    return "\n".join(lines)
+
+
+def patch_routes_for(router_var: str, plan, require_path: str):
+    """Build the transform for ONE router file.
+
+    V1 hard-coded `callQueueRoute.` and so could only ever patch one file. The
+    router variable is now read off the live file and passed in, because
+    tenantRoute.js, tenantQueueAlerts.js and campaignRoute.js each use their
+    own name and a prefix test for the wrong one silently matches nothing --
+    which this script would have reported as "nothing matched", i.e. as a
+    failure, but only after somebody read the output carefully."""
+
+    def transform(source: str) -> tuple:
+        applied, skipped = [], []
+        source = ensure_guard_import(source, require_path)
+        lines = source.split("\n")
+        out = []
+        # NEVER touch the commented-out previous generation at the top of
+        # callQueueRoute.js. It is a `/* ... */` block holding an OLDER copy of
+        # the same route paths, including a `/monitoring` route that does not
+        # exist any more. Its lines still begin with `callQueueRoute.`, so a
+        # prefix test alone walks straight into it -- the rehearsal caught
+        # exactly that, matching `/agent/status` twice. It survived only
+        # because the dead copy has no AuthMiddleware to anchor on, which is
+        # luck and not a design. Tracked explicitly instead.
+        in_comment_block = False
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("/*") and not stripped.endswith("*/") and "*/" not in stripped:
+                in_comment_block = True
+                out.append(line)
+                continue
+            if in_comment_block:
+                if stripped.endswith("*/") or stripped == "*/":
+                    in_comment_block = False
+                out.append(line)
+                continue
+            if stripped.startswith(router_var + ".") and MARKER not in line:
+                for needle, key, opts in plan:
+                    if needle not in line:
+                        continue
                     if "RequireWorkdayPermission" in line:
-                        skipped.append((needle, "already carries a workday guard"))
-                        matched = True
+                        # Handled by UPGRADES, which replaces exact text rather
+                        # than adding a second guard beside the first.
+                        skipped.append((needle, "already carries a workday guard; see UPGRADES"))
                         break
                     anchor = "AuthMiddleware_1.default, "
                     if anchor not in line:
                         skipped.append((needle, "no AuthMiddleware anchor; refusing to guess"))
-                        matched = True
                         break
                     call = GUARD_CALL.format(key=key, opts=opts)
                     line = line.replace(anchor, anchor + "/*" + MARKER + "*/" + call, 1)
                     applied.append((needle, key))
-                    matched = True
                     break
-        out.append(line)
-        if matched:
-            continue
-    return "\n".join(out), applied, skipped
+            out.append(line)
+
+        # The two routes that already carry a guard: upgrade the text in place.
+        for upgrade_file, route, old, new_text in UPGRADES:
+            if not require_path.endswith("WorkdayPermissionGuard"):
+                continue
+            if router_var != "callQueueRoute" or upgrade_file != "callQueueRoute.js":
+                continue
+            body = "\n".join(out)
+            count = body.count(old)
+            if count == 1:
+                out = body.replace(old, new_text, 1).split("\n")
+                applied.append((route, "upgraded in place"))
+            elif count == 0:
+                skipped.append((route, "upgrade anchor NOT FOUND - treat as a FAILURE, not a pass"))
+            else:
+                skipped.append((route, "upgrade anchor matches {0} times; refusing to guess".format(count)))
+
+        return "\n".join(out), applied, skipped
+
+    return transform
 
 
 def handle(path: str, transform, apply: bool) -> bool:
@@ -354,7 +702,8 @@ def handle(path: str, transform, apply: bool) -> bool:
     with open(path, "r", encoding="utf-8") as handle_in:
         original = handle_in.read()
 
-    if MARKER in original:
+    marker = KEYS_MARKER if transform is patch_keys else MARKER
+    if marker in original:
         say("  ALREADY APPLIED: {0} (md5 {1})".format(path, md5(path)))
         return False
 
@@ -400,26 +749,26 @@ def handle(path: str, transform, apply: bool) -> bool:
 def report_remaining() -> None:
     say("")
     say("NOT DONE BY THIS SCRIPT, and listed so it is not mistaken for done:")
-    say("  The seven live contact-centre routes outside /api/call-queue.")
-    say("  A walk of one prefix cannot see them; all carry AuthMiddleware alone:")
-    for path in [
-        "POST /api/tenant/report/call-queue",
-        "POST /api/tenant/report/call-queue/list",
-        "POST /api/tenant/report/call-queue/series",
-        "POST /api/tenant/queue-alerts/rules",
-        "POST /api/tenant/queue-alerts/save",
-        "POST /api/tenant/queue-alerts/history",
-        "POST /api/campaign/queue/public-info",
-    ]:
-        say("    {0}".format(path))
     say("")
-    say("  /api/tenant/report/call-queue/series is the clearest one: in")
-    say("  TenantController.js around line 606 an EMPTY body.queue_uuids means")
-    say("  every queue in the company, for any signed-in caller.")
+    say("  1. TenantController.callQueueSeries still widens an empty ask.")
+    say("     The guard puts req.mcmQueueScope on the request; the HANDLER has")
+    say("     to read it. Until it does, an empty body.queue_uuids still means")
+    say("     every queue in the company. Closed by")
+    say("     patch_tenant_queue_series_scope.py, which is a separate script")
+    say("     because it edits a controller and not a route.")
     say("")
-    say("  Also NOT done: monitoring (listen / whisper / barge / hang up). It is")
-    say("  not an HTTP route at all — browser -> socket 'call-monitor' -> NATS.")
-    say("  See patch_socket_monitor_authz.py.")
+    say("  2. Monitoring - listen / whisper / barge / take-over / hang up. Not")
+    say("     an HTTP route at all: browser -> socket 'call-monitor' -> NATS")
+    say("     'callcenter.monitor' -> esl-manager. Two scripts, and they land")
+    say("     together with this one or not at all:")
+    say("       patch_socket_monitor_authz.py   role check + reach forwarding")
+    say("       patch_esl_monitor_queue.py      resolves the target's queue")
+    say("")
+    say("  3. campaign-api collapses MANAGER, SUB-ADMIN and SUPERVISOR into one")
+    say("     \"SUPERVISOR\" column granting duty.others: true, which the")
+    say("     reference ships OFF for supervisors. Lane R measured it as")
+    say("     WRITTEN AND UNDEPLOYED, not unwritten. Left alone here: it is a")
+    say("     role-model change and role-model.ts is frozen under audit.")
 
 
 def main() -> int:
@@ -436,32 +785,46 @@ def main() -> int:
 
     prod = args.root
     guard_path = os.path.join(prod, "middlewares", "WorkdayPermissionGuard.js")
-    route_path = os.path.join(prod, "routers", "callQueueRoute.js")
 
     say("=" * 70)
-    say("Contact-centre queue scope — {0}".format(
+    say("Contact-centre queue scope - {0}".format(
         "APPLY" if args.apply else "CHECK (default; nothing will be written)"))
     say("Host: {0}".format(os.uname().nodename))
-    say("Root: {0}{1}".format(prod, "" if prod == PROD_DEFAULT else "   [REHEARSAL — not the live bundle]"))
+    say("Root: {0}{1}".format(prod, "" if prod == PROD_DEFAULT else "   [REHEARSAL - not the live bundle]"))
+    say("Marker: {0} (supersedes {1})".format(MARKER, SUPERSEDED_MARKER))
     say("=" * 70)
 
     if not os.path.isdir(prod):
         say("")
         say("{0} does not exist on this host.".format(prod))
         say("This script patches the DEPLOYED bundle and belongs on 104.194.8.181.")
-        say("To rehearse it here, copy the two files and pass --root.")
+        say("To rehearse it here, copy the files and pass --root.")
         say("Nothing was done.")
         report_remaining()
         return 2
 
     say("")
-    say("1. The middleware — the `queue` option")
+    say("0. The keys - WITHOUT THIS, EVERYTHING BELOW STOPS default-api STARTING")
+    handle(os.path.join(prod, "constants", "workdayPermissions.js"), patch_keys, args.apply)
+
+    say("")
+    say("1. The middleware - the `queue` option")
     handle(guard_path, patch_guard, args.apply)
 
+    planned = sum(len(plan) for _, _, plan, _ in ROUTE_FILES) + len(UPGRADES)
     if not args.only_guard:
         say("")
-        say("2. The routes — putting it on")
-        handle(route_path, patch_routes, args.apply)
+        say("2. The routes - putting it on. {0} routes across {1} files.".format(
+            planned, len(ROUTE_FILES)))
+        for relative, router_var, plan, require_path in ROUTE_FILES:
+            say("")
+            say("   {0}  ({1} planned, router variable `{2}`)".format(
+                relative, len(plan), router_var))
+            handle(
+                os.path.join(prod, *relative.split("/")),
+                patch_routes_for(router_var, plan, require_path),
+                args.apply,
+            )
 
     report_remaining()
 
