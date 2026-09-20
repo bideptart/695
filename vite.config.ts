@@ -64,7 +64,15 @@ const buildEnvGuard = (): Plugin => ({
      no point transforming 2,000 modules to then discover the build is void. */
   enforce: 'pre',
   configResolved(config: ResolvedConfig) {
-    const input = { env: config.env, envDir: config.envDir, strict: process.env.MCM_BUILD_ENV_STRICT === '1' };
+    /* `config.envDir` is `string | false` — false meaning env loading is switched
+       off altogether, which is still an empty environment and still must not be
+       deployed. It becomes `undefined` here so the message names no directory
+       rather than naming "false". */
+    const input = {
+      env: config.env,
+      envDir: config.envDir || undefined,
+      strict: process.env.MCM_BUILD_ENV_STRICT === '1',
+    };
 
     if (config.command !== 'build') {
       const warning = warnBuildEnv(input);

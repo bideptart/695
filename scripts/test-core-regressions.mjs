@@ -24,10 +24,36 @@ try {
       `--outfile=${join(tests, `${name}.build.cjs`)}`,
     ]);
   }
-  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'company-settings-save-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs']) {
+
+  /* Modules that do NOT live in src/lib, or that pull in @/lib/utils on their
+     way past. The account-page save builders are the reason: proving that
+     saving one section cannot erase another means running each page's REAL
+     payload builder, and three of them sit beside their screen rather than in
+     lib. Two extra esbuild flags make them loadable under plain node —
+     tests/browser-globals-stub.js for the `Audio` and `window` that utils
+     touches at import time, and an empty `import.meta.env`, which is undefined
+     in a CommonJS bundle and is read by getEnv() the moment utils loads.
+     Neither flag is applied to the list above, so nothing already passing here
+     changes shape. */
+  for (const [name, entry] of [
+    ['preferences-payload', 'src/pages/settings/general/preferences-payload.ts'],
+    ['profile-update-payload', 'src/pages/settings/basic-info/profile-update-payload.ts'],
+    ['call-forwarding-record', 'src/lib/call-forwarding-record.ts'],
+    ['account-section-isolation', 'src/lib/account-section-isolation.ts'],
+    ['notification-settings-payload', 'src/lib/notification-settings-payload.ts'],
+  ]) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      entry, '--bundle', '--platform=node', '--format=cjs',
+      '--inject:tests/browser-globals-stub.js',
+      '--define:import.meta.env={}',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+
+  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'company-settings-save-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs']) {
     copyFileSync(join(root, 'tests', name), join(tests, name));
   }
-  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'company-settings-save-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs']) {
+  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'company-settings-save-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
   console.log('Core regression gate passed against freshly compiled source.');
