@@ -142,6 +142,42 @@ behaviour. The UI Engineer removes the on-screen label in a *separate* change,
 
 ---
 
+## CORRECTION — the location save fix IS deployed. I said it was not.
+
+**Raised by Codex's independent branch review, 20 Sep. Codex is right.**
+
+I told the owner: *"The fix for that bug was written on 18 September. It has
+never been deployed."* **Both halves are wrong.**
+
+Settled from the live bytes on 181, not from either report:
+
+| Check | Result |
+|---|---|
+| `SitePolicyService.js` written | **18 Sep 13:27:31** |
+| `default-api` process began | **20 Sep 07:46:19** — nearly two days LATER |
+| The fix at line 218 | **present**: `occurredAt.slice(0, 23).replace("T", " ")` |
+| Its own comment | *"MySQL DATETIME does not accept the ISO `T`/`Z` form in strict mode"* |
+| Line 244 binds | `occurredAtSql`, the corrected form — not the raw ISO string |
+| Control | invented marker → 0 |
+
+So the fix is on disk **and** in the running process. **The correct statement is
+"deployed but never exercised"** — no location policy has been saved since, which
+is a completely different claim from "never deployed".
+
+**How I got it wrong.** The builder wrote *"landed 18 Sep 13:27 and has never been
+run."* "Never been run" meant *nobody has saved a policy since*. I read it as
+*never deployed* and told the owner so without checking the live bytes — the exact
+failure this project has a rule against. A builder's phrasing is not evidence;
+the running system is.
+
+**What this changes:** the three failed saves were **before** the fix. Whether the
+save works **today** is now untested rather than known-broken, and testing it is
+one save on a throwaway tenant. It does not change Break 1 (a location's hours can
+never close a call, because the timezone cannot reach the switch) or Break 2 (the
+first office row silently stops recording for 8 tenants) — both stand.
+
+---
+
 ## THE REFERENCE MODEL GOVERNS — 20 September 2026, researched
 
 **Owner: match Dialpad, "all everything."** The reference product decides every
