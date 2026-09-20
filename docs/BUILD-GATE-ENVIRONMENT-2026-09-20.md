@@ -332,8 +332,16 @@ Recommended instead — the whole checkout, which is what
 chown -R ucaas:ucaas /home/ucaas/mycountrymobile-web
 ```
 
-This is raised rather than assumed. The narrower command above is still correct
-as far as it goes; it just does not go far enough to land this change.
+**The owner agreed to the wider scope on 20 Sep, after seeing the table above.**
+So the command that needs root is the whole-checkout one. It still has not been
+run — `ucaas` cannot run it — and it supersedes the narrower command recorded
+above, which is left in place so the change of mind is visible rather than
+edited out.
+
+One caution for whoever runs it: `chown -R` on the checkout will also touch
+`.claude/worktrees`, which holds 54 worktrees. That is fine — they are all
+`ucaas` work — but it is a large recursive operation on a shared box and should
+not run while another agent is mid-build.
 
 **Also worth the owner's attention: board P0-8 is understated.** It records
 "153 of 1,447 files under `src/`". Re-measured today: **156 of 1,453** — it has
