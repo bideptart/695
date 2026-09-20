@@ -14,7 +14,9 @@ const BasicInformation: FC<any> = ({
   isChooseTemplate = true,
   chooseTemplate,
   setChooseTemplate,
-  isSiteDisabled = false,
+  /* `isSiteDisabled` used to live here. Nothing ever passed it, and the
+     Location select is now read-only unconditionally, so the prop only
+     offered a way to turn the honesty back off. */
   customClass = 'xxl:max-h-[calc(100vh-450px)] xxl:h-[calc(100vh_-_21rem)]',
 }) => {
   const { data: dataSiteList = [], isLoading } = useGetSite();
@@ -138,27 +140,53 @@ const BasicInformation: FC<any> = ({
         <div className="mcm-fsec-h">
           <div className="mcm-fsec-t">Workplace</div>
           <div className="mcm-fsec-d">
-            Which location this person belongs to. The extension is set when the person is added
-            and cannot be changed here.
+            Which location this person belongs to. The location and the extension are both set
+            when the person is added and cannot be changed here.
           </div>
         </div>
         <div className="mcm-fgrid">
           <div className="mcm-field">
             <div className="mcm-field-h">
               <Label>Location</Label>
+              {/* Read only, and said so, because it was not.
+                  This select was editable and this form has always put the
+                  chosen `site_uuid` into the body it posts to
+                  `/api/user/update`. The server never reads it: `update`
+                  destructures ten keys from the body and `site_uuid` is not
+                  one of them, so the office was dropped and the reply was
+                  still "User details updated successfully". An admin moved
+                  somebody between offices, was told it worked, and nothing
+                  moved.
+
+                  Moving a person is also not one column. Their number and
+                  their desk phone each carry an office of their own
+                  (`did_numbers.site_uuid`, `sip_devices.site_uuid`), and
+                  neither is derived from the person's — so writing only the
+                  person's office would leave somebody in Leeds whose number
+                  and handset are still in London. `src/lib/person-transfer.ts`
+                  is the plan that transfer needs; until the server can carry
+                  it out, offering the control here is a lie.
+                  Evidence and the server patch: docs/LANE-M-PEOPLE-LIFECYCLE-2026-09-20.md */}
+              <span className="mcm-lock">Read only</span>
             </div>
             <CustomSelect
               options={dataSiteList.map((site: { name: string; uuid: string }) => ({
                 label: site?.name,
                 value: site?.uuid,
               }))}
-              handleChange={(e: ISELECTVALUE | null) => {
-                if (!isSiteDisabled) setValue(`basic.site`, e || { label: '', value: '' });
+              handleChange={() => {
+                /* Deliberately inert. See the note above: the value is
+                   displayed and carried through the save untouched, but it
+                   cannot be changed from here. */
               }}
               value={watch('basic.site')}
               isLoading={isLoading}
-              isDisabled={isSiteDisabled}
+              isDisabled
             />
+            <span className="mcm-field-note">
+              Set when the person was added. Moving someone to another location is not something
+              this screen can do yet.
+            </span>
           </div>
           <div className="mcm-field">
             <div className="mcm-field-h">
