@@ -7,9 +7,25 @@ import { handleAlert } from '@/lib/utils';
 import { getUserList } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { AsYouType, parsePhoneNumber } from 'libphonenumber-js/max';
-import { ChevronLeft, UserPlus } from 'lucide-react';
+import { ChevronLeft, Delete, Phone, Search, UserPlus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { MAX_DIAL_LENGTH } from '../constants';
+import { KEYPAD_KEYS, MAX_DIAL_LENGTH } from '../constants';
+import { getDialpadSessionDisplayInfo } from '../session-display';
+import DialpadKeypad from './dialpad-keypad';
+
+/* ---------------------------------------------------------------------------
+ * Add a call — rebuilt 20 Sep 2026 to work like a phone.
+ *
+ * What it was: a thin text box with a small "person +" icon tucked in the
+ * corner. No number keys, nothing that looked like a Call button, and no word
+ * anywhere about the call you were already on going to hold. People typed a
+ * number and then hunted for what to press.
+ *
+ * What it is now: a keypad with a green Call button, and a People tab for
+ * dialling a colleague by name. The plumbing underneath is untouched — a
+ * "speak first" consult call before a merge, or add-call-conf when the call is
+ * already a conference.
+ * ------------------------------------------------------------------------- */
 
 type AddUserListItem = {
   uuid: string;
@@ -106,11 +122,14 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
   const formattedExternalNumber = formatExternalDialInput(externalNumber);
   const [addedUserIds, setAddedUserIds] = useState<Record<string, boolean>>({});
   const [addedTargets, setAddedTargets] = useState<Record<string, boolean>>({});
+  const [tab, setTab] = useState<'keypad' | 'people'>('keypad');
+  const [peopleSearch, setPeopleSearch] = useState('');
 
   const isConferenceMode = mode === 'conference';
   const sessionStatus = String(session?.status || '').toLowerCase();
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
   const canAddToConference = isConferenceMode && Boolean(conferenceId);
+  const currentCallName = getDialpadSessionDisplayInfo(session).contactName;
 
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['dialpadConferenceAddUserList'],
@@ -122,6 +141,13 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
     () => users.filter((listUser) => Boolean(listUser?.uuid && listUser?.extension)),
     [users],
   );
+  const visibleUsers = useMemo(() => {
+    const query = peopleSearch.trim().toLowerCase();
+    if (!query) return usersWithExtension;
+    return usersWithExtension.filter((listUser) =>
+      `${getUserDisplayName(listUser)} ${listUser.extension || ''}`.toLowerCase().includes(query),
+    );
+  }, [peopleSearch, usersWithExtension]);
   const firstUserIdByTarget = useMemo(() => {
     const nextMap = new Map<string, string>();
     usersWithExtension.forEach((listUser) => {
@@ -304,6 +330,11 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
     });
   };
 
+  const callButtonLabel = isConferenceMode ? 'Add to conference' : 'Call';
+  const isCallButtonDisabled = isConferenceMode
+    ? !isExternalNumberValid || !canAddToConference
+    : !isExternalNumberValid;
+
   return (
     <div className="flex h-full min-h-0 flex-col w-full">
       <div className="flex items-center justify-between gap-2">
@@ -315,79 +346,162 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
           <ChevronLeft className="h-3.5 w-3.5 max-[380px]:h-3 max-[380px]:w-3 sm:h-4 sm:w-4" />
           Back
         </button>
+        <p className="truncate text-[12px] font-semibold text-[#1f2f47] sm:text-[13px]">
+          {isConferenceMode ? 'Add to conference' : 'Add a call'}
+        </p>
       </div>
 
-      <div className=" flex min-h-0 flex-1 flex-col ">
-        <div className=" rounded-xl border border-ucass-active-bg bg-[#f8fbff] p-2 mt-1 max-[380px]:p-1.5  sm:p-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="truncate text-[12px] font-semibold text-[#1f2f47] max-[380px]:text-[11px] sm:text-[13px] ">
-                {isConferenceMode ? 'Add User to Conference' : 'Add User to Call'}
-              </p>
-            </div>
+      {/* Said before anything is dialled, because the phone really does hold
+          the first person the moment the new call starts ringing. */}
+      <p className="mt-1 text-[10px] font-medium text-[#6f809a] sm:text-[11px]">
+        {isConferenceMode
+          ? 'The new person is rung and joins the conference when they answer.'
+          : `Your call with ${currentCallName} goes on hold while the new call rings. Merge them afterwards to talk to both.`}
+      </p>
+
+      <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-[#eef3fa] p-1">
+        {(
+          [
+            ['keypad', 'Keypad'],
+            ['people', 'People'],
+          ] as const
+        ).map(([tabValue, tabLabel]) => (
+          <button
+            key={tabValue}
+            type="button"
+            onClick={() => setTab(tabValue)}
+            className={`rounded-lg px-2 py-1 text-[12px] font-semibold transition ${
+              tab === tabValue ? 'bg-white text-[#1f2f47] shadow-sm' : 'text-[#6f809a]'
+            }`}
+          >
+            {tabLabel}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'keypad' ? (
+        <div className="mt-2 flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center gap-1.5 rounded-xl border border-[#d2ddef] bg-white px-2 py-1.5">
+            <input
+              value={formattedExternalNumber}
+              onChange={(event) => setExternalNumber(sanitizeExternalDialInput(event.target.value))}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                handleExternalAction();
+              }}
+              inputMode="tel"
+              autoFocus
+              placeholder="Enter number"
+              aria-label="Number to call"
+              className="min-w-0 flex-1 bg-transparent text-center text-[18px] font-semibold tracking-[0.02em] text-[#1f2f47] outline-none placeholder:text-[15px] placeholder:font-medium placeholder:tracking-normal placeholder:text-[#90a0b8] sm:text-[20px]"
+            />
             <button
               type="button"
-              title="Add"
-              aria-label="Add"
-              disabled={
-                isConferenceMode
-                  ? !isExternalNumberValid || !canAddToConference
-                  : !isExternalNumberValid
-              }
-              onClick={handleExternalAction}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-white transition max-[380px]:h-6 max-[380px]:w-6 sm:h-8 sm:w-8 hover:bg-primary disabled:cursor-not-allowed disabled:bg-ucass-active-bg"
+              onClick={() => setExternalNumber((previous) => previous.slice(0, -1))}
+              disabled={!externalNumber}
+              title="Delete the last digit"
+              aria-label="Delete the last digit"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#6f809a] transition hover:bg-[#edf3ff] disabled:opacity-40"
             >
-              <UserPlus className="h-3 w-3" />
+              <Delete className="h-4 w-4" />
             </button>
           </div>
 
           <div className="mt-2">
-            <input
-              value={formattedExternalNumber}
-              onChange={(event) => setExternalNumber(sanitizeExternalDialInput(event.target.value))}
-              inputMode="tel"
-              placeholder="Enter number"
-              className="w-full rounded-lg border border-[#d2ddef] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#1f2f47] outline-none transition placeholder:text-[#90a0b8] max-[380px]:px-2 max-[380px]:py-1 max-[380px]:text-[11px] sm:px-3 sm:py-2 sm:text-sm md:text-[14px] focus:border-[#8ec0ff] focus:ring-2 focus:ring-[#8ec0ff]/30 disabled:cursor-not-allowed disabled:bg-[#f3f6fb]"
+            <DialpadKeypad
+              keys={KEYPAD_KEYS}
+              wide
+              onPressKey={(value) =>
+                setExternalNumber((previous) => sanitizeExternalDialInput(previous + value))
+              }
             />
-            {isConferenceMode && !canAddToConference ? (
-              <p className="mt-1 text-[10px] font-medium text-[#9a6270] max-[380px]:text-[9px] sm:text-[11px]">
-                Conference is unavailable for this session.
-              </p>
-            ) : null}
           </div>
+
+          <button
+            type="button"
+            disabled={isCallButtonDisabled}
+            onClick={handleExternalAction}
+            className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#1f9d55] px-3 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[#1b8a4b] disabled:cursor-not-allowed disabled:bg-ucass-active-bg disabled:text-[#93a3bb]"
+          >
+            {isConferenceMode ? <UserPlus className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
+            {callButtonLabel}
+          </button>
+
+          {isConferenceMode && !canAddToConference ? (
+            <p className="mt-1 text-[10px] font-medium text-[#9a6270] sm:text-[11px]">
+              Conference is unavailable for this session.
+            </p>
+          ) : !isExternalNumberValid ? (
+            <p className="mt-1 text-center text-[10px] font-medium text-[#8394ad] sm:text-[11px]">
+              Type at least three digits.
+            </p>
+          ) : null}
         </div>
-
-        {isLoading ? (
-          <div className="py-3 text-center text-[12px] text-[#6f809a] sm:py-4 sm:text-sm">
-            Loading users...
+      ) : (
+        <div className="mt-2 flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center gap-1.5 rounded-xl border border-[#d2ddef] bg-white px-2 py-1.5">
+            <Search className="h-3.5 w-3.5 shrink-0 text-[#90a0b8]" />
+            <input
+              value={peopleSearch}
+              onChange={(event) => setPeopleSearch(event.target.value)}
+              placeholder="Search name or extension"
+              aria-label="Search people"
+              className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-[#1f2f47] outline-none placeholder:text-[#90a0b8]"
+            />
           </div>
-        ) : usersWithExtension.length === 0 ? (
-          <div className="py-3 text-center text-[12px] text-[#6f809a] sm:py-4 sm:text-sm">
-            No users found
-          </div>
-        ) : (
-          <div className="mt-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y pr-1 sm:mt-3 sm:space-y-2">
-            {usersWithExtension.map((listUser) => {
-              const displayName = getUserDisplayName(listUser);
-              const normalizedListUserTarget = normalizeNumber(listUser.extension);
-              const isConferenceMember = Boolean(
-                normalizedListUserTarget && conferenceMemberTargetSet.has(normalizedListUserTarget),
-              );
-              const isAdded =
-                Boolean(addedUserIds[listUser.uuid]) ||
-                Boolean(normalizedListUserTarget && addedTargets[normalizedListUserTarget]) ||
-                isConferenceMember;
-              const shouldHideConferenceActionButton = isConferenceMode && isAdded;
-              const isUserActionDisabled = isConferenceMode ? !canAddToConference : false;
 
-              return (
-                <div
-                  key={listUser.uuid}
-                  className="rounded-xl border border-ucass-active-bg bg-[#f8fbff] p-2 max-[380px]:p-1.5 sm:p-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2.5 sm:gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+          {isLoading ? (
+            <div className="py-3 text-center text-[12px] text-[#6f809a] sm:py-4 sm:text-sm">
+              Loading users...
+            </div>
+          ) : visibleUsers.length === 0 ? (
+            <div className="py-3 text-center text-[12px] text-[#6f809a] sm:py-4 sm:text-sm">
+              {usersWithExtension.length === 0 ? 'No users found' : 'Nobody matches that search'}
+            </div>
+          ) : (
+            <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y pr-1">
+              {visibleUsers.map((listUser) => {
+                const displayName = getUserDisplayName(listUser);
+                const normalizedListUserTarget = normalizeNumber(listUser.extension);
+                const isConferenceMember = Boolean(
+                  normalizedListUserTarget &&
+                    conferenceMemberTargetSet.has(normalizedListUserTarget),
+                );
+                const isAdded =
+                  Boolean(addedUserIds[listUser.uuid]) ||
+                  Boolean(normalizedListUserTarget && addedTargets[normalizedListUserTarget]) ||
+                  isConferenceMember;
+                const shouldHideConferenceActionButton = isConferenceMode && isAdded;
+                const isUserActionDisabled = isConferenceMode ? !canAddToConference : false;
+                const callThisPerson = () => {
+                  if (isUserActionDisabled) return;
+                  if (isConferenceMode) {
+                    handleConferenceAddUser(listUser?.extension || '', {
+                      markAddedUserId: listUser.uuid,
+                    });
+                    return;
+                  }
+                  handlePreConferenceSpeakFirst(listUser?.extension || '', {
+                    markAddedUserId: listUser.uuid,
+                    source: 'internal',
+                  });
+                };
+
+                return (
+                  <div
+                    key={listUser.uuid}
+                    className="rounded-xl border border-ucass-active-bg bg-[#f8fbff] p-2 max-[380px]:p-1.5 sm:p-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+                      {/* The whole row dials, so nobody has to find the small
+                          button on the right. */}
+                      <button
+                        type="button"
+                        onClick={callThisPerson}
+                        disabled={isUserActionDisabled || shouldHideConferenceActionButton}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-not-allowed"
+                      >
                         <CustomAvatar
                           name={displayName}
                           image={listUser?.profile || ''}
@@ -396,63 +510,46 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
                           showPresence={Boolean(String(listUser?.extension || '').trim())}
                           isActivityInfo={false}
                         />
-                        <div className="min-w-0">
-                          <p className="truncate text-[12px] font-semibold text-[#1f2f47] max-[380px]:text-[11px] sm:text-sm md:text-[13px]">
+                        <span className="min-w-0">
+                          <span className="block truncate text-[12px] font-semibold text-[#1f2f47] max-[380px]:text-[11px] sm:text-sm md:text-[13px]">
                             {displayName}
-                          </p>
-                          <p className="truncate text-[11px] text-[#6f809a] max-[380px]:text-[10px] sm:text-xs">
+                          </span>
+                          <span className="block truncate text-[11px] text-[#6f809a] max-[380px]:text-[10px] sm:text-xs">
                             Ext. {listUser.extension}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="shrink-0 inline-flex items-center gap-1">
-                      {isConferenceMode ? (
-                        shouldHideConferenceActionButton ? (
+                          </span>
+                        </span>
+                      </button>
+                      <div className="shrink-0 inline-flex items-center gap-1">
+                        {shouldHideConferenceActionButton ? (
                           <span className="inline-flex h-7 items-center justify-center rounded-lg bg-[#5f7392] px-2 text-[10px] font-semibold text-white max-[380px]:h-6 sm:h-8">
                             Added
                           </span>
                         ) : (
                           <button
                             type="button"
-                            title="Add"
-                            aria-label="Add"
+                            title={isConferenceMode ? 'Add to conference' : 'Call'}
+                            aria-label={isConferenceMode ? 'Add to conference' : 'Call'}
                             disabled={isUserActionDisabled}
-                            onClick={() =>
-                              handleConferenceAddUser(listUser?.extension || '', {
-                                markAddedUserId: listUser.uuid,
-                              })
-                            }
-                            className="inline-flex h-7 items-center justify-center rounded-lg bg-primary px-2 text-white transition max-[380px]:h-6 sm:h-8 hover:bg-primary disabled:cursor-not-allowed disabled:bg-ucass-active-bg"
+                            onClick={callThisPerson}
+                            className="inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-white transition max-[380px]:h-6 sm:h-8 bg-[#1f9d55] hover:bg-[#1b8a4b] disabled:cursor-not-allowed disabled:bg-ucass-active-bg"
                           >
-                            <UserPlus className="h-3 w-3" />
+                            {isConferenceMode ? (
+                              <UserPlus className="h-3 w-3" />
+                            ) : (
+                              <Phone className="h-3 w-3" />
+                            )}
+                            {isConferenceMode ? 'Add' : 'Call'}
                           </button>
-                        )
-                      ) : (
-                        <button
-                          type="button"
-                          title="Add"
-                          aria-label="Add"
-                          disabled={isUserActionDisabled}
-                          onClick={() =>
-                            handlePreConferenceSpeakFirst(listUser?.extension || '', {
-                              markAddedUserId: listUser.uuid,
-                              source: 'internal',
-                            })
-                          }
-                          className="inline-flex h-7 items-center justify-center rounded-lg px-2 text-white transition max-[380px]:h-6 sm:h-8 bg-primary hover:bg-primary disabled:cursor-not-allowed disabled:bg-ucass-active-bg"
-                        >
-                          <UserPlus className="h-3 w-3" />
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

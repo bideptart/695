@@ -5,11 +5,16 @@ import { useUser } from '@/hooks/use-user';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
 import { handleAlert } from '@/lib/utils';
-import { getHeaderFirstValue } from '@/components/dialpad/session-display';
 import { ChevronLeft, MergeIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { getDialpadSessionStatusLabel } from '../session-status';
 import { getDialpadSessionDisplayInfo } from '../session-display';
+import {
+  buildMergeCallsPayload,
+  getConnectedConferenceMembersCount,
+  MAX_CONFERENCE_CONNECTED_MEMBERS,
+  mergeCallsPayloadIssue,
+} from '../utils/merge-calls';
 
 type DialpadMergeListProps = {
   onBack: () => void;
@@ -22,14 +27,6 @@ const getDisplayName = (session: DialpadSession) =>
 const getDisplayNumber = (session: DialpadSession) =>
   getDialpadSessionDisplayInfo(session).contactNumber || '-';
 const normalizeMergeTarget = (value?: string | null) => (value || '').replace(/\s+/g, '').trim();
-const MAX_CONFERENCE_CONNECTED_MEMBERS = 5;
-
-const getConnectedConferenceMembersCount = (targetSession?: DialpadSession | null) => {
-  const conferenceMembers = Array.isArray(targetSession?.conferenceData?.conference_members)
-    ? targetSession?.conferenceData?.conference_members
-    : [];
-  return conferenceMembers.filter((conferenceMember: any) => !conferenceMember?.left).length;
-};
 
 const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
   const { sessions, activeSessionId } = useDialpad();
@@ -38,10 +35,8 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
   const [isMerging, setIsMerging] = useState(false);
   const [mergingSessionId, setMergingSessionId] = useState<string | null>(null);
   const [addedMergeTargets, setAddedMergeTargets] = useState<Record<string, boolean>>({});
-  const mergeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSessionId = session?.id || activeSessionId;
   const currentSession = currentSessionId ? sessions[currentSessionId] : null;
-  const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
   const isCurrentSessionConnected = Boolean(
     currentSession && ['accepted', 'confirmed'].includes(currentSession.status),
   );
@@ -104,48 +99,18 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
     const conferenceOwner = String(
       user?.user_info?.extension || user?.sip_credentials?.extension || user?.extension || '',
     ).trim();
-
-    // The switch needs one leg of each call: it moves that leg together with
-    // whoever it is bridged to. For a call this phone dialled the record carries
-    // the phone's own leg as call_uuid and often no b_leg_uuid at all, so until
-    // 5 Sep 2026 both ids went out empty, the server logged "missing UUIDs" and
-    // nothing happened while this panel closed as if the merge had worked.
-    const legOf = (live: any) => String(live?.b_leg_uuid || live?.call_uuid || '').trim();
-    // The phone always knows each call's SIP Call-ID (X-cid for calls it
-    // received); the server can resolve its own leg from that when the live
-    // record never arrived, which is the normal case for plain browser calls.
-    const sipIdOf = (s: DialpadSession | null | undefined) =>
-      String(
-        s?.liveCallData?.sip_call_id ||
-          getHeaderFirstValue(s?.headers, 'x-cid') ||
-          getHeaderFirstValue(s?.headers, 'call-id') ||
-          '',
-      ).trim();
-    const anchorSession = session || currentSession;
-    const payload = {
-      confId: conferenceId || targetSession?.conferenceData?.conference_id || '',
-      callerUniqueId: legOf(session?.liveCallData) || legOf(currentSession?.liveCallData),
-      childUniqueId: targetSession?.conferenceData?.conference_id
-        ? String(currentSession?.liveCallData?.call_uuid || '')
-        : legOf(targetSession?.liveCallData) ||
-          (currentSession?.liveCallData?.direction === 'inbound'
-            ? String(currentSession?.liveCallData?.call_uuid || '')
-            : legOf(currentSession?.liveCallData)),
-      callerSipCallId: sipIdOf(anchorSession),
-      childSipCallId: sipIdOf(targetSession),
-      direction: currentSession?.liveCallData?.direction,
+    const payload = buildMergeCallsPayload({
+      session,
+      currentSession,
+      targetSession,
       conferenceOwner,
-    };
+    });
 
-    const callerKey = payload.callerUniqueId || payload.callerSipCallId;
-    const childKey = payload.childUniqueId || payload.childSipCallId;
-    if (!callerKey || !childKey || callerKey === childKey) {
+    const payloadIssue = mergeCallsPayloadIssue(payload);
+    if (payloadIssue) {
       setIsMerging(false);
       setMergingSessionId(null);
-      handleAlert({
-        text: 'These calls cannot be merged yet: the switch has not reported both call ids. Try again in a moment.',
-        type: 'error',
-      });
+      handleAlert({ text: payloadIssue, type: 'error' });
       return;
     }
 
@@ -154,23 +119,14 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
       [normalizedTarget]: true,
     }));
 
-    mergeTimeoutRef.current = setTimeout(() => {
-      socketEventsManager?.emit('add-call-conf', {
-        data: payload,
-      });
-      setIsMerging(false);
-      setMergingSessionId(null);
-      onBack();
-    }, 2000);
+    /* Sent straight away. Until 20 Sep 2026 this sat behind a blind two-second
+       setTimeout, which delayed the same request and made a switch-side
+       failure look like a hung screen. */
+    socketEventsManager?.emit('add-call-conf', { data: payload });
+    setIsMerging(false);
+    setMergingSessionId(null);
+    onBack();
   };
-
-  useEffect(() => {
-    return () => {
-      if (!mergeTimeoutRef.current) return;
-      clearTimeout(mergeTimeoutRef.current);
-      mergeTimeoutRef.current = null;
-    };
-  }, []);
 
 
   return (

@@ -5,6 +5,7 @@ import DialpadMaxiTabDispositions from '@/components/dialpad/components/dialpad-
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
 import DialpadAddUserList from '@/components/dialpad/components/dialpad-add-user-list';
 import DialpadMergeList from '@/components/dialpad/components/dialpad-merge-list';
+import DialpadCallsInProgress from '@/components/dialpad/components/dialpad-calls-in-progress';
 import DialpadConferenceMembersList from '@/components/dialpad/components/dialpad-conference-members-list';
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
 import { useDialpadCallerIdOptions } from '@/hooks/use-dialpad-caller-id-options';
@@ -259,55 +260,6 @@ const CallerBlock = ({
  * this itself — otherwise a second inbound call while you are talking is
  * invisible and unanswerable on this page.
  */
-const SessionStrip = ({
-  sessions,
-  activeId,
-  onSwitch,
-}: {
-  sessions: DialpadSession[];
-  activeId: string | null;
-  onSwitch: (id: string) => void;
-}) => {
-  // Before the early return — hooks cannot sit behind a condition.
-  const { callerName } = useCallerName();
-  if (sessions.length < 2) return null;
-  return (
-    <div
-      className="card card-pad"
-      style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
-    >
-      <span className="eyebrow" style={{ marginRight: 2 }}>
-        {sessions.length} calls
-      </span>
-      {sessions.map((s) => {
-        const ringing = !s.hasAnswered;
-        return (
-          <button
-            type="button"
-            key={s.id}
-            className={`chip ${activeId === s.id ? 'on' : ''}`}
-            onClick={() => onSwitch(s.id)}
-          >
-            <span
-              className={`dot ${ringing ? 'amber' : s.isOnHold ? 'red' : 'green'} ${ringing ? 'pulsing' : ''}`}
-            />
-            {callerName(s)}
-            <span className="num" style={{ opacity: 0.7 }}>
-              {ringing
-                ? s.direction === 'incoming'
-                  ? 'ringing'
-                  : 'calling'
-                : s.isOnHold
-                  ? 'hold'
-                  : 'live'}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-};
-
 /* ------------------------------------------------------------ enrichment ---- */
 
 const EnrichmentTicker = ({
@@ -520,11 +472,12 @@ const StageColumn = ({
     () => Object.values(dialpad.sessions || {}).filter((s) => !isTerminalSession(s)),
     [dialpad.sessions],
   );
+  /* Every live call, one row each, with swap / merge / hang-up on the row.
+     Replaced the read-only "2 calls" chip strip on 20 Sep 2026. */
   const sessionStrip = (
-    <SessionStrip
-      sessions={liveSessions}
-      activeId={dialpad.activeSessionId}
-      onSwitch={dialpad.switchActiveSession}
+    <DialpadCallsInProgress
+      session={session}
+      onOpenConferenceMembers={() => setPanel('members')}
     />
   );
 
