@@ -843,6 +843,256 @@ const WITH_NUMBER = [{ did_number: '+442071234567', site_uuid: 'site-london', co
   ok('P10 CONTROL and a same-country request does not carry it at all', !('confirm_release_numbers' in homeReq));
 }
 
+/* =============================================================================
+ * LANE P, PART TWO — the preview, the idempotency key, and the rollback that
+ * fails. The owner's eight requirements, one block each where they are testable
+ * in a pure module.
+ * ===========================================================================*/
+
+const {
+  previewTransfer,
+  previewWrites,
+  decideTransferIdempotency,
+  reportTransferFailure,
+  TRANSFER_HISTORY_NOTE,
+} = require('./person-transfer.build.cjs');
+
+const QUEUES = [
+  { uuid: 'queue-london-sales', name: 'London Sales', site_uuid: 'site-london', kind: 'queue' },
+  { uuid: 'queue-allco', name: 'Everyone', site_uuid: '', kind: 'queue' },
+];
+const DEVICES = [
+  { uuid: 'dev-1', label: 'Sam desk phone', site_uuid: 'site-london' },
+  { uuid: 'dev-2', label: 'Spare handset', site_uuid: 'site-london' },
+];
+
+const previewCtx = (over = {}) =>
+  base({ person: SAM_P, from: P_LONDON, to: P_LEEDS, devices: DEVICES, memberships: QUEUES, ...over });
+
+/* ---------------- R1. PREVIEW NAMES EVERY RESOURCE, NOT A COUNT ---------- */
+
+{
+  const p = previewTransfer(previewCtx(), ['dev-1']);
+  const labels = p.rows.map((r) => r.label);
+  ok('R1 the person is named', labels.includes('Sam Okoro'));
+  ok('R1 the number is named, not counted', labels.includes('+442071234567'));
+  ok('R1 the handset that is going is named', labels.includes('Sam desk phone'));
+  ok('R1 the handset that is staying is named too', labels.includes('Spare handset'));
+  ok('R1 the queue is named', labels.includes('London Sales'));
+  ok('R1 and history appears as a row of its own', p.rows.some((r) => r.kind === 'history'));
+  ok('R1 every row says what happens to it', p.rows.every((r) => r.action && r.note.length > 20));
+  ok(
+    'R1 and no row says a column name at the reader',
+    !p.rows.some((r) => /site_uuid|did_numbers|sip_devices|user_uuid/.test(r.note)),
+  );
+}
+
+{
+  const p = previewTransfer(previewCtx(), ['dev-1']);
+  is(
+    'R1 the preview names the three tables the write touches',
+    p.writes,
+    ['users.site_uuid', 'did_numbers.site_uuid', 'sip_devices.site_uuid'],
+  );
+  ok('R1 and names what it deliberately leaves alone', p.untouched.length === 2);
+  ok('R1 including call history', p.untouched.some((s) => /call_history/.test(s)));
+  ok('R1 and queue membership in MongoDB', p.untouched.some((s) => /MongoDB/.test(s)));
+}
+
+{
+  /* The preview and the write are built from the SAME context, so they cannot
+     describe different things. previewWrites is exactly what the transaction
+     has to cover. */
+  const ctx = previewCtx();
+  const p = previewTransfer(ctx, ['dev-1']);
+  const w = buildTransferWrite(ctx, ['dev-1']);
+  const previewedNumbers = previewWrites(p).filter((r) => r.kind === 'number').map((r) => r.label);
+  is(
+    'R1 the numbers previewed are the numbers written',
+    previewedNumbers,
+    w.number_site_updates.map((r) => r.did_number),
+  );
+  const previewedDevices = previewWrites(p).filter((r) => r.kind === 'device').map((r) => r.uuid);
+  is(
+    'R1 the handsets previewed are the handsets written',
+    previewedDevices,
+    w.device_site_updates.map((r) => r.uuid),
+  );
+  /* CONTROL: the handset NOT going is in the preview but NOT in the write. So
+     the two assertions above are comparing something, not two empty lists. */
+  ok('R1 CONTROL the handset staying behind is previewed', p.rows.some((r) => r.uuid === 'dev-2'));
+  ok('R1 CONTROL and is not written', !w.device_site_updates.some((r) => r.uuid === 'dev-2'));
+}
+
+/* ---------------- R5. HISTORY STAYS, AND THE RECORD SAYS SO -------------- */
+
+{
+  const p = previewTransfer(previewCtx(), []);
+  const history = p.rows.find((r) => r.kind === 'history');
+  is('R5 history is not touched', history.action, 'not-touched');
+  ok('R5 and the preview says which office it stays at', /London/.test(history.note));
+}
+
+{
+  const entry = buildTransferAudit(previewCtx(), OWNER, decide(), ['dev-1'], 'req-0001');
+  is('R5 the audit carries the history sentence verbatim', entry.history_note, TRANSFER_HISTORY_NOTE);
+  ok(
+    'R5 and the sentence tells a future reader the split is deliberate',
+    /deliberately left unchanged/.test(entry.history_note) && /not an unfinished change/.test(entry.history_note),
+  );
+  ok('R5 it is in the record, not only in the documentation', 'history_note' in entry);
+}
+
+/* ------------------ R6. THE AUDIT RECORDS THE FIVE THINGS ---------------- */
+
+{
+  const entry = buildTransferAudit(previewCtx(), OWNER, decide(), ['dev-1'], 'req-0001');
+  ok('R6 the actor', entry.actor_uuid === 'user-owner');
+  ok('R6 the person', entry.target_uuid === 'user-sam');
+  ok('R6 the old location', entry.from_site_uuid === 'site-london');
+  ok('R6 the new location', entry.to_site_uuid === 'site-leeds');
+  ok('R6 the affected numbers', entry.numbers_moved.length === 1);
+  ok('R6 the affected devices', entry.devices_moved.length === 1 && entry.devices_moved[0] === 'dev-1');
+  is('R6 and the request uuid it was done under', entry.transfer_request_uuid, 'req-0001');
+}
+
+{
+  /* The event and the record carry IDENTIFIERS, never the payload. The
+     person's settings blob holds voicemail_pin, and this platform writes
+     world-readable request logs, so a record carrying the blob puts a PIN in
+     one. */
+  const entry = buildTransferAudit(previewCtx(), OWNER, decide(), ['dev-1'], 'req-0001');
+  const serialised = JSON.stringify(entry);
+  PERSON_SETTINGS_KEYS.forEach((key) => {
+    ok(`R6 the audit record does not carry settings.${key}`, !serialised.includes(key));
+  });
+  ok('R6 nor the settings blob itself', !/"settings"/.test(serialised));
+  /* CONTROL: the same check fires when a blob IS present, so the zeros above
+     are proving absence rather than passing vacuously. */
+  ok(
+    'R6 CONTROL the check fires on a record that does carry a PIN',
+    JSON.stringify({ ...entry, settings: { voicemail_pin: '1234' } }).includes('voicemail_pin'),
+  );
+}
+
+/* --------- R7. IDEMPOTENCY IS ON THE UUID, NEVER ON THE STATE ----------- */
+
+{
+  is(
+    'R7 a request with no uuid of its own is refused',
+    decideTransferIdempotency({}).outcome,
+    'no-key',
+  );
+  is('R7 and refused as a bad request, not a conflict', decideTransferIdempotency({}).status, 400);
+}
+
+{
+  /* THE DISTINCTION THAT NEEDS THE UUID. Both of these have the person already
+     sitting at the destination. Only the uuid tells them apart. */
+  const retry = decideTransferIdempotency({
+    transferRequestUuid: 'req-0001',
+    priorSucceeded: true,
+    personAtDestination: true,
+  });
+  const unrelated = decideTransferIdempotency({
+    transferRequestUuid: 'req-0002',
+    priorSucceeded: false,
+    personAtDestination: true,
+  });
+  is('R7 a retry of a finished move is a success that did nothing', retry.outcome, 'already-done');
+  is('R7 and answers 200, because the state the caller asked for holds', retry.status, 200);
+  ok('R7 and says nothing was done twice', /Nothing was changed a second time/.test(retry.message));
+  is('R7 an unrelated request about somebody already there is a no-op', unrelated.outcome, 'nothing-to-do');
+  is('R7 and answers 422', unrelated.status, 422);
+  ok(
+    'R7 the two are told apart by the uuid alone, since the state is identical',
+    retry.outcome !== unrelated.outcome,
+  );
+}
+
+{
+  /* And a retry is recognised even when the person is NOT at the destination —
+     because the check never looks at the state. */
+  is(
+    'R7 a prior success wins even if the state disagrees',
+    decideTransferIdempotency({ transferRequestUuid: 'req-0001', priorSucceeded: true, personAtDestination: false }).outcome,
+    'already-done',
+  );
+  is(
+    'R7 CONTROL and a fresh uuid on a person who is elsewhere proceeds',
+    decideTransferIdempotency({ transferRequestUuid: 'req-0003', priorSucceeded: false, personAtDestination: false }).outcome,
+    'proceed',
+  );
+}
+
+/* ---------------- R8. THE FOUR CASES THE OWNER NAMED --------------------- */
+
+{
+  /* 8a. Same location — a no-op, and it is not an error the admin caused. */
+  is('R8 same-location is refused as nothing to do', decide({ destination: P_LONDON }).reason, 'same-office');
+  is(
+    'R8 and through the idempotency path too',
+    decideTransferIdempotency({ transferRequestUuid: 'req-9', personAtDestination: true }).outcome,
+    'nothing-to-do',
+  );
+}
+
+{
+  /* 8b. Unauthorized destination. */
+  is(
+    'R8 an unauthorised destination is refused',
+    decide({ caller: locationAdmin('site-london') }).reason,
+    'destination-outside-scope',
+  );
+  /* CONTROL: authorise the destination as well and the same request is allowed. */
+  ok('R8 CONTROL authorising both ends allows it', decide({ caller: locationAdmin('site-london', 'site-leeds') }).ok);
+}
+
+{
+  /* 8c. Concurrent transfer. */
+  is(
+    'R8 a concurrent change is refused as stale',
+    decide({ expected: { site_uuid: 'site-leeds', updated_at: SAM_P.updated_at } }).reason,
+    'stale-record',
+  );
+  is('R8 as 409, so a client can tell it apart from a permission refusal', decide({ expected: { site_uuid: 'site-leeds' } }).status, 409);
+}
+
+{
+  /* 8d. ROLLBACK FAILURE — the case that actually leaves data wrong. */
+  const clean = reportTransferFailure('devices', { rollbackFailed: false, who: 'Sam Okoro' });
+  const broken = reportTransferFailure('devices', { rollbackFailed: true, who: 'Sam Okoro' });
+
+  ok('R8 an ordinary failure can be retried', clean.retryable);
+  ok('R8 and does not need a human', !clean.needsHumanCheck);
+
+  ok('R8 a failed rollback is NEVER reported as a success', broken.status === 500);
+  ok('R8 it is never retryable', !broken.retryable);
+  ok('R8 it demands a human', broken.needsHumanCheck);
+  ok('R8 it names the person so somebody can go and look', /Sam Okoro/.test(broken.message));
+  ok('R8 it says the rows may now disagree', /may now disagree/.test(broken.message));
+  ok('R8 and it tells the admin NOT to try again', /Do not try again/.test(broken.message));
+  /* CONTROL: the ordinary failure at the same stage says the opposite, so the
+     assertions above are reading the flag rather than the stage. */
+  ok('R8 CONTROL the same stage without a failed rollback says try again', /Try again/.test(clean.message));
+}
+
+{
+  /* A failed rollback is loud whichever stage it happened at. The loop is the
+     assertion; the control is the same stages with the flag off. */
+  ['numbers', 'devices', 'person'].forEach((stage) => {
+    const r = reportTransferFailure(stage, { rollbackFailed: true, who: 'Sam Okoro' });
+    ok(`R8 a failed rollback at ${stage} needs a human`, r.needsHumanCheck && r.status === 500 && !r.retryable);
+    ok(`R8 CONTROL the same stage rolled back cleanly does not`, !reportTransferFailure(stage, {}).needsHumanCheck);
+  });
+}
+
+{
+  /* A clean run is a 200 and asks for nothing. */
+  const done = reportTransferFailure(null, {});
+  ok('R8 a clean run is a success', done.status === 200 && !done.needsHumanCheck);
+}
+
 console.log(
   `person-transfer (lane P enforcement): ${passed - passedBeforeLaneP} passed, ${failed - failedBeforeLaneP} failed`,
 );

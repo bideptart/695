@@ -883,15 +883,37 @@ export interface TransferAuditEntry {
   /** Untouched on purpose, named so the record SAYS so rather than implying it
    *  by omission. */
   history_left_at: string | null;
+  /**
+   * The sentence itself, in the record.
+   *
+   * Not in the documentation — in the row. Somebody opening a per-office report
+   * six months from now sees one person's calls split across two offices, and
+   * has to be able to find out, from the record of the move, that the split is
+   * correct and deliberate. Without this they are looking at what appears to be
+   * a bug or a half-finished migration, and the most likely next action is
+   * somebody "tidying up" historical attribution, which is the one thing that
+   * must never happen.
+   */
+  history_note: string;
+  /** The client's own id for this request. The idempotency check is on THIS,
+   *  never on the resulting state: a person already sitting at the destination
+   *  is indistinguishable from a completed retry without it. */
+  transfer_request_uuid: string;
   decision_reason: string;
   plan_codes: string[];
 }
+
+/** Written into every transfer record, verbatim. Exported so the test can
+ *  assert the exact sentence rather than a paraphrase of it. */
+export const TRANSFER_HISTORY_NOTE =
+  'Calls made before this move keep the office they were made at. Historical reporting was deliberately left unchanged; only calls made after this move count at the new office. This split is correct and is not an unfinished change.';
 
 export const buildTransferAudit = (
   context: TransferContext,
   caller: TransferCaller,
   decision: TransferDecision,
   movingDeviceUuids: string[] = [],
+  transferRequestUuid = '',
 ): TransferAuditEntry | null => {
   const write = buildTransferWrite(context, movingDeviceUuids);
   if (!write || !decision?.ok) return null;
@@ -908,6 +930,8 @@ export const buildTransferAudit = (
     numbers_released: [...write.release_numbers],
     devices_moved: write.device_site_updates.map((row) => row.uuid),
     history_left_at: from,
+    history_note: TRANSFER_HISTORY_NOTE,
+    transfer_request_uuid: text(transferRequestUuid),
     decision_reason: decision.reason,
     plan_codes: planTransfer(context).map((line) => line.code),
   };
@@ -982,5 +1006,302 @@ export const describeTransferFailure = (failedAt: TransferStage | null): Transfe
     retryable: false,
     message:
       'They have been moved, but it could not be written to the activity log. Tell an administrator, because the move will not appear there.',
+  };
+};
+
+/* =============================================================================
+ * LANE P, PART TWO — the preview, the idempotency key, and the rollback that
+ * fails.
+ *
+ * -----------------------------------------------------------------------------
+ * HOW MANY STORES A TRANSFER TOUCHES — SETTLED, NOT ASSUMED
+ *
+ * The office appears in five places. Only three of them are written:
+ *
+ *   users.site_uuid          central mycountrymobile_db   WRITTEN
+ *   did_numbers.site_uuid    central mycountrymobile_db   WRITTEN
+ *   sip_devices.site_uuid    central mycountrymobile_db   WRITTEN
+ *   call_history.site_uuid   the 83 per-tenant databases  NOT WRITTEN, on purpose
+ *   queue membership         MongoDB                      NOT WRITTEN, and not
+ *                                                         office-scoped at all
+ *
+ * The three that are written are all in ONE database, so they are one MySQL
+ * transaction and requirement 4 is satisfied in full rather than "where
+ * permitted".
+ *
+ * call_history is excluded because history is a record of what happened. A call
+ * taken in London was taken in London, whoever the person works for now, and
+ * per-office reports for past months must not change under anyone's feet.
+ *
+ * Queue membership was CHECKED rather than designed around, and the answer
+ * removes the problem. In `models/QueueAgentModel.js` on 104.194.8.181 the
+ * membership row carries `queue_uuid`, `status`, `state` and counters, and it
+ * carries NO `site_uuid` — the office lives on the QUEUE
+ * (`models/QueueModel.js:56 site_uuid`), not on the membership. Control for
+ * that zero: the same search over the same two files finds `site_uuid` once, in
+ * QueueModel. So membership is queue-scoped, a transfer writes nothing in
+ * MongoDB, and there is no cross-engine compensating action to get wrong.
+ *
+ * What remains is a reporting consequence, not a write: somebody moved to Leeds
+ * can still be a member of a London queue. That is lane M's `membership-other-
+ * office` line, it is shown in the preview, and it is the admin's to act on.
+ * ===========================================================================*/
+
+/** One thing the transfer will do to one named resource. Named, never counted:
+ *  "3 numbers will move" is not something an admin can check. */
+export interface TransferPreviewRow {
+  kind: 'person' | 'number' | 'device' | 'queue' | 'history';
+  /** The thing as the admin knows it: a phone number, a handset label, a queue
+   *  name. Never a uuid where a name exists. */
+  label: string;
+  /** The uuid, for the audit trail and for the write. */
+  uuid: string;
+  action: 'moves' | 'released' | 'stays' | 'left-behind' | 'not-touched';
+  /** Why, in one sentence the admin can act on. */
+  note: string;
+}
+
+export interface TransferPreview {
+  from: string;
+  to: string;
+  rows: TransferPreviewRow[];
+  /** The exact tables the write will touch, so a reviewer can check the
+   *  transaction covers all of them and nothing else. */
+  writes: string[];
+  /** Stores deliberately left alone, named so the preview says so rather than
+   *  implying it by omission. */
+  untouched: string[];
+}
+
+/**
+ * Everything the transfer will do, listed before it does any of it.
+ *
+ * This is the dry run. It is built from the same `TransferContext` the write is
+ * built from, so the two cannot describe different things — the failure mode a
+ * separate "preview" query always eventually has.
+ */
+export const previewTransfer = (
+  context: TransferContext,
+  movingDeviceUuids: string[] = [],
+): TransferPreview => {
+  const rows: TransferPreviewRow[] = [];
+  const person = context.person ?? {};
+  const to = context.to ?? null;
+  const from = context.from ?? null;
+  const toName = text(to?.name) || 'the new office';
+  const fromName = text(from?.name) || 'their old office';
+  const crossBorder = !sameCountry(from, to);
+  const moving = new Set(movingDeviceUuids.map(text).filter(Boolean));
+
+  rows.push({
+    kind: 'person',
+    label: personName(person),
+    uuid: text(person.uuid),
+    action: 'moves',
+    note: `${personName(person)} moves from ${fromName} to ${toName}.`,
+  });
+
+  (context.numbers ?? []).forEach((entry) => {
+    const label = text(entry.did_number);
+    if (!label) return;
+    rows.push(
+      crossBorder
+        ? {
+            kind: 'number',
+            label,
+            uuid: label,
+            action: 'released',
+            note: `${label} cannot be used at ${toName} and comes off them. It stays on your bill in your unused numbers.`,
+          }
+        : {
+            kind: 'number',
+            label,
+            uuid: label,
+            action: 'moves',
+            note: `${label} moves to ${toName} and keeps its routing, greetings and hours.`,
+          },
+    );
+  });
+
+  (context.devices ?? []).forEach((device) => {
+    const uuid = text(device.uuid);
+    const label = text(device.label) || uuid || 'a desk phone';
+    rows.push(
+      moving.has(uuid)
+        ? {
+            kind: 'device',
+            label,
+            uuid,
+            action: 'moves',
+            note: `${label} moves to ${toName} because you said the handset is going too.`,
+          }
+        : {
+            kind: 'device',
+            label,
+            uuid,
+            action: 'left-behind',
+            note: `${label} stays at ${fromName}. Reassign it there if somebody else needs it.`,
+          },
+    );
+  });
+
+  (context.memberships ?? []).forEach((membership) => {
+    const uuid = text(membership.uuid);
+    const label = text(membership.name) || uuid || 'a queue';
+    const site = text(membership.site_uuid);
+    const elsewhere = Boolean(site) && site !== text(to?.uuid);
+    rows.push({
+      kind: 'queue',
+      label,
+      uuid,
+      action: 'stays',
+      /* Membership is scoped to the queue, not to an office — QueueAgentModel
+         carries no site_uuid — so nothing here is written either way. What the
+         admin needs is to be told when the result reads wrong. */
+      note: elsewhere
+        ? `${label} belongs to ${fromName}. They stay in it after the move, so they would be answering another office's calls. Take them off it, or move the queue too.`
+        : `${label} is unchanged. Being in a queue does not depend on which office somebody is at.`,
+    });
+  });
+
+  rows.push({
+    kind: 'history',
+    label: 'Calls they have already taken',
+    uuid: '',
+    action: 'not-touched',
+    note: `Their past calls stay counted at ${fromName}. Reports for past months do not change.`,
+  });
+
+  return {
+    from: fromName,
+    to: toName,
+    rows,
+    writes: ['users.site_uuid', 'did_numbers.site_uuid', 'sip_devices.site_uuid'],
+    untouched: ['call_history.site_uuid (per-tenant databases)', 'queue membership (MongoDB)'],
+  };
+};
+
+/** Only the resources the write will actually change — what the transaction
+ *  has to cover, and what the audit row has to name. */
+export const previewWrites = (preview: TransferPreview): TransferPreviewRow[] =>
+  preview.rows.filter((row) => row.action === 'moves' || row.action === 'released');
+
+/* ---------------------------------------------------------------------------
+ * IDEMPOTENCY
+ *
+ * There is no natural key. A person who is already at the destination looks
+ * exactly like a completed retry, and exactly like somebody an admin picked by
+ * mistake. Those are different answers and the caller needs the right one.
+ *
+ * So the CLIENT mints one: `transfer_request_uuid`, made once when the dialog
+ * opens and resent unchanged on every retry of that same intention. The check
+ * is on THAT UUID and never on the resulting state, which is the whole point —
+ * destination equality cannot tell a retry from an unrelated request about
+ * somebody who is already there.
+ *
+ * Retry:  a record with this uuid exists  -> already done, 200, nothing written.
+ * No-op:  no record, person already there -> nothing to do, 422 same-office.
+ *
+ * WHERE THE RECORD LIVES, AND WHY THAT MATTERS. The audit row goes into
+ * `company_audit_logs` INSIDE THE SAME TRANSACTION as the three location
+ * updates, not through the AuditTrail middleware. The middleware writes after
+ * `res.finish` and does not await, so an audit row written that way is not a
+ * ledger: two requests milliseconds apart could both find nothing. Written in
+ * the transaction it commits with the data, so it is impossible to have moved
+ * the person without the record, or to have the record without the move — and a
+ * retry arriving after the commit always sees it.
+ *
+ * The compare-and-swap on the person's row is the second lock, not the first:
+ * the update carries `site_uuid = <the office they were in>` in its WHERE, so a
+ * concurrent transfer that got there first matches no row and changes nothing.
+ * ------------------------------------------------------------------------- */
+
+export type TransferIdempotencyOutcome = 'already-done' | 'nothing-to-do' | 'proceed' | 'no-key';
+
+export interface TransferIdempotency {
+  outcome: TransferIdempotencyOutcome;
+  status: number;
+  message: string;
+}
+
+export const decideTransferIdempotency = (input: {
+  /** The id the caller sent, if any. */
+  transferRequestUuid?: string | null;
+  /** True when the activity log already holds a successful transfer under that
+   *  id for this company. */
+  priorSucceeded?: boolean;
+  /** True when the person's office already equals the destination. */
+  personAtDestination?: boolean;
+}): TransferIdempotency => {
+  const key = text(input?.transferRequestUuid);
+  if (!key) {
+    return {
+      outcome: 'no-key',
+      status: 400,
+      message:
+        'This move could not be identified, so it was not made. Close it and open it again.',
+    };
+  }
+  if (input?.priorSucceeded) {
+    return {
+      outcome: 'already-done',
+      status: 200,
+      /* 200, not an error. The caller asked for a state and the state holds;
+         that is a success, and the retry did no work. */
+      message: 'They have already been moved. Nothing was changed a second time.',
+    };
+  }
+  if (input?.personAtDestination) {
+    return {
+      outcome: 'nothing-to-do',
+      status: 422,
+      message: TRANSFER_DENY_MESSAGES['same-office'],
+    };
+  }
+  return { outcome: 'proceed', status: 200, message: 'This move can go ahead.' };
+};
+
+/* ---------------------------------------------------------------------------
+ * WHEN THE UNDO ITSELF FAILS
+ *
+ * The case that actually leaves data wrong. Every other failure ends with the
+ * transaction rolled back and nothing changed; this one ends with a partly
+ * written transfer and no way to say what state it is in. It must be LOUD. It
+ * must never be reported as a success, it must never tell the admin to try
+ * again — a retry on top of an unknown state is how one bad row becomes two —
+ * and it must name the person, so somebody can go and look.
+ * ------------------------------------------------------------------------- */
+
+export interface TransferFailureReport extends TransferRecovery {
+  /** True only when the undo failed too: the data may be wrong and a human has
+   *  to look at it. */
+  needsHumanCheck: boolean;
+  status: number;
+}
+
+export const reportTransferFailure = (
+  failedAt: TransferStage | null,
+  options: { rollbackFailed?: boolean; who?: string } = {},
+): TransferFailureReport => {
+  const base = describeTransferFailure(failedAt);
+  const who = text(options.who) || 'that person';
+
+  if (!options.rollbackFailed) {
+    return {
+      ...base,
+      needsHumanCheck: false,
+      status: failedAt && failedAt !== 'audit' ? 500 : 200,
+    };
+  }
+
+  return {
+    changed: true,
+    personMoved: false,
+    /* Never. A retry on top of a state nobody can describe is how one wrong
+       row becomes two. */
+    retryable: false,
+    needsHumanCheck: true,
+    status: 500,
+    message: `Moving ${who} failed part-way through, and undoing it failed as well. Their office, their number and their desk phone may now disagree. Do not try again. Tell an administrator to check ${who} before anybody else changes them.`,
   };
 };
