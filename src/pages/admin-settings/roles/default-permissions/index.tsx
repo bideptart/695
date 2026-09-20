@@ -45,6 +45,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { buildCompanySectionSave, companySaveGate } from '@/lib/company-settings-save';
 import { templateList, upsertCustomRole, userRolesList } from '@/services/api';
 import {
   ROLE_TEMPLATES_KEY,
@@ -105,7 +106,11 @@ const DefaultPermissionsPage = () => {
     select: (res: any) => (res?.data?.data?.result?.rows || []) as PlatformRole[],
   });
 
-  const { data: stored, isLoading: storedLoading } = useQuery({
+  const {
+    data: stored,
+    isLoading: storedLoading,
+    isError: storedFailed,
+  } = useQuery({
     queryKey: COMPANY_DEFAULTS_QUERY_KEY,
     queryFn: fetchCompanyDefaults,
   });
@@ -181,23 +186,40 @@ const DefaultPermissionsPage = () => {
     },
   });
 
-  const persistRoleTemplates = () => {
-    saveCompany({
-      uuid: (stored as any)?.uuid,
-      settings: { ...((stored as any)?.settings || {}), [ROLE_TEMPLATES_KEY]: roleTemplates },
-      greetings: (stored as any)?.greetings ?? {},
+  /* Both saves below go through `buildCompanySectionSave`, which refuses to
+     build a payload at all when the company record failed to load, and which
+     names the one key being written.
+
+     Spreading the loaded settings and sending them back was not enough. Without
+     an `only` list `saveCompanyDefaults` writes the WHOLE blob from this
+     screen's copy of it, so an admin with Holidays open in another tab had each
+     save undo the other. And when the read errored, `stored` was undefined, the
+     spread was empty, and one click sent a company record consisting of this
+     single key — which on the template store replaces everything a company had
+     saved. This screen had no error state, so nothing stopped that. */
+  const gate = companySaveGate({
+    loading: storedLoading,
+    loadFailed: storedFailed,
+    saving: savingCompany,
+  });
+
+  const persistSection = (key: string, value: unknown) => {
+    const built = buildCompanySectionSave({
+      loaded: stored as any,
+      loadFailed: storedFailed,
+      only: [key],
+      values: { [key]: value },
     });
+    if (!built.ok) {
+      handleAlert({ text: built.reason, type: 'error' });
+      return;
+    }
+    saveCompany(built.payload);
   };
 
-  /* Everything else on the company record travels through untouched — writing
-     only this key would delete the rest. */
-  const persistChosenRole = (next: string) => {
-    saveCompany({
-      uuid: (stored as any)?.uuid,
-      settings: { ...((stored as any)?.settings || {}), [NEW_PERSON_ROLE_KEY]: next },
-      greetings: (stored as any)?.greetings ?? {},
-    });
-  };
+  const persistRoleTemplates = () => persistSection(ROLE_TEMPLATES_KEY, roleTemplates);
+
+  const persistChosenRole = (next: string) => persistSection(NEW_PERSON_ROLE_KEY, next);
 
   const { mutate: writeRole, isPending: writingRole } = useMutation({
     mutationFn: upsertCustomRole,
@@ -255,6 +277,23 @@ const DefaultPermissionsPage = () => {
           <Loader />
         ) : (
           <>
+            {/* Said outright rather than left to the greyed-out buttons. With
+                the read failed, both pickers below are showing their empty
+                defaults — no role chosen, no templates — and an admin who
+                cannot tell that from "nothing is set up yet" would reasonably
+                set them again. */}
+            {storedFailed ? (
+              <SettingCard
+                title="Your company settings could not be loaded"
+                description="Nothing has been changed or lost. Reload the page and your choices will appear."
+              >
+                <SettingRow
+                  label="Saving is switched off until it loads"
+                  description={gate.reason ?? undefined}
+                />
+              </SettingCard>
+            ) : null}
+
             <SettingCard
               title="Which role a new person starts on"
               icon={<UserPlus className="h-4 w-4" />}
@@ -263,7 +302,8 @@ const DefaultPermissionsPage = () => {
                 <Button
                   type="button"
                   variant="primary"
-                  disabled={savingCompany}
+                  disabled={gate.disabled}
+                  title={gate.reason ?? undefined}
                   onClick={() => persistChosenRole(chosenRole)}
                 >
                   {savingCompany ? 'Saving…' : 'Save'}
@@ -289,7 +329,13 @@ const DefaultPermissionsPage = () => {
               icon={<LayoutTemplate className="h-4 w-4" />}
               description="Pick a template for a role and every person added on that role starts with its settings — call recording, hours, display number and the rest — instead of the platform defaults. Templates are made under People › User settings templates. A person's own settings can still be changed afterwards."
               aside={
-                <Button type="button" variant="primary" disabled={savingCompany} onClick={persistRoleTemplates}>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={gate.disabled}
+                  title={gate.reason ?? undefined}
+                  onClick={persistRoleTemplates}
+                >
                   {savingCompany ? 'Saving…' : 'Save templates'}
                 </Button>
               }

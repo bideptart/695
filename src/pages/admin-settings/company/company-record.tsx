@@ -42,6 +42,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 import {
   COMPANY_SELF_QUERY_KEY,
   CompanySelfChanges,
@@ -106,7 +107,11 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
 
   /* The settings-row copy, asked for only when the server has no self
      endpoint. On newer servers it is never read here. */
-  const { data: companyDefaults } = useQuery({
+  const {
+    data: companyDefaults,
+    isLoading: companyDefaultsLoading,
+    isError: companyDefaultsFailed,
+  } = useQuery({
     queryKey: COMPANY_DEFAULTS_QUERY_KEY,
     queryFn: fetchCompanyDefaults,
     staleTime: 5 * 60 * 1000,
@@ -314,12 +319,30 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
     },
   });
 
+  /* On a server with no self endpoint the company name and address are kept
+     on the settings row, and this save writes them there. So the same rule as
+     the other company screens applies: not while that row is still loading,
+     already saving, or failed to load. A failed read leaves no uuid to save
+     against, and a save with no uuid creates a SECOND row under the reserved
+     "Company Default" name - after which which one is the company's rule is a
+     coin toss. On a server that has the self endpoint the row is never read
+     and the query never runs, so the gate is open and nothing changes. */
+  const gate = companySaveGate({
+    loading: companyDefaultsLoading,
+    loadFailed: companyDefaultsFailed,
+    saving: isPending,
+  });
+
   /* Only the fields the admin actually edited are sent, and a field left
      alone is omitted rather than sent empty. The server treats an omitted
      field as "leave it" and an empty one as "clear it", so this is the
      difference between correcting one line of the address and blanking four
      columns the admin never looked at. */
   const onSubmit = (values: any) => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
     const changed: CompanySelfChanges = {};
     if (dirtyFields.name) changed.name = values.name;
     if (dirtyFields.address) changed.address = values.address;
@@ -467,7 +490,12 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
             <Button type="button" variant="transparent" onClick={() => setIsEditing(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={gate.disabled}
+              title={gate.reason ?? undefined}
+            >
               {isPending ? 'Saving...' : 'Save company details'}
             </Button>
           </div>

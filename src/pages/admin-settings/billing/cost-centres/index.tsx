@@ -25,6 +25,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { buildCompanySectionSave, companySaveGate } from '@/lib/company-settings-save';
 import { checkCentre, normaliseCode, type CostCentre } from '@/lib/cost-centres';
 
 const STORE_KEY = 'cost_centres';
@@ -55,13 +56,35 @@ const CostCentres = () => {
     },
   });
 
-  /* Everything else on the company record travels through untouched. Writing
-     only this key would delete the rest, which is the fault this codebase has
-     already had three times. */
+  /* Everything else on the company record travels through untouched, and the
+     save names the one key it writes.
+
+     Spreading the loaded settings back was half of that. The missing half was
+     `only`: without it `saveCompanyDefaults` writes the whole blob from this
+     screen's copy, so an admin who had Holidays or Security open in another tab
+     had each save quietly undo the other. `buildCompanySectionSave` also refuses
+     to build anything at all if the read failed, which is the belt to the
+     braces of the error card below. */
   const onSave = () => {
-    const settings = { ...((data as any)?.settings || {}), [STORE_KEY]: centres };
-    save({ uuid: (data as any)?.uuid, settings, greetings: (data as any)?.greetings ?? {} });
+    const built = buildCompanySectionSave({
+      loaded: data as any,
+      loadFailed: isError,
+      only: [STORE_KEY],
+      values: { [STORE_KEY]: centres },
+    });
+    if (!built.ok) {
+      handleAlert({ text: built.reason, type: 'error' });
+      return;
+    }
+    save(built.payload);
   };
+
+  const gate = companySaveGate({
+    loading: isLoading,
+    loadFailed: isError,
+    saving: isPending,
+    dirty,
+  });
 
   const update = (index: number, patch: Partial<CostCentre>) => {
     setCentres((list) => list.map((c, i) => (i === index ? { ...c, ...patch } : c)));
@@ -234,7 +257,8 @@ const CostCentres = () => {
               <Button
                 type="button"
                 variant="outline"
-                disabled={!dirty || anyProblem || isPending}
+                disabled={gate.disabled || anyProblem}
+                title={gate.reason ?? undefined}
                 onClick={onSave}
               >
                 <Coins className="h-3.5 w-3.5" />

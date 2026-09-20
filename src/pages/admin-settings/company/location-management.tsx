@@ -68,6 +68,7 @@ import {
   type CompanyDefaultTemplate,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 import { readCompanyHolidays } from '@/lib/company-holiday-import';
 import { SITE_HOURS_KEY, readSiteHours, setSiteHours, siteHoursFor, type OperationalHoursBlock } from '@/lib/site-hours';
 import LocationHoursDialog from './location-hours-dialog';
@@ -244,7 +245,11 @@ const LocationManagement = () => {
 
   /* The company opening hours and holiday list. Both live on the reserved
      company template, which is where every other company-wide rule is kept. */
-  const { data: companyDefaults } = useQuery<CompanyDefaultTemplate | null>({
+  const {
+    data: companyDefaults,
+    isLoading: companyDefaultsLoading,
+    isError: companyDefaultsFailed,
+  } = useQuery<CompanyDefaultTemplate | null>({
     queryKey: COMPANY_DEFAULTS_QUERY_KEY,
     queryFn: fetchCompanyDefaults,
     enabled: canView,
@@ -294,6 +299,19 @@ const LocationManagement = () => {
       setHoursFor(null);
     },
     onError: () => handleAlert({ text: 'Could not save the opening hours. Nothing was changed.', type: 'error' }),
+  });
+
+  /* Saving a location's hours is refused while the company record is still
+     loading, already saving, or - the one that loses data - failed to load.
+     Every location's hours live in ONE section keyed by site, and `setSiteHours`
+     builds the next section from `siteHours`. With the read failed that is `{}`,
+     so saving one location writes a section holding that location alone and
+     every other location's hours are gone. `only` cannot help: the section being
+     emptied is the one this screen declares. */
+  const hoursGate = companySaveGate({
+    loading: companyDefaultsLoading,
+    loadFailed: companyDefaultsFailed,
+    saving: savingSiteHours,
   });
 
   /* Two lists, both marked with where they came from so the precedence rule in
@@ -1022,7 +1040,13 @@ const LocationManagement = () => {
         timezone={`${hoursFor?.timezone || ''}`.trim() || undefined}
         block={hoursFor ? siteHoursFor(siteHours, `${hoursFor?.uuid || ''}`) : null}
         saving={savingSiteHours}
-        onSave={(block) => hoursFor && saveSiteHours({ uuid: `${hoursFor.uuid}`, block })}
+        onSave={(block) => {
+          if (!hoursGate.canSave) {
+            handleAlert({ text: hoursGate.reason as string, type: 'error' });
+            return;
+          }
+          if (hoursFor) saveSiteHours({ uuid: `${hoursFor.uuid}`, block });
+        }}
         onClose={() => setHoursFor(null)}
       />
 </AdminPage>

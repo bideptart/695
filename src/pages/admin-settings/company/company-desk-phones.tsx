@@ -42,6 +42,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 const DESK_PHONES_KEY = 'desk_phones';
 const SCHEMA_VERSION = 1;
@@ -100,7 +101,24 @@ const CompanyDeskPhones = () => {
 
   const dirty = form.admin_password !== saved.admin_password || form.allow_self_setup !== saved.allow_self_setup;
 
+  /* Saving is refused while the record is still loading, already saving, or -
+     the one that loses data - failed to load. With the read failed, `saved`
+     falls back to DEFAULTS: a blank handset admin password. Saving that would
+     send every phone in the company back to its factory password at its next
+     check-in, which is exactly what clearing the field deliberately does. The
+     banner below already warned about it and the button stayed live. */
+  const gate = companySaveGate({
+    loading: isLoading,
+    loadFailed: isError,
+    saving: isSaving,
+    dirty,
+  });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
     save({
       uuid: companyDefaultTemplate?.uuid,
       settings: { ...savedSettings, [DESK_PHONES_KEY]: { ...form, version: SCHEMA_VERSION } },
@@ -144,7 +162,13 @@ const CompanyDeskPhones = () => {
       {isError ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
           <p className="text-sm font-semibold text-gray-900">We could not load the saved desk phone settings</p>
-          <p className="text-xs text-gray-500">Reload before you save, or you may overwrite settings you cannot see.</p>
+          {/* This used to end "reload before you save" and leave Save live,
+              which put the whole risk on the reader. Saving is now switched
+              off until the read succeeds, so the sentence says what is true. */}
+          <p className="text-xs text-gray-500">
+            Nothing has been changed or lost, and saving is switched off until they load. Reload the
+            page.
+          </p>
         </div>
       ) : null}
 
@@ -208,7 +232,13 @@ const CompanyDeskPhones = () => {
       </SettingCard>
 
       <SectionActions>
-        <Button variant="primary" type="button" disabled={isSaving || !dirty} onClick={handleSave}>
+        <Button
+          variant="primary"
+          type="button"
+          disabled={gate.disabled}
+          title={gate.reason ?? undefined}
+          onClick={handleSave}
+        >
           {isSaving ? 'Saving…' : 'Save desk phone settings'}
         </Button>
       </SectionActions>

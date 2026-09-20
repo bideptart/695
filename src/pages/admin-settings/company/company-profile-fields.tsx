@@ -14,6 +14,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 /**
  * Extra details on a person's record — the ones every company keeps and no
@@ -269,7 +270,20 @@ const CompanyProfileFields = () => {
     setConfirmingDelete(null);
   };
 
+  /* Saving is refused while the company record is still loading, already
+     saving, or - the one that loses data - failed to load. With the read
+     failed the form below holds this screen's built-in defaults rather than
+     the company's saved values, and `only` does not help: it protects every
+     OTHER section and writes the defaults straight over this one. The banner
+     further down already said as much and the button stayed live anyway. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
+
     const nextErrors = validateFields(fields);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
@@ -319,7 +333,8 @@ const CompanyProfileFields = () => {
               </p>
               <p className="text-xs text-gray-500">
                 The list below is empty because nothing could be read, not because you have no
-                fields. Reload before you save, or you may wipe fields you cannot currently see.
+                fields, so saving is switched off until they load. Nothing has been changed or
+                lost. Reload the page.
               </p>
             </div>
           )}
@@ -533,7 +548,8 @@ const CompanyProfileFields = () => {
                 size="sm"
                 className="cs-save"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
               >
                 {isSaving ? 'Saving...' : 'Save settings'}
               </Button>

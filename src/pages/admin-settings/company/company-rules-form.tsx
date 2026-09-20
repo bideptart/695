@@ -28,6 +28,7 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { buildTemplatePayload, hydrateTemplateForm } from '@/lib/user-settings-template-form';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 import SettingPermission from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/settings';
 import GreetingNotification from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/greetings';
@@ -111,6 +112,14 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
     },
   });
 
+  /* Saving is refused while the record is still loading, already saving, or -
+     the one that loses data - failed to load. The banner below has always said
+     "anything saved now would replace them" and then left the button live,
+     which put the whole risk on whoever read it. With the read failed this
+     form holds ADD_TEMPLATE_INITIAL, so one click writes the built-in defaults
+     over the company's opening hours, recording rule and greetings. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isPending });
+
   const isRules = tab === TAB_CONSTANT.SETTING_PERMISSIONS;
 
   /* These two screens are the only ones in the area that never named
@@ -133,6 +142,10 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
       };
 
   const onSubmit = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
     const { settings = {}, greetings = {} } = watch();
     const payload = buildTemplatePayload({
       name: COMPANY_DEFAULT_TEMPLATE_NAME,
@@ -188,7 +201,8 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
             variant="primary"
             size="sm"
             className="cs-save"
-            disabled={isPending || isLoading}
+            disabled={gate.disabled}
+            title={gate.reason ?? undefined}
           >
             {isPending ? 'Saving...' : hasCompanyDefaults ? 'Save settings' : 'Create defaults'}
           </Button>
@@ -205,8 +219,9 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
     <div className="flex w-full flex-col">
       {isError && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 mb-3">
-          Company preferences could not be loaded. Anything saved now would replace them, so saving
-          is best left until the page loads cleanly.
+          Company preferences could not be loaded, so what is on screen are the built-in defaults
+          rather than your saved values. Saving is switched off until they load. Nothing has been
+          changed or lost - reload the page.
         </div>
       )}
 
