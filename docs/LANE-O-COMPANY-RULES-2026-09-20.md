@@ -195,13 +195,23 @@ derived from them below is labelled **reasonable inference**, never verified.
 ### The claims, labelled
 
 **1. "User policies override Office policies, which override Company policies."**
-→ **REASONABLE INFERENCE at best, and it is contradicted by the one source I
-could actually read.** It comes from a search extract of the 403 page. The
-fetchable `developers.dialpad.com/docs/access-control-policies` names the policy
-levels as **company, office and callcenter — not user** — frames them as
-*granting access*, and **states no precedence at all.** Two retrievable sources
-disagree about what the levels even are. This claim cannot carry any field to
-`verified`.
+→ **REASONABLE INFERENCE.** Search extract of a page that returns 403. Recorded
+because it has been relayed on this project as though it were established, and
+it is not. Source: `https://help.dialpad.com/docs/user-settings-policies`,
+accessed **2026-09-20**, **403**.
+
+**1b. THE CONTRADICTION, and this half IS verified.**
+→ **VERIFIED DIALPAD BEHAVIOUR.** `https://developers.dialpad.com/docs/access-control-policies`,
+accessed **2026-09-20**, **fetched 200 and read in full.** It names the policy
+levels as **company, office and callcenter — NOT user**, frames policies as
+*granting access* rather than setting values, and **states no precedence between
+the levels at all.**
+
+These two do not agree, and the disagreement is recorded rather than resolved.
+Claim 1 says there is a user level and that it wins; claim 1b, from the only one
+of the two I could actually retrieve, says the third level is `callcenter` and
+says nothing about precedence. **Neither can carry any field to `verified`**, and
+the earlier relayed claim should stop being repeated as settled.
 
 **2. "A policy makes unselected settings read-only."**
 → **REASONABLE INFERENCE.** Search extract from the 403 page, but it is
@@ -302,13 +312,12 @@ one), and one brittle string-index assertion of my own.
 
 These are deliberate omissions, not oversights.
 
-1. **No dist patch was written this lane.** The brief allows one where the
-   server must change. Two are genuinely needed — the in-use check in
-   `IvrFilesRepository.deleteGreeting`, and the switch reading `sites.timezone`
-   — and **I could not read a single live byte to anchor either one.** A dist
-   patch with invented anchors is worse than no patch: it either refuses to
-   apply or applies to the wrong offset. The brief requires live-byte anchors
-   and I could not obtain them.
+1. **One dist patch written, one deliberately not.** Anchors arrived from the
+   coordinator partway through this lane. See "The two patches" below. The
+   switch patch is written and proven; the greeting in-use check is **not**,
+   because following the evidence put it in a different service from the one the
+   anchor pointed at. Writing it anyway would have produced a racy guard over
+   data the patched service does not hold.
 2. **The `/site/policy/effective` endpoints are still uncalled.** I wired the
    screens to the in-browser mirror (`settings-lock` → `resolvePolicyNode`)
    instead, because that mirror is already in the core gate and already used by
@@ -323,6 +332,102 @@ These are deliberate omissions, not oversights.
 
 ---
 
+## The two patches
+
+Anchors were supplied by the coordinator, who read 181 at their level. I still
+could not read 181 myself, so **every anchor below was verified against local
+mirrors, not against the live file**, and each patch verifies its own anchor at
+apply time by counting it.
+
+### Patch A — the location's clock, made readable by the switch. WRITTEN AND PROVEN.
+
+| | |
+|---|---|
+| Target | `/opt/fs-xml-api-1.2.5/dialplan_service.py` on 181 |
+| Recorded md5 | `390acb4386a1696ad8fb7ade24bd4449` (coordinator; informational, see below) |
+| Files | `backend-patches/fs-xml-api/patch_site_timezone_available.py`, `rollback-site-timezone-available.sh`, `tests/verify-site-timezone-available.sh`, `site-timezone-available.patch` |
+| Verify | `bash backend-patches/fs-xml-api/tests/verify-site-timezone-available.sh` → **exit 0, 11/11** |
+
+**What it does, and the line it does not cross.** It widens the existing `sites`
+SELECT to take `timezone`, caches it in a dict of its own, and adds
+`site_timezone()` — **which nothing calls.** It does not touch
+`business_hours_state` and **changes no call**. Deciding a location's clock
+should start governing a real call moves people's working hours by hours without
+telling them; that is the owner's decision and the VoIP Engineer's change.
+
+**Why widening the SELECT is safe, proven not asserted.** The risk is a
+positional consumer (`a, b = row`). This one reads `row.get("caller_id_type")`
+and `row.get("caller_id_name")` — a dict cursor, by name — so a third column is
+invisible to it. `--verify` parses both versions with `ast` and reports:
+
+```
+functions parsed      : 148 before, 149 after
+byte-identical bodies : 147
+changed bodies        : site_caller_id_rule
+added functions       : site_timezone
+```
+
+The patch **refuses to write** if any other body changes or if anything other
+than `site_timezone` is added.
+
+**Why the timezone gets its own cache.** `site_caller_id_rule` returns and
+caches `None` for a location with no caller-id rule. Hanging the timezone off
+that return value would lose it for exactly the locations most likely to have
+one.
+
+**The 11 checks, all passing:** `--check` is the default and writes nothing ·
+`--verify` writes nothing · `--apply` changes the file · marker, widened SELECT
+and new function present · **the consumer is still `row.get(...)`** · second
+`--apply` prints ALREADY APPLIED with **md5 unchanged** · `py_compile` passes ·
+rollback's default is also `--check` · **rollback restores byte-identical and
+the marker is gone** · a second rollback is a no-op · **two controls**: the
+patch refuses a file it does not recognise (exit 3) and refuses a `.bak` target
+(exit 7).
+
+**On the md5.** It is printed and compared but a mismatch **warns rather than
+refusing**, because another patch landing first legitimately changes it. The
+gates that decide are the control string, the exactly-once anchor, and the
+marker. The fixture's own md5 differs from the live one and the test says so.
+
+**Known limit, written into the patch for whoever wires it up:** the cached
+timezone has no expiry test of its own and refreshes only when
+`site_caller_id_rule` next misses its TTL.
+
+**This patch never restarts anything.** Restarting `fs-xml-api` drops every call
+in progress, and since nothing here changes behaviour there is no reason to.
+
+### Patch B — the greeting in-use check. NOT WRITTEN, deliberately.
+
+Full reasoning: `backend-patches/tenant-api/GREETING-IN-USE-WHERE-IT-BELONGS.md`.
+
+**Decision: it belongs in `tenant-api`, not in the `default-api` file I was given
+an anchor for.** Three facts from reading the handler:
+
+1. **`default-api` does not hold the data.** IVRs live in the tenant database;
+   `default-api` proxies (`api.ts:261` routes `ivr/listing` to `ivr.ivrList`).
+2. **`default-api` does not know the filename before the delete.** It reads
+   `filename` out of the *response*, after the row is destroyed. The body carries
+   only the uuid.
+3. **So a guard there is three sequential calls and racy** — an IVR can be
+   pointed at the recording between check and delete — **and it guards only the
+   website.**
+
+In `tenant-api` the row and its filename are already fetched for the ownership
+check, `ivrs` is in the same database, check and delete can share a transaction,
+and it guards every caller.
+
+**Also recorded: the anchor did not match anything I can reach.** Coordinator md5
+`11feac22…` vs local mirror `590ec40e…`, and the two anchor statements are at
+`:1148`/`:1153` locally, not `:1212`/`:1217` — **64 lines apart**. Local line
+1212 is `const ivr = req.body;`, a different handler. Searched excluding `.bak`
+and `.candidate`; exactly one non-excluded `TenantController*` exists, so this is
+divergence, not the stale-artefact trap. **Line numbers must not be used as
+anchors here** — a line-anchored patch would land inside the IVR upsert handler.
+
+The four items I need to write it are listed in that memo.
+
+---
+
 ## Dependencies
 
 - **Blocked on a permission:** re-reading 181. Every second-hand figure in this
@@ -333,7 +438,12 @@ These are deliberate omissions, not oversights.
 - **Hands to the VoIP Engineer:** the switch reading `sites.timezone`. The
   screen now tells the truth about the gap; closing it lives on the switch.
 - **Hands to whoever owns the tenant API:** the server-side greeting in-use
-  check.
+  check, with the four items named in
+  `backend-patches/tenant-api/GREETING-IN-USE-WHERE-IT-BELONGS.md` collected
+  first.
+- **Hands to the VoIP Engineer, ready to go:** patch A applies the column and
+  changes no call. Wiring `site_timezone()` into `business_hours_state` is the
+  behavioural half and needs the owner's decision.
 - **Open product question, from lane B, still unanswered:** does `apply` mean
   "from now on" or "right now, to everyone"? Three tests pin today's answer. The
   owner decides.
@@ -373,6 +483,21 @@ plugged in, so they did nothing at all:
   delete it. It still lets you delete it — sometimes you want to.
 - A locked setting now tells the person **whose choice is actually running**, so
   they do not assume theirs was replaced when it was not.
+
+**On the phone system itself**, we now have a small, safe change written and
+tested but **not installed**: it lets the phone system *see* a location's time
+zone, which today it cannot. It deliberately does not change any call yet —
+switching which clock people's hours are judged on would move some people's
+working day by several hours, and that is your decision, not ours. It has been
+proved to leave 147 of the 148 pieces of that file untouched, and it comes with
+an undo that proves it put everything back exactly as it was.
+
+**The recording-deletion check on the server is not built**, and I want to be
+clear why. We were pointed at one service; reading the code showed the check
+belongs in a different one, because the service we were pointed at does not hold
+the menu data and does not even know the file's name until after it has deleted
+it. Building it in the wrong place would have produced a check that can be
+beaten by timing. I wrote down exactly what is needed instead.
 
 **Two honest limits, both important.** First, I could not read the live server
 this time — the safety system blocked it — so every number above comes from what
