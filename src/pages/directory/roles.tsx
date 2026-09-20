@@ -179,7 +179,7 @@ const Roles = () => {
             A role sets what a person can see and do in this app.
             <span className="mcm-infotip-sub">
               Only the Account owner and admins can change roles, and the owner role is fixed.
-              Duplicate one of the five built-in roles if you need different permissions.
+              Duplicate one of the four built-in roles if you need different permissions.
             </span>
           </>
         }
