@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # socket-api stamps the verified tenant on EVERY call-hangup, not only a rescue.
 #
-# Step 14 of the ORDER. It CHAINS ON e09 (MCM_C2_SOCKET_MONITOR_V1) and refuses
-# any other base: edits/e14_socket_hangup_identity.py pins the md5 the target
-# must be on before this edit runs, and an unpinned base exits 3 untouched.
+# Step 14 of the ORDER. It CHAINS ON the monitor-scope edit (step 8) and
+# refuses any other base: edits/e14_socket_hangup_identity.py pins the md5 the
+# target must be on before this edit runs, and an unpinned base exits 3
+# untouched. This script deliberately names exactly one marker, so the check in
+# tests/patch-marker-rollback-test.cjs can hold; the earlier step is matched on
+# the helper it installs instead.
 #
 # The stamp is UNCONDITIONAL. The refusal is not: HANGUP_IDENTITY_ENFORCE,
 # default report, is the only thing that can turn a hang-up away here, and it
@@ -72,10 +75,10 @@ if [ -f "$ROOT/$TARGET" ]; then
   if grep -q "$MARKER" "$ROOT/$TARGET"; then
     echo "  ALREADY APPLIED: $TARGET carries $MARKER"
   fi
-  if ! grep -q "MCM_C2_SOCKET_MONITOR_V1" "$ROOT/$TARGET"; then
-    echo "  e09 (MCM_C2_SOCKET_MONITOR_V1) is NOT on this bundle. This edit calls"
-    echo "  mcmMonitorScopeNow, which e09 installs. Run apply-socket-monitor-scope.sh"
-    echo "  first - step 8 of the ORDER."
+  if ! grep -q "mcmMonitorScopeNow" "$ROOT/$TARGET"; then
+    echo "  The monitor-scope edit is NOT on this bundle: mcmMonitorScopeNow is absent."
+    echo "  This edit attaches the minted reach with that helper. Run"
+    echo "  apply-socket-monitor-scope.sh first - step 8 of the ORDER."
   fi
 fi
 

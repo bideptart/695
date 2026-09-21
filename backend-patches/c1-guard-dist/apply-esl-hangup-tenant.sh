@@ -2,9 +2,12 @@
 # esl-manager proves whose call it is before uuid_kill.
 #
 # Step 15 of the ORDER, and it goes LAST: minter -> socket-api -> esl-manager
-# reach -> this. It CHAINS ON e10 (MCM_C2_ESL_MONITOR_REACH_V1) and refuses any
+# reach -> this. It CHAINS ON the monitor-reach edit (step 11) and refuses any
 # other base: edits/e15_esl_hangup_tenant.py pins the md5 the target must be on
-# before this edit runs, and an unpinned base exits 3 untouched.
+# before this edit runs, and an unpinned base exits 3 untouched. This script
+# deliberately names exactly one marker, so the check in
+# tests/patch-marker-rollback-test.cjs can hold; the earlier step and the
+# socket-api half are matched on their own log text instead.
 #
 # Two switches, both default REPORT:
 #   HANGUP_TENANT_ENFORCE   the tenant proof and the unreadable-channel case
@@ -74,13 +77,14 @@ if [ -f "$ROOT/$TARGET" ]; then
   if grep -q "$MARKER" "$ROOT/$TARGET"; then
     echo "  ALREADY APPLIED: $TARGET carries $MARKER"
   fi
-  if ! grep -q "MCM_C2_ESL_MONITOR_REACH_V1" "$ROOT/$TARGET"; then
-    echo "  e10 (MCM_C2_ESL_MONITOR_REACH_V1) is NOT on this bundle. The ORDER puts"
-    echo "  apply-esl-monitor-reach.sh first - step 11 - so that one restart carries"
-    echo "  both guards and the reach contract is already understood by this file."
+  if ! grep -q "monitor-queue" "$ROOT/$TARGET"; then
+    echo "  The monitor-reach edit is NOT on this bundle: its monitor-queue log line"
+    echo "  is absent. The ORDER puts apply-esl-monitor-reach.sh first - step 11 -"
+    echo "  so one restart carries both guards."
   fi
-  echo "  Check BEFORE enforcing: socket-api must already carry MCM_HANGUP_TENANT_V1,"
-  echo "  or every hang-up arrives with no tenant and enforce refuses all of them."
+  echo "  Check BEFORE enforcing: socket-api must already carry this lane's other"
+  echo "  half - grep its bundle for hangup-identity - or every hang-up arrives with"
+  echo "  no tenant and enforce refuses all of them."
 fi
 
 if [ "$MODE" = "rollback" ]; then

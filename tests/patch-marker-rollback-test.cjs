@@ -249,6 +249,23 @@ for (const [script, proof] of Object.entries(MULTI_STEP)) {
 const isMultiStep = (p) => Object.keys(MULTI_STEP).some((s) => p.replace(/\\/g, '/').endsWith(s));
 
 ok('2.0  self-rollback patchers found (positive control)', selfRollback.length > 0, true);
+
+/* Markers that must be COVERED by the walk above. Discovery is convenient and
+   silently stops covering a marker the day a script is renamed or moved, so
+   every marker whose patcher is meant to be audited here is named outright,
+   with a negative control proving the lookup can miss. */
+const REGISTERED = [
+  'MCM_C2_SOCKET_MONITOR_V1',
+  'MCM_C2_ESL_MONITOR_REACH_V1',
+  'MCM_HANGUP_TENANT_V1',
+  'MCM_HANGUP_TENANT_ESL_V1',
+];
+const walked = uniq(selfRollback.flatMap((p) => markersIn(read(p))));
+for (const m of REGISTERED) {
+  ok(`2.r  ${m}: its patcher is one of the scripts audited above`, walked.includes(m), true);
+}
+ok('2.r  CONTROL: a marker no patcher writes is NOT reported as covered',
+  walked.includes('MCM_ZZQQ_NOT_A_REAL_MARKER_V1'), false);
 for (const p of selfRollback) {
   if (isMultiStep(p)) continue;
   const text = read(p);
