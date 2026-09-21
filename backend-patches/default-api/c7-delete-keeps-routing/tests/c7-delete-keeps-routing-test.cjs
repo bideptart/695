@@ -475,6 +475,54 @@ function check(name, cond, detail) {
         otherPerson.call_forwarding.forward_calls.value === "1000");
 
     console.log("");
+    console.log("D3 -- THE ORDERING, PINNED");
+    /* The audit's mutation M2 moved the protective block back after the
+       ownership update and all 36 cases still passed, because once the nulling
+       is gone the ordering is belt-and-braces rather than load-bearing. It is
+       still what the fix says it does, so it is asserted here directly on the
+       text of the method rather than left to be inferred. */
+    const protectiveAt = fixedText.indexOf("stripExtensionFromNumberRouting");
+    /* `user_uuid: null` alone is not the anchor: CompanyLicense clears one too,
+       earlier. The DIDNumber ownership update is the one that also sets type. */
+    const ownershipAt = fixedText.indexOf('type: "P"');
+    const heldAt = fixedText.indexOf("heldNumbers");
+    check("10 the protective strip appears before the ownership update",
+        protectiveAt > 0 && ownershipAt > 0 && protectiveAt < ownershipAt,
+        `strip at ${protectiveAt}, ownership at ${ownershipAt}`);
+    check("10 and the numbers to un-own are read after the strip, so it reads mended routing",
+        heldAt > protectiveAt, `held at ${heldAt}, strip at ${protectiveAt}`);
+    check("10 both are inside the one transaction",
+        fixedText.indexOf("sequelize.transaction()") < protectiveAt
+        && fixedText.indexOf("transaction.commit()") > ownershipAt);
+    check("10 the ownership update names neither forward_call_actions nor settings",
+        !/user_uuid: null,\s*\n\s*type: "P",\s*\n\s*forward_call_actions/.test(fixedText));
+
+    /* And the end state, for completeness. Be honest about what this one does
+       and does not prove: it passes with the ordering reversed too, because
+       the model's own hook re-derives the owner when the strip writes routing.
+       That is exactly why the audit called the ordering belt-and-braces. The
+       four assertions above are what pin it; this one pins the result. */
+    const order = freshWorld();
+    order.did_numbers = [{
+        uuid: "did-closed", company_uuid: COMPANY, did_number: "13055649247",
+        user_uuid: "u-dana", type: "F", owner_type: "person", owner_uuid: "u-dana",
+        forward_call_actions: JSON.stringify({
+            call_handling: { business_hours: { type: "EXTENSION", value: "1000", label: "Dana Okafor" } },
+            condition: { operational_hours: { enabled: true, holidays: [] } },
+        }),
+        settings: JSON.stringify(numberSettings()),
+    }];
+    order.users = order.users.filter((u) => u.uuid === "u-dana");
+    await runDelete(fixedText, order);
+    const closed = numberByUuid(order, "did-closed");
+    check("10 the owner column is derived from routing the strip had already mended",
+        closed.owner_type === "none" && closed.owner_uuid === null,
+        closed.owner_type + " / " + closed.owner_uuid
+        + " -- reading the rows before the strip gives owner_type person");
+    check("10 and the record itself is intact",
+        closed.forward_call_actions !== null && closed.settings !== null);
+
+    console.log("");
     console.log("NON-VACUOUS CONTROL -- the same harness must SEE the data loss");
     let beforeText = null;
     let beforeFrom = "";
