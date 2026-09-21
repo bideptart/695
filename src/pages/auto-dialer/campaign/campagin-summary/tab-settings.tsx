@@ -149,7 +149,10 @@ const SettingsTab = ({
             {paced ? (
               <>
                 <Row label="Line ceiling">
-                  <span className="num">{num(dialer?.max_lines) || 'no ceiling'}</span>
+                  {/* A campaign saved before ceilings became mandatory may still
+                      carry 0. The engine treats that as the company ceiling, so
+                      say so rather than "no ceiling", which is no longer true. */}
+                  <span className="num">{num(dialer?.max_lines) || 'company ceiling'}</span>
                 </Row>
                 {isPredictive ? (
                   <>

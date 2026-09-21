@@ -308,6 +308,16 @@ const BillingSummary = () => {
                           ? 'Assigned; none spare'
                           : `Assigned; ${licences.spare} spare`}
                       {licences.billed !== null ? ` · ${licences.billed} on the bill` : ''}
+                      {/* The switch allows one call per licence bought, plus one
+                          spare, capped at 500 (channel_limit.py on the switch).
+                          It was never stated anywhere a customer or support
+                          could see, so a busy tone could not be explained. A
+                          licence bought a moment ago takes up to a minute to
+                          count. This is the inbound figure; campaign lines are
+                          governed by the campaign's own ceiling. */}
+                      {licences.purchased !== null
+                        ? ` · up to ${Math.min(Number(licences.purchased) + 1, 500)} incoming calls at the same time`
+                        : ''}
                     </span>
                   </div>
                 </div>

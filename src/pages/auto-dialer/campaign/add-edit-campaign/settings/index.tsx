@@ -430,7 +430,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             </div>
             <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
               <Input
-                label="Line ceiling (0 = no limit)"
+                label="Line ceiling (calls open at once; 0 on an older campaign = the company ceiling)"
                 type="number"
                 min={0}
                 max={500}

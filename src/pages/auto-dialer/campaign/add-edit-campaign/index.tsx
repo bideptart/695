@@ -141,7 +141,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     ),
     resolver: yupResolver(CAMPAIGN_SCEHAM[activeTab]),
     mode: 'onChange',
-    context: { schemaContext },
+    context: { schemaContext: schemaContext ? { ...(schemaContext as any), __isEditMode: isEditMode } : schemaContext },
   });
   const {
     trigger,
@@ -320,7 +320,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       try {
         /* The same shape the resolver is given (index.tsx `context`), so a
            conditional rule reads the same values here as it does there. */
-        await schema.validate(values, { abortEarly: false, context: { schemaContext: values } });
+        await schema.validate(values, { abortEarly: false, context: { schemaContext: { ...values, __isEditMode: isEditMode } } });
       } catch (err: any) {
         const inner: any[] = Array.isArray(err?.inner) && err.inner.length ? err.inner : [err];
         inner.forEach((validationError: any) => {

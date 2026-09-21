@@ -72,10 +72,6 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: [() => import('@/components/running-campaign-outer/my-campaigns-list-standalone')],
   },
   {
-    prefix: '/running-campaign',
-    importers: [() => import('@/pages/auto-dialer/campaign/agent-running-campaign')],
-  },
-  {
     prefix: '/activity',
     importers: [() => import('@/pages/activity/user-activity')],
   },

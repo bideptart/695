@@ -38,6 +38,10 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
     defaultValues: {
       name: '',
       description: '',
+      /* What picking this outcome DOES. Until 21 Sep 2026 a disposition was a
+         name and nothing more: "do not call again" was stored and ignored. */
+      endsLead: false,
+      addsToDnc: false,
     },
     resolver: yupResolver(DispositionSchema),
     mode: 'onChange',
@@ -74,6 +78,10 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
            Empty means it is a top-level outcome in its own right. */
         parent: data?.parent || null,
       },
+      outcome: {
+        endsLead: Boolean(data?.endsLead),
+        addsToDnc: Boolean(data?.addsToDnc),
+      },
       ...(editdata && { uuid: editdata?._id }),
     };
 
@@ -83,6 +91,9 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
   useEffect(() => {
     setValue('description', editdata?.disposition?.description);
       setValue('parent', editdata?.disposition?.parent || '');
+      /* Older outcomes carry no `outcome` block at all: both read as off. */
+      setValue('endsLead', Boolean(editdata?.outcome?.endsLead));
+      setValue('addsToDnc', Boolean(editdata?.outcome?.addsToDnc));
     setValue('name', editdata?.disposition?.name);
 
     return () => {};
@@ -161,6 +172,25 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
                   maxLength={501}
                 />
               </div>
+            </div>
+            {/* The consequences. Each is off unless the admin turns it on, so
+                nothing changes for an outcome created before this existed. */}
+            <div className="flex flex-col gap-2 pt-1">
+              <Label className="text-sm font-medium text-gray-900">When an agent picks this outcome</Label>
+              <label className="flex items-start gap-2 text-sm text-gray-800">
+                <input type="checkbox" className="mt-0.5" {...register('endsLead')} />
+                <span>
+                  <span className="font-medium">Finish with this person.</span>{' '}
+                  <span className="text-gray-500">No more attempts, in this campaign or any other.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-gray-800">
+                <input type="checkbox" className="mt-0.5" {...register('addsToDnc')} />
+                <span>
+                  <span className="font-medium">Add the number to the do-not-call list.</span>{' '}
+                  <span className="text-gray-500">Picking this outcome makes "do not call again" true.</span>
+                </span>
+              </label>
             </div>
           </div>
           <div className="justify-end flex gap-2">
