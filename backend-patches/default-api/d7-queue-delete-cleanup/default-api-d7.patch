@@ -1,103 +1,23 @@
-From 903bdf269e3a911b35b3a3ea4904753f1129ef39 Mon Sep 17 00:00:00 2001
-From: bideptart <bideptartment8976@gmail.com>
-Date: Mon, 21 Sep 2026 10:43:52 +0000
-Subject: [PATCH 1/2] D7: deleting a contact centre empties the slots that
- named it
+From 9b3c83b5157f6e8889ea174a7d9237b16b96cb6e Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 20:11:18 +0000
+Subject: [PATCH] D7: deleting a contact centre empties the slots that named it
 
-The opposite defect to C7 and D6, found by the previous builder and re-derived
-here on the live bytes and the live data of 104.194.8.181 before anything was
-changed. Those deletes destroyed too much. This one cleaned up NOTHING.
-
-campaign-api's QueueRepository.delete is
-    QueueModel.findOneAndDelete({ _id, company_uuid })
-and stops there -- a HARD delete, no tombstone, no cascade. default-api's
-removeCallQueue forwarded to it and did nothing else. So every slot that named
-the queue was left pointing at an id that no longer resolves.
-
-MEASURED ON 181, SELECT/find only, with a control of the same shape each time:
-
-  did_numbers.call_handling.business_hours .. 4 live rows name a QUEUE
-      control: the identical query for EXTENSION returns 36, and
-      JSON_SEARCH over the whole blob also returns 4, so there is no fifth
-      path hiding. closed_hours and failover exist on 0 live rows at all.
-  <tenant>.ivrs.ivr_option[] .............. 6 of 40 menus, control 19 for
-      EXTENSION. 2 of the 6 use the "<queue id>~<skill id>" form.
-  <tenant>.ivrs.generic_keys .............. 1 of 40
-  <tenant>.ivrs.settings.operational_hours  0 of 40
-  <tenant>.ring_groups .................... 0 of 44, control 2 for EXTENSION
-  Mongo queues.settings ................... 1 of 193 names another queue
-  queues.settings.routing_options (C13) ... 0 of 193; C13 is not deployed
-
-AND THE DAMAGE IS ALREADY DONE: 3 live menu keys name queues that no longer
-exist in the collection, and 95 of 627 Mongo agent rows carry a queue_uuid
-that is gone. That is this defect, on live data, today.
-
-WHAT IS BUILT
-
-  helpers/queueRemoval.ts    pure strip functions for a menu's three JSON
-      columns, a department's forward_call_actions and another queue's
-      settings -- the same shape helpers/removalRouting.ts has for a number.
-  services/QueueReferenceCleanup.ts   reads all four stores, then writes.
-  CallQueueControllerNew.removeCallQueue  calls it BEFORE the campaign-api
-      delete, and logs what was emptied.
-
-THE ORDER IS THE DESIGN, and here is exactly what it buys.
-
-  Every store is READ before any store is WRITTEN, and the queue is deleted
-  LAST. So:
-    - a read that fails aborts before anything is written and the queue is
-      still there: nothing lost, nothing dangling;
-    - a write that fails aborts before the queue is deleted: the queue is
-      still there, some slots that named it are empty, both are visible, and
-      pressing delete again finishes the job because emptying an
-      already-empty slot reports changed: false and writes nothing;
-    - "queue gone, references dangling" -- the state that exists on live data
-      today -- cannot be produced by a mid-way failure.
-
-  What it does NOT give: atomicity. Three databases, no transaction spans
-  them. If the campaign-api delete fails after the clean-up succeeded, the
-  queue survives with nothing pointing at it. Visible, repairable, and said
-  plainly in the file rather than implied.
-
-  It does not touch queue MEMBERSHIP -- Mongo agents, tiers,
-  queue_last_agents. Those are seats, not routing. The 95 orphaned agent rows
-  are a separate row and the repair report counts them.
-
-Queue ids are 24-hex Mongo ObjectIds while menus and departments are 36-char
-uuids, so nothing here writes one matcher for both. The tenant schema goes
-into SQL as an IDENTIFIER, which cannot be bound, so it is checked against
-[A-Za-z0-9_]{1,64} first and the tenant half is SKIPPED rather than guessed
-when it is not a plain name.
-
-TESTS, on 215
-
-  d7-queue-delete-cleanup-test.cjs: 54 assertions, 54 passed, exit 0. It
-  lifts the real method and the real service and runs them. Case 19 is the
-  CONTROL: the PRE-FIX method through the same harness must leave the number,
-  the menu key, the department failover and the other queue's fallback all
-  still naming the deleted queue -- and must still delete the queue. Without
-  that the other 48 prove nothing.
-
-  mutants.sh: 6 mutants, 6 killed, exit 0 with a non-mutated baseline that
-  passes. Each names the case that caught it: the "~" split, the self-write
-  exclusion, read-all-before-write-all, the delete ordering, the schema-name
-  check, and the C7 defect reintroduced on this trigger.
-
-  tsc --noEmit on default-api: 46 errors, byte-identical to the base commit.
-
-Status: CLAIMED / TESTED. No dist patcher yet -- next commit. Nothing is
-deployed, nothing has been run on 181 but SELECT and find.
+The whole lane as ONE change against 97553abac, restricted to the files this
+package ships a source twin for. The bundle beside it carries the lane's real
+commit history; this is the form a reviewer reads and `git am` applies.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 ---
  .../CallQueue/CallQueueControllerNew.ts       |  20 ++
- src/controllers/Tenant/TenantController.ts    |  24 +-
- .../Tenant/TenantDepartmentController.ts      |  23 +-
- src/helpers/queueRemoval.ts                   | 277 ++++++++++++++++++
- src/helpers/removalRouting.ts                 |  62 +++-
- src/services/QueueReferenceCleanup.ts         | 217 ++++++++++++++
- 6 files changed, 601 insertions(+), 22 deletions(-)
+ src/helpers/queueRemoval.ts                   | 271 ++++++++++++++++++
+ src/helpers/removalRouting.ts                 | 232 +++++++++++++++
+ src/helpers/routingSlots.ts                   | 106 +++++++
+ src/services/QueueReferenceCleanup.ts         | 227 +++++++++++++++
+ 5 files changed, 856 insertions(+)
  create mode 100644 src/helpers/queueRemoval.ts
+ create mode 100644 src/helpers/removalRouting.ts
+ create mode 100644 src/helpers/routingSlots.ts
  create mode 100644 src/services/QueueReferenceCleanup.ts
 
 diff --git a/src/controllers/CallQueue/CallQueueControllerNew.ts b/src/controllers/CallQueue/CallQueueControllerNew.ts
@@ -138,95 +58,12 @@ index 9f0d5c0..2bf5268 100644
              const campaignApiResponse = await CampaignApiService.callCampaignApi(
                  "queue/delete",
                  "DELETE",
-diff --git a/src/controllers/Tenant/TenantController.ts b/src/controllers/Tenant/TenantController.ts
-index 2bd6075..666b1c6 100644
---- a/src/controllers/Tenant/TenantController.ts
-+++ b/src/controllers/Tenant/TenantController.ts
-@@ -1463,15 +1463,6 @@ export default class TenantController extends BaseController {
-         const listIvr: IvrDeleteRequest = req.body;
- 
-         try {
--            // Call the tenant API using the service
--            const tenantApiResponse = await TenantApiService.callTenantApi(
--                db_name,
--                "ivr/delete", // Tenant API endpoint
--                "DELETE",
--                listIvr, // Data if it's a POST request
--                req?.auth,
--            );
--
-             const deletedIvrUuid = String(listIvr?.uuid ?? "").trim();
-             if (deletedIvrUuid) {
-                 /* D6: the same defect as C7, on a different trigger. This used
-@@ -1523,6 +1514,21 @@ export default class TenantController extends BaseController {
-                 }
-             }
- 
-+            /* The clean-up is BEFORE the delete on purpose. It used to run
-+               after, so a failed clean-up left the menu gone and the numbers
-+               pointing at a uuid that no longer resolves. This way a failure
-+               leaves the menu alive and the numbers repairable, and because
-+               emptying an already-empty slot reports changed: false, pressing
-+               delete again finishes the job without writing anything twice.
-+               It is not a transaction -- two stores, and none spans them. */
-+            const tenantApiResponse = await TenantApiService.callTenantApi(
-+                db_name,
-+                "ivr/delete", // Tenant API endpoint
-+                "DELETE",
-+                listIvr, // Data if it's a POST request
-+                req?.auth,
-+            );
-+
-             // Handle the response (pass it back to client)
-             return res.status(200).json(tenantApiResponse.data);
-         } catch (error) {
-diff --git a/src/controllers/Tenant/TenantDepartmentController.ts b/src/controllers/Tenant/TenantDepartmentController.ts
-index 6970c55..beaf6b5 100644
---- a/src/controllers/Tenant/TenantDepartmentController.ts
-+++ b/src/controllers/Tenant/TenantDepartmentController.ts
-@@ -121,15 +121,6 @@ export default class TenantDepartmentController extends BaseController {
-         const { uuid } = req.params as { uuid: string };
- 
-         try {
--            // Call the tenant API using the service
--            const tenantApiResponse = await TenantApiService.callTenantApi(
--                db_name,
--                `department/delete/${uuid}`, // Tenant API endpoint
--                "DELETE",
--                {},
--                req?.auth,
--            );
--
-             /* D6, the department instance: the same defect as C7 and as
-                ivrDelete next door. This used to set forward_call_actions to
-                NULL on every number whose business-hours slot named the
-@@ -186,6 +177,20 @@ export default class TenantDepartmentController extends BaseController {
-                 }
-             }
- 
-+            /* The clean-up is BEFORE the delete on purpose, the same as
-+               ivrDelete. A failure now leaves the department alive and the
-+               numbers repairable instead of the department gone and the
-+               numbers pointing at a uuid that no longer resolves. Pressing
-+               delete again is safe: an already-empty slot reports
-+               changed: false and is not written twice. Not a transaction. */
-+            const tenantApiResponse = await TenantApiService.callTenantApi(
-+                db_name,
-+                `department/delete/${uuid}`, // Tenant API endpoint
-+                "DELETE",
-+                {},
-+                req?.auth,
-+            );
-+
-             // Handle the response (pass it back to client)
-             return res.status(200).json(tenantApiResponse.data);
-         } catch (error) {
 diff --git a/src/helpers/queueRemoval.ts b/src/helpers/queueRemoval.ts
 new file mode 100644
-index 0000000..1026ace
+index 0000000..e3d2e9d
 --- /dev/null
 +++ b/src/helpers/queueRemoval.ts
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,271 @@
 +/* What happens to routing when a CONTACT CENTRE is deleted.
 + *
 + * C7 and D6 fixed the opposite defect: a delete that destroyed a number's
@@ -257,18 +94,18 @@ index 0000000..1026ace
 + * are never touched.
 + */
 +
++/* From routingSlots, not from removalRouting: the queue clean-up ships as NEW
++   dist files and must not make a dist patch rewrite a file the person delete
++   and the menu delete already run. */
 +import {
 +    StripResult,
 +    emptyDestinationSlot,
++    emptyHoliday,
++    isObject,
 +    parseJsonObject,
++    slotNames as names,
 +    stripRoutingOptions,
-+    targetOf,
-+} from "./removalRouting";
-+
-+const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
-+
-+const names = (slotValue: unknown, target: string): boolean =>
-+    targetOf(slotValue) !== "" && targetOf(slotValue) === target;
++} from "./routingSlots";
 +
 +/** The three JSON columns of a tenant `ivrs` row that can name a destination. */
 +export interface MenuColumns {
@@ -364,9 +201,7 @@ index 0000000..1026ace
 +            if (Array.isArray(hours.holidays)) {
 +                hours.holidays.forEach((holiday: any, index: number) => {
 +                    if (!isObject(holiday) || !names(holiday.value, wanted)) return;
-+                    holiday.value = "";
-+                    if ("name" in holiday) holiday.name = "";
-+                    if ("value_label" in holiday) holiday.value_label = "";
++                    emptyHoliday(holiday);
 +                    cleared.push(`settings.operational_hours.holidays[${index}]`);
 +                });
 +            }
@@ -417,9 +252,7 @@ index 0000000..1026ace
 +        if (Array.isArray(hours.holidays)) {
 +            hours.holidays.forEach((holiday: any, index: number) => {
 +                if (!isObject(holiday) || !names(holiday.value, wanted)) return;
-+                holiday.value = "";
-+                if ("name" in holiday) holiday.name = "";
-+                if ("value_label" in holiday) holiday.value_label = "";
++                emptyHoliday(holiday);
 +                cleared.push(`operational_hours.holidays[${index}]`);
 +            });
 +        }
@@ -460,9 +293,7 @@ index 0000000..1026ace
 +        if (Array.isArray(hours.holidays)) {
 +            hours.holidays.forEach((holiday: any, index: number) => {
 +                if (!isObject(holiday) || !names(holiday.value, wanted)) return;
-+                holiday.value = "";
-+                if ("name" in holiday) holiday.name = "";
-+                if ("value_label" in holiday) holiday.value_label = "";
++                emptyHoliday(holiday);
 +                cleared.push(`operational_hours.holidays[${index}]`);
 +            });
 +        }
@@ -505,13 +336,269 @@ index 0000000..1026ace
 +export const isSafeSchemaName = (name: unknown): boolean =>
 +    typeof name === "string" && /^[A-Za-z0-9_]{1,64}$/.test(name);
 diff --git a/src/helpers/removalRouting.ts b/src/helpers/removalRouting.ts
-index 62fab49..d1cc2b3 100644
---- a/src/helpers/removalRouting.ts
+new file mode 100644
+index 0000000..3a1fce3
+--- /dev/null
 +++ b/src/helpers/removalRouting.ts
-@@ -42,8 +42,20 @@ export interface StripResult<T> {
-     cleared: string[];
- }
- 
+@@ -0,0 +1,232 @@
++/* What happens to call routing when a person is removed.
++ *
++ * Before: any number that forwarded to the person had its WHOLE
++ * `forward_call_actions` and `settings` set to null (hours, recording, media,
++ * caller-id display - everything), and every colleague whose personal
++ * forwarding pointed at the person was silently repointed at whoever clicked
++ * delete. Both are wrong. This file removes only the one target - the removed
++ * person - and leaves everything else in the record as it was.
++ *
++ * Pure functions over the stored JSON shapes, so they can be unit tested
++ * without a database. The controller reads, calls these, and writes back only
++ * when `changed` is true.
++ *
++ * What "remove the one target" means per slot:
++ *
++ *   Number (did_numbers.forward_call_actions)
++ *     call_handling.business_hours                 -> slot emptied (type/value/label "")
++ *     call_handling.business_hours.missed_call_action -> removed
++ *     call_handling.closed_hours                   -> removed
++ *     condition.operational_hours.closed_hour_action -> slot emptied
++ *     condition.operational_hours.holidays[n]      -> that holiday's target emptied
++ *     (the same slots under a top-level operational_hours, the group shape)
++ *   An empty slot is what a freshly bought number has: "no destination set".
++ *   It is NOT replaced with voicemail, because a number has no mailbox of its
++ *   own on this switch - VOICEMAIL always needs a person's extension
++ *   (dialplan: vm_target_extension). Pointing it at somebody else's mailbox
++ *   would be inventing a destination the owner never chose.
++ *
++ *   Colleague (users.call_forwarding)
++ *     forward_calls (forward all my calls to X)    -> switched off, target emptied
++ *     incoming_calls.device_options[]              -> the entry for X removed
++ *     incoming_calls.failure_action (no answer)    -> back to the colleague's OWN voicemail
++ *     incoming_calls.closed_hour_action            -> back to the colleague's OWN voicemail
++ *   The colleague's own mailbox is the one fallback the data shape supports
++ *   honestly: it is exactly what generateCallForwarding gives a new person.
++ */
++
++/* The shared primitives now live in helpers/routingSlots.ts and are
++   re-exported here, so every existing importer keeps working. They moved so
++   the queue clean-up could use them without a dist patch having to rewrite
++   this file, which the person delete and the menu delete already run. */
++export {
++    StripResult,
++    MENU_SKILL_SEPARATOR,
++    targetOf,
++    parseJsonObject,
++    emptyDestinationSlot,
++    emptyHoliday,
++    stripRoutingOptions,
++} from "./routingSlots";
++
++import {
++    StripResult,
++    emptyDestinationSlot,
++    emptyHoliday,
++    isObject,
++    parseJsonObject,
++    slotNames as matches,
++    stripRoutingOptions,
++} from "./routingSlots";
++
++/**
++ * Remove ONE DESTINATION from a number's routing, whatever kind of thing it
++ * is. Works on a parsed object or the stored JSON string; returns the object
++ * either way (the caller stringifies).
++ *
++ * The slots hold a destination as a `{ type, value }` pair and the value is a
++ * person's extension, a menu's uuid, a department's uuid or a queue's uuid
++ * depending on the type. The matching has always been on `value` alone, so
++ * this works for any of them; the name said "extension" only because a person
++ * was the first thing that could be deleted. `stripExtensionFromNumberRouting`
++ * is kept as its old name so nothing that imports it has to change.
++ */
++export function stripTargetFromNumberRouting(
++    raw: unknown,
++    extension: string | number,
++): StripResult<Record<string, any> | null> {
++    const ext = String(extension ?? "").trim();
++    const actions = parseJsonObject(raw);
++    const cleared: string[] = [];
++    if (!actions || !ext) return { value: actions, changed: false, cleared };
++
++    const bh = actions?.call_handling?.business_hours;
++    if (isObject(bh)) {
++        if (matches(bh.value, ext)) {
++            emptyDestinationSlot(bh);
++            cleared.push("call_handling.business_hours");
++        }
++        if (isObject(bh.missed_call_action) && matches(bh.missed_call_action.value, ext)) {
++            delete bh.missed_call_action;
++            cleared.push("call_handling.business_hours.missed_call_action");
++        }
++    }
++
++    const closedHours = actions?.call_handling?.closed_hours;
++    if (isObject(closedHours) && matches(closedHours.value, ext)) {
++        delete actions.call_handling.closed_hours;
++        cleared.push("call_handling.closed_hours");
++    }
++
++    const hoursBlocks: Array<[string, any]> = [
++        ["condition.operational_hours", actions?.condition?.operational_hours],
++        ["operational_hours", actions?.operational_hours],
++    ];
++    for (const [path, hours] of hoursBlocks) {
++        if (!isObject(hours)) continue;
++        if (isObject(hours.closed_hour_action) && matches(hours.closed_hour_action.value, ext)) {
++            emptyDestinationSlot(hours.closed_hour_action);
++            cleared.push(`${path}.closed_hour_action`);
++        }
++        if (Array.isArray(hours.holidays)) {
++            hours.holidays.forEach((holiday: any, index: number) => {
++                if (isObject(holiday) && matches(holiday.value, ext)) {
++                    emptyHoliday(holiday);
++                    cleared.push(`${path}.holidays[${index}]`);
++                }
++            });
++        }
++        stripRoutingOptions(hours, ext, `${path}.`, cleared);
++    }
++
++    stripRoutingOptions(actions, ext, "", cleared);
++
++    return { value: actions, changed: cleared.length > 0, cleared };
++}
++
++export interface ForwardingOwner {
++    extension: string | number;
++    first_name?: string | null;
++    last_name?: string | null;
++}
++
++function ownVoicemail(owner: ForwardingOwner): Record<string, any> {
++    const fullName = `${owner.first_name ?? ""} ${owner.last_name ?? ""}`.trim();
++    return {
++        type: "VOICEMAIL",
++        label: fullName,
++        value: String(owner.extension),
++        name: fullName,
++        enabled: true,
++        personal: true,
++        type_label: "Send to Voicemail",
++        value_label: "Select",
++    };
++}
++
++/**
++ * Remove one extension from a colleague's personal call forwarding. `owner` is
++ * the colleague whose record this is - the fallback for "no answer" and
++ * "closed hours" is their own mailbox, never the caller's.
++ */
++export function stripExtensionFromPersonForwarding(
++    raw: unknown,
++    extension: string | number,
++    owner: ForwardingOwner,
++): StripResult<Record<string, any> | null> {
++    const ext = String(extension ?? "").trim();
++    const cf = parseJsonObject(raw);
++    const cleared: string[] = [];
++    if (!cf || !ext) return { value: cf, changed: false, cleared };
++
++    /* Never treat the owner's own extension as the removed one: a person's
++       record points at itself in several places by design. */
++    if (String(owner.extension ?? "").trim() === ext) return { value: cf, changed: false, cleared };
++
++    if (isObject(cf.forward_calls) && matches(cf.forward_calls.value, ext)) {
++        cf.forward_calls.enabled = false;
++        cf.forward_calls.value = "";
++        if ("name" in cf.forward_calls) cf.forward_calls.name = "";
++        if ("value_label" in cf.forward_calls) cf.forward_calls.value_label = "Select";
++        cleared.push("forward_calls");
++    }
++
++    const incoming = cf.incoming_calls;
++    if (isObject(incoming)) {
++        if (Array.isArray(incoming.device_options)) {
++            const before = incoming.device_options.length;
++            incoming.device_options = incoming.device_options.filter(
++                (device: any) => !(isObject(device) && matches(device.value, ext)),
++            );
++            if (incoming.device_options.length !== before) cleared.push("incoming_calls.device_options");
++        }
++        if (isObject(incoming.failure_action) && matches(incoming.failure_action.value, ext)) {
++            incoming.failure_action = ownVoicemail(owner);
++            cleared.push("incoming_calls.failure_action");
++        }
++        if (isObject(incoming.closed_hour_action) && matches(incoming.closed_hour_action.value, ext)) {
++            incoming.closed_hour_action = ownVoicemail(owner);
++            cleared.push("incoming_calls.closed_hour_action");
++        }
++    }
++
++    return { value: cf, changed: cleared.length > 0, cleared };
++}
++
++/* ---------- soft-delete window and purge ---------- */
++
++/** How long a removed person can be brought back. After this the row is purged
++    (its email and phone are freed) and it no longer appears in list-deleted. */
++export const RESTORE_WINDOW_HOURS = 72;
++
++export const TOMBSTONE_PREFIX = "deleted+";
++
++/** users.email is STRING(60) and UNIQUE, and the soft-deleted row keeps it, so
++    the address could never be used again. The purge rewrites it to something
++    that cannot collide and cannot be logged in with. Truncated to the column,
++    with the uuid fragment kept so two purged rows never share a tombstone. */
++export function tombstoneEmail(email: string, uuid: string, maxLength = 60): string {
++    const fragment = String(uuid ?? "").replace(/-/g, "").slice(0, 12) || "unknown";
++    const head = `${TOMBSTONE_PREFIX}${fragment}+`;
++    const room = Math.max(0, maxLength - head.length);
++    return head + String(email ?? "").slice(0, room);
++}
++
++export function isTombstonedEmail(email: unknown): boolean {
++    return String(email ?? "").startsWith(TOMBSTONE_PREFIX);
++}
++
++/** The old name. A person's extension is just one kind of destination. */
++export const stripExtensionFromNumberRouting = stripTargetFromNumberRouting;
++
++export function restoreDeadline(deletedAt: Date | string, hours = RESTORE_WINDOW_HOURS): Date {
++    const base = new Date(deletedAt);
++    return new Date(base.getTime() + hours * 60 * 60 * 1000);
++}
++
++export function isWithinRestoreWindow(deletedAt: Date | string | null | undefined, now = new Date(), hours = RESTORE_WINDOW_HOURS): boolean {
++    if (!deletedAt) return false;
++    const base = new Date(deletedAt);
++    if (Number.isNaN(base.getTime())) return false;
++    return restoreDeadline(base, hours).getTime() > now.getTime();
++}
+diff --git a/src/helpers/routingSlots.ts b/src/helpers/routingSlots.ts
+new file mode 100644
+index 0000000..2760330
+--- /dev/null
++++ b/src/helpers/routingSlots.ts
+@@ -0,0 +1,106 @@
++/* The primitives every "empty the slots that named this thing" job shares.
++ *
++ * They were inside helpers/removalRouting.ts, which is a file the LIVE dist
++ * already carries and which the C7 and D6 patches depend on. The queue
++ * clean-up needs the same primitives, and a dist patch that rewrote
++ * removalRouting.js to get at them would change the person-delete path as a
++ * side effect of fixing the queue-delete path. Moving them here instead means
++ * the queue patch only ADDS files and touches nothing that already runs.
++ *
++ * removalRouting.ts re-exports all of these, so nothing that imports from it
++ * has to change.
++ */
++
++export interface StripResult<T> {
++    value: T;
++    changed: boolean;
++    /** Dotted paths of the slots that were touched, for the log and the reply. */
++    cleared: string[];
++}
++
 +/* A destination can carry a skill after the target: "<uuid>~<skill id>". The
 +   switch splits on the FIRST separator and only the head is the destination
 +   (split_menu_skill in dialplan_service.py). Comparing the whole string would
@@ -524,25 +611,42 @@ index 62fab49..d1cc2b3 100644
 +    return at < 0 ? text : text.slice(0, at).trim();
 +};
 +
- const matches = (slotValue: unknown, extension: string): boolean =>
--    String(slotValue ?? "").trim() !== "" && String(slotValue ?? "").trim() === extension;
-+    targetOf(slotValue) !== "" && targetOf(slotValue) === extension;
- 
- const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
- 
-@@ -59,7 +71,7 @@ export function parseJsonObject(raw: unknown): Record<string, any> | null {
- }
- 
- /** Empty a destination slot in place, keeping keys the screens expect. */
--function emptySlot(slot: Record<string, any>): void {
++export const slotNames = (slotValue: unknown, target: string): boolean =>
++    targetOf(slotValue) !== "" && targetOf(slotValue) === target;
++
++export const isObject = (v: unknown): v is Record<string, any> =>
++    !!v && typeof v === "object" && !Array.isArray(v);
++
++export function parseJsonObject(raw: unknown): Record<string, any> | null {
++    if (isObject(raw)) return raw;
++    if (typeof raw !== "string" || !raw.trim()) return null;
++    try {
++        const parsed = JSON.parse(raw);
++        return isObject(parsed) ? parsed : null;
++    } catch {
++        return null;
++    }
++}
++
++/** Empty a destination slot in place, keeping keys the screens expect. */
 +export function emptyDestinationSlot(slot: Record<string, any>): void {
-     slot.type = "";
-     slot.value = "";
-     if ("label" in slot) slot.label = "";
-@@ -70,6 +82,45 @@ function emptySlot(slot: Record<string, any>): void {
-     if ("personal" in slot) slot.personal = false;
- }
- 
++    slot.type = "";
++    slot.value = "";
++    if ("label" in slot) slot.label = "";
++    if ("name" in slot) slot.name = "";
++    if ("extension" in slot) delete slot.extension;
++    if ("value_label" in slot) slot.value_label = "";
++    if ("type_label" in slot) slot.type_label = "";
++    if ("personal" in slot) slot.personal = false;
++}
++
++/** A holiday's target, which is a bare value rather than a {type,value} slot. */
++export function emptyHoliday(holiday: Record<string, any>): void {
++    holiday.value = "";
++    if ("name" in holiday) holiday.name = "";
++    if ("value_label" in holiday) holiday.value_label = "";
++}
++
 +/**
 + * The C13 open/closed pair, emptied in place wherever it is carried.
 + *
@@ -566,7 +670,7 @@ index 62fab49..d1cc2b3 100644
 +        if (!isObject(branch)) continue;
 +        for (const field of ["menu", "fallback"]) {
 +            const slot = branch[field];
-+            if (isObject(slot) && matches(slot.value, target)) {
++            if (isObject(slot) && slotNames(slot.value, target)) {
 +                emptyDestinationSlot(slot);
 +                cleared.push(`${path}routing_options.${half}.${field}`);
 +            }
@@ -581,46 +685,12 @@ index 62fab49..d1cc2b3 100644
 +        }
 +    }
 +}
-+
- /**
-  * Remove ONE DESTINATION from a number's routing, whatever kind of thing it
-  * is. Works on a parsed object or the stored JSON string; returns the object
-@@ -94,7 +145,7 @@ export function stripTargetFromNumberRouting(
-     const bh = actions?.call_handling?.business_hours;
-     if (isObject(bh)) {
-         if (matches(bh.value, ext)) {
--            emptySlot(bh);
-+            emptyDestinationSlot(bh);
-             cleared.push("call_handling.business_hours");
-         }
-         if (isObject(bh.missed_call_action) && matches(bh.missed_call_action.value, ext)) {
-@@ -116,7 +167,7 @@ export function stripTargetFromNumberRouting(
-     for (const [path, hours] of hoursBlocks) {
-         if (!isObject(hours)) continue;
-         if (isObject(hours.closed_hour_action) && matches(hours.closed_hour_action.value, ext)) {
--            emptySlot(hours.closed_hour_action);
-+            emptyDestinationSlot(hours.closed_hour_action);
-             cleared.push(`${path}.closed_hour_action`);
-         }
-         if (Array.isArray(hours.holidays)) {
-@@ -129,8 +180,11 @@ export function stripTargetFromNumberRouting(
-                 }
-             });
-         }
-+        stripRoutingOptions(hours, ext, `${path}.`, cleared);
-     }
- 
-+    stripRoutingOptions(actions, ext, "", cleared);
-+
-     return { value: actions, changed: cleared.length > 0, cleared };
- }
- 
 diff --git a/src/services/QueueReferenceCleanup.ts b/src/services/QueueReferenceCleanup.ts
 new file mode 100644
-index 0000000..7c00ec0
+index 0000000..f8fdaf9
 --- /dev/null
 +++ b/src/services/QueueReferenceCleanup.ts
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,227 @@
 +/* Emptying the routing slots that named a contact centre, before it goes.
 + *
 + * Deleting a queue used to clean up nothing at all: campaign-api's
@@ -669,7 +739,13 @@ index 0000000..7c00ec0
 +    stripTargetFromMenu,
 +    stripTargetFromQueueSettings,
 +} from "@/helpers/queueRemoval";
-+import { stripTargetFromNumberRouting } from "@/helpers/removalRouting";
++import * as removalRouting from "@/helpers/removalRouting";
++
++/* The LIVE compiled helper still exports only the old name. Either is taken,
++   so a rename can never stop a delete. Same guard the D6 dist blocks use. */
++const stripTargetFromNumberRouting =
++    (removalRouting as any).stripTargetFromNumberRouting
++    ?? (removalRouting as any).stripExtensionFromNumberRouting;
 +
 +export interface QueueCleanupRequest {
 +    queueId: string;
@@ -743,17 +819,22 @@ index 0000000..7c00ec0
 +    if (tenantUsable) {
 +        /* The schema name is an identifier, so it cannot be bound. It comes
 +           from the signed-in company's own row and is checked against
-+           [A-Za-z0-9_] before it gets here. */
++           [A-Za-z0-9_] before it gets here.
++
++           No `deleted_at IS NULL` here, unlike did_numbers: NONE of the 83
++           tenant schemas on 104.194.8.181 has a deleted_at column on `ivrs`
++           or on `ring_groups` (0 of 83, against a control of 83 schemas that
++           have the tables and 1 for did_numbers.deleted_at). Menus and
++           departments are hard-deleted, so there are no soft-deleted rows to
++           leave alone -- and naming the column would make every clean-up
++           throw. */
 +        const menus: any[] = await db.query(
 +            `
 +                SELECT uuid, ivr_option, generic_keys, settings
 +                FROM \`${schema}\`.\`ivrs\`
-+                WHERE deleted_at IS NULL
-+                    AND (
-+                        CAST(ivr_option AS CHAR) LIKE :needle
-+                        OR CAST(generic_keys AS CHAR) LIKE :needle
-+                        OR CAST(settings AS CHAR) LIKE :needle
-+                    )
++                WHERE CAST(ivr_option AS CHAR) LIKE :needle
++                    OR CAST(generic_keys AS CHAR) LIKE :needle
++                    OR CAST(settings AS CHAR) LIKE :needle
 +            `,
 +            { replacements: { needle: NEEDLE(queueId) }, type: QueryTypes.SELECT },
 +        );
@@ -769,7 +850,7 @@ index 0000000..7c00ec0
 +            writes.push({
 +                run: async () => {
 +                    await db.query(
-+                        `UPDATE \`${schema}\`.\`ivrs\` SET ${sets} WHERE uuid = :uuid AND deleted_at IS NULL`,
++                        `UPDATE \`${schema}\`.\`ivrs\` SET ${sets} WHERE uuid = :uuid`,
 +                        { replacements: values, type: QueryTypes.UPDATE },
 +                    );
 +                },
@@ -781,8 +862,7 @@ index 0000000..7c00ec0
 +            `
 +                SELECT uuid, forward_call_actions
 +                FROM \`${schema}\`.\`ring_groups\`
-+                WHERE deleted_at IS NULL
-+                    AND forward_call_actions IS NOT NULL
++                WHERE forward_call_actions IS NOT NULL
 +                    AND CAST(forward_call_actions AS CHAR) LIKE :needle
 +            `,
 +            { replacements: { needle: NEEDLE(queueId) }, type: QueryTypes.SELECT },
@@ -798,7 +878,7 @@ index 0000000..7c00ec0
 +                        `
 +                            UPDATE \`${schema}\`.\`ring_groups\`
 +                            SET forward_call_actions = :forward_call_actions
-+                            WHERE uuid = :uuid AND deleted_at IS NULL
++                            WHERE uuid = :uuid
 +                        `,
 +                        {
 +                            replacements: { uuid: row.uuid, forward_call_actions: payload },
@@ -838,104 +918,6 @@ index 0000000..7c00ec0
 +
 +    return report;
 +}
--- 
-2.43.0
-
-From 333fcaee14682d7d0a7e9542296b6c2c4a95102b Mon Sep 17 00:00:00 2001
-From: bideptart <bideptartment8976@gmail.com>
-Date: Mon, 21 Sep 2026 10:56:45 +0000
-Subject: [PATCH 2/2] QueueReferenceCleanup: the tenant tables have no
- deleted_at column
-
-0 of 83 tenant schemas on 104.194.8.181 have a deleted_at column on `ivrs`
-or on `ring_groups`, against a control of 83 schemas that have the tables
-and 1 for mycountrymobile_db.did_numbers.deleted_at. Naming it made every
-menu and department clean-up throw ERROR 1054, so the delete would have
-500'd on live. Menus and departments are hard-deleted; did_numbers is not,
-and still filters on the column.
-
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
----
- src/services/QueueReferenceCleanup.ts | 34 +++++++++++++++++----------
- 1 file changed, 22 insertions(+), 12 deletions(-)
-
-diff --git a/src/services/QueueReferenceCleanup.ts b/src/services/QueueReferenceCleanup.ts
-index 7c00ec0..f8fdaf9 100644
---- a/src/services/QueueReferenceCleanup.ts
-+++ b/src/services/QueueReferenceCleanup.ts
-@@ -46,7 +46,13 @@ import {
-     stripTargetFromMenu,
-     stripTargetFromQueueSettings,
- } from "@/helpers/queueRemoval";
--import { stripTargetFromNumberRouting } from "@/helpers/removalRouting";
-+import * as removalRouting from "@/helpers/removalRouting";
-+
-+/* The LIVE compiled helper still exports only the old name. Either is taken,
-+   so a rename can never stop a delete. Same guard the D6 dist blocks use. */
-+const stripTargetFromNumberRouting =
-+    (removalRouting as any).stripTargetFromNumberRouting
-+    ?? (removalRouting as any).stripExtensionFromNumberRouting;
- 
- export interface QueueCleanupRequest {
-     queueId: string;
-@@ -120,17 +126,22 @@ export async function cleanUpQueueReferences(
-     if (tenantUsable) {
-         /* The schema name is an identifier, so it cannot be bound. It comes
-            from the signed-in company's own row and is checked against
--           [A-Za-z0-9_] before it gets here. */
-+           [A-Za-z0-9_] before it gets here.
-+
-+           No `deleted_at IS NULL` here, unlike did_numbers: NONE of the 83
-+           tenant schemas on 104.194.8.181 has a deleted_at column on `ivrs`
-+           or on `ring_groups` (0 of 83, against a control of 83 schemas that
-+           have the tables and 1 for did_numbers.deleted_at). Menus and
-+           departments are hard-deleted, so there are no soft-deleted rows to
-+           leave alone -- and naming the column would make every clean-up
-+           throw. */
-         const menus: any[] = await db.query(
-             `
-                 SELECT uuid, ivr_option, generic_keys, settings
-                 FROM \`${schema}\`.\`ivrs\`
--                WHERE deleted_at IS NULL
--                    AND (
--                        CAST(ivr_option AS CHAR) LIKE :needle
--                        OR CAST(generic_keys AS CHAR) LIKE :needle
--                        OR CAST(settings AS CHAR) LIKE :needle
--                    )
-+                WHERE CAST(ivr_option AS CHAR) LIKE :needle
-+                    OR CAST(generic_keys AS CHAR) LIKE :needle
-+                    OR CAST(settings AS CHAR) LIKE :needle
-             `,
-             { replacements: { needle: NEEDLE(queueId) }, type: QueryTypes.SELECT },
-         );
-@@ -146,7 +157,7 @@ export async function cleanUpQueueReferences(
-             writes.push({
-                 run: async () => {
-                     await db.query(
--                        `UPDATE \`${schema}\`.\`ivrs\` SET ${sets} WHERE uuid = :uuid AND deleted_at IS NULL`,
-+                        `UPDATE \`${schema}\`.\`ivrs\` SET ${sets} WHERE uuid = :uuid`,
-                         { replacements: values, type: QueryTypes.UPDATE },
-                     );
-                 },
-@@ -158,8 +169,7 @@ export async function cleanUpQueueReferences(
-             `
-                 SELECT uuid, forward_call_actions
-                 FROM \`${schema}\`.\`ring_groups\`
--                WHERE deleted_at IS NULL
--                    AND forward_call_actions IS NOT NULL
-+                WHERE forward_call_actions IS NOT NULL
-                     AND CAST(forward_call_actions AS CHAR) LIKE :needle
-             `,
-             { replacements: { needle: NEEDLE(queueId) }, type: QueryTypes.SELECT },
-@@ -175,7 +185,7 @@ export async function cleanUpQueueReferences(
-                         `
-                             UPDATE \`${schema}\`.\`ring_groups\`
-                             SET forward_call_actions = :forward_call_actions
--                            WHERE uuid = :uuid AND deleted_at IS NULL
-+                            WHERE uuid = :uuid
-                         `,
-                         {
-                             replacements: { uuid: row.uuid, forward_call_actions: payload },
 -- 
 2.43.0
 

@@ -59,7 +59,15 @@ const addedByPath = (text) => {
   return byPath;
 };
 
-/* The twin copy of a path the patch names, if this package ships one. */
+/* The twin copy of a path the patch names, if this package ships one.
+ *
+ * RC2 phase 4. Where a package ships BOTH `X.ts` and `X.fixed.ts`, the `.ts` is
+ * the PRE-FIX copy - the patcher's input, kept so a test can drive the attack
+ * and watch it succeed - and the `.fixed.ts` is the twin. crm-integration-api
+ * says so in its own test (`FIXED_DEFAULT` / `PREFIX_DEFAULT`). Comparing a
+ * patch's added lines against the pre-fix copy asks whether the fix is in the
+ * file the fix was written to change, so it can only ever report drift. Both of
+ * that package's KNOWN_DRIFT lines were that, and neither was real. */
 const twinFor = (patchFile, repoPath) => {
   let dir = path.dirname(patchFile);
   for (let i = 0; i < 4; i += 1) {
@@ -67,6 +75,8 @@ const twinFor = (patchFile, repoPath) => {
       // src/controllers/X.ts in the backend repo -> <pkg>/src/controllers/X.ts here
       const stripped = repoPath.replace(/^src\//, '');
       const candidate = path.join(dir, base, stripped);
+      const fixed = candidate.replace(/\.([tj]s)$/, '.fixed.$1');
+      if (fs.existsSync(fixed)) return fixed;
       if (fs.existsSync(candidate)) return candidate;
     }
     dir = path.dirname(dir);
@@ -75,26 +85,30 @@ const twinFor = (patchFile, repoPath) => {
   return null;
 };
 
-/* KNOWN DRIFT, measured 21 September 2026 while assembling RC2, and carried as
- * an explicit list rather than as silence. Every one of these is a lane's
- * export that has fallen behind the twin the lane itself kept editing; each
- * needs its OWNING lane to re-export the bundle from a backend worktree, which
- * this repository cannot do. A pair that is fixed must be deleted from this
- * list, and this test then fails until it is -- so the list cannot outlive the
- * problem. Anything NOT on this list fails immediately. */
-const KNOWN_DRIFT = new Set([
-  'backend-patches/crm-integration-api/s2-crm-owner-scope.patch::backend-patches/crm-integration-api/src/repositories/CRMRepository.ts',
-  'backend-patches/crm-integration-api/src/repositories/CRMRepository.settings-owner-scope.patch::backend-patches/crm-integration-api/src/repositories/CRMRepository.ts',
-  'backend-patches/default-api/audit-outcome/default-api-c9-followup.patch::backend-patches/default-api/audit-outcome/src/middlewares/AuditTrail.ts',
-  'backend-patches/default-api/c14-reserved-role-names/default-api-c14.patch::backend-patches/default-api/c14-reserved-role-names/src/controllers/Roles/index.ts',
-  'backend-patches/default-api/c14-reserved-role-names/default-api-c14.patch::backend-patches/default-api/c14-reserved-role-names/src/lib/reservedRoleNames.ts',
-  'backend-patches/default-api/c5-settings-resolver/c5-settings-resolver.patch::backend-patches/default-api/c5-settings-resolver/src/services/settingsResolver.ts',
-  'backend-patches/default-api/c7-delete-keeps-routing/default-api-c7.patch::backend-patches/default-api/c7-delete-keeps-routing/src/controllers/UserController.ts',
-  'backend-patches/default-api/c7-delete-keeps-routing/default-api-c7.patch::backend-patches/default-api/c7-delete-keeps-routing/src/helpers/removalRouting.ts',
-  'backend-patches/default-api/d7-queue-delete-cleanup/default-api-d7.patch::backend-patches/default-api/d7-queue-delete-cleanup/src/helpers/queueRemoval.ts',
-  'backend-patches/default-api/d7-queue-delete-cleanup/default-api-d7.patch::backend-patches/default-api/d7-queue-delete-cleanup/src/helpers/removalRouting.ts',
-  'backend-patches/default-api/d7-queue-delete-cleanup/default-api-d7.patch::backend-patches/default-api/d7-queue-delete-cleanup/src/services/QueueReferenceCleanup.ts',
-]);
+/* KNOWN DRIFT. Eleven pairs were measured on 21 September 2026 while assembling
+ * RC2 and carried here as an explicit list rather than as silence. RC2 phase 4
+ * closed all eleven, so the list is EMPTY and every pair is now checked for
+ * real. How each one was closed:
+ *
+ *   nine pairs across five default-api packages (audit-outcome, c14, c5, c7,
+ *   d7) - re-exported from a worktree of /home/ucaas/UCAAS/mcm-repos/default-api
+ *   on host 215, with the twin's CURRENT content committed on top of the lane
+ *   branch. Each `.patch` is now ONE squashed change against the prerequisite
+ *   rather than a format-patch of the whole range: re-emitting every
+ *   intermediate commit re-emits lines a later commit replaced, which is the
+ *   drift itself.
+ *
+ *   two pairs in crm-integration-api - NOT real drift. That package ships the
+ *   PRE-FIX copy as `CRMRepository.ts` and the twin as `CRMRepository.fixed.ts`,
+ *   and `twinFor` was comparing the fix against the file the fix changes. The
+ *   mapping is fixed above. Its hand-written `.settings-owner-scope.patch` was
+ *   separately regenerated from the two twins, because its wording HAD fallen
+ *   behind.
+ *
+ * The list stays here, empty, with this note: a pair that is fixed must be
+ * deleted from it, and this test fails until it is, so it cannot outlive the
+ * problem. Anything drifting now fails immediately. */
+const KNOWN_DRIFT = new Set([]);
 const seenKnown = new Set();
 
 const drifted = [];

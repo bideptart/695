@@ -44,47 +44,35 @@ anything they can already see.
 
 --- a/src/repositories/CRMRepository.ts
 +++ b/src/repositories/CRMRepository.ts
-@@ -314,17 +314,31 @@
-     const { settings, type, id } = requestData;
-
-     // If ID is provided, update the document with that _id
-     if (id) {
-+      /* Scoped to the owner. Without companyId and createdById this findOne
-+         matched on _id and type alone, so any signed-in caller holding an
-+         integration's id could reach it — including one in another company.
-+         These are the same two keys settingsGet filters on below. */
+@@ -317,8 +317,17 @@
        const crmSettingsExist = await CRMModel.findOne({
-         _id: new mongoose.Types.ObjectId(id),
+         _id: new mongoose.Types.ObjectId(id), // âœ… Use _id
          type,
++        /* Scoped to the owner. Without these two keys the filter matched on
++           _id and type alone, so any signed-in caller holding an integration's
++           id could reach it -- including one belonging to another company. The
++           frontend hands that id back to the browser. These are the same two
++           keys settingsGet filters on four lines below. */
 +        companyId: userData.companyUuid,
 +        createdById: userData.userUuid,
        });
        if (!crmSettingsExist) {
-+        /* Deliberately the same 404 as a genuinely missing row. "Not yours" and
-+           "not there" are the same answer to someone who should not have it. */
++        /* Deliberately the same 404 as a genuinely missing row. "Not yours"
++           and "not there" are one answer to someone who should not have it. */
          throw new HttpException(
            404,
            "CRM settings record not found with given id.",
-         );
-       }
-       const crmSettings = await CRMModel.findOneAndUpdate(
+@@ -328,6 +337,13 @@
          {
-           _id: new mongoose.Types.ObjectId(id),
+           _id: new mongoose.Types.ObjectId(id), // âœ… Use _id
            type,
-+          /* The same scope again rather than trusting the findOne above. The two
-+             run as separate queries with no transaction between them, so the
-+             update must stand on its own. */
++          /* The same scope again rather than trusting the findOne above. The
++             two run as separate queries with nothing holding them together,
++             so the write must stand on its own: between the check and the
++             update the row can be moved, re-owned or deleted. This is the
++             query that actually changes another company's data. */
 +          companyId: userData.companyUuid,
 +          createdById: userData.userUuid,
          },
          {
            $set: {
-
-NOTE ON THE HUNK
-----------------
-The context lines above omit the `// <emoji> Use _id` trailing comment that the
-real file carries on both `_id:` lines, because that comment is stored
-double-encoded in the repository and pasting it through a terminal mangles it.
-Apply with `git apply --recount`, or make the four-line change by hand — it is
-two identical pairs of keys. The dist patch anchors on a regex that spans the
-comment without depending on its bytes, for the same reason.

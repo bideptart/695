@@ -1,174 +1,26 @@
-From bacf91afa13d378e6f364881f8c44a0ff5eb361b Mon Sep 17 00:00:00 2001
-From: bideptart <bideptartment8976@gmail.com>
-Date: Sun, 20 Sep 2026 10:21:25 +0000
-Subject: [PATCH 1/2] Audit trail: record what happened, not only that it
- succeeded
+From 28cd4a0412306d45c59dd5aead51dd38b24024e9 Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 20:10:14 +0000
+Subject: [PATCH] C9 follow-up: the audit trail records what happened, and
+ redacts its reason
 
-The finish listener opened with
+The whole lane as ONE change against 97553abac, restricted to the files this
+package ships a source twin for. The bundle beside it carries the lane's real
+commit history; this is the form a reviewer reads and `git am` applies.
 
-    if (res.statusCode < 200 || res.statusCode >= 300) return;
-
-so company_audit_logs held successes and nothing else. Measured on
-104.194.8.181 on 20 Sep 2026: getMediaFile hands a call recording over with
-response.redirect(), which is a 302, so in the five days 15-19 Sep nginx logged
-661 recording fetches and the table held ZERO recordings.play rows. Control:
-527 rows across 22 other actions in the same window. The same route answered
-4 x 401 and 3 x 403 and recorded none of them.
-
-The decision now lives in helpers/auditOutcome.ts, apart from Express so it can
-be tested without a request or a database: 2xx and 3xx are recorded as
-succeeded, 401 and 403 as denied, 5xx as failed, other 4xx only where a rule
-sets record_rejections. It is judged after the rule is found, so a rule can opt
-in.
-
-The two columns come FIRST - migrations/20260920120000 adds
-company_audit_logs.outcome and .status_code, and the dist patch script refuses
-to install until they exist. A denial recorded into a table with no outcome
-column is indistinguishable from a success, which is worse than not recording
-it. CompanyAuditLog declares both, because without that Sequelize silently
-drops the fields and every denial is stored as a success.
-
-An unauthenticated 401 is still not recorded here, deliberately:
-company_audit_logs.company_uuid is NOT NULL and taking the company from the URL
-would let anyone who knows a company uuid write rows into that company's log.
-Those belong in company_security_audit_logs.
-
-Three of these files (AuditLogService.ts, CompanyAuditLog.ts,
-ICompanyAuditLogAttributes.ts) were untracked and existed on one disk only.
-This commit is also their first backup.
-
-Tested: the repo's own tsc --noEmit reports the same 8 pre-existing errors as
-before, none in these files; the frontend gate in mycountrymobile-web now runs
-25 tests over the compiled dist twin, including a control that the unpatched
-file drops 302, 403 and 500 while still recording a 200.
-
-NOT deployed. The dist on 181 is byte-identical to what it was this morning,
-and the two columns do not exist yet on the live database.
-
-Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
-(cherry picked from commit a9d03da43733f35ccbbe24bac80816ef20e0f84e)
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 ---
- ...260920120000-company-audit-logs-outcome.js | 102 +++++++++
  src/helpers/auditOutcome.ts                   | 123 +++++++++++
- src/middlewares/AuditTrail.ts                 |  31 ++-
+ src/middlewares/AuditTrail.ts                 | 180 +++++++++++++++-
  src/models/CompanyAuditLog.ts                 |  65 ++++++
  .../request/ICompanyAuditLogAttributes.ts     |  42 ++++
  src/services/AuditLogService.ts               | 196 ++++++++++++++++++
- 6 files changed, 558 insertions(+), 1 deletion(-)
- create mode 100644 migrations/20260920120000-company-audit-logs-outcome.js
+ 5 files changed, 598 insertions(+), 8 deletions(-)
  create mode 100644 src/helpers/auditOutcome.ts
  create mode 100644 src/models/CompanyAuditLog.ts
  create mode 100644 src/models/request/ICompanyAuditLogAttributes.ts
  create mode 100644 src/services/AuditLogService.ts
 
-diff --git a/migrations/20260920120000-company-audit-logs-outcome.js b/migrations/20260920120000-company-audit-logs-outcome.js
-new file mode 100644
-index 0000000..c72d3c9
---- /dev/null
-+++ b/migrations/20260920120000-company-audit-logs-outcome.js
-@@ -0,0 +1,102 @@
-+"use strict";
-+
-+/* company_audit_logs: what happened, not just that something did.
-+ *
-+ * WHY THIS COMES FIRST, AND ON ITS OWN
-+ *
-+ * `middlewares/AuditTrail.ts` recorded 2xx and nothing else, so the table held
-+ * successes only. The fix lets it record redirects, refusals and server
-+ * errors. These two columns must land BEFORE that fix does: a denial written
-+ * into a table with no outcome column is indistinguishable from a success,
-+ * which is worse than not recording it at all.
-+ *
-+ * WHY `outcome` DEFAULTS TO 'succeeded'
-+ *
-+ * Every one of the rows already in the table was written under the old rule,
-+ * which recorded a 2xx and nothing else. So for existing rows "succeeded" is
-+ * not a guess - it is the only thing they could have been, and the default
-+ * states that rather than leaving 527 rows unreadable. New rows always set the
-+ * column explicitly.
-+ *
-+ * `status_code` is nullable for the opposite reason: no existing row can be
-+ * given one honestly, and NULL says "not recorded" where 200 would be a lie.
-+ *
-+ * WHY NOT AN ENUM
-+ *
-+ * VARCHAR(12), not ENUM, matching `action` above it: a new outcome word should
-+ * never need a migration before the trail can record it. The allowed set is
-+ * enforced in helpers/auditOutcome.ts, where it can be tested.
-+ *
-+ * SCOPE
-+ *
-+ * Central only. `company_audit_logs` exists in exactly one schema -
-+ * `mycountrymobile_db` - confirmed on 104.194.8.181 on 20 Sep 2026 by
-+ * `SELECT table_schema FROM information_schema.tables WHERE
-+ * table_name='company_audit_logs'`, which returned one row. This is not a
-+ * per-tenant table and this migration is not a tenant migration.
-+ *
-+ * Mirrored by AuditLogService.CREATE_TABLE_SQL, which creates the table on
-+ * first use, for the same reason the create migration is mirrored there.
-+ * Idempotent: safe to run twice.
-+ */
-+module.exports = {
-+  up: async (queryInterface, Sequelize) => {
-+    const table = "company_audit_logs";
-+
-+    const existing = await queryInterface.showAllTables();
-+    const names = existing.map((t) => (typeof t === "string" ? t : t.tableName));
-+    if (!names.includes(table)) return;
-+
-+    const columns = await queryInterface.describeTable(table);
-+
-+    if (!columns.outcome) {
-+      await queryInterface.addColumn(table, "outcome", {
-+        type: Sequelize.STRING(12),
-+        allowNull: false,
-+        defaultValue: "succeeded",
-+        /* After client_ip, before created_at, so the row reads in the order a
-+           person would tell the story. */
-+        after: "client_ip",
-+      });
-+    }
-+
-+    if (!columns.status_code) {
-+      await queryInterface.addColumn(table, "status_code", {
-+        type: Sequelize.SMALLINT.UNSIGNED,
-+        allowNull: true,
-+        after: "outcome",
-+      });
-+    }
-+
-+    /* "Show me every refusal in this company, newest first" is the question
-+       this whole change exists to answer. Without an index it is a table scan
-+       over every row the company ever wrote. */
-+    const indexes = await queryInterface.showIndex(table);
-+    const indexNames = indexes.map((i) => i.name);
-+    if (!indexNames.includes("company_audit_logs_company_outcome_time")) {
-+      await queryInterface.addIndex(table, ["company_uuid", "outcome", "created_at"], {
-+        name: "company_audit_logs_company_outcome_time",
-+      });
-+    }
-+  },
-+
-+  down: async (queryInterface) => {
-+    const table = "company_audit_logs";
-+
-+    const existing = await queryInterface.showAllTables();
-+    const names = existing.map((t) => (typeof t === "string" ? t : t.tableName));
-+    if (!names.includes(table)) return;
-+
-+    const indexes = await queryInterface.showIndex(table);
-+    if (indexes.map((i) => i.name).includes("company_audit_logs_company_outcome_time")) {
-+      await queryInterface.removeIndex(table, "company_audit_logs_company_outcome_time");
-+    }
-+
-+    const columns = await queryInterface.describeTable(table);
-+    /* Dropping these loses the recorded outcome of every row written since the
-+       middleware change. Reversible in shape, not in evidence - which is why
-+       the rollback instructions say to restore the dump, not to run this. */
-+    if (columns.status_code) await queryInterface.removeColumn(table, "status_code");
-+    if (columns.outcome) await queryInterface.removeColumn(table, "outcome");
-+  },
-+};
 diff --git a/src/helpers/auditOutcome.ts b/src/helpers/auditOutcome.ts
 new file mode 100644
 index 0000000..ca5ddb6
@@ -299,7 +151,7 @@ index 0000000..ca5ddb6
 +    return code < 100 || code > 599 ? null : code;
 +}
 diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
-index e127c1a..5f96b3c 100644
+index e127c1a..cde2a7e 100644
 --- a/src/middlewares/AuditTrail.ts
 +++ b/src/middlewares/AuditTrail.ts
 @@ -21,6 +21,8 @@ import { NextFunction, Response } from "express";
@@ -323,8 +175,115 @@ index e127c1a..5f96b3c 100644
  }
  
  const SECRET_KEY = /pass|secret|token|otp|pin\b|cvv|card|stripe|authorization|cookie|signature/i;
-@@ -105,14 +112,33 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+@@ -75,6 +82,81 @@ export const redactBody = (body: unknown): Record<string, unknown> => {
+     return out;
+ };
+ 
++/*MCM_AUDIT_REASON_REDACT_V1: a validator's message can carry the value it
++  rejected. Joi's pattern rule answers, verbatim:
++
++      "password" with value "hunter2-secret" fails to match the required
++      pattern: /^[A-Z]{12}$/
++
++  and src/middlewares/validator.ts returns error.details[0].message straight
++  through. No audited route has such a rule today -- a search for
++  (password|pin|otp|cvv|card|secret)...\.(pattern|regex)\( over src/validators/
++  finds nothing, against a control of four files that do contain pattern rules
++  -- but `changes` is redacted and `summary` was not, and the hazard is one
++  line of future code away. Three rules, in order:
++
++    1. any `with value "..."` fragment loses its value, always. The rule that
++       failed is the evidence; the value never is.
++    2. a message naming a secret-ish field is reduced to the field and the
++       fact that it was refused, and nothing else.
++    3. a message that contains any value submitted under a secret-ish key is
++       dropped entirely. That is the backstop for a message shaped in a way
++       rules 1 and 2 do not recognise.
++
++  N7 (21 Sep 2026 re-audit): rule 3 walked only the TOP level of the body, so
++  `{ user: { pin: "4821" } }` with the message "Code 4821 is not valid for this
++  account" - which neither quotes the field nor says "with value" - came
++  through verbatim. It now walks nested objects and arrays, depth- and
++  node-bounded so a large body cannot turn one audit row into a long scan. */
++const WITH_VALUE = /\bwith value\s+(?:"[^"]*"|'[^']*'|“[^”]*”|\S+)/gi;
++
++const MAX_BODY_DEPTH = 6;
++const MAX_BODY_NODES = 500;
++
++/* Every value submitted under a secret-ish key, at any depth. A key that is
++   itself secret-ish hides everything beneath it, not only its own scalars. */
++export const submittedSecrets = (body: unknown): string[] => {
++    const found: string[] = [];
++    let budget = MAX_BODY_NODES;
++    const walk = (value: unknown, depth: number, underSecret: boolean): void => {
++        if (budget <= 0 || depth > MAX_BODY_DEPTH || value === undefined || value === null) return;
++        budget -= 1;
++        if (typeof value !== "object") {
++            if (underSecret) found.push(String(value));
++            return;
++        }
++        if (Array.isArray(value)) {
++            for (const item of value) walk(item, depth + 1, underSecret);
++            return;
++        }
++        for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
++            walk(inner, depth + 1, underSecret || SECRET_KEY.test(key));
++        }
++    };
++    walk(body, 0, false);
++    return found;
++};
++
++const redactReason = (message: string, body: unknown): string => {
++    if (!message) return "";
++    let out = message.replace(WITH_VALUE, "with value [hidden]");
++
++    const named = out.match(/"([^"]{1,64})"|'([^']{1,64})'/g) || [];
++    for (const quoted of named) {
++        const field = quoted.slice(1, -1);
++        if (SECRET_KEY.test(field)) {
++            return `"${field}" was refused. The reason is not recorded, because it names a protected field.`;
++        }
++    }
++
++    for (const submitted of submittedSecrets(body)) {
++        if (submitted.length >= 3 && out.includes(submitted)) {
++            return "Refused. The reason is not recorded, because it repeated a protected value.";
++        }
++    }
++    return out;
++};
++
+ const methodMatches = (rule: AuditRule, method: string): boolean => {
+     const wanted = Array.isArray(rule.method) ? rule.method : [rule.method];
+     return wanted.map((m) => m.toUpperCase()).includes(method.toUpperCase());
+@@ -103,21 +185,70 @@ export const entityOf = (rule: AuditRule, req: IRequest): string | null => {
+  *  it decides what to record only when the response is done. */
+ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response, next: NextFunction): void => {
      if (!["POST", "PUT", "PATCH", "DELETE", "GET"].includes(req.method)) return next();
++    /*MCM_AUDIT_REASON_V1: the reason the guard gave, kept for the log.
++      "Refused" without a reason tells an administrator that something was
++      stopped and nothing about why, which is half an audit trail. Only the
++      server's own message is read - `{ message }` or `{ error: { message } }`,
++      which is what sendError and the guards answer with - never the request
++      body, and only on a 4xx or 5xx. Clipped, because summary is VARCHAR(255). */
++    let refusalReason: string | null = null;
++    const captureReason = (body: unknown): void => {
++        if (refusalReason !== null || res.statusCode < 400) return;
++        if (!body || typeof body !== "object") return;
++        const found = (body as any).message ?? (body as any).error?.message;
++        const text = redactReason(String(found ?? "").trim(), req.body);
++        if (text) refusalReason = text.length > 160 ? `${text.slice(0, 159)}…` : text;
++    };
++    /* Guarded, because a test double for a response is not Express's. */
++    if (typeof res.json === "function") {
++        const originalJson = res.json.bind(res);
++        res.json = ((body: any) => { captureReason(body); return originalJson(body); }) as typeof res.json;
++    }
++    if (typeof res.send === "function") {
++        const originalSend = res.send.bind(res);
++        res.send = ((body: any) => { captureReason(body); return originalSend(body); }) as typeof res.send;
++    }
      res.on("finish", () => {
          try {
 -            if (res.statusCode < 200 || res.statusCode >= 300) return;
@@ -356,9 +315,22 @@ index e127c1a..5f96b3c 100644
 +            });
 +            if (!decision.record) return;
              const entityUuid = entityOf(rule, req);
-             const summary =
+-            const summary =
++            const attempted =
                  typeof rule.summary === "function"
-@@ -142,6 +168,9 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+                     ? rule.summary(req)
+                     : rule.summary || `${req.method} ${(req as any).baseUrl || ""}${routePath}`;
++            /*MCM_AUDIT_REASON_V1: what was attempted, and why it was refused.
++              The attempted action is kept in full and the reason follows it, so
++              a refused row reads as one sentence. */
++            const summary =
++                decision.outcome === "succeeded" || !refusalReason
++                    ? attempted
++                    : `${attempted} — refused: ${refusalReason}`;
+             const body = req.method === "GET" ? {} : redactBody(req.body);
+             const changes: Record<string, { from: unknown; to: unknown }> = {};
+             for (const [key, value] of Object.entries(body)) changes[key] = { from: null, to: value };
+@@ -142,6 +273,9 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
                          entity_uuid: entityUuid,
                          summary: String(summary).slice(0, 255),
                          changes: Object.keys(changes).length ? changes : null,
@@ -368,6 +340,89 @@ index e127c1a..5f96b3c 100644
                      },
                  );
              })();
+@@ -156,7 +290,25 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+ 
+ const P = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+ 
+-export const PEOPLE_RULES: AuditRule[] = [
++/*MCM_AUDIT_REJECTIONS_V1: record ordinary 4xx on these rules too.
++ *
++ * 401 and 403 were already always recorded. 422 was not, and 422 is what the
++ * guards this platform actually refuses with answer: decideRoleChange,
++ * decidePersonDelete, the admin-scope check, the plan ceiling and the reserved
++ * role names all return 422 through sendError. A trail that misses them misses
++ * most of the refusals an administrator ever sees.
++ *
++ * It is switched on for the routes where an administrator CHANGES a
++ * configuration and off for the ones where an ordinary 4xx is noise - buying
++ * numbers and licences (a payment flow rejects a lot and none of it is an
++ * access decision) and opening a recording (a 404 on a file name is not a
++ * refusal; its 401 and 403 are recorded without this). */
++const NOISY_ACTIONS = ["numbers.buy", "numbers.buy.trial", "numbers.buy.complete", "people.license.buy"];
++
++const recordingRejections = (rules: AuditRule[]): AuditRule[] =>
++    rules.map((rule) => (NOISY_ACTIONS.includes(rule.action) ? rule : { ...rule, record_rejections: true }));
++
++const PEOPLE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/add-member"), action: "people.add", entity_type: "person", entity: (r) => (r.body as any)?.email, summary: (r) => `Added ${(r.body as any)?.email || "a person"}` },
+     { method: "POST", path: P("/update/:uuid?"), action: "people.update", entity_type: "person", entity: (r) => (r.params as any)?.uuid || (r.auth as any)?.uuid, summary: "Edited a person" },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "people.remove", entity_type: "person", summary: "Removed a person (restorable 72 h)" },
+@@ -168,14 +320,18 @@ export const PEOPLE_RULES: AuditRule[] = [
+     { method: "POST", path: P("/buy-license"), action: "people.license.buy", entity_type: "license", summary: "Bought licences" },
+ ];
+ 
+-export const ROLE_RULES: AuditRule[] = [
++export const PEOPLE_RULES: AuditRule[] = recordingRejections(PEOPLE_RULES_RAW);
++
++const ROLE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/upsert/:uuid?"), action: "roles.upsert", entity_type: "role", summary: (r) => `Saved role ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "roles.delete", entity_type: "role", summary: "Deleted a role" },
+     { method: "POST", path: P("/custom/upsert"), action: "roles.custom.upsert", entity_type: "role", summary: (r) => `Saved custom role ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/custom/remove/:uuid"), action: "roles.custom.delete", entity_type: "role", summary: "Deleted a custom role" },
+ ];
+ 
+-export const NUMBER_RULES: AuditRule[] = [
++export const ROLE_RULES: AuditRule[] = recordingRejections(ROLE_RULES_RAW);
++
++const NUMBER_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/create-order"), action: "numbers.buy", entity_type: "number", summary: "Bought numbers" },
+     { method: "POST", path: P("/buy-virtual-did"), action: "numbers.buy", entity_type: "number", summary: "Bought a number" },
+     { method: "POST", path: P("/buy-trial"), action: "numbers.buy.trial", entity_type: "number", summary: "Took a trial number" },
+@@ -193,16 +349,22 @@ export const NUMBER_RULES: AuditRule[] = [
+     { method: "PATCH", path: P("/:uuid"), action: "numbers.label", entity_type: "number", summary: (r) => `Labelled a number "${(r.body as any)?.did_name || ""}"` },
+ ];
+ 
+-export const NUMBER_RELEASE_RULES: AuditRule[] = [
++export const NUMBER_RULES: AuditRule[] = recordingRejections(NUMBER_RULES_RAW);
++
++const NUMBER_RELEASE_RULES_RAW: AuditRule[] = [
+     { method: "GET", path: P("/release/:uuid"), action: "numbers.release", entity_type: "number", summary: "Released a number to the pool" },
+ ];
+ 
+-export const SITE_RULES: AuditRule[] = [
++export const NUMBER_RELEASE_RULES: AuditRule[] = recordingRejections(NUMBER_RELEASE_RULES_RAW);
++
++const SITE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/upsert/:uuid?"), action: "sites.upsert", entity_type: "site", summary: (r) => `Saved location ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "sites.delete", entity_type: "site", summary: "Deleted a location" },
+ ];
+ 
+-export const DESK_PHONE_RULES: AuditRule[] = [
++export const SITE_RULES: AuditRule[] = recordingRejections(SITE_RULES_RAW);
++
++const DESK_PHONE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/add"), action: "desk-phones.add", entity_type: "desk_phone", entity: "mac_address", summary: "Added a desk phone" },
+     { method: "POST", path: P("/mine/add"), action: "desk-phones.add.self", entity_type: "desk_phone", entity: "mac_address", summary: "Added their own desk phone" },
+     { method: "POST", path: P("/bulk-add"), action: "desk-phones.add.bulk", entity_type: "desk_phone", summary: "Added desk phones from a file" },
+@@ -211,6 +373,8 @@ export const DESK_PHONE_RULES: AuditRule[] = [
+     { method: "POST", path: P("/remove"), action: "desk-phones.remove", entity_type: "desk_phone", summary: "Removed a desk phone" },
+ ];
+ 
++export const DESK_PHONE_RULES: AuditRule[] = recordingRejections(DESK_PHONE_RULES_RAW);
++
+ /* Recording access: a read, but one that must be recorded (audit row 9.10,
+    "recording access"). Only the recording kind is logged; greetings and
+    hold music are not sensitive. */
 diff --git a/src/models/CompanyAuditLog.ts b/src/models/CompanyAuditLog.ts
 new file mode 100644
 index 0000000..1661427
@@ -689,316 +744,6 @@ index 0000000..499e683
 +}
 +
 +export default AuditLogService;
--- 
-2.43.0
-
-
-From 0d3c4a8e5d9308fbb2791facced32d621ab6e17f Mon Sep 17 00:00:00 2001
-From: bideptart <bideptartment8976@gmail.com>
-Date: Mon, 21 Sep 2026 08:55:07 +0000
-Subject: [PATCH 2/2] Audit trail: record the 422 refusals too, and why the
- guard said no
-
-Follow-up to a9d03da, which is reviewed and kept. Two gaps against the
-specification for item C9, which asks for "refusals (401/403/422 from guards)
-recorded with outcome=failure, reason and the attempted action".
-
-1. 422 WAS STILL INVISIBLE. 401 and 403 were always recorded, and ordinary 4xx
-   was off unless a rule opted in -- and no rule did. 422 is what the guards on
-   this platform actually refuse with: decideRoleChange, decidePersonDelete,
-   the admin-scope check, the plan ceiling and the reserved role names all
-   answer 422 through sendError. So the refusal an administrator most often
-   meets was recorded nowhere.
-
-   record_rejections is now on for the routes where an administrator CHANGES a
-   configuration -- people, roles, numbers, number release, sites, desk phones
-   -- and off for buying numbers and licences, where a payment flow rejects a
-   lot and none of it is an access decision, and off for the recording route,
-   where a 404 on a file name is not a refusal (its 401 and 403 are recorded
-   without the flag).
-
-2. NO REASON. The row said something was refused and nothing about why, which
-   is half an audit trail. The middleware now keeps the message the guard
-   answered with and the row reads as one sentence: what was attempted, then
-   why it was refused. Only the server's own words are read -- { message } or
-   { error: { message } } -- never the request body, only on 4xx or 5xx, and
-   clipped because summary is VARCHAR(255). The wrap is guarded on
-   typeof res.json === "function" so a test double for a response cannot
-   break it.
-
-Nothing about the outcome column, the migration or the decision helper is
-changed. The migration is additive, idempotent, has a reverse, and is NOT run.
-
-tsc --noEmit: 46 errors before, 46 after, none in AuditTrail.ts. The set moved
-by one in each direction: a9d03da supplies AuditLogService.ts, whose absence
-was error 14, and that file wants helpers/auditDiff.ts, which is another of
-the uncommitted guard files of section 10.9.
-
-Status: CLAIMED. Nothing is deployed and nothing is CONFIRMED.
-
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
----
- src/middlewares/AuditTrail.ts | 74 +++++++++++++++++++++++++++++++----
- 1 file changed, 67 insertions(+), 7 deletions(-)
-
-diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
-index 5f96b3c..04c9b52 100644
---- a/src/middlewares/AuditTrail.ts
-+++ b/src/middlewares/AuditTrail.ts
-@@ -110,6 +110,29 @@ export const entityOf = (rule: AuditRule, req: IRequest): string | null => {
-  *  it decides what to record only when the response is done. */
- export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response, next: NextFunction): void => {
-     if (!["POST", "PUT", "PATCH", "DELETE", "GET"].includes(req.method)) return next();
-+    /*MCM_AUDIT_REASON_V1: the reason the guard gave, kept for the log.
-+      "Refused" without a reason tells an administrator that something was
-+      stopped and nothing about why, which is half an audit trail. Only the
-+      server's own message is read - `{ message }` or `{ error: { message } }`,
-+      which is what sendError and the guards answer with - never the request
-+      body, and only on a 4xx or 5xx. Clipped, because summary is VARCHAR(255). */
-+    let refusalReason: string | null = null;
-+    const captureReason = (body: unknown): void => {
-+        if (refusalReason !== null || res.statusCode < 400) return;
-+        if (!body || typeof body !== "object") return;
-+        const found = (body as any).message ?? (body as any).error?.message;
-+        const text = String(found ?? "").trim();
-+        if (text) refusalReason = text.length > 160 ? `${text.slice(0, 159)}…` : text;
-+    };
-+    /* Guarded, because a test double for a response is not Express's. */
-+    if (typeof res.json === "function") {
-+        const originalJson = res.json.bind(res);
-+        res.json = ((body: any) => { captureReason(body); return originalJson(body); }) as typeof res.json;
-+    }
-+    if (typeof res.send === "function") {
-+        const originalSend = res.send.bind(res);
-+        res.send = ((body: any) => { captureReason(body); return originalSend(body); }) as typeof res.send;
-+    }
-     res.on("finish", () => {
-         try {
-             /*MCM_AUDIT_OUTCOME_V1: the status is judged further down, after the
-@@ -140,10 +163,17 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
-             });
-             if (!decision.record) return;
-             const entityUuid = entityOf(rule, req);
--            const summary =
-+            const attempted =
-                 typeof rule.summary === "function"
-                     ? rule.summary(req)
-                     : rule.summary || `${req.method} ${(req as any).baseUrl || ""}${routePath}`;
-+            /*MCM_AUDIT_REASON_V1: what was attempted, and why it was refused.
-+              The attempted action is kept in full and the reason follows it, so
-+              a refused row reads as one sentence. */
-+            const summary =
-+                decision.outcome === "succeeded" || !refusalReason
-+                    ? attempted
-+                    : `${attempted} — refused: ${refusalReason}`;
-             const body = req.method === "GET" ? {} : redactBody(req.body);
-             const changes: Record<string, { from: unknown; to: unknown }> = {};
-             for (const [key, value] of Object.entries(body)) changes[key] = { from: null, to: value };
-@@ -185,7 +215,25 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
- 
- const P = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
- 
--export const PEOPLE_RULES: AuditRule[] = [
-+/*MCM_AUDIT_REJECTIONS_V1: record ordinary 4xx on these rules too.
-+ *
-+ * 401 and 403 were already always recorded. 422 was not, and 422 is what the
-+ * guards this platform actually refuses with answer: decideRoleChange,
-+ * decidePersonDelete, the admin-scope check, the plan ceiling and the reserved
-+ * role names all return 422 through sendError. A trail that misses them misses
-+ * most of the refusals an administrator ever sees.
-+ *
-+ * It is switched on for the routes where an administrator CHANGES a
-+ * configuration and off for the ones where an ordinary 4xx is noise - buying
-+ * numbers and licences (a payment flow rejects a lot and none of it is an
-+ * access decision) and opening a recording (a 404 on a file name is not a
-+ * refusal; its 401 and 403 are recorded without this). */
-+const NOISY_ACTIONS = ["numbers.buy", "numbers.buy.trial", "numbers.buy.complete", "people.license.buy"];
-+
-+const recordingRejections = (rules: AuditRule[]): AuditRule[] =>
-+    rules.map((rule) => (NOISY_ACTIONS.includes(rule.action) ? rule : { ...rule, record_rejections: true }));
-+
-+const PEOPLE_RULES_RAW: AuditRule[] = [
-     { method: "POST", path: P("/add-member"), action: "people.add", entity_type: "person", entity: (r) => (r.body as any)?.email, summary: (r) => `Added ${(r.body as any)?.email || "a person"}` },
-     { method: "POST", path: P("/update/:uuid?"), action: "people.update", entity_type: "person", entity: (r) => (r.params as any)?.uuid || (r.auth as any)?.uuid, summary: "Edited a person" },
-     { method: "DELETE", path: P("/delete/:uuid"), action: "people.remove", entity_type: "person", summary: "Removed a person (restorable 72 h)" },
-@@ -197,14 +245,18 @@ export const PEOPLE_RULES: AuditRule[] = [
-     { method: "POST", path: P("/buy-license"), action: "people.license.buy", entity_type: "license", summary: "Bought licences" },
- ];
- 
--export const ROLE_RULES: AuditRule[] = [
-+export const PEOPLE_RULES: AuditRule[] = recordingRejections(PEOPLE_RULES_RAW);
-+
-+const ROLE_RULES_RAW: AuditRule[] = [
-     { method: "POST", path: P("/upsert/:uuid?"), action: "roles.upsert", entity_type: "role", summary: (r) => `Saved role ${(r.body as any)?.name || ""}`.trim() },
-     { method: "DELETE", path: P("/delete/:uuid"), action: "roles.delete", entity_type: "role", summary: "Deleted a role" },
-     { method: "POST", path: P("/custom/upsert"), action: "roles.custom.upsert", entity_type: "role", summary: (r) => `Saved custom role ${(r.body as any)?.name || ""}`.trim() },
-     { method: "DELETE", path: P("/custom/remove/:uuid"), action: "roles.custom.delete", entity_type: "role", summary: "Deleted a custom role" },
- ];
- 
--export const NUMBER_RULES: AuditRule[] = [
-+export const ROLE_RULES: AuditRule[] = recordingRejections(ROLE_RULES_RAW);
-+
-+const NUMBER_RULES_RAW: AuditRule[] = [
-     { method: "POST", path: P("/create-order"), action: "numbers.buy", entity_type: "number", summary: "Bought numbers" },
-     { method: "POST", path: P("/buy-virtual-did"), action: "numbers.buy", entity_type: "number", summary: "Bought a number" },
-     { method: "POST", path: P("/buy-trial"), action: "numbers.buy.trial", entity_type: "number", summary: "Took a trial number" },
-@@ -222,16 +274,22 @@ export const NUMBER_RULES: AuditRule[] = [
-     { method: "PATCH", path: P("/:uuid"), action: "numbers.label", entity_type: "number", summary: (r) => `Labelled a number "${(r.body as any)?.did_name || ""}"` },
- ];
- 
--export const NUMBER_RELEASE_RULES: AuditRule[] = [
-+export const NUMBER_RULES: AuditRule[] = recordingRejections(NUMBER_RULES_RAW);
-+
-+const NUMBER_RELEASE_RULES_RAW: AuditRule[] = [
-     { method: "GET", path: P("/release/:uuid"), action: "numbers.release", entity_type: "number", summary: "Released a number to the pool" },
- ];
- 
--export const SITE_RULES: AuditRule[] = [
-+export const NUMBER_RELEASE_RULES: AuditRule[] = recordingRejections(NUMBER_RELEASE_RULES_RAW);
-+
-+const SITE_RULES_RAW: AuditRule[] = [
-     { method: "POST", path: P("/upsert/:uuid?"), action: "sites.upsert", entity_type: "site", summary: (r) => `Saved location ${(r.body as any)?.name || ""}`.trim() },
-     { method: "DELETE", path: P("/delete/:uuid"), action: "sites.delete", entity_type: "site", summary: "Deleted a location" },
- ];
- 
--export const DESK_PHONE_RULES: AuditRule[] = [
-+export const SITE_RULES: AuditRule[] = recordingRejections(SITE_RULES_RAW);
-+
-+const DESK_PHONE_RULES_RAW: AuditRule[] = [
-     { method: "POST", path: P("/add"), action: "desk-phones.add", entity_type: "desk_phone", entity: "mac_address", summary: "Added a desk phone" },
-     { method: "POST", path: P("/mine/add"), action: "desk-phones.add.self", entity_type: "desk_phone", entity: "mac_address", summary: "Added their own desk phone" },
-     { method: "POST", path: P("/bulk-add"), action: "desk-phones.add.bulk", entity_type: "desk_phone", summary: "Added desk phones from a file" },
-@@ -240,6 +298,8 @@ export const DESK_PHONE_RULES: AuditRule[] = [
-     { method: "POST", path: P("/remove"), action: "desk-phones.remove", entity_type: "desk_phone", summary: "Removed a desk phone" },
- ];
- 
-+export const DESK_PHONE_RULES: AuditRule[] = recordingRejections(DESK_PHONE_RULES_RAW);
-+
- /* Recording access: a read, but one that must be recorded (audit row 9.10,
-    "recording access"). Only the recording kind is logged; greetings and
-    hold music are not sensitive. */
--- 
-2.43.0
-
-From f368b153698f09e543d55edf8806b3fed03c1714 Mon Sep 17 00:00:00 2001
-From: bideptart <bideptartment8976@gmail.com>
-Date: Mon, 21 Sep 2026 09:49:07 +0000
-Subject: [PATCH] D2: the audit trail's reason column is redacted like the
- changes column
-
-captureReason read the response body's message on a 4xx or 5xx and wrote it
-into `summary` with no redaction at all, while `changes` beside it went through
-redactBody. The audit proved the mechanism rather than asserting it: Joi's
-pattern rule answers
-
-    "password" with value "hunter2-secret" fails to match the required
-    pattern: /^[A-Z]{12}$/
-
-and src/middlewares/validator.ts returns error.details[0].message verbatim.
-
-It leaks nothing today. A search for
-(password|pin|otp|cvv|card|secret)[^\n]*\.(pattern|regex)\( over src/validators/
-finds nothing, against a control of four files that DO contain pattern rules,
-so the search shape works and the zero is real; the one rule in
-UserValidator.ts:176 is on a money field. But it was one line of future code
-away from plaintext landing in a column every company admin can read and
-export through the Change log CSV.
-
-Three rules, in order:
-
-  1. any `with value "..."` fragment loses its value, always. The rule that
-     failed is the evidence; the value never is.
-  2. a message naming a protected field -- the same SECRET_KEY list redactBody
-     uses -- is reduced to that field and the fact of the refusal, so not even
-     the pattern that would hint at the shape survives.
-  3. a message repeating any value submitted under a protected key is dropped
-     whole. That is the backstop for a message shaped in a way rules 1 and 2
-     do not recognise. Three characters minimum, so a one-character PIN cannot
-     blank every message by coincidence.
-
-The refusals this change exists to record are untouched: "Only an administrator
-can change a person's role." still goes into the row in full.
-
-Tests: the auditor's exact reproduction, plus the three rules, plus that
-one-character guard, plus a CONTROL asserting the fixture message really does
-carry the plaintext -- without which the four cases below it prove nothing.
-18 assertions, 18 passed.
-
-tsc --noEmit: identical to the previous run.
-
-Status: CLAIMED. Nothing is deployed and nothing is CONFIRMED.
-
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
----
- src/middlewares/AuditTrail.ts | 48 ++++++++++++++++++++++++++++++++++-
- 1 file changed, 47 insertions(+), 1 deletion(-)
-
-diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
-index 04c9b52..ece5f5f 100644
---- a/src/middlewares/AuditTrail.ts
-+++ b/src/middlewares/AuditTrail.ts
-@@ -82,6 +82,52 @@ export const redactBody = (body: unknown): Record<string, unknown> => {
-     return out;
- };
- 
-+/*MCM_AUDIT_REASON_REDACT_V1: a validator's message can carry the value it
-+  rejected. Joi's pattern rule answers, verbatim:
-+
-+      "password" with value "hunter2-secret" fails to match the required
-+      pattern: /^[A-Z]{12}$/
-+
-+  and src/middlewares/validator.ts returns error.details[0].message straight
-+  through. No audited route has such a rule today -- a search for
-+  (password|pin|otp|cvv|card|secret)...\.(pattern|regex)\( over src/validators/
-+  finds nothing, against a control of four files that do contain pattern rules
-+  -- but `changes` is redacted and `summary` was not, and the hazard is one
-+  line of future code away. Three rules, in order:
-+
-+    1. any `with value "..."` fragment loses its value, always. The rule that
-+       failed is the evidence; the value never is.
-+    2. a message naming a secret-ish field is reduced to the field and the
-+       fact that it was refused, and nothing else.
-+    3. a message that contains any value submitted under a secret-ish key is
-+       dropped entirely. That is the backstop for a message shaped in a way
-+       rules 1 and 2 do not recognise. */
-+const WITH_VALUE = /\bwith value\s+(?:"[^"]*"|'[^']*'|“[^”]*”|\S+)/gi;
-+
-+const redactReason = (message: string, body: unknown): string => {
-+    if (!message) return "";
-+    let out = message.replace(WITH_VALUE, "with value [hidden]");
-+
-+    const named = out.match(/"([^"]{1,64})"|'([^']{1,64})'/g) || [];
-+    for (const quoted of named) {
-+        const field = quoted.slice(1, -1);
-+        if (SECRET_KEY.test(field)) {
-+            return `"${field}" was refused. The reason is not recorded, because it names a protected field.`;
-+        }
-+    }
-+
-+    if (body && typeof body === "object" && !Array.isArray(body)) {
-+        for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-+            if (!SECRET_KEY.test(key)) continue;
-+            const submitted = String(value ?? "");
-+            if (submitted.length >= 3 && out.includes(submitted)) {
-+                return "Refused. The reason is not recorded, because it repeated a protected value.";
-+            }
-+        }
-+    }
-+    return out;
-+};
-+
- const methodMatches = (rule: AuditRule, method: string): boolean => {
-     const wanted = Array.isArray(rule.method) ? rule.method : [rule.method];
-     return wanted.map((m) => m.toUpperCase()).includes(method.toUpperCase());
-@@ -121,7 +167,7 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
-         if (refusalReason !== null || res.statusCode < 400) return;
-         if (!body || typeof body !== "object") return;
-         const found = (body as any).message ?? (body as any).error?.message;
--        const text = String(found ?? "").trim();
-+        const text = redactReason(String(found ?? "").trim(), req.body);
-         if (text) refusalReason = text.length > 160 ? `${text.slice(0, 159)}…` : text;
-     };
-     /* Guarded, because a test double for a response is not Express's. */
 -- 
 2.43.0
 
