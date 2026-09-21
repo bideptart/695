@@ -88,25 +88,42 @@ is('1 · rings are counted at five seconds each', ringCount(30), 6);
 
 /* ============================ 2 · THE BOUNDS =========================== */
 
-is('2 · the platform bound is 5 to 120', [RING_SECONDS_MIN, RING_SECONDS_MAX], [5, 120]);
+/* AUDIT D-7. There is ONE bound now. This module used to declare 5..120 while
+   `company-ring-time.ts` declared 5..60 and clamped silently, so a value one
+   screen offered another would refuse - and `readCompanyRingTime` clamps on the
+   way IN, so a stored 90 was DISPLAYED as 60 on the band that claims to say
+   what the two editors add up to. The 60 is what the server validates and what
+   the only writer offers, so 60 is the bound, imported rather than restated. */
+
+is('2 · there is ONE bound, and it is the company editor\'s',
+  [RING_SECONDS_MIN, RING_SECONDS_MAX], [MIN_RING_SECONDS, MAX_RING_SECONDS]);
+is('2 · which is 5 to 60', [RING_SECONDS_MIN, RING_SECONDS_MAX], [5, 60]);
 is('2 · four seconds is refused', checkRingSeconds(4).ok, false);
-is('2 · so is 121', checkRingSeconds(121).ok, false);
+is('2 · so is 61', checkRingSeconds(61).ok, false);
 is('2 · and half a second', checkRingSeconds(30.5).ok, false);
-is('2 · CONTROL: 5, 60 and 120 all save',
-  [checkRingSeconds(5).ok, checkRingSeconds(60).ok, checkRingSeconds(120).ok],
+is('2 · CONTROL: 5, 30 and 60 all save',
+  [checkRingSeconds(5).ok, checkRingSeconds(30).ok, checkRingSeconds(60).ok],
   [true, true, true]);
 is('2 · a refusal says the number, not the rule name',
-  checkRingSeconds(200).message, 'Ring time cannot be more than 120 seconds.');
+  checkRingSeconds(200).message, 'Ring time cannot be more than 60 seconds.');
 
-is('2 · anything out of range clamps into it', [clampRingSeconds(1), clampRingSeconds(999)], [5, 120]);
+is('2 · anything out of range clamps into it', [clampRingSeconds(1), clampRingSeconds(999)], [5, 60]);
 is('2 · nonsense takes the safe default', clampRingSeconds('banana'), 30);
 
-/* THE DISAGREEMENT, PINNED. The company picker still stops at 60 and this
-   module does not widen it behind that screen's back. */
-is('3 · the company picker still stops at 60', [MIN_RING_SECONDS, MAX_RING_SECONDS], [5, 60]);
-is('3 · which is exactly where the advisory starts', RING_SECONDS_ADVISORY_ABOVE, 60);
-ok('3 · so 90 saves and warns', checkRingSeconds(90).ok && ringTimeAdvisory(90).length > 0);
-is('3 · CONTROL: 60 saves and says nothing', ringTimeAdvisory(60), '');
+/* 3 · THE DISAGREEMENT IS GONE, AND THAT IS WHAT IS PINNED. A value this
+   module accepts must be a value the company editor accepts, and the other way
+   round - checked across the whole range rather than at three points. */
+const everySecond = [];
+for (let seconds = 0; seconds <= 130; seconds += 1) everySecond.push(seconds);
+const disagreements = everySecond.filter(
+  (seconds) => checkRingSeconds(seconds).ok !== (seconds >= MIN_RING_SECONDS && seconds <= MAX_RING_SECONDS),
+);
+is('3 · no value is accepted by one bound and refused by the other', disagreements, []);
+is('3 · nothing in range is advisory any more', ringTimeAdvisory(60), '');
+is('3 · CONTROL: a value above the bound is refused outright, not warned about',
+  [checkRingSeconds(90).ok, ringTimeAdvisory(90)], [false, '']);
+is('3 · and a stored value can no longer be displayed as a different number',
+  clampRingSeconds(MAX_RING_SECONDS), MAX_RING_SECONDS);
 
 /* ==================== 4 · WHAT WOULD CUT THE RING SHORT ================= */
 

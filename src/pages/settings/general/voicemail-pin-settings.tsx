@@ -8,6 +8,12 @@ import { Input } from '@/components/ui/input';
 interface VoicemailPinSettingsProps {
   configured: boolean;
   minimumLength: number;
+  /* AUDIT D-1. "At least N digits - set by <office|company>." The rule had no
+     screen consumer at all: this page read the COMPANY minimum directly, so an
+     office exception - the whole of the spec's test 1 - could never reach the
+     person typing the PIN. It now comes from the one cascade, with the level
+     that set it named, because a number with no author looks like a bug. */
+  requirement?: string;
   saving: boolean;
   onSave: (pin: string) => Promise<unknown>;
   /**
@@ -23,6 +29,7 @@ const MAXIMUM_PIN_LENGTH = 10;
 export const VoicemailPinSettings = ({
   configured,
   minimumLength,
+  requirement = '',
   saving,
   onSave,
   blockedReason = null,
@@ -38,7 +45,10 @@ export const VoicemailPinSettings = ({
 
   const save = async () => {
     if (pin.length < minimumLength || pin.length > MAXIMUM_PIN_LENGTH) {
-      setError(`Use ${minimumLength} to ${MAXIMUM_PIN_LENGTH} digits for your voicemail PIN.`);
+      setError(
+        `${requirement || `At least ${minimumLength} digits.`} `
+        + `Use ${minimumLength} to ${MAXIMUM_PIN_LENGTH} digits for your voicemail PIN.`,
+      );
       return;
     }
     if (pin !== confirmation) {
@@ -90,7 +100,7 @@ export const VoicemailPinSettings = ({
     >
       <SettingRow
         label={configured ? 'Change voicemail PIN' : 'Create voicemail PIN'}
-        description={`Choose ${minimumLength} to ${MAXIMUM_PIN_LENGTH} digits. Do not reuse an easy sequence such as 1234.`}
+        description={`${requirement || `At least ${minimumLength} digits.`} Up to ${MAXIMUM_PIN_LENGTH} digits. Do not reuse an easy sequence such as 1234.`}
       >
         <div className="grid max-w-2xl gap-3 md:grid-cols-2">
           <Input

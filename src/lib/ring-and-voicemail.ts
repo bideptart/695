@@ -47,13 +47,26 @@
  */
 
 import type { ResolvedSetting } from '@/lib/settings-resolver';
+import { MAX_RING_SECONDS, MIN_RING_SECONDS } from '@/lib/company-ring-time';
 
-/** The platform bound. See the header for why 60 still matters. */
-export const RING_SECONDS_MIN = 5;
-export const RING_SECONDS_MAX = 120;
+/* ONE BOUND PER LEVEL. AUDIT D-7.
+ *
+ * This file used to declare 5..120 while `company-ring-time.ts` declared 5..60
+ * and CLAMPED SILENTLY. Two bounds on one value is how a screen saves a number
+ * another screen refuses - and worse here, `readCompanyRingTime` clamps on the
+ * way IN, so a stored 90 was DISPLAYED as 60 on the very band that claims to
+ * say "what they add up to". The 60 is the one the server validates and the
+ * one the company editor offers, so 60 is the bound, in one place, imported.
+ *
+ * Nothing on this platform can store a value above it: the only writer is the
+ * company editor, which clamps to the same constant it exports.
+ */
+export const RING_SECONDS_MIN = MIN_RING_SECONDS;
+export const RING_SECONDS_MAX = MAX_RING_SECONDS;
 
-/** Above this, one of the two reference platforms refuses the value outright. */
-export const RING_SECONDS_ADVISORY_ABOVE = 60;
+/** Above this a value is advisory. It is now the bound itself, so nothing in
+    range is advisory - kept as a name so callers need not change. */
+export const RING_SECONDS_ADVISORY_ABOVE = MAX_RING_SECONDS;
 
 /** A phone rings about once every five seconds, which is how people count it. */
 export const SECONDS_PER_RING = 5;
@@ -140,10 +153,22 @@ export const checkRingSeconds = (value: unknown): RingTimeVerdict => {
   return { ok: true, message: '' };
 };
 
-/** A value that saves but that one reference platform would refuse. */
+/**
+ * A value that SAVES but that is worth a word of warning.
+ *
+ * AUDIT D-7. This warned from 61 upwards while `checkRingSeconds` accepted up
+ * to 120 — the two halves of a single disagreement. With one bound, anything a
+ * warning would cover is now REFUSED, and a refusal is not an advisory: saying
+ * "many callers hang up first" about a number the save will reject tells the
+ * person the wrong thing to fix. So a refused value gets no advisory, and
+ * `checkRingSeconds` is the one that speaks. It returns "" for everything
+ * today, and stays here as the seam for the day a level offers a longer range.
+ */
 export const ringTimeAdvisory = (value: unknown): string => {
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= RING_SECONDS_ADVISORY_ABOVE) return '';
+  if (!Number.isFinite(n)) return '';
+  if (n > RING_SECONDS_MAX) return '';
+  if (n <= RING_SECONDS_ADVISORY_ABOVE) return '';
   return `Most phone systems stop at ${RING_SECONDS_ADVISORY_ABOVE} seconds. Longer than that, many callers hang up first.`;
 };
 
