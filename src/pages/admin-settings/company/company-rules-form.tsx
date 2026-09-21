@@ -306,12 +306,7 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
         </div>
       )}
 
-      {/* The country list is enforced by the switch (Company > Calling) but that
-          section was taken off the Company menu at a customer's request, twice,
-          so it had become unreachable from the product - the only way in was a
-          typed URL (14 Sep 2026). A link here keeps the menu as the customer
-          asked and still gives an admin a way to the page. Rules tab only:
-          greetings have nothing to do with it. */}
+      {/* Shortcut to the Calling tab, which is where the country list is set. Rules tab only. */}
       {isRules && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700 mb-3">
           <span className="font-semibold text-gray-900">Calling other countries</span> — which

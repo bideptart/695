@@ -1501,7 +1501,11 @@ export const router = createBrowserRouter([
             path: 'billing',
             id: 'billing',
             children: [
-              { index: true, element: <BillingSummary /> },
+              {
+                /* Admin-only like every section below: it is the company's money. */
+                index: true,
+                element: <ProtectedRoute element={<BillingSummary />} guard={{ adminOnly: true }} />,
+              },
               ...BILLING_SECTIONS.map((section) => ({
                 path: section.path,
                 element: (
