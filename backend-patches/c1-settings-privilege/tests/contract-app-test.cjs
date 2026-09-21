@@ -1,9 +1,38 @@
 #!/usr/bin/env node
-/* The server contract, on a REAL in-process Express app, with only the DB stubbed.
+/* The server contract, on a real in-process Express app.
  *
- * Every handler below is the one the router mounts. Nothing is re-implemented:
- * the rules come from the compiled sources this package ships, and the only
- * things replaced are the two data stores (MySQL / MongoDB) and tenant-api.
+ * READ THIS BEFORE READING THE GREEN TICKS. N-3 in
+ * docs/REAUDIT-SECURITY-2026-09-21.md. The header here used to say "Every
+ * handler below is the one the router mounts. Nothing is re-implemented." THAT
+ * WAS NOT TRUE, and this file now says so instead of implying otherwise.
+ *
+ * WHAT THIS ACTUALLY IS. `buildApp` below is an Express app written INSIDE this
+ * test, with its own copies of `checkRoleFitsGroup`, `isQueueIdLike`,
+ * `deviceKind` and the route handlers. It holds 23 status/refusal decision
+ * points. The app is real; the handlers are a REPLICA. That is a weaker class
+ * of evidence than `settings-privilege-test.cjs`, which drives the real live
+ * compiled UserController, and than `recordings-scope-test.cjs`, which lifts the
+ * real handlers out of the patched result. Three evidence classes; this is the
+ * third, and the README must not give all three the same voice.
+ *
+ * WHAT WAS DONE ABOUT IT HERE, AND WHAT WAS NOT. The drift guard in section 0
+ * was five string matches, one of which occurred ZERO times in the shipped
+ * source. It now pins every refusal sentence the replica can answer with -
+ * fifteen of them - against `d1-settings-privilege.patch`, plus the structural
+ * rules and the route lines, so the replica cannot drift from the shipped
+ * wording without this failing.
+ *
+ * THAT IS A MITIGATION, NOT THE FIX. The fix N-3 asks for is to mount the
+ * SHIPPED handlers with only the DB layer stubbed. It is NOT done, and here is
+ * exactly why rather than a vague note: the membership handlers exist in this
+ * package only as TypeScript in `d1-settings-privilege.patch`
+ * (`src/controllers/MembershipController.ts`, `src/services/
+ * MembershipRoleService.ts`, `src/routers/membershipRoute.ts`). The package
+ * ships ONE transpiled module, `payload/settingsPrivilege.js`. Transpiling the
+ * rest needs the backend repository's own tsconfig, its `@/` path aliases and
+ * its sequelize/express dependencies, none of which are resolvable from this
+ * worktree. Until those are compiled into the package, mounting them is not
+ * possible here. **N-3 stays OPEN.**
  *
  * Every refusal has an ALLOWED pair beside it. A 403 on its own only proves the
  * endpoint is broken.
@@ -48,8 +77,10 @@ const PATCH = path.join(__dirname, "..", "d1-settings-privilege.patch");
 if (!fs.existsSync(PATCH)) { console.error(`REFUSED: ${PATCH} missing.`); process.exit(2); }
 const patchText = fs.readFileSync(PATCH, "utf8");
 
-/* Pin the test to the real source: if the rule moves, this fails rather than
-   quietly testing a copy that no longer matches the server. */
+/* Pin the replica to the real source: if a rule or a sentence moves, this fails
+   rather than quietly testing a copy that no longer matches the server. The
+   five structural needles are the rules; the fifteen below them are every
+   refusal sentence this replica can answer with. */
 console.log("\n§0  drift guard — these rules are the ones the server ships");
 for (const needle of [
     'if (wanted === "supervisor" && !SUPERVISABLE_GROUP_TYPES.includes(type))',
@@ -58,6 +89,35 @@ for (const needle of [
     'membershipRoute.post("/role", auth, RequireAdminRole, AuditTrail(MEMBERSHIP_RULES), catchErrors(Main.setRole))',
     'metaRoute.get("/role-model", auth, catchErrors(Main.roleModel))',
 ]) ok(`0.  source has: ${needle.slice(0, 54)}`, patchText.includes(needle), true);
+
+/* Every sentence the replica below can refuse with. Each one is checked against
+   the shipped source, so a wording change on the server fails here instead of
+   leaving the replica saying something nobody ships. */
+for (const sentence of [
+    "A member is a person or a room.",
+    "A role on a group is Admin, Operator, Supervisor, or none.",
+    "Say whether supervisors may change duty here: true or false.",
+    "Supervisor belongs to a contact centre or a coaching team. A department has an admin and operators.",
+    "That contact centre is not one of yours.",
+    "That group is not one of yours.",
+    "That group's members could not be reached.",
+    "That handset belongs to a person, so give the person the role, not the handset.",
+    "That is not a contact centre we recognise.",
+    "That is not a group we recognise.",
+    "That is not a kind of group we have. Choose an office, a department, a contact centre or a coaching team.",
+    "That is not a person we recognise.",
+    "That is not a room phone we recognise.",
+    "That person is not in this group.",
+    "That room is not in this group.",
+]) ok(`0.  the server ships this wording: ${sentence.slice(0, 44)}`, patchText.includes(sentence), true);
+
+/* THE ONE THE RE-AUDIT NAMED, kept visible rather than deleted. It occurs ZERO
+   times in the shipped source because it is this test's stand-in for the
+   RequireAdminRole middleware, which this package does NOT ship. Asserting 0
+   states that out loud; asserting 1 would have been a lie and deleting it would
+   have hidden the gap. */
+ok("0.  KNOWN GAP: 'Only an administrator can do that.' is this test's stand-in for RequireAdminRole, which this package does not ship",
+    patchText.includes("Only an administrator can do that."), false);
 ok("0.  CONTROL an invented line is not found", patchText.includes("zzqq_invented_contract_line"), false);
 
 /* The membership rule, exactly as src/services/MembershipRoleService.ts has it. */
