@@ -33,7 +33,7 @@ import { type FC, useId } from 'react';
 import CustomSelect from '@/components/custom/custom-select';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { VOICEMAIL_SENTENCES, VOICEMAIL_LISTEN_KEY } from '@/lib/voicemail-grants';
-import { listenControls } from '@/lib/voicemail-listen-capability';
+import { LISTEN_PENDING_LABEL, listenControls } from '@/lib/voicemail-listen-capability';
 
 export interface WhoMayListenProps {
   /** The people already named, as the select's own value shape. */
@@ -72,9 +72,18 @@ export const WhoMayListen: FC<WhoMayListenProps> = ({
   return (
     <section className="flex flex-col gap-2" aria-labelledby={`${id}-heading`}>
       <div className="flex flex-col gap-1">
-        <h4 id={`${id}-heading`} className="text-sm font-semibold text-gray-900">
-          Who may listen
-        </h4>
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 id={`${id}-heading`} className="text-sm font-semibold text-gray-900">
+            Who may listen
+          </h4>
+          {/* The short form of the same truth, beside the heading, so somebody
+              scanning the dialog sees it without reading the note. */}
+          {controls.listenerListReadOnly ? (
+            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium leading-none text-amber-900">
+              {LISTEN_PENDING_LABEL}
+            </span>
+          ) : null}
+        </div>
         <p className="text-sm text-gray-700">
           {`Setting up ${ownerNoun} and listening to its messages are two different permissions. Only the people named here may play them back.`}
         </p>
