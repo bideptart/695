@@ -165,6 +165,59 @@ export const localClock = (at: Date, timezone: string | null): LocalClock | null
   }
 };
 
+/* How far ahead of UTC a named zone is at a given instant, in minutes. */
+export const zoneOffsetMinutes = (at: Date, timezone: string | null): number | null => {
+  const clock = localClock(at, timezone);
+  if (!clock) return null;
+  const asUtc = Date.UTC(clock.year, clock.month - 1, clock.day) + clock.minutes * 60_000;
+  return Math.round((asUtc - at.getTime()) / 60_000);
+};
+
+const WALL_CLOCK = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/;
+
+/* The instant at which a named zone's wall clock reads the given local time.
+ *
+ * A `datetime-local` input yields a bare wall-clock string with no zone, and
+ * `new Date(...)` on it silently means "in the browser's zone". An admin in
+ * Mumbai testing a New York office is then asking about a different moment
+ * than the one they typed. This reads the string in the OBJECT's zone instead.
+ *
+ * The two awkward days of the year are handled the way a calendar does: a time
+ * inside a spring-forward gap does not exist, so the clock jumps past it, and a
+ * time inside an autumn overlap happens twice, so the first one is taken.
+ */
+export const wallClockToInstant = (wall: any, timezone: string | null): Date | null => {
+  const match = WALL_CLOCK.exec(String(wall ?? '').trim());
+  if (!match) return null;
+  const [year, month, day, hour, minute] = match.slice(1, 6).map(Number);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
+  const asIfUtc = Date.UTC(year, month - 1, day, hour, minute);
+  if (!isKnownTimezone(timezone)) return new Date(asIfUtc);
+
+  const wanted = Date.UTC(year, month - 1, day) + (hour * 60 + minute) * 60_000;
+  const reproduces = (candidate: Date): boolean => {
+    const clock = localClock(candidate, timezone);
+    if (!clock) return false;
+    return Date.UTC(clock.year, clock.month - 1, clock.day) + clock.minutes * 60_000 === wanted;
+  };
+
+  const firstOffset = zoneOffsetMinutes(new Date(asIfUtc), timezone);
+  if (firstOffset === null) return new Date(asIfUtc);
+  const first = new Date(asIfUtc - firstOffset * 60_000);
+  const secondOffset = zoneOffsetMinutes(first, timezone);
+  if (secondOffset === null || secondOffset === firstOffset) return first;
+  const second = new Date(asIfUtc - secondOffset * 60_000);
+
+  const firstWorks = reproduces(first);
+  const secondWorks = reproduces(second);
+  /* Both work: the hour ran twice, so take the earlier of them. */
+  if (firstWorks && secondWorks) return new Date(Math.min(first.getTime(), second.getTime()));
+  if (firstWorks) return first;
+  if (secondWorks) return second;
+  /* Neither works: the clock skipped this time, so land just past the gap. */
+  return new Date(Math.max(first.getTime(), second.getTime()));
+};
+
 export const isKnownTimezone = (timezone: any): boolean => {
   const name = String(timezone ?? '').trim();
   if (!name) return false;

@@ -38,6 +38,8 @@ import { requiredString } from '@/lib/schema';
 import { useGetIVR, useGetSite } from '@/hooks/common';
 import OpenClosedRouting from '@/components/custom/open-closed-routing';
 import { initialRoutingOptions, readRoutingOptions } from '@/lib/routing-options';
+import { closedHoursControls, legacyActionFromRouting } from '@/lib/routing-capability';
+import { useRoutingOptionsCapability } from '@/hooks/use-routing-capability';
 import { dedupeMembers } from '@/lib/queue-members';
 
 const baseValueSchema = yup.object({
@@ -343,6 +345,10 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
     setValue('timeout', seeded, { shouldValidate: true });
   }, [companyDefaults, isEdit, formInstance, setValue]);
 
+  /* C13: which closed-hours control this screen may show. Same rule as the
+     office and the contact centre. */
+  const closedHours = closedHoursControls(useRoutingOptionsCapability());
+
   /* C13: what a closed-hours configuration may point at. Menus come from the
      real list, so "hears a menu" is never a control with nothing behind it. */
   const { data: ivrMenus = [] } = useGetIVR();
@@ -373,23 +379,28 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
           data={{ settings: forward_call_actions }}
           customClass="min-h-0"
           origin="department"
-          closedHoursOwnedElsewhere
+          closedHoursOwnedElsewhere={!closedHours.legacyPickerVisible}
         />
-        {/* C13: the closed-hours behaviour as a thing to set, not an absence. */}
-        <OpenClosedRouting
-          objectType="department"
-          objectId={rowData?.uuid || 'new'}
-          hours={watch('settings.operational_hours')}
-          timezone={watch('settings.operational_hours.regional.timezone.value')}
-          value={watch('routing_options')}
-          onChange={(next) => setValue('routing_options', next, { shouldDirty: true })}
-          operatorOptions={(watch('members') || []).map((member: any) => ({
-            label: `${member?.label || member?.name || member?.value} (${member?.value})`,
-            value: String(member?.value || ''),
-          }))}
-          destinationOptions={departmentDestinations}
-          menuOptions={departmentMenus}
-        />
+        {/* C13: the closed-hours behaviour as a thing to set, not an absence.
+            Read-only, behind its own label, until the server reads it. */}
+        {closedHours.panelVisible ? (
+          <OpenClosedRouting
+            objectType="department"
+            objectId={rowData?.uuid || 'new'}
+            hours={watch('settings.operational_hours')}
+            timezone={watch('settings.operational_hours.regional.timezone.value')}
+            value={watch('routing_options')}
+            onChange={(next) => setValue('routing_options', next, { shouldDirty: true })}
+            operatorOptions={(watch('members') || []).map((member: any) => ({
+              label: `${member?.label || member?.name || member?.value} (${member?.value})`,
+              value: String(member?.value || ''),
+            }))}
+            destinationOptions={departmentDestinations}
+            menuOptions={departmentMenus}
+            readOnly={closedHours.panelReadOnly}
+            note={closedHours.note}
+          />
+        ) : null}
       </div>
     ),
     [DEPARTMENT_TAB_CONSTANT.ADD_MEMBER]: <AddMembers />,
@@ -414,6 +425,15 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
        collapsed the whole group to one person whenever the people list came
        back under the other id spelling and every member's was blank. */
     const uniqueMembers = dedupeMembers(members);
+    /* C13. Normalised, never the raw form value: configuring only the Closed
+       half used to persist a junk Open half. Written only once the server says
+       it reads the field. */
+    const c13 = closedHours.writesRoutingOptions
+      ? readRoutingOptions(routing_options)
+      : null;
+    /* Dual-write, so rolling the switch patch back cannot leave this group
+       with no closed-hours behaviour at all. */
+    const c13Legacy = c13 && closedHours.writesLegacyAction ? legacyActionFromRouting(c13) : null;
     const payload = {
       site: JSON.stringify(site),
       forward_call_actions: {
@@ -424,7 +444,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
             ? getHolidaysPayload(settings?.operational_hours.holidays)
             : [],
           regional: settings?.operational_hours?.regional,
-          closed_hour_action: {
+          closed_hour_action: c13Legacy || {
             type: settings?.operational_hours?.closed_hour_action?.type?.value,
             value: settings?.operational_hours?.closed_hour_action?.value?.value,
             enabled: settings?.operational_hours?.closed_hour_action?.enabled,
@@ -433,9 +453,9 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
             value_label: settings?.operational_hours?.closed_hour_action?.value?.label,
           },
         },
-        /* C13. Omitted entirely when the admin has set neither side, so a group
-           that never opens this screen is stored exactly as it is today. */
-        ...(readRoutingOptions(routing_options) ? { routing_options } : {}),
+        /* Omitted entirely when the admin has set neither side, so a group that
+           never opens this screen is stored exactly as it is today. */
+        ...(c13 ? { routing_options: c13 } : {}),
         recording: settings?.recording,
         display_number: {
           incoming: settings?.display_number?.incoming,

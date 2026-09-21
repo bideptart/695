@@ -52,6 +52,8 @@ import DispositionModal from '@/pages/auto-dialer/dispositions/add-edit-disposit
 import { callForwardingOptions } from '@/components/custom/forwarding-actions';
 import OpenClosedRouting from '@/components/custom/open-closed-routing';
 import { initialRoutingOptions, readRoutingOptions } from '@/lib/routing-options';
+import { closedHoursControls, legacyActionFromRouting } from '@/lib/routing-capability';
+import { useRoutingOptionsCapability } from '@/hooks/use-routing-capability';
 import { useGetIVR } from '@/hooks/common';
 import '@/components/mcm/mcm-page.css';
 
@@ -165,6 +167,11 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
   });
 
   const { settings = {} } = queueDetails || {};
+
+  /* C13: which closed-hours control this screen may show. Until the server
+     reports it reads routing_options the legacy picker stays authoritative and
+     the panel below is a read-only preview. One rule, three editors. */
+  const closedHours = closedHoursControls(useRoutingOptionsCapability());
 
   /* C13: what a queue's open and closed configurations may point at. Menus come
      from the real list, so "hears a menu" is never a control with nothing
@@ -600,12 +607,25 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
        Checked against the live data when this was written: all eight stored keys are
        rebuilt, so today this changes nothing. It is here so the next key added does
        not have to be lost first to be noticed. */
-    /* C13. Written only when the admin has actually configured a side, so the
-       193 queues that have never opened this panel are stored as they are now.
-       It replaces the old closed_hour_action as the source of truth, and the
-       hours dialog no longer offers that field on this screen. */
+    /* C13. Written only once the server says it reads the field, and only when
+       the admin has actually configured a side, so the 193 queues that have
+       never opened this panel are stored exactly as they are now. The legacy
+       closed_hour_action above is written alongside it, not instead of it: the
+       generator still falls back to that field, so rolling the switch patch
+       back must not leave a queue with no closed-hours behaviour at all. */
     const c13 = readRoutingOptions(watch('routing_options'));
-    if (c13) (settings as any).routing_options = c13;
+    if (closedHours.writesRoutingOptions && c13) {
+      (settings as any).routing_options = c13;
+      if (closedHours.writesLegacyAction) {
+        const legacy = legacyActionFromRouting(c13);
+        if (legacy) {
+          (settings as any).operational_hours = {
+            ...(settings as any).operational_hours,
+            closed_hour_action: legacy,
+          };
+        }
+      }
+    }
 
     const storedSettings = (queueInfo as any)?.settings ?? {};
     const rebuiltKeys = new Set(Object.keys(settings));
@@ -929,20 +949,25 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
                   customClass="min-h-0"
                   data={{ settings }}
                   origin="queue"
-                  closedHoursOwnedElsewhere
+                  closedHoursOwnedElsewhere={!closedHours.legacyPickerVisible}
                 />
-                {/* C13: the closed-hours behaviour as a thing to set and test. */}
-                <OpenClosedRouting
-                  objectType="contact_centre"
-                  objectId={queueInfo?._id || 'new'}
-                  hours={watch('settings.operational_hours')}
-                  timezone={watch('settings.operational_hours.regional.timezone.value')}
-                  value={watch('routing_options')}
-                  onChange={(next) => setValue('routing_options', next, { shouldDirty: true })}
-                  operatorOptions={queueOperatorOptions}
-                  destinationOptions={queueDestinationOptions}
-                  menuOptions={queueMenuOptions}
-                />
+                {/* C13: the closed-hours behaviour as a thing to set and test.
+                    Read-only, behind its own label, until the server reads it. */}
+                {closedHours.panelVisible ? (
+                  <OpenClosedRouting
+                    objectType="contact_centre"
+                    objectId={queueInfo?._id || 'new'}
+                    hours={watch('settings.operational_hours')}
+                    timezone={watch('settings.operational_hours.regional.timezone.value')}
+                    value={watch('routing_options')}
+                    onChange={(next) => setValue('routing_options', next, { shouldDirty: true })}
+                    operatorOptions={queueOperatorOptions}
+                    destinationOptions={queueDestinationOptions}
+                    menuOptions={queueMenuOptions}
+                    readOnly={closedHours.panelReadOnly}
+                    note={closedHours.note}
+                  />
+                ) : null}
               </div>
             </TabsContent>
             <TabsContent value={TAB_CONSTANT.GREETING_NOTIFICATION} className="mt-0 min-h-0 flex-1">
