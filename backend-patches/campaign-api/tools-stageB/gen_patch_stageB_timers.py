@@ -8,7 +8,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RAW = (HERE / "stageB-campaign-live-index.js").read_text(encoding="utf-8")
 MODULE = (HERE / "stageB-repo-module.js").read_text(encoding="utf-8")
-OUT = Path("/root/mycountrymobile-web/.claude/worktrees/agent-a6a45d4726f7bdcfb/backend-patches/campaign-api/patch_stageB_timers.py")
+# AUDIT D-A8: this was an absolute path into an agent worktree that no longer
+# exists, so regenerating the patcher wrote somewhere nobody would look. It is
+# derived from this file's own location now, which is where the patcher lives.
+OUT = HERE.parent / "patch_stageB_timers.py"
 
 def esc(s: str) -> str:
     # webpack writes eval strings with JSON escaping, non-ASCII as \\uXXXX.
