@@ -120,6 +120,13 @@ They run **together**. Only Part 1 must finish first, and there are four
 hand-offs to schedule. The full answer, with the reasoning, is in
 `docs/LAUNCH-SEQUENCING.md`.
 
+**The public marketing website is owned by the owner** (confirmed 21 September).
+It is not in this repository, so it has its own short brief —
+`docs/launch-briefs/PART-05A-public-website.md` — for whoever already maintains
+the site, not for one of the ten development companies. **It also raises a
+decision nobody had surfaced: the product is white-labelled across at least two
+brands, and which brand launches changes what every team tests.**
+
 **Correction to this plan, 21 September:** I ranked **Get Started connected to
 the website** too low. Board row Q-3 calls onboarding "secondary", which was
 right when the goal was expanding existing customers — **launching reverses
@@ -135,6 +142,7 @@ PART-02-backup-redundancy.md     PART-07-pbx-webrtc.md
 PART-03-security.md              PART-08-campaigns-compliance.md
 PART-04-testing-qa.md            PART-09-billing.md
 PART-05-superadmin.md            PART-10-ai-reporting-crm.md
+PART-05A-public-website.md       (owner's own site — not a dev team)
 ```
 
 ---
