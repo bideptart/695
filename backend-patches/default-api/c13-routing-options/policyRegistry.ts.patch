@@ -1,0 +1,34 @@
+Subject: C13: let an office policy carry routing_options beside its schedule
+
+The office API accepts a fixed set of root keys per section. `routing_options`
+is not among them, so an open and a closed configuration cannot be saved
+against an office at all - the save is refused 400 before the transaction
+opens.
+
+This adds one string to one array. `regional` stays refused, so the location
+record remains the only owner of the office clock, and the generic JSON shape
+guard still runs over the new key.
+
+NOTE ON PROVENANCE. `src/services/policyRegistry.ts` does NOT exist in the
+default-api checkout at /home/ucaas/UCAAS/mcm-repos/default-api, in its working
+tree or in its git history - the office-policy service source is not in that
+repo. The only source copy on 215 is the one a previous lane shipped into this
+frontend repo, and this diff is against that copy:
+
+    backend-patches/central-office-policy/default-api/src/services/policyRegistry.ts
+
+That is the same class of problem as section 6 §10.9 (guard code production
+depends on that is not committed) and it is why there is no git bundle in this
+package. The dist patcher beside this file is the deliverable that can actually
+be run.
+
+--- a/src/services/policyRegistry.ts
++++ b/src/services/policyRegistry.ts
+@@ -155,7 +155,7 @@
+     operational_hours: contract(
+         "operational_hours",
+         ["business_hours"],
+-        ["type", "value", "holidays", "closed_hour_action"],
++        ["type", "value", "holidays", "closed_hour_action", "routing_options"],
+     ),
+ };

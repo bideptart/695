@@ -6,7 +6,7 @@
  * safely work on different rules at the same time.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -57,6 +57,8 @@ import {
   type OfficePolicySection,
 } from '@/lib/site-policy-api';
 import { siteList } from '@/services/api';
+import OpenClosedRouting from '@/components/custom/open-closed-routing';
+import { useGetIVR } from '@/hooks/common';
 
 const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   voicemail_pin: 'voicemail',
@@ -65,6 +67,15 @@ const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   ai_call_monitoring: 'ai_call_monitoring',
   display_number: 'display_number',
   operational_hours: 'business_hours',
+};
+
+const SECTION_NAME: Record<OfficePolicySection, string> = {
+  voicemail_pin: 'Voicemail to text',
+  recording: 'Call recording',
+  transcription: 'Call transcription',
+  ai_call_monitoring: 'AI call monitoring',
+  display_number: 'Displayed number',
+  operational_hours: 'Opening hours',
 };
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value ?? {}));
@@ -192,12 +203,24 @@ const OfficePolicy = () => {
     enabled: Boolean(locationId),
   });
 
+  /* C13: an office has no member list of its own, so both halves of its routing
+     point at menus and the company's shared destinations. */
+  const { data: officeIvrMenus = [] } = useGetIVR();
+  const officeMenuOptions = (officeIvrMenus as any[]).map((menu: any) => ({
+    label: menu?.name || menu?.extension || menu?.uuid,
+    value: String(menu?.uuid || ''),
+    type: 'IVR',
+  }));
+
+  /* What the admin was shown when the screen loaded. Save compares against it
+     so it can tell an edit that is being withheld from one that was never made. */
+  const baseline = useRef<Record<string, any>>({});
+
   useEffect(() => {
     if (companyLoading || policiesLoading) return;
-    reset({
-      basic: { site: { value: locationId } },
-      settings: buildDraft(companyDefaults?.settings || {}, rows),
-    });
+    const draft = buildDraft(companyDefaults?.settings || {}, rows);
+    baseline.current = draft;
+    reset({ basic: { site: { value: locationId } }, settings: draft });
   }, [companyDefaults, companyLoading, locationId, policiesLoading, reset, rows]);
 
   const writeFlags = (section: OfficePolicySection, change: Partial<RuleFlags>) => {
@@ -215,6 +238,7 @@ const OfficePolicy = () => {
     mutationFn: async () => {
       let savedCount = 0;
       let skippedCount = 0;
+      const withheld: string[] = [];
 
       for (const section of OFFICE_POLICY_SECTIONS) {
         const field = SECTION_FIELD[section];
@@ -225,6 +249,14 @@ const OfficePolicy = () => {
         /* An untouched draft borrowed from the company is not an office rule.
            It becomes one only after an admin applies or locks it. */
         if (!current && !flags.apply && !flags.locked) {
+          /* But an admin who edited this section and pressed Save must be told
+             that nothing was sent, by name. Reporting "Nothing has changed" for
+             an edit the admin just made is how this screen managed six sections
+             and no saved row in the product's history. */
+          const shown = sectionValue(baseline.current, section);
+          if (canonicalOfficePolicyJson(shown) !== canonicalOfficePolicyJson(next)) {
+            withheld.push(SECTION_NAME[section]);
+          }
           skippedCount += 1;
           continue;
         }
@@ -250,10 +282,17 @@ const OfficePolicy = () => {
         }
       }
 
-      return { savedCount, skippedCount };
+      return { savedCount, skippedCount, withheld };
     },
-    onSuccess: async ({ savedCount }) => {
+    onSuccess: async ({ savedCount, withheld }) => {
       await queryClient.invalidateQueries({ queryKey: ['officePolicies', locationId] });
+      if (withheld.length) {
+        handleAlert({
+          text: `${withheld.join(' and ')} ${withheld.length === 1 ? 'was' : 'were'} NOT saved. An office rule only exists once it is applied or locked — turn on "Apply the office value" for ${withheld.length === 1 ? 'it' : 'them'} and save again.${savedCount ? ` ${savedCount} other ${savedCount === 1 ? 'rule was' : 'rules were'} saved.` : ''}`,
+          type: 'error',
+        });
+        return;
+      }
       handleAlert({
         text: savedCount
           ? `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned.`
@@ -458,6 +497,45 @@ const OfficePolicy = () => {
               }
             />
             {ruleRows('operational_hours', 'opening-hours schedule')}
+          </SettingCard>
+
+          {/* C13: the office's own Open and Closed routing. Confined to this one
+              card so it does not collide with the identity and default-office
+              work happening on the locations screens. */}
+          <SettingCard
+            title="Open and Closed routing"
+            description="Two complete configurations. The schedule above, and every holiday on it, decide which one is in force."
+            icon={<Clock className="h-4 w-4" />}
+            note="Saved with the opening-hours rule, so it needs the same “Apply the office value” switch to take effect."
+          >
+            <div className="mx-4 mb-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700">
+              <span className="font-semibold text-gray-900">Not accepted by the server yet.</span> The
+              office API still refuses this field, so saving it returns an error until the office
+              routing update is installed. The Open and Closed editors for a department and a contact
+              centre already save.
+            </div>
+            <div className="px-4 pb-4">
+              <OpenClosedRouting
+                objectType="office"
+                objectId={locationId}
+                hours={settings?.operational_hours}
+                timezone={site?.timezone}
+                value={settings?.operational_hours?.routing_options}
+                onChange={(next) =>
+                  setValue(
+                    'settings',
+                    {
+                      ...settings,
+                      operational_hours: { ...(settings?.operational_hours || {}), routing_options: next },
+                    },
+                    { shouldDirty: true },
+                  )
+                }
+                destinationOptions={officeMenuOptions}
+                menuOptions={officeMenuOptions}
+                disabled={companyLocked('operational_hours') || saving}
+              />
+            </div>
           </SettingCard>
 
           <SettingCard

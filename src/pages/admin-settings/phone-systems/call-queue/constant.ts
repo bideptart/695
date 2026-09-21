@@ -268,6 +268,8 @@ export const ROUTING_EVALUATIONS = [
 export const CALL_QUEUE_INIITAL_VALUES = {
   name: '',
   extension: '',
+  /* C13. Null, not an empty shape: a queue that sets nothing is stored as today. */
+  routing_options: null,
   site_uuid: null,
   description: '',
   script: null,
