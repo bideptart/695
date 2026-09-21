@@ -1,43 +1,123 @@
-/* PE-5 driven: the REAL WorkdayPermissionGuard and the REAL
- * QueueDutyScopeService, compiled from the real source and run against fake
- * express objects and a fake Mongo collection.
+/* PE-5: the REAL QueueDutyScopeService and the REAL workday constants, compiled
+ * from source rebuilt inside this script, driven against fake express objects
+ * and a fake Mongo COLLECTION that runs the service's own query.
  *
- * NOT string assertions. The middleware is required, called, and its answer
- * read off the fake response. The queue model is a fake COLLECTION that
- * evaluates the service's own $or against documents in BOTH stored shapes,
- * rather than a stub that returns a pre-cooked answer -- a stub would pass
- * whatever query the service sent, including a wrong one.
+ * Source comes from the patch that ships in this package, not from anybody's
+ * checkout: every rebuilt file is verified byte-for-byte by its git blob hash
+ * against the hash the patch records, so a stale or edited base is refused
+ * rather than quietly compiled.
  *
- * EVERY REFUSAL HAS ITS CONTROL. The earlier attempt at this work shipped a
- * guard that answered 403 to the attack and 403 to the control; its 361
- * assertions passed because its fixtures used dashed uuids where the platform
- * uses 24-hex ObjectIds. The ids here are the live shape, and §1 proves a
- * dashed id is refused as a queue id.
- *
- * Run:  node drive-duty-guard.cjs           (exit 0 = pass, 2 = could not run)
+ * Run:  node drive-duty-guard.cjs        0 = pass, 1 = a real failure, 2 = could not run
  */
 
 const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
-const { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, existsSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
+const { join, resolve, dirname } = require('node:path');
 
-/* ---- find the source, and refuse rather than pass vacuously ------------- */
-let API = process.env.MCM_API_SRC || '';
-if (!API) {
-  for (const c of [
-    resolve(__dirname, '../../../../../scratchpad/c1c2c3-a983fd05/wt/default-api'),
-    '/home/ucaas/UCAAS/mcm-repos/default-api',
-  ]) if (existsSync(join(c, 'src/middlewares/WorkdayPermissionGuard.ts'))) { API = c; break; }
-}
-if (!API) { console.error('REFUSED: no default-api source. Set MCM_API_SRC.'); process.exit(2); }
+const PKG = resolve(__dirname, '..');
+const PATCH = join(PKG, 'default-api/c1-c2-c3-guards.patch');
+const BUNDLE = join(PKG, 'default-api/c1-c2-c3.bundle');
 
-const esbuild = [join(API, 'node_modules/.bin/esbuild'), '/home/ucaas/mycountrymobile-web/node_modules/.bin/esbuild']
-  .find((p) => existsSync(p));
-if (!esbuild) { console.error('REFUSED: no esbuild to compile the real guard with.'); process.exit(2); }
+const refuse = (msg, dir) => { if (dir) rmSync(dir, { recursive: true, force: true }); console.error('REFUSED: ' + msg); process.exit(2); };
+
+const blobSha = (text) => {
+  const buf = Buffer.from(text, 'utf8');
+  return createHash('sha1').update('blob ' + buf.length + '\0').update(buf).digest('hex');
+};
+
+/* ---- read the shipped patch ------------------------------------------- */
+if (!existsSync(PATCH)) refuse(`the shipped patch is not at ${PATCH}. Nothing could be rebuilt.`);
+
+const parsePatch = (text) => {
+  const files = new Map();
+  let cur = null;
+  for (const line of text.split('\n')) {
+    let m = line.match(/^diff --git a\/(\S+) b\/(\S+)$/);
+    if (m) { cur = { path: m[2], pre: null, post: null, isNew: false, hunks: [] }; files.set(cur.path, cur); continue; }
+    if (!cur) continue;
+    if (line.startsWith('new file mode ')) { cur.isNew = true; continue; }
+    m = line.match(/^index ([0-9a-f]+)\.\.([0-9a-f]+)/);
+    if (m) { cur.pre = m[1]; cur.post = m[2]; continue; }
+    m = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (m) { cur.hunks.push({ oldStart: +m[1], lines: [] }); continue; }
+    if (!cur.hunks.length) continue;
+    if (line.startsWith('+') || line.startsWith('-') || line.startsWith(' ') || line === '') cur.hunks[cur.hunks.length - 1].lines.push(line === '' ? ' ' : line);
+  }
+  return files;
+};
+
+/* Apply unified hunks to a base, refusing on the first context line that disagrees. */
+const applyHunks = (baseText, hunks) => {
+  const base = baseText.split('\n');
+  const out = [];
+  let i = 0;
+  for (const h of hunks) {
+    while (i < h.oldStart - 1) out.push(base[i++]);
+    for (const l of h.lines) {
+      const body = l.slice(1);
+      if (l[0] === '+') { out.push(body); continue; }
+      if (base[i] !== body) throw new Error(`patch context disagrees at base line ${i + 1}`);
+      if (l[0] === ' ') out.push(body);
+      i += 1;
+    }
+  }
+  while (i < base.length) out.push(base[i++]);
+  return out.join('\n');
+};
+
+const patchFiles = parsePatch(readFileSync(PATCH, 'utf8'));
+const NEEDED = ['src/services/QueueDutyScopeService.ts', 'src/constants/workdayPermissions.ts'];
+for (const p of NEEDED) if (!patchFiles.has(p)) refuse(`the shipped patch carries no diff for ${p}.`);
+
+/* Bases for files the patch only edits. No scratchpad paths, and each one is hash-checked below. */
+const BASE_DIRS = [process.env.MCM_API_SRC, '/home/ucaas/UCAAS/mcm-repos/default-api'].filter(Boolean);
 
 const scratch = mkdtempSync(join(tmpdir(), 'mcm-duty-guard-'));
+const SRC = join(scratch, 'src');
+const built = {};
+
+for (const rel of NEEDED) {
+  const entry = patchFiles.get(rel);
+  let text;
+  if (entry.isNew) {
+    text = entry.hunks.flatMap((h) => h.lines.filter((l) => l[0] === '+').map((l) => l.slice(1))).join('\n') + '\n';
+  } else {
+    const tried = [];
+    let base = null;
+    for (const d of BASE_DIRS) {
+      const p = join(d, rel);
+      if (!existsSync(p)) { tried.push(`${p} (absent)`); continue; }
+      const t = readFileSync(p, 'utf8');
+      const sha = blobSha(t);
+      if (sha.startsWith(entry.pre)) { base = t; break; }
+      tried.push(`${p} (blob ${sha.slice(0, 7)}, patch wants ${entry.pre})`);
+    }
+    if (base === null) {
+      refuse(`no base for ${rel} matching the patch pre-image ${entry.pre}.\n  tried: ${tried.join('\n         ') || '(nothing)'}\n  The shipped bundle ${BUNDLE} cannot supply it: it is a thin bundle whose prerequisite commit is not in it.\n  Set MCM_API_SRC to a default-api checkout at that commit.`, scratch);
+    }
+    try { text = applyHunks(base, entry.hunks); }
+    catch (e) { refuse(`could not apply the shipped patch to ${rel}: ${e.message}`, scratch); }
+  }
+  const sha = blobSha(text);
+  if (!sha.startsWith(entry.post)) refuse(`rebuilt ${rel} hashes to ${sha.slice(0, 7)}, but the patch records ${entry.post}. The rebuild is not the source.`, scratch);
+  built[rel] = { text, sha, want: entry.post };
+  mkdirSync(dirname(join(scratch, rel)), { recursive: true });
+  writeFileSync(join(scratch, rel), text);
+}
+
+/* ---- esbuild, found without reaching into anybody's scratchpad ---------- */
+const esbuildCandidates = [process.env.MCM_ESBUILD];
+for (let d = __dirname; ; d = dirname(d)) {
+  esbuildCandidates.push(join(d, 'node_modules/.bin/esbuild'));
+  if (d === dirname(d)) break;
+}
+esbuildCandidates.push('/home/ucaas/mycountrymobile-web/node_modules/.bin/esbuild');
+const esbuild = esbuildCandidates.filter(Boolean).find((p) => existsSync(p));
+if (!esbuild) refuse('no esbuild to compile the real guard with. Set MCM_ESBUILD.', scratch);
+
 let checks = 0, failed = 0;
 const ok = (label, actual, expected) => {
   checks += 1;
@@ -51,12 +131,11 @@ const SUPPORT = '6aacf4017adc6367741233f6';
 const DASHED = '11111111-1111-4111-8111-111111111111';
 const COMPANY = 'c0000000-0000-4000-8000-00000000000a';
 const OTHER_COMPANY = 'c0000000-0000-4000-8000-00000000000b';
-const SUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01';   /* supervisor of SALES */
+const SUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01';
 const AGENT_SALES = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02';
 const AGENT_SUPPORT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03';
 
-/* SALES stores its people as OBJECTS; SUPPORT as a legacy JSON STRING. Both
-   branches of the service's own $or are therefore exercised. */
+/* SALES stores its people as OBJECTS; SUPPORT as a legacy JSON STRING. */
 const QUEUES = [
   { _id: SALES, company_uuid: COMPANY, type: 'QUEUE',
     manager: { user_uuid: SUP }, members: [{ user_uuid: AGENT_SALES }],
@@ -98,8 +177,7 @@ const model = {
   find: (q) => chainable(QUEUES.filter((d) => matches(d, q))),
   findOne: (q) => chainable(QUEUES.filter((d) => matches(d, q))[0] || null),
 };
-/* __esModule so esbuild's interop hands the service the model itself rather
-   than the wrapper, which is what the real mongoose module does. */
+/* __esModule so esbuild's interop hands the service the model itself. */
 module.exports = { __esModule: true, default: model };
 `);
 
@@ -107,33 +185,35 @@ module.exports = { __esModule: true, default: model };
 const svcOut = join(scratch, 'QueueDutyScopeService.cjs');
 try {
   execFileSync(esbuild, [
-    join(API, 'src/services/QueueDutyScopeService.ts'),
+    join(SRC, 'services/QueueDutyScopeService.ts'),
     '--bundle', '--platform=node', '--format=cjs', `--outfile=${svcOut}`,
     `--alias:@/models/QueueModel=${join(scratch, 'models/QueueModel.js')}`,
     '--external:@/interfaces/IRequest',
   ], { stdio: 'pipe' });
 } catch (e) {
-  console.error('REFUSED: the real service would not compile.\n' + String(e.stderr || e));
-  rmSync(scratch, { recursive: true, force: true });
-  process.exit(2);
+  refuse('the real service would not compile.\n' + String(e.stderr || e), scratch);
 }
 const Svc = require(svcOut).default;
-if (typeof Svc?.reachFor !== 'function') {
-  console.error('REFUSED: compiled, but reachFor is not there. Nothing was driven.');
-  rmSync(scratch, { recursive: true, force: true });
-  process.exit(2);
-}
+if (typeof Svc?.reachFor !== 'function') refuse('compiled, but reachFor is not there. Nothing was driven.', scratch);
 
-/* ---- and the REAL constants, for the switch ---------------------------- */
 const constOut = join(scratch, 'workdayPermissions.cjs');
-execFileSync(esbuild, [
-  join(API, 'src/constants/workdayPermissions.ts'),
-  '--bundle', '--platform=node', '--format=cjs', `--outfile=${constOut}`,
-], { stdio: 'pipe' });
+try {
+  execFileSync(esbuild, [
+    join(SRC, 'constants/workdayPermissions.ts'),
+    '--bundle', '--platform=node', '--format=cjs', `--outfile=${constOut}`,
+  ], { stdio: 'pipe' });
+} catch (e) {
+  refuse('the real constants would not compile.\n' + String(e.stderr || e), scratch);
+}
 const K = require(constOut);
 
 (async () => {
-  console.log('\n§0  the harness really is driving the real code');
+  console.log('\n§0  the source really is the shipped source, and the harness really drives it');
+  const svc = built['src/services/QueueDutyScopeService.ts'];
+  const con = built['src/constants/workdayPermissions.ts'];
+  ok('the service was rebuilt from the shipped patch alone', svc.sha.slice(0, svc.want.length), svc.want);
+  ok('the constants were rebuilt to the same bytes the patch records', con.sha.slice(0, con.want.length), con.want);
+  ok('NEGATIVE CONTROL: one changed byte does not pass that hash', blobSha(svc.text + 'x').startsWith(svc.want), false);
   ok('the service compiled and exposes reachFor', typeof Svc.reachFor, 'function');
   ok('CONTROL: the fake collection answers a query at all',
     (await Svc.queuesOf(COMPANY, SUP)).length > 0, true);
@@ -195,7 +275,7 @@ const K = require(constOut);
 
   rmSync(scratch, { recursive: true, force: true });
   console.log(`\n-------------------------------------------------------------`);
-  if (checks < 25) { console.log(`REFUSED: only ${checks} checks ran.`); process.exit(2); }
+  if (checks < 32) { console.log(`REFUSED: only ${checks} checks ran.`); process.exit(2); }
   if (failed === 0) { console.log(`DUTY GUARD DRIVEN. ${checks} checks, 0 failed.`); process.exit(0); }
   console.log(`DUTY GUARD FAILED. ${checks} checks, ${failed} failed.`); process.exit(1);
-})().catch((e) => { console.error('REFUSED: the harness itself threw.\n', e); process.exit(2); });
+})().catch((e) => { rmSync(scratch, { recursive: true, force: true }); console.error('REFUSED: the harness itself threw.\n', e); process.exit(2); });

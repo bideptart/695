@@ -106,22 +106,60 @@ default-api/    c1-c2-c3.bundle          c1-c2-c3-guards.patch
 tests/          verify-guard-keys.sh     drive-duty-guard.cjs
 ```
 
-The website half lives in the repository proper: `src/lib/account-role-model.ts`
-and `tests/account-role-model-test.cjs`, both wired into `npm run test:core`.
+That tree is **this package only**. The `tests/` line above is
+`backend-patches/c1-role-model/tests/`, and the model suite is **not** in it.
+
+The website half lives **in the repository proper**:
+`/home/ucaas/mycountrymobile-web/src/lib/account-role-model.ts` and
+`/home/ucaas/mycountrymobile-web/tests/account-role-model-test.cjs`, both wired
+into `npm run test:core`.
+
+**The model suite will not run as `node tests/account-role-model-test.cjs`.** It
+needs a compiled fixture first: `scripts/test-core-regressions.mjs` esbuilds
+`src/lib/account-role-model.ts` into `account-role-model.build.cjs` in a
+throwaway directory, copies the test file beside it, and runs it there. Use
+`npm run test:core`, or reproduce that one suite by doing those two steps by hand.
+
+**Where the contact-centre ObjectIds came from.** The live **esl-manager**
+journal on `104.194.8.181`. On that host `esl-manager` is a **systemd** service —
+unit `esl-manager.service` in `/etc/systemd/system`, with
+`ExecStart=/usr/bin/node /opt/esl-manager/lib/index.js`. It is **not** under pm2:
+`pm2 list | grep esl` returns nothing there, and that nothing means nothing. Use
+`systemctl status esl-manager` and `journalctl -u esl-manager`.
 
 ### Every test command and its real exit code
 
 Exit codes were redirected to a file and echoed, never read through a pipe.
 
 ```
-node tests/account-role-model-test.cjs                 -> 0    153 checks
-  the same suite against a MUTANT build                -> 1    it can fail
-bash sandbox/run-sandbox-proof.sh                      -> 0    34 checks
-bash tests/verify-guard-keys.sh --live                 -> 0    11 checks
-node tests/drive-duty-guard.cjs                        -> 0    29 checks
-tsc --noEmit (default-api, before my edits)            -> 2    8 errors
-tsc --noEmit (default-api, after my edits)             -> 2    the SAME 8, diffed
+the account-role-model suite, via its fixture           -> 0    214 checks
+  the same suite against a MUTANT build                 -> 1    it can fail
+bash sandbox/run-sandbox-proof.sh                       -> ?    count being re-measured in this same change — no number stated here
+bash tests/verify-guard-keys.sh                         -> 0    15 checks
+bash tests/verify-guard-keys.sh --live                  -> 0    19 checks
+node tests/drive-duty-guard.cjs                         -> 0    32 checks
+tsc --noEmit (default-api, before my edits)             -> 2    8 errors
+tsc --noEmit (default-api, after my edits)              -> 2    the SAME 8, diffed
 ```
+
+**What moved, and why.** Re-measured on **215** (`/home/ucaas/mycountrymobile-web`),
+21 September 2026:
+
+- The model suite is **214** checks. This file previously said 153; that was wrong.
+  The mutant row was re-proved too: changing one refusal reason in the compiled
+  build makes it fail at check 9.3 with exit 1.
+- `verify-guard-keys.sh` was rewritten to scan the **whole `src` tree**, not
+  `src/routers` alone, because guards are also registered in controllers and
+  middlewares. It also now names the one call site that passes a **runtime
+  variable** as the key, which no static check can prove safe. Source-only used
+  to refuse at 7 checks; it is now 15, and 19 with `--live`.
+- `drive-duty-guard.cjs` was rewritten to rebuild its source from the patch that
+  ships in this package, byte-verified by git blob hash, instead of reaching into
+  a builder's scratchpad. It used to exit 2 with zero checks; it now runs 32.
+- The **sandbox proof count is deliberately absent.** Another agent is changing
+  that proof in this same change. Take the number from their run, not from here.
+- The two `tsc --noEmit` rows are the **original builder's** measurement and were
+  **not** re-run here.
 
 ---
 
@@ -135,7 +173,7 @@ already carry, and step 4 must not run before step 3 has been watched.
 | # | What | Why it is here and not elsewhere |
 |---|---|---|
 | **0** | Land `build/audit-outcome-20260920` first: the `outcome` and `status_code` columns, then its dist patch. | The audit changes in this package set `record_rejections` on rules that write to `company_audit_logs`. Without the two columns those writes have nowhere to go. |
-| **1** | Back up, then ship the compiled `constants/workdayPermissions.js`. | `RequireWorkdayPermission` **throws at module load** on a key it does not know. Constants before routers, always. Run `tests/verify-guard-keys.sh --live` first; it exits non-zero if any router would name a key the box lacks. |
+| **1** | Back up, then ship the compiled `constants/workdayPermissions.js`. | `RequireWorkdayPermission` **throws at module load** on a key it does not know. Constants before routers, always. Run `tests/verify-guard-keys.sh --live` first; it exits non-zero if any call site anywhere in `src` — router, controller or middleware — would name a key the box lacks. It cannot check the one call site that builds its key at runtime, and it says so out loud. |
 | **2** | Ship `services/QueueDutyScopeService.js`, then `middlewares/WorkdayPermissionGuard.js`, then `routers/callQueueRoute.js`. | The guard requires the service; the router requires the guard. |
 | **3** | Ship `helpers/adminScope.js`, `middlewares/AuditTrail.js`, `controllers/AuthController.js`. | Independent of 1–2. `AuthController.js` must keep the existing `MCM_LOGOUT_PRIVILEGE_GATE_V1` behaviour or be replaced by the stricter source version — never reverted to a build that has neither. |
 | **4** | `pm2 restart default-api`. Watch `pm2 logs default-api` for the first 60 seconds. | A module-load throw shows here and nowhere else. If the API does not come up, go straight to rollback. |
