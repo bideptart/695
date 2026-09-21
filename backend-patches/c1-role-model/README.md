@@ -96,6 +96,52 @@ carries `access.ALL_CALLS: true` and `action.{barge,hangup,listen,wishper}: true
 
 ---
 
+### A-2 — the two role tables disagree about the key shape, live, today
+
+This is the finding behind the new `003`/`004` step, and it is probably the root
+of the API-guard problem. Measured read-only on **104.194.8.181**
+(`ssh mcm-api-new`, `hostname` = `reliablesite`), 21 September 2026.
+
+Note the paths are **one level deeper** than the guard audit stated: everything
+lives under `$.plan_features.*`, not at the top level. `roles.permission` has
+exactly one top-level key, `plan_features`.
+
+```sql
+-- single quotes throughout: 181 runs ANSI_QUOTES, so "one" parses as a column name
+SELECT COUNT(*) AS total,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.virtual_numbers.action.buy'))                       AS new_shape,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.virtual_numbers.access.VIRTUAL_NUMBER.action.buy')) AS old_shape,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.monitoring'))                                       AS ctrl_pos,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.zzqq_control'))                                     AS ctrl_neg
+FROM <roles | custom_roles>;
+```
+
+| Table | rows | new shape | old shape | positive control | negative control |
+|---|---|---|---|---|---|
+| `roles` | 4 | **0** | **4** | 4 | 0 |
+| `custom_roles` | 16 | **14** | **0** | 14 | 0 |
+
+The two tables are the exact reverse of each other. The four shared predefined
+rows carry only the OLD nested shape; fourteen of sixteen per-company custom
+roles carry only the NEW flat shape. Every seeded plan tree and the website use
+the new shape. Neither zero is bare: `plan_features.monitoring` is present on
+the same rows (positive control) and the invented `plan_features.zzqq_control`
+is absent everywhere (negative control), so the queries were looking at real
+data in the right place.
+
+**What `003` does about it.** It only touches rows that do **not** already carry
+the flat shape (`NOT JSON_CONTAINS_PATH(..., '$.plan_features.<section>.action')`),
+so the fourteen `custom_roles` rows that are already correct are left alone. It
+adds the new keys with the **same truth value** as the old ones and never
+removes the old shape. Proven in the sandbox on a `custom_roles` fixture named
+`Already New Shape`: md5 `02e6c455f589d49013d99f8cfd89b217` **before, after the
+forward, and after the reverse** — identical all three times. A second fixture,
+`Copy Of Agent`, carries `buy=false` and `delete=false` and the step copies
+**false** across, so it is not writing a hard-coded `true`. Effective
+permissions moved for **0 of 8** people in the fingerprint.
+
+---
+
 ## 2 · What is in here
 
 ```
