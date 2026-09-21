@@ -32,15 +32,15 @@ fresh in this session; pids are never used as evidence.
 |---|---|---|---|---|
 | 1 | Cross-company hang-up finding (unpatched bytes) | **CONFIRMED** | re-derived from the bytes running on 181 at 17:48Z (md5 93518945…, 1d1c58dc…), with four controls | 181 |
 | 2 | e14/e15 fix withstands attack | **OPEN** | three attacks land against the real patched bytes; see D-A1/D-A3/D-A4 | 215 |
-| 3 | Monitoring reach (e09/e10) | pending | | |
-| 4 | N-1 scope provenance (e11/e12) | pending | | |
-| 5 | AI recap guard (N-4) | pending | | |
-| 6 | Call-report routes (e13) | pending | | |
-| 7 | `db_name` on `req.auth` | pending | | |
-| 8 | Voicemail access (B) | pending | | |
-| 9 | Two unauthenticated write routes | pending | | |
-| 10 | Patcher lifecycles | pending | | |
-| 11 | Heavy gates (`test:core`, `tsc -b --force`) | pending | | |
+| 3 | Monitoring reach (e09/e10) | **CONFIRMED** | contract table driven through the real patched bytes; `verify-esl-monitor-reach.cjs` inside the lifecycle, exit 0 | 215 + 181 |
+| 4 | N-1 scope provenance (e11/e12) | **CONFIRMED** | `granted_by`/`granted_at`/`scopeContains`/`scopeIsGranted` = 0 files in the live dist; controls `admin_scope` = 4, `normaliseAdminScope` = 1, negative `zzfakekeyzz` = 0 | 181 |
+| 5 | AI recap guard (N-4) | **CONFIRMED** (finding) / **OPEN** (coverage) | live `routers/aiRoute.js` md5 `2b4e8378…`, three endpoints scoped by company only; other call-content endpoints still outside both narrowings | 181 |
+| 6 | Call-report routes (e13) | **CONFIRMED with a correction** | key resolves; roles established by SELECT with a working positive control. Blast radius is larger than reported | 181 |
+| 7 | `db_name` on `req.auth` | **CONFIRMED — the voicemail lane is wrong** | `AuthMiddleware.js:222` spreads `company` into `req.auth`; absent on the guest/aiBot branch (line 237-243) | 181 |
+| 8 | Voicemail access (B) | see §8 | | |
+| 9 | Unauthenticated write routes | **CONFIRMED, and there are five, not two** | live file:line + in-file controls | 181 |
+| 10 | Patcher lifecycles | **CONFIRMED** | `run-lifecycle.sh` exit 0, 243/243 | 215 |
+| 11 | Heavy gates (`test:core`, `tsc -b --force`) | **CONFIRMED** | both exit 0; compiler proved real with a planted error | 215 |
 
 ## Findings
 
@@ -130,6 +130,233 @@ matches the tracked `agent_extension` when the tracked record carries no
 `domain` (`(!trackedDomain || trackedDomain===askedDomain)`). Extensions are not
 unique across companies. Filed as D-A7 (low-to-medium, depends on whether
 tracked records always carry a domain — I could not settle that read-only).
+
+### 3 · Monitoring reach (e09/e10): CONFIRMED
+
+None of this lane is live. Markers counted on the bytes running on 181 at
+17:48Z: `MCM_C2_ESL_MONITOR_REACH_V1` 0, `MCM_C2_SOCKET_MONITOR_V1` 0,
+`allowed_queue_uuids` 0, `mcmMonitorScopeNow` 0. **Control:**
+`MCM_MONITOR_SNIPPET_START` = 1 (the earlier monitor tenant proof *is* live), so
+the zeros are real. The **retired S-3 patcher is gone**: `MCM_MONITOR_QUEUE_V1`
+= 0 on the live bundle and 0 in the package's anchor assertion — and e15's
+`SPEC["anchors"]` asserts that zero, so a re-appearance would refuse the patch.
+
+Contract table, driven through the real patched `__mcmMonitor` (not read off the
+source) inside `run-lifecycle.sh`:
+
+| `data.allowed_queue_uuids` | reason | report | `MONITOR_QUEUE_ENFORCE=enforce` |
+|---|---|---|---|
+| absent | `no-reach-on-request` | allow + log | refuse |
+| `null` | — | allow | allow (every contact centre) |
+| `[]` | `reach-empty` | allow + log | refuse |
+| not an array | `reach-malformed` | allow + log | refuse |
+| `[ids]`, queue in list | — | allow | allow |
+| `[ids]`, queue not in list | `queue-not-in-reach` | allow + log | refuse |
+| `cc_queue_id` `-ERR` | `queue-unreadable` | allow + log | refuse |
+| `cc_queue_id` empty | `not-a-queue-call` | allow + log | refuse |
+
+Fail-closed on every unreadable path. The queue comes off the live channel
+(`uuid_getvar cc_queue_id`), never the browser — the browser's `data.queue_uuid`
+is never read.
+
+**Staleness holds.** `mcmMonitorScopeNow` accepts a held claim only when
+`may_monitor === true` **and** `Number.isFinite(resolved_at)` **and**
+`max_age_seconds > 0` **and** `0 <= age <= maxAge`; anything else re-calls
+`socket-verify`. A membership removed mid-token therefore stops working within
+`MONITOR_SCOPE_MAX_AGE_SECONDS` (default 30). A missing or zero `max_age_seconds`
+forces a re-verify — fail-closed, correct.
+
+**The log line leaks nothing.** `{kind:"monitor-queue", ... queue_uuid, domain}`
+carries the *target's* queue **uuid**, never a queue name, and it goes to the
+service journal, not to the caller. The four caller-facing strings are generic
+("You can only listen to calls in the contact centres you look after."). No
+other queue's name appears on any path.
+
+**Two switches, correctly distinct.** socket-api's own switch is
+`MONITOR_SCOPE_ENFORCE` (minting/refusing at the carrier); esl-manager's is
+`MONITOR_QUEUE_ENFORCE` (refusing at the switch). Different names, different
+unit files, both report-default. `grep -c MONITOR_SCOPE_ENFORCE` on the
+esl bundle = 0 and `MONITOR_QUEUE_ENFORCE` on the socket bundle = 0 — they do
+not cross.
+
+One graded caveat, not a defect: `not-a-queue-call` means a supervisor with a
+**non-null** reach cannot monitor a plain extension-to-extension call at all
+once enforced. README step 18 names this. It is a deliberate narrowing; the
+owner should be told in plain words before step 19.
+
+### 4 · N-1 scope provenance (e11/e12): CONFIRMED
+
+Counted across the **whole** live dist on 181, `.bak` files excluded, as files
+containing the term:
+
+```
+granted_by 0   granted_at 0   scopeContains 0   scopeIsGranted 0
+admin_scope 4  normaliseAdminScope 1            zzfakekeyzz 0
+```
+
+Controls present, negative control zero. The provenance half is genuinely not
+deployed. Blast radius today, by SELECT on 181:
+`SELECT COUNT(*) FROM users WHERE settings LIKE '%admin_scope%'` = **0** of
+**4,191** users. So this is a missing control, not a live exposure — as the
+builder said.
+
+**`WIDER_THAN_OWN` is unreachable today: CONFIRMED, from the live bytes.**
+`helpers/adminScope.js:406-429` (md5 `d2ca5a43…`) refuses in this order, and
+line 416 is the one that matters:
+
+```js
+if (caller.systemRole !== "ADMIN" && !isCompanyWide(caller.scope ?? null))
+    return refuse(SCOPE_CHANGE_MESSAGES.CALLER_SCOPED);
+```
+
+Every scoped non-ADMIN caller is refused before any width comparison could run.
+The rule can therefore only become reachable if an **ADMIN** acquires a scope.
+`decideScopeChange` refuses `target.systemRole === "ADMIN"` (`OWNER_TARGET`), so
+not through this route. The only remaining path is a settings writer, and
+`grep -rn admin_scope` over the live dist finds exactly one writer,
+`services/AdminScopeService.js:346`, which goes through `decideScopeChange`.
+**So today there is no path by which a scoped admin can write a scope, and the
+rule is correctly written as defence for the day one appears.** I could not
+find a forge route through any other settings writer; with zero scopes stored
+platform-wide I could not build a live positive control for the D-1 strip, and
+I am recording that as a gap in my evidence rather than as a pass.
+
+### 5 · AI recap guard (N-4): finding CONFIRMED, coverage OPEN
+
+Live `routers/aiRoute.js`, md5 `2b4e83785191f67eaf06fa801e739f50`, read on 181.
+All three endpoints carry `AuthMiddleware` and **nothing else**, and scope on
+`auth.company_uuid` alone:
+
+- `aiRoute.post("/call/recap", AuthMiddleware, ...)` → `generateRecap({companyUuid, websiteUuid, callUuid: req.body.call_uuid, ...})`
+- `aiRoute.post("/call/recap/get", AuthMiddleware, ...)` → `getStoredRecap(companyUuid, callUuid)`
+- `aiRoute.post("/call/recap/update", AuthMiddleware, ...)` → `updateRecap({companyUuid, callUuid, ...})`
+
+**Control:** `routers/mediaRoute.js:27` in the same dist *does* carry
+`RequirePermission("reports.action.call_recording_listen", {...})`, so the
+absence on these three is real. Confirmed: **any signed-in person can read,
+generate and overwrite the recap of any call in their company**, including calls
+they were never on.
+
+After the patch, a refusal returns no call content — `AiRecapScopeGuard.js`
+answers a bare `{success:false, message}` with no `result`. Verified by reading
+`backend-patches/c2-ai-recap-scope/install/AiRecapScopeGuard.js`.
+
+**Other call-content endpoints outside BOTH narrowings — OPEN.** Searched the
+live dist for call-content surfaces and found these still scoped by company
+only, untouched by `c2-ai-recap-scope` or `c2-recordings-scope`:
+
+| Surface | Where | Covered? |
+|---|---|---|
+| transcripts | `contactRoute.js:75` `/activity-call-transcription/save` | **no auth at all** — see §9 |
+| call activity | `contactRoute.js:71` `/activity-call/save` | **no auth at all** — see §9 |
+| video recordings | `videoRoute.js:19` `/save-recording` | **no auth at all** — see §9 |
+| voicemail-to-email | `smsV1Route.js:41` `/webhook/send-voicemail` | **no auth at all** — see §8 |
+| meeting recordings | `smsV1Route.js:71` `/webhook/meeting/save-recording` | **no auth at all** |
+
+I did not reach sentiment, coaching notes, search or export surfaces, or
+websocket/event payloads and notification e-mail bodies carrying recap text.
+Those are **NOT RUN**, not "clear".
+
+### 6 · Call-report routes (e13): CONFIRMED, with a correction the builder owed
+
+**The key exists and resolves.** `reports.action.call` occurs in the live dist at
+`routers/TenantRouter/tenantReportSchedules.js:17` (`const canReport =
+RequirePermission("reports.action.call")`, used 9 times in that file) — so it is
+already in production use, not new. It is **not** in
+`constants/workdayPermissions.js`; that list is the *workday* key set, a
+different thing, and `RequireWorkdayPermission`'s module-load throw does not
+apply to it. `node --check routers/TenantRouter/tenantReportSchedules.js` on
+181 → exit 0: **nothing throws at module load.**
+
+**Which roles hold it — established, with a control.** The trees are nested under
+`plan_features`; my first query used `$.reports.action.call` and returned NULL
+for everything *including the control*, which is exactly the shape of a false
+absence. Corrected to `$.plan_features.reports.action.call`:
+
+| Source | holds `reports.action.call` | control `call_recording_listen` | negative control |
+|---|---|---|---|
+| `roles.permission` (4 predefined rows) | no `reports` node at all | same | — |
+| `role_features` (51 rows) | **24** | **24** | `zzfakekeyzz` **0** |
+| `custom_roles` (16 rows) | **14** | 14 | — |
+
+Per system role in `role_features`: AGENT / MANAGER / SUB-ADMIN each have
+**9 rows with no `reports` node**, 1 `false`, 1 `true`, 6 `true`. ADMIN has no
+row and does not need one — `helpers/permissionTree.js:165`,
+`if (systemRole === "ADMIN") return { ok: true, reason: "owner" }`.
+
+**The correction.** `evaluatePermission` treats an absent key as
+`{ok:false, reason:"missing"}` — the same as an explicit `false`. Live user
+counts on 181: ADMIN 83, MANAGER **4,009**, AGENT 25, SUB-ADMIN 74; 29 users sit
+on a custom role and all 29 hold the key `true`. So flipping these sixteen
+routes from report to enforce would refuse **every MANAGER, AGENT and SUB-ADMIN
+whose plan is one of the nine with no `reports` node** — potentially most of
+4,108 non-owner users. e13 ships in report (`const mcmShadow = { mode: "report" }`),
+so nothing refuses today and this is not a live defect. Filed as **D-A8**: the
+blast radius must be measured per plan and the missing trees backfilled before
+anyone considers `PERMISSION_ENFORCE=enforce`.
+
+### 7 · `db_name` on `req.auth`: the voicemail lane is wrong
+
+Settled from the live bytes, `middlewares/AuthMiddleware.js`, md5
+`619767eb1df2a1d3e9f312b351f70e28` on 181.
+
+Authenticated branch, line 222:
+
+```js
+let response = Object.assign(Object.assign({}, user.toJSON()), user.toJSON()?.company ?? {});
+const domain = response?.company.db_name.replace("mcm_", ")...   // line 224
+...
+delete response["company"];
+req.auth = response;
+```
+
+`db_name` is an attribute of the included `company` (it is named in the include
+attribute list at line 84), the company object is spread **into** `response`, and
+only the nested `company` key is deleted afterwards. So **`req.auth.db_name` IS
+set** on this branch. C1's reading is right; the voicemail lane's contrary claim
+is refuted.
+
+Guest / aiBot branch, lines 237-243:
+
+```js
+req.auth = Object.assign(Object.assign({}, decoded), { first_name, last_name, token });
+```
+
+`req.auth` is the JWT payload. **No `db_name`, no `company_uuid` unless the token
+carries one.** Both packages must therefore behave correctly when `db_name` is
+`undefined`:
+
+- `c1-guard-dist` — the guards it adds key on `company_uuid` / `systemRole`; an
+  unresolved role is refused (`UNRESOLVED_CALLER`, `no_tree`). Fail-closed.
+- `c10-voicemail-access` — graded in §8.
+
+## 8 · Voicemail access (branch B) — see the section below
+
+## 9 · Unauthenticated write routes: CONFIRMED, and there are five
+
+All read on 181 from `/var/www/prod/default-api/dist`, `.bak` files excluded.
+
+| Route | File:line | Guard |
+|---|---|---|
+| `POST /api/contact/activity-call/save` | `routers/contactRoute.js:71` | **none** |
+| `POST /api/contact/activity-call-transcription/save` | `routers/contactRoute.js:75` | **none** |
+| `POST /api/video/prosody/events` | `routers/videoRoute.js:18` | **none** |
+| `POST /api/video/save-recording` | `routers/videoRoute.js:19` | **none** |
+| `POST /api/v1/webhook/meeting/save-recording` | `routers/smsV1Route.js:71` | **none** |
+
+**Controls, in the same files, so the absence is not a bad grep:**
+`contactRoute.js` names `AuthMiddleware` 29 times, including lines 70 and 80 —
+immediately either side of line 75. `videoRoute.js:17` uses `PrivateCallAuth`,
+line 20 uses `RateLimit`, lines 21-22 use `AuthMiddleware` — four different
+guards in a 6-line file, and lines 18-19 have none.
+
+The builder named two of these. Three more sit beside them and nobody has filed
+them. Severity HIGH: these write call transcripts, call activity and recording
+metadata into a tenant's data with no proof of who is asking. What they can
+write is bounded only by the controller's own validation, which I did not audit;
+reachability is whatever nginx exposes at `api2.mycountrymobile.com` — I measured
+the voicemail webhook's reachability (§8) but not these, so treat their
+reachability as **NOT RUN**.
 
 ## New defects
 
