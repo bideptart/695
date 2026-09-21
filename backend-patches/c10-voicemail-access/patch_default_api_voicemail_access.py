@@ -33,6 +33,20 @@ convenience: `MediaController.js:261` redirects to a signed media URL, so a
 check that runs after the handler has already lost. Anchoring on the handler
 gets the ordering right in every chain position at once, because every
 predecessor inserts its own guard before the same call.
+
+TWO PHASES, IN BOTH DIRECTIONS - RC2 phase 4
+--------------------------------------------
+This patcher used to install three modules and then edit three files in a loop,
+writing each one as it went. Refusing on the THIRD target therefore left the
+first two rewritten, under a closing line that read "nothing was changed by the
+failing step". That sentence was true of the step and false of the tree.
+
+Now PHASE ONE checks every target - present, md5 in its ACCEPTED set, every
+anchor exactly once - and builds every output file in a PRIVATE TEMPORARY TREE
+outside the target, where each one is `node --check`ed. Nothing moves under the
+target root until all of them have passed. PHASE TWO backs up and moves.
+Rollback is the same shape: every backup's md5 is verified before a single byte
+is restored.
 """
 
 import argparse
@@ -209,30 +223,20 @@ def write(path, text):
         handle.write(text)
 
 
-def node_parses(text, label, log):
-    """Never install something that will not load. The check file is written to a
-    temporary directory, NEVER under the target root."""
-    handle = None
+def node_parses(path, label, log):
+    """Never install something that will not load. `path` is inside the private
+    staging tree, NEVER under the target root."""
+    import subprocess
     try:
-        fd, temp = tempfile.mkstemp(suffix=".js")
-        os.close(fd)
-        with open(temp, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        import subprocess
-        result = subprocess.run(["node", "--check", temp], capture_output=True)
-        if result.returncode != 0:
-            log("  REFUSED %s: the patched file does not parse" % label)
-            log("          %s" % result.stderr.decode("utf-8", "replace").strip().split("\n")[0])
-            return False
-        return True
+        result = subprocess.run(["node", "--check", path], capture_output=True)
     except FileNotFoundError:
         log("  NOTE %s: node is not on PATH, so the parse check was skipped" % label)
         return True
-    finally:
-        try:
-            os.remove(temp)
-        except Exception:
-            pass
+    if result.returncode != 0:
+        log("  REFUSED %s: the patched file does not parse" % label)
+        log("          %s" % result.stderr.decode("utf-8", "replace").strip().split("\n")[0])
+        return False
+    return True
 
 
 def backup(path, stamp, apply_it, log):
@@ -254,7 +258,13 @@ def is_our_tree(root, log):
     return False
 
 
-def plan_file(root, rel, apply_it, log, manifest, previous):
+# ---------------------------------------------------------------------------
+# PHASE ONE. Decide everything, write nothing under the target root.
+# Each planner returns a list of staged entries, or the string "foreign", or
+# False. A staged entry is a dict; `carry` entries move no bytes at all.
+# ---------------------------------------------------------------------------
+
+def plan_file(root, rel, log, previous):
     path = os.path.join(root, rel)
     if not os.path.exists(path):
         log("  REFUSED %s: not present" % rel)
@@ -269,12 +279,11 @@ def plan_file(root, rel, apply_it, log, manifest, previous):
         # destroys the way back.
         carried = previous.get(rel)
         if carried:
-            manifest["edited"].append(carried)
-        else:
-            log("  WARNING %s carries the marker but no manifest entry records it." % rel)
-            log("          --rollback will SKIP this file. Restore it from its")
-            log("          %s* backup by hand before relying on a rollback." % BACKUP_PREFIX)
-        return True
+            return [{"kind": "carry-edit", "path": rel, "entry": carried}]
+        log("  WARNING %s carries the marker but no manifest entry records it." % rel)
+        log("          --rollback will SKIP this file. Restore it from its")
+        log("          %s* backup by hand before relying on a rollback." % BACKUP_PREFIX)
+        return []
 
     digest = md5(path)
     if digest not in ACCEPTED[rel]:
@@ -302,19 +311,12 @@ def plan_file(root, rel, apply_it, log, manifest, previous):
     for anchor, replacement in edits:
         new = new.replace(anchor, replacement)
 
-    if not node_parses(new, rel, log):
-        return False
-
-    backup(path, STAMP, apply_it, log)
-    log("  %s %s: %d guard(s) wired in, each BEFORE its handler"
-        % ("PATCH" if apply_it else "would patch", rel, len(edits)))
-    if apply_it:
-        write(path, new)
-        manifest["edited"].append({"path": rel, "was": digest, "now": md5(path)})
-    return True
+    log("  would patch %s: %d guard(s) wired in, each BEFORE its handler" % (rel, len(edits)))
+    return [{"kind": "edit", "path": rel, "text": new, "was": digest, "backup": True}]
 
 
-def install_modules(root, package, apply_it, log, manifest):
+def plan_modules(root, package, log):
+    staged = []
     ok = True
     for target, source in INSTALL.items():
         src = os.path.join(package, source)
@@ -323,23 +325,59 @@ def install_modules(root, package, apply_it, log, manifest):
             ok = False
             continue
         body = read(src)
-        if not node_parses(body, target, log):
-            ok = False
-            continue
-        dst = os.path.join(root, target)
         want = md5_bytes(body.encode("utf-8"))
-        if os.path.exists(dst):
-            if md5(dst) == want:
-                log("  already installed %s (idempotent)" % target)
-                if apply_it:
-                    manifest["installed"].append({"path": target, "md5": want})
-                continue
-            backup(dst, STAMP, apply_it, log)
-        log("  %s %s" % ("INSTALL" if apply_it else "would install", target))
-        if apply_it:
-            write(dst, body)
-            manifest["installed"].append({"path": target, "md5": want})
-    return ok
+        dst = os.path.join(root, target)
+        if os.path.exists(dst) and md5(dst) == want:
+            log("  already installed %s (idempotent)" % target)
+            staged.append({"kind": "carry-install", "path": target,
+                           "entry": {"path": target, "md5": want}})
+            continue
+        log("  would install %s" % target)
+        staged.append({"kind": "install", "path": target, "text": body, "md5": want,
+                       "backup": os.path.exists(dst)})
+    return staged if ok else False
+
+
+def stage_and_check(staged, log):
+    """Write every planned output into a private temporary tree and parse it
+    there. Returns the staging directory, or None if anything failed to parse.
+    Nothing under the target root has been touched when this returns."""
+    stage = tempfile.mkdtemp(prefix="mcm-vmaccess-stage-")
+    for item in staged:
+        if item["kind"].startswith("carry"):
+            continue
+        dst = os.path.join(stage, item["path"])
+        write(dst, item["text"])
+        item["staged"] = dst
+        if dst.endswith(".js") and not node_parses(dst, item["path"], log):
+            shutil.rmtree(stage, ignore_errors=True)
+            return None
+    return stage
+
+
+def commit(root, staged, stage, log, manifest):
+    """PHASE TWO. Every check has passed; back up and move."""
+    for item in staged:
+        rel = item["path"]
+        if item["kind"] == "carry-edit":
+            manifest["edited"].append(item["entry"])
+            continue
+        if item["kind"] == "carry-install":
+            manifest["installed"].append(item["entry"])
+            continue
+        path = os.path.join(root, rel)
+        if item.get("backup"):
+            backup(path, STAMP, True, log)
+        folder = os.path.dirname(path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        shutil.copyfile(item["staged"], path)
+        if item["kind"] == "edit":
+            log("  PATCH %s" % rel)
+            manifest["edited"].append({"path": rel, "was": item["was"], "now": md5(path)})
+        else:
+            log("  INSTALL %s" % rel)
+            manifest["installed"].append({"path": rel, "md5": item["md5"]})
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +398,11 @@ def rollback(root, log):
         log("REFUSED: %s is unreadable (%s)" % (MANIFEST, error))
         return False
 
+    # PHASE ONE. Verify EVERY backup and EVERY installed file first. One bad
+    # backup used to be found after the earlier files had already been restored.
     ok = True
+    restores = []
+    removals = []
 
     for entry in manifest.get("edited", []):
         rel, was, now = entry.get("path"), entry.get("was"), entry.get("now")
@@ -386,26 +428,12 @@ def rollback(root, log):
             ok = False
             continue
         newest = os.path.join(folder, backups[-1])
-
-        # PHASE ONE: is that backup the file this patcher actually replaced?
         if md5(newest) != was:
             log("  REFUSED %s: backup md5 %s is not the %s this patcher replaced"
                 % (rel, md5(newest), was))
             ok = False
             continue
-
-        shutil.copy2(newest, path)
-
-        # PHASE TWO: are the restored bytes the backup's, and is the marker gone?
-        if md5(path) != was:
-            log("  FAILED %s: restored bytes are %s, not %s" % (rel, md5(path), was))
-            ok = False
-            continue
-        if MARKER in read(path):
-            log("  FAILED %s: %s is still in the file after restoring" % (rel, MARKER))
-            ok = False
-            continue
-        log("  restored %s from %s (md5 %s, marker gone)" % (rel, backups[-1], was))
+        restores.append((rel, path, newest, backups[-1], was))
 
     # Only files this patcher recorded installing, and only if they are still the
     # bytes it installed. A file somebody else replaced is left alone.
@@ -420,6 +448,26 @@ def rollback(root, log):
             log("       this patcher's to remove.")
             ok = False
             continue
+        removals.append((rel, path))
+
+    if not ok:
+        log("  REFUSED - every backup is verified before ANY byte is restored, so")
+        log("            nothing under %s has been changed." % root)
+        return False
+
+    # PHASE TWO. Move, then re-check what landed.
+    for rel, path, newest, name, was in restores:
+        shutil.copy2(newest, path)
+        if md5(path) != was:
+            log("  FAILED %s: restored bytes are %s, not %s" % (rel, md5(path), was))
+            ok = False
+            continue
+        if MARKER in read(path):
+            log("  FAILED %s: %s is still in the file after restoring" % (rel, MARKER))
+            ok = False
+            continue
+        log("  restored %s from %s (md5 %s, marker gone)" % (rel, name, was))
+    for rel, path in removals:
         os.remove(path)
         log("  removed %s" % rel)
 
@@ -471,24 +519,51 @@ def main():
         except Exception as error:
             log("  WARNING existing %s is unreadable (%s); it will be replaced." % (MANIFEST, error))
 
-    ok = install_modules(args.root, package, args.apply, log, manifest)
+    # PHASE ONE: plan every target before a single byte moves.
+    ok = True
     foreign = False
+    staged = []
+    modules = plan_modules(args.root, package, log)
+    if modules is False:
+        ok = False
+    else:
+        staged.extend(modules)
     for rel in EDITED:
-        result = plan_file(args.root, rel, args.apply, log, manifest, previous)
+        result = plan_file(args.root, rel, log, previous)
         if result == "foreign":
             foreign = True
             ok = False
-        elif not result:
+        elif result is False:
             ok = False
+        else:
+            staged.extend(result)
 
-    if args.apply and (manifest["installed"] or manifest["edited"]):
+    if not ok:
+        log("result: REFUSED - phase one failed, so NOTHING under %s was changed." % args.root)
+        return 3 if foreign else 1
+
+    stage = stage_and_check(staged, log)
+    if stage is None:
+        log("result: REFUSED - a planned file does not parse, so NOTHING under")
+        log("        %s was changed." % args.root)
+        return 1
+
+    try:
+        if not args.apply:
+            log("  every target checked and every output parsed, in %s" % stage)
+            log("result: ok (dry run - nothing was written under the target root)")
+            return 0
+        # PHASE TWO: all checks passed, so move.
+        commit(args.root, staged, stage, log, manifest)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+    if manifest["installed"] or manifest["edited"]:
         write(os.path.join(args.root, MANIFEST), json.dumps(manifest, indent=2) + "\n")
         log("  wrote %s (what --rollback is allowed to touch)" % MANIFEST)
 
-    log("result: %s" % ("ok" if ok else "REFUSED - nothing was changed by the failing step"))
-    if foreign:
-        return 3
-    return 0 if ok else 1
+    log("result: ok")
+    return 0
 
 
 if __name__ == "__main__":

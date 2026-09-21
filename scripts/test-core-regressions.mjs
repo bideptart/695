@@ -236,6 +236,16 @@ try {
     //                 started refusing removals. Re-run with the audit call
     //                 deleted from the patched bytes, which must fail.
     'backend-patches/default-api/c6b-governed-writers-final/tests/person-delete-routing.test.cjs',
+    //   c10 access   both c10-voicemail-access patchers through the whole
+    //                lifecycle against copies of the real live bytes the
+    //                package ships. Its case is the one no per-file check could
+    //                see: the LAST target is made foreign, and the WHOLE-TREE
+    //                fingerprint must be unchanged. Before RC2 phase 4 the first
+    //                two targets were already rewritten under a closing line
+    //                reading "nothing was changed by the failing step". The
+    //                accepted replica beside it is the control, and one
+    //                destroyed backup must refuse the whole rollback.
+    'backend-patches/c10-voicemail-access/tests/lifecycle.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
