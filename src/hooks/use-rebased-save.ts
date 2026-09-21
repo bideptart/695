@@ -50,9 +50,17 @@ export interface RebasedSaveOptions {
   /** Builds the body from the rebased column value and the version, if any. */
   buildBody: (value: Record<string, any>, version: string | null) => any;
   /** Called once the save went through. `changed` names what moved underneath. */
-  onSaved: (changed: string[]) => void;
-  /** Called when nothing was sent, or when the server refused. */
-  onRefused: (reason: string) => void;
+  onSaved?: (changed: string[]) => void;
+  /**
+   * Called when nothing was sent, or when the server refused.
+   *
+   * Leave it out and `save` REJECTS with the reason instead. Both shapes are
+   * needed: a page-level Save button wants a toast, while the voicemail PIN
+   * control shows its refusal inside its own form and is awaited by a
+   * `mutateAsync`, so swallowing the failure there would leave the field
+   * looking as though the PIN had been accepted.
+   */
+  onRefused?: (reason: string) => void;
   /** Optional: refresh the caches after a save. */
   queryClient?: QueryClient | null;
 }
@@ -85,6 +93,14 @@ export const useRebasedSave = ({
     async (proposed: Record<string, any>) => {
       setSaving(true);
       setChangedElsewhere([]);
+      /* One refusal path, two shapes. See `onRefused` above for why. */
+      const refuse = (reason: string) => {
+        if (onRefused) {
+          onRefused(reason);
+          return;
+        }
+        throw new Error(reason);
+      };
       try {
         /* The re-read. A screen that cannot re-read must not send: sending
            anyway is exactly the stale save this exists to stop, and doing it
@@ -93,11 +109,11 @@ export const useRebasedSave = ({
         try {
           fresh = unwrap(await getUserDetails());
         } catch {
-          onRefused(STALE_UNCHECKED_REASON);
+          refuse(STALE_UNCHECKED_REASON);
           return;
         }
         if (!fresh) {
-          onRefused(STALE_UNCHECKED_REASON);
+          refuse(STALE_UNCHECKED_REASON);
           return;
         }
 
@@ -123,7 +139,7 @@ export const useRebasedSave = ({
            this time or not. */
         const isolation = checkSectionIsolation({ stored: freshColumn, next: plan.value, owns });
         if (!isolation.ok) {
-          onRefused(isolation.reason || STALE_UNCHECKED_REASON);
+          refuse(isolation.reason || STALE_UNCHECKED_REASON);
           return;
         }
 
@@ -139,7 +155,7 @@ export const useRebasedSave = ({
              is here anyway. */
           const scope = checkPersonScope({ payload: body, myUuid: myUuidFrom(fresh) });
           if (!scope.ok) {
-            onRefused(scope.reason || STALE_UNCHECKED_REASON);
+            refuse(scope.reason || STALE_UNCHECKED_REASON);
             return;
           }
           try {
@@ -148,7 +164,7 @@ export const useRebasedSave = ({
           } catch (error: any) {
             const { retry, message } = decideRetry(error, attempts);
             if (!retry) {
-              if (message) onRefused(message);
+              if (message) refuse(message);
               else throw error;
               return;
             }
@@ -160,7 +176,7 @@ export const useRebasedSave = ({
             try {
               again = unwrap(await getUserDetails());
             } catch {
-              onRefused(STALE_UNCHECKED_REASON);
+              refuse(STALE_UNCHECKED_REASON);
               return;
             }
             const againColumn = column
@@ -189,7 +205,7 @@ export const useRebasedSave = ({
           queryClient.invalidateQueries({ queryKey: USER_DETAILS_QUERY_KEY });
           queryClient.invalidateQueries({ queryKey: ['getUsersDetails'] });
         }
-        onSaved(plan.changedElsewhere);
+        onSaved?.(plan.changedElsewhere);
       } finally {
         setSaving(false);
       }
