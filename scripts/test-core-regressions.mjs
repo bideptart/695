@@ -44,6 +44,11 @@ try {
      seeded role tree. A key that resolves nowhere can never be granted to anyone
      but the account owner, and locks everyone out the moment enforcement is on. */
   run(process.execPath, [join(root, 'tests/permission-key-shape-test.cjs')]);
+  /* The enforcement table in the status document must be the one the measured
+     facts render. A line-level grep once recorded the busiest route on the box
+     as unable to refuse anyone; the table is generated now, and this proves the
+     document has not drifted from live-dist-routes.json. */
+  run(process.execPath, [join(root, 'tests/route-guard-table-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
