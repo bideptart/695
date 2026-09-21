@@ -1,4 +1,3 @@
-# Generated for this project. Run `pod install` from ios/ on a Mac.
 require Pod::Executable.execute_command('node', ['-p',
   'require.resolve("react-native/scripts/react_native_pods.rb", {paths: [process.argv[1]]})',
   __dir__]).strip
@@ -14,19 +13,16 @@ target 'MCM' do
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
 
-  # Firebase is static; without this the build fails late with a confusing
-  # Swift/ObjC linkage error rather than anything that names the cause.
-  use_frameworks! :linkage => :static
-  $RNFirebaseAsStaticFramework = true
+  # Deliberately NO use_frameworks!. It is only ever needed here for Firebase,
+  # and Firebase is excluded from iOS in react-native.config.js because iOS is
+  # woken by a VoIP push straight from APNs. use_frameworks! with React Native
+  # causes a long tail of linkage problems; not needing it is worth having.
 
   post_install do |installer|
     react_native_post_install(installer, config[:reactNativePath], :mac_catalyst_enabled => false)
-
     installer.pods_project.targets.each do |t|
       t.build_configurations.each do |cfg|
         cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
-        # Required for Firebase + use_frameworks! on Apple silicon simulators.
-        cfg.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386'
       end
     end
   end

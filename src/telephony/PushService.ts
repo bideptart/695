@@ -1,5 +1,4 @@
 import {Platform} from 'react-native';
-import messaging from '@react-native-firebase/messaging';
 import VoipPushNotification from 'react-native-voip-push-notification';
 import {reportIncomingCall} from './CallKeepService';
 
@@ -28,6 +27,19 @@ export interface CallPushPayload {
 
 let cachedFcmToken = '';
 let cachedVoipToken = '';
+
+/* Firebase is Android-only in this app, and its iOS native module is excluded
+   in react-native.config.js — iOS is woken by a VoIP push sent straight to
+   Apple, never through Firebase. A top-level import would therefore crash on
+   iOS at startup, reaching for a module that is not in the binary. Required
+   lazily, and only on Android. */
+function fcm() {
+  if (Platform.OS !== 'android') {
+    return null;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('@react-native-firebase/messaging').default;
+}
 
 const readCallPayload = (raw: any): CallPushPayload | null => {
   const d = raw?.data ?? raw ?? {};
@@ -97,7 +109,8 @@ export function registerCallPushHandlers(): void {
        carrying a `notification` block is handed to the system tray instead of
        to us, and the app is never woken to ring. notification-api's Android
        branch is built this way already. */
-    messaging().setBackgroundMessageHandler(async remoteMessage => {
+    const messaging = fcm();
+    messaging?.().setBackgroundMessageHandler(async (remoteMessage: unknown) => {
       const payload = readCallPayload(remoteMessage);
       if (payload) {
         reportIncomingCall(payload);
@@ -115,13 +128,16 @@ export async function collectPushTokens(): Promise<{
   const out: {device_token?: string; device_token_voip?: string} = {};
 
   try {
-    const status = await messaging().requestPermission();
-    const granted =
-      status === messaging.AuthorizationStatus.AUTHORIZED ||
-      status === messaging.AuthorizationStatus.PROVISIONAL;
-    if (granted) {
-      cachedFcmToken = await messaging().getToken();
-      out.device_token = cachedFcmToken;
+    const messaging = fcm();
+    if (messaging) {
+      const status = await messaging().requestPermission();
+      const granted =
+        status === messaging.AuthorizationStatus.AUTHORIZED ||
+        status === messaging.AuthorizationStatus.PROVISIONAL;
+      if (granted) {
+        cachedFcmToken = await messaging().getToken();
+        out.device_token = cachedFcmToken;
+      }
     }
   } catch {
     /* Refusing notifications is a legitimate choice. The app still works for
