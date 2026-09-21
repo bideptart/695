@@ -125,6 +125,9 @@ const CommonSettingPermission: FC<any> = ({
   origin,
   isAdminAccount = false,
   selectedUserExt = null,
+  /* C13: the screen has its own Open/Closed routing panel, so the hours dialog
+     must not ask for a closed-hours destination as well. Off by default. */
+  closedHoursOwnedElsewhere = false,
   /* Off everywhere by default. This editor is also used for a number, a
      department, a phone menu and a queue, and "may this person call abroad"
      is a question only a person can answer. */
@@ -772,6 +775,7 @@ const CommonSettingPermission: FC<any> = ({
           setError={(value) => setBussinessHourEror(value)}
           data={data}
           selectedUserExt={selectedUserExt}
+          closedHoursOwnedElsewhere={closedHoursOwnedElsewhere}
         />
       )}
       {modalState?.bussinessHoursModal && isCampaignHours && (
