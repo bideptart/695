@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# COVERS: patch_queue_scope_guard.py patch_tenant_queue_series_scope.py
+#
 # Put the contact-centre queue scope back the way it was.
 #
 # Restores the MOST RECENT `.bak-queuescope-*` beside each patched file and
@@ -29,6 +31,12 @@ done
 # Every file the V2 patch writes. V1 listed two; the patch now touches six,
 # and a rollback that restores two of six leaves four routers calling a guard
 # option that no longer exists.
+#
+# SEVENTH FILE, added 21 Sep. patch_tenant_queue_series_scope.py writes
+# controllers/Tenant/TenantController.js with its own marker and its own
+# backup prefix, and no rollback listed it at all -- so that one file had no
+# way back. It is here now, and its marker is checked separately below because
+# it is not MCM_QUEUE_SCOPE_*.
 FILES=(
   "$ROOT/constants/workdayPermissions.js"
   "$ROOT/middlewares/WorkdayPermissionGuard.js"
@@ -36,7 +44,37 @@ FILES=(
   "$ROOT/routers/tenantRoute.js"
   "$ROOT/routers/TenantRouter/tenantQueueAlerts.js"
   "$ROOT/routers/campaignRoute.js"
+  "$ROOT/controllers/Tenant/TenantController.js"
 )
+
+# The marker each file must carry before this script will overwrite it, and the
+# backup prefix its patcher writes. Keyed by the path's tail.
+#
+# THE DEFECT THIS TABLE FIXES. The guard below used to test for
+# MCM_QUEUE_SCOPE_V1 on every file, while patch_queue_scope_guard.py now writes
+# MCM_QUEUE_SCOPE_V2. A box patched with the current patcher would therefore
+# fail the marker test on all six files, report six failures, and roll nothing
+# back -- a rollback that refuses when it should work is as bad as one that
+# works when it should refuse. Both markers are now accepted, and the seventh
+# file is matched on its own.
+#
+# The constants file is a third case: step 0 of the patcher writes
+# MCM_QUEUE_KEYS_V1 there and no MCM_QUEUE_SCOPE_* marker at all. A deploy that
+# got as far as step 0 and no further would have failed the old test and been
+# left un-rollbackable, which is the same defect in a quieter place.
+marker_for() {
+  case "$1" in
+    */controllers/Tenant/TenantController.js) echo "MCM_QUEUE_SERIES_SCOPE_V1" ;;
+    */constants/workdayPermissions.js) echo "MCM_QUEUE_KEYS_V1|MCM_QUEUE_SCOPE_V2|MCM_QUEUE_SCOPE_V1" ;;
+    *) echo "MCM_QUEUE_SCOPE_V2|MCM_QUEUE_SCOPE_V1" ;;
+  esac
+}
+backup_glob_for() {
+  case "$1" in
+    */controllers/Tenant/TenantController.js) echo "bak-queueseries-" ;;
+    *) echo "bak-queuescope-" ;;
+  esac
+}
 
 echo "======================================================================"
 echo "Rollback: contact-centre queue scope"
@@ -58,11 +96,12 @@ for target in "${FILES[@]}"; do
   fi
 
   # Newest backup by name; the stamp sorts lexically because it is
-  # YYYYmmdd-HHMMSS.
-  backup="$(ls -1 "$target".bak-queuescope-* 2>/dev/null | sort | tail -1 || true)"
+  # YYYYmmdd-HHMMSS. The prefix differs per patcher.
+  prefix="$(backup_glob_for "$target")"
+  backup="$(ls -1 "$target".${prefix}* 2>/dev/null | sort | tail -1 || true)"
 
   if [ -z "$backup" ]; then
-    echo "    NO BACKUP FOUND (${target}.bak-queuescope-*)."
+    echo "    NO BACKUP FOUND (${target}.${prefix}*)."
     echo "    FAILURE, not a pass. Nothing was touched."
     failures=$((failures + 1))
     continue
@@ -72,13 +111,15 @@ for target in "${FILES[@]}"; do
   echo "    current: $(md5sum "$target" | cut -d' ' -f1)"
   echo "    backup:  $(md5sum "$backup" | cut -d' ' -f1)"
 
-  if ! grep -q "MCM_QUEUE_SCOPE_V1" "$target"; then
-    echo "    The live file carries no MCM_QUEUE_SCOPE_V1 marker."
+  want="$(marker_for "$target")"
+  if ! grep -qE "$want" "$target"; then
+    echo "    The live file carries none of these markers: ${want//|/ or }"
     echo "    Either it was never patched, or something else replaced it."
     echo "    Refusing to overwrite it with a backup on a guess."
     failures=$((failures + 1))
     continue
   fi
+  echo "    marker:  $(grep -ohE "$want" "$target" | head -1)"
 
   if [ "$APPLY" -eq 0 ]; then
     echo "    CHECK ONLY: would restore. Pass --apply."
