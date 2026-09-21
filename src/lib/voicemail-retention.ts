@@ -402,3 +402,54 @@ export const describeRetentionSkip = (resolved: ResolvedRetention): string => {
   if (resolved.value.mode === 'indefinite') return 'kept until somebody deletes it';
   return '';
 };
+
+/* ---- The legal hold, and whether it can hold anything yet ---------------- */
+
+/**
+ * AUDIT D-3. `retention_policies` — the table the LIVE nightly sweep's
+ * `legalHoldFor` has always read — exists in NO schema on 181, and neither does
+ * C10's new per-mailbox `voicemail_legal_holds`. `information_schema.tables`
+ * returns 0 rows for both `%retention%` and `%hold%`, against a control of 4
+ * rows for `%voicemail%`. So the company legal hold this screen has always
+ * offered has never held anything, and the sweep could not tell "no hold" from
+ * "nobody could look".
+ *
+ * The sweep now treats a missing hold table as UNKNOWN and holds. The screen
+ * must not go on saying a hold stops a deletion until the table is there.
+ */
+export const LEGAL_HOLD_CAPABILITY = 'voicemail_legal_hold';
+
+/** Said wherever a legal hold is mentioned while the storage is absent. */
+export const LEGAL_HOLD_PENDING_LABEL = 'Legal hold is not switched on yet';
+
+export const LEGAL_HOLD_PENDING_NOTE =
+  'A legal hold cannot be placed yet: the table that would record one has not been '
+  + 'installed. Until it is, the nightly cleanup does not delete any voicemail at all '
+  + 'for this company - it holds everything, because it cannot check for a hold. This '
+  + 'becomes real once the release that adds that table is installed.';
+
+/** What the retention card says once a hold really can be placed. */
+export const LEGAL_HOLD_LIVE_NOTE = 'Nothing is removed while a legal hold is set.';
+
+/**
+ * Absent means FALSE, the same rule `readListenCapability` and
+ * `readRoutingOptionsCapability` use: a server that has never heard of this
+ * flag is a server whose hold table is not there.
+ */
+export const readLegalHoldCapability = (catalog: unknown): boolean => {
+  if (Array.isArray(catalog)) {
+    return catalog.some((name) => String(name ?? '').trim() === LEGAL_HOLD_CAPABILITY);
+  }
+  if (catalog && typeof catalog === 'object') {
+    const list = (catalog as any).capabilities;
+    if (Array.isArray(list)) {
+      return list.some((name) => String(name ?? '').trim() === LEGAL_HOLD_CAPABILITY);
+    }
+    return (catalog as any)[LEGAL_HOLD_CAPABILITY] === true;
+  }
+  return false;
+};
+
+/** The one sentence the Data retention card shows about holds. */
+export const legalHoldNote = (capable: boolean): string =>
+  (capable ? LEGAL_HOLD_LIVE_NOTE : LEGAL_HOLD_PENDING_NOTE);

@@ -31,6 +31,10 @@
 const {
   describeRetentionSkip,
   holdFor,
+  LEGAL_HOLD_CAPABILITY,
+  LEGAL_HOLD_LIVE_NOTE,
+  legalHoldNote,
+  readLegalHoldCapability,
   normaliseCompanyRetention,
   readGroupRetention,
   readRetentionNode,
@@ -325,6 +329,28 @@ is('6 · the same message, the same answer, whatever clock is nearby',
     wouldPurge(personal, daysAgo(29), acrossMidnight),
   ],
   [true, false]);
+
+
+/* ========== AUDIT D-3 · the legal hold says what is true about itself ===== */
+
+ok('D-3: with no capability advertised, a hold is NOT available',
+  readLegalHoldCapability(undefined) === false);
+ok('D-3: an empty catalogue is the same answer', readLegalHoldCapability([]) === false);
+ok('D-3: and so is a catalogue of other things',
+  readLegalHoldCapability(['routing_options', 'voicemail_listen_grant']) === false);
+ok('D-3: CONTROL: the flag in an array is read', readLegalHoldCapability([LEGAL_HOLD_CAPABILITY]) === true);
+ok('D-3: CONTROL: and under a capabilities key',
+  readLegalHoldCapability({ capabilities: [LEGAL_HOLD_CAPABILITY] }) === true);
+ok('D-3: CONTROL: and as an object flag',
+  readLegalHoldCapability({ [LEGAL_HOLD_CAPABILITY]: true }) === true);
+ok('D-3: while it is off the screen says a hold cannot be placed yet',
+  legalHoldNote(false).includes('cannot be placed yet'));
+ok('D-3: and says what the cleanup does instead - it holds everything',
+  legalHoldNote(false).includes('holds everything'));
+ok('D-3: it must NOT claim a hold stops a deletion while nothing can record one',
+  !legalHoldNote(false).includes('Nothing is removed while a legal hold is set'));
+ok('D-3: CONTROL: once it is on, that is exactly what it says',
+  legalHoldNote(true) === LEGAL_HOLD_LIVE_NOTE);
 
 console.log(
   `voicemail-retention-cascade${MUTANT ? ' [MUTANT]' : ''}: ${passed} passed, ${failed} failed`,
