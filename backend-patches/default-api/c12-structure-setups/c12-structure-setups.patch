@@ -1,8 +1,8 @@
 From 6f81f6c09c8b4ac3220f0f9acd0bbf3e38c8786d Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:18:11 +0000
-Subject: [PATCH] C12 structure setups: the schema, the two dry-run reports,
- and a rehearsal
+Subject: [PATCH 1/2] C12 structure setups: the schema, the two dry-run
+ reports, and a rehearsal
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -744,6 +744,54 @@ index 0000000..6d82513
 +  console.log(allOk ? 'REHEARSAL PASSED' : 'REHEARSAL FAILED');
 +  process.exit(allOk ? 0 : 1);
 +})().catch(e => { console.error(e); process.exit(1); });
+-- 
+2.43.0
+
+
+From 864262076e6cd7b00909e36d90194ad18668e810 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:31:56 +0000
+Subject: [PATCH 2/2] C12: name the default-office guard column so C13's probe
+ cannot find it
+
+The hours-and-routing lane's call router looks for a company's default office
+by probing sites for is_default_office, then default_office, then is_default.
+This lane adds no flag column at all - sites.is_default already exists and is
+populated on 181 - so the flag C13 finds is is_default, which is the one this
+guard is derived from.
+
+The guard's own generated column was called default_office_key, close enough to
+default_office to be found by a prefix match. It is now c12_default_office_guard,
+which nothing will mistake for a flag. Rehearsal re-run: REHEARSAL PASSED.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ migrations/20260921100200-c12-default-office-guard.js | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/migrations/20260921100200-c12-default-office-guard.js b/migrations/20260921100200-c12-default-office-guard.js
+index 9058c75..13b78d7 100644
+--- a/migrations/20260921100200-c12-default-office-guard.js
++++ b/migrations/20260921100200-c12-default-office-guard.js
+@@ -27,9 +27,17 @@
+  * scripts/c12-default-office-report.js reports them first and proposes nothing;
+  * deciding which of two offices is a company's home is not a script's decision.
+  *
++ * THE COLUMN NAME IS DELIBERATELY UGLY. The C13 hours-and-routing lane's call
++ * router finds a company's default office by probing `sites` for a column
++ * called `is_default_office`, then `default_office`, then `is_default`. This
++ * guard column is none of those, and is named so that it cannot be mistaken
++ * for one by a prefix match either. The flag C13 will find is `is_default`,
++ * which already exists, is already populated on 181, and is the column this
++ * guard is derived FROM.
++ *
+  * Idempotent: it looks for the column and the index before adding either.
+  */
+-const COLUMN = "default_office_key";
++const COLUMN = "c12_default_office_guard";
+ const INDEX = "sites_default_office_unique";
+ 
+ module.exports = {
 -- 
 2.43.0
 

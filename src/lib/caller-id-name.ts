@@ -37,6 +37,31 @@
 /** `sites.caller_id_name` is VARCHAR(15); the two new columns match it. */
 export const CALLER_ID_NAME_MAX = 15;
 
+/* The company_settings section the screen writes.
+ *
+ * NOT the same store the switch reads, and that is stated on the screen rather
+ * than hidden. The switch reads `companies.caller_id_name` in the central
+ * database; this section lives in the company's own tenant database, which is
+ * the only company-wide store the product can write today. The endpoint that
+ * copies one to the other is the service half, and it is not built — see
+ * backend-patches/default-api/c12-structure-setups/README.md. Until it is, this
+ * screen saves a decision, not a behaviour, and says so. */
+export const CALLER_ID_NAME_SECTION = 'company_caller_id_name';
+
+export interface CallerIdNameSettings {
+  schema_version: number;
+  name: string;
+}
+
+/** What a stored section means, whatever shape it arrives in. */
+export const readCallerIdNameSettings = (settings: unknown): CallerIdNameSettings => {
+  const source = (settings && typeof settings === 'object' ? settings : {}) as Record<string, any>;
+  return {
+    schema_version: 1,
+    name: normaliseCallerIdName(source.name),
+  };
+};
+
 /* Letters, digits, space, and the punctuation a business name really uses.
    `&` is deliberately NOT in the set, and that is not an oversight. The name
    ends up inside a dialplan XML attribute that is not escaped, so the switch
@@ -44,8 +69,8 @@ export const CALLER_ID_NAME_MAX = 15;
    181. Allowing a character the switch then removes would show "Acme & Sons"
    saved on screen and send "Acme  Sons" down the wire. Better to refuse it and
    say so than to silently send something else. */
-const ALLOWED = /^[A-Za-z0-9 .,'()+\-]+$/;
-const STRIPPED = /[^A-Za-z0-9 .,'()+\-]/g;
+const ALLOWED = /^[A-Za-z0-9 .,'()+-]+$/;
+const STRIPPED = /[^A-Za-z0-9 .,'()+-]/g;
 
 export interface CallerIdNameCheck {
   ok: boolean;

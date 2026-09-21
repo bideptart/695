@@ -62,6 +62,10 @@ export const COMPANY_SECTIONS: CompanySection[] = [
      The header of this file says a section needs a row here AND a route; that
      rule is why it was findable at all. */
   { path: 'profile-fields', label: 'Profile fields' },
+  /* C12. The business name outbound calls present. Saved here; not yet put on
+     a call — the switch half is packaged in backend-patches/fs-xml-api/
+     c12-caller-id-name/ and has never been installed. The screen says so. */
+  { path: 'caller-id-name', label: 'Caller ID name' },
   /* Who changed which rule, and what it was before (audit row 9.10). */
   { path: 'change-log', label: 'Change log' },
   /* Company-wide handset rules (admin password, self setup). The list of

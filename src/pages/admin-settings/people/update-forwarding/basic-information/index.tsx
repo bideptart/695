@@ -196,6 +196,30 @@ const BasicInformation: FC<any> = ({
             <Input placeholder="—" type="number" disabled value={watch('basic.extension')} />
             <span className="mcm-field-note">Set when the person was added.</span>
           </div>
+          <div className="mcm-field">
+            <div className="mcm-field-h">
+              <Label>Manager</Label>
+              {/* C12. Read only, and it says so, because the server cannot
+                  store it yet. `users.manager_uuid` is in the migration bundle
+                  at backend-patches/default-api/c12-structure-setups/ and has
+                  not been run anywhere; `/api/user/update` destructures a fixed
+                  list of keys from the body and manager is not one of them, so
+                  a picker here would be told "saved" and change nothing. That
+                  is the exact failure the Location select above was fixed for,
+                  and it is not being repeated one field further down.
+
+                  The decisions the picker needs are already written and tested
+                  in src/lib/manager-line.ts: same company only, no loops of any
+                  length, and a manager who leaves orphans their reports rather
+                  than taking them with her. */}
+              <span className="mcm-lock">Read only</span>
+            </div>
+            <Input placeholder="—" disabled value={watch('basic.manager_name') || ''} />
+            <span className="mcm-field-note">
+              Who this person reports to. Nobody can be given a manager yet — the part of the
+              server that stores it has been written and has not been installed.
+            </span>
+          </div>
         </div>
       </section>
 

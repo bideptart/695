@@ -24,6 +24,9 @@ const createSiteFormInitialState = {
      existing location misconfigured. */
   caller_id_type: 'MAIN',
   caller_id_name: '',
+  /* C12. Blank means "no prefix", which is every location today. */
+  extension_prefix: '',
+  is_default: false,
 };
 
 const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) => {

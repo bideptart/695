@@ -6,7 +6,7 @@ database.
 
 ## What is in the bundle
 
-`c12-structure-setups.bundle` and `.patch` carry one commit on
+`c12-structure-setups.bundle` and `.patch` carry two commits on
 `build/c12-structure-setups-20260921`, cut from `default-api` at `97553ab`.
 
 ```
@@ -35,6 +35,23 @@ and the database disagree with it.
 | default-office flag **MISSING** | `sites.is_default` exists (`src/models/Site.ts`) and is populated: 83 flagged, 28 not, and **every company with sites has exactly one today** |
 | extension **PARTIAL, needs the pool** | `users.extension` exists. But the live table has **no unique index on (company_uuid, extension)** although `src/models/User.ts:269` declares one. 0 duplicates live, so it can still be added |
 | company caller-ID name **MISSING** | correct — but `sites.caller_id_name` exists and the switch already reads it, so this is a cascade with its middle already built |
+
+## The column name C13 needs, and the one it must not find
+
+The hours-and-routing lane (`build/c4-c13-hours-routing-20260921`) finds a
+company's default office by probing `sites` for a column named
+`is_default_office`, then `default_office`, then `is_default`.
+
+**This lane adds no flag column.** `sites.is_default` already exists, is
+already populated on 181, and is what C13's third probe finds. Renaming it
+would mean migrating live data on 83 companies, changing `src/models/Site.ts`
+and every reader of it, to end up where we already are.
+
+The guard below does add a column, and it is called
+`c12_default_office_guard` **specifically so C13's probe cannot mistake it for
+a flag** — not by exact name and not by a prefix match either. It is a virtual
+generated column holding a `company_uuid`, not a boolean, and reading it as a
+flag would be wrong in an interesting way.
 
 ## Why the default-office guard is a generated column
 

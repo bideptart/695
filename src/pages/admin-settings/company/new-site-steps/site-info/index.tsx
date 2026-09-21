@@ -26,6 +26,21 @@ const CALLER_ID_HELP: Record<string, string> = {
 const CALLER_ID_NOTE =
   'What a person shows when calling out is currently taken from their own record, not from their location. This setting is saved for when location-level caller ID is switched on.';
 
+/* C12. Saved against the location; nothing offers an extension from it yet.
+   The rule, the suggestion and the refusals are written and tested in
+   src/lib/extension-pool.ts, and the column is in the migration bundle at
+   backend-patches/default-api/c12-structure-setups/. Neither has been
+   installed, so this is a decision on file, not a behaviour. */
+const EXTENSION_PREFIX_NOTE =
+  'Saved here, and not offered to anybody yet. Extensions are still typed in by hand when a person is added.';
+
+/* Read only on purpose. The flag exists and is set: every company already has
+   exactly one default location. Moving it has to name the location that takes
+   over IN THE SAME ACTION, or the company is left with none for the moment
+   between two clicks, and that flow needs a server that does not have it yet. */
+const DEFAULT_LOCATION_NOTE =
+  'The default location is where numbers, people and phones with no location of their own belong. Changing which location is the default is not something this screen can do yet.';
+
 const SiteInfo = ({ formInstance }: any) => {
   const {
     register,
@@ -34,12 +49,22 @@ const SiteInfo = ({ formInstance }: any) => {
     formState: { errors },
   } = formInstance;
 
-  const [watchedCountry, watchedState, watchedCity, watchedTimezone, watchedCallerIdType] = watch([
+  const [
+    watchedCountry,
+    watchedState,
+    watchedCity,
+    watchedTimezone,
+    watchedCallerIdType,
+    watchedExtensionPrefix,
+    watchedIsDefault,
+  ] = watch([
     'country',
     'state',
     'city',
     'timezone',
     'caller_id_type',
+    'extension_prefix',
+    'is_default',
   ]);
   const shouldShowState = watchedState !== 'N/A';
   const shouldShowCity = watchedCity !== 'N/A';
@@ -348,6 +373,46 @@ const SiteInfo = ({ formInstance }: any) => {
               {CALLER_ID_HELP[watchedCallerIdType] || CALLER_ID_HELP.MAIN}
             </p>
             <p className="mt-1 text-xs text-gray-500">{CALLER_ID_NOTE}</p>
+          </div>
+
+          <h5 className="mt-2">Extensions</h5>
+
+          <div className="flex w-full items-center gap-3">
+            <div className="flex w-full flex-col gap-4 md:flex-row">
+              <div className="relative flex w-full gap-1 md:w-1/2">
+                <Input
+                  label="Extension prefix"
+                  {...register('extension_prefix')}
+                  error={errors?.extension_prefix?.message}
+                  placeholder="20"
+                  inputMode="numeric"
+                  maxLength={4}
+                  aria-describedby="site-extension-prefix-note"
+                />
+              </div>
+              <div className="relative flex w-full items-end gap-1 md:w-1/2">
+                <div className="flex flex-col gap-1">
+                  <Label>Default location</Label>
+                  <div className="flex items-center gap-2">
+                    <span className="mcm-lock">{watchedIsDefault ? 'Yes' : 'No'}</span>
+                    <span className="mcm-lock">Read only</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            id="site-extension-prefix-note"
+            className="rounded-md border border-gray-200 bg-gray-50 p-2.5"
+          >
+            <p className="text-xs text-gray-700">
+              {watchedExtensionPrefix
+                ? `People added here will be offered extensions starting ${watchedExtensionPrefix}.`
+                : 'Give each location its own prefix and two locations cannot hand out the same extension.'}
+            </p>
+            <p className="mt-1 text-xs text-gray-500">{EXTENSION_PREFIX_NOTE}</p>
+            <p className="mt-1 text-xs text-gray-500">{DEFAULT_LOCATION_NOTE}</p>
           </div>
         </div>
       </div>
