@@ -121,6 +121,7 @@ try {
      count in docs/UNAUTHENTICATED-ROUTES-181-2026-09-21.md means something. */
   run(process.execPath, [join(root, 'backend-patches/default-api/public-write-guard/tests/public-write-guard-test.cjs')]);
   run('python3', [join(root, 'backend-patches/default-api/public-write-guard/tests/patcher_contract_test.py')]);
+  run(process.execPath, [join(root, 'backend-patches/tenant-api/public-write-guard/tests/tenant-guard-parity-test.cjs')]);
   run(process.execPath, [join(root, 'tests/unauthenticated-sweep-test.mjs')]);
   // Two suites that live beside the backend change they guard rather than in
   // tests/, because they are about a patch rather than about a src/lib module.

@@ -16,6 +16,13 @@ password in front of all six that the rest of our own machines already use, and
 it starts in "watch only" mode so your developer can check nothing legitimate
 breaks before turning it on.
 
+## The routes this package closes
+
+Eleven, in four routers: the six below, plus the seven LiveKit agent routes in
+`livekitRoute.js` (see "LiveKit" further down — thirteen minus the two counted
+once). Every one carries the same `PUBLIC_WRITE_GUARD` switch and the same
+credential.
+
 ## The six routes
 
 All read from the live bytes of `/var/www/prod/default-api/dist` on
@@ -53,6 +60,19 @@ connections to 3000-3022 except from loopback, `104.194.8.181/32` and
 **Control that edge blocking exists and simply is not applied here:** the same
 file returns 403 for `^/api/(purchase-did|didw/order)/?$` (line 291) and 404 for
 `^/api-docs(/|$)` unless `$apidocs_allowed` (line 281).
+
+**A correction to an earlier version of this file.** It described the log lines
+below as "a person trying routes by hand from outside" and implied hostility.
+Reading the whole retained window rather than one minute of it shows that
+address made **3,656 requests over 11 days across four vhosts, from five device
+profiles including an Android phone, with 685 authenticated `socket-verify`
+200s**. That is development and testing traffic, not an intrusion. The full
+figures, the six database rows those POSTs wrote, and the fact that the window
+overlaps the project's own 19-20 Sep remote-agent incident are in
+`docs/UNAUTHENTICATED-ROUTES-181-2026-09-21.md`. **No attribution is drawn
+there or here.** What the lines below still prove — and all this package needs
+them to prove — is that the route is reachable and answers an unauthenticated
+POST with 200.
 
 **Reachability is not assumed — it is in the logs.** `/var/log/nginx/api_access.log*`
 on 181 (10-21 Sep, 1,760,397 requests) records:
@@ -162,6 +182,42 @@ If a legitimate caller is ever added, it sends
 `Authorization: Bearer $PRIVATE_CALL_SECRET` from inside the box, which is what
 every other internal caller on 181 already does.
 
+## LiveKit — seven more routes, and no caller-side change
+
+`livekitRoute.js:11-17` registers seven bare routes. They are **not** LiveKit
+Cloud webhooks: their callers are the platform's own agents on 181,
+`/opt/mcm-livekit/services/chat-agent/server.mjs` (lines 351-352 build the URLs,
+line 430 sends `authorization: Bearer ${privateToken}`) and
+`call-agent/agent_runtime/db.py` (lines 28-29 send
+`Authorization: Bearer {CONFIG.agent_api_secret}`; lines 52, 88, 309, 325 and
+391 are the five call sites).
+
+**Both already send the secret this guard checks.** `config.py:55-60` resolves
+`agent_api_secret` from `AGENT_API_SECRET` then `MCM_PRIVATE_CALL_SECRET`;
+`/opt/mcm-livekit/secrets/.env` sets both, and each has md5 `4ba642f1fd8a`
+length 259 — identical to default-api's `PRIVATE_CALL_SECRET`. Compared as
+md5s of the values; the values were never printed, logged or copied anywhere.
+
+So for these seven the sender already sends what the requirer will require. The
+rollout order is satisfied by construction, not by a step someone has to
+remember.
+
+default-api holds **no** `LIVEKIT_API_KEY` or `LIVEKIT_API_SECRET`, so
+implementing LiveKit's signed-webhook JWT check here would have meant inventing
+a scheme against a caller that does not sign one.
+
+### Two boundaries this package does not cross
+
+- **Billing.** `chat/reply-charge` and `call/billing-check` are another team's
+  section. **No billing logic and no billing permission is changed.** The guard
+  refuses input that cannot prove who sent it; everything behind it is
+  untouched.
+- **Ending a call.** `calls/:room/end` also needs the tenant proof being built
+  on `origin/security/call-control-tenant-proof-20260921`. That lane owns the
+  switch-side guard and this package does **not** duplicate it. This guard
+  answers "is the caller our own agent". That lane answers "may this call be
+  ended". Both are needed and neither replaces the other.
+
 ## Chain position — one row per live file
 
 A release engineer is proving one chain per live file. This patcher's position:
@@ -171,6 +227,7 @@ A release engineer is proving one chain per live file. This patcher's position:
 | `routers/contactRoute.js` | `patch_permissions_shadow.py`; `blocked-numbers/patch_default_api_blocked_numbers.py`; `blocked-numbers/patch_default_api_blocked_reach.py`; **this** | `MCM_PERM_SHADOW_V1` (the blocked-numbers bytes are present but carry no marker) | **last** | `cfab70f66a38b9f5d351fc1d939d3123` |
 | `routers/videoRoute.js` | **this** only | none | **first and only** | `eba851476b0e355a06dd83ecbbaaa3e2` |
 | `routers/smsV1Route.js` | `patch_permissions_shadow.py`; **this** | `MCM_PERM_SHADOW_V2` | **last** | `1027dcb567b4555281dc1ccbc7f02bf2` |
+| `routers/livekitRoute.js` | **this** only | none | **first and only** | `b15cf02c063c0e5a1f81dfc632c72722` |
 | `middlewares/PublicWriteGuard.js` | **this** only — the file does not exist on 181 yet | n/a | creates it | n/a |
 
 If any of those md5s has moved by deploy day, re-read the live bytes, confirm
