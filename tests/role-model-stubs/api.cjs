@@ -49,8 +49,34 @@ exports.COMPANY_AGENT = companyAgent;
    fetcher can never answer two different things. */
 exports.userRolesRows = rows;
 
+/* Every body the screens send, kept so a test can assert the SHAPE the server
+   lane actually implemented rather than the one the screens once proposed. */
+const sent = [];
+exports.sent = sent;
+exports.lastSent = (fn) => [...sent].reverse().find((call) => call.fn === fn) || null;
+exports.clearSent = () => {
+  sent.length = 0;
+};
+
 exports.userRolesList = async () => ({ data: { data: { result: { rows } } } });
-exports.upsertCustomRole = async () => ({ data: { data: { message: 'saved' } } });
-exports.deleteCustomRole = async () => ({ data: { data: { message: 'deleted' } } });
-exports.setPersonOfficeScope = async () => ({ data: { data: { message: 'saved' } } });
+exports.upsertCustomRole = async (body) => {
+  sent.push({ fn: 'upsertCustomRole', body });
+  return { data: { data: { message: 'saved' } } };
+};
+exports.deleteCustomRole = async (uuid) => {
+  sent.push({ fn: 'deleteCustomRole', body: { uuid } });
+  return { data: { data: { message: 'deleted' } } };
+};
+exports.setPersonOfficeScope = async (id, axes) => {
+  sent.push({ fn: 'setPersonOfficeScope', body: { id, ...axes } });
+  return { data: { data: { message: 'saved' } } };
+};
+exports.setMembershipRole = async (body) => {
+  sent.push({ fn: 'setMembershipRole', body });
+  return { data: { data: { result: body } } };
+};
+exports.setSupervisorDutySwitch = async (body) => {
+  sent.push({ fn: 'setSupervisorDutySwitch', body });
+  return { data: { data: { result: body } } };
+};
 exports.getRoleModelCapability = async () => ({ data: { data: { result: { capabilities: {} } } } });

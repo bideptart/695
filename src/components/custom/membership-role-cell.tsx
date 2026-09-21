@@ -149,7 +149,7 @@ export const MembershipRoleCell = ({
   const note = !enforced
     ? `${UNAVAILABLE_LABEL}. The server does not store a role on a ${words.lower} membership yet.`
     : !onTheGroup
-      ? `Put them on this ${words.lower} first.`
+      ? `Put them in this ${words.lower} first.`
       : !savedGroup
         ? `Save this ${words.lower} first, then set roles.`
         : !identified

@@ -14,6 +14,7 @@
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { FormProvider, useForm } from 'react-hook-form';
 import { type ReactElement } from 'react';
 
@@ -56,10 +57,17 @@ const draw = (element: ReactElement, seed?: [unknown[], unknown][]): string => {
     defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
   });
   (seed ?? []).forEach(([key, value]) => client.setQueryData(key as any, value));
+  /* A router, because a screen that points at where a role is really changed
+     does it with a real link rather than a sentence nobody can follow. */
   return renderToStaticMarkup(
-    <QueryClientProvider client={client}>{element}</QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={client}>{element}</QueryClientProvider>
+    </MemoryRouter>,
   );
 };
+
+/** A person uuid of the shape the membership endpoint insists on. */
+const PERSON = '44444444-4444-4444-8444-444444444444';
 
 /* What tests/role-model-stubs/api.cjs answers userRolesList with: the shared
    PREDEFINED row, and this company's own copy with two leaves turned off. */
@@ -118,40 +126,70 @@ has('1.9  the picker has an accessible name', dept, 'aria-label="Role for Asha i
 /* §2  C1 · the role picker inside a member row, in BOTH states        */
 /* ================================================================== */
 
-const MEMBER = { value: '1001', label: 'Asha Rao', user_uuid: 'u1' };
+const MEMBER = { value: '1001', label: 'Asha Rao', user_uuid: PERSON };
 
-const cellOn = draw(
-  <InForm values={{ members: [MEMBER] }}>
-    <MembershipRoleCell groupType="contact_centre" memberValue="1001" personName="Asha Rao" />
-  </InForm>,
-);
+/* The server reads a contact centre by a 24-hex ObjectId and a department by a
+   uuid, so the test uses the real shapes — a wrong one must be refused by the
+   screen before it ever becomes a 422. */
+const QUEUE_ID = '65f0a1b2c3d4e5f60718293a';
+const DEPT_ID = '33333333-3333-4333-8333-333333333333';
+
+const inCentre = (props: any) =>
+  draw(
+    <InForm values={{ members: [MEMBER] }}>
+      <MembershipRoleCell
+        groupType="contact_centre"
+        groupId={QUEUE_ID}
+        memberValue="1001"
+        userUuid={PERSON}
+        personName="Asha Rao"
+        {...props}
+      />
+    </InForm>,
+  );
+
+const cellOn = inCentre({});
 const cellOff = draw(
   <InForm values={{ members: [] }}>
-    <MembershipRoleCell groupType="contact_centre" memberValue="1001" personName="Asha Rao" />
+    <MembershipRoleCell
+      groupType="contact_centre"
+      groupId={QUEUE_ID}
+      memberValue="1001"
+      userUuid={PERSON}
+      personName="Asha Rao"
+    />
   </InForm>,
 );
-const roomCell = draw(
-  <InForm values={{ members: [MEMBER] }}>
-    <MembershipRoleCell groupType="contact_centre" memberValue="1001" personName="Reception" isRoom />
-  </InForm>,
-);
+const roomCell = inCentre({ isRoom: true, personName: 'Reception' });
+/* A group that has not been saved yet, and a group whose id is the wrong shape
+   for its type — the two things the server answers with a 422. */
+const unsavedCell = inCentre({ groupId: '' });
+const wrongShapeCell = inCentre({ groupId: DEPT_ID });
 
 if (PRESENT) {
-  lacks('2.1  a member on the list can be given a role', cellOn, 'disabled=""');
+  lacks('2.1  a member on a saved contact centre can be given a role', cellOn, 'disabled=""');
   lacks('2.2  ... and no "after the next release" label', cellOn, UNAVAILABLE_LABEL);
-  has('2.3  somebody NOT on the list is told to add them first', cellOff, 'Put them on this contact centre first.');
+  has('2.3  somebody NOT on the list is told to add them first', cellOff, 'Put them in this contact centre first.');
   has('2.4  ... and the control is dead until they are', cellOff, 'disabled=""');
+  has('2.5  an unsaved contact centre says to save it first', unsavedCell, 'Save this contact centre first');
+  has('2.6  ... and the control is dead', unsavedCell, 'disabled=""');
+  /* A uuid is a department's id, not a contact centre's. The screen refuses it
+     rather than letting the server answer 422 after a round trip. */
+  has('2.7  a uuid passed off as a contact centre is refused here', wrongShapeCell, 'Save this contact centre first');
+  has('2.8  ... and that control is dead too', wrongShapeCell, 'disabled=""');
 } else {
-  has('2.5  the picker is dead while the server cannot store this', cellOn, 'disabled=""');
-  has('2.6  ... and says exactly why', cellOn, UNAVAILABLE_LABEL);
-  has('2.7  ... naming the thing that is missing', cellOn, 'does not store a role on a contact centre membership yet');
+  has('2.9  the picker is dead while the server cannot store this', cellOn, 'disabled=""');
+  has('2.10 ... and says exactly why', cellOn, UNAVAILABLE_LABEL);
+  has('2.11 ... naming the thing that is missing', cellOn, 'does not store a role on a contact centre membership yet');
 }
 
-/* A room rings with the team and runs nothing. True in both states. */
-lacks('2.8  a room cannot be an admin', roomCell, '>Admin<');
-lacks('2.9  a room cannot be a supervisor', roomCell, '>Supervisor<');
-has('2.10 CONTROL a room CAN be an operator', roomCell, '>Operator<');
-has('2.11 CONTROL a person in the same contact centre CAN be an admin', cellOn, '>Admin<');
+/* A room rings with the team and runs nothing. OUR rule, in both states — the
+   server has no room concept, so nothing else refuses it. */
+lacks('2.12 a room cannot be an admin', roomCell, '>Admin<');
+lacks('2.13 a room cannot be a supervisor', roomCell, '>Supervisor<');
+has('2.14 CONTROL a room CAN be an operator', roomCell, '>Operator<');
+has('2.15 CONTROL ... and "no role" is still a choice', roomCell, 'No role');
+has('2.16 CONTROL a person in the same contact centre CAN be an admin', cellOn, '>Admin<');
 
 /* ================================================================== */
 /* §3  C3 · the office picker                                          */
@@ -190,13 +228,39 @@ has('3.10 a non-admin reaches nobody, and is told so', notAdmin, 'nobody else');
 lacks('3.11 CONTROL a non-admin is not shown an office list', notAdmin, 'Which offices?');
 has('3.12 the office list is there for an admin', noOffices, 'Delhi');
 
+/* The admin flag as a grant: offered when the caller may change it, shown as a
+   fact when it comes from the role. */
+const flagOffered = draw(
+  <OfficeScopePicker isAdmin onIsAdminChange={() => {}} value={[]} onChange={() => {}} offices={OFFICES} />,
+);
+const flagShown = draw(
+  <OfficeScopePicker
+    isAdmin
+    onIsAdminChange={() => {}}
+    value={[]}
+    onChange={() => {}}
+    offices={OFFICES}
+    adminFlagReadOnly
+    adminFlagNote="Set by their role."
+  />,
+);
+
+has('3.13 CONTROL the flag can be a tick box', flagOffered, 'type="checkbox" checked=""');
+has('3.14 ... and reads as an offer', flagOffered, 'This person administers other people');
+lacks('3.15 a read-only flag is NOT a tick box', flagShown, 'type="checkbox" checked=""');
+has('3.16 ... it is a statement', flagShown, 'This person administers other people.');
+has('3.17 ... saying where it comes from', flagShown, 'Set by their role.');
+
 /* ================================================================== */
 /* §4  C3 · the office CARD, in both states                            */
 /* ================================================================== */
 
 const PEOPLE = [
-  { uuid: 'p1', name: 'Asha Rao', isAdmin: true, scope: [] as string[] },
-  { uuid: 'p2', name: 'Bala Singh', isAdmin: true, scope: ALL_OFFICES as any },
+  { uuid: 'p1', name: 'Asha Rao', isAdmin: true, roleLabel: 'Location admin', scope: [] as string[] },
+  { uuid: 'p2', name: 'Bala Singh', isAdmin: true, roleLabel: 'Group admin', scope: ALL_OFFICES as any },
+  /* Not an administrator. A scope narrows an administrator, so there is
+     nothing here to narrow — and this screen may not make them one. */
+  { uuid: 'p3', name: 'Chandra Iyer', isAdmin: false, roleLabel: 'Supervisor', scope: [] as string[] },
 ];
 
 const cardAsOwner = draw(
@@ -204,6 +268,17 @@ const cardAsOwner = draw(
 );
 const cardAsDelhi = draw(
   <OfficeScopeCard people={PEOPLE} offices={OFFICES} peopleWithNoOffice={1} me={DELHI_ONLY} loading={false} />,
+);
+/* Only administrators, so "nothing is disabled" means what it says — on the
+   full list the non-administrator's row is correctly dead. */
+const cardAdminsOnly = draw(
+  <OfficeScopeCard
+    people={PEOPLE.filter((p) => p.isAdmin)}
+    offices={OFFICES}
+    peopleWithNoOffice={1}
+    me={OWNER}
+    loading={false}
+  />,
 );
 const cardLoading = draw(
   <OfficeScopeCard people={[]} offices={[]} peopleWithNoOffice={0} me={OWNER} loading />,
@@ -222,15 +297,24 @@ has('4.4  an empty list explains itself', cardEmpty, 'Nobody administers anybody
 has('4.5  a covers-nobody scope is described as such', cardAsOwner, 'Covers nobody');
 has('4.6  CONTROL an ALL scope is described as every office', cardAsOwner, 'Every office, now and in future.');
 
+/* THE GRANT LINE. Being an administrator comes from the role, so this card
+   reads the flag and never offers it. */
+has('4.7  a non-administrator is named as one, with their role',
+  cardAsOwner, 'Not an administrator — their role is Supervisor');
+has('4.8  ... and says an office list would narrow nothing', cardAsOwner, 'would narrow nothing');
+lacks('4.9  the card never offers the admin tick box',
+  cardAsOwner, 'This person administers other people</label>');
+
 if (PRESENT) {
-  lacks('4.7  the owner may change a scope', cardAsOwner, 'disabled=""');
-  has('4.8  an admin over one office may NOT grant company-wide reach',
+  lacks('4.10 the owner may change an administrator\'s scope', cardAdminsOnly, 'disabled=""');
+  has('4.10b CONTROL a non-administrator\'s row stays dead', cardAsOwner, 'disabled=""');
+  has('4.11 an admin over one office may NOT grant company-wide reach',
     cardAsDelhi, 'You cannot give somebody a role you do not hold yourself.');
-  has('4.9  ... and that button is dead', cardAsDelhi, 'disabled=""');
+  has('4.12 ... and that button is dead', cardAsDelhi, 'disabled=""');
 } else {
-  has('4.10 nothing on the card can be changed yet', cardAsOwner, 'disabled=""');
-  has('4.11 ... and it wears the label', cardAsOwner, UNAVAILABLE_LABEL);
-  has('4.12 ... and says what the live server does instead', cardAsOwner, 'does not store or read it yet');
+  has('4.13 nothing on the card can be changed yet', cardAsOwner, 'disabled=""');
+  has('4.14 ... and it wears the label', cardAsOwner, UNAVAILABLE_LABEL);
+  has('4.15 ... and says what the live server does instead', cardAsOwner, 'does not store or read it yet');
 }
 
 /* ================================================================== */
@@ -342,7 +426,12 @@ const switchOn = draw(
 );
 const dutyCard = draw(
   <InForm values={{ supervisors_may_change_duty: false }}>
-    <SupervisorDutyCard />
+    <SupervisorDutyCard queueUuid={QUEUE_ID} />
+  </InForm>,
+);
+const dutyUnsaved = draw(
+  <InForm values={{ supervisors_may_change_duty: false }}>
+    <SupervisorDutyCard queueUuid="" />
   </InForm>,
 );
 
@@ -354,11 +443,14 @@ has('7.5  the card starts the switch off', dutyCard, 'name="supervisors_may_chan
 lacks('7.6  ... unchecked', dutyCard, 'checked=""');
 
 if (PRESENT) {
-  lacks('7.7  the card can be switched on', dutyCard, UNAVAILABLE_LABEL);
+  lacks('7.7  a saved contact centre can be switched', dutyCard, UNAVAILABLE_LABEL);
+  lacks('7.8  ... and its control is live', dutyCard, 'disabled=""');
+  has('7.9  an unsaved one says to save it first', dutyUnsaved, 'Save this contact centre first');
+  has('7.10 ... and its control is dead', dutyUnsaved, 'disabled=""');
 } else {
-  has('7.8  the card cannot be switched on, and says why', dutyCard, UNAVAILABLE_LABEL);
-  has('7.9  ... naming what the live duty guard really does', dutyCard, 'anybody in the company');
-  has('7.10 ... and the control is dead', dutyCard, 'disabled=""');
+  has('7.11 the card cannot be switched on, and says why', dutyCard, UNAVAILABLE_LABEL);
+  has('7.12 ... naming what the live duty guard really does', dutyCard, 'anybody in the company');
+  has('7.13 ... and the control is dead', dutyCard, 'disabled=""');
 }
 
 /* ================================================================== */
