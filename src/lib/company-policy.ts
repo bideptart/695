@@ -285,7 +285,11 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
     resolveGreeting: (slot: GreetingSlot): ResolvedSetting => {
       const locked = isActive && readRuleFlags(data?.greetings, `${slot}.override`).locked;
       const companyBlock = (data?.greetings as any)?.[slot];
-      const personBlock = (user as any)?.greetings?.[slot];
+      /* Both shapes, for the same reason `userSettings` above reads both: the
+         record arrives folded differently depending on which query answered. */
+      const personGreetings =
+        (user as any)?.greetings ?? (user as any)?.user_info?.greetings ?? null;
+      const personBlock = (personGreetings as any)?.[slot];
       const personHasOwn = !!personBlock && !!(personBlock.value || personBlock.uuid);
       const companyHasOwn = !!companyBlock && !!(companyBlock.value || companyBlock.uuid);
 
