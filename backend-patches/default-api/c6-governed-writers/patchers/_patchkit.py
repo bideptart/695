@@ -84,8 +84,14 @@ def build_parser(doc):
     return parser
 
 
-def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=True, guard_source=None):
-    """The whole lifecycle of one patched file."""
+def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=True,
+        guard_source=None, extra_files=()):
+    """The whole lifecycle of one patched file.
+
+    `extra_files` is a list of (source path, path relative to the root) that
+    this patch INSTALLS. They are written after the backup and before the
+    patched file is moved into place, and a rollback removes them.
+    """
     target = os.path.join(args.root, rel_path)
     guard = os.path.join(args.root, GUARD_REL)
 
@@ -93,7 +99,7 @@ def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=Tru
         raise SystemExit("REFUSING: %s does not exist." % target)
 
     if args.rollback:
-        return rollback(target, marker, known_md5, backup_tag)
+        return rollback(target, marker, known_md5, backup_tag, args.root, extra_files)
 
     current = read(target)
     current_md5 = md5_of(target)
@@ -120,6 +126,12 @@ def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=Tru
     print("\n%d edits resolve cleanly." % len(edits))
     for name, _, _ in edits:
         print("  - %s" % name)
+
+    for source, rel in extra_files:
+        if not os.path.isfile(source):
+            print("REFUSING: %s is missing from this package." % source)
+            return 3
+        print("new file %s" % os.path.join(args.root, rel))
 
     if needs_guard and not os.path.isfile(guard):
         if guard_source and os.path.isfile(guard_source):
@@ -150,6 +162,17 @@ def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=Tru
             raise SystemExit("REFUSING: the guard does not parse.\n%s" % message)
         print("wrote   %s  (md5 %s)" % (guard, md5_of(guard)))
 
+    for source, rel in extra_files:
+        destination = os.path.join(args.root, rel)
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        shutil.copy2(source, destination)
+        ok, message = node_check(destination)
+        if not ok:
+            os.remove(destination)
+            shutil.copy2(backup, target)
+            raise SystemExit("REFUSING: %s does not parse; the target was put back.\n%s" % (destination, message))
+        print("wrote   %s  (md5 %s)" % (destination, md5_of(destination)))
+
     tmp = target[: -len(".js")] + ".c6-tmp.js"
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write(new_text)
@@ -164,7 +187,7 @@ def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=Tru
     return 0
 
 
-def rollback(target, marker, known_md5, backup_tag):
+def rollback(target, marker, known_md5, backup_tag, root=None, extra_files=()):
     directory = os.path.dirname(target)
     prefix = os.path.basename(target) + ".bak-%s-" % backup_tag
     backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
@@ -189,6 +212,16 @@ def rollback(target, marker, known_md5, backup_tag):
         print("note: the live file does not carry %s - it may already be rolled back." % marker)
 
     shutil.copy2(newest, target)
+
+    # Files this patch INSTALLED go with it. Leaving one behind would make the
+    # next --apply look like it had already run.
+    for _, rel in extra_files:
+        if root is None:
+            continue
+        installed = os.path.join(root, rel)
+        if os.path.isfile(installed):
+            os.remove(installed)
+            print("removed   %s" % installed)
 
     # PHASE TWO: after. What is on disk is what the backup held, and the marker
     # is gone. A rollback that leaves the marker makes the next --apply a silent
