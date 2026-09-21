@@ -11,7 +11,9 @@ patchers against a **local replica** of those bytes on 215.
 
 > **RC2 PHASE 3/4.** Every chain except the two named at the end is PROVEN, hop
 > by hop, forward and in exact reverse, by **`scripts/prove-deploy-chains.sh`** —
-> **233 checks, 0 failures** as of phase 4, and the replica comes back
+> **282 checks, 0 failures** as of phase 5 (227 in phase 3, 233 in phase 4 —
+> AUDIT D-A12: quote the number your own run prints, not a remembered one),
+> and the replica comes back
 > byte-for-byte with nothing installed left behind. **That script is what the
 > owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
 > the pins per `scripts/recut-pins-for-deploy-day.md`. It exits non-zero on any
@@ -356,17 +358,39 @@ foreign tree against today's bytes. A trailing comment that breaks no anchor is
 refused exit 3, with a control that the same tree without it is accepted.
 243 → 279 checks, none failing.
 
-**Hops 2 and 3 are NOT PROVEN, deliberately.** The final security audit
-(`docs/FINAL-AUDIT-SECURITY-2026-09-21.md`, branch
-`origin/audit/final-security-20260921`) bounced the hang-up fix as OPEN: a
-second browser-supplied uuid `b_leg_uuid`, an unstamped `extension`, an unread
-`tenant_proof` and the `remove-call-conf` event all still reach `uuid_kill`
-unproven. The revised e14/e15 are final on
-`security/hangup-tenant-proof-20260921` (tip `3de48220`), but
-`security/call-control-tenant-proof-20260921` is extending the same edits, so
-the two merge together and **neither is in this release yet**. **Pinning these
-hops today would pin bytes that are about to move**, so this chain is completed
-after both lanes land.
+**PHASE 5: all three lanes are now merged, and this paragraph used to say they
+were not.** `security/transcript-loop-tenant-proof-20260921` (`3dde00a9`) —
+which the previous revision of this document named **nowhere at all**, an
+omission the final release audit picked up — contains
+`security/call-control-tenant-proof-20260921` (`901c6289`) and the revised
+hang-up **V2** (`3de48220`), and it is merged.
+`security/internal-secret-rotation-ready-20260921` (`138b5c50`) is merged after
+it and brings e22–e25.
+
+The socket-api and esl-manager ladders are therefore:
+
+| Service | Ladder, in deploy order |
+|---|---|
+| default-api | **e20 socket internal sender FIRST** — it mints the identity the others read |
+| `socket-api/dist/src/index.js` | e09 → e14 **V2** → e16 → e18 → e21 → e22 → e23 |
+| `esl-manager/lib/index.js` | e10 → e15 **V2** → e17 → e19 |
+| default-api, tenant-api | e24, e25 — dual-secret `PrivateCallAuth`, BEFORE the rotation |
+
+**What is proven, and where, said exactly.**
+`backend-patches/c1-guard-dist/exercise/run-lifecycle.sh` (in the core gate,
+489 checks) drives every rung through check, apply, re-apply, rollback, a
+foreign tree and its chain pin. `scripts/prove-deploy-chains.sh` replays the
+**esl-manager** ladder as a real byte ladder (§1c) and, for socket-api, proves
+the opposite (§1b): every rung REFUSES the committed replica with exit 3 and
+writes nothing. It cannot replay the socket ladder, and the reason is the
+incident, not an oversight — **every committed replica of socket-api's bundle
+is redacted** (the live internal secret was compiled into it), so its md5 is
+not the live md5 the edits pin, and replaying it would mean relaxing those
+pins. See `docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md`.
+
+> **`HANGUP_IDENTITY_ENFORCE` must not be flipped in this release**, whatever
+> this chain says about deploying it: socket-api emits `call-control-refused`
+> and the website handles that event nowhere. RC2 §4 lists the four call sites.
 
 `contact-center-authz/patch_socket_monitor_authz.py` (hop 3) is the one patcher
 in that package RC2 phase 4 left unpinned, for the same reason. Its two

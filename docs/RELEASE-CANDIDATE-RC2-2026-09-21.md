@@ -86,12 +86,27 @@ an ancestor of RC2, and it ships a new package
 `backend-patches/default-api/c6b-governed-writers-final/`. The registry grew
 **221 → 231** registrations and no entry was lost.
 
-**Still outstanding, and NOT in RC2:**
+**MERGED IN PHASE 5 — this list used to say they were outstanding, and that is
+no longer true.** Three lanes came in, `--no-ff`, one commit each, with the
+registry lists resolved as the UNION every time and every registered test
+asserted to exist afterwards:
 
-- `security/hangup-tenant-proof-20260921` — e14/e15 are being revised after the
-  final security audit bounced the hang-up fix as OPEN.
-- `security/unauth-write-routes-20260921` — the five unauthenticated write
-  routes below. Started, not final.
+- `security/unauth-write-routes-20260921` (c99f96aa) — the default-api and
+  tenant-api `public-write-guard` packages, the LiveKit routes, the nginx
+  `api2-public-write-routes.conf`, and the two route documents. §3's
+  "Status: OPEN, nothing in RC2 closes this" no longer holds and is corrected
+  where it appears.
+- `security/transcript-loop-tenant-proof-20260921` (3dde00a9) — which CONTAINS
+  `security/call-control-tenant-proof-20260921` (901c6289) and the revised
+  hang-up **V2** (3de48220). `backend-patches/c1-guard-dist/` moves from
+  e14/e15 **V1** to e14…e21 with V2 markers, and `rollback_markers` still names
+  the V1 generation so a box carrying it is not stranded.
+- `security/internal-secret-rotation-ready-20260921` (138b5c50) — e22…e25, the
+  incident document, the rotation checklist, and the redaction of the committed
+  replicas. See §6.0.
+
+**Still outstanding, and NOT in RC2:** nothing from the security lanes. The
+switch-side C13 dialplan wiring remains unwritten, and says so in §3.
 
 ### The registry, and the three rulings
 
@@ -115,7 +130,7 @@ the checker carries a positive control (a planted absent registration is found).
 
 | Command | Exit | Note |
 |---|---|---|
-| `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** 227 checks, 0 failures: every chain forward, 37 rollbacks in exact reverse, the replica byte-for-byte back |
+| `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** **282 checks, 0 failures** as re-measured in phase 5: every chain forward, **47 rollbacks** in exact reverse, the replica byte-for-byte back. AUDIT D-A12: this row used to say 227/37, which was the phase-3 figure left behind by two later phases |
 | `npm run test:core` | **0** | After every one of the nine merges, and after every change since. 231 registrations |
 | `npx tsc -b --force` | **0** | |
 | *planted type error control* | **1**, `TS2322` | The compiler is real, proved on the assembled tree **before** trusting any green |
@@ -132,7 +147,7 @@ pipe. Measured on this tree, 21 Sep 2026:
 
 ```
 PHASE 3
-prove-deploy-chains.sh = 0   227 checks, 0 failures
+prove-deploy-chains.sh = 0   227 checks, 0 failures   (PHASE 3, superseded - see PHASE 5 below)
 npm run test:core      = 0
 npx tsc -b --force     = 0
   planted control      = 1   src/lib/__compiler-reality-check.ts(2,14): error TS2322
@@ -448,9 +463,33 @@ Live on 181 today and **fixed by no package in this release**:
 | `routers/smsV1Route.js` — the voicemail-to-email webhook | 41 |
 
 `ucaas-lb.conf:294` proxies **all** of `api2` to `127.0.0.1:3000` with no
-allowlist, which is what makes them reachable from the internet. A lane for
-them has started on `security/unauth-write-routes-20260921`. **Status: OPEN.**
-Nothing in RC2 closes this, and RC2 must not be read as if it did.
+allowlist, which is what makes them reachable from the internet.
+
+**Status: IN RC2 since phase 5.** `security/unauth-write-routes-20260921`
+(c99f96aa) is merged and brings `public-write-guard` for both default-api and
+tenant-api, their patchers and contract suites, the structural sweep and its
+control, and `backend-patches/nginx/public-write-routes/`. The earlier wording
+here — *"Status: OPEN. Nothing in RC2 closes this"* — was correct when it was
+written and is wrong now.
+
+**Deploy order for it, and it is report-first:**
+
+1. Apply `public-write-guard` to default-api, then to tenant-api. Restart each.
+2. Leave `PUBLIC_WRITE_GUARD` on **`report`**. Watch the `would-refuse` log for
+   a full working day: these routes are called by provider webhooks, and a
+   provider that signs differently from what is expected shows up here and
+   nowhere else.
+3. Only then flip `PUBLIC_WRITE_GUARD` to enforce.
+4. **The nginx allowlist goes LAST**, after the guard has been enforcing
+   quietly. `backend-patches/nginx/public-write-routes/api2-public-write-routes.conf`
+   narrows what reaches `127.0.0.1:3000` at all; putting it in front of a guard
+   that has not been watched means a refusal at the edge with no log of who was
+   refused.
+
+> **The inbound-SMS webhook still verifies nothing**, guard or no guard,
+> because there is no signing secret to verify against. Obtaining it from the
+> provider is on the owner-decisions list at §6. Until then a forged `STOP` is
+> recorded as a customer's own opt-out.
 
 ---
 
@@ -459,6 +498,10 @@ Nothing in RC2 closes this, and RC2 must not be read as if it did.
 | Switch | Live on 181 | Flip order and watch period |
 |---|---|---|
 | `HANGUP_TENANT_ENFORCE` | `report` | **FIRST among the call switches.** Flip only after the hangup-tenant proof has run against real traffic, and watch `would-refuse` for a full working day |
+| `HANGUP_IDENTITY_ENFORCE` | `report` | **BLOCKED — do not flip in this release.** See the note below the table |
+| `CALLCTL_TENANT_ENFORCE` | `report` | After HANGUP_TENANT, same watch period |
+| `TRANSCRIPT_TENANT_ENFORCE` | `report` | After CALLCTL_TENANT, same watch period |
+| `PUBLIC_WRITE_GUARD` | `report` | Report first, then enforce, then the nginx allowlist LAST. §3 has the order and the reason |
 | `MONITOR_SCOPE_ENFORCE` | `report` | Only after HANGUP_TENANT, and only once the socket-api → esl-manager chain is deployed **and pair-tested on one real monitor request**. `MONITOR_SCOPE_MAX_AGE_SECONDS` defaults to 30, floor 5 |
 | `ADMIN_SCOPE_ENFORCE` | `report` | **NEVER before D-1 (step 2) and N-1 (admin-scope provenance) are BOTH deployed and pair-tested.** Then only after watching `"reason":"scope"` under real traffic for a full working day |
 | `PERMISSION_ENFORCE` | `report` | Leave. C12 reads it |
@@ -467,6 +510,41 @@ Nothing in RC2 closes this, and RC2 must not be read as if it did.
 | `OFFICE_POLICY_LOCK` | absent → code default `enforce` | Existing |
 
 **Every enforcement env switch stays `report` in this release.**
+
+### The call-control edits: deploy ORDER, flip order, and one switch that is blocked
+
+**Deploy order, and it is not the order the switches are listed in:**
+
+1. **The minter first** — `e20 default-socket-internal-sender` on default-api.
+   It is what stamps the identity the other two read. A reader deployed before
+   its minter refuses everything it is asked about.
+2. **socket-api next** — e09, then e14 V2, e16, e18, e21, in that order. Each
+   one's patcher refuses if its predecessor is not on the bundle, so the order
+   is enforced by the code and not only by this list.
+3. **esl-manager last** — e10, then e15 V2, e17, e19.
+
+Every switch above ships `report`. Nothing refuses anything on the day it is
+installed.
+
+**Flip order:** `HANGUP_TENANT` first, watch `would-refuse` for a full working
+day, then `CALLCTL_TENANT`, watch, then `TRANSCRIPT_TENANT`, watch.
+
+> **`HANGUP_IDENTITY_ENFORCE` IS BLOCKED and must not be flipped in this
+> release.** When it refuses, socket-api emits `call-control-refused` — and
+> **the website does not handle that event anywhere.** The caller sees a
+> control that appears to do nothing: no error, no toast, no re-enabled button.
+> The call sites that would need to handle it, and do not:
+>
+> | Where | What the person is doing |
+> |---|---|
+> | `src/components/dialpad/components/dialpad-connected-screen.tsx` | ending a call, hold, mute |
+> | `src/components/dialpad/components/dialpad-merge-list.tsx` | merging calls into a conference |
+> | `src/context/socket-events-context.tsx` | the socket event router itself — this is where a handler belongs |
+> | `src/components/running-campaign-outer/my-campaigns-list-standalone.tsx` | ending a campaign call |
+>
+> Until `socket-events-context.tsx` routes `call-control-refused` and the three
+> screens show it, flipping this switch converts a refusal into an inert
+> control, which is the exact failure this programme exists to remove.
 
 ---
 
@@ -488,6 +566,69 @@ Three things that bite:
 ---
 
 ## 6. OWNER DECISIONS STILL OPEN
+
+### 0. THE INTERNAL SECRET — ROTATE IT. Everything else in this list can wait.
+
+`PRIVATE_CALL_SECRET`, the credential the services use to trust each other, was
+**compiled into socket-api's bundle as a fallback**, so it works even when the
+environment is empty. It is therefore inside every copy of that bundle,
+including the three replicas committed to this repository. It is also a socket
+login that bypasses user verification. It has been overdue since the 19–20 Sep
+remote-agent incident.
+
+`docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md` has the full account and
+`backend-patches/c1-guard-dist/README.md` §8 has the rotation checklist:
+**eleven holders, 38 `.env` backups and 4 `config.lua` backups on 181 carry the
+old value.**
+
+> **THE ORDERING TRAP, and it will take socket-api down if it is missed:**
+> **SET `PRIVATE_CALL_SECRET` in socket-api's environment and restart it BEFORE
+> applying e22.** e22 removes the compiled-in fallback. Apply it first and
+> socket-api is left with no credential at all.
+>
+> e24 and e25 make default-api and tenant-api accept the OLD and the NEW value
+> at once, which is what makes a rotation possible without a flag day. They go
+> before the rotation, not after.
+
+All three replicas in this repository are now **redacted** with a same-length
+placeholder, and `scripts/prove-deploy-chains.sh` §0c proves the placeholder is
+the only difference. **Redaction is not rotation.** The secret remains in this
+repository's git history on roughly twenty pushed branches of a **private**
+repository until the owner decides about rewriting history — and **rotating the
+credential makes that question moot**, which is why rotation is the answer and
+history surgery is not.
+
+### The other credentials on this branch, also for rotation
+
+- **The inbound-SMS provider's webhook signing secret — OBTAIN IT.** The
+  inbound-SMS webhook verifies **nothing**. A forged `STOP` is recorded as a
+  real customer's opt-out, and nothing downstream can tell the difference. See
+  `docs/PROVIDER-WEBHOOK-VERIFICATION-181-2026-09-21.md`.
+- **The FreeSWITCH bearer at `functions.lua:454`** — a live credential, already
+  tracked OPEN by this repository's own scanner, now redacted in the committed
+  copy. Rotate on 181.
+- **The hosted-database password at `switch-live/opt/fs-directory-manager/`
+  `config.yaml:7`** — found by the widened scan in this release; reachable from
+  anywhere with the URL, so of the redacted three this is the one to do first.
+- **The Kamailio database password at `kamailio.cfg:144`** — `@localhost`, and
+  also the package default, so lowest of the three; still a live credential on
+  a pushed branch.
+
+`backend-patches/switch-live/REDACTIONS.md` records both md5s of each file.
+
+### For whoever patched 181 at 14:03 on 21 September
+
+Neither of these is this release's work, and neither is running. Both should go
+back to the person who made them.
+
+1. **The `confctl` patch references `__mcmConfCtl` from a webpack module that
+   cannot see it.** Conference mute, hold and add-to-conference will raise a
+   static `ReferenceError` the first time they are used.
+2. **The 14:02:59 `vmemail` edit to the call router is NEWER than the 14:02:32
+   service start**, so the running process does not contain it. The file on
+   disk is not the code in memory.
+
+### And then
 
 1. **Deploy approval itself.** Nothing here may be installed or restarted.
 2. **The three decisions in `docs/VOICEMAIL-PIN-STORAGE-FINDING-2026-09-21.md`**
@@ -658,6 +799,38 @@ before the work began; `crm-integration-api` and `tenant-api` are unchanged.
 
 ## 8. WHAT THIS RELEASE CANDIDATE DOES NOT CLAIM
 
+### Phase 5: the final release audit's fourteen defects
+
+`docs/FINAL-AUDIT-RELEASE-RC2-2026-09-21.md` on branch
+`origin/audit/final-release-rc2-20260921`. Twelve are closed in phase 5, two
+are recorded OPEN with the reason rather than quietly dropped.
+
+| ID | P | Disposition |
+|---|---|---|
+| D-A1 | P0 | CLOSED. No test reads another branch, worktree, scratchpad or shared checkout at run time; `tests/tests-are-self-contained-test.cjs` enforces it with planted controls |
+| D-A2 | P0 | CLOSED. The C6 suite loads C10's module from the path its own patcher installs from, pinned to the shipped `79877592`; `tests/test-module-parity-test.cjs` catches a pin that resolves to nothing in this tree |
+| D-A3 | P2 | **OPEN, unchanged and honest.** No automated check renders a page at 375 px. `jsdom` is not a dependency of this repository and `node_modules` here is a read-only symlink farm, so adding it is a decision about the dependency list, not a fix a builder should make alone. The suite still prints a loud, self-explaining skip, and §5 of the audit is the only real narrow-viewport evidence this release has |
+| D-A4 | P2 | CLOSED. Redacted, same length, both md5s recorded; the scan now has a connection-string pattern, which is what missed it |
+| D-A5 | P1 | CLOSED as far as a repository can close it. Redacted; the scanner allowlist still says OPEN because rotation is the owner's and has not happened |
+| D-A6 | P2 | See "Comments" below |
+| D-A7 | P1 | CLOSED. The gate runs in a fresh clone on any machine. Two C12 suites that need default-api's whole runtime closure declare a counted, printed skip instead of failing |
+| D-A8 | P2 | CLOSED. Both stage-B tools derive their path from their own location |
+| D-A9 | P1 | CLOSED. The chain proof refuses a work directory it cannot vouch for, with a test that drives a failing `mktemp`; ten other scripts guarded the same way |
+| D-A10 | P1 | CLOSED. Hop 6 in DEPLOY-CHAINS §1, §5b in the proof script |
+| D-A11 | P2 | CLOSED. Both preconditions are in the byte-detail document now, and §4's contradiction is corrected in place |
+| D-A12 | P2 | CLOSED. Every count re-measured; the documents say which phase each figure came from |
+| D-A13 | P1 | CLOSED. The MySQL harness is in the gate, running where docker is and declaring a counted skip where it is not, with its no-server half running everywhere |
+| D-A14 | P2 | **OPEN, and correctly qualified by the auditor.** Five enabled wizard tabs were not reached by a 40-key Tab walk on the department editor, but the harness also logged `data-state=inactive`, so they may be deliberately inert while step 1 is invalid. Separating the two needs someone driving the wizard with a keyboard. Not asserted as a defect, not closed as a non-defect |
+
+**Comments (D-A6).** The rule is one line. 527 multi-line blocks were added to
+`src/` by this programme. It is a large, mechanical change to files that
+`tsc -b`, the core gate and `vite build` all depend on, and the audit itself
+says it "may be a WONTFIX the owner is happy with" because no one has recorded
+a decision to change the rule. **Status: OPEN, with the count, for the owner.**
+Nothing was hand-edited: a behaviour-neutral rewrite would have to be scripted
+and proved byte-identical in output, and this phase chose the P0/P1 defects and
+the three security merges over it.
+
 - **`socket-api` and `esl-manager`: first hop proven; e14/e15 V2 + call-control
   pending merge.** Their first hops (e09, e10) are proven on today's bytes, with
   pins and a refusal test. The revised e14/e15 are final on
@@ -685,12 +858,12 @@ before the work began; `crm-integration-api` and `tenant-api` are unchanged.
 owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
 the pins. It exits non-zero on any mismatch.
 
-- **227 checks, 0 failures**, on host 215, against a dated read-only copy of
+- **282 checks, 0 failures** (phase 5; it was 227 in phase 3 and 233 in phase 4), on host 215, against a dated read-only copy of
   181 taken on 21 Sep at 18:06 and 18:30 UTC.
 - It replays the **whole consolidated deploy order** on ONE replica —
   40-odd hops across `default-api`, `tenant-api` and `crm-integration-api` —
   records the md5 before and after every hop, `node --check`s every patched
-  `.js`, and then runs **37 rollbacks in exact reverse**.
+  `.js`, and then runs **47 rollbacks in exact reverse**.
 - After the rollbacks the replica is **byte-for-byte** the copy it was built
   from, with **no installed file left behind**.
 - Dry runs are checked with a **whole-tree fingerprint**, not just the file
