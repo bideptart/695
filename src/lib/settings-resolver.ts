@@ -232,6 +232,11 @@ export const resolveSetting = ({
        reaches here with both parent blobs already nulled, so the cascade can
        only answer `person` or `default` for it whatever the key resolves to. */
     field: key as PolicyField,
+    /* The table answers for its own rows. For the nine features that are also
+       in the deployed registry this is identical to the list the resolver would
+       have consulted, and a test pins that; for C10's voicemail rows, which are
+       not `PolicyField`s at all, it is the only correct answer. */
+    officeGoverned: feature.levels.includes('office'),
   });
 
   /* Not lockable means not locked, whatever a stray flag says. The table is the

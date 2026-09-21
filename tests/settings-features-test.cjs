@@ -87,7 +87,16 @@ const COMPARES = ['material', 'leaf', 'slot'];
 
 FEATURE_KEYS.forEach((key) => {
   const feature = SETTING_FEATURES[key];
-  ok(`${key}: has at least one home`, feature.personPaths.length > 0);
+  /* A feature that can be set ON A PERSON must say where on the person it
+     lives. C10 added the first feature that cannot be (`voicemail_pin_policy`:
+     the admin sets the rule, the person sets the PIN), so the question is asked
+     of the person level rather than of every row -- and asked both ways, so a
+     person-level feature still cannot arrive with no home. */
+  if (feature.levels.includes('person')) {
+    ok(`${key}: has at least one home`, feature.personPaths.length > 0);
+  } else {
+    is(`${key}: no person level, so no home on a person`, feature.personPaths.length, 0);
+  }
   feature.personPaths.forEach((home) => {
     ok(`${key}: ${home.column} is a real column`, COLUMNS.includes(home.column));
     ok(`${key}: ${home.column}:${home.path} has a known comparison`, COMPARES.includes(home.compare));
