@@ -43,7 +43,7 @@
     },
     {
       "path": "lib/c12/refusalStatus.js",
-      "md5": "386af632c37d80325a8dd2158249a83c"
+      "md5": "7caab5f08fd47be04ac9b9a3943ac68a"
     },
     {
       "path": "lib/c12/roomOperators.js",
@@ -76,6 +76,10 @@
     {
       "path": "services/C12MembershipService.js",
       "md5": "dd3da49aafd8f2be2cf36555de02e9ef"
+    },
+    {
+      "path": "services/C12RestoreService.js",
+      "md5": "e068eb53f2cb4add71802b83d7aeea1c"
     }
   ]
 }

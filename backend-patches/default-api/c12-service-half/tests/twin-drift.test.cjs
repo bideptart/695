@@ -14,7 +14,10 @@
  * change it here and re-copy. This test tells you exactly which file and which
  * direction.
  *
- * It needs the default-api worktree. Where there is none it exits 2 - "could
+ * It needs default-api's C12 source, and it carries it: api-source.cjs extracts
+ * it from this package's own patch into a temp directory, so this runs anywhere
+ * the repository is checked out. Set MCM_API_SRC to compare against a real
+ * default-api worktree instead. Where neither can be had it exits 2 - "could
  * not run" - and never 0, because a twin test that silently passes with nothing
  * to compare is worse than no twin test.
  */
@@ -26,25 +29,17 @@ const path = require("path");
 
 const REPO = path.resolve(__dirname, "..", "..", "..", "..");
 
-/* The default-api checkout, in the order worth trying: an explicit override,
-   then this lane's own worktree, then the shared checkout. */
-const CANDIDATES = [
-    process.env.MCM_API_SRC,
-        /* This lane's worktree FIRST. An earlier one is still on disk with the
-       same files at an older commit, and a test that found it would pass
-       against source nobody is shipping. */
-    "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/c12dep/default-api",
-    "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/default-api-c12-service",
-    "/home/ucaas/UCAAS/mcm-repos/default-api",
-].filter(Boolean);
+const { resolveApiSource } = require("../api-source.cjs");
 
-const API = CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "src", "lib", "c12", "refusalStatus.ts")));
-
-if (!API) {
-    console.error("REFUSED: no default-api checkout with src/lib/c12. Set MCM_API_SRC.");
-    console.error(`  tried: ${CANDIDATES.join(", ")}`);
+/* The C12 source, extracted from this package's own patch into a temp
+   directory, so this suite runs on any machine and not only the one it was
+   written on. MCM_API_SRC points it at a real default-api worktree instead. */
+const source = resolveApiSource();
+if (!source.ok) {
+    console.error(`REFUSED: no C12 source to test against - ${source.why}`);
     process.exit(2);
 }
+const API = source.dir;
 
 /** frontend file -> the backend twin it must equal, byte for byte. */
 const TWINS = {

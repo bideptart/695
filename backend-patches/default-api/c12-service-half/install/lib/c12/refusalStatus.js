@@ -36,8 +36,12 @@ const C12_CONFLICT_CODES = [
   // it is already the default
   "OVERLAP",
   // two offices' extension ranges touching
-  "NO_LICENCES"
+  "NO_LICENCES",
   // every contact-centre seat is taken
+  "EXTENSION_TAKEN_SINCE_REMOVAL",
+  // a restore, onto a number somebody else now has
+  "NO_FREE_EXTENSION"
+  // and no free number to offer instead
 ];
 const statusForC12Refusal = (code) => C12_CONFLICT_CODES.includes(String(code ?? "")) ? 409 : 422;
 // Annotate the CommonJS export names for ESM import in node:

@@ -325,8 +325,12 @@ export async function checkRoster(queue_uuid: string | null, user_uuids: string[
     return { ok: data?.ok !== false, ...data };
   } catch (error: any) {
     if (isC12Conflict(error) || isC12Invalid(error)) {
+      /* The refusal's fields are at data.data; the sentence is at data.message
+         with data.data.message behind it, the same two places describeC12Error
+         reads. `message` is set AFTER the spread so the order cannot decide it. */
       const body = error?.response?.data ?? {};
-      return { ok: false, message: String(body.message ?? ''), ...(body.data ?? {}) };
+      const payload = body?.data ?? {};
+      return { ok: false, ...payload, message: String(body.message ?? payload.message ?? '') };
     }
     throw error;
   }

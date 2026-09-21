@@ -37,21 +37,17 @@ const { execFileSync } = require("child_process");
 
 const REPO = path.resolve(__dirname, "..", "..", "..", "..");
 
-const CANDIDATES = [
-    process.env.MCM_API_SRC,
-        /* This lane's worktree FIRST. An earlier one is still on disk with the
-       same files at an older commit, and a test that found it would pass
-       against source nobody is shipping. */
-    "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/c12dep/default-api",
-    "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/default-api-c12-service",
-    "/home/ucaas/UCAAS/mcm-repos/default-api",
-].filter(Boolean);
+const { resolveApiSource } = require("../api-source.cjs");
 
-const API = CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "src", "lib", "c12", "refusalStatus.ts")));
-if (!API) {
-    console.error("REFUSED: no default-api checkout carrying the C12 services. Set MCM_API_SRC.");
+/* The C12 source, extracted from this package's own patch into a temp
+   directory, so this suite runs on any machine and not only the one it was
+   written on. MCM_API_SRC points it at a real default-api worktree instead. */
+const source = resolveApiSource();
+if (!source.ok) {
+    console.error(`REFUSED: no C12 source to test against - ${source.why}`);
     process.exit(2);
 }
+const API = source.dir;
 
 const esbuild = [
     path.join(REPO, "node_modules/.bin/esbuild"),
@@ -165,10 +161,12 @@ const build = (entry, outfile, extraAlias = []) => {
 let Membership;
 let Manager;
 let Extension;
+let Restore;
 try {
     Membership = build("src/services/C12MembershipService.ts", path.join(scratch, "membership.cjs"));
     Manager = build("src/services/C12ManagerService.ts", path.join(scratch, "manager.cjs"));
     Extension = build("src/services/C12ExtensionService.ts", path.join(scratch, "extension.cjs"));
+    Restore = build("src/services/C12RestoreService.ts", path.join(scratch, "restore.cjs"));
 } catch (error) {
     console.error(`REFUSED: the real services would not compile.\n${error.stderr?.toString() || error.message}`);
     process.exit(2);
@@ -178,6 +176,7 @@ for (const [name, mod, fn] of [
     ["C12MembershipService", Membership, "checkRoster"],
     ["C12ManagerService", Manager, "setManager"],
     ["C12ExtensionService", Extension, "allocateExtension"],
+    ["C12RestoreService", Restore, "guardRestore"],
 ]) {
     if (typeof (mod.default?.[fn] ?? mod[fn]) !== "function") {
         console.error(`REFUSED: compiled ${name}, but ${fn} is not there. Nothing was driven.`);
@@ -188,6 +187,7 @@ for (const [name, mod, fn] of [
 const membership = Membership.default ?? Membership;
 const manager = Manager.default ?? Manager;
 const extension = Extension.default ?? Extension;
+const restore = Restore.default ?? Restore;
 
 /* ---- Driving ------------------------------------------------------------- */
 
@@ -533,6 +533,88 @@ const run = async () => {
         assert.deepStrictEqual(await extension.prefixOverlapsFor(CO), []);
     });
 
+    /* ===== PAIR - the 72-hour restore, after the index exists ============ */
+
+    /* The soft-deleted row keeps its extension, and the generated column is
+       NULL while it is deleted, so the clash is invisible until row.restore()
+       makes the column real. Before this guard that came back as a raw
+       ER_DUP_ENTRY 500. Every case below is the same call with one thing
+       different. */
+    const removed = (uuid, extensionValue, extra = {}) =>
+        person(uuid, extensionValue, { deleted_at: "2026-09-20 10:00:00", site_uuid: "s1", ...extra });
+    const officeWorld = (users) => ({
+        companies: [{ uuid: CO, licenses: 9, db_name: "mcm_co1", extension_pool_start: "2000", extension_pool_end: "2099" }],
+        sites: [{ uuid: "s1", company_uuid: CO, name: "HQ", extension_range_start: "2000", extension_range_end: "2099" }],
+        users,
+    });
+
+    await check("DENIED: restoring somebody whose extension was given away names who has it now", async () => {
+        reset(officeWorld([removed("gone", "2001"), person("asha", "2001", { site_uuid: "s1" })]));
+        const verdict = await restore.guardRestore(CO, "gone", null);
+        assert.ok(verdict.refusal, "the restore was allowed onto a number somebody else holds");
+        assert.strictEqual(verdict.refusal.status, 409);
+        assert.strictEqual(verdict.refusal.code, "EXTENSION_TAKEN_SINCE_REMOVAL");
+        assert.ok(/asha/.test(verdict.refusal.message), `the refusal must name the holder; got: ${verdict.refusal.message}`);
+        assert.ok(/2001/.test(verdict.refusal.message), "the refusal must name the extension");
+        assert.strictEqual(verdict.refusal.data.next_free_extension, "2000", "the next free number was not offered");
+        assert.deepStrictEqual(verdict.refusal.data.retry, { use_next_free_extension: true });
+        assert.deepStrictEqual(writes(), [], "a refusal wrote something");
+    });
+
+    await check("CONTROL: the same restore, with nobody holding the number, is allowed", async () => {
+        reset(officeWorld([removed("gone", "2001"), person("asha", "2002", { site_uuid: "s1" })]));
+        const verdict = await restore.guardRestore(CO, "gone", null);
+        assert.deepStrictEqual(verdict, {}, "a free extension was refused");
+        assert.deepStrictEqual(writes(), [], "the clear path wrote something");
+    });
+
+    await check("CONTROL: the same person, the same taken number, in ANOTHER company is allowed", async () => {
+        reset(officeWorld([
+            removed("gone", "2001"),
+            { ...person("asha", "2001", { site_uuid: "s1" }), company_uuid: "co-2" },
+        ]));
+        const verdict = await restore.guardRestore(CO, "gone", null);
+        assert.deepStrictEqual(verdict, {}, "another company's extension blocked the restore");
+    });
+
+    await check("ALLOWED: taking the offer moves them to the next free extension", async () => {
+        reset(officeWorld([removed("gone", "2001"), person("asha", "2001", { site_uuid: "s1" })]));
+        const verdict = await restore.guardRestore(CO, "gone", { use_next_free_extension: true });
+        assert.ok(!verdict.refusal, `the offer was refused: ${verdict.refusal && verdict.refusal.message}`);
+        assert.deepStrictEqual(verdict.moved, { from: "2001", to: "2000" });
+        const updates = writes().filter((w) => w.model === "User" && w.op === "update");
+        assert.strictEqual(updates.length, 1, "the move did not write exactly once");
+        assert.strictEqual(updates[0].values.extension, "2000");
+        assert.strictEqual(updates[0].where.uuid, "gone", "the wrong person's extension was moved");
+    });
+
+    await check("DENIED: taking the offer with no free extension left refuses, and writes nothing", async () => {
+        const full = [removed("gone", "2001")];
+        for (let n = 2000; n <= 2099; n += 1) full.push(person(`u${n}`, String(n), { site_uuid: "s1" }));
+        reset(officeWorld(full));
+        const verdict = await restore.guardRestore(CO, "gone", { use_next_free_extension: true });
+        assert.ok(verdict.refusal, "a full office still handed out a number");
+        assert.strictEqual(verdict.refusal.code, "NO_FREE_EXTENSION");
+        assert.strictEqual(verdict.refusal.data.retry, null, "it offered a retry it cannot honour");
+        assert.deepStrictEqual(writes(), [], "a refusal wrote something");
+    });
+
+    await check("CONTROL: a person who is not removed at all is not this guard's business", async () => {
+        reset(officeWorld([person("here", "2001", { site_uuid: "s1" }), person("asha", "2001", { site_uuid: "s1" })]));
+        assert.deepStrictEqual(await restore.guardRestore(CO, "here", null), {},
+            "the guard pre-empted the 404 the service gives for somebody who was never removed");
+    });
+
+    await check("the opt-in is read off the request in the shapes a form sends it", () => {
+        assert.strictEqual(restore.restoreOptions({ body: { use_next_free_extension: true } }).use_next_free_extension, true);
+        assert.strictEqual(restore.restoreOptions({ body: { use_next_free_extension: "true" } }).use_next_free_extension, true);
+        assert.strictEqual(restore.restoreOptions({ body: { extension: "next-free" } }).use_next_free_extension, true);
+        /* CONTROL: anything else is not an opt-in, including no body at all. */
+        assert.strictEqual(restore.restoreOptions({ body: {} }).use_next_free_extension, false);
+        assert.strictEqual(restore.restoreOptions({}).use_next_free_extension, false);
+        assert.strictEqual(restore.restoreOptions({ body: { use_next_free_extension: "no" } }).use_next_free_extension, false);
+    });
+
     /* ===== THE MUTANT ==================================================== */
 
     /* The licence gate, rebuilt against a decision module whose ceiling check
@@ -568,7 +650,7 @@ const run = async () => {
         );
     });
 
-    if (checks < 28) {
+    if (checks < 35) {
         console.error(`REFUSED: only ${checks} checks ran; this suite cannot have proved anything.`);
         fs.rmSync(scratch, { recursive: true, force: true });
         process.exit(2);

@@ -106,7 +106,7 @@ ok("dry run: exits 0 and does not write one byte", () => {
 const applied = freshTree();
 const beforeApply = snapshot(applied);
 
-ok("apply: installs 18 files and edits exactly three", () => {
+ok("apply: installs 20 files and edits exactly five", () => {
     const result = run(applied, "--apply");
     assert.strictEqual(result.code, 0, result.out);
     const after = snapshot(applied);
@@ -122,11 +122,12 @@ ok("apply: installs 18 files and edits exactly three", () => {
     assert.deepStrictEqual(removed, [], "apply removed a live file");
     assert.deepStrictEqual(
         changed.sort(),
-        ["app.js", "routers/TenantRouter/tenantDepartment.js", "routers/callQueueRoute.js"].sort(),
+        ["app.js", "routers/TenantRouter/tenantDepartment.js", "routers/callQueueRoute.js",
+            "services/DeletedUserService.js", "controllers/UserController.js"].sort(),
         `changed: ${changed.join(", ")}`,
     );
     installedNames.forEach((name) => assert.ok(added.includes(name), `${name} was not installed`));
-    assert.strictEqual(backups.length, 3, `expected 3 backups, got ${backups.join(", ")}`);
+    assert.strictEqual(backups.length, 5, `expected 5 backups, got ${backups.join(", ")}`);
     assert.ok(added.includes("c12-install-state.json"));
     assert.strictEqual(
         added.length,
@@ -195,6 +196,36 @@ ok("apply: the two gates sit after auth and before the handler", () => {
     /* CONTROL: the other routes in both files are untouched. */
     assert.ok(queue.includes('callQueueRoute.post("/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callQueue.getCallQueueList));'));
     assert.ok(dept.includes('tenantDepartmentRoute.post("/department/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(list));'));
+});
+
+ok("apply: the restore guard runs BEFORE the row is restored, and the route carries the opt-in", () => {
+    const service = fs.readFileSync(path.join(applied, "services/DeletedUserService.js"), "utf8");
+    const guardAt = service.indexOf('require("./C12RestoreService").guardRestore');
+    const restoreAt = service.indexOf("yield row.restore({ transaction });");
+    const purgeAt = service.indexOf("yield this.purgeExpired(company_uuid);");
+    assert.ok(guardAt > 0, "the restore guard was not inserted");
+    assert.ok(restoreAt > 0, "row.restore moved - the anchor no longer means what it meant");
+    assert.ok(guardAt > purgeAt, "the guard runs before the purge");
+    assert.ok(guardAt < restoreAt, "the guard runs AFTER the write it exists to prevent");
+    assert.ok(service.includes("static restore(company_uuid, uuid, c12Options)"), "the opt-in never reaches the guard");
+    assert.strictEqual(
+        (service.match(/C12RestoreService/g) || []).length, 1,
+        "the guard was inserted more than once",
+    );
+
+    const controller = fs.readFileSync(path.join(applied, "controllers/UserController.js"), "utf8");
+    assert.ok(
+        controller.includes('DeletedUserService_1.default.restore(company_uuid, uuid, /*MCM_C12_V1*/require("../services/C12RestoreService").restoreOptions(req))'),
+        "the route does not pass the opt-in",
+    );
+    assert.ok(
+        controller.includes("_super.sendError.call(this, res, result.message, /*MCM_C12_V1*/(result.data || null), result.status)"),
+        "the refusal's data is still dropped before it reaches the screen",
+    );
+
+    /* CONTROL: the rest of both files is untouched. */
+    assert.ok(service.includes("static purgeExpired(company_uuid) {"), "purgeExpired was lost");
+    assert.ok(controller.includes("    roles(req, res) {"), "the next method was eaten by the edit");
 });
 
 ok("apply is idempotent: a second run changes nothing", () => {

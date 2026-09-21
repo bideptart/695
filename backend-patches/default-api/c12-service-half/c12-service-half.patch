@@ -1,7 +1,7 @@
 From 6f81f6c09c8b4ac3220f0f9acd0bbf3e38c8786d Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:18:11 +0000
-Subject: [PATCH 1/7] C12 structure setups: the schema, the two dry-run
+Subject: [PATCH 1/9] C12 structure setups: the schema, the two dry-run
  reports, and a rehearsal
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -751,7 +751,7 @@ index 0000000..6d82513
 From 864262076e6cd7b00909e36d90194ad18668e810 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:31:56 +0000
-Subject: [PATCH 2/7] C12: name the default-office guard column so C13's probe
+Subject: [PATCH 2/9] C12: name the default-office guard column so C13's probe
  cannot find it
 
 The hours-and-routing lane's call router looks for a company's default office
@@ -799,7 +799,7 @@ index 9058c75..13b78d7 100644
 From f83bb61a5423f5eed8b6e35e974f36e920a09d14 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:55:25 +0000
-Subject: [PATCH 3/7] C12: the extension index would have failed on 181 - move
+Subject: [PATCH 3/9] C12: the extension index would have failed on 181 - move
  it onto a generated column
 
 Measured on 104.194.8.181, live, read-only, 21 Sep 2026:
@@ -1060,7 +1060,7 @@ index 6d82513..4df890c 100644
 From ab86b7c592145ae5ffe53cc146436e58aba0c220 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:05:11 +0000
-Subject: [PATCH 4/7] C12 service half: the API behind the six structure setups
+Subject: [PATCH 4/9] C12 service half: the API behind the six structure setups
 
 The decisions are not rewritten. src/lib/c12/ holds BYTE-IDENTICAL copies of the
 six modules the previous builder tested in the frontend repository; a twin-drift
@@ -4692,7 +4692,7 @@ index 0000000..7a16656
 From fc67b7dc077ea09e9ce6f1993312f047d2768c2b Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:22:57 +0000
-Subject: [PATCH 5/7] C12: IUser had no manager_uuid, so the release-reports
+Subject: [PATCH 5/9] C12: IUser had no manager_uuid, so the release-reports
  WHERE did not typecheck
 
 npx tsc --noEmit went from 48 errors to 46. The 46 that remain are pre-existing
@@ -4728,7 +4728,7 @@ index 045aff9..2342cb6 100644
 From a58ac02951ff284359d551a56617e07c6a15a196 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:34:26 +0000
-Subject: [PATCH 6/7] C12: one implementation for the repo build and the dist
+Subject: [PATCH 6/9] C12: one implementation for the repo build and the dist
  install
 
 The gates moved out of two live controllers and into middleware of their own,
@@ -5453,7 +5453,7 @@ index 30059bd..7ae513d 100644
 From 5b5aabd08e1c3abb2c3580c1ded064935a132c05 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 11:08:58 +0000
-Subject: [PATCH 7/7] C12: 409 where the world is in the way, 422 where the
+Subject: [PATCH 7/9] C12: 409 where the world is in the way, 422 where the
  value is
 
 BaseController.sendError sends 422 for everything. A screen cannot tell
@@ -5676,6 +5676,401 @@ index 5bbb417..2ea406a 100644
 +   /api/user after userRoute, which a request reaches by falling through.
 +   See routers/c12UserRoute.ts for why that is better than a line in
 +   userRoute.ts. */
+-- 
+2.43.0
+
+
+From 09c150cdfe8f3a71cf2eaffc90ed2edc8086b084 Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 14:25:57 +0000
+Subject: [PATCH 8/9] C12 audit fixes: the pre-flight answers the index's
+ question, and a restore can refuse cleanly
+
+D2: scripts/c12-extension-collisions.js filtered deleted_at IS NULL and then
+printed "duplicate extensions : 0" immediately before the step it guards. It now
+reports three counts, each labelled with the question it answers: live holders
+across the four homes (the business question), rows the migration's unique index
+covers (must be 0 or the ALTER cannot build), and all users rows including
+soft-deleted (what a plain index would have seen - 1815 on 181). It exits 1 when
+the migration would fail. Still SELECT-only, still no --fix.
+
+D6: restoring a person whose extension was reassigned inside the 72-hour window
+hit the new unique index and came back as a raw ER_DUP_ENTRY 500.
+src/services/C12RestoreService.ts refuses before the write with
+EXTENSION_TAKEN_SINCE_REMOVAL, names who holds the number now, and offers the
+next free extension; use_next_free_extension takes the offer. Both codes are
+409 in refusalStatus.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ scripts/c12-extension-collisions.js |  96 +++++++++++++++-
+ src/lib/c12/refusalStatus.ts        |   2 +
+ src/services/C12RestoreService.ts   | 172 ++++++++++++++++++++++++++++
+ 3 files changed, 265 insertions(+), 5 deletions(-)
+ create mode 100644 src/services/C12RestoreService.ts
+
+diff --git a/scripts/c12-extension-collisions.js b/scripts/c12-extension-collisions.js
+index 080b786..8aab022 100644
+--- a/scripts/c12-extension-collisions.js
++++ b/scripts/c12-extension-collisions.js
+@@ -17,9 +17,32 @@
+  * It also lists anybody sitting on an emergency or feature code, and any two
+  * offices whose extension ranges overlap.
+  *
+- * Run it BEFORE migrations/20260921100000-c12-extension-pool.js, because that
+- * migration adds a unique index on (company_uuid, extension) and will fail on a
+- * company that has a duplicate.
++ * THE TWO DUPLICATE COUNTS, AND WHY THERE HAVE TO BE TWO
++ *
++ * This report is run immediately before
++ * migrations/20260921100000-c12-extension-pool.js, so it has to answer the
++ * question the INDEX asks, not only the question the business asks. They are
++ * different questions and the first version of this script answered only the
++ * second, with `deleted_at IS NULL` in the WHERE, and printed a 0 that made
++ * the migration look safe.
++ *
++ *   LIVE HOLDERS   people, room phones and departments who are here today and
++ *                  share a number. The business question: two phones ring.
++ *   INDEX ROWS     what the migration's unique index actually covers. The
++ *                  index is over the generated column c12_extension_guard,
++ *                  which is "<company>:<extension>" for a LIVE row with a
++ *                  non-blank extension and NULL otherwise, so this count is
++ *                  over the `users` table only and must be 0 or the ALTER
++ *                  cannot build.
++ *   ALL ROWS       what a plain UNIQUE (company_uuid, extension) would have
++ *                  covered — every row, soft-deleted included. Reported
++ *                  because it is the number that made the plain index
++ *                  impossible (1815 groups on 181 on 21 Sep 2026) and because
++ *                  a reader who sees only two zeroes has no way to tell that
++ *                  the generated column is doing anything.
++ *
++ * It exits 1 when INDEX ROWS is not 0 — that is the migration failing, before
++ * it is run. ALL ROWS being large is expected and is not a failure.
+  *
+  *   node scripts/c12-extension-collisions.js            all companies
+  *   node scripts/c12-extension-collisions.js <uuid>     one company
+@@ -65,6 +88,40 @@ const connection = async () => mysql.createConnection({
+     database: process.env.DB_NAME || "mycountrymobile_db",
+ });
+ 
++/* The two counts the index cares about, asked of `users` directly.
++ *
++ * indexRows repeats the generated column's own expression — live row, extension
++ * not NULL and not blank after TRIM — so it measures what the ALTER will
++ * measure. allRows drops the WHERE entirely, which is what a plain
++ * UNIQUE (company_uuid, extension) would have covered. */
++const countIndexShapes = async (db, only) => {
++    const scope = only ? " AND company_uuid = ?" : "";
++    const args = only ? [only] : [];
++
++    const [indexGroups] = await db.execute(
++        "SELECT company_uuid, TRIM(extension) AS extension, COUNT(*) AS rows_in_group FROM users "
++        + "WHERE deleted_at IS NULL AND extension IS NOT NULL AND TRIM(extension) <> ''" + scope + " "
++        + "GROUP BY company_uuid, TRIM(extension) HAVING COUNT(*) > 1",
++        args,
++    );
++    const [allGroups] = await db.execute(
++        "SELECT COUNT(*) AS groups_found FROM ("
++        + "SELECT company_uuid, extension FROM users WHERE 1 = 1" + scope + " "
++        + "GROUP BY company_uuid, extension HAVING COUNT(*) > 1) t",
++        args,
++    );
++    const [totals] = await db.execute(
++        "SELECT COUNT(*) AS rows_total, SUM(deleted_at IS NOT NULL) AS soft_deleted FROM users WHERE 1 = 1" + scope,
++        args,
++    );
++    return {
++        indexGroups,
++        allRows: Number((allGroups[0] || {}).groups_found || 0),
++        rowsTotal: Number((totals[0] || {}).rows_total || 0),
++        softDeleted: Number((totals[0] || {}).soft_deleted || 0),
++    };
++};
++
+ const main = async () => {
+     const only = process.argv[2] || null;
+     const db = await connection();
+@@ -182,8 +239,29 @@ const main = async () => {
+         });
+     }
+ 
+-    console.log(`\n${companies.length} companies examined.`);
+-    console.log(`  duplicate extensions : ${duplicateCount}`);
++    const shapes = await countIndexShapes(db, only);
++
++    if (shapes.indexGroups.length) {
++        console.log("\nGROUPS THE MIGRATION'S UNIQUE INDEX WOULD REFUSE TO BUILD OVER");
++        shapes.indexGroups.forEach((group) => {
++            console.log(`  ${group.company_uuid}  extension ${group.extension}  ${group.rows_in_group} live rows`);
++        });
++    }
++
++    console.log(`\n${companies.length} companies examined.  users rows ${shapes.rowsTotal}`
++        + ` (${shapes.softDeleted} soft-deleted, ${shapes.rowsTotal - shapes.softDeleted} live).`);
++    console.log("\nDUPLICATE EXTENSIONS — two counts, two different questions");
++    console.log(`  live people, rooms and departments sharing a number : ${duplicateCount} groups`);
++    console.log("      the BUSINESS question: two phones ring for one number, today.");
++    console.log(`  rows the migration's unique index covers            : ${shapes.indexGroups.length} groups`);
++    console.log("      the MIGRATION question: the index is over the generated column");
++    console.log("      c12_extension_guard (live rows with a non-blank extension), so this");
++    console.log("      MUST BE 0 or 20260921100000-c12-extension-pool.js cannot build.");
++    console.log(`  all users rows, soft-deleted included              : ${shapes.allRows} groups`);
++    console.log("      what a PLAIN UNIQUE (company_uuid, extension) would have covered.");
++    console.log("      181 carried 1815 of these on 21 Sep 2026, which is why the index is");
++    console.log("      on a generated column. A number here is expected, not a failure.");
++    console.log("\nOTHER FINDINGS");
+     console.log(`  reserved codes in use: ${reservedCount}`);
+     console.log(`  office range overlaps: ${overlapCount}`);
+     console.log("\nCONTACT-CENTRE QUEUES ARE NOT IN THIS REPORT. They live in MongoDB,");
+@@ -192,6 +270,14 @@ const main = async () => {
+     console.log("\nNothing was changed. This script has no write path.");
+ 
+     await db.end();
++
++    if (shapes.indexGroups.length) {
++        console.log("\nDO NOT RUN THE MIGRATION. The unique index cannot be built over the rows");
++        console.log("listed above; the ALTER would stop with ER_DUP_ENTRY. Free the numbers first.");
++        process.exitCode = 1;
++        return;
++    }
++    console.log("\nThe migration's index can be built over this data.");
+ };
+ 
+ main().catch((error) => {
+diff --git a/src/lib/c12/refusalStatus.ts b/src/lib/c12/refusalStatus.ts
+index e54aac6..a7e98cb 100644
+--- a/src/lib/c12/refusalStatus.ts
++++ b/src/lib/c12/refusalStatus.ts
+@@ -26,6 +26,8 @@ export const C12_CONFLICT_CODES = [
+     "ALREADY_DEFAULT", // it is already the default
+     "OVERLAP",         // two offices' extension ranges touching
+     "NO_LICENCES",     // every contact-centre seat is taken
++    "EXTENSION_TAKEN_SINCE_REMOVAL", // a restore, onto a number somebody else now has
++    "NO_FREE_EXTENSION",             // and no free number to offer instead
+ ] as const;
+ 
+ export const statusForC12Refusal = (code: unknown): number =>
+diff --git a/src/services/C12RestoreService.ts b/src/services/C12RestoreService.ts
+new file mode 100644
+index 0000000..a25484b
+--- /dev/null
++++ b/src/services/C12RestoreService.ts
+@@ -0,0 +1,172 @@
++/* Restoring a removed person, once extensions are really unique.
++ *
++ * THE PROBLEM THIS EXISTS FOR
++ *
++ * Removing a person is a soft delete. The row keeps its extension, and
++ * DeletedUserService.restore says in its own comment that "their e-mail and
++ * extension are still theirs ... so nothing else can have taken them". The
++ * e-mail half is true - there is a unique index on it. The extension half was
++ * never true: on 181, on 21 Sep 2026, `users` carried no unique index on
++ * (company_uuid, extension) at all, so an admin could and did hand a removed
++ * person's number to somebody else inside the 72-hour window.
++ *
++ * 20260921100000-c12-extension-pool.js adds one, over the generated column
++ * c12_extension_guard. That column is NULL while a row is soft-deleted, so the
++ * index cannot see the clash until the moment of the restore - and then
++ * `row.restore()` comes back as a raw ER_DUP_ENTRY, which DeletedUserService
++ * hands to the admin as a 500 with a driver string in it.
++ *
++ * 4041 of 181's 4190 user rows are soft-deleted, so this is not a rare corner.
++ *
++ * WHAT THIS DOES INSTEAD
++ *
++ * Refuses before the write, with a code the screens already know how to read,
++ * a message that NAMES who holds the number now, and the next free extension
++ * offered as a second way through. Nothing is written by a refusal.
++ *
++ * WHEN THE ADMIN TAKES THE OFFER (use_next_free_extension) the soft-deleted
++ * row's extension is moved to that free number before the restore proceeds.
++ * That write happens BEFORE DeletedUserService's licence check, so a restore
++ * that is then refused for want of a licence leaves the removed person holding
++ * the new number. Retrying after a licence is bought restores them on it, which
++ * is what was asked for; nothing else sees a removed person's extension.
++ */
++
++import { Op } from "sequelize";
++import User from "@/models/User";
++import {
++    ExtensionHolder,
++    findHolder,
++    normaliseExtension,
++} from "@/lib/c12/extensionPool";
++import { gatherHolders, nextFreeFor } from "@/services/C12ExtensionService";
++
++/** The refusal code for "somebody took it while they were gone". */
++export const EXTENSION_TAKEN_SINCE_REMOVAL = "EXTENSION_TAKEN_SINCE_REMOVAL";
++
++/** The refusal code for "and there is nothing free to offer instead". */
++export const NO_FREE_EXTENSION = "NO_FREE_EXTENSION";
++
++export interface RestoreOptions {
++    /** The admin took the offer: restore them on the next free number. */
++    use_next_free_extension?: boolean;
++}
++
++export interface RestoreRefusal {
++    ok: false;
++    status: number;
++    code: string;
++    message: string;
++    data: {
++        code: string;
++        holder?: { kind: string; name: string; extension: string };
++        person?: { uuid: string; name: string; extension: string };
++        next_free_extension: string | null;
++        /** What to send back to take the offer. Null when there is nothing to offer. */
++        retry: RestoreOptions | null;
++    };
++}
++
++export interface RestoreGuardResult {
++    refusal?: RestoreRefusal;
++    /** Set when the offer was taken and the number really moved. */
++    moved?: { from: string; to: string };
++}
++
++const TRUE_SHAPES = ["1", "true", "yes", "y", "on", "next-free", "next_free"];
++
++/** The opt-in, read off the request body in the shapes a form can send it. */
++export const restoreOptions = (req: any): RestoreOptions => {
++    const raw = req?.body?.use_next_free_extension ?? req?.body?.extension ?? null;
++    if (raw === true) return { use_next_free_extension: true };
++    return { use_next_free_extension: TRUE_SHAPES.includes(String(raw ?? "").trim().toLowerCase()) };
++};
++
++const holderWord = (kind: string): string => {
++    if (kind === "person") return "the person";
++    if (kind === "room") return "the room phone";
++    if (kind === "department") return "the department";
++    if (kind === "contact_centre") return "the contact centre";
++    return "";
++};
++
++const fullName = (row: any): string =>
++    `${row?.first_name ?? ""} ${row?.last_name ?? ""}`.trim() || String(row?.uuid ?? "");
++
++/**
++ * May this removed person be restored on the extension they still carry?
++ *
++ * Returns {} when there is nothing in the way - including when the person does
++ * not exist or is outside the window, because DeletedUserService's own 404 and
++ * 410 are the better answers to those and this must not pre-empt them.
++ */
++export async function guardRestore(
++    company_uuid: string,
++    uuid: string,
++    options?: RestoreOptions | null,
++): Promise<RestoreGuardResult> {
++    const row: any = await User.findOne({
++        where: { uuid, company_uuid },
++        attributes: ["uuid", "first_name", "last_name", "extension", "site_uuid", "deleted_at"],
++        paranoid: false,
++        raw: true,
++    });
++    if (!row || !row.deleted_at) return {};
++
++    const extension = normaliseExtension(row.extension);
++    if (!extension) return {};
++
++    const gathered = await gatherHolders(company_uuid);
++    const holder: ExtensionHolder | undefined = findHolder(extension, gathered.holders, uuid);
++    if (!holder) return {};
++
++    const free = await nextFreeFor(company_uuid, row.site_uuid ?? null);
++    const next = free.extension;
++
++    if (options?.use_next_free_extension) {
++        if (!next) {
++            return {
++                refusal: {
++                    ok: false,
++                    status: 409,
++                    code: NO_FREE_EXTENSION,
++                    message: `Extension ${extension} now belongs to ${holderWord(holder.kind)} ${holder.name}, `
++                        + "and this office has no free extension left to move them to. Free a number first.",
++                    data: {
++                        code: NO_FREE_EXTENSION,
++                        holder: { kind: holder.kind, name: holder.name, extension },
++                        person: { uuid, name: fullName(row), extension },
++                        next_free_extension: null,
++                        retry: null,
++                    },
++                },
++            };
++        }
++        await User.update(
++            { extension: next } as any,
++            { where: { uuid, company_uuid, deleted_at: { [Op.ne]: null } }, paranoid: false } as any,
++        );
++        return { moved: { from: extension, to: next } };
++    }
++
++    return {
++        refusal: {
++            ok: false,
++            status: 409,
++            code: EXTENSION_TAKEN_SINCE_REMOVAL,
++            message: `Extension ${extension} now belongs to ${holderWord(holder.kind)} ${holder.name}. `
++                + (next
++                    ? `Restore ${fullName(row)} on ${next}, the next free extension, or free ${extension} first.`
++                    : `Free ${extension} first — this office has no free extension to offer instead.`),
++            data: {
++                code: EXTENSION_TAKEN_SINCE_REMOVAL,
++                holder: { kind: holder.kind, name: holder.name, extension },
++                person: { uuid, name: fullName(row), extension },
++                next_free_extension: next,
++                retry: next ? { use_next_free_extension: true } : null,
++            },
++        },
++    };
++}
++
++export default { guardRestore, restoreOptions, EXTENSION_TAKEN_SINCE_REMOVAL, NO_FREE_EXTENSION };
+-- 
+2.43.0
+
+
+From 6e3bd26f39f4eefc807501dc1c194d025e1f9c7f Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 14:42:09 +0000
+Subject: [PATCH 9/9] C12: the extension-pool twin pointed at a package that
+ does not exist, and argued for the plain index
+
+The byte-pinned comment said "0 duplicate pairs live, so the index can be added
+without a repair" and named backend-patches/default-api/c12-extension-pool/,
+which has never existed. Truth: 0 among live people, 1815 over all rows, which
+is why the index is over a generated column; the report lives in c12-service-half.
+The frontend twin src/lib/extension-pool.ts carries the identical bytes.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/lib/c12/extensionPool.ts | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/src/lib/c12/extensionPool.ts b/src/lib/c12/extensionPool.ts
+index 247954a..874e9ee 100644
+--- a/src/lib/c12/extensionPool.ts
++++ b/src/lib/c12/extensionPool.ts
+@@ -28,10 +28,13 @@
+  *     model declares one (src/models/User.ts:269) but the live table carries
+  *     only PRIMARY, uuid and a non-unique company_uuid. So the database is not
+  *     the backstop anybody assumed it was.
+- *   - There are 0 duplicate (company_uuid, extension) pairs live today, so the
+- *     index can be added without a repair first. The dry-run report in
+- *     backend-patches/default-api/c12-extension-pool/ is what proves that again
+- *     on the day of the migration.
++ *   - 0 duplicate (company_uuid, extension) pairs among LIVE people, and 1815
++ *     over ALL rows. A unique index has no WHERE, and soft-deleted people keep
++ *     the extensions live people now hold, so a plain index would have failed
++ *     with ER_DUP_ENTRY. It is over a generated column that is NULL for a
++ *     soft-deleted row and for a blank extension. The dry-run report in
++ *     backend-patches/default-api/c12-service-half/ reports both counts and is
++ *     what proves it again on the day of the migration.
+  *
+  * RESERVED CODES — where the list comes from, honestly
+  *
 -- 
 2.43.0
 

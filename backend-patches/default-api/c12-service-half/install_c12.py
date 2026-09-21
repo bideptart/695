@@ -6,16 +6,18 @@
     python3 install_c12.py --target /var/www/prod/default-api/dist --rollback
 
 WHAT IT DOES
-  1. Copies 18 NEW files into the tree. None of them exists there, and if one
+  1. Copies 20 NEW files into the tree. None of them exists there, and if one
      does with different bytes the install refuses rather than overwriting it.
-  2. Makes exactly THREE one-line edits to three existing files:
+  2. Makes exactly FIVE edits to five existing files:
        app.js                                    mounts /api/c12 and /api/user
        routers/callQueueRoute.js                 the licence gate on /save
        routers/TenantRouter/tenantDepartment.js  the room gate on /department/upsert
+       services/DeletedUserService.js            the 72-hour restore, guarded
+       controllers/UserController.js             the restore route's opt-in
      Every other file the service has is left alone. There is nothing to do by
      hand afterwards except restart.
 
-WHY ONLY THREE
+WHY ONLY FIVE
   The gates used to be written inside two controllers. They are middleware now,
   so this package adds modules and inserts one term into one call. A package
   that rewrites somebody else's compiled controller is a package whose rollback
@@ -98,6 +100,55 @@ EDITS = [
         "replace_with": (
             ", " + MARKER + 'require("../../middlewares/C12MembershipGuards").C12DepartmentRoomGuard'
             ", (0, responseHelper_1.catchErrors)(upsert));"
+        ),
+    },
+    # The 72-hour restore, once extensions are really unique. The soft-deleted
+    # row keeps its extension but the generated column is NULL while it is
+    # deleted, so the clash only surfaces at row.restore() - as a raw
+    # ER_DUP_ENTRY the service hands on as a 500. The guard runs first and
+    # refuses with a code and the holder's name. See C12RestoreService.
+    {
+        "path": "services/DeletedUserService.js",
+        "pre_md5": "5aa482d1d0080c5485ca901a376c6af1",
+        "block_from": "class DeletedUserService {",
+        "block_to": None,
+        "anchor": (
+            "    static restore(company_uuid, uuid) {\n"
+            "        return __awaiter(this, void 0, void 0, function* () {\n"
+            "            var _a, _b;\n"
+            "            yield this.purgeExpired(company_uuid);\n"
+        ),
+        "replace_with": (
+            "    static restore(company_uuid, uuid, c12Options) {\n"
+            "        return __awaiter(this, void 0, void 0, function* () {\n"
+            "            var _a, _b;\n"
+            "            yield this.purgeExpired(company_uuid);\n"
+            "            " + MARKER + 'const c12Restore = yield require("./C12RestoreService")'
+            ".guardRestore(company_uuid, uuid, c12Options);\n"
+            "            " + MARKER + "if (c12Restore && c12Restore.refusal) return c12Restore.refusal;\n"
+        ),
+    },
+    # ... and the route that calls it, so the admin's "use the next free one"
+    # reaches the guard and the refusal's data reaches the screen. sendError's
+    # third argument is the body's `data`, which is where c12RefusalCode looks.
+    {
+        "path": "controllers/UserController.js",
+        "pre_md5": "b346ec0601c72e79bf94fdd17a98aa4d",
+        "block_from": "    restore(req, res) {",
+        "block_to": "    roles(req, res) {",
+        "anchor": (
+            "            const result = yield DeletedUserService_1.default.restore(company_uuid, uuid);\n"
+            "            if (!result.ok) {\n"
+            "                return _super.sendError.call(this, res, result.message, null, result.status);\n"
+            "            }\n"
+        ),
+        "replace_with": (
+            "            const result = yield DeletedUserService_1.default.restore(company_uuid, uuid, "
+            + MARKER + 'require("../services/C12RestoreService").restoreOptions(req));\n'
+            "            if (!result.ok) {\n"
+            "                return _super.sendError.call(this, res, result.message, "
+            + MARKER + "(result.data || null), result.status);\n"
+            "            }\n"
         ),
     },
 ]
