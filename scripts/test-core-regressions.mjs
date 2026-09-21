@@ -18,16 +18,16 @@ const run = (program, args) => {
 };
 
 try {
-  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields', 'reserved-role-names', 'change-log']) {
+  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields', 'reserved-role-names', 'change-log', 'menu-numbers']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
       `--outfile=${join(tests, `${name}.build.cjs`)}`,
     ]);
   }
-  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs']) {
+  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs', 'menu-numbers-test.cjs']) {
     copyFileSync(join(root, 'tests', name), join(tests, name));
   }
-  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs']) {
+  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs', 'menu-numbers-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
   /* The pricing page rendered, not just the libraries under it. Its own runner
@@ -52,6 +52,7 @@ try {
      loss to happen, C14 requires "Billing Admin" to stay accepted. */
   run(process.execPath, [join(root, 'backend-patches/default-api/c7-delete-keeps-routing/tests/c7-delete-keeps-routing-test.cjs')]);
   run(process.execPath, [join(root, 'backend-patches/default-api/c14-reserved-role-names/tests/c14-reserved-role-names-test.cjs')]);
+  run(process.execPath, [join(root, 'backend-patches/default-api/d6-menu-delete-keeps-routing/tests/d6-menu-delete-keeps-routing-test.cjs')]);
 
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {

@@ -71,10 +71,18 @@ function emptySlot(slot: Record<string, any>): void {
 }
 
 /**
- * Remove one extension from a number's routing. Works on a parsed object or the
- * stored JSON string; returns the object either way (the caller stringifies).
+ * Remove ONE DESTINATION from a number's routing, whatever kind of thing it
+ * is. Works on a parsed object or the stored JSON string; returns the object
+ * either way (the caller stringifies).
+ *
+ * The slots hold a destination as a `{ type, value }` pair and the value is a
+ * person's extension, a menu's uuid, a department's uuid or a queue's uuid
+ * depending on the type. The matching has always been on `value` alone, so
+ * this works for any of them; the name said "extension" only because a person
+ * was the first thing that could be deleted. `stripExtensionFromNumberRouting`
+ * is kept as its old name so nothing that imports it has to change.
  */
-export function stripExtensionFromNumberRouting(
+export function stripTargetFromNumberRouting(
     raw: unknown,
     extension: string | number,
 ): StripResult<Record<string, any> | null> {
@@ -217,6 +225,9 @@ export function tombstoneEmail(email: string, uuid: string, maxLength = 60): str
 export function isTombstonedEmail(email: unknown): boolean {
     return String(email ?? "").startsWith(TOMBSTONE_PREFIX);
 }
+
+/** The old name. A person's extension is just one kind of destination. */
+export const stripExtensionFromNumberRouting = stripTargetFromNumberRouting;
 
 export function restoreDeadline(deletedAt: Date | string, hours = RESTORE_WINDOW_HOURS): Date {
     const base = new Date(deletedAt);
