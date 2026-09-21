@@ -52,7 +52,7 @@ describe('useJoinCalls', () => {
     vi.useRealTimers();
   });
 
-  it('joins the new call once it answers, even though the typed number differs and the stage re-rendered', () => {
+  it('an added call is NOT merged when it answers; Merge is a separate press', () => {
     render({ a: leg('a') });
     act(() => api.startAdd('78678 69278', 'SK SK'));
     expect(handleTransfer).toHaveBeenCalledWith('speak_first', '7867869278');
@@ -63,24 +63,19 @@ describe('useJoinCalls', () => {
     expect(emit).not.toHaveBeenCalled();
     expect(api.job?.phase).toBe('calling');
 
-    /* answered */
-    render({ a: leg('a'), b: leg('b', { remoteNumber: '+917867869278' }) });
+    /* answered: the job ends and nothing is joined */
+    const sessions = { a: leg('a'), b: leg('b', { remoteNumber: '+917867869278' }) };
+    render(sessions);
+    act(() => vi.advanceTimersByTime(1500));
+    expect(emit).not.toHaveBeenCalled();
+    expect(api.job).toBeNull();
+    expect(api.failed).toBeNull();
+
+    /* the agent presses Merge */
+    act(() => api.startMerge(sessions.b as any, 'SK SK'));
     act(() => vi.advanceTimersByTime(800));
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit.mock.calls[0][0]).toBe('add-call-conf');
-    expect(emit.mock.calls[0][1].data).toMatchObject({
-      callerUniqueId: 'uuid-a',
-      childUniqueId: 'uuid-b',
-      conferenceOwner: '1000',
-    });
-    expect(api.job?.phase).toBe('sent');
-
-    /* the switch reports the conference: the job ends, and it was sent once */
-    render({ a: leg('a', { conferenceData: { conference_id: 'c1' } }) });
-    act(() => vi.advanceTimersByTime(800));
-    expect(api.job).toBeNull();
-    expect(api.failed).toBeNull();
-    expect(emit).toHaveBeenCalledTimes(1);
   });
 
   it('merges two existing calls from one press', () => {

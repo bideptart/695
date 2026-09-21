@@ -163,6 +163,14 @@ const getEntryNumber = (main: any = {}) => getEntryRawNumber(main).replace(/ /g,
 const CONFERENCE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_[0-9a-f-]{36})?$/i;
 const VOICEMAIL_CODE = /^\*99(\d{2,5})$/;
 
+const isMergedLeg = (raw: any) => String(raw?.forward_type || '').toUpperCase() === 'CONFERENCE';
+// The two legs of a merge share the conference id: "<uuid>_<uuid>", forward_value carries its head.
+const conferenceKey = (raw: any) => {
+  const own = getEntryNumber(raw);
+  const src = CONFERENCE_NAME.test(own) ? own : isMergedLeg(raw) ? String(raw?.forward_value || '') : '';
+  return src.slice(0, 36).toLowerCase();
+};
+
 const specialDestination = (number: string, resolveName?: (n: string) => string) => {
   if (CONFERENCE_NAME.test(number)) return { name: 'Conference call', detail: 'Merged call', number: '' };
   const vm = VOICEMAIL_CODE.exec(number);
@@ -375,7 +383,9 @@ export const toCallRow = (
        answered has no length worth showing — printing its ring time reads as a
        conversation that never happened. */
     duration: secondsToClock(latest),
-    topic: String(raw?.disposition || raw?.queue_name || '').trim(),
+    topic:
+      String(raw?.disposition || raw?.queue_name || '').trim() ||
+      (isMergedLeg(raw) && !special ? 'Merged call' : ''),
     contactId: contact?.id || null,
     callCount: Math.max(Number(raw?.count) || accLogs.length || 1, 1),
     /* A directory match is a real identity even though it has no contact
@@ -597,6 +607,16 @@ const CallListColumn = ({
         /* Two groups can share every field the id is built from. A positional
            suffix keeps React keys unique so neither row disappears. */
         return { ...row, id: `${row.id}#${index}` };
+      })
+      .map((row, _i, all) => {
+        // Name the other legs of a merged call on its conference row.
+        if (row.detail !== 'Merged call') return row;
+        const key = conferenceKey(row.raw);
+        const parties = all
+          .filter((o) => o !== row && key && conferenceKey(o.raw) === key)
+          .map((o) => (o.name && o.name !== 'Unknown Contact' ? o.name : o.number))
+          .filter(Boolean);
+        return parties.length ? { ...row, detail: `With ${parties.join(', ')}` } : row;
       })
       .sort((a, b) => sortStamp(b.raw) - sortStamp(a.raw));
 

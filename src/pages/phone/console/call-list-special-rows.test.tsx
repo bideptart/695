@@ -27,6 +27,12 @@ describe('call list rows that are not a person', () => {
     expect(r.detail).toBe('Ext 8706');
   });
 
+  it('the other leg of a merge is tagged Merged call under its own number', () => {
+    const r = toCallRow({ ...row('919004583988'), forward_type: 'CONFERENCE', forward_value: '9d50c574-d00a-447f-ad92-e5f049c6a3ec_98f' }, {});
+    expect(r.topic).toBe('Merged call');
+    expect(r.detail).toBeUndefined();
+  });
+
   it('an ordinary number is unchanged', () => {
     const r = toCallRow(row('+919004583988'), {});
     expect(r.name).toBe('Unknown Contact');

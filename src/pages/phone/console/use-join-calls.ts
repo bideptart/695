@@ -5,7 +5,8 @@ import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-pa
 import { isTerminalSession } from './use-console-call';
 
 /**
- * Joining calls into one, as ONE action that survives the stage re-rendering.
+ * Adding a call, and joining calls into one, surviving the stage re-rendering.
+ * (21 Sep, owner: Add dials and waits; Merge is a separate press.)
  *
  * Built 21 September 2026, the same day as add-participant.tsx, because the
  * version inside that component could never finish. The owner's report: after
@@ -127,6 +128,12 @@ export const useJoinCalls = ({
       seenTargetRef.current = true;
       if (!target.hasAnswered) return;
 
+      // Added, not merged: the agent speaks to them first and presses Merge when ready.
+      if (job.kind === 'add') {
+        toast.success(`${job.name} answered. Press Merge into one call when you are ready.`);
+        return finish(null);
+      }
+
       const anchor =
         live.find((s) => s.id !== target.id && s.id === sessionRef.current?.id) ||
         live.find((s) => s.id !== target.id) ||
@@ -145,9 +152,7 @@ export const useJoinCalls = ({
       if (payload) {
         dialpad.expectConference?.([anchor.id, target.id]);
         socketEventsManager.emit('add-call-conf', { data: payload });
-        toast.success(
-          job.kind === 'add' ? `${job.name} is joining the call.` : 'Joining your calls.',
-        );
+        toast.success('Joining your calls.');
         triesRef.current = 0;
         setJob({ ...job, phase: 'sent', startedAt: Date.now() });
         return;

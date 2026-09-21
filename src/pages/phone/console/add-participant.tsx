@@ -170,8 +170,8 @@ const AddParticipant = ({
       return;
     }
 
-    /* Not a conference yet: the stage places the call, closes this panel and
-       joins them automatically once they answer. */
+    /* Not a conference yet: the stage places the call and closes this panel.
+       The agent presses Merge once they have spoken to them. */
     onDialAndJoin(t, name);
   };
 

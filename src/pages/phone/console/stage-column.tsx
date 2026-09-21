@@ -782,7 +782,7 @@ const StageColumn = ({
   });
   const joiningLine = joinCalls.job
     ? joinCalls.job.kind === 'add' && joinCalls.job.phase === 'calling'
-      ? `Calling ${joinCalls.job.name}. They join this call as soon as they answer.`
+      ? `Calling ${joinCalls.job.name}. When they answer, press Merge into one call to join them.`
       : 'Joining your calls into one…'
     : null;
 
