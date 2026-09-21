@@ -84,9 +84,17 @@ try {
   //   rehearsal  the greetings backfill, run as logic over the six real blobs
   //              from 181: it changes what it should, twice changes nothing,
   //              and the reverse gets the bytes back.
+  //   decisions  the three server refusals in backend-patches/account-people-truth
+  //              (revoke, no-role-change-while-invited, the optional version),
+  //              driven as pure functions with the database stubbed to throw.
+  //   patcher    that package's dist patcher, run against the REAL bytes copied
+  //              out of 181 — check, apply, idempotency, rollback with its md5
+  //              verification, and a refusal when an anchor is not there.
   for (const script of [
     'backend-patches/default-api/person-office-transfer/tests/parity.test.cjs',
     'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
+    'backend-patches/account-people-truth/tests/decisions.test.cjs',
+    'backend-patches/account-people-truth/tests/patcher.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
