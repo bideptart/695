@@ -117,6 +117,19 @@ try {
   for (const name of ['patch-guard-test.cjs', 'patch-script-defaults-test.cjs', 'deploy-guard-test.cjs']) {
     run(process.execPath, [join(root, 'tests', name)]);
   }
+  /* API guard truth: the env mode switch, the narrowed public plan list and the
+     route wiring, each as an allowed/denied pair. Compiles the default-api
+     source twin itself, so it runs from the repo rather than the fixture. */
+  run(process.execPath, [join(root, 'tests/api-guard-truth-test.cjs')]);
+  /* Every permission key a router guard asks for must exist in at least one real
+     seeded role tree. A key that resolves nowhere can never be granted to anyone
+     but the account owner, and locks everyone out the moment enforcement is on. */
+  run(process.execPath, [join(root, 'tests/permission-key-shape-test.cjs')]);
+  /* The enforcement table in the status document must be the one the measured
+     facts render. A line-level grep once recorded the busiest route on the box
+     as unable to refuse anyone; the table is generated now, and this proves the
+     document has not drifted from live-dist-routes.json. */
+  run(process.execPath, [join(root, 'tests/route-guard-table-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
