@@ -79,9 +79,11 @@ export const createRefusalDedupe = (windowMs: number = CALL_CONTROL_REFUSAL_DEDU
       if (now - at >= windowMs) seen.delete(key);
     }
     const key = refusalKey(refusal);
-    const lastSeenAt = seen.get(key);
+    const lastShownAt = seen.get(key);
+    // the copy under the other name must not push the window along
+    if (lastShownAt !== undefined && now - lastShownAt < windowMs) return false;
     seen.set(key, now);
-    return lastSeenAt === undefined || now - lastSeenAt >= windowMs;
+    return true;
   };
 };
 
