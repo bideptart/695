@@ -205,6 +205,17 @@ try {
     //                 twinned against src/lib/role-templates.ts. Re-run against
     //                 a guard with three lines broken, which must fail.
     'backend-patches/default-api/c6b-governed-writers-final/tests/governed-field-guard.test.cjs',
+    //   c6b routing   R-2's own finding: removing a person rewrites a
+    //                 colleague's closed-hours action, the second home of
+    //                 business_hours. The WHOLE chain is run over the live
+    //                 bytes (C6b/user, then C7, then this) and the colleague
+    //                 loop is cut out and executed. Locked: rewritten AND one
+    //                 audit row naming who, whose, which rule and old -> new.
+    //                 Unlocked: rewritten, no row. Both halves assert the write,
+    //                 because the failure this could introduce is a guard that
+    //                 started refusing removals. Re-run with the audit call
+    //                 deleted from the patched bytes, which must fail.
+    'backend-patches/default-api/c6b-governed-writers-final/tests/person-delete-routing.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }

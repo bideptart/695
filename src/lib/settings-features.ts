@@ -565,9 +565,11 @@ export const pathsInColumn = (column: PersonColumn): (PersonPath & { key: string
  * It found `person-delete-routing-clear` — a raw `UPDATE users SET
  * call_forwarding` at `UserController.js:881` whose verb and table name are on
  * DIFFERENT LINES, which is precisely why three sweeps missed it. It writes the
- * second declared home of `business_hours`. It is left `unaudited`, NAMED, with
- * its evidence, because closing it means generalising a module another lane has
- * already delivered — and an honest open row beats a guessed clearance.
+ * second declared home of `business_hours`. It was recorded `unaudited` and
+ * NAMED first, because closing it meant changing a module another lane had
+ * already delivered, and an honest open row beats a guessed clearance. It was
+ * then closed on an explicit instruction, additively — the sweep file records
+ * both states in order rather than only today's answer.
  *
  * So: the phrase "and no more" still does not appear in this file. Four sweeps
  * have now each believed they were complete, and the fourth found something the
@@ -794,25 +796,30 @@ export const SETTING_WRITERS: SettingWriter[] = [
     guard: 'admin-audited',
     note: 'It moves settings.role and nothing else. Every other governed value the person holds is re-imposed, and one entry per run carries the counts.',
   },
-  /* R-2. THE FOURTH SWEEP'S OWN FINDING, AND IT IS OPEN.
+  /* R-2. THE FOURTH SWEEP'S OWN FINDING, NOW CLOSED.
      A raw `UPDATE users SET call_forwarding` whose verb and table name sit on
      different lines, inside a template literal, inside a transaction — which is
      exactly why C5, C6 and R-1 all missed it. It writes the second declared
      home of `business_hours`: removalRouting.js:183-185 rewrites
      `incoming_calls.closed_hour_action` to the colleague's own voicemail when
      it pointed at the person being removed.
-     The write is correct — routing at a removed colleague must not dangle —
-     and it is company-scoped and admin-only. What is missing is a record when
-     a company has LOCKED business_hours. Closing it means generalising C6's
-     `noteGovernedOverwrite` from display_number to any feature, which is a
-     change to a module another lane has already delivered and tested. That is
-     not the small shape this lane closed five of, so it stays OPEN and named. */
+
+     THE WRITE IS RIGHT AND IS NOT TOUCHED. Removing somebody has to be able to
+     re-point routing that named them, or the company is left ringing a person
+     who is gone. It is admin-only and company-scoped. What was wrong was the
+     SILENCE when the rule is locked, and that is what `noteRoutingRewrite`
+     fixes — added to `governedWriteGuard` ADDITIVELY, as a new export that
+     takes the lock ANSWER rather than reading one, so nothing that module
+     already exported changed and its own suite passes untouched.
+
+     Closed by `…/c6b-governed-writers-final/patchers/
+     patch_c6b_person_delete_routing.py`, which chains after C7. */
   {
     id: 'person-delete-routing-clear',
     where: 'UserController.js:881 delete (declared :756) — DELETE /api/user/delete/:uuid (userRoute.js:43)',
     columns: ['call_forwarding'],
-    guard: 'unaudited',
-    note: 'OPEN. Raw multi-line SQL. Rewrites call_forwarding.incoming_calls.closed_hour_action with no record when business_hours is locked.',
+    guard: 'admin-audited',
+    note: 'Removing a person re-points a colleague’s closed-hours action. Allowed and never refused, but a locked business_hours rule is now recorded.',
   },
   {
     id: 'did-buy-virtual-old',
@@ -1104,13 +1111,17 @@ export const SETTING_WRITERS: SettingWriter[] = [
  * adding a `caller_id` home to the table, as D-4 did, would have moved the
  * number-assignment writer into this list by itself.
  *
- * C6b closed the five R-1 left open, and the fourth sweep immediately found a
- * sixth. So the list is NOT empty and this file does not pretend it is: it
- * holds exactly `person-delete-routing-clear`, by name, and
- * `tests/settings-features-test.cjs` pins that set against the sweep files
- * rather than against a typed list — together with the control that a planted
- * bad row is still caught, because a list from a check that cannot fail is
- * worth nothing either way.
+ * C6b closed the five R-1 left open; the fourth sweep immediately found a
+ * sixth; that one was closed too, on an explicit instruction, once it was clear
+ * what closing it cost. So the list IS empty today — but it was not empty for
+ * most of the work, and the history is in the sweep files rather than smoothed
+ * out of them.
+ *
+ * `tests/settings-features-test.cjs` pins the set against the sweep files
+ * rather than against a typed list, together with the control that a planted
+ * bad row is still caught. An empty list from a check that cannot fail is worth
+ * nothing, and the emptiness here is the result of the check, not its
+ * assumption.
  *
  * `admin-audited` and `dead` are not counted. An admin action that records what
  * it did is not an unguarded door, and neither is code nothing can call. Both

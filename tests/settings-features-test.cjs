@@ -251,10 +251,8 @@ SETTING_WRITERS.filter((writer) => writer.guard === 'lock-middleware').forEach((
    open: that pin was the thing that made the registry read as finished while
    doors were open. It is pinned to the exact names instead, so a known-open
    door stays visible in the gate's own output and a NEW one still fails. */
-is('the open door is exactly the one R-2 found, by name', unauditedWriters().sort(), [
-  'person-delete-routing-clear',
-]);
-is('every unguarded writer is that same one', unguardedWriters().sort(), unauditedWriters().sort());
+is('there is no open door left, and the list is derived rather than typed', unauditedWriters().sort(), []);
+is('and nothing is unguarded either', unguardedWriters().sort(), []);
 is('and every let-off is evidenced', unevidencedWriters(), []);
 
 /* CONTROL 1: the emptiness above is a result, not a broken function. A planted
@@ -564,7 +562,14 @@ ok('the fourth sweep names its host', R2_SWEEP._host.includes('104.194.8.181'));
 ok('and says it wrote nothing there', R2_SWEEP._read_only.includes('Nothing was written'));
 ok('and compares by md5, not by pid', R2_SWEEP._process_note.includes('md5-compared'));
 ok('and carries a control for every zero', R2_SWEEP._control.includes('CONTROL'));
-ok('and says plainly what it left open', R2_SWEEP._honesty.includes('left OPEN'));
+/* The sweep file records BOTH states in order — found open, then closed on an
+   instruction — because a record that is tidied up to match today's answer is
+   not a record. */
+ok('the fourth sweep says it found the door open', R2_SWEEP._honesty.includes('RECORDED OPEN FIRST'));
+ok('and that closing it was an explicit instruction, not its own idea',
+  R2_SWEEP._honesty.includes('go-ahead'));
+ok('and that the module was extended additively',
+  R2_SWEEP._honesty.includes('no existing export'));
 /* The method has to be RE-RUNNABLE, not merely described, which is the whole
    difference between this sweep and the three that preceded it. */
 ok('and points at a written-up, re-runnable method', R2_SWEEP._method_is_in.includes('README'));
@@ -629,13 +634,45 @@ is(
     !!row && row.columns.includes('caller_id') && row.columns.includes('call_forwarding'));
 });
 
-/* And the door R-2 itself found is named, open, and carries its evidence. */
+/* The door R-2 itself found: closed, with its evidence still attached. The
+   evidence is what makes the closure checkable — a row that says `admin-audited`
+   without saying which sub-path it reaches is a claim, not a classification. */
 {
-  const opened = r2Verdicted.filter((writer) => writer.verdict === 'unaudited');
-  is('R-2 left exactly one door open, and named it', opened.map((w) => w.id), ['person-delete-routing-clear']);
-  ok('it says which governed sub-path it reaches', !!opened[0].governed_subpath);
-  ok('and cites the code that proves it', opened[0].evidence.includes('removalRouting.js:183-185'));
-  ok('and names its route and middleware', opened[0].middleware.includes('No CompanyPolicyLock'));
+  is('R-2 leaves no door open', r2Verdicted.filter((writer) => writer.verdict === 'unaudited').map((w) => w.id), []);
+  const found = r2Verdicted.find((writer) => writer.id === 'person-delete-routing-clear');
+  ok('the door it found still carries its evidence', !!found && !!found.governed_subpath);
+  ok('and cites the code that proves the reach', found.evidence.includes('removalRouting.js:183-185'));
+  ok('and names its route and middleware', found.middleware.includes('No CompanyPolicyLock'));
+  ok('and names the patcher that closed it',
+    found.closed_by === 'patchers/patch_c6b_person_delete_routing.py');
+  const patcher = path.join(__dirname, '..', 'backend-patches', 'default-api',
+    'c6b-governed-writers-final', 'patchers', 'patch_c6b_person_delete_routing.py');
+  ok('which exists', fs.existsSync(patcher));
+  const body = fs.existsSync(patcher) ? fs.readFileSync(patcher, 'utf8') : '';
+  ok('pins the post-C7 md5', body.includes('21c49b549b22d642db3b8271cc277a3e'));
+  ok('defaults to writing nothing', body.includes('--check default'));
+  ok('and refuses a tree where C7 has not run',
+    body.includes('MCM_C7_DELETE_KEEPS_ROUTING_V1') && body.includes('ORDER:'));
+}
+
+/* The addition to governedWriteGuard is ADDITIVE. Checked against the module's
+   own source rather than asserted: the four exports C6 delivered are still
+   there and still spelled the same way, and the new one sits beside them. */
+{
+  const guardSource = fs.readFileSync(
+    path.join(__dirname, '..', 'backend-patches', 'default-api', 'c6-governed-writers', 'src', 'governedWriteGuard.ts'),
+    'utf8',
+  );
+  ['releaseCallerId', 'applyCallerIdSet', 'setCallerId', 'noteGovernedOverwrite', 'displayNumberLocked']
+    .forEach((name) => ok(`governedWriteGuard still exports ${name}`, guardSource.includes(`export const ${name} =`)));
+  ok('and now also exports noteRoutingRewrite', guardSource.includes('export const noteRoutingRewrite ='));
+  /* The new action name is its OWN const, so adding it did not change the value
+     of the GOVERNED_WRITE_ACTIONS export that already existed. */
+  ok('the new action name is a separate export', guardSource.includes('export const GOVERNED_ROUTING_ACTIONS ='));
+  ok('and it is the one the coordinator named',
+    guardSource.includes("'person.remove.locked_routing_rewritten'"));
+  /* CONTROL: this check can fail — an export that is not there is reported. */
+  ok('the export check is live', !guardSource.includes('export const aFunctionNobodyWrote ='));
 }
 
 /* The two rows R-1 called contradictory must now each say which half it covers,

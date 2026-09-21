@@ -10,10 +10,15 @@ on 21 September 2026, or from **215** (this machine).
 C6 left five writers of a governed value recorded `unaudited`, which is the
 defect category. **All five are closed here.** A fourth sweep was then run,
 because three sweeps in a row had each believed they were complete, and **it
-found a sixth door that none of the three could see.** That one is **left
-OPEN**, named, with its evidence, because closing it properly means changing a
-module another lane has already delivered and tested. An honest open row beats a
-guessed clearance.
+found a sixth door that none of the three could see.**
+
+That sixth one was **recorded OPEN first**, and that is worth saying plainly
+rather than tidying away: closing it meant changing `governedWriteGuard`, a
+module another lane had already delivered and tested, and a guessed clearance is
+worse than an honest open row. The coordinator then gave an explicit go-ahead to
+close it **additively**, and it is closed — see
+[§6](#6-person-delete-routing-clear--delete-apiuserdeleteuuid). The sweep file
+records both states in order.
 
 Two of the five also turned out not to be the class the brief assumed, and the
 live bytes are what settled it. Those differences are written down here rather
@@ -26,24 +31,62 @@ than smoothed over.
 Two files are patched. Every md5 below was read off 181 today or produced by
 running the upstream patchers over a copy of those bytes on 215.
 
+Two files are patched, and **`UserController.js` is patched TWICE by this
+package, at two different points in one chain.** Every md5 below was read off
+181 today or produced by running the upstream patcher over a copy of those bytes
+on 215.
+
 | File | Who patches it, in order | C6b's position | md5 C6b pins |
 |---|---|---|---|
-| `dist/controllers/UserController.js` | eleven unpinned packages, then C6b | **last** | `b346ec0601c72e79bf94fdd17a98aa4d` (live today) |
-| `dist/controllers/DID/DidController.js` | `c5-settings-resolver/patch_c5_did_caller_id.py`, then `c6-governed-writers/patchers/patch_c6_did_controller.py`, then C6b | **third** | `0e895ba5c57236e7a3a20cb92ccedb1f` (post-C6) |
+| `dist/controllers/UserController.js` | eleven unpinned packages → **C6b/user** → **C7** (`c7-delete-keeps-routing`) → **C6b/routing** | **two rungs: before C7 and last** | `b346ec0601c72e79bf94fdd17a98aa4d` (live) and `21c49b549b22d642db3b8271cc277a3e` (post-C7) |
+| `dist/controllers/DID/DidController.js` | `c5-settings-resolver/patch_c5_did_caller_id.py` → `c6-governed-writers/patchers/patch_c6_did_controller.py` → **C6b/did** | **third** | `0e895ba5c57236e7a3a20cb92ccedb1f` (post-C6) |
 
-Both patchers install `dist/services/governedFieldGuard.js`. Installing it twice
-is harmless — it is the same bytes — and a rollback of either removes it.
+The md5 set for `UserController.js`, in order — **none of it guessed**, each one
+read off the result of running the previous patcher over a copy on 215:
 
 ```
-# UserController.js — first in this programme's chain on that file
+b346ec0601c72e79bf94fdd17a98aa4d   live on 181 (mtime 2026-09-18 13:37:57Z)
+0889f2dd6f2fcb2e30c5b884f1c64428   after patch_c6b_user_controller.py
+21c49b549b22d642db3b8271cc277a3e   after c7-delete-keeps-routing          <- C6b/routing pins this
+616da3ecdf7aa43cbec9e2079bcef4b2   after patch_c6b_person_delete_routing.py
+```
+
+**Why C6b/user must come BEFORE C7, which is not obvious.**
+`patch_c6b_user_controller.py` pins the WHOLE-FILE md5 and refuses anything
+else. C7 pins its own ANCHOR BLOCK's md5 and only prints a NOTE when the whole
+file has moved (`patch_c7_delete_keeps_routing.py:171-174`). So C7 can follow
+C6b/user, but C6b/user cannot follow C7. **The order is forced by the two
+patchers, not chosen by this package.**
+
+The three patchers install two modules —
+`dist/services/governedFieldGuard.js` (the first two) and
+`dist/services/governedWriteGuard.js` (the third, if C6 has not already put it
+there). Installing either twice is harmless: the bytes are the same, and a
+rollback of the patcher that installed it removes it.
+
+```
+# 1. UserController.js — BEFORE C7, because it pins the whole-file md5
 python3 patchers/patch_c6b_user_controller.py --root /var/www/prod/default-api --apply
 
-# DidController.js — THIRD. Refuses the original bytes and the post-C5 bytes,
-# each time naming the patcher to run first.
+# 2. C7's own patcher runs here — see backend-patches/default-api/c7-delete-keeps-routing/
+
+# 3. UserController.js again — LAST. Refuses a tree where C7 has not run and
+#    says so by name before it looks at any md5.
+python3 patchers/patch_c6b_person_delete_routing.py --root /var/www/prod/default-api --apply
+
+# DidController.js — THIRD in its own chain. Refuses the original bytes and the
+# post-C5 bytes, each time naming the patcher to run first.
 python3 patchers/patch_c6b_did_controller.py --root /var/www/prod/default-api --apply
 ```
 
-`--check` is the default on both and writes nothing anywhere under the target.
+`--check` is the default on all three and writes nothing anywhere under the
+target.
+
+**C6b/routing has a dependency of C7's to satisfy too.** C7 refuses unless
+`dist/models/DIDNumber.js` contains `exports.__mcmOwnerFromRouting` exactly
+once. On 181 today it does — checked, count 1, md5
+`c090b57dc8d88dda3e1841aaae17f295`, installed by
+`backend-patches/default-api/patch_number_one_owner.py`.
 
 ### The DidController chain, and why the third md5 is not a guess
 
@@ -60,7 +103,7 @@ patcher to run first. `tests/c6b-patcher-contract.test.cjs` drives both of those
 refusals, with the control that the *other* C6b patcher applies happily to the
 same tree — so the refusal is about the chain, not about a broken suite.
 
-### The UserController chain, and why "last" is the honest word
+### The UserController chain, and why "last" is the honest word for the second rung
 
 `account-people-truth/apply-dist.sh`, `c1-guard-dist`, `c1-settings-privilege`,
 `central-identity`, `central-office-policy`, `c7-delete-keeps-routing`,
@@ -261,6 +304,63 @@ What C6b adds:
   keep, so that zero means "nothing to skip" rather than "the check does
   nothing".
 
+### 6. `person-delete-routing-clear` — `DELETE /api/user/delete/:uuid`
+
+`UserController.js:881` (and, after C7, the same statement inside the re-ordered
+block), route `userRoute.js:43`, middleware `AuthMiddleware` +
+`RequireAdminRole` + `RequirePermission(people.delete, target = params.uuid)`.
+
+**This is the door the fourth sweep found, and it was open for most of this
+lane's work.** A raw `UPDATE users SET call_forwarding` whose verb and table
+name sit on different lines, inside a template literal, inside a transaction —
+which is why C5, C6 and R-1 all missed it.
+
+It writes the governed sub-path `call_forwarding.incoming_calls
+.closed_hour_action`, the second declared home of `business_hours`:
+`helpers/removalRouting.js:183-185` rewrites that node to the colleague's own
+voicemail when it pointed at the person being removed.
+
+**THE WRITE IS RIGHT AND IS NOT TOUCHED.** Removing somebody has to be able to
+re-point routing that named them, or the company is left ringing a person who is
+gone. It is admin-only and company-scoped. What was wrong is the **silence**: a
+company that LOCKED `business_hours` had no record the lock was overridden.
+
+**The extension to `governedWriteGuard` is ADDITIVE, and checkably so.**
+`noteRoutingRewrite` and `GOVERNED_ROUTING_ACTIONS` are new exports. Nothing
+above them in that file changed — the action name is a separate const rather
+than a new key on `GOVERNED_WRITE_ACTIONS`, so even that export's *value* is
+untouched — and C6's own suite still passes at 36/36 with its own mutant still
+failing 3. `tests/settings-features-test.cjs` checks the five earlier exports
+are still there by name, with the control that the check can fail.
+
+**It takes the lock answer rather than reading one.** Everything else in
+`governedWriteGuard` reads the policy through `deps.readPolicy` and
+`deps.lockedFieldsIn`, both of which only ever ask about `display_number`.
+Widening those would have changed delivered behaviour. Instead the call site
+wires `isFeatureLocked` to C6b's `governedFieldGuard.lockDecisionFor`, which
+asks the two services the deployed middleware asks. So there is still exactly
+one opinion in the platform about what a lock is.
+
+**The audit row**, action `person.remove.locked_routing_rewritten`:
+
+| | |
+|---|---|
+| who | `actor_uuid` — the administrator doing the removal |
+| whose | `entity_uuid` — the **colleague** whose rule moved, not the leaver |
+| which rule | `changes.locked_rule` and `changes.slots` |
+| old → new | `changes.destination[slot].from` / `.to` |
+| whose removal | `changes.removed_person` |
+| how sure | `changes.lock` — `locked`, or `unknown` when the policy could not be read |
+
+**Redaction is the platform's own.** `AuditLogService.record` runs
+`redactAuditValue(event.changes)` on the way in (`AuditLogService.js:109` on
+181), so these values go through exactly the same rules as every other audit
+row. This module redacts nothing a second time.
+
+Records **nothing** when the rule is not locked — that silence is the control
+the pair harness is built on. Never throws: an audit writer that rejects is
+swallowed and the removal still completes.
+
 ---
 
 ## HOW TO RE-RUN THIS SWEEP
@@ -401,14 +501,17 @@ lane closed five of. So it stays open, named, with its evidence.
 | `build-guard.sh` | esbuild, **per file**, not bundled — the module requires nothing |
 | `patchers/patch_c6b_user_controller.py` | three writers, five block-scoped edits |
 | `patchers/patch_c6b_did_controller.py` | two writers, five block-scoped edits |
+| `patchers/patch_c6b_person_delete_routing.py` | R-2's own finding, three block-scoped edits, chained after C7 |
+| `live/DIDNumber.live.js` | the dependency C7 checks for, as it is on 181 |
 | `live/user-record-writers-r2.json` | the fourth sweep, with every step and every control |
 | `tests/governed-field-guard.test.cjs` | the five handlers lifted and executed, plus the mutant |
-| `tests/c6b-patcher-contract.test.cjs` | the patchers driven end to end |
+| `tests/c6b-patcher-contract.test.cjs` | the patchers driven end to end, both chain orders proven |
+| `tests/person-delete-routing.test.cjs` | the colleague loop lifted from the fully chained bytes and executed |
 
 The safety contract is **C6's `patchers/_patchkit.py`, imported rather than
 copied**, so the two packages cannot drift apart on what `--check` means.
 
-Both suites are in `npm run test:core`.
+All three suites are in `npm run test:core`.
 
 ## The patchers' contract, proven rather than described
 
@@ -425,15 +528,22 @@ Both suites are in `npm run test:core`.
 | C6b on the ORIGINAL DidController bytes | **exit 3**, naming `patch_c5_did_caller_id.py` |
 | C6b on the POST-C5 DidController bytes | **exit 3**, naming `patch_c6_did_controller.py` |
 | **the control for both** | the other C6b patcher applies to the same tree |
+| C6b/routing on unpatched bytes | **exit 3**, naming `c7-delete-keeps-routing` and printing the whole ORDER, before it looks at any md5 |
+| C6b/routing after C6b/user but before C7 | **exit 3**, still naming C7 |
+| **the control for both** | after C6b/user AND C7 it applies, all three markers present, and a rollback puts back the post-C7 bytes exactly while leaving C7's marker alone |
 | module load | the installed `governedFieldGuard.js` is **loaded from the bytes that land under the target** and its exports are called |
 | the static marker test | every patcher's `MARKER` is the one its rollback checks for — and it is **not C6's**, because C6 patches one of the same files and a shared marker would make whichever ran second a silent no-op |
 
-## The mutant
+## The mutants
 
 `tests/governed-field-guard.test.cjs` re-runs its whole suite against a guard
 with three lines broken — the refusal never fires, the second home never lands,
-and the preserved sub-paths are dropped. The mutant **must** fail, and the file
-exits non-zero if it survives. It currently fails **9 of 78** assertions.
+and the preserved sub-paths are dropped. It fails **9 of 78** assertions.
+
+`tests/person-delete-routing.test.cjs` re-runs its suite with the audit call
+**deleted from the patched bytes**. It fails **4 of 15** assertions.
+
+Both files exit non-zero if their mutant survives.
 
 ## What was NOT executed, and why
 

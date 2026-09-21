@@ -17,6 +17,7 @@ var __copyProps = (to, from, except, desc) => {
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 var governedWriteGuard_exports = {};
 __export(governedWriteGuard_exports, {
+  GOVERNED_ROUTING_ACTIONS: () => GOVERNED_ROUTING_ACTIONS,
   GOVERNED_WRITE_ACTIONS: () => GOVERNED_WRITE_ACTIONS,
   applyCallerIdSet: () => applyCallerIdSet,
   callerIdCandidates: () => callerIdCandidates,
@@ -24,6 +25,8 @@ __export(governedWriteGuard_exports, {
   displayNumberLocked: () => displayNumberLocked,
   nextCallerIdFrom: () => nextCallerIdFrom,
   noteGovernedOverwrite: () => noteGovernedOverwrite,
+  noteRoutingRewrite: () => noteRoutingRewrite,
+  readRoutingSlot: () => readRoutingSlot,
   releaseCallerId: () => releaseCallerId,
   setCallerId: () => setCallerId,
   systemActorFor: () => systemActorFor,
@@ -209,8 +212,67 @@ const setCallerId = async (args, deps) => {
   );
   return { caller_id: next, call_forwarding: withDefaultCallerId(args.person?.call_forwarding, next), audited };
 };
+const GOVERNED_ROUTING_ACTIONS = {
+  removeRewroteLocked: "person.remove.locked_routing_rewritten"
+};
+const readRoutingSlot = (blob, path) => {
+  const keys = String(path).split(".");
+  if (keys.some((key) => key === "__proto__" || key === "prototype" || key === "constructor")) return void 0;
+  let at = blob;
+  for (const key of keys) {
+    if (!at || typeof at !== "object" || Array.isArray(at)) return void 0;
+    at = at[key];
+  }
+  return at;
+};
+const noteRoutingRewrite = async (note, deps) => {
+  const sink = deps && typeof deps.warn === "function" ? deps.warn : console.error;
+  try {
+    const slots = Array.isArray(note.slots) ? note.slots.filter((slot) => text(slot)) : [];
+    if (!slots.length) return false;
+    const companyUuid = text(note.auth?.company_uuid) || text(note.person?.company_uuid);
+    if (!companyUuid) return false;
+    const { locked, known } = await deps.isFeatureLocked(note.feature);
+    if (!locked && known) return false;
+    const destination = {};
+    slots.forEach((slot) => {
+      destination[slot] = {
+        from: readRoutingSlot(note.beforeBlob, slot),
+        to: readRoutingSlot(note.afterBlob, slot)
+      };
+    });
+    await deps.record(
+      {
+        company_uuid: companyUuid,
+        actor_uuid: text(note.auth?.uuid) || "system:governed-write",
+        actor_role: note.auth?.role ?? "SYSTEM",
+        acting_for_uuid: null,
+        client_ip: null
+      },
+      {
+        action: GOVERNED_ROUTING_ACTIONS.removeRewroteLocked,
+        entity_type: "user",
+        /* WHOSE rule moved — the colleague, not the person being removed. */
+        entity_uuid: note.person?.uuid ?? null,
+        summary: known ? `Removing a colleague changed this person's ${note.feature} routing, which the company has locked.` : `Removing a colleague changed this person's ${note.feature} routing and the company policy could not be read.`,
+        changes: {
+          locked_rule: note.feature,
+          slots,
+          removed_person: text(note.removedUuid) || null,
+          destination,
+          lock: known ? "locked" : "unknown"
+        }
+      }
+    );
+    return true;
+  } catch (error) {
+    sink("governedWriteGuard: could not record a locked routing rewrite; the removal went ahead.", error);
+    return false;
+  }
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  GOVERNED_ROUTING_ACTIONS,
   GOVERNED_WRITE_ACTIONS,
   applyCallerIdSet,
   callerIdCandidates,
@@ -218,6 +280,8 @@ const setCallerId = async (args, deps) => {
   displayNumberLocked,
   nextCallerIdFrom,
   noteGovernedOverwrite,
+  noteRoutingRewrite,
+  readRoutingSlot,
   releaseCallerId,
   setCallerId,
   systemActorFor,

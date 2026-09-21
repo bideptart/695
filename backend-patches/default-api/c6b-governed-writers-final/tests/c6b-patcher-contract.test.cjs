@@ -188,6 +188,89 @@ for (const [script, rel, chain] of TARGETS) {
   fs.rmSync(root, { recursive: true, force: true });
 }
 
+/* ---- 3b. The routing patcher's ordering, proven BOTH ways -------------- */
+
+{
+  const C7 = path.join(PKG, '..', 'c7-delete-keeps-routing');
+  const stage = () => {
+    const root = freshRoot([]);
+    fs.mkdirSync(path.join(root, 'dist/models'), { recursive: true });
+    fs.copyFileSync(path.join(PKG, 'live/DIDNumber.live.js'), path.join(root, 'dist/models/DIDNumber.js'));
+    return root;
+  };
+
+  /* ON UNPATCHED BYTES IT REFUSES, and the message says ORDERING rather than
+     "wrong md5" — a deploy script has to be able to tell a chain mistake from a
+     file it does not recognise. */
+  {
+    const root = stage();
+    const stamp = md5(path.join(root, 'dist/controllers/UserController.js'));
+    const result = runPatcher('patch_c6b_person_delete_routing.py', root, ['--apply']);
+    is('routing: unpatched bytes are refused with exit 3', result.status, 3);
+    ok('and the refusal names C7 as the reason', /c7-delete-keeps-routing/.test(result.stdout));
+    ok('and spells out the whole order', /ORDER:/.test(result.stdout));
+    is('and nothing was written', md5(path.join(root, 'dist/controllers/UserController.js')), stamp);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  /* AFTER C6b/user BUT BEFORE C7 it still refuses, naming C7. */
+  {
+    const root = stage();
+    execFileSync('python3', [path.join(PATCHERS, 'patch_c6b_user_controller.py'), '--root', root, '--apply'], { stdio: 'ignore' });
+    const result = runPatcher('patch_c6b_person_delete_routing.py', root, ['--apply']);
+    is('routing: post-C6b/user but pre-C7 is refused with exit 3', result.status, 3);
+    ok('and it is C7 that is named', /c7-delete-keeps-routing/.test(result.stdout));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  /* AFTER C6b/user AND C7 it applies. This is the control for both refusals:
+     without it they could equally mean the patcher never works. */
+  {
+    const root = stage();
+    const target = path.join(root, 'dist/controllers/UserController.js');
+    execFileSync('python3', [path.join(PATCHERS, 'patch_c6b_user_controller.py'), '--root', root, '--apply'], { stdio: 'ignore' });
+    is('the chain: after C6b/user the md5 is the one the routing patcher expects next',
+      md5(target), '0889f2dd6f2fcb2e30c5b884f1c64428');
+    execFileSync('python3', [path.join(C7, 'patch_c7_delete_keeps_routing.py'), '--target', target, '--apply'], { stdio: 'ignore' });
+    is('the chain: after C7 the md5 is the one the routing patcher PINS',
+      md5(target), '21c49b549b22d642db3b8271cc277a3e');
+
+    const before = md5(target);
+    const check = runPatcher('patch_c6b_person_delete_routing.py', root, []);
+    is('routing: --check exits 0 on the right bytes', check.status, 0);
+    is('and wrote nothing', md5(target), before);
+
+    const result = runPatcher('patch_c6b_person_delete_routing.py', root, ['--apply']);
+    is('routing: THE CONTROL — after C6b/user and C7 it applies', result.status, 0);
+    ok('the marker landed', fs.readFileSync(target, 'utf8').includes('MCM_C6B_ROUTING_AUDIT'));
+    is('and the result parses', spawnSync('node', ['--check', target]).status, 0);
+    ok('all three markers are present, so the chain really ran in order',
+      ['MCM_C6B_GOVERNED_FIELD', 'MCM_C7_DELETE_KEEPS_ROUTING_V1', 'MCM_C6B_ROUTING_AUDIT']
+        .every((m) => fs.readFileSync(target, 'utf8').includes(m)));
+
+    /* Idempotent and reversible, same as the other two. */
+    const again = runPatcher('patch_c6b_person_delete_routing.py', root, ['--apply']);
+    ok('routing: a second --apply is a no-op', again.status === 0 && /already patched/.test(again.stdout));
+    const back = runPatcher('patch_c6b_person_delete_routing.py', root, ['--rollback']);
+    is('routing: --rollback exits 0', back.status, 0);
+    is('and puts back the post-C7 bytes exactly', md5(target), '21c49b549b22d642db3b8271cc277a3e');
+    ok('with its own marker gone', !fs.readFileSync(target, 'utf8').includes('MCM_C6B_ROUTING_AUDIT'));
+    ok('and C7’s marker left alone', fs.readFileSync(target, 'utf8').includes('MCM_C7_DELETE_KEEPS_ROUTING_V1'));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  /* The routing patcher's marker is its OWN, not the other C6b one: it patches
+     the same file, so a shared marker would make it a silent no-op. */
+  {
+    const text = fs.readFileSync(path.join(PATCHERS, 'patch_c6b_person_delete_routing.py'), 'utf8');
+    const declared = /^MARKER = "([^"]+)"/m.exec(text);
+    is('routing: it declares its own marker', declared && declared[1], 'MCM_C6B_ROUTING_AUDIT');
+    ok('and it is not the other C6b marker', declared && declared[1] !== MARKER);
+    ok('and not C7’s either', declared && declared[1] !== 'MCM_C7_DELETE_KEEPS_ROUTING_V1');
+    ok('routing: --check is the default', text.includes('kit.build_parser'));
+  }
+}
+
 /* ---- 4. The installed module, loaded from the bytes that land ---------- */
 
 {

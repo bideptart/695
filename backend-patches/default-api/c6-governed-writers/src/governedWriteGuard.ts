@@ -389,3 +389,146 @@ export const setCallerId = async (
   );
   return { caller_id: next, call_forwarding: withDefaultCallerId(args.person?.call_forwarding, next), audited };
 };
+
+/* ==========================================================================
+   ADDED BY C6b — ADDITIVELY. Nothing above this line changed.
+
+   Everything above answers one feature: `display_number`. Its action table,
+   its `displayNumberLocked` read and its `changes` payload are all caller-id
+   shaped, which is exactly why R-2's finding was left open rather than forced
+   through them.
+
+   `person-delete-routing-clear` (`UserController.js:881`, and after C7 the
+   same statement inside the re-ordered block) is a DIFFERENT feature:
+   removing a person rewrites a colleague's
+   `call_forwarding.incoming_calls.closed_hour_action` — the second declared
+   home of `business_hours` — back to that colleague's own voicemail
+   (`helpers/removalRouting.js:183-185` on 181).
+
+   The write is right and is never refused. Removing somebody has to be able to
+   re-point routing that named them, or a company is left ringing a person who
+   is gone. What was wrong is the SILENCE when that rule is locked.
+
+   IT TAKES THE LOCK ANSWER, IT DOES NOT READ IT. Everything above reads the
+   policy through `deps.readPolicy` and `deps.lockedFieldsIn`, both of which
+   only ever ask about `display_number`. Rather than widen those — which would
+   change the behaviour of exports another lane has already delivered and
+   tested — this asks its caller. The call site wires it to C6b's
+   `governedFieldGuard.lockDecisionFor`, which asks the two services the
+   deployed `CompanyPolicyLock` middleware asks and is already exercised. So
+   there is still exactly one opinion in the platform about what a lock is.
+   ========================================================================== */
+
+/** The action name this addition writes. Separate from `GOVERNED_WRITE_ACTIONS`
+    so that export's value is not changed by adding to it. */
+export const GOVERNED_ROUTING_ACTIONS = {
+  removeRewroteLocked: 'person.remove.locked_routing_rewritten',
+} as const;
+
+export interface RoutingRewriteDeps {
+  /** Whether this company has locked `feature` for this person. C6b's
+   *  `governedFieldGuard.lockDecisionFor` is what the call site passes. */
+  isFeatureLocked: (feature: string) => Promise<{ locked: boolean; known: boolean }>;
+  /** `AuditLogService.record`. It redacts `changes` through
+   *  `helpers/auditRedaction.redactAuditValue` on the way in
+   *  (AuditLogService.js:109 on 181), so the values handed over here go through
+   *  exactly the same rules as every other audit row and this file does not
+   *  redact anything a second time. */
+  record: (actor: unknown, event: unknown) => Promise<unknown>;
+  /** Where a swallowed failure is reported. Defaults to console.error. */
+  warn?: (message: string, detail?: unknown) => void;
+}
+
+/** One sub-path of a blob, read safely. */
+export const readRoutingSlot = (blob: unknown, path: string): unknown => {
+  const keys = String(path).split('.');
+  if (keys.some((key) => key === '__proto__' || key === 'prototype' || key === 'constructor')) return undefined;
+  let at: unknown = blob;
+  for (const key of keys) {
+    if (!at || typeof at !== 'object' || Array.isArray(at)) return undefined;
+    at = (at as Record<string, unknown>)[key];
+  }
+  return at;
+};
+
+export interface RoutingRewriteNote {
+  /** The governed feature whose home moved, e.g. `business_hours`. */
+  feature: string;
+  /** The COLLEAGUE whose routing was rewritten — the subject of the entry. */
+  person: PersonRow;
+  /** The person being removed, whose extension was taken out. */
+  removedUuid?: unknown;
+  /** The sub-paths that really moved, as the routing helper reported them. */
+  slots: string[];
+  /** The colleague's blob before and after. Read per slot. */
+  beforeBlob: unknown;
+  afterBlob: unknown;
+  /** The administrator doing the removal, when there is one. */
+  auth?: OverwriteNote['auth'];
+}
+
+/**
+ * Record that removing a person rewrote a governed routing rule the company
+ * had LOCKED.
+ *
+ * NEVER THROWS and NEVER REFUSES: it is called beside the write, never instead
+ * of it. Records nothing when no governed slot moved, when nothing is locked,
+ * or when there is no company to ask about — and that last silence is the
+ * control the suite pairs every locked case against.
+ */
+export const noteRoutingRewrite = async (
+  note: RoutingRewriteNote,
+  deps: RoutingRewriteDeps,
+): Promise<boolean> => {
+  const sink = deps && typeof deps.warn === 'function' ? deps.warn : console.error;
+  try {
+    const slots = Array.isArray(note.slots) ? note.slots.filter((slot) => text(slot)) : [];
+    if (!slots.length) return false;
+    const companyUuid = text(note.auth?.company_uuid) || text(note.person?.company_uuid);
+    if (!companyUuid) return false;
+
+    const { locked, known } = await deps.isFeatureLocked(note.feature);
+    /* Not locked, and we know it: nothing to say. An unreadable policy is NOT
+       the same answer and is recorded, marked `unknown`, because a rewrite that
+       might have broken a lock is worth a line either way. */
+    if (!locked && known) return false;
+
+    const destination: Record<string, { from: unknown; to: unknown }> = {};
+    slots.forEach((slot) => {
+      destination[slot] = {
+        from: readRoutingSlot(note.beforeBlob, slot),
+        to: readRoutingSlot(note.afterBlob, slot),
+      };
+    });
+
+    await deps.record(
+      {
+        company_uuid: companyUuid,
+        actor_uuid: text(note.auth?.uuid) || 'system:governed-write',
+        actor_role: note.auth?.role ?? 'SYSTEM',
+        acting_for_uuid: null,
+        client_ip: null,
+      },
+      {
+        action: GOVERNED_ROUTING_ACTIONS.removeRewroteLocked,
+        entity_type: 'user',
+        /* WHOSE rule moved — the colleague, not the person being removed. */
+        entity_uuid: note.person?.uuid ?? null,
+        summary: known
+          ? `Removing a colleague changed this person's ${note.feature} routing, which the company has locked.`
+          : `Removing a colleague changed this person's ${note.feature} routing and the company policy could not be read.`,
+        changes: {
+          locked_rule: note.feature,
+          slots,
+          removed_person: text(note.removedUuid) || null,
+          destination,
+          lock: known ? 'locked' : 'unknown',
+        },
+      },
+    );
+    return true;
+  } catch (error) {
+    sink('governedWriteGuard: could not record a locked routing rewrite; the removal went ahead.', error);
+    return false;
+  }
+};
