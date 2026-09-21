@@ -1557,15 +1557,36 @@
     <div class="defect">
       <header>
         <span class="cid">CM-21</span>
-        <span class="cti">Five controls on the agent's campaign screens have their working code commented out</span>
-        <span class="pill p-broken">P0 · silent data loss</span>
+        <span class="cti">Controls on the agent's campaign screens with their working code commented out — three real, two refuted</span>
+        <span class="pill p-partial">P1 · smaller than first reported</span>
       </header>
       <div class="body">
-        <p class="k">The problem</p>
-        <p>This was not in the tester's list and it is worse than anything in it. On the agent's campaign
-          screens, five controls look normal, are enabled, and do nothing — because the line that would have
-          done the work is commented out in the source. Two of them lose data silently, and one of them is
-          invoked <em>automatically</em>, without the agent touching anything.</p>
+        <div class="call warn">
+          <h4>Two of the five were measured against the live data and did not hold</h4>
+          <p>The code reading was right in all five cases. <strong>The predicted damage was reachable and is
+            not in the data.</strong></p>
+          <ul>
+            <li><strong>"Every disposition from that page is written with no call id" — refuted.</strong>
+              <strong>0 of 266</strong> stored dispositions lack a call id. Only 2 of 320 rows have no call id
+              at all and neither carries a disposition. I had this as the reason the disposition reports could
+              never be right. It is not.</li>
+            <li><strong>"Stop Dialer never releases the agent's queue slot" — refuted.</strong> There is
+              another release route that does not need the commented-out line: a delete event calls
+              <code>markCampaignJoin(false)</code>, which clears <code>campaign_joined_at</code>, and the
+              dialler counts an available row as free <em>only while that is set</em>. Live: <strong>0 agents
+              are joined-and-available</strong>. The commented-out line would have made a <em>duty</em> change,
+              and <code>markCampaignJoin</code>'s own comment says duty is deliberately untouched — so
+              <strong>somebody must establish the intent before changing it.</strong> It is not the second route
+              into CM-2 I said it was.</li>
+          </ul>
+          <p><strong>There is a real leak in the same area, just a much smaller one:</strong> 2 of 665 agent
+            rows are <code>Logged Out</code> with <code>campaign_joined_at</code> still set, 7.0 and 6.2 days
+            old, contradicting the field's documented contract. One belongs to a campaign still running, so if
+            that person signs back in they would be counted as joined to a campaign they never re-joined.</p>
+        </div>
+        <p class="k">The problem, as it actually stands</p>
+        <p>Three controls look normal, are enabled, and do nothing — the line that would have done the work is
+          commented out. One of them is invoked <em>automatically</em>, without the agent touching anything.</p>
         <div class="tw tw--tight">
           <table>
             <thead><tr><th>Control</th><th>What is commented out</th><th>Consequence</th></tr></thead>
@@ -1580,21 +1601,19 @@
                   run while dialling nothing</td>
               </tr>
               <tr>
-                <td><b>Stop Dialer</b></td>
+                <td><s>Stop Dialer</s></td>
                 <td><code>running-campaign-outer/index.tsx:143</code> —
                   <code>// await mutateMakeAvailable(payload);</code></td>
-                <td><b>The agent's queue slot is never released.</b> The dialler keeps counting them available.
-                  This is a second, independent route to a call being sent to somebody who is not free —
-                  see <b>CM-2</b></td>
+                <td><b>REFUTED.</b> Another route releases the slot; 0 agents are joined-and-available. The
+                  commented line would have changed <em>duty</em>, which is deliberately untouched.
+                  <b>Establish the intent before changing it</b></td>
               </tr>
               <tr>
-                <td><b>Every disposition saved from that page</b></td>
+                <td><s>The disposition's call id</s></td>
                 <td><code>running-campaign-outer/index.tsx:511</code> — the only real setter for
                   <code>activeCallSessionData</code>; every other setter passes <code>null</code></td>
-                <td><b>The disposition is written with no call id</b>
-                  (<code>agent-running-campaign/index.tsx:222</code>). The agent sees it save. It cannot be
-                  tied back to the call. This is why a disposition report may be structurally unable to be
-                  right</td>
+                <td><b>REFUTED.</b> 0 of 266 stored dispositions lack a call id. The hazard is real in code and
+                  absent from the data. <b>But see the upsert hazard below</b></td>
               </tr>
               <tr>
                 <td><b>Skip</b></td>
@@ -1623,24 +1642,32 @@
             anyone with the agent's screen open can read, and it should come out regardless of anything else in
             this document.</li>
         </ul>
+        <p class="k">The hazard the count could not show, and it is the one to take seriously</p>
+        <p>The notes upsert filter is <code>{contactPhone}</code> and only adds the call id when one is present.
+          So a save with no call id does not create an id-less row — <strong>it merges onto an earlier call's
+          row, overwriting that disposition and keeping the older call id.</strong> Which is why the count came
+          back clean: the damage would not look like a missing id, it would look like a wrong one.</p>
+        <p>Looked for it specifically: 320 rows across 121 phone numbers, 46 numbers with more than one row,
+          busiest number 20 rows — and <strong>0 of 266 dispositions stamped more than an hour after their
+          row</strong>. <em>Control: 135 of 266 differ by more than a second, largest gap 254 seconds, so the
+          test is sensitive.</em> A code hazard with no measurable damage yet. Scope the upsert by call id, and
+          by company — that is the same change as <strong>CM-28</strong>.</p>
         <p class="k">Build</p>
         <ul>
-          <li>Restore each of the five, or delete the control. <strong>A control that is going to stay broken
-            must not look enabled</strong> — this project's own rule is that a screen is honest about what does
-            not work yet.</li>
-          <li><strong>Do Stop Dialer first.</strong> It is the one that feeds CM-2, and it is one line.</li>
-          <li>Fix the two rendering leaks and remove the <code>console.log</code>. These are minutes of work and
-            they are the most visible things in the module.</li>
-          <li>Then decide whether the surface survives at all — see <strong>CM-8</strong>. If the dialpad is to
-            own the agent's work, four of these five controls should be removed rather than repaired. Decide
-            that before anybody repairs them.</li>
+          <li>Restore Dial Contact, Skip and the transcription tab, or delete the control. <strong>A control
+            that is going to stay broken must not look enabled</strong> — this project's own rule is that a
+            screen is honest about what does not work yet.</li>
+          <li><strong>Do these three first, on the first day:</strong> the two rendering leaks that put literal
+            source code on the agent's screen, and the <code>console.log</code> printing a customer's name and
+            number to the browser console on every render. Minutes of work, and the most visible things in the
+            module.</li>
+          <li>Scope the notes upsert by call id and by company, before the hazard above becomes a measurement.</li>
+          <li>Clear the 2 stale <code>campaign_joined_at</code> rows and add whatever check stops a logged-out
+            agent keeping one.</li>
+          <li>Then decide whether the surface survives at all — <strong>CM-8</strong>. If the dialpad is to own
+            the agent's work, these controls should be removed rather than repaired. <strong>Decide that before
+            anybody repairs them.</strong></li>
         </ul>
-        <div class="call warn">
-          <p><strong>The dispositions already written with no call id need counting before anything else is
-            decided about the reports.</strong> If the number is large, the disposition and script-answer
-            reports need a backfill, not just a route — and <strong>CM-15</strong> and the report verification
-            in Wave 3 both depend on the answer.</p>
-        </div>
       </div>
     </div>
 
@@ -1664,13 +1691,35 @@
           answers. Every detail section collapses to empty, and the imported-fields renderer returns
           <code>null</code>. And the detail arrives <em>after</em> the call connects, so the agent starts
           speaking without it.</p>
-        <p>The renderer itself is not the problem — <code>dialpad-campaign-lead-details.tsx:105–116</code>
-          iterates <code>Object.entries(lead.fields)</code> with no allow-list, so it would display whatever it
-          were given. Nothing gives it anything. Whether the backend projects a <code>fields</code> object at
-          all is with the auditor; a measured comment at
-          <code>campagin-summary/tab-contacts.tsx:85–91</code> says the lead endpoint "returns the name and the
-          number and no more — it does not project <code>contactEmail</code>, though the record stores one",
-          which suggests it does not.</p>
+        <p class="k">Now measured, and confirmed</p>
+        <div class="ev">
+          <span class="lbl">104.194.8.181, read-only, 23 tenant databases · 21 Sep</span>
+          <div>Campaign leads: <b>581</b> rows &nbsp;·&nbsp; with a non-empty <code>fields</code>: <b>0</b>
+            &nbsp;·&nbsp; with the <code>fields</code> key present at all: <b>0</b></div>
+          <div>Contacts: <b>280</b> rows &nbsp;·&nbsp; with <code>fields</code> present: <b>0</b></div>
+          <div>Controls, same query shape and collection (217 rows): <code>contactEmail</code> key present
+            217/217, <code>required_skill_id</code> 217/217. <b>The zero is real.</b></div>
+          <div>The write chain is complete in code — the importer's row normaliser, the only contact insert and
+            the only campaign-number insert — and <b>it has never been exercised.</b> The newest lead and the
+            newest contact were both created <em>after</em> the running bundle started, and still have no
+            <code>fields</code>.</div>
+        </div>
+        <p>So the renderer was never the problem: <code>dialpad-campaign-lead-details.tsx:105–116</code>
+          iterates <code>Object.entries(lead.fields)</code> with no allow-list and would display whatever it
+          were given. <strong>Nothing has ever given it anything.</strong> And the two endpoints differ — the
+          dialpad's screen-pop read returns the whole document, so it <em>would</em> carry the fields if they
+          were stored, while the campaign Contacts tab projects them away. A live probe of the tab's endpoint
+          returned 18 keys with <code>contactEmail</code> and <code>fields</code> both absent, confirming the
+          measured comment at <code>campagin-summary/tab-contacts.tsx:85–91</code> exactly.</p>
+        <div class="call warn">
+          <p><strong>A separate data-quality bug found in the same pass.</strong> Of 581 leads, 261 have a
+            <code>contactEmail</code> — but <strong>81 of those are the literal four-character string
+            <code>"null"</code></strong>, so only 180 are real addresses. One line causes it:
+            <code>CallNotesWithDispositionRepository.js:327</code> writes
+            <code>contactEmail: String(trimmedContactEmail)</code>, and <code>String(null)</code> is
+            <code>"null"</code>. Fix the line, then clean the 81 rows — anything that mails or de-duplicates on
+            that field treats them as an address.</p>
+        </div>
         <p class="k">Also removed rather than broken, which is different and needs saying</p>
         <p><strong>Transfer, conference and the keypad are hidden on a campaign leg</strong>, with no
           explanation — <code>dialpad-connected-screen.tsx:492</code>, <code>:500</code>, <code>:583</code>,
@@ -1775,6 +1824,97 @@
           sends.</strong> That is a half-day read that would find the rest of this family in one pass, and it
           belongs in Wave 2 — because the spread-operator handover means neither side's source tells you the
           answer.</p>
+      </div>
+    </div>
+
+    <!-- CM-32 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-32</span>
+        <span class="cti">The Skill match filter breaks the call-log list it sits on — for every correct value</span>
+        <span class="pill p-broken">P1 · one string</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>The call log has a <em>Skill match</em> dropdown. Choosing any of its three correct values makes the
+          whole request fail, and the list the dropdown belongs to does not load.</p>
+        <div class="ev">
+          <span class="lbl">Live read-only probe of the campaign statistics endpoint · 104.194.8.181 · 21 Sep</span>
+          <div><b>CONTROL</b> filter by campaign type → <b>200</b>, 2,161 bytes</div>
+          <div><b>CONTROL</b> no filters → <b>200</b>, 1,401 bytes</div>
+          <div><code>skill_match=matched</code> / <code>relaxed</code> / <code>none</code> /
+            <code>no_skill</code> / <code>banana</code> → <b>422 every time</b></div>
+          <div><b>CONTROL</b> no auth headers → <b>401</b>, proving authentication runs before validation</div>
+        </div>
+        <p><strong>The cause is one missing string.</strong> <code>skill_match</code> is absent from the
+          pagination schema's allowed-field list (13 keys, <code>.valid(...)</code>,
+          <code>.unknown(false)</code>), and the validator rejects the <em>whole request</em> rather than
+          ignoring the unknown filter. So a correct value fails exactly as an invented one does.</p>
+        <p class="k">And a second layer behind it</p>
+        <p>Even once the filter is allowed through, the list could not show the answer: the projection omits
+          both <code>skillMatch</code> and <code>required_skill_id</code>. So this is two changes, not one.</p>
+        <p class="k">One thing to be clear about, because the name misleads</p>
+        <p><code>skill_match</code> is a <strong>report filter, not a routing instruction.</strong> It never
+          reaches the agent picker or the campaign queue — the picker uses separate code entirely
+          (<code>required_skill_id</code> with the skill clause and rating bar), and <code>skillMatch</code> is
+          only a stamp written afterwards by the outcome webhook. Accepted values are <code>matched</code>,
+          <code>relaxed</code>, <code>none</code>, with <code>no_skill</code> aliased to <code>none</code>.
+          <strong>Nobody should go looking for a routing defect here.</strong></p>
+        <p class="k">Build</p>
+        <p>Add <code>skill_match</code> to the allowed-field list, and add the two fields to the projection.
+          Consider whether an unknown filter key should reject the whole request at all — a validator that
+          422s a report because one dropdown sent a key it does not know is a pattern worth finding elsewhere.</p>
+        <p class="k">Test</p>
+        <p>Each of the three values returns a filtered list, and the verdict is visible on each row.
+          <strong>Control:</strong> an invented value still returns an error, and no filter still returns the
+          full list.</p>
+      </div>
+    </div>
+
+    <!-- CM-33 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-33</span>
+        <span class="cti">A non-ASCII or comma-bearing contact name is a latent injection into the agent dialstring</span>
+        <span class="pill p-partial">P2 · latent, unreachable today, and worth a label</span>
+      </header>
+      <div class="body">
+        <p class="k">What was checked, and what it found</p>
+        <p>The concern was that the contact's name travels to the agent's screen on a SIP header set without
+          encoding. <strong>On the campaign path — which is the screen-pop path — it is safe end to end.</strong>
+          esl-manager encodes it, the queue script carries it verbatim, and the frontend decodes it. Live proof
+          of the encoding in the switch log: <code>sip_h_X-ContactName=rahul%20mishra</code>.</p>
+        <p><strong>And no name on the platform would trigger it today.</strong></p>
+        <div class="ev">
+          <span class="lbl">104.194.8.181 · 21 Sep</span>
+          <div>Switch-log lines carrying the header: <b>158</b> → non-ASCII: <b>0</b></div>
+          <div>Campaign lead names: <b>581</b> → non-ASCII: <b>0</b></div>
+          <div>Contact names: <b>280</b> → non-ASCII: <b>0</b></div>
+          <div>The same 863 names scanned for <code>, ; CR LF " \ &lt; &gt;</code> → <b>0</b></div>
+          <div>Controls: 4 other lines in the same log <em>do</em> contain non-ASCII; the pattern flags
+            <i>José García</i> and not <i>plain ascii</i>; the database pattern flags
+            <i>'Smith, John'</i> and not <i>'John Smith'</i>. The searches work.</div>
+        </div>
+        <p class="k">Why it is still worth recording</p>
+        <p><strong>The comma matters more than the accent.</strong> The queue script appends the value into a
+          <em>comma-separated dialstring</em> with no quoting — and a comma needs no special alphabet. It is
+          safe today only because one <code>encodeURIComponent</code>, in one line, in one service, turns
+          <code>,</code> into <code>%2C</code> first. Remove or bypass that and a contact called
+          <em>"Smith, John"</em> becomes an extra leg in the dialstring.</p>
+        <p>Ten other places set the header <strong>raw</strong> from the browser — the phone page, the contact
+          lists, the queue-member modal, the agent console, the visitor profile, the live dashboard and the
+          calendar. Those are not the campaign path, but they share the header.</p>
+        <p class="k">Build</p>
+        <ul>
+          <li>Encode at every producer, not just the one that happens to do it. One helper, ten call sites.</li>
+          <li>Quote the value where the queue script builds the dialstring, so the encoding is a convenience
+            rather than the only thing standing between a punctuation mark and an extra call leg.</li>
+        </ul>
+        <p class="k">What remains genuinely unknown</p>
+        <p>Whether a raw UTF-8 header from a browser survives, mangles, drops or breaks the INVITE
+          <strong>cannot be settled without watching one</strong>. SIP tracing is off on the box, so there are
+          no historical packets either. It needs one observed call on an owner-approved number — add it to
+          <strong>CM-14</strong>.</p>
       </div>
     </div>
 
@@ -2270,7 +2410,7 @@
           <tr><td class="id">CM-1</td><td>The customer is being hung up on to satisfy a reporting threshold. One write-through in campaign-api; the switch and the website are already waiting for it</td><td>CM-3, CM-13</td></tr>
           <tr><td class="id">CM-2</td><td><b>A retest, not a build.</b> A busy-agent guard exists and fires 1,022 times in 6,791 lookups, so today's code does not explain what the tester saw. Watch one real progressive campaign before anybody writes anything. The ring-all defect underneath it <em>is</em> real and is a build</td><td>CM-3, and half the test list</td></tr>
           <tr><td class="id">CM-4</td><td>The engine loses its database mid-run and can strand an agent as held. Any fix built on an unstable engine cannot be verified</td><td>The whole proving pass</td></tr>
-          <tr><td class="id">CM-21</td><td>Five agent controls have their working code commented out. Two lose data silently, one is invoked automatically, and one of them — Stop Dialer — is a second route into CM-2. It is one line</td><td>CM-2, CM-25, and the report verification</td></tr>
+          <tr><td class="id">CM-21</td><td>Three agent controls have their working code commented out, one of them invoked automatically. <b>Two of the five first reported were refuted against the live data.</b> The part that still matters most is the notes upsert, which would merge a call-id-less save onto an earlier call's row</td><td>CM-28</td></tr>
           <tr><td class="id">CM-23</td><td>Machine detection has never run, so an agent can be handed a voicemail greeting and the connect rate the predictive engine paces on is inflated by every machine that answered. The fix is a missing boolean in the data model, not switch work</td><td>CM-3, and the honesty of every pacing figure</td></tr>
           <tr><td class="id">CM-27</td><td>27 customers have been emailed a callback reminder for a call no row tells the dialler to place. Find out why before anything else about callbacks is designed</td><td>Any callback work at all</td></tr>
           <tr><td class="id">CM-28</td><td>Two reads with no tenant filter, one of which cannot have one until the data carries a company id. Not exploitable today only because no tenant database holds two companies</td><td>Nothing — but it should not wait</td></tr>
@@ -2281,8 +2421,10 @@
       <h4>Six things in Wave 1 are a line each. Do them on the first day.</h4>
       <p>They are scattered across five items above, so they are easy to lose. Collected:</p>
       <ul>
-        <li><strong>Stop Dialer</strong> — uncomment the call that releases the agent's queue slot (CM-21). It is
-          a second route into the wrong-agent defect.</li>
+        <li><strong>The <code>String(null)</code> email</strong> (CM-22). One line writes the literal text
+          "null" into 81 contact email fields; anything that mails on that field treats it as an address.</li>
+        <li><strong>The Skill match filter</strong> (CM-32). One missing string in an allow-list makes the whole
+          call-log list fail for every correct value of its own dropdown.</li>
         <li><strong>Rename <code>wrap_time_sec</code></strong> (CM-25). It means the opposite of its name, and
           the next person to build a wrap-up report will ship it backwards.</li>
         <li><strong>The in-call script panel's URL</strong> (CM-29). An agent cannot read their script during a
@@ -2293,9 +2435,9 @@
         <li><strong>Restore the disposition-reports sidebar link</strong> (CM-29). Two working reports nobody can
           navigate to.</li>
       </ul>
-      <p>None of them needs a decision, a design or a deploy window beyond the ordinary one. Between them they
-        fix a live data-loss path, a live privacy leak, two visibly broken screens and a defect waiting to be
-        built on.</p>
+      <p>None needs a decision, a design or a deploy window beyond the ordinary one. Between them they fix a
+        live privacy leak, a report that breaks its own filter, 81 bad email addresses, two visibly broken
+        screens and a defect waiting to be built on.</p>
     </div>
     <p><strong>CM-1 and CM-2 may be built in parallel by two people</strong> — CM-1 is campaign-api and the queue
       record; CM-2 is the switch, the queue ring list and the dialpad. They meet only at the reservation, and
@@ -2318,6 +2460,8 @@
           <tr><td class="id">CM-22</td><td>The agent sees the lead's full row, imported fields included, <b>before</b> the bridge rather than a name and a number after it</td><td>CM-8's decision, and the auditor's answer on whether the backend projects the fields at all</td></tr>
           <tr><td class="id">CM-31</td><td>The auto-answer window reaches the switch, so a campaign stops silently running on 2 seconds. Same file and same two functions as CM-1's queue-record work</td><td>Do it with CM-1</td></tr>
           <tr><td class="id">CM-29</td><td>The three finished-but-disconnected features, and the two decisions beside them</td><td>The queue wrap-up one stays empty until CM-25</td></tr>
+          <tr><td class="id">CM-32</td><td>The Skill match filter, and the projection behind it so the verdict is visible on the row</td><td>Nothing</td></tr>
+          <tr><td class="id">CM-33</td><td>Encode the contact name at all ten producers, and quote it where the dialstring is built, so a comma in a name cannot become an extra call leg</td><td>Nothing — the observed-INVITE question joins CM-14</td></tr>
           <tr><td class="id">CM-25</td><td>Wrap-up: rename the inverted field in Wave 1, then send the two timestamps the browser already holds, then add the campaign axis and a date range to the mechanism that already works</td><td>CM-21's call-id fix</td></tr>
           <tr><td class="id">&mdash;</td><td><b>Walk the queue-record contract once</b> and list every key the switch reads against every key campaign-api sends. CM-1 and CM-31 are two members of a family nobody has enumerated, and the spread-operator handover means neither side's source tells you the answer</td><td>Nothing &mdash; but it will change what Wave 3 contains</td></tr>
         </tbody>
