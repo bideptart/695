@@ -42,6 +42,7 @@ import {
   appendAudit,
   migrateLegacyAllowlist,
 } from '@/lib/ip-allowlist';
+import { resolvedRoleKey } from '@/pages/admin-settings/roles/role-names';
 import IpListPanel, { type IpListPanelHandle, IP_LIST_MAX_ENTRIES } from './ip-list-panel';
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
@@ -141,11 +142,19 @@ const MY_IP_LOOKUP_URL = 'https://api64.ipify.org?format=json';
 
 /* Roles this platform treats as administrative. the usual hard rule is that
    Company, Office and Regional Admins cannot be put on the MFA exception list;
-   this account's nearest equivalents are ADMIN and SUB-ADMIN, plus any custom
-   role someone has named with "admin" in it. Matching on the name as well as
-   the fixed roles is deliberate: a custom role called "Billing Admin" carries
-   admin powers here even though it is not one of the built-in values. */
-const FIXED_ADMIN_ROLES = ['ADMIN', 'SUB-ADMIN', 'SUPER-ADMIN', 'SUPERADMIN'];
+   this account's nearest equivalents are ADMIN and SUB-ADMIN, which is also
+   what the server's own MFA_ADMIN_ROLES holds.
+
+   The RESOLVED role key is read first. Matching on a role's NAME as well is
+   kept and is deliberate: a custom role called "Billing Admin" carries admin
+   powers here even though it is not one of the built-in values. But the name
+   is now a widening on top of the key rather than a substitute for it --
+   reading the name FIRST meant an account owner whose custom role is called
+   "Reports and monitoring" was read as not an administrator, and could be put
+   on the MFA exception list. SUPER-ADMIN and SUPERADMIN are out of the list
+   because they are not keys this server ever issues; the word is reserved on
+   the way in instead (item C14). */
+const ADMIN_ROLE_KEYS = ['ADMIN', 'SUB-ADMIN'];
 
 interface SecurityForm {
   mfa_required: boolean;
@@ -305,10 +314,11 @@ const isHttpsUrl = (value: string): boolean => {
   }
 };
 
-const isAdminRole = (roleName: string): boolean => {
-  const normalised = roleName.trim().toUpperCase();
-  if (!normalised) return false;
-  return FIXED_ADMIN_ROLES.includes(normalised) || normalised.includes('ADMIN');
+const isAdminPerson = (person: any, roleName: string): boolean => {
+  const key = resolvedRoleKey(person);
+  if (key && ADMIN_ROLE_KEYS.includes(key)) return true;
+  /* The deliberate widening, kept: "Billing Admin" is meant to count. */
+  return roleName.trim().toUpperCase().includes('ADMIN');
 };
 
 interface RosterPerson {
@@ -334,7 +344,7 @@ const toRosterPerson = (person: any): RosterPerson | null => {
     extension: String(person?.extension || ''),
     email: String(person?.email || ''),
     roleName: roleName || 'No role',
-    isAdmin: isAdminRole(roleName),
+    isAdmin: isAdminPerson(person, roleName),
   };
 };
 

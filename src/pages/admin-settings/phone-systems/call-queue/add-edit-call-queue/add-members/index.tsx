@@ -21,6 +21,7 @@ import { FC, useState, useMemo, memo, useCallback } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import useDebounce from '@/hooks/use-debounce';
 import { SearchLine } from '@/assets/icons';
+import { resolvedRoleKey } from '@/pages/admin-settings/roles/role-names';
 import GroupPicker from './group-picker';
 
 interface IMEMBER {
@@ -54,10 +55,22 @@ const roleOf = (member: IMEMBER): string =>
   member?.custom_role_data?.name || member?.role_data?.name || member?.role || '';
 
 /* Who may be the manager of a queue. Agents answer calls; they do not own the
-   queue. */
-const MANAGER_ROLES = ['MANAGER', 'ADMIN', 'SUB-ADMIN', 'SUPER-ADMIN'];
-const canManage = (member: IMEMBER): boolean =>
-  MANAGER_ROLES.includes(roleOf(member).toUpperCase());
+   queue.
+ *
+ * The RESOLVED role key decides it, not the role's name. `roleOf` above reads
+ * custom_role_data.name first because that is what the list SHOWS, and a name
+ * is free text a company chose: a tenant could name a custom role "Super
+ * Admin" and have it match, and an account owner whose custom role is called
+ * "Reports and monitoring" could not be made a manager at all. The name list
+ * stays only as a fallback for rows where no key resolves, and SUPER-ADMIN is
+ * out of it -- that is not a key this server issues, and the word is now
+ * reserved on the way in (item C14). */
+const MANAGER_ROLE_KEYS = ['MANAGER', 'ADMIN', 'SUB-ADMIN'];
+const canManage = (member: IMEMBER): boolean => {
+  const key = resolvedRoleKey(member);
+  if (key) return MANAGER_ROLE_KEYS.includes(key);
+  return MANAGER_ROLE_KEYS.includes(roleOf(member).toUpperCase());
+};
 
 /* How this person rates on the skills the queue asks for. Rated per person,
    on their profile; shown here so an admin building the queue can see who

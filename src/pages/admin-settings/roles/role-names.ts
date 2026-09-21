@@ -113,6 +113,10 @@ export const isBuiltInRole = (stored: string | null | undefined): boolean =>
 export const isOwnerRole = (stored: string | null | undefined): boolean =>
   normalise(stored) === OWNER_ROLE_KEY;
 
+/* Reading a person's role key, rather than a role's name, lives in lib so the
+   regression gate can compile it on its own. Screens reach it through here. */
+export { resolvedRoleKey } from '@/lib/reserved-role-names';
+
 /* The four names, most access first. Anything that lists "the roles" in prose
    or as choices reads this so the order, the spelling and the COUNT cannot
    drift from what the Roles table actually shows. Supervisor is deliberately

@@ -158,3 +158,196 @@ Both scripts print their own rollback line as they finish.
 The backups are written by the scripts themselves, in the same run, immediately
 before the thing they protect is replaced. A backup taken in a separate command
 is a backup somebody can forget.
+
+---
+
+# Review against item C9, and the two gaps closed — 21 September 2026
+
+Reviewed, not rebuilt. `origin/build/audit-outcome-20260920` (`6fd057e5`, and
+default-api `build/audit-outcome-20260920` = `a9d03da`) was cherry-picked whole
+onto `build/c7-c9-c14-20260921` and then extended.
+
+## What was checked, and against what
+
+| The specification asks | Found | Evidence |
+|---|---|---|
+| An `outcome` column on `company_audit_logs` | **Correct.** Added by the migration, declared on the model, written by the service and normalised. | The table has **13** columns on 181 today and none of them is `outcome`. *Control, same query shape:* `users` has **42**. `SELECT` only, 21 Sep. |
+| The early return at `AuditTrail.js:49` removed | **Correct.** `res.statusCode < 200 \|\| >= 300` is gone; the status is judged after the rule is found. | `patch_audit_outcome.py`, edit 2 |
+| 401 / 403 recorded as a refusal | **Correct.** `auditDecision` returns `denied`. | `helpers/auditOutcome.ts` |
+| **422 from guards recorded** | **GAP — now closed.** Ordinary 4xx was off unless a rule opted in, and **no rule opted in**. 422 is what `decideRoleChange`, `decidePersonDelete`, the admin-scope check, the plan ceiling and the reserved role names all answer with. | `MCM_AUDIT_REJECTIONS_V1` |
+| **The reason recorded** | **GAP — now closed.** The row said something was refused and nothing about why. | `MCM_AUDIT_REASON_V1` |
+| The attempted action recorded | **Correct**, and now kept in full ahead of the reason. | `summary` |
+| No secrets, no passwords or PINs | **Correct.** `redactBody` hides any key matching `pass\|secret\|token\|otp\|pin\|cvv\|card\|stripe\|authorization\|cookie\|signature`, clips values to 200 and caps at 40 fields. A GET records no body at all. The reason capture reads **only** the server's own message, never the request. | `AuditTrail.ts` |
+| Migration additive | **Correct.** Two `addColumn` calls and one `addIndex`. Nothing is dropped, rewritten or backfilled. | |
+| Migration idempotent | **Correct.** Guarded by `describeTable` and `showIndex`; running it twice is a no-op. | |
+| Migration has a reverse | **Correct**, and honest about it: `down` drops the index and both columns, and the comment says it is reversible *in shape, not in evidence*. | |
+| **Migration NOT run** | **Confirmed not run.** `company_audit_logs` has 13 columns on 181, `outcome` is absent, and `dist/helpers/auditOutcome.js` does not exist there. | 181, 21 Sep |
+
+**The dist patch is still valid against today's bytes.** Re-read on 181 on
+21 September: `AuditTrail.js` `3fec0fc696f721ec319a2ce3bcb9ed72`,
+`AuditLogService.js` `231e993b12c58621633f4112f9c7c21e`,
+`CompanyAuditLog.js` `16d4d32d20af327106281fd0289f95f2` — all three exactly the
+md5s `EXPECTED_PRE` names, and `dist/helpers/auditOutcome.js` is absent. So
+nothing has moved under it, and **C9 is NOT DEPLOYED.**
+
+## Gap 1 — 422 refusals
+
+`record_rejections` is now **on** for `PEOPLE_RULES`, `ROLE_RULES`,
+`NUMBER_RULES`, `NUMBER_RELEASE_RULES`, `SITE_RULES` and `DESK_PHONE_RULES`,
+and **off** for:
+
+- `numbers.buy`, `numbers.buy.trial`, `numbers.buy.complete`,
+  `people.license.buy` — a payment flow rejects a lot and none of it is an
+  access decision;
+- `MEDIA_RULES` — a 404 on a file name is not a refusal, and its 401 and 403
+  are recorded without the flag.
+
+## Gap 2 — the reason
+
+The middleware keeps the message the guard answered with, so a refused row
+reads as one sentence:
+
+```
+Changed the role of 2 people — refused: Only an administrator can change a person's role.
+```
+
+Only `{ message }` or `{ error: { message } }` is read — the server's own
+words, never the request body — only on a 4xx or 5xx, and clipped to 160
+characters because `summary` is `VARCHAR(255)`. The wrap is guarded on
+`typeof res.json === "function"`, so a test double for a response cannot
+break it.
+
+## Gap 3 — the Change log screen showed no outcome at all
+
+`ChangeLogEntry` had no outcome, `entriesForAuditLog` did not read
+`row.outcome`, `filterChangeLog` had no outcome filter and the CSV had no
+column. All four are now there:
+
+- a **What happened** column, red for a refusal, amber for a failure, and
+  *"not recorded"* in italics for a row written before the server could record
+  one — **never shown as a success**;
+- a filter with **Refusals only** as its own choice, plus each outcome word;
+- `Outcome` and `Status` columns in the CSV;
+- an honesty line above the table: while no loaded row carries an outcome, the
+  screen says so, so an empty refusal list is not mistaken for "there were no
+  refusals".
+
+`src/lib/change-log.ts`, `src/pages/admin-settings/company/company-change-log.tsx`.
+
+## The tests for the two server gaps, and their control
+
+`tests/audit-reason-dist.test.cjs` — 12 assertions, same method as
+`audit-trail-dist.test.cjs`: the real pre-image dist files, the real patch
+script run over them in a throwaway directory, only the database and the IP
+lookup stubbed, nothing under `/var/www` read or written.
+
+**The control is the first two tests.** Unpatched, the same 422 role refusal
+records **nothing**, and the same request at 200 **is** recorded — so the zero
+is a real absence and not a broken harness.
+
+Website side: 15 more assertions in `tests/change-log-test.cjs`, including that
+a row with **no** outcome is not counted as a refusal and is not read as a
+success.
+
+All of them are in `npm run test:core`.
+
+## What is still NOT done
+
+- **Not deployed.** The columns are not added, the files are not patched, the
+  service is not restarted.
+- **Not live-verified.** No refusal has been produced on 181 and read back out
+  of the table.
+- An unauthenticated **401** is still not recorded here, and that limit is
+  stated rather than hidden: `company_audit_logs.company_uuid` is NOT NULL and
+  there is no authenticated company on the request. Taking the company from the
+  URL would let anyone who knows a company uuid write rows into that company's
+  log. Those belong in `company_security_audit_logs`.
+- `src/lib/audit-outcome.ts`, which `helpers/auditOutcome.ts` calls its website
+  twin, belongs to a different commit on that branch and was **not** brought
+  across. The two dist tests here compare the implementation against itself,
+  not against that module.
+
+## The post-deploy test, and its control
+
+1. Add the columns (`apply-audit-outcome-columns.sh --apply`), then the files
+   (`apply-audit-outcome.sh --apply`), then restart. **In that order** — the
+   second script refuses until the columns exist.
+2. Sign in as a **non-administrator** and try to change somebody's role.
+   Expect the refusal on screen.
+3. Sign in as an administrator, open **Company → Change log → Configuration
+   history**, choose **Refusals only**.
+   **Pass:** the attempt appears, marked *Rejected 422*, naming what was
+   attempted and why it was refused.
+4. **The control.** Before the deploy, do exactly the same thing. The attempt
+   must appear **nowhere** — and a successful change made in the same minute
+   must appear. If the successful one is missing too, the trail is not running
+   and the zero proves nothing.
+
+---
+
+# D2, from the audit of 21 September 2026 — the reason column is now redacted
+
+C9 was **CONFIRMED** by the independent audit, with **D2** filed separately.
+
+`captureReason` read the response body's message on a 4xx or 5xx and wrote it
+into `summary` with **no redaction at all**, while `changes` beside it went
+through `redactBody`. The audit proved the mechanism rather than asserting it:
+
+```
+"password" with value "hunter2-secret" fails to match the required
+pattern: /^[A-Z]{12}$/
+```
+
+is what Joi's `.pattern()` rule answers, and `src/middlewares/validator.ts:12`
+returns `error.details[0].message` verbatim.
+
+**It leaks nothing today**, and that was measured, not assumed: a search for
+`(password|pin|otp|cvv|card|secret)[^\n]*\.(pattern|regex)\(` over
+`src/validators/` finds **nothing**, against a control of **four** files that do
+contain pattern rules — so the search shape works and the zero is real. The one
+rule in `UserValidator.ts:176` is on a money field. But it was one line of
+future code away from plaintext landing in a column every company admin can read
+and export through the Change log CSV.
+
+**Three rules, in order.**
+
+1. Any `with value "…"` fragment loses its value, always. The rule that failed
+   is the evidence; the value never is.
+2. A message naming a **protected field** — the same `SECRET_KEY` list
+   `redactBody` uses — is reduced to that field and the fact of the refusal, so
+   not even the pattern that would hint at the shape survives.
+3. A message repeating any value submitted under a protected key is dropped
+   whole. That is the backstop for a message shaped in a way rules 1 and 2 do
+   not recognise. Three characters minimum, so a one-character PIN cannot blank
+   every message by coincidence.
+
+**The refusals this whole change exists to record are untouched.** *"Only an
+administrator can change a person's role."* still goes into the row in full, and
+a test asserts it, because a redaction that swallowed the real reasons would be
+worse than the leak it prevents.
+
+## The tests, and the control
+
+`tests/audit-reason-dist.test.cjs` — 18 assertions, driving the real patched
+dist bytes in a throwaway directory.
+
+**The control is the first D2 case**: it asserts the fixture message really does
+carry the plaintext and really does name a protected field. Without it the four
+cases below would pass against a fixture with nothing to redact and prove
+nothing.
+
+## Corrections to this README's own figures
+
+- The C9 commit claimed **"476 passing assertions across the gate"**. **The
+  audit is right and that figure is withdrawn.** At the commit the audit read
+  (`15d873a1`) the gate produced **211**. The 476 was a miscount of the gate's
+  output, not a different counting rule. Every one of them passed; the total was
+  simply wrong.
+
+  Counted the same way at `a98a6ec3`, after these fixes added cases, the gate
+  reports **851** across **17** suites: 55, 43, 59, 35, 81, 46, 36, 9, 32, 99,
+  55, 14, 12, 13, 18, 55, 189. Any future figure quoted here should be the sum
+  of the per-suite totals the gate prints, which is what that list is.
+- The C9 commit cited `AuthController.js:146` for the
+  `|| role.includes("ADMIN")` widening. On 181 that is
+  **`AuthController.js:193`**.
