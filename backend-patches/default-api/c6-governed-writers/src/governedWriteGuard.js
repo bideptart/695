@@ -18,6 +18,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var governedWriteGuard_exports = {};
 __export(governedWriteGuard_exports, {
   GOVERNED_WRITE_ACTIONS: () => GOVERNED_WRITE_ACTIONS,
+  applyCallerIdSet: () => applyCallerIdSet,
   callerIdCandidates: () => callerIdCandidates,
   changesCallerId: () => changesCallerId,
   displayNumberLocked: () => displayNumberLocked,
@@ -168,6 +169,38 @@ const releaseCallerId = async (request, deps) => {
   }
   return outcome;
 };
+const applyCallerIdSet = async (args, deps) => {
+  const uuid = text(args.userUuid);
+  const next = text(args.next) || null;
+  if (!uuid) return { handled: false, audited: false, from: null, to: next };
+  let person = null;
+  try {
+    const rows = await deps.User.findAll({
+      where: { uuid },
+      attributes: ["uuid", "company_uuid", "caller_id", "call_forwarding"]
+    });
+    person = rows && rows.length ? rows[0] : null;
+  } catch (error) {
+    warnWith(deps, `governedWriteGuard: could not read ${uuid} before setting a displayed number.`, error);
+    return { handled: false, audited: false, from: null, to: next };
+  }
+  if (!person) return { handled: false, audited: false, from: null, to: next };
+  const before = text(person.caller_id) || null;
+  const audited = await noteGovernedOverwrite(
+    { action: args.action, person, before, after: next, auth: args.auth, why: args.why },
+    deps
+  );
+  try {
+    await deps.User.update(
+      { caller_id: next, call_forwarding: withDefaultCallerId(person.call_forwarding, next) },
+      { where: { uuid } }
+    );
+  } catch (error) {
+    warnWith(deps, `governedWriteGuard: could not set the displayed number for ${uuid}.`, error);
+    return { handled: false, audited, from: before, to: next };
+  }
+  return { handled: true, audited, from: before, to: next };
+};
 const setCallerId = async (args, deps) => {
   const next = text(args.next) || null;
   const audited = await noteGovernedOverwrite(
@@ -179,6 +212,7 @@ const setCallerId = async (args, deps) => {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   GOVERNED_WRITE_ACTIONS,
+  applyCallerIdSet,
   callerIdCandidates,
   changesCallerId,
   displayNumberLocked,

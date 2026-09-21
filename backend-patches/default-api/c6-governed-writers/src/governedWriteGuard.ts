@@ -319,6 +319,58 @@ export const releaseCallerId = async (request: ReleaseRequest, deps: GuardDeps):
 };
 
 /**
+ * An admin write that sets a person's displayed number, by uuid.
+ *
+ * The three live sites that set a caller id from a number just bought, ported
+ * or imported have only a uuid to hand, and all three write `caller_id` alone
+ * — leaving `call_forwarding.outgoing_calls.default_caller_id`, the second home
+ * of the same rule, pointing at whatever it pointed at before. This loads the
+ * row, records the overwrite if a lock was in force, and writes BOTH homes.
+ *
+ * Returns `{ handled }`. `handled: false` means nothing was written and the
+ * caller's own update should still run, so a failure here never silently skips
+ * the assignment.
+ */
+export const applyCallerIdSet = async (
+  args: { userUuid: unknown; next: unknown; action: GovernedWriteAction; auth?: OverwriteNote['auth']; why?: string },
+  deps: GuardDeps,
+): Promise<{ handled: boolean; audited: boolean; from: string | null; to: string | null }> => {
+  const uuid = text(args.userUuid);
+  const next = text(args.next) || null;
+  if (!uuid) return { handled: false, audited: false, from: null, to: next };
+
+  let person: PersonRow | null = null;
+  try {
+    const rows = await deps.User.findAll({
+      where: { uuid },
+      attributes: ['uuid', 'company_uuid', 'caller_id', 'call_forwarding'],
+    });
+    person = rows && rows.length ? rows[0] : null;
+  } catch (error) {
+    warnWith(deps, `governedWriteGuard: could not read ${uuid} before setting a displayed number.`, error);
+    return { handled: false, audited: false, from: null, to: next };
+  }
+  if (!person) return { handled: false, audited: false, from: null, to: next };
+
+  const before = text(person.caller_id) || null;
+  const audited = await noteGovernedOverwrite(
+    { action: args.action, person, before, after: next, auth: args.auth, why: args.why },
+    deps,
+  );
+
+  try {
+    await deps.User.update(
+      { caller_id: next, call_forwarding: withDefaultCallerId(person.call_forwarding, next) },
+      { where: { uuid } },
+    );
+  } catch (error) {
+    warnWith(deps, `governedWriteGuard: could not set the displayed number for ${uuid}.`, error);
+    return { handled: false, audited, from: before, to: next };
+  }
+  return { handled: true, audited, from: before, to: next };
+};
+
+/**
  * An admin write that SETS a governed value (a number bought, ported, imported
  * or assigned), rather than clearing it.
  *
