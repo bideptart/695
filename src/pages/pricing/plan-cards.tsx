@@ -24,7 +24,6 @@ import {
   money,
   plansForProduct,
   popularUuid,
-  withEnterprise,
   priceCadence,
   priceView,
   seatLine,
@@ -236,9 +235,8 @@ const PlanCards = ({
   signupBase,
   onCompare,
 }: Props) => {
-  const found = plansForProduct(plans || [], product);
-  const shown = withEnterprise(found, product);
-  const popular = popularUuid(found);
+  const shown = plansForProduct(plans || [], product);
+  const popular = popularUuid(shown);
   /* `pp-grid--solo` caps the width of a one-card category - which is the shape
      a quoted AI line takes. Without it the single column is the whole page and
      a "Let's talk" panel ends up a metre wide. */
@@ -267,14 +265,14 @@ const PlanCards = ({
       {/* A Monthly / Annual switch above a tab whose only card says "Let's
           talk" changes nothing on the page, so it is not drawn. */}
       {showsBillingSwitch(shown) && (
-        <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(found)} />
+        <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(shown)} />
       )}
       <div id={panelId(product)} role="tabpanel" aria-labelledby={tabId(product)} tabIndex={-1}>
         {isLoading ? (
           <div className="flex justify-center py-16">
             <Loader variant="blue" />
           </div>
-        ) : found.length ? (
+        ) : shown.length ? (
           <div className={`pp-grid${shown.length === 1 ? ' pp-grid--solo' : ''}`} style={cols}>
             {shown.map((plan) => (
               <PlanCard
