@@ -60,3 +60,15 @@ dist.addons-bak*/
 # Local Claude settings, same reasoning as .claude/settings.json above:
 # live-managed and accumulates local command text.
 .claude/settings.local.json
+
+# D-8 patcher exercises build their replicas here
+backend-patches/c1-guard-dist/exercise/.work/
+backend-patches/c1-guard-dist/exercise/.work-d1/
+
+# The D-8 package keeps byte-identical copies of the LIVE compiled dist that its
+# patchers are written against. The bare `dist` rule above would hide them, and
+# a patcher without the bytes it was written for cannot be checked by anyone.
+!backend-patches/c1-guard-dist/live-bytes/default-api/dist/
+!backend-patches/c1-guard-dist/live-bytes/default-api/dist/**
+!backend-patches/c1-guard-dist/live-bytes/socket-api/dist/
+!backend-patches/c1-guard-dist/live-bytes/socket-api/dist/**

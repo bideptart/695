@@ -42,6 +42,11 @@ try {
   run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs')]);
   run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/capability-contract-test.cjs')]);
   run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/contract-app-test.cjs')]);
+  /* D-8. The dist patchers, exercised against local copies of the real live
+     bytes: dry-run, apply, re-apply, two-phase rollback, foreign tree, then
+     every module loaded inside a replica of the live tree. */
+  run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-lifecycle.sh')]);
+  run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-after-d1.sh')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
