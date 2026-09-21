@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
 import { pickCounterpartNumber } from '@/lib/call-number';
 import moment from 'moment';
-import { fetchPhone } from '@/services/api';
+import { fetchPhone, getContactInfoV1 } from '@/services/api';
 import { useFetchContact } from '@/hooks/common';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -511,6 +511,44 @@ const CallListColumn = ({
     refetch();
   }, [callHistoryLiveUpdate?.receivedAt]);
 
+  // The list endpoint skips contacts saved without a type; ask per number, as the call panel does.
+  const unmatchedNumbers = useMemo(() => {
+    const fetched = data?.pages.flatMap((page: any) => page?.data?.data?.result?.rows || []) || [];
+    const numbers = fetched
+      .map((raw: any) => getEntryRawNumber(raw).replace(/ /g, ''))
+      .filter((n: string) => digitsOf(n).length > 6 && !findContact(contactsByNumber || {}, n));
+    return Array.from(new Set(numbers));
+  }, [data, contactsByNumber]);
+
+  const contactInfoResults = useQueries({
+    queries: unmatchedNumbers.map((number) => ({
+      queryKey: ['console-contact-info', number],
+      queryFn: () =>
+        getContactInfoV1({ type: 'phone', phone: number.startsWith('+') ? number : `+${number}` }),
+      select: (response: any) => {
+        const found = response?.data?.data?.result ?? response?.data?.data ?? null;
+        return found?.name?.first || found?.name?.last ? found : null;
+      },
+      staleTime: 5 * 60 * 1000,
+      enabled: Boolean(contactsByNumber),
+    })),
+  });
+
+  const contactsWithLookups = useMemo(() => {
+    const merged: Record<string, any> = { ...(contactsByNumber || {}) };
+    unmatchedNumbers.forEach((number, i) => {
+      const found: any = contactInfoResults[i]?.data;
+      if (!found) return;
+      merged[number] = {
+        id: found?._id || found?.id,
+        first_name: found?.name?.first || '',
+        last_name: found?.name?.last || '',
+        name: `${found?.name?.first || ''} ${found?.name?.last || ''}`.trim(),
+      };
+    });
+    return merged;
+  }, [contactsByNumber, unmatchedNumbers, contactInfoResults.map((r) => r.dataUpdatedAt).join()]);
+
   const rows = useMemo(() => {
     const fetched =
       data?.pages.flatMap((page: any) => page?.data?.data?.result?.rows || []) || ([] as any[]);
@@ -533,7 +571,7 @@ const CallListColumn = ({
        right already renders. */
     const mapped = flat
       .map((raw: any, index: number) => {
-        const row = toCallRow(raw, contactsByNumber || {}, resolveName, timeZone);
+        const row = toCallRow(raw, contactsWithLookups, resolveName, timeZone);
         /* Two groups can share every field the id is built from. A positional
            suffix keeps React keys unique so neither row disappears. */
         return { ...row, id: `${row.id}#${index}` };
@@ -550,7 +588,7 @@ const CallListColumn = ({
     );
   }, [
     data,
-    contactsByNumber,
+    contactsWithLookups,
     search,
     filterMissedLocally,
     resolveName,
