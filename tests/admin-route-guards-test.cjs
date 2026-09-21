@@ -39,37 +39,8 @@ const DELIBERATELY_OPEN = {
   'admin-settings/phone/media/voicemail': "the screen's own greeting permission gates editing",
 };
 
-/* NOT approved - recorded so this gate stays green while the gap is tracked.
-   The AI assistant console has no guarded sibling anywhere in its subtree, so
-   there is no permission string to copy and picking one here would be a guess.
-   Raised for the security lane on 21 Sep 2026. Delete an entry as it is fixed;
-   the staleness check below will tell you when. */
-const KNOWN_UNGUARDED = [
-  'admin-settings/captain/playground',
-  'admin-settings/captain/assistants',
-  'admin-settings/captain/documents',
-  'admin-settings/captain/faqs',
-  'admin-settings/captain/scenarios',
-  'admin-settings/captain/actions',
-  'admin-settings/captain/actions/toolkit/:slug',
-  'admin-settings/captain/tools/new',
-  'admin-settings/captain/tools/edit',
-  'admin-settings/captain/widgets',
-  'admin-settings/captain/widgets/:widgetId',
-  'admin-settings/captain/submissions',
-  'admin-settings/captain/inboxes',
-  'admin-settings/captain/inboxes/:inboxId',
-  'admin-settings/captain/inboxes/:inboxId/:tab',
-  'admin-settings/captain/inboxes/:inboxId/conversations',
-  'admin-settings/captain/inboxes/:inboxId/conversations/:conversationId',
-  'admin-settings/captain/conversations',
-  'admin-settings/captain/conversations/:conversationId',
-  'admin-settings/captain/settings',
-  'admin-settings/captain/settings/guardrails',
-  'admin-settings/captain/settings/response-guidelines',
-  'admin-settings/captain/voice-calls',
-  'admin-settings/captain/voice-calls/:inboxId',
-];
+/* NOT approved - a tracked gap. Empty since the AI console went administrator-only (21 Sep 2026). */
+const KNOWN_UNGUARDED = [];
 
 let failed = 0;
 const fail = (message) => {
