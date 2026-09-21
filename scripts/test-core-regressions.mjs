@@ -81,6 +81,11 @@ try {
   ]) {
     run(process.execPath, [join(root, script)]);
   }
+  /* Audit defect D-3: this shipped with lane build/company-voicemail-rules and
+     was registered by nobody, so it passed and was never run. It transpiles
+     src/lib/company-voicemail-rules.ts itself, so it wants the repo root
+     rather than the scratch fixture and needs no esbuild bundle. */
+  run(process.execPath, [join(root, 'tests/company-voicemail-rules-test.cjs')]);
   /* No patcher may write by default. Audit defect D-1: six did, and one of
      them targets the live default-api bundle when given no arguments. Source
      only - it executes no patcher and touches no host. Run from the repo root
