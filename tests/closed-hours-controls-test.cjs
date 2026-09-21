@@ -1,10 +1,20 @@
 #!/usr/bin/env node
-/* Runs tests/closed-hours-controls.test.tsx - the closed-hours controls
- * rendered to static HTML with react-dom/server, and counted.
+/* Runs tests/closed-hours-controls.test.tsx - the REAL office, department and
+ * contact-centre editors rendered to static HTML with react-dom/server, and
+ * the closed-hours controls on them counted.
  *
  * It compiles the test fresh into a temporary directory rather than reading a
  * checked-in bundle, so a stale .build.cjs can never make this pass against
  * code that is no longer there.
+ *
+ * Three modules are replaced, and nothing else:
+ *   - @/services/api and @/hooks/use-user, answered from memory;
+ *   - @/components/ui/dialog, whose portal react-dom/server draws as nothing,
+ *     so an open dialog would otherwise be invisible to a static render;
+ *   - @/components/common-settings, by a recorder that keeps the prop the real
+ *     editor passes and renders the REAL opening-hours dialog with it.
+ * The three editors, the dialog, ForwardingActions and the Open/Closed panel
+ * are all the real ones.
  *
  * TZ is forced to a third timezone - neither of the two the fixtures use - so
  * that a wall-clock string read in the BROWSER's zone (the D5 defect) produces
@@ -43,7 +53,29 @@ try {
     '--loader:.css=empty',
     '--loader:.svg=text',
     '--loader:.json=json',
-    '--inject:./tests/browser-globals-stub.js',
+    '--loader:.png=text',
+    '--loader:.webp=text',
+    '--loader:.jpg=text',
+    '--loader:.jpeg=text',
+    '--loader:.gif=text',
+    '--loader:.mp3=text',
+    '--loader:.mp4=text',
+    '--loader:.wav=text',
+    '--loader:.woff=text',
+    '--loader:.woff2=text',
+    '--loader:.ttf=text',
+    '--inject:./tests/closed-hours-stubs/browser-globals.js',
+    // esbuild takes the LONGEST matching alias, so each of these wins over the
+    // shorter prefix below it.
+    '--alias:@/services/api/axios=./src/services/api/axios',
+    '--alias:@/components/common-settings/schema=./src/components/common-settings/schema',
+    '--alias:@/components/common-settings/constants=./src/components/common-settings/constants',
+    '--alias:@/components/common-settings/regional-dialog=./src/components/common-settings/regional-dialog',
+    '--alias:@/components/common-settings/voicemail-dialog=./src/components/common-settings/voicemail-dialog',
+    '--alias:@/components/common-settings=./tests/closed-hours-stubs/common-settings-recorder.tsx',
+    '--alias:@/components/ui/dialog=./tests/closed-hours-stubs/dialog.tsx',
+    '--alias:@/hooks/use-user=./tests/closed-hours-stubs/use-user.cjs',
+    '--alias:@/services/api=./tests/closed-hours-stubs/api.cjs',
     '--alias:@=./src',
     '--define:import.meta.env={}',
     `--outfile=${bundle}`,

@@ -141,12 +141,23 @@ const TABS_ORDER = [
   DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION,
 ];
 
-const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyChange }: any) => {
+/* `initialStep` opens the drawer on a named step, the way the queue editor
+   opens on the tab in its URL. Absent means the first step, as before. */
+const NewDepartment = ({
+  rowData,
+  setDrawerState,
+  setTabData,
+  onCancel,
+  onDirtyChange,
+  initialStep,
+}: any) => {
   const queryClient = useQueryClient();
   const { user } = useUser();
   const { user_info } = user || {};
   const isEdit = getObjectLength(rowData);
-  const [currentStep, setCurrentStep] = useState<string>(DEPARTMENT_TAB_CONSTANT.BASIC_INFORMATION);
+  const [currentStep, setCurrentStep] = useState<string>(
+    TABS_ORDER.includes(initialStep) ? initialStep : DEPARTMENT_TAB_CONSTANT.BASIC_INFORMATION,
+  );
   const [schemaContext, setSchemaContext] = useState<any>(null);
   const { forward_call_actions = {} } = rowData || {};
   const { data: dataSiteList, isLoading } = useGetSite();
