@@ -54,10 +54,15 @@ FIXES = {
             '(0, CompanySettingsSectionGuard_1.RequireCompanySectionPermission)(), '
             '(0, responseHelper_1.catchErrors)(save));'
         ),
+        # Admin role OR the section's own permission key. A section that carries its own
+        # key (campaign_timers, break_reasons, duty_policy) is decided by that key in
+        # RequireCompanySectionPermission below, so an AGENT-parent custom role that was
+        # granted breaks.reasons.manage on the Roles screen is not refused by role name.
+        # Every other section, which has no key at all, still needs an administrator.
         "replace": (
             '/*' + MARKER + '*/'
             'tenantCompanySettingsRoute.post("/user/company-settings/save", '
-            'AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, '
+            'AuthMiddleware_1.default, mcmAdminUnlessSectionKeyed, '
             '(0, PermissionGuard_1.RequirePermission)'
             '("phone_system_action.action.edit"), '
             '(0, CompanySettingsSectionGuard_1.RequireCompanySectionPermission)(), '
@@ -73,8 +78,12 @@ FIXES = {
         "needs_import": (
             'const CompanySettingsSectionGuard_1 = require("../../middlewares/CompanySettingsSectionGuard");',
             'const CompanySettingsSectionGuard_1 = require("../../middlewares/CompanySettingsSectionGuard");\n'
-            'const RoleGuard_1 = require("../../middlewares/RoleGuard");',
-            'require("../../middlewares/RoleGuard")',
+            'const RoleGuard_1 = require("../../middlewares/RoleGuard");\n'
+            '/*' + MARKER + '*/const mcmAdminUnlessSectionKeyed = (req, res, next) => '
+            '((CompanySettingsSectionGuard_1.SECTION_PERMISSION_KEYS || {})'
+            '[String(((req.body || {}).section) || "").trim()] '
+            '? next() : RoleGuard_1.RequireAdminRole(req, res, next));',
+            'mcmAdminUnlessSectionKeyed =',
         ),
         "what": "only an administrator may save a company settings section",
     },

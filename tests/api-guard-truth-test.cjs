@@ -73,6 +73,90 @@ try {
     // A typo must not silently enforce everything, nor silently disable the area.
     ok('typo   -> that area reports, not enforce', routeGuardModeFor('numbers', { ROUTE_PERMISSION_ENFORCE: 'numberz' }) === 'report');
 
+    /* ---------------------------------------------------------------
+     * 1a. Defect A-5: the accepted values are explicit, and an operator who
+     * sets a variable called ..._ENFORCE to "enforce" gets enforcement, not
+     * silence. Anything unrecognised reports AND says so loudly.
+     * --------------------------------------------------------------- */
+    console.log('\n1a. A-5 - accepted values, and a loud warning for anything else');
+    const { parseGuardSwitch, announceGuardSwitch, resetGuardSwitchAnnounce } = compile('routeGuardMode');
+
+    ok('"enforce" now means enforce, not report',
+        routeGuardModeFor('numbers', { ROUTE_PERMISSION_ENFORCE: 'enforce' }) === 'enforce',
+        'this silently meant report before A-5');
+    ok('"enforce" enforces every area',
+        GUARD_AREAS.every((a) => routeGuardModeFor(a, { ROUTE_PERMISSION_ENFORCE: 'enforce' }) === 'enforce'));
+    ok('"report" is accepted and means report',
+        routeGuardModeFor('numbers', { ROUTE_PERMISSION_ENFORCE: 'report' }) === 'report');
+    ok('"all" still means enforce', routeGuardModeFor('numbers', { ROUTE_PERMISSION_ENFORCE: 'all' }) === 'enforce');
+    ok('"inherit" still defers', routeGuardModeFor('numbers', { ROUTE_PERMISSION_ENFORCE: 'inherit' }) === null);
+
+    // the prefixed per-area form
+    const pref = { ROUTE_PERMISSION_ENFORCE: 'enforce:numbers,sites' };
+    ok('"enforce:numbers,sites" -> numbers enforces', routeGuardModeFor('numbers', pref) === 'enforce');
+    ok('"enforce:numbers,sites" -> sites enforces', routeGuardModeFor('sites', pref) === 'enforce');
+    ok('"enforce:numbers,sites" -> contacts reports (control)', routeGuardModeFor('contacts', pref) === 'report');
+
+    // a bad value reports AND is reported
+    for (const bad of ['numberz', 'yes please', 'TRUE', '0', 'enforce:nope']) {
+        const parsed = parseGuardSwitch(bad);
+        ok(`"${bad}" is flagged as not understood`, !!parsed.problem, JSON.stringify(parsed));
+        ok(`"${bad}" still resolves to report everywhere`,
+            GUARD_AREAS.every((a) => routeGuardModeFor(a, { ROUTE_PERMISSION_ENFORCE: bad }) === 'report'));
+    }
+    for (const good of ['', 'report', 'enforce', 'all', 'inherit', 'numbers', 'numbers,sites', 'enforce:queues']) {
+        ok(`"${good}" is accepted without a warning`, !parseGuardSwitch(good).problem);
+    }
+
+    // the start-up line
+    const said = [];
+    resetGuardSwitchAnnounce();
+    announceGuardSwitch({ ROUTE_PERMISSION_ENFORCE: 'enforce:queues' }, (m) => said.push(m));
+    ok('start-up logs the resolved mode', said.some((m) => m.includes('queues=enforce') && m.includes('numbers=report')),
+        JSON.stringify(said));
+    ok('start-up says it only once', (() => {
+        const before = said.length;
+        announceGuardSwitch({ ROUTE_PERMISSION_ENFORCE: 'enforce:queues' }, (m) => said.push(m));
+        return said.length === before;
+    })());
+    const shouted = [];
+    resetGuardSwitchAnnounce();
+    announceGuardSwitch({ ROUTE_PERMISSION_ENFORCE: 'numberz' }, (m) => shouted.push(m));
+    ok('an unrecognised value produces a WARNING line', shouted.some((m) => m.includes('WARNING')),
+        JSON.stringify(shouted));
+
+    /* ---------------------------------------------------------------
+     * 1b. Defect A-2: the key-shape bridge.
+     * --------------------------------------------------------------- */
+    console.log('\n1b. A-2 - the guard tolerates both key shapes');
+    const { alternateKeyShape, announceShapeFallback, resetShapeFallbackLog } = compile('permissionKeyShape');
+
+    ok('new numbers shape -> old', alternateKeyShape('virtual_numbers.action.buy')
+        === 'virtual_numbers.access.VIRTUAL_NUMBER.action.buy');
+    ok('old numbers shape -> new', alternateKeyShape('virtual_numbers.access.VIRTUAL_NUMBER.action.buy')
+        === 'virtual_numbers.action.buy');
+    ok('new queue shape -> old', alternateKeyShape('phone_system_action.action.add')
+        === 'phone_system_action.access.QUEUE.action.add');
+    ok('old queue shape -> new', alternateKeyShape('phone_system_action.access.QUEUE.action.add')
+        === 'phone_system_action.action.add');
+    ok('an unrelated key has no alternate', alternateKeyShape('contact.action.add') === null);
+    ok('the area gate itself has no alternate', alternateKeyShape('phone_system_action.access.QUEUE') === null);
+    ok('empty input is safe', alternateKeyShape('') === null && alternateKeyShape(undefined) === null);
+    ok('round trip is stable', alternateKeyShape(alternateKeyShape('virtual_numbers.action.release'))
+        === 'virtual_numbers.action.release');
+
+    const lines = [];
+    resetShapeFallbackLog();
+    const first = announceShapeFallback('virtual_numbers.action.buy',
+        'virtual_numbers.access.VIRTUAL_NUMBER.action.buy', 'system_role', (m) => lines.push(m));
+    const second = announceShapeFallback('virtual_numbers.action.buy',
+        'virtual_numbers.access.VIRTUAL_NUMBER.action.buy', 'system_role', (m) => lines.push(m));
+    ok('a shape fallback is announced once', first === true && second === false && lines.length === 1);
+    ok('the announcement names both shapes and the source',
+        lines[0].includes('virtual_numbers.action.buy')
+        && lines[0].includes('VIRTUAL_NUMBER')
+        && lines[0].includes('system_role'));
+
     // inherit hands the decision back to PERMISSION_ENFORCE by saying nothing.
     ok('inherit -> null (defer to PERMISSION_ENFORCE)', routeGuardModeFor('numbers', { ROUTE_PERMISSION_ENFORCE: 'inherit' }) === null);
     ok('inherit -> options carry NO mode key', !('mode' in routeGuardMode('numbers', { ROUTE_PERMISSION_ENFORCE: 'inherit' })));
@@ -149,6 +233,46 @@ try {
     ok('stripper: null survives', stripPlanPayload(null) === null);
     ok('stripper: a bare array is narrowed', !('tollfree_rates' in stripPlanPayload([planRow()])[0]));
     ok('stripper: a string is returned as-is', stripPlanPayload('hello') === 'hello');
+
+    /* ---------------------------------------------------------------
+     * 3a. Defect A-9: the company-settings save must not refuse a non-admin
+     * who holds the section's OWN permission key. The permission decides for
+     * the three keyed sections; the admin role decides for the other 23.
+     * The live guard shape is reproduced from the dist patcher's own text.
+     * --------------------------------------------------------------- */
+    console.log('\n3a. A-9 - admin role OR the section\'s own permission key');
+    const SECTION_KEYS = {
+        campaign_timers: 'campaign.timers.manage',
+        break_reasons: 'breaks.reasons.manage',
+        duty_policy: 'duty.lock',
+    };
+    // byte-for-byte the predicate the patcher inserts
+    const adminUnlessSectionKeyed = (isAdmin) => (req) => {
+        const section = String((req.body || {}).section || '').trim();
+        if (SECTION_KEYS[section]) return 'section-guard-decides';
+        return isAdmin ? 'allowed' : 'refused-not-admin';
+    };
+
+    const agentSaves = (section) => adminUnlessSectionKeyed(false)({ body: { section } });
+    const adminSaves = (section) => adminUnlessSectionKeyed(true)({ body: { section } });
+
+    // DENIED half: a non-admin cannot touch a section that has no key of its own.
+    for (const s of ['company_ring_time', 'company_calling_permissions', 'voicemail_pin', 'recording']) {
+        ok(`non-admin saving ${s} is refused by role`, agentSaves(s) === 'refused-not-admin');
+    }
+    // ALLOWED half: the same non-admin reaches the section guard for a keyed section,
+    // so an AGENT-parent custom role granted breaks.reasons.manage is NOT refused by name.
+    for (const s of Object.keys(SECTION_KEYS)) {
+        ok(`non-admin saving ${s} is left to the permission key`, agentSaves(s) === 'section-guard-decides',
+            'A-9: two such custom roles exist today (0 users), and the Roles screen promises them this');
+    }
+    // CONTROL: an admin is never worse off.
+    for (const s of ['company_ring_time', 'campaign_timers']) {
+        ok(`CONTROL admin saving ${s} is not refused by role`, adminSaves(s) !== 'refused-not-admin');
+    }
+    // CONTROL: a missing or odd body is treated as "no section", so admin is required.
+    ok('CONTROL empty body requires admin', adminUnlessSectionKeyed(false)({}) === 'refused-not-admin');
+    ok('CONTROL unknown section requires admin', agentSaves('not_a_section') === 'refused-not-admin');
 
     /* ---------------------------------------------------------------
      * 4. Route wiring, asserted against the real router source.
