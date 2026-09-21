@@ -12,7 +12,7 @@ import CustomRole from "@/models/CustomRole";
 import { IQuery } from "@/interfaces/IQuery";
 import User from "@/models/User";
 import RoleFeature from "@/models/RoleFeature";
-import { reservedRoleName, reservedRoleNameMessage } from "@/lib/reservedRoleNames";
+import { roleNameRefusal } from "@/lib/reservedRoleNames";
 
 interface UpsertRequest {
     name: string;
@@ -194,11 +194,11 @@ export default class RolesController extends BaseController {
             });
         }
 
-        /* Reserved names, on create AND on rename - both arrive here. See
-           lib/reservedRoleNames.ts for which words and why. */
-        const reserved = reservedRoleName(name);
-        if (reserved) {
-            return super.sendError(res, reservedRoleNameMessage(name, reserved), null, 422);
+        /* Reserved names and homographs, on create AND on rename - both arrive
+           here. See lib/reservedRoleNames.ts for which words and why. */
+        const refusal = roleNameRefusal(name);
+        if (refusal) {
+            return super.sendError(res, refusal, null, 422);
         }
 
         const requestObj: any = {};

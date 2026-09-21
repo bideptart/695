@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGET = "/var/www/prod/default-api/dist/controllers/Roles/index.js"
-MARKER = "MCM_C14_RESERVED_ROLE_NAMES_V1"
+MARKER = "MCM_C14_RESERVED_ROLE_NAMES_V"
 TAG = "c14-reserved-role-names"
 
 # The bytes this patch was written against: Roles/index.js on 104.194.8.181,
@@ -36,6 +36,17 @@ EXPECTED_BLOCK_MD5 = "5d8aae8cef50967fc2e80776a6755370"
 
 # Counted before and after so a reviewer can see the rest of the method intact.
 NEIGHBOUR_ANCHOR = "upsertCustomRole"
+
+# V2 installs the decision as its own file rather than inlining it, so the
+# server and the website run one algorithm. The patched block requires it by
+# a relative path, so it must land beside dist/controllers/, in dist/lib/.
+HELPER_SOURCE = os.path.join(HERE, "install", "lib", "reservedRoleNames.js")
+HELPER_RELATIVE = os.path.join("..", "..", "lib", "reservedRoleNames.js")
+
+
+def helper_path_for(target):
+    """dist/controllers/Roles/index.js -> dist/lib/reservedRoleNames.js"""
+    return os.path.normpath(os.path.join(os.path.dirname(target), HELPER_RELATIVE))
 
 
 def md5(text):
@@ -96,14 +107,32 @@ def main():
         print(f"REFUSED: {args.target} does not exist")
         return 3
 
+    if not os.path.isfile(HELPER_SOURCE):
+        print(f"REFUSED: the decision to install is missing at {HELPER_SOURCE}")
+        return 3
+
+    helper_target = helper_path_for(args.target)
+    helper_dir = os.path.dirname(helper_target)
+    if not os.path.isdir(helper_dir):
+        print(f"REFUSED: {helper_dir} does not exist, so the patched block's")
+        print("         require(\"../../lib/reservedRoleNames\") could not resolve.")
+        print("         This is not the tree the patch was written for.")
+        return 3
+
     source = read(args.target)
     print(f"[{TAG}] target, as found:")
     describe(args.target, source)
+    print(f"  decision file  {helper_target}")
+    print(f"  {'present, matching' if os.path.isfile(helper_target) and md5(read(helper_target)) == md5(read(HELPER_SOURCE)) else ('present, DIFFERENT' if os.path.isfile(helper_target) else 'absent')}")
 
     if MARKER in source:
         print(f"[{TAG}] ALREADY APPLIED ({MARKER} present). Nothing to do.")
         ok, detail = node_check(args.target)
         print(f"  node --check   {'pass' if ok else 'FAIL: ' + detail}")
+        if not os.path.isfile(helper_target):
+            print("  WARNING: the patched block requires a decision file that is NOT")
+            print(f"           there ({helper_target}). Every role save would throw.")
+            return 4
         return 0 if ok else 4
 
     occurrences = source.count(before)
@@ -123,10 +152,32 @@ def main():
     if not args.apply:
         print(f"[{TAG}] --check only. Nothing was written.")
         print(f"  would become   md5 {md5(patched)}")
+        print(f"  would install  {helper_target} (md5 {md5(read(HELPER_SOURCE))})")
         print(f"  {NEIGHBOUR_ANCHOR} after: {patched.count(NEIGHBOUR_ANCHOR)} (must equal the count above)")
         return 0
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+
+    # The decision goes in FIRST, so the patched controller never exists for a
+    # moment without the file it requires.
+    helper_backup = None
+    if os.path.isfile(helper_target):
+        helper_backup = f"{helper_target}.bak-{TAG}-{stamp}"
+        shutil.copy2(helper_target, helper_backup)
+    shutil.copyfile(HELPER_SOURCE, helper_target)
+    helper_ok, helper_detail = node_check(helper_target)
+    print(f"[{TAG}] installed the decision.")
+    print(f"  {helper_target}")
+    print(f"  md5            {md5(read(helper_target))}")
+    print(f"  node --check   {'pass' if helper_ok else 'FAIL: ' + helper_detail}")
+    if not helper_ok:
+        if helper_backup:
+            shutil.copy2(helper_backup, helper_target)
+        else:
+            os.remove(helper_target)
+        print("  node --check failed on the decision file, so nothing else was touched.")
+        return 4
+
     backup = f"{args.target}.bak-{TAG}-{stamp}"
     shutil.copy2(args.target, backup)
     with open(args.target, "w", encoding="utf-8") as handle:
@@ -142,6 +193,10 @@ def main():
 
     if not ok:
         shutil.copy2(backup, args.target)
+        if helper_backup:
+            shutil.copy2(helper_backup, helper_target)
+        else:
+            os.remove(helper_target)
         print("  node --check failed, so the backup was put back. Nothing is changed.")
         return 4
 
@@ -180,6 +235,17 @@ def rollback(target, backup):
     print(f"[{TAG}] rolled back.")
     print(f"  from           {backup}")
     print(f"  restored md5   {md5(read(target))}")
+
+    # The controller no longer requires it, so the decision file is taken back
+    # out - but only if it is byte-for-byte the one this patch installed.
+    helper_target = helper_path_for(target)
+    if os.path.isfile(helper_target) and os.path.isfile(HELPER_SOURCE):
+        if md5(read(helper_target)) == md5(read(HELPER_SOURCE)):
+            os.remove(helper_target)
+            print(f"  removed        {helper_target}")
+        else:
+            print(f"  LEFT ALONE     {helper_target} (not the file this patch installed)")
+
     print("  The process is NOT restarted.")
     return 0
 

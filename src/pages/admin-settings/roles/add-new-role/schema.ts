@@ -5,8 +5,7 @@ import {
   ROLE_DESCRIPTION_RULE,
   ROLE_NAME_PATTERN,
   ROLE_NAME_RULE,
-  reservedRoleName,
-  reservedRoleNameRule,
+  roleNameRefusal,
 } from './name-rules';
 
 export const ROLE_NAME_MAX_LENGTH = 100;
@@ -19,11 +18,12 @@ export const UPSERT_ROLE_SCHEMA = yup.object().shape({
     .required('Name is required')
     .max(ROLE_NAME_MAX_LENGTH, `Name must be ${ROLE_NAME_MAX_LENGTH} characters or less`)
     .matches(ROLE_NAME_PATTERN, ROLE_NAME_RULE)
-    /* The server refuses these too; this only says so sooner. */
+    /* The server refuses these too, from the same algorithm; this only says so
+       sooner. Reserved names and homographs both come back as one message. */
     .test('reserved-role-name', '', function reserved(value) {
-      const hit = reservedRoleName(value);
-      if (!hit) return true;
-      return this.createError({ message: reservedRoleNameRule(value, hit) });
+      const refusal = roleNameRefusal(value);
+      if (!refusal) return true;
+      return this.createError({ message: refusal });
     }),
   description: yup
     .string()
