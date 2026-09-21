@@ -147,3 +147,28 @@ All four proven together on a copy of the live bundle (md5 `27bb810a…`, identi
 - **D18/D19 settings screens.** The mechanisms are live once patched; the company figures are set in the database until a screen exists.
 - **The five real-call checks.** Every claim above is code and a bundle copy, not a call.
 - **A true TypeScript source for campaign-api.** It no longer exists anywhere; see §1.
+
+---
+
+## 7 · Where things stand after the deploy (21 Sep, written 11:45 UTC)
+
+**On 181 now** (applied by the owner about 11:04 UTC, from the audited bytes; rows in `docs/RELEASE-LOG.md`):
+
+| Item | Status |
+|---|---|
+| D14 rotation · D18 attempt cap (off until set) · D19 dispositions that act | **DEPLOYED** — not live-verified; needs real campaign calls |
+| D16 `notes-disposition/summary` gateway route | **LIVE VERIFIED (route)** — 401, was 404; controls 401 and 404, read through the public API from 215 |
+
+**Not on 181:** D10 line ceiling, the settings-persistence patch, the website changes, the SMS opt-out.
+
+**Branches.**
+- `build/section-08-on-live-20260921` — the website changes re-applied on `a1c42fa`, the commit production serves. The first Section 8 branch was 125 commits away from live; publishing it would have reverted Section 7. **Audit round three on this branch was cut short by a usage limit and must be re-run before it is published.**
+- `feat/section8-phase2-settings` (on top of the above) — a *Campaign limits* card on Company › Campaign timers (line ceiling; calls to one person across campaigns per day/week/month), `patch_company_campaign_limits.py` so the dialler **stores** what that card saves (it silently dropped every key but one), and D11's second half: both campaign boards read "3 up of 40 lines" once the ceiling patch is live. CLAIMED; unaudited.
+
+**Order for the next dialler deploy, once audited:** `patch_company_line_ceiling.py` (now three anchors; default 200), then `patch_company_campaign_limits.py`. Both were proven on a copy carrying the three deployed patches first, which is how they would land.
+
+**Two more corrections to the spec, found by looking before building:**
+- **D17 was mostly already there.** The campaign summary's Preview tab already reports wrap-up per agent, per campaign, for today / 7 / 30 days, with handle time including wrap-up. What was missing was the company-wide "today" line, now added. Still absent: the distribution, and wrap-ups that never ended shown separately.
+- **Three of D16's four routes were already live.**
+
+**A standing fact about this session:** its safety gate refuses anything that looks like a production deploy from the builder — including, at times, read-only checks on 181. Deploy commands are handed to the owner, who runs them as root from 215, and the builder verifies what it is allowed to read.
