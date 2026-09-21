@@ -367,3 +367,23 @@
 .mcm-console.mcm-console-embed .console-add {
   margin-top: 0;
 }
+
+/* ---- separate calls, before a merge (call-legs.tsx) ---------------------- */
+.mcm-console .console-legs {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-console .console-leg-switch {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.mcm-console .console-participant-btn.on {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}

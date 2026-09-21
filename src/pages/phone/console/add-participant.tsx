@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -8,7 +8,6 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { KEYPAD_KEYS } from './keypad-keys';
-import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-payload';
 import { isTerminalSession } from './use-console-call';
 import { initialsOf } from './copilot-adapter';
 import { Ic } from './icons';
@@ -43,15 +42,11 @@ import { Ic } from './icons';
  * for the person to answer, and then merges automatically. What was two steps
  * with an invisible join in the middle is now one button and a progress line.
  *
- * WHY IT RETRIES. The switch reports leg ids asynchronously, and the merge
- * cannot be built until both have arrived - the shared builder returns a reason
- * rather than a failure when they have not. The original merge screen handled
- * this with a flat two-second wait. This polls instead, because a fixed wait is
- * either too short on a slow call or wasted on a fast one. If the ids never
- * arrive, it says so and leaves the two calls up, where the stage's own "Merge
- * into one call" prompt can still finish the job by hand. It does NOT hang up
- * anything: an automatic recovery that drops a live call is worse than a
- * message asking someone to press one more button.
+ * WHERE THAT NOW LIVES. The place-wait-merge job moved to use-join-calls.ts
+ * the same day, because held in this component it never completed: the stage
+ * swaps to its dialing screen while the new call rings, this panel unmounted,
+ * and the pending add went with it. This panel now only picks who; the stage
+ * owns the job and closes the panel as soon as the call is placed.
  *
  * WHAT IS DELIBERATELY NOT OFFERED. The reference lets you add a QUEUE to a
  * conference. Ours does not, and should not yet: our participant ceiling is 5,
@@ -69,27 +64,21 @@ type Candidate = {
 
 /* Matches the browser-side ceiling the merge screen enforces. */
 const MAX_CONFERENCE_MEMBERS = 5;
-/* Poll for the leg ids for about ten seconds after the person answers. Long
-   enough for a slow switch, short enough that a stuck add is reported rather
-   than spinning forever. */
-const MERGE_POLL_MS = 900;
-const MERGE_MAX_TRIES = 11;
-
 const normalize = (v?: string | null) => String(v || '').replace(/\s+/g, '').trim();
 const sanitizeNumber = (v: string) => String(v || '').replace(/[^0-9*#+]/g, '').slice(0, 20);
-
-const matchesTarget = (s: DialpadSession, target: string) => {
-  const t = normalize(target);
-  if (!t) return false;
-  return normalize(s.remoteNumber) === t || normalize(s.extension) === t;
-};
 
 const AddParticipant = ({
   session,
   onClose,
+  onDialAndJoin,
 }: {
   session: DialpadSession | null;
   onClose: () => void;
+  /* Place the call and join them when they answer. Owned by the stage, not by
+     this panel: the stage shows its dialing screen while the new call rings,
+     which unmounts this component, so a pending add held here was lost every
+     time and the person was never joined - see use-join-calls.ts. */
+  onDialAndJoin: (target: string, name: string) => void;
 }) => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
@@ -104,11 +93,7 @@ const AddParticipant = ({
      the idle dialler uses, so a stored +919004583988 answers a typed
      90045 83988. That is how a typed number turns into a name on screen. */
   const { matches: contactHits } = useContactSuggestions(query);
-  /* The person being brought in, while it is happening. Null means the screen
-     is idle and showing the picker. */
-  const [pending, setPending] = useState<null | { target: string; name: string }>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const triesRef = useRef(0);
 
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
   const inConference = Boolean(conferenceId);
@@ -169,75 +154,6 @@ const AddParticipant = ({
   const typed = sanitizeNumber(query.trim());
   const typedIsNumber = /^[+0-9*#]{3,}$/.test(typed);
 
-  /* ---- the part that makes Add one action ------------------------------- */
-
-  /* Once the new person answers, join the two calls. Retried because the switch
-     reports the leg ids after the answer, not with it. */
-  useEffect(() => {
-    if (!pending || !socketEventsManager) return;
-
-    const live = Object.values(dialpad.sessions || {}).filter(
-      (s: any) => !isTerminalSession(s),
-    ) as DialpadSession[];
-    const target = live.find((s) => matchesTarget(s, pending.target));
-
-    /* They rejected it, or it never connected. Say so and go back to the
-       picker rather than leaving a progress line spinning. */
-    if (!target && triesRef.current > 0) {
-      setPending(null);
-      setFailed(`${pending.name} did not join. Nothing on your call changed.`);
-      triesRef.current = 0;
-      return;
-    }
-    if (!target || !target.hasAnswered) return;
-
-    const anchor = live.find((s) => s.id !== target.id) || session || null;
-
-    const attempt = () => {
-      triesRef.current += 1;
-      /* The reason is not surfaced per attempt: "the ids have not arrived yet"
-         is the normal state while polling, and showing it each time would read
-         as a repeating error. It is reported once, below, if the tries run out. */
-      const { payload } = buildConferenceMergePayload({
-        anchorSession: anchor,
-        currentSession: anchor,
-        targetSession: target,
-        conferenceId,
-        conferenceOwner,
-      });
-
-      if (payload) {
-        socketEventsManager.emit('add-call-conf', { data: payload });
-        toast.success(`${pending.name} is joining the call.`);
-        setPending(null);
-        triesRef.current = 0;
-        onClose();
-        return;
-      }
-
-      if (triesRef.current >= MERGE_MAX_TRIES) {
-        /* Deliberately does not hang anything up. Both calls are live and the
-           stage still offers "Merge into one call" by hand. */
-        setPending(null);
-        setFailed(
-          `${pending.name} answered, but the switch has not reported the call ids, so they could not be joined automatically. Both calls are still up — use "Merge into one call" on the call screen.`,
-        );
-        triesRef.current = 0;
-      }
-    };
-
-    const id = window.setTimeout(attempt, MERGE_POLL_MS);
-    return () => window.clearTimeout(id);
-  }, [
-    pending,
-    dialpad.sessions,
-    socketEventsManager,
-    conferenceId,
-    conferenceOwner,
-    session,
-    onClose,
-  ]);
-
   const add = (target: string, name: string) => {
     const t = normalize(target);
     if (!t || isFull) return;
@@ -254,11 +170,9 @@ const AddParticipant = ({
       return;
     }
 
-    /* Not a conference yet: place the call, then join them automatically once
-       they answer - the effect above. */
-    triesRef.current = 0;
-    setPending({ target: t, name });
-    dialpad.handleTransfer('speak_first', t);
+    /* Not a conference yet: the stage places the call, closes this panel and
+       joins them automatically once they answer. */
+    onDialAndJoin(t, name);
   };
 
   const askFirst = (target: string, name: string) => {
@@ -297,41 +211,6 @@ const AddParticipant = ({
   );
 
   /* ---- render ----------------------------------------------------------- */
-
-  if (pending) {
-    return (
-      <div className="card card-pad console-add">
-        <div className="console-add-head">
-          <span className="sect-title">
-            <Ic n="plus" size={13} /> Adding {pending.name}
-          </span>
-        </div>
-        <div className="console-add-progress">
-          <span className="dot amber pulsing" />
-          <span>
-            Calling <b>{pending.name}</b>. They will be joined to this call as soon as they answer.
-          </span>
-        </div>
-        <button
-          type="button"
-          className="btn ghost"
-          style={{ width: '100%' }}
-          onClick={() => {
-            const live = Object.values(dialpad.sessions || {}).filter(
-              (s: any) => !isTerminalSession(s),
-            ) as DialpadSession[];
-            const target = live.find((s) => matchesTarget(s, pending.target));
-            if (target) dialpad.endCall(target.id);
-            setPending(null);
-            triesRef.current = 0;
-          }}
-        >
-          <Ic n="x" />
-          Stop calling them
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="card card-pad console-add">
