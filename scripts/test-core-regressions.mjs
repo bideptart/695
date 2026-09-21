@@ -39,6 +39,23 @@ try {
   for (const name of ['audit-outcome-dist.test.cjs', 'audit-trail-dist.test.cjs']) {
     run(process.execPath, [join(root, 'backend-patches/default-api/audit-outcome/tests', name)]);
   }
+  // Two suites that live beside the backend change they guard rather than in
+  // tests/, because they are about a patch rather than about a src/lib module.
+  // They are run from the repository root, not from the scratch fixture: each
+  // one compiles or reads what it needs itself.
+  //
+  //   parity     the hand-written CommonJS twin shipped into default-api's dist
+  //              must answer exactly as src/lib/person-transfer.ts does. A twin
+  //              that drifts makes the screen offer a move the server refuses.
+  //   rehearsal  the greetings backfill, run as logic over the six real blobs
+  //              from 181: it changes what it should, twice changes nothing,
+  //              and the reverse gets the bytes back.
+  for (const script of [
+    'backend-patches/default-api/person-office-transfer/tests/parity.test.cjs',
+    'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
+  ]) {
+    run(process.execPath, [join(root, script)]);
+  }
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the
