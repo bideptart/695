@@ -75,9 +75,23 @@ try {
   //   rehearsal  the greetings backfill, run as logic over the six real blobs
   //              from 181: it changes what it should, twice changes nothing,
   //              and the reverse gets the bytes back.
+  //   twin-drift  the six C12 decision modules exist in this repo and again in
+  //              default-api. This fails the moment one moves without the other,
+  //              which is how a screen starts allowing what the server refuses.
+  //   permission-keys  C12's guard keys, against the SHAPES of the 24 real
+  //              permission trees read off 181. Two of the shapes the live
+  //              routes beside C12 use resolve in none of them.
+  //   drive-c12-services  the three C12 services compiled from their real
+  //              TypeScript and driven with fake models: allowed/denied pairs,
+  //              a refusal must write nothing, and a mutant build with the
+  //              licence ceiling removed must let through what the real one
+  //              refuses.
   for (const script of [
     'backend-patches/default-api/person-office-transfer/tests/parity.test.cjs',
     'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }

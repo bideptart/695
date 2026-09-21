@@ -199,25 +199,36 @@ const BasicInformation: FC<any> = ({
           <div className="mcm-field">
             <div className="mcm-field-h">
               <Label>Manager</Label>
-              {/* C12. Read only, and it says so, because the server cannot
-                  store it yet. `users.manager_uuid` is in the migration bundle
-                  at backend-patches/default-api/c12-structure-setups/ and has
-                  not been run anywhere; `/api/user/update` destructures a fixed
-                  list of keys from the body and manager is not one of them, so
-                  a picker here would be told "saved" and change nothing. That
-                  is the exact failure the Location select above was fixed for,
-                  and it is not being repeated one field further down.
+              {/* C12. STILL read only, and the reason has narrowed rather
+                  than gone away.
 
-                  The decisions the picker needs are already written and tested
-                  in src/lib/manager-line.ts: same company only, no loops of any
-                  length, and a manager who leaves orphans their reports rather
-                  than taking them with her. */}
+                  The endpoint now exists: PUT /api/user/:uuid/manager, in
+                  backend-patches/default-api/c12-service-half/. It is one
+                  field on its own route deliberately - /api/user/update
+                  destructures a fixed key list and REPLACES the record, and
+                  eight other callers share it, so widening it was the wrong
+                  fix. The rules are the tested ones in src/lib/manager-line.ts,
+                  compiled into the service from a byte-identical twin.
+
+                  What is missing is on THIS side and it is the picker: an
+                  admin has to choose from eligibleManagers() for this person,
+                  which needs the company's people list on this form, and this
+                  form does not load one. Wiring a select to a list it has not
+                  got is how a control ends up offering somebody the server
+                  will refuse.
+
+                  Neither is the endpoint deployed: the migration that adds
+                  users.manager_uuid has not been run on any host. So the note
+                  below stays, and the next builder has one job - the picker,
+                  behind probeC12() from src/lib/c12-api.ts, exactly as
+                  company-caller-id-name.tsx does it. */}
               <span className="mcm-lock">Read only</span>
             </div>
             <Input placeholder="—" disabled value={watch('basic.manager_name') || ''} />
             <span className="mcm-field-note">
-              Who this person reports to. Nobody can be given a manager yet — the part of the
-              server that stores it has been written and has not been installed.
+              Who this person reports to. Nobody can be given a manager from this screen yet —
+              the part of the server that stores it has been written and has not been installed,
+              and this form has no list of people to choose from.
             </span>
           </div>
         </div>

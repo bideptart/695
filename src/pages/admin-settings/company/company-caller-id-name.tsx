@@ -16,6 +16,13 @@ import {
   normaliseCallerIdName,
   readCallerIdNameSettings,
 } from '@/lib/caller-id-name';
+import {
+  C12_AVAILABILITY_QUERY_KEY,
+  NOT_YET_LABEL,
+  probeC12,
+  readCompanyCallerIdName,
+  writeCompanyCallerIdName,
+} from '@/lib/c12-api';
 
 /* Company › Caller ID name.
  *
@@ -23,19 +30,25 @@ import {
  * company; a location may override it with its own rule, and a number may
  * override it with its own name.
  *
- * WHAT THIS SCREEN CAN AND CANNOT DO TODAY, said here and on the screen.
+ * WHERE THE NAME IS SAVED, AND WHY THAT CHANGED
  *
- * It saves. The name survives a reload, which is the test C12 asks for. It does
- * NOT yet reach a call, and nothing here pretends it does. Two pieces are
- * packaged and undeployed:
- *   - the switch reads `companies.caller_id_name` in the central database;
- *     this screen writes a company_settings section in the tenant database,
- *     and the endpoint that copies one to the other is not built
- *   - the resolver that applies it lives in
- *     backend-patches/fs-xml-api/c12-caller-id-name/ and has never been
- *     installed on the switch
- * The note under the field says that in one sentence, and it stays there until
- * an auditor has heard the name on a real call.
+ * This screen used to write a `company_settings` section in the COMPANY'S OWN
+ * database, because no endpoint existed. The switch reads
+ * `companies.caller_id_name` in the CENTRAL one - see
+ * backend-patches/fs-xml-api/c12-caller-id-name/, company_caller_id_name() -
+ * so a name saved there would never have been found by a call.
+ *
+ * The service half now writes the column the switch reads. This screen asks the
+ * server, once, whether that endpoint is there:
+ *   present  the name is saved on the column a call will read, and the amber
+ *            "saved here, not on calls yet" note narrows to the one piece that
+ *            is still missing - the switch patch
+ *   absent   the old section is written, and the note stays as it was, because
+ *            on that server nothing has changed
+ * Neither honesty label comes off in the same change as the fix. The switch
+ * package has still never been installed, so even on a server with the endpoint
+ * the name does not reach a call, and the screen keeps saying so until an
+ * auditor has heard it on a real one.
  *
  * The caveat beneath it is a different kind of honesty and it does NOT come
  * off: even once this is live, whether the person called sees the name is
@@ -45,23 +58,58 @@ import {
 
 export const CALLER_ID_NAME_QUERY_KEY = ['companySettingsSection', CALLER_ID_NAME_SECTION];
 
-/* Until the service copies this into companies.caller_id_name and the switch
-   patch is installed, the name is a decision on file and not a behaviour. */
-const NOT_LIVE_YET =
-  'Saved here, and not on calls yet. The part of the phone system that puts the '
-  + 'name on an outbound call has been written and has not been installed. '
-  + 'Until it is, calls go out exactly as they do today.';
+/* Two different amounts of missing, and the screen must not say the larger one
+   when only the smaller is true. */
+const NOT_LIVE_NO_API =
+  'Saved here, and not on calls yet. This is being kept as a decision, not as a '
+  + 'setting the phone system reads: the part that stores it where a call can '
+  + 'find it has been written and has not been installed. Calls go out exactly '
+  + 'as they do today.';
+
+const NOT_LIVE_NO_SWITCH =
+  'Saved where a call would read it, and not on calls yet. The last piece - the '
+  + 'part of the phone system that puts the name on an outbound call - has been '
+  + 'written and has not been installed. Calls go out exactly as they do today.';
 
 const CompanyCallerIdName = () => {
   const queryClient: any = useQueryClient();
-  const query = useQuery({
-    queryKey: CALLER_ID_NAME_QUERY_KEY,
-    queryFn: () => getSection(CALLER_ID_NAME_SECTION),
+
+  /* Asked once. Until it answers, the screen shows its loader rather than a
+     control whose behaviour it cannot yet describe honestly. */
+  const availability = useQuery({
+    queryKey: C12_AVAILABILITY_QUERY_KEY,
+    queryFn: probeC12,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const hasApi = availability.data?.present === true;
+
+  /* The endpoint answers with the name on the column; the old store answers
+     with a settings blob and a version. Both are normalised to one shape here,
+     so nothing below has to know which server it is talking to - except the
+     honesty label, which is the one thing that must. */
+  const query = useQuery<{ name: string; version?: number }>({
+    queryKey: [...CALLER_ID_NAME_QUERY_KEY, hasApi ? 'api' : 'section'],
+    queryFn: async () => {
+      if (hasApi) {
+        const current = await readCompanyCallerIdName();
+        return { name: current.name };
+      }
+      const section: any = await getSection(CALLER_ID_NAME_SECTION);
+      return {
+        name: readCallerIdNameSettings(section?.settings).name,
+        ...(typeof section?.version === 'number' ? { version: section.version } : {}),
+      };
+    },
+    enabled: availability.isSuccess,
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
 
-  const saved = useMemo(() => readCallerIdNameSettings(query.data?.settings), [query.data]);
+  const saved = useMemo(
+    () => readCallerIdNameSettings({ name: query.data?.name }),
+    [query.data],
+  );
   const [name, setName] = useState('');
   const [dirty, setDirty] = useState(false);
 
@@ -72,21 +120,34 @@ const CompanyCallerIdName = () => {
   const verdict = checkCallerIdName(name);
   const trimmed = normaliseCallerIdName(name);
 
-  const { mutate: save, isPending } = useMutation({
-    mutationFn: () =>
-      saveSection({
+  const { mutate: save, isPending } = useMutation<unknown, any, void>({
+    mutationFn: async () => {
+      if (hasApi) return writeCompanyCallerIdName(trimmed);
+      return saveSection({
         section: CALLER_ID_NAME_SECTION,
         settings: { schema_version: 1, name: trimmed },
         ...(typeof query.data?.version === 'number' ? { version: query.data.version } : {}),
-      }),
+      });
+    },
     onSuccess: () => {
       handleAlert({ type: 'success', text: 'Caller ID name saved' });
       setDirty(false);
       queryClient.invalidateQueries({ queryKey: CALLER_ID_NAME_QUERY_KEY });
     },
+    onError: (error: any) => {
+      /* The server refuses for the same reasons the field does, in the same
+         words, because both read src/lib/caller-id-name.ts. Show its sentence
+         rather than a generic failure. */
+      handleAlert({
+        type: 'error',
+        text:
+          error?.response?.data?.message
+          || 'The caller ID name could not be saved. Nothing was changed.',
+      });
+    },
   });
 
-  if (query.isLoading) return <Loader />;
+  if (availability.isLoading || query.isLoading) return <Loader />;
 
   /* A failed load is not a state this screen may save from: the field would be
      showing its own empty default, and one click would write that over the real
@@ -142,8 +203,11 @@ const CompanyCallerIdName = () => {
 
         <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5">
           <p className="text-xs text-amber-900">
-            <strong>{NOT_LIVE_YET}</strong>
+            <strong>{hasApi ? NOT_LIVE_NO_SWITCH : NOT_LIVE_NO_API}</strong>
           </p>
+          {!hasApi ? (
+            <p className="mt-1 text-[11px] text-amber-800">{NOT_YET_LABEL}</p>
+          ) : null}
         </div>
 
         <div
