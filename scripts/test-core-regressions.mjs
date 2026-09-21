@@ -314,6 +314,11 @@ try {
      requires every md5 a test PINS to be bytes this tree has or a declared
      exception with the reason. */
   run(process.execPath, [join(root, 'tests/test-module-parity-test.cjs')]);
+  /* AUDIT D-A9. The chain proof wrote its whole replica to `/` when mktemp
+     failed, and still reported passes. Drives that exact condition with a
+     PATH-shadowed failing mktemp and three other bad work directories, with a
+     valid one as the control. */
+  run(process.execPath, [join(root, 'tests/chain-script-sandbox-test.cjs')]);
   /* AUDIT D-A13. The only harness that proves the C10 retention fail-safe
      against the SHIPPED module was in no gate at all. Its no-server half runs
      everywhere; the MySQL 8.4 half runs where docker does and DECLARES a skip

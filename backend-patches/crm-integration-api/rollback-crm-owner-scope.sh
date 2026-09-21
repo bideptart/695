@@ -57,6 +57,9 @@ fi
 # beside the live bundle is a file appearing under the target that nobody asked
 # for. It also used to be left behind whenever node was absent from PATH.
 SCRATCH="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${SCRATCH:-}" ] && [ -d "${SCRATCH:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 trap 'rm -rf "$SCRATCH"' EXIT
 cp -p "$BACKUP" "$SCRATCH/probe.js"
 if ! node --check "$SCRATCH/probe.js" 2>/dev/null; then

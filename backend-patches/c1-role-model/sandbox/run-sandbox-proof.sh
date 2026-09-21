@@ -24,6 +24,9 @@ IMAGE="${MCM_SANDBOX_IMAGE:-mysql:8.4}"
 SQL_MODE='REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'
 NAME="${MCM_SANDBOX_NAME:-mcm-c1-sandbox-$$}"
 WORK="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${WORK:-}" ] && [ -d "${WORK:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 FAILED=0
 RAN=0
 OWNED=0

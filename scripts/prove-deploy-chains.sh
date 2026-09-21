@@ -28,12 +28,50 @@
 # the hang-up fix, so pinning them here would pin bytes that are about to move.
 # The switch chain has its own replica and its own runner (section 5 below).
 
-set -u
+set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 BP="$ROOT/backend-patches"
-WORK="${1:-$(mktemp -d -t prove-chains-XXXXXX)}"
+
+# AUDIT D-A9. `WORK="${1:-$(mktemp -d ...)}"` was unchecked, and `set -u` does
+# not help: a command substitution that FAILS yields an empty string, not an
+# unset variable. With TMPDIR pointing at a directory that did not exist, this
+# script created /logs /tree /original /module-load and 733 unpacked live-byte
+# files at the FILESYSTEM ROOT of the build host, and still reported 202 checks
+# passed. Every guard below exists because of that run.
+if [ "$#" -ge 1 ]; then
+  WORK="$1"
+else
+  WORK="$(mktemp -d -t prove-chains-XXXXXX || true)"
+fi
+refuse_work() {
+  echo "REFUSED: $1" >&2
+  echo "         Give an explicit work directory: bash scripts/prove-deploy-chains.sh <work-dir>" >&2
+  exit 1
+}
+[ -n "${WORK:-}" ] || refuse_work "no work directory. mktemp produced nothing (a bad or full TMPDIR does this)."
+case "$WORK" in
+  /*) ;;
+  *) WORK="$(pwd)/$WORK" ;;
+esac
+WORK="${WORK%/}"
+[ -n "$WORK" ] || refuse_work "the work directory resolved to the filesystem root."
+[ "$WORK" != "/" ] || refuse_work "the work directory is /. This script deletes and rewrites it."
+[ -d "$WORK" ] || refuse_work "the work directory '$WORK' does not exist. Create it first, deliberately."
+[ -w "$WORK" ] || refuse_work "the work directory '$WORK' is not writable."
+# Never inside the tracked tree: a run would rewrite the repository it proves.
+case "$WORK/" in
+  "$ROOT"/*) refuse_work "the work directory '$WORK' is inside the repository at $ROOT." ;;
+esac
+# Every path derived from WORK must start with it, checked before any write.
+under_work() { # under_work <path> — refuse anything that escapes the sandbox
+  case "$1" in
+    "$WORK"/*) : ;;
+    *) echo "REFUSED: '$1' is not under the work directory '$WORK'." >&2; exit 1 ;;
+  esac
+}
+
 LOGS="$WORK/logs"
 R="$WORK/tree"
 ORIG="$WORK/original"
@@ -54,8 +92,19 @@ if [ -z "$LIVE" ]; then
 fi
 LIVE="$(dirname "${LIVE%/}")"
 
-rm -rf "$WORK"
-mkdir -p "$WORK" "$LOGS" "$R" "$ORIG" "$MLWORK"
+for d in "$LOGS" "$R" "$ORIG" "$MLWORK"; do under_work "$d"; done
+# WORK itself is emptied, not removed: the caller created it and it was proven
+# above to exist, to be writable, not to be /, and not to be inside the repo.
+find "$WORK" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+mkdir -p "$LOGS" "$R" "$ORIG" "$MLWORK"
+
+# `set -e` and pipefail cover the SET-UP above, where an unnoticed failure is
+# how the replica ends up somewhere it should not be. They are switched off for
+# the body, which deliberately runs patchers that exit 3 and counts the answer:
+# under `set -e` the first proven refusal would end the run as a pass. `set -u`
+# stays on throughout. Every path is still checked with under_work() before it
+# is written or removed.
+set +e +o pipefail
 
 PASS=0
 FAIL=0

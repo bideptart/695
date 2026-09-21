@@ -16,8 +16,14 @@
 set -u
 W="${MCM_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 S="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${S:-}" ] && [ -d "${S:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 trap 'rm -rf "$S" "$SNAP"' EXIT
 SNAP="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${SNAP:-}" ] && [ -d "${SNAP:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 C10="$W/backend-patches/c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py"
 cp "$W/backend-patches/switch/c14-switch-policy-parity/live/dialplan_service.py" "$S/dialplan_service.py"
 M() { md5sum "$S/dialplan_service.py" | cut -d' ' -f1; }

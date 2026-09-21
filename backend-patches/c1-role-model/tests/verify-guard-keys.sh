@@ -50,6 +50,9 @@ has_key() { printf '%s\n' "$1" | grep -qx "$2"; }
 # ---------------------------------------------------------------------------
 printf '\n== self-test: the scan is run over a fixture whose answer is known\n'
 FIX=$(mktemp -d "${TMPDIR:-/tmp}/mcm-guard-fixture-XXXXXX")
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${FIX:-}" ] && [ -d "${FIX:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 mkdir -p "$FIX/src/controllers/Tenant" "$FIX/src/middlewares" "$FIX/src/routers"
 printf 'const agentScheduleGuard = RequireWorkdayPermission("reports.agents.schedule");\n' \
   > "$FIX/src/controllers/Tenant/FixtureController.ts"

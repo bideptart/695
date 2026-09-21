@@ -240,6 +240,9 @@ elif [ "$LIVE_CSS" = "$NEW_CSS" ]; then
   echo "   identical stylesheet ($NEW_CSS) - nothing could have been lost"
 else
   CSSTMP=$(mktemp -d)
+  # AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+  # `mkdir -p ""` then work at the filesystem root. Refuse instead.
+  [ -n "${CSSTMP:-}" ] && [ -d "${CSSTMP:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
   if curl -s --max-time 60 -H "User-Agent: $UA" "$SITE/$LIVE_CSS" -o "$CSSTMP/live.css" \
      && [ -s "$CSSTMP/live.css" ] && [ -s "$BUILD/$NEW_CSS" ]; then
     classes() { grep -oE '\.[A-Za-z_][-A-Za-z0-9_]{3,}' "$1" | sort -u; }

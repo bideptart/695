@@ -33,6 +33,9 @@ PATCH="$HERE/../patch_queue_scope_guard.py"
 HOST="${MCM_API_HOST:-root@104.194.8.181}"
 DIST="/var/www/prod/default-api/dist"
 WORK="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${WORK:-}" ] && [ -d "${WORK:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 say () { printf '%s\n' "$*"; }

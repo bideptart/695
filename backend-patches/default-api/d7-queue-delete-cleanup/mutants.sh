@@ -11,6 +11,9 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="${DEFAULT_API_REPO:?set DEFAULT_API_REPO to the default-api worktree}"
 WORK="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${WORK:-}" ] && [ -d "${WORK:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/src/helpers" "$WORK/src/services" "$WORK/src/controllers/CallQueue"

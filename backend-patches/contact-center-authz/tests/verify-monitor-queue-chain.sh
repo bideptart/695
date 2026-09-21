@@ -43,6 +43,9 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 PKG="$REPO/backend-patches/c1-guard-dist"
 HOST="${MCM_API_HOST:-root@104.194.8.181}"
 WORK="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${WORK:-}" ] && [ -d "${WORK:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
 FROM_181=0

@@ -84,6 +84,9 @@ if [ "$MODE" = "rollback" ]; then
     # node --check refuses a file whose name is not *.js, so the backup is
     # copied to a scratch .js first. Nothing is left beside the target.
     scratch="$(mktemp -d)"
+    # AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+    # `mkdir -p ""` then work at the filesystem root. Refuse instead.
+    [ -n "${scratch:-}" ] && [ -d "${scratch:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
     cp -p "$backup" "$scratch/backup.js"
     if ! node --check "$scratch/backup.js" >/dev/null 2>&1; then
       echo "  backup does not parse: $backup"; problems=$((problems+1)); rm -rf "$scratch"; continue
