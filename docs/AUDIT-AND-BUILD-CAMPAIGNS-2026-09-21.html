@@ -313,28 +313,36 @@
       <div>Line ceiling is the one gate with nothing to compare against — see <b>CM-9</b>.</div>
     </div>
 
-    <h3>2 · A person answers, or a machine does</h3>
-    <p><span class="pill p-works">Works</span> An agent is never handed a voicemail greeting. Detection runs
-      on the switch, not merely stored as a setting. It listens for about three and a half seconds after
-      the answer before giving its verdict — and that three and a half seconds is the seed of defect
-      <strong>CM-3</strong>.</p>
+    <h3>2 · A person answers, or a machine does — and nothing tells them apart</h3>
+    <p><span class="pill p-broken">Broken</span> Every document before this one, including my own first draft,
+      says an agent is never handed a voicemail greeting. <strong>Machine detection has never run once on this
+      box.</strong> The switch code exists and is correct; the campaign data model is missing the boolean that
+      turns it on, on 123 of 124 campaigns. So an agent can be connected to an answering machine, and every
+      machine that picks up is counted as a live answer — which means the connect rate the predictive engine
+      paces on is inflated. That is <strong>CM-23</strong>.</p>
 
     <h3>3 · The call looks for the right agent — and this is where it breaks</h3>
     <p><span class="pill p-broken">Broken</span> The answered leg goes into the campaign's own ACD queue,
       carrying its skill requirement, its rating bar, its tier and its priority. That machinery is real and
       it is large. But two things happen to the customer at this moment that should not.</p>
-    <p><strong>The customer is cut off after two seconds.</strong> A campaign the server dials has its queue's
-      give-up timer set from <code>compliance_abandon_seconds</code>, which defaults to 2. That number is an
-      <em>accounting line</em> — the FCC's two-second rule for what counts as an abandoned call — and it is
-      being used as a <em>behaviour</em>. If no agent is free the instant the customer finishes saying hello,
-      they hear the greeting start and then the line drops. The switch already knows this is wrong and has an
-      escape hatch built for it; the website already collects the number for it; <strong>campaign-api never
-      writes it through</strong>. That is <strong>CM-1</strong>, and it is the single worst thing in this module.</p>
-    <p><strong>The call is offered to an agent who is already talking.</strong> The campaign queue rings every
-      member extension without ever asking the switch who is on a call — unlike the Groups path in the same
-      file, which does ask. The agent's leg then carries an automatic-answer instruction, and the agent's
-      browser answers it without checking whether that agent is mid-conversation. The customer they were
-      talking to is silently put on hold, and in the tester's runs was dropped. That is <strong>CM-2</strong>.</p>
+    <p><strong>The customer is cut off at 35 seconds, whatever the campaign asked for.</strong> The switch
+      works the wait budget out correctly — a campaign configured for 120 seconds gets 120 — and then the queue
+      script silently replaces the total with a number campaign-api derived from the ring time and the abandon
+      threshold, which comes to 35. <strong>Measured on all four campaign calls that abandoned in the log
+      window: 35.46, 35.52, 35.22 and 35.24 seconds.</strong> The customer hears the greeting and then the line
+      drops, which is the tester's "it starts speaking and then the call cuts". That is <strong>CM-1</strong>,
+      and it is the single worst thing in this module.</p>
+    <p><em>My first reading of this said two seconds, and briefed it that way. It was wrong: the two-second
+      behaviour was real but stopped on 14 September. Do not brief anybody on two seconds.</em></p>
+    <p><strong>Among the agents who are free, the fastest browser takes every call.</strong> Every campaign
+      queue is ring-all — 151 of 157 — and the switch bridges to every free agent at once in a single dialstring
+      with all of them ordered to answer themselves. So an agent cannot decline, and the quickest browser wins
+      every time. That fully explains the tester's "calls go to only one or two agents even though all three are
+      available". That is <strong>CM-2</strong>.</p>
+    <p><em>And a correction that matters, because it was my headline: I reported that nothing stops a call being
+      offered to an agent who is already talking. A guard exists and it fires — 1,022 refusals in 6,791 lookups
+      over seven days. Today's code does not explain what the tester saw on 16 September, so that half of CM-2
+      is a retest, not a build.</em></p>
 
     <h3>4 · The agent's screen fills — and on a server-dialled call it barely does</h3>
     <p><span class="pill p-broken">Broken</span> In <em>preview</em> mode this works well: the whole lead row
@@ -395,7 +403,7 @@
       <table>
         <thead><tr><th>#</th><th>What the tester saw</th><th>Now</th><th>Cause</th></tr></thead>
         <tbody>
-          <tr><td class="id">P1</td><td>An incorrect "No agent picked" error is displayed</td><td><span class="pill p-broken">Open</span></td><td><b>CM-1.</b> The two-second give-up timer fires and the screen reports it as nobody having been picked. The message is a symptom, not the bug</td></tr>
+          <tr><td class="id">P1</td><td>An incorrect "No agent picked" error is displayed</td><td><span class="pill p-broken">Open</span></td><td><b>CM-1.</b> The queue gives up at 35 s and the screen reports it as nobody having been picked. The message is a symptom, not the bug</td></tr>
           <tr><td class="id">P2</td><td>Two agents can call the same customer</td><td><span class="pill p-fixed">Fixed in code</span></td><td>Lead claiming became a single atomic <code>findOneAndUpdate</code> with a held reservation on 10 Sep. <b>Re-test</b>, including what happens when the hold lapses mid-call</td></tr>
           <tr><td class="id">P3</td><td>Customers already called reappear in the queue</td><td><span class="pill p-partial">Re-test</span></td><td>The retry ladder and per-outcome retry are now live and will legitimately re-schedule a no-answer. Prove whether an <em>answered</em> lead comes back — that would be a real defect</td></tr>
           <tr><td class="id">P4</td><td><code>ORIGINATOR_CANCEL</code> in the logs</td><td><span class="pill p-works">Not a defect</span></td><td>That is the engine cancelling its own unanswered dial. It is already classified as "did not reach this number" and correctly does <em>not</em> count as an attempt. 37 occurrences in the last log window, all handled</td></tr>
@@ -412,11 +420,11 @@
         <thead><tr><th>#</th><th>What the tester saw</th><th>Now</th><th>Cause</th></tr></thead>
         <tbody>
           <tr><td class="id">G1</td><td>All three customers called at once; answered call speaks then cuts; logged abandoned</td><td><span class="pill p-broken">Open</span></td><td><b>Two answers.</b> Three simultaneous calls for three idle agents is <em>correct</em> progressive behaviour — one call per free agent. The speaking-then-cutting is <b>CM-1</b></td></tr>
-          <tr><td class="id">G2</td><td>Works sometimes, intermittently shows the same error</td><td><span class="pill p-broken">Open</span></td><td><b>CM-1.</b> Intermittent because it depends on whether an agent happened to be free within two seconds</td></tr>
-          <tr><td class="id">G3</td><td>Calls go to only one or two agents though three are available</td><td><span class="pill p-broken">Open</span></td><td><b>CM-2.</b> Ring-all plus automatic answer means whichever browser answers fastest takes every call</td></tr>
-          <tr><td class="id">G4</td><td>An agent who puts a call on hold receives another incoming call</td><td><span class="pill p-broken">Open</span></td><td><b>CM-2.</b> The queue never asks who is on a call before ringing</td></tr>
+          <tr><td class="id">G2</td><td>Works sometimes, intermittently shows the same error</td><td><span class="pill p-broken">Open</span></td><td><b>CM-1.</b> Intermittent because it depends on whether an agent came free before the 35-second cut</td></tr>
+          <tr><td class="id">G3</td><td>Calls go to only one or two agents though three are available</td><td><span class="pill p-broken">Open</span></td><td><b>CM-2, and this half is confirmed.</b> 151 of 157 campaign queues are ring-all, the switch bridges to every free agent at once, and every leg is ordered to answer itself</td></tr>
+          <tr><td class="id">G4</td><td>An agent who puts a call on hold receives another incoming call</td><td><span class="pill p-broken">Open</span></td><td><b>CM-2 — but retest first.</b> The picker <em>does</em> ask who is on a call and refuses 1,022 times in 6,791 lookups. Its weakness is a 2-second cache, the same length as the dialler tick</td></tr>
           <tr><td class="id">G5</td><td>A running campaign does not show as running to the other agent</td><td><span class="pill p-broken">Open</span></td><td><b>CM-7.</b> The agent screens emit socket events but never subscribe to <code>campaign-state-update</code></td></tr>
-          <tr><td class="id">G6</td><td>Customer 2's call is auto-answered by Agent 1 and Customer 1 is cut off</td><td><span class="pill p-broken">Open — P0</span></td><td><b>CM-2.</b> Fully root-caused in section eight. Three guards are missing and all three are needed</td></tr>
+          <tr><td class="id">G6</td><td>Customer 2's call is auto-answered by Agent 1 and Customer 1 is cut off</td><td><span class="pill p-broken">Open — P0</span></td><td><b>CM-2 — not reproducible in today's code.</b> A busy-agent guard exists and fires. Either it was fixed after 16 Sep, or the 2-second cache lets it through. <b>Watch one real campaign before building anything</b></td></tr>
         </tbody>
       </table>
     </div>
@@ -615,12 +623,18 @@
       </table>
     </div>
 
-    <h3>The seam where CM-1 lives</h3>
-    <p>Three of those four parts agree on a setting called <code>customer_wait_seconds</code> — how long an
-      answered customer may wait for a free agent. The website collects it. The switch reads it and has a
-      comment explaining that it exists specifically to stop the accounting line being used as a behaviour.
-      <strong>campaign-api, which is the only thing that can carry it from one to the other, has never heard
-      of it.</strong></p>
+    <h3>The seam where CM-1 lives — and the trap in reading it</h3>
+    <p>The website collects a setting called <code>customer_wait_seconds</code> — how long an answered customer
+      may wait for a free agent. The switch reads it, with a comment explaining that it exists specifically to
+      stop the accounting line being used as a behaviour. And <strong>campaign-api contains the string zero
+      times</strong>, with good controls either side of it.</p>
+    <p><strong>It still gets through.</strong> campaign-api spreads the campaign's entire
+      <code>settings</code> object onto the queue record, so the key travels without the source ever naming it —
+      133 live queue records carry it, and 109 of 114 campaign queues carry a 120-second budget. <strong>A
+      search for a key name cannot see a spread.</strong> That is the most important thing to understand about
+      this seam, in both directions: any key the website adds reaches the switch with no API code at all, and no
+      API developer can tell from reading their own service which keys the switch depends on. Both halves of
+      that are dangerous, and <strong>CM-31</strong> is the second member of the family.</p>
     <div class="ev">
       <span class="lbl">The zero, with its controls · live bundle, 104.194.8.181, 21 Sep</span>
       <div><code>customer_wait_seconds</code> → <b>0 occurrences</b></div>
@@ -647,11 +661,14 @@
     <h3>And one fact that governs everything</h3>
     <div class="call warn">
       <h4>campaign-api has no source of record</h4>
-      <p>The live service is a single 1.77 MB webpack bundle with no <code>src</code> directory, no
-        <code>.git</code> and no source maps. It was built with <code>NODE_ENV=development</code> and an
-        eval-based devtool, which means every one of its 124 modules sits inside the bundle as readable
-        JavaScript with its original comments — so the code is recoverable today, file by file, and that is how
-        this audit was done.</p>
+      <p>There <em>is</em> a checkout and there <em>is</em> committed source — I got that wrong first time, and
+        the corrected finding is narrower and worse: <strong>38 of the 124 live modules have no committed
+        counterpart anywhere, and that 38 includes the entire dialler.</strong> In the checkout, campaign-api
+        has exactly one tracked file — its package manifest — against controls of 318 and 96 for two sibling
+        services. So everything CM-1 to CM-4 concern exists in production and in no committed backend file.</p>
+      <p>It is recoverable today because the bundle was built with <code>NODE_ENV=development</code> and an
+        eval-based devtool: all 124 modules sit inside it as readable JavaScript with their original comments.
+        That is how this audit was done.</p>
       <p>Somebody will want to fix the development build. <strong>Recover first, harden second.</strong> Fixing
         it destroys the only copy. That is <strong>CM-5</strong>, and it gates every other item.</p>
     </div>
@@ -688,22 +705,23 @@
             <td>Without it the hold is advisory and the queue can ring somebody else, which is how a call
               reaches a busy agent</td>
             <td><span class="pill p-broken">Missing</span> The hold keeps <em>other</em> queues off that agent,
-              but the campaign's own queue still rings the whole member list. <b>CM-2</b></td>
+              and a separate guard keeps busy agents out of the ring — but the campaign's own queue still
+              bridges to <em>every free agent at once</em>, all ordered to answer. <b>CM-2</b></td>
           </tr>
           <tr>
             <td><b>The wait budget and the abandon threshold are two separate numbers</b></td>
             <td>One is how long you may keep a person on the line; the other is the point past which the call
               is reported as abandoned. Conflating them makes the system hang up to improve its own figures</td>
-            <td><span class="pill p-broken">Conflated</span> <b>CM-1</b>. Both the field and the switch support
-              already exist; only the write-through is missing</td>
+            <td><span class="pill p-broken">Conflated</span> <b>CM-1</b>. The field, the switch support and
+              the value all exist and arrive — the queue script then overrides the total. One Lua condition</td>
           </tr>
           <tr>
             <td><b>Machine detection and the agent hunt run in parallel</b></td>
             <td>Detection takes seconds. Running it before the hunt guarantees the two-second rule can never be
               met on any call</td>
-            <td><span class="pill p-partial">Half</span> The reservation already runs before the dial, which is
-              the right shape. What is missing is bridging on the human verdict rather than re-entering a queue
-              to search again. <b>CM-3</b></td>
+            <td><span class="pill p-broken">Neither runs</span> The reservation already runs before the dial,
+              which is the right shape — but <b>detection has never executed at all</b>, so there is no verdict
+              to bridge on. <b>CM-23</b> first, then <b>CM-3</b></td>
           </tr>
           <tr>
             <td><b>Run state is server-authoritative; the screen is a view of it</b></td>
