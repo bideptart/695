@@ -1,3 +1,8 @@
+                // Call the tenant API using the service
+                const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, "ivr/delete", // Tenant API endpoint
+                "DELETE", listIvr, // Data if it's a POST request
+                req === null || req === void 0 ? void 0 : req.auth);
+                const deletedIvrUuid = String((_b = listIvr === null || listIvr === void 0 ? void 0 : listIvr.uuid) !== null && _b !== void 0 ? _b : "").trim();
                 if (deletedIvrUuid) {
                     yield DIDNumber_1.default.update({ forward_call_actions: null }, {
                         where: {

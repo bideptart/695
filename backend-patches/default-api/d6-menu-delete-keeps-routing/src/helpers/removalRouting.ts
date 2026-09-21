@@ -42,8 +42,20 @@ export interface StripResult<T> {
     cleared: string[];
 }
 
+/* A destination can carry a skill after the target: "<uuid>~<skill id>". The
+   switch splits on the FIRST separator and only the head is the destination
+   (split_menu_skill in dialplan_service.py). Comparing the whole string would
+   miss those rows -- 2 of the 6 live menu keys that name a queue use it. */
+export const MENU_SKILL_SEPARATOR = "~";
+
+export const targetOf = (slotValue: unknown): string => {
+    const text = String(slotValue ?? "").trim();
+    const at = text.indexOf(MENU_SKILL_SEPARATOR);
+    return at < 0 ? text : text.slice(0, at).trim();
+};
+
 const matches = (slotValue: unknown, extension: string): boolean =>
-    String(slotValue ?? "").trim() !== "" && String(slotValue ?? "").trim() === extension;
+    targetOf(slotValue) !== "" && targetOf(slotValue) === extension;
 
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -59,7 +71,7 @@ export function parseJsonObject(raw: unknown): Record<string, any> | null {
 }
 
 /** Empty a destination slot in place, keeping keys the screens expect. */
-function emptySlot(slot: Record<string, any>): void {
+export function emptyDestinationSlot(slot: Record<string, any>): void {
     slot.type = "";
     slot.value = "";
     if ("label" in slot) slot.label = "";
@@ -68,6 +80,45 @@ function emptySlot(slot: Record<string, any>): void {
     if ("value_label" in slot) slot.value_label = "";
     if ("type_label" in slot) slot.type_label = "";
     if ("personal" in slot) slot.personal = false;
+}
+
+/**
+ * The C13 open/closed pair, emptied in place wherever it is carried.
+ *
+ * `routing_options` sits beside the old routing on a number, on a department
+ * and on a contact centre, and each half can name a destination twice --
+ * `menu` and `fallback`. It is read DEFENSIVELY on purpose: C13 is not
+ * deployed, the field is absent from every live record today, and there is
+ * deliberately no server-side schema for it. A half that is missing, empty or
+ * the wrong type is skipped. Nothing is invented and nothing is created.
+ */
+export function stripRoutingOptions(
+    container: unknown,
+    target: string,
+    path: string,
+    cleared: string[],
+): void {
+    const options = (container as any)?.routing_options;
+    if (!isObject(options)) return;
+    for (const half of ["open", "closed"]) {
+        const branch = options[half];
+        if (!isObject(branch)) continue;
+        for (const field of ["menu", "fallback"]) {
+            const slot = branch[field];
+            if (isObject(slot) && matches(slot.value, target)) {
+                emptyDestinationSlot(slot);
+                cleared.push(`${path}routing_options.${half}.${field}`);
+            }
+        }
+        /* operators[] holds bare extension strings, not {type,value} slots. */
+        if (Array.isArray(branch.operators)) {
+            const before = branch.operators.length;
+            branch.operators = branch.operators.filter((who: unknown) => targetOf(who) !== target);
+            if (branch.operators.length !== before) {
+                cleared.push(`${path}routing_options.${half}.operators`);
+            }
+        }
+    }
 }
 
 /**
@@ -94,7 +145,7 @@ export function stripTargetFromNumberRouting(
     const bh = actions?.call_handling?.business_hours;
     if (isObject(bh)) {
         if (matches(bh.value, ext)) {
-            emptySlot(bh);
+            emptyDestinationSlot(bh);
             cleared.push("call_handling.business_hours");
         }
         if (isObject(bh.missed_call_action) && matches(bh.missed_call_action.value, ext)) {
@@ -116,7 +167,7 @@ export function stripTargetFromNumberRouting(
     for (const [path, hours] of hoursBlocks) {
         if (!isObject(hours)) continue;
         if (isObject(hours.closed_hour_action) && matches(hours.closed_hour_action.value, ext)) {
-            emptySlot(hours.closed_hour_action);
+            emptyDestinationSlot(hours.closed_hour_action);
             cleared.push(`${path}.closed_hour_action`);
         }
         if (Array.isArray(hours.holidays)) {
@@ -129,7 +180,10 @@ export function stripTargetFromNumberRouting(
                 }
             });
         }
+        stripRoutingOptions(hours, ext, `${path}.`, cleared);
     }
+
+    stripRoutingOptions(actions, ext, "", cleared);
 
     return { value: actions, changed: cleared.length > 0, cleared };
 }

@@ -1,5 +1,6 @@
+                /* MCM_D6_DELETE_KEEPS_ROUTING_V1: empty only the slots that named this menu; forward_call_actions is the NUMBER's whole routing record. */
+                const deletedIvrUuid = String((_b = listIvr === null || listIvr === void 0 ? void 0 : listIvr.uuid) !== null && _b !== void 0 ? _b : "").trim();
                 if (deletedIvrUuid) {
-                    /* MCM_D6_DELETE_KEEPS_ROUTING_V1: empty only the slots that named this menu; forward_call_actions is the NUMBER's whole routing record. */
                     const d6Helpers = require("../../helpers/removalRouting");
                     const d6Strip = typeof d6Helpers.stripTargetFromNumberRouting === "function"
                         ? d6Helpers.stripTargetFromNumberRouting
@@ -24,3 +25,7 @@
                         console.log(`TenantController.ivrDelete: took menu ${deletedIvrUuid} out of number ${d6Row.uuid}:`, JSON.stringify(d6Result.cleared));
                     }
                 }
+                /* The clean-up is BEFORE the delete: a failure leaves the menu alive and the numbers repairable, not the menu gone and the numbers dangling. */
+                const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, "ivr/delete", // Tenant API endpoint
+                "DELETE", listIvr, // Data if it's a POST request
+                req === null || req === void 0 ? void 0 : req.auth);

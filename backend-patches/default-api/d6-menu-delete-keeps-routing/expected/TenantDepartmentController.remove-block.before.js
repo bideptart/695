@@ -1,3 +1,6 @@
+                // Call the tenant API using the service
+                const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, `department/delete/${uuid}`, // Tenant API endpoint
+                "DELETE", {}, req === null || req === void 0 ? void 0 : req.auth);
                 yield database_1.sequelize.query(`
                     UPDATE did_numbers
                     SET forward_call_actions = NULL

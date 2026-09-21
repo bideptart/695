@@ -3,13 +3,14 @@
 
 Patches ONE contiguous block in each of TWO live compiled controllers:
 
-    dist/controllers/Tenant/TenantController.js            ivrDelete, :1353-1364
-    dist/controllers/Tenant/TenantDepartmentController.js  remove,    :118-134
+    dist/controllers/Tenant/TenantController.js            ivrDelete, :1348-1364
+    dist/controllers/Tenant/TenantDepartmentController.js  remove,    :115-134
 
 Both currently set did_numbers.forward_call_actions to NULL, company-wide, for
 every number whose business-hours slot named the thing being deleted. That
 column is the NUMBER's whole routing record. After the patch only the slots
-that named the deleted thing are emptied, through helpers/removalRouting.js.
+that named the deleted thing are emptied, through helpers/removalRouting.js,
+and the clean-up runs BEFORE the tenant-api delete rather than after it.
 
 --check is the DEFAULT and writes NOTHING anywhere under the target tree: no
 backup, no temp file, no probe, no __pycache__. --apply writes each backup in
@@ -50,7 +51,7 @@ ITEMS = [
         "pre_md5": "11feac22cf68cb5936042a59c4bfab0f",
         "before": "TenantController.ivrDelete-block.before.js",
         "after": "TenantController.ivrDelete-block.after.js",
-        "before_md5": "e4f415d9d213ee64687ff108004600f9",
+        "before_md5": "88a1dcec1863c869d23815153a5d1c00",
     },
     {
         "name": "department",
@@ -58,7 +59,7 @@ ITEMS = [
         "pre_md5": "6e7c1a4bcca0d04609f722c5f2619c53",
         "before": "TenantDepartmentController.remove-block.before.js",
         "after": "TenantDepartmentController.remove-block.after.js",
-        "before_md5": "81db1eab6da20c797128229249ddb7f3",
+        "before_md5": "83856f928306c0c61558e4026a429a0f",
     },
 ]
 

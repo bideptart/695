@@ -120,6 +120,9 @@ const routingClosedHoursTo = (type, value) => {
 };
 
 const freshWorld = () => ({
+    /* Every stubbed store push a word here, so the ORDER of the two phases can
+       be asserted rather than assumed. */
+    __order: [],
     did_numbers: [
         { uuid: "n1", company_uuid: COMPANY, deleted_at: null, forward_call_actions: JSON.stringify(routingTo("IVR", MENU)), settings: null },
         { uuid: "n2", company_uuid: COMPANY, deleted_at: null, forward_call_actions: JSON.stringify(routingClosedHoursTo("IVR", MENU)), settings: null },
@@ -170,7 +173,7 @@ class __Base {}
 const Company = { findOne: async () => ({ db_name: "mcm_alpha" }) };
 const executeTenant = async () => ({});
 class TenantApiError extends Error {}
-const TenantApiService = { callTenantApi: async () => ({ data: { success: true } }) };
+const TenantApiService = { callTenantApi: async () => { __fx.order.push("delete"); return { data: { success: true } }; } };
 class MediaApiError extends Error {}
 const MediaApiService = { callMediaApi: async () => ({ data: {} }) };
 const DidController = {};
@@ -178,6 +181,7 @@ const User = {}, Role = {}, RoleFeature = {}, CustomRole = {}, Site = {};
 const SmsController = {};
 const DIDNumber = {
     update: async (values, options) => {
+        __fx.order.push("cleanup");
         const where = (options && options.where) || {};
         for (const row of __fx.world.did_numbers) {
             /* The PRE-FIX ivrDelete hands a where full of sequelize literals;
@@ -200,7 +204,7 @@ const DIDNumber = {
     },
 };
 const sequelize = {
-    query: async (sql, options) => __fx.query(sql, options),
+    query: async (sql, options) => { __fx.order.push("cleanup"); return __fx.query(sql, options); },
     /* The pre-fix statement builds its WHERE from these. The harness records
        the menu uuid the literals are comparing against, so the old behaviour
        can be reproduced faithfully rather than approximated. */
@@ -222,7 +226,7 @@ module.exports = { Ctrl: __Ctrl };
         fileName: "harness.ts",
     }).outputText;
     const mod = { exports: {} };
-    const fx = { world, strip: removalRouting, query: (sql, o) => runQuery(world, sql, o) };
+    const fx = { world, strip: removalRouting, order: world.__order, query: (sql, o) => runQuery(world, sql, o) };
     new Function("module", "exports", "require", "__fx", js)(mod, mod.exports, require, fx);
     return new mod.exports.Ctrl();
 }
@@ -312,6 +316,11 @@ const check = (name, cond, detail) => {
         parse(byUuid(world, "n3").forward_call_actions).call_handling.business_hours.value === DEPARTMENT);
     check("5  another company's number with the same menu uuid is untouched",
         parse(byUuid(world, "n6").forward_call_actions).call_handling.business_hours.value === MENU);
+    check("4b THE ORDER: the clean-up ran BEFORE the menu was deleted",
+        world.__order.indexOf("cleanup") >= 0
+        && world.__order.indexOf("cleanup") < world.__order.indexOf("delete"),
+        "order was [" + world.__order.join(", ") + "] -- a clean-up that runs after the "
+        + "delete leaves the menu gone and the numbers pointing at a dead uuid if it fails");
     check("5  a soft-deleted row is left alone",
         parse(byUuid(world, "n7").forward_call_actions).call_handling.business_hours.value === MENU,
         "the old statement rewrote soft-deleted rows too");
@@ -330,6 +339,10 @@ const check = (name, cond, detail) => {
         dr3.media.welcome_greeting.media_uuid === "media-hello"
         && dr3.condition.operational_hours.weekly.length === 1
         && dr3.geo_routes.length === 1);
+    check("6b THE ORDER: the clean-up ran BEFORE the department was deleted",
+        dworld.__order.indexOf("cleanup") >= 0
+        && dworld.__order.indexOf("cleanup") < dworld.__order.indexOf("delete"),
+        "order was [" + dworld.__order.join(", ") + "]");
     check("7  the menu numbers are untouched by a department delete",
         parse(byUuid(dworld, "n1").forward_call_actions).call_handling.business_hours.value === MENU);
 
@@ -375,6 +388,10 @@ const check = (name, cond, detail) => {
     check("8  PRE-FIX: the department number's WHOLE routing record was DESTROYED",
         byUuid(oldDept, "n3").forward_call_actions === null,
         "got " + String(byUuid(oldDept, "n3").forward_call_actions));
+    check("9  CONTROL FOR THE ORDER: pre-fix, the delete ran FIRST",
+        oldWorld.__order.indexOf("delete") === 0 && oldDept.__order.indexOf("delete") === 0,
+        "menu [" + oldWorld.__order.join(", ") + "] department [" + oldDept.__order.join(", ")
+        + "] -- if the old code did not delete first, cases 4b and 6b prove nothing");
 
     console.log("");
     console.log("passed " + pass + ", failed " + fail);

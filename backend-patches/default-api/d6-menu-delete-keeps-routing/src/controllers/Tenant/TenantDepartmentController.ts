@@ -121,15 +121,6 @@ export default class TenantDepartmentController extends BaseController {
         const { uuid } = req.params as { uuid: string };
 
         try {
-            // Call the tenant API using the service
-            const tenantApiResponse = await TenantApiService.callTenantApi(
-                db_name,
-                `department/delete/${uuid}`, // Tenant API endpoint
-                "DELETE",
-                {},
-                req?.auth,
-            );
-
             /* D6, the department instance: the same defect as C7 and as
                ivrDelete next door. This used to set forward_call_actions to
                NULL on every number whose business-hours slot named the
@@ -185,6 +176,20 @@ export default class TenantDepartmentController extends BaseController {
                     );
                 }
             }
+
+            /* The clean-up is BEFORE the delete on purpose, the same as
+               ivrDelete. A failure now leaves the department alive and the
+               numbers repairable instead of the department gone and the
+               numbers pointing at a uuid that no longer resolves. Pressing
+               delete again is safe: an already-empty slot reports
+               changed: false and is not written twice. Not a transaction. */
+            const tenantApiResponse = await TenantApiService.callTenantApi(
+                db_name,
+                `department/delete/${uuid}`, // Tenant API endpoint
+                "DELETE",
+                {},
+                req?.auth,
+            );
 
             // Handle the response (pass it back to client)
             return res.status(200).json(tenantApiResponse.data);

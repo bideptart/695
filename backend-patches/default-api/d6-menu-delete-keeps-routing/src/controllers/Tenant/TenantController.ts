@@ -1463,15 +1463,6 @@ export default class TenantController extends BaseController {
         const listIvr: IvrDeleteRequest = req.body;
 
         try {
-            // Call the tenant API using the service
-            const tenantApiResponse = await TenantApiService.callTenantApi(
-                db_name,
-                "ivr/delete", // Tenant API endpoint
-                "DELETE",
-                listIvr, // Data if it's a POST request
-                req?.auth,
-            );
-
             const deletedIvrUuid = String(listIvr?.uuid ?? "").trim();
             if (deletedIvrUuid) {
                 /* D6: the same defect as C7, on a different trigger. This used
@@ -1522,6 +1513,21 @@ export default class TenantController extends BaseController {
                     );
                 }
             }
+
+            /* The clean-up is BEFORE the delete on purpose. It used to run
+               after, so a failed clean-up left the menu gone and the numbers
+               pointing at a uuid that no longer resolves. This way a failure
+               leaves the menu alive and the numbers repairable, and because
+               emptying an already-empty slot reports changed: false, pressing
+               delete again finishes the job without writing anything twice.
+               It is not a transaction -- two stores, and none spans them. */
+            const tenantApiResponse = await TenantApiService.callTenantApi(
+                db_name,
+                "ivr/delete", // Tenant API endpoint
+                "DELETE",
+                listIvr, // Data if it's a POST request
+                req?.auth,
+            );
 
             // Handle the response (pass it back to client)
             return res.status(200).json(tenantApiResponse.data);

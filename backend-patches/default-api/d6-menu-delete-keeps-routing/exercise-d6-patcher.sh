@@ -65,6 +65,22 @@ t "old destructive menu statement is gone" \
   "$(grep -c 'forward_call_actions: null' "$EX/root/$MENU")" "0"
 t "old destructive dept statement is gone" \
   "$(grep -c 'SET forward_call_actions = NULL' "$EX/root/$DEPT")" "0"
+# The delete each block performs, by the endpoint string, which is unique per file.
+order() { # <file> <cleanup-pattern> <endpoint-pattern>
+  local clean call
+  clean=$(grep -nE "$2" "$1" | head -1 | cut -d: -f1)
+  call=$(grep -nE "$3" "$1" | head -1 | cut -d: -f1)
+  [ -n "$clean" ] && [ -n "$call" ] && [ "$clean" -lt "$call" ] && echo before || echo AFTER
+}
+t "MENU: the clean-up now runs BEFORE the tenant-api delete" \
+  "$(order "$EX/root/$MENU" 'd6Strip\(' '"ivr/delete"')" "before"
+t "DEPT: the clean-up now runs BEFORE the tenant-api delete" \
+  "$(order "$EX/root/$DEPT" 'd6Strip\(' 'department/delete')" "before"
+# CONTROL for those two: in the pre-patch file the order is the other way round.
+t "CONTROL MENU: pre-patch the delete ran first" \
+  "$(order "$EX/pristine/$MENU" 'forward_call_actions: null' '"ivr/delete"')" "AFTER"
+t "CONTROL DEPT: pre-patch the delete ran first" \
+  "$(order "$EX/pristine/$DEPT" 'SET forward_call_actions = NULL' 'department/delete')" "AFTER"
 cp "$EX/root/$MENU" "$EX/menu-patched.js"; cp "$EX/root/$DEPT" "$EX/dept-patched.js"
 node --check "$EX/menu-patched.js" >/dev/null 2>&1; t "node --check patched menu" "$?" "0"
 node --check "$EX/dept-patched.js" >/dev/null 2>&1; t "node --check patched dept" "$?" "0"
