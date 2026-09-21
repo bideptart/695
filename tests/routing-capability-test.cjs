@@ -14,6 +14,8 @@ const {
   activeClosedHoursControlCount,
   readRoutingOptionsCapability,
   legacyActionFromRouting,
+  legacyClosedAction,
+  legacyClosedSentence,
   ROUTING_OPTIONS_PENDING_NOTE,
 } = require('./routing-capability.build.cjs');
 
@@ -152,10 +154,80 @@ test('a closed half that plays a menu becomes that menu', () => {
   assert.equal(legacy.value, 'menu-uuid');
 });
 
-test('ringing several people has no legacy equivalent, so nothing is invented', () => {
-  assert.equal(legacyActionFromRouting({
-    closed: { first_action: 'RING_OPERATORS', operators: ['701', '702'], fallback: null },
-  }), null, 'the old field holds ONE destination; a guess would be worse than leaving it');
+/* --- N2: the three closed shapes, and the stale value that must not survive - */
+
+const SEVERAL = {
+  closed: { first_action: 'RING_OPERATORS', operators: ['701', '702'],
+            fallback: { type: 'HANGUP', value: 'HANGUP', label: 'Hangup' } },
+};
+const QUEUE_SHAPE = {
+  closed: { first_action: 'RING_OPERATORS', operators: [],
+            fallback: { type: 'QUEUE', value: '6a71e1ff70a608dae4ecfd24', label: 'Night queue' } },
+};
+/* The stale value the admin has just removed. If it survives a save, the
+   rollback the READMEs document sends callers to a destination nobody chose. */
+const STALE = {
+  enabled: true, type: 'EXTENSION', value: '3640', label: 'Reception',
+  type_label: 'Reception', value_label: 'Reception', personal: true,
+};
+
+test('N2 several operators: the FIRST one is rung, never a stale answer', () => {
+  const legacy = legacyActionFromRouting(SEVERAL, STALE);
+  assert.equal(legacy.type, 'EXTENSION');
+  assert.equal(legacy.value, '701', 'the first operator, so the caller is never dropped');
+  assert.notEqual(legacy.value, '3640', 'the removed destination must not survive');
+});
+
+test('N2 several operators: a hangup fallback is never chosen over a person', () => {
+  assert.equal(legacyActionFromRouting(SEVERAL).type, 'EXTENSION');
+});
+
+test('N2 a QUEUE destination IS expressible, and is written', () => {
+  const legacy = legacyActionFromRouting(QUEUE_SHAPE, STALE);
+  assert.equal(legacy.type, 'QUEUE');
+  assert.equal(legacy.value, '6a71e1ff70a608dae4ecfd24');
+});
+
+test('N2 one destination is exact; several operators is not, and says so', () => {
+  assert.equal(legacyClosedAction(QUEUE_SHAPE).exact, true);
+  assert.equal(legacyClosedAction(SEVERAL).exact, false);
+  const sentence = legacyClosedSentence(SEVERAL);
+  assert.match(sentence, /^Until the next release, closed-hours calls go to /);
+  assert.match(sentence, /holds one destination/);
+  assert.match(legacyClosedSentence(QUEUE_SHAPE), /^Until the next release, closed-hours calls go to Night queue\.$/);
+});
+
+test('CONTROL nothing configured for closed hours says nothing at all', () => {
+  assert.equal(legacyClosedSentence({ open: { first_action: 'MENU' } }), null);
+});
+
+/* --- N3: every legacy sub-field the dual-write does not own survives -------- */
+
+test('N3 personal survives the dual-write, and the owned keys are replaced', () => {
+  const legacy = legacyActionFromRouting({
+    closed: { first_action: 'RING_OPERATORS', operators: [],
+              fallback: { type: 'VOICEMAIL', value: '2001', label: 'Night mailbox' } },
+  }, STALE);
+  assert.equal(legacy.personal, true, 'all 8 live enabled queues on 181 carry this');
+  assert.equal(legacy.type, 'VOICEMAIL');
+  assert.equal(legacy.value, '2001');
+  assert.equal(legacy.value_label, 'Night mailbox');
+});
+
+test('N3 an unknown key nobody here owns is carried through too', () => {
+  const legacy = legacyActionFromRouting({
+    closed: { first_action: 'RING_OPERATORS', operators: [],
+              fallback: { type: 'VOICEMAIL', value: '2001', label: 'Night mailbox' } },
+  }, { ...STALE, some_future_key: 'keep me' });
+  assert.equal(legacy.some_future_key, 'keep me');
+});
+
+test('CONTROL with no stored block there is nothing to carry', () => {
+  const legacy = legacyActionFromRouting({
+    closed: { first_action: 'RING_OPERATORS', operators: [],
+              fallback: { type: 'VOICEMAIL', value: '2001', label: 'Night mailbox' } },
+  });
+  assert.equal('personal' in legacy, false);
 });
 
 [['null', null], ['no closed half', { open: {} }], ['an empty closed half', { closed: {} }],

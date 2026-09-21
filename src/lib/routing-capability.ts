@@ -97,35 +97,101 @@ export const readRoutingOptionsCapability = (catalog: any): boolean => {
   );
 };
 
+/* The six keys the dual-write owns. Everything else stored on the legacy block
+   - `personal` above all, which all 8 live enabled queues carry - belongs to
+   whoever wrote it and is carried through untouched. */
+const OWNED_LEGACY_KEYS = ['enabled', 'type', 'value', 'label', 'type_label', 'value_label'];
+
+export interface LegacyClosedAction {
+  /* The `closed_hour_action` block to store. */
+  action: Record<string, any>;
+  /* True when this one destination reproduces the closed half completely. */
+  exact: boolean;
+  /* Where a caller really lands, in words an admin can check. */
+  where: string;
+}
+
+const destinationOf = (raw: any): Record<string, any> | null => {
+  if (!isObject(raw)) return null;
+  const type = String(raw.type ?? '').trim().toUpperCase();
+  const value = String(raw.value ?? '').trim();
+  if (!type || !value) return null;
+  return { type, value, label: String(raw.label ?? '').trim() };
+};
+
 /* The legacy `closed_hour_action` equivalent of a closed configuration, so a
    dual-write keeps the field the switch reads today in step with the panel.
-   Returns null when the closed half names no single destination, because an
-   invented one would be worse than leaving the existing answer alone. */
-export const legacyActionFromRouting = (routing: any): Record<string, any> | null => {
+ *
+ * The old field holds ONE destination. When the closed half names more than one
+ * thing - several operators, or people plus a fallback - this picks the one a
+ * caller reaches first and never the one that drops them, rather than leaving a
+ * stale answer pointing at something the admin has just removed. `exact` says
+ * whether anything was lost, so the screen can say so.
+ */
+export const legacyClosedAction = (routing: any, existing?: any): LegacyClosedAction | null => {
   if (!isObject(routing)) return null;
   const closed = isObject(routing.closed) ? routing.closed : null;
   if (!closed) return null;
 
   const first = String(closed.first_action ?? '').trim().toUpperCase();
-  const destination =
-    first === 'MENU'
-      ? (isObject(closed.menu) ? closed.menu : null) ?? (isObject(closed.fallback) ? closed.fallback : null)
-      : (isObject(closed.fallback) ? closed.fallback : null);
+  const menu = destinationOf(closed.menu);
+  const fallback = destinationOf(closed.fallback);
+  const operators = Array.isArray(closed.operators)
+    ? closed.operators.map((item: any) => String(isObject(item) ? (item.value ?? '') : (item ?? '')).trim()).filter(Boolean)
+    : [];
 
-  /* Ringing several people has no legacy equivalent - the old field holds one
-     destination - so the legacy answer is left exactly as the admin had it. */
+  /* A hangup is a legal destination but it is the one that drops the caller, so
+     it is only ever chosen when nothing else is set. */
+  const answers = (candidate: Record<string, any> | null) =>
+    candidate && candidate.type !== 'HANGUP' ? candidate : null;
+  const asOperator = operators.length
+    ? { type: 'EXTENSION', value: operators[0], label: '' }
+    : null;
+
+  let destination: Record<string, any> | null;
+  let exact: boolean;
+  if (first === 'MENU') {
+    destination = answers(menu) ?? answers(fallback) ?? menu ?? fallback;
+    exact = !!menu && !fallback;
+  } else {
+    destination = answers(asOperator) ?? answers(fallback) ?? asOperator ?? fallback;
+    exact = operators.length === 0 ? !!fallback : operators.length === 1 && !fallback;
+  }
   if (!destination) return null;
-  const type = String(destination.type ?? '').trim().toUpperCase();
-  const value = String(destination.value ?? '').trim();
-  if (!type || !value) return null;
+
   const label = String(destination.label ?? '').trim();
+  const carried: Record<string, any> = {};
+  if (isObject(existing)) {
+    Object.keys(existing).forEach((key) => {
+      if (!OWNED_LEGACY_KEYS.includes(key)) carried[key] = existing[key];
+    });
+  }
 
   return {
-    enabled: true,
-    type,
-    value,
-    label,
-    type_label: label,
-    value_label: label,
+    action: {
+      ...carried,
+      enabled: true,
+      type: destination.type,
+      value: destination.value,
+      label,
+      type_label: label,
+      value_label: label,
+    },
+    exact,
+    where: label || `${destination.type.toLowerCase()} ${destination.value}`,
   };
+};
+
+/* Kept for the three editors' save paths, which want only the block. */
+export const legacyActionFromRouting = (routing: any, existing?: any): Record<string, any> | null =>
+  legacyClosedAction(routing, existing)?.action ?? null;
+
+/* What the panel must say while the switch still reads the older field. Null
+   when there is nothing to warn about, so the sentence never appears empty. */
+export const legacyClosedSentence = (routing: any): string | null => {
+  const legacy = legacyClosedAction(routing);
+  if (!legacy) return null;
+  return legacy.exact
+    ? `Until the next release, closed-hours calls go to ${legacy.where}.`
+    : `Until the next release, closed-hours calls go to ${legacy.where} — the older setting the call switch still reads holds one destination, so the rest of what you have set here takes effect only once that release is installed.`;
 };

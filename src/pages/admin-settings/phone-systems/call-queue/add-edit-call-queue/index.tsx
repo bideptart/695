@@ -617,7 +617,12 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
     if (closedHours.writesRoutingOptions && c13) {
       (settings as any).routing_options = c13;
       if (closedHours.writesLegacyAction) {
-        const legacy = legacyActionFromRouting(c13);
+        /* N3: the block just rebuilt above, so `personal` and any other key the
+           dual-write does not own survive it. */
+        const legacy = legacyActionFromRouting(
+          c13,
+          (settings as any)?.operational_hours?.closed_hour_action,
+        );
         if (legacy) {
           (settings as any).operational_hours = {
             ...(settings as any).operational_hours,

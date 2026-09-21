@@ -433,7 +433,17 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
       : null;
     /* Dual-write, so rolling the switch patch back cannot leave this group
        with no closed-hours behaviour at all. */
-    const c13Legacy = c13 && closedHours.writesLegacyAction ? legacyActionFromRouting(c13) : null;
+    const legacyClosed = {
+      type: settings?.operational_hours?.closed_hour_action?.type?.value,
+      value: settings?.operational_hours?.closed_hour_action?.value?.value,
+      enabled: settings?.operational_hours?.closed_hour_action?.enabled,
+      personal: settings?.operational_hours?.closed_hour_action?.personal,
+      type_label: settings?.operational_hours?.closed_hour_action?.type?.label,
+      value_label: settings?.operational_hours?.closed_hour_action?.value?.label,
+    };
+    /* N3: built over the block above, so `personal` survives the dual-write. */
+    const c13Legacy =
+      c13 && closedHours.writesLegacyAction ? legacyActionFromRouting(c13, legacyClosed) : null;
     const payload = {
       site: JSON.stringify(site),
       forward_call_actions: {
@@ -444,14 +454,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
             ? getHolidaysPayload(settings?.operational_hours.holidays)
             : [],
           regional: settings?.operational_hours?.regional,
-          closed_hour_action: c13Legacy || {
-            type: settings?.operational_hours?.closed_hour_action?.type?.value,
-            value: settings?.operational_hours?.closed_hour_action?.value?.value,
-            enabled: settings?.operational_hours?.closed_hour_action?.enabled,
-            personal: settings?.operational_hours?.closed_hour_action?.personal,
-            type_label: settings?.operational_hours?.closed_hour_action?.type?.label,
-            value_label: settings?.operational_hours?.closed_hour_action?.value?.label,
-          },
+          closed_hour_action: c13Legacy || legacyClosed,
         },
         /* Omitted entirely when the admin has set neither side, so a group that
            never opens this screen is stored exactly as it is today. */

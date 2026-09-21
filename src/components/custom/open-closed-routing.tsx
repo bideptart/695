@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import {
   ROUTING_OPTIONS_PENDING_LABEL,
   ROUTING_OPTIONS_PENDING_NOTE,
+  legacyClosedSentence,
 } from '@/lib/routing-capability';
 import {
   DEFAULT_RING_STRATEGY,
@@ -226,6 +227,7 @@ const OpenClosedRouting = (rawProps: OpenClosedRoutingProps) => {
   const open = half(props.value?.open);
   const closed = half(props.value?.closed);
   const followOpen = props.value?.holidays_follow === 'open';
+  const legacySentence = legacyClosedSentence(props.value);
 
   const emit = (patch: Partial<RoutingOptions>) => {
     if (props.disabled) return;
@@ -269,6 +271,16 @@ const OpenClosedRouting = (rawProps: OpenClosedRoutingProps) => {
         <span className="font-semibold text-gray-900">What happens when we are closed.</span>{' '}
         {describeClosed(props.value)}
       </div>
+
+      {/* N2: the older field the switch still reads holds one destination. */}
+      {!props.readOnly && legacySentence ? (
+        <div
+          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700"
+          data-testid="open-closed-routing-legacy-fallback"
+        >
+          {legacySentence}
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-4 md:flex-row">
         <Column

@@ -603,8 +603,13 @@ const OfficePolicy = () => {
                        dual-write keeps the field the switch reads today in
                        step, so a rollback strands nobody. */
                     if (!closedHours.writesRoutingOptions) return;
+                    /* N3: over the stored block, so `personal` and any other
+                       key the dual-write does not own survive it. */
                     const legacy = closedHours.writesLegacyAction
-                      ? legacyActionFromRouting(next)
+                      ? legacyActionFromRouting(
+                          next,
+                          settings?.operational_hours?.closed_hour_action,
+                        )
                       : null;
                     setValue(
                       'settings',
