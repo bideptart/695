@@ -4,7 +4,12 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { Button } from '@/components/ui/button';
 import RoleModal from './role-dialog';
 import RegionalModal from './regional-dialog';
-import { COMPANY_LOCK_WORDING, useCompanyPolicy, type PolicyField } from '@/lib/company-policy';
+import {
+  COMPANY_LOCK_WORDING,
+  POLICY_FIELDS,
+  useCompanyPolicy,
+  type PolicyField,
+} from '@/lib/company-policy';
 import VoiceMailConfigureModal from './voicemail-dialog';
 import AutomaticCallRecordingModal from './automatic-call-recording';
 import DisplayNumberModal from './display-number-dialog';
@@ -84,8 +89,14 @@ export const getWeeklyScheduleName = (obj: WeeklySchedule = {}): string =>
 /* The banner at the top of the page says a company rule is in force; this says which
    control it is on. Without it a greyed-out button is indistinguishable from a broken
    one, and the person has no way to tell which of the two they are looking at. */
-const CompanyLockNote: FC<{ show: boolean }> = ({ show }) =>
-  show ? <p className="text-xs text-gray-500">{COMPANY_LOCK_WORDING}</p> : null;
+/* `wording` names the tier that actually locked it — company or office. They are
+   changed by different administrators, so one shared sentence sends half the
+   people who read it to the wrong person. Falls back to the company wording so
+   an older caller that passes no wording behaves exactly as it did. */
+const CompanyLockNote: FC<{ show: boolean; wording?: string }> = ({ show, wording }) =>
+  show ? (
+    <p className="text-xs text-gray-500">{wording || COMPANY_LOCK_WORDING}</p>
+  ) : null;
 
 const CommonSettingPermission: FC<any> = ({
   data,
@@ -153,6 +164,17 @@ const CommonSettingPermission: FC<any> = ({
      says so in its own words, and should not borrow this wording. */
   const isCompanyLocked = (field: PolicyField): boolean =>
     isOwnSettingsPage && companyPolicy.isActive && !canEditField(field);
+
+  /* Which tiers have actually locked something on THIS screen, so the banner can
+     name the right menu. A lock on a field this screen does not draw must not
+     change the wording of a banner about the fields it does. */
+  const lockedTiers: string[] = Array.from(
+    new Set(
+      (Object.keys(POLICY_FIELDS) as PolicyField[])
+        .map((field) => (isCompanyLocked(field) ? companyPolicy.lockedBy(field) : null))
+        .filter((tier): tier is 'company' | 'office' => tier !== null),
+    ),
+  );
 
   /* Only the settings this screen actually shows count, so the notice does not
      appear because of a locked field that lives on a different page. */
@@ -284,8 +306,29 @@ const CommonSettingPermission: FC<any> = ({
             than in a support ticket. Shown only when something is actually locked. */}
         {isOwnSettingsPage && companyPolicy.isActive && hasCompanyLockedFields && (
           <div className="rounded-md border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700">
-            Some settings below are greyed out because they are set for everyone by your company. An
-            administrator can change them under <strong>Company → Company Rules</strong>.
+            {/* A lock can come from the company OR from this person's office, and the
+                two are changed by different administrators under different menus.
+                The banner names whichever is actually in force here; each greyed-out
+                control repeats it beside itself. */}
+            {lockedTiers.includes('office') && !lockedTiers.includes('company') ? (
+              <>
+                Some settings below are greyed out because they are set for everyone in your office.
+                An administrator can change them under{' '}
+                <strong>Company → Locations → Policies</strong>.
+              </>
+            ) : lockedTiers.includes('office') ? (
+              <>
+                Some settings below are greyed out because they are set for everyone by your company
+                or your office. An administrator can change them under{' '}
+                <strong>Company → Company Rules</strong> or{' '}
+                <strong>Company → Locations → Policies</strong>.
+              </>
+            ) : (
+              <>
+                Some settings below are greyed out because they are set for everyone by your company.
+                An administrator can change them under <strong>Company → Company Rules</strong>.
+              </>
+            )}
           </div>
         )}
         {/* 'panel': one bordered `.mcm-setcard` group instead of a grid of
@@ -347,7 +390,7 @@ const CommonSettingPermission: FC<any> = ({
                     : ''}
                   {/* : 'Regional settings are not configured.'} */}
                 </p>
-                <CompanyLockNote show={isCompanyLocked('regional')} />
+                <CompanyLockNote show={isCompanyLocked('regional')} wording={companyPolicy.lockWording('regional')} />
               </div>
               <Button
                 type="button"
@@ -380,7 +423,7 @@ const CommonSettingPermission: FC<any> = ({
                           .join(', ')
                       : 'Voicemail settings are not configured.'}
                   </p>
-                  <CompanyLockNote show={isCompanyLocked('voicemail')} />
+                  <CompanyLockNote show={isCompanyLocked('voicemail')} wording={companyPolicy.lockWording('voicemail')} />
                 </div>
                 <Button
                   type="button"
@@ -430,7 +473,7 @@ const CommonSettingPermission: FC<any> = ({
                           : getWeeklyScheduleName(operational_hours?.value)}
                     </p>
                   )}
-                  <CompanyLockNote show={isCompanyLocked('business_hours')} />
+                  <CompanyLockNote show={isCompanyLocked('business_hours')} wording={companyPolicy.lockWording('business_hours')} />
                 </div>
                 <Button
                   type="button"
@@ -459,7 +502,7 @@ const CommonSettingPermission: FC<any> = ({
                         ? `${recording?.automatic?.enabled ? 'Automatic' : ''} ${recording?.automatic?.enabled && recording?.on_demand?.enabled ? '&' : ''} ${recording?.on_demand?.enabled ? 'On Demand' : ''} call recording is enabled.`
                         : 'Automatic & on demand call recording is disabled.'}
                     </p>
-                    <CompanyLockNote show={isCompanyLocked('recording')} />
+                    <CompanyLockNote show={isCompanyLocked('recording')} wording={companyPolicy.lockWording('recording')} />
                   </div>
                   <Button
                     type="button"
@@ -487,7 +530,7 @@ const CommonSettingPermission: FC<any> = ({
                         Automatic transcription is{' '}
                         {readToggle('settings.transcription') ? 'enabled' : 'disabled'}.
                       </p>
-                      <CompanyLockNote show={isCompanyLocked('transcription')} />
+                      <CompanyLockNote show={isCompanyLocked('transcription')} wording={companyPolicy.lockWording('transcription')} />
                     </div>
                     <Switch
                       checked={readToggle('settings.transcription')}
@@ -513,7 +556,7 @@ const CommonSettingPermission: FC<any> = ({
                         {/* AI Call Monitoring is{' '}
                     {watch('settings.ai_call_monitoring') ? 'enabled' : 'disabled'}. */}
                       </p>
-                      <CompanyLockNote show={isCompanyLocked('ai_call_monitoring')} />
+                      <CompanyLockNote show={isCompanyLocked('ai_call_monitoring')} wording={companyPolicy.lockWording('ai_call_monitoring')} />
                     </div>
                     <Switch
                       checked={readToggle('settings.ai_call_monitoring')}
@@ -548,7 +591,7 @@ const CommonSettingPermission: FC<any> = ({
                       ? 'Display number is not configured'
                       : `Masking is ${display_number?.masking?.type?.label?.toLowerCase()} with ${display_number?.masking?.value} `}
                   </p>
-                  <CompanyLockNote show={isCompanyLocked('display_number')} />
+                  <CompanyLockNote show={isCompanyLocked('display_number')} wording={companyPolicy.lockWording('display_number')} />
                 </div>
                 <Button
                   type="button"
