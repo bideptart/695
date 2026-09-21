@@ -740,3 +740,24 @@ that disproved them. Rows carrying no Evidence cell are still stated at their
 *reported* state and remain untested. Every row above is therefore stated at its
 *reported* state, and Phase 0 row P0-6 exists precisely to fix that for the
 inherited rows. Treat anything without an Evidence cell as OPEN.
+
+---
+
+## Platform account (PA) — claimed by Claude, 21 Sep 2026
+
+Builds `docs/SUPERADMIN-HANDOVER-PACK.md`. Contracts and lane split:
+`docs/PLATFORM-ACCOUNT-BUILD-PLAN-2026-09-21.md`. Claude builds; Codex or the
+Auditor reviews. 181 is read-only for every lane. Nothing here is deployed.
+
+| # | Item | Owner | State | Evidence |
+|---|---|---|---|---|
+| PA-1 | platform-api skeleton + platform identity (keys, roles, grants, scope, MFA, audit, approvals, impersonation) | Claude / security-engineer | OPEN | |
+| PA-2 | default-api admin gate over the 128 admin routes; D-1 unauthenticated route; D-4 auto-recharge replay | Claude / fullstack-engineer | OPEN | |
+| PA-3 | Switch refuses suspended / restricted / empty-wallet companies; emergency numbers first and never refused | Claude / voip-engineer | OPEN | |
+| PA-4 | Metering scripts under version control; carrier kept; inbound and message meters; cost rows; per-company charging | Claude / fullstack-engineer | OPEN | |
+| PA-5 | Reconciliation table: branches, bundles, staged patches — live / superseded / wanted | Claude / auditor | OPEN | |
+| PA-6 | Cost, price book, plan and rate versions, bulk rate import | Claude | OPEN | |
+| PA-7 | Invoices, dunning ladder, credits with approval, revenue metrics | Claude | OPEN | |
+| PA-8 | Rollup reporting, support console, fraud alerts, compliance, provisioning state machine | Claude | OPEN | |
+| PA-9 | Console screens for all of the above; D-2 sign-out on 401; D-5; D-6 | Claude / ui-engineer | OPEN | |
+| PA-10 | Security, load and stress harness on a staging stack that is not 181 | Claude / security-engineer + auditor | OPEN | |
