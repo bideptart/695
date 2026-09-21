@@ -131,6 +131,7 @@ code taken from the command and read out of a redirected file, never through a
 pipe. Measured on this tree, 21 Sep 2026:
 
 ```
+PHASE 3
 prove-deploy-chains.sh = 0   227 checks, 0 failures
 npm run test:core      = 0
 npx tsc -b --force     = 0
@@ -140,6 +141,28 @@ npx vite build --mode unified --outDir <scratch> = 0   5818 modules, 46.72s
 npx playwright test --project=mocked            = 0   16 passed (1.6m)
 bash scripts/scan-for-secrets.sh                = 0
 ```
+
+Re-measured on the phase-4 tree, host **215**, every code read out of a
+redirected file and never through a pipe:
+
+```
+PHASE 4                                          tip e2456a64
+bash scripts/prove-deploy-chains.sh  = 0   233 checks, 0 failures, 42 rollbacks
+node tests/bundle-twin-drift-test.cjs = 0   20 pairs, 16 bundles, 9 passed
+npm run test:core                    = 0   231 registrations + 28 backend-patch
+                                           suites, four of them new in phase 4
+npx tsc -b --force                   = 0
+  planted control                    = 1   src/lib/__compiler-reality-check.ts(2,7): error TS2322
+npx eslint .                         = 0   101 problems (0 errors, 101 warnings)
+npx vite build --mode unified                    = 0   (local dist, for the browser suite)
+npx vite build --mode unified --outDir <scratch> = 0   5818 modules, 54.87s
+npx playwright test --project=mocked             = 0   16 passed (1.6m)
+bash scripts/scan-for-secrets.sh                 = 0   its own planted controls fired
+```
+
+The planted-error control was again a **scratch file under `src/lib/` deleted
+immediately afterwards**; it is not in the repository and the working tree is
+clean.
 
 The planted-error control was a **scratch file under `src/lib/` deleted
 immediately afterwards**; it is not in the repository, and the working tree is
