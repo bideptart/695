@@ -57,6 +57,11 @@ type ConferenceMember = {
   start_time?: string | number | null;
   left?: string | null;
   is_owner?: boolean;
+  /* Present ONLY once esl-manager carries the conference-controls patch - it
+     adds both keys to every member of the roster payload. Their presence is how
+     this screen knows the switch can act on a mute or a hold. */
+  muted?: boolean;
+  held?: boolean;
 };
 
 /* Matches the browser-side ceiling the merge list enforces. Shown rather than
@@ -146,6 +151,25 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
 
   if (!session?.conferenceData || !present.length) return null;
 
+  /* SELF-ACTIVATING. Mute and hold for one person need two backend patches
+     (backend-patches/conference-controls). Until they are installed, pressing
+     these would send an event nothing listens for - a control that looks live
+     and does nothing. So they stay greyed, with the reason, until the roster
+     itself proves the backend is there: the patched esl-manager stamps `muted`
+     on every member, and an unpatched one never does. No flag to flip, no second
+     frontend deploy, and no moment where the screen lies. */
+  const controlsLive = present.some((m) => Object.prototype.hasOwnProperty.call(m || {}, 'muted'));
+
+  const control = (m: ConferenceMember, action: 'mute' | 'unmute' | 'hold' | 'unhold') => {
+    const uniqueId = String(m?.uniqueId || '').trim();
+    if (!uniqueId || !socketEventsManager || !controlsLive) return;
+    /* Tenant and requester are NOT sent: socket-api stamps both from the
+       verified token and overwrites anything put here. */
+    socketEventsManager.emit('conf-member-control', {
+      data: { confId: conferenceId, uniqueId, action, type: 'conf-member-control' },
+    });
+  };
+
   const drop = (m: ConferenceMember) => {
     const uniqueId = String(m?.uniqueId || '').trim();
     if (!uniqueId || !socketEventsManager) return;
@@ -211,19 +235,39 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
             <span className="console-participant-actions">
               <button
                 type="button"
-                className="console-participant-btn"
-                disabled
-                title="Muting one person on the call is not built yet. Mute on the bar mutes you, not them."
+                className={`console-participant-btn${m?.muted ? ' on' : ''}`}
+                disabled={!controlsLive || mine || Boolean(m?.held)}
+                title={
+                  !controlsLive
+                    ? 'Muting one person is not installed on the switch yet. Mute on the bar mutes you, not them.'
+                    : mine
+                      ? 'Use Mute on the bar for your own microphone'
+                      : m?.held
+                        ? `${name} is on hold, which already mutes them`
+                        : m?.muted
+                          ? `Unmute ${name}`
+                          : `Mute ${name} - nobody on the call will hear them`
+                }
+                onClick={() => control(m, m?.muted ? 'unmute' : 'mute')}
               >
-                <Ic n="micoff" size={13} />
+                <Ic n={m?.muted ? 'micoff' : 'mic'} size={13} />
               </button>
               <button
                 type="button"
-                className="console-participant-btn"
-                disabled
-                title="Holding one person on the call is not built yet. Hold on the bar holds your own call."
+                className={`console-participant-btn${m?.held ? ' on' : ''}`}
+                disabled={!controlsLive || mine}
+                title={
+                  !controlsLive
+                    ? 'Holding one person is not installed on the switch yet. Hold on the bar holds your own call.'
+                    : mine
+                      ? 'Use Hold on the bar for your own call'
+                      : m?.held
+                        ? `Bring ${name} back into the call`
+                        : `Hold ${name} - they hear SILENCE, not music, and cannot be heard`
+                }
+                onClick={() => control(m, m?.held ? 'unhold' : 'hold')}
               >
-                <Ic n="pause" size={13} />
+                <Ic n={m?.held ? 'play' : 'pause'} size={13} />
               </button>
               {mine ? null : (
                 <button
@@ -249,7 +293,9 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
       })}
 
       <p className="console-participants-note">
-        Mute and hold for one person are not built yet — they need the switch. Drop works now.
+        {controlsLive
+          ? 'Hold puts one person in silence: they hear nothing and cannot be heard. There is no hold music for a single participant yet.'
+          : 'Mute and hold for one person are waiting on the switch — the buttons switch themselves on once it is installed. Drop works now.'}
       </p>
     </div>
   );

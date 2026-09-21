@@ -367,3 +367,11 @@
 .mcm-console.mcm-console-embed .console-add {
   margin-top: 0;
 }
+
+/* A participant who IS muted or held: the button stays lit, so the state is
+   readable from across the desk rather than only in a tooltip. */
+.mcm-console .console-participant-btn.on {
+  background: var(--hold);
+  border-color: var(--hold);
+  color: #fff;
+}
