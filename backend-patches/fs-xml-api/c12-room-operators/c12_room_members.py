@@ -3,10 +3,10 @@
 # WHAT ALREADY WORKS, AND HOW THAT WAS ESTABLISHED
 #
 # Read on 181 from /opt/fs-xml-api-1.2.5/dialplan_service.py, 21 Sep 2026:
-#   department_bridge_target (line 3214) builds one leg per member EXTENSION
+#   department_bridge_target (line 3213 on 21 Sep 2026; anchored by text, never by line) builds one leg per member EXTENSION
 #     through person_bridge_legs.
-#   person_bridge_legs (line 4011) = "user/<ext>_web@<domain>" plus desk_legs.
-#   desk_logins (line 3943) selects sip_devices on
+#   person_bridge_legs (line 4117 on 21 Sep 2026) = "user/<ext>_web@<domain>" plus desk_legs.
+#   desk_logins (line 4050 on 21 Sep 2026) selects sip_devices on
 #     "sip_username = <ext> OR sip_username LIKE <ext>\_p%".
 # A room phone's SIP login is exactly "<ext>_p<n>" (default-api
 # src/lib/sipDeviceLogic.ts). So a room's extension placed in a group's member

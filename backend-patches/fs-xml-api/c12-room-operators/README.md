@@ -12,13 +12,17 @@ the live file, taken read-only.
 ## The question the spec said to answer first: will it actually ring?
 
 Yes — and most of it already does. Read on **181** from
-`/opt/fs-xml-api-1.2.5/dialplan_service.py`, 21 September 2026:
+`/opt/fs-xml-api-1.2.5/dialplan_service.py`, 21 September 2026 at 14:18 UTC,
+md5 `22be917025c0fb7b5d84f815a3f76630`. **Line numbers are given for reading,
+not for patching** — this package anchors on text, and the numbers below moved
+once already today when another session edited the file at 14:02 UTC:
 
 | Where | What it does |
 |---|---|
-| `department_bridge_target`, line 3214 | builds one leg per member **extension** through `person_bridge_legs` |
-| `person_bridge_legs`, line 4011 | `user/<ext>_web@<domain>` **plus** `desk_legs` |
-| `desk_logins`, line 3943 | selects `sip_devices` on `sip_username = <ext> OR sip_username LIKE <ext>\_p%` |
+| `department_bridge_target`, line 3213 | builds one leg per member **extension** through `person_bridge_legs` |
+| `person_bridge_legs`, line 4117 | `user/<ext>_web@<domain>` **plus** `desk_legs` |
+| `desk_logins`, line 4050 | selects `sip_devices` on `sip_username = <ext> OR sip_username LIKE <ext>\_p%` |
+| `desk_legs`, line 4096 | the legs a registered handset answers on |
 
 A room is a `sip_devices` row with `user_uuid` NULL (default-api
 `src/lib/sipDeviceLogic.ts:566`) and its SIP login is exactly `<ext>_p<n>`.
@@ -68,18 +72,49 @@ Two exact-text anchors, each of which must appear exactly once; refuses
 otherwise. `py_compile` after writing, with the backup put back on failure. It
 does **not** restart `fs-xml-api` — that is a deploy.
 
-### Rehearsal, 21 September 2026
+### Rehearsal, re-cut 21 September 2026 at 14:43 UTC
 
-Against a read-only copy of the live file
-(md5 `390acb4386a1696ad8fb7ade24bd4449`), applied on top of
-`../c12-caller-id-name/`:
+**The pins below moved once already today.** This package was first measured
+against `390acb4386a1696ad8fb7ade24bd4449`, the 20 September file. At 14:02 UTC
+on 21 September another session, not part of this programme, applied three
+unrelated patches to `dialplan_service.py` on 181 and restarted `fs-xml-api`.
+Everything here is re-derived against today's bytes,
+md5 `22be917025c0fb7b5d84f815a3f76630`, 310,231 bytes.
+
+**The two anchors were re-derived BY CONTENT.** Each must occur exactly once in
+the live file:
+
+| Anchor | Occurrences today |
+|---|---|
+| `_site_caller_id_cache = {}` (the import anchor) | **1** |
+| `    per_member = [person_bridge_legs(company_uuid, ext, domain) for ext in order]` | **1** |
+| *CONTROL* `def c12_no_such_function(` | **0** |
+| *CONTROL* `per_member = [c12_not_here` | **0** |
+
+Two controls, because a count of 1 proves nothing unless the same counter
+returns 0 for something genuinely absent.
+
+Full lifecycle on **215**, against a local copy of today's bytes, applied on top
+of `../c12-caller-id-name/`:
 
 ```
---apply          md5 -> f114084365336386d73a53db394eb7b2, py_compile passed
---apply again    "already patched ... nothing to do"
---rollback       md5 -> d73e84e51569b28416e03abb4315d71e (caller-id-name only)
-then the other   md5 -> 390acb4386a1696ad8fb7ade24bd4449 (the original, exactly)
+start            md5 22be917025c0fb7b5d84f815a3f76630
+caller-id-name   md5 -> 588efc1776e44446f28479cfc9829bff
+--apply (this)   md5 -> f3e2cf4be1306e5885cf859f61f957a8, py_compile passed
+--apply again    "already patched ... nothing to do", byte-identical
+--rollback       md5 -> 588efc1776e44446f28479cfc9829bff (caller-id-name only)
+then the other   md5 -> 22be917025c0fb7b5d84f815a3f76630 (the original, exactly)
+--rollback again REFUSED, exit 3
 ```
+
+**These pins will move again, and re-cutting them on the day of deploy is the
+release-engineering step, not this package's claim.** The chain with the other
+switch packages is the table in
+`backend-patches/switch/c14-switch-policy-parity/README.md` §1.1:
+`22be9170` -> C4 `871cb888` -> C13 `4fee6366` -> C14 `688521d7` -> C12
+caller-id-name `d18eeec8` -> **C12 room-operators `6b1ccf67`**. That lane
+re-counted every switch package's anchors by content against the same bytes and
+records both C12 packages as still fitting.
 
 ## The half that is NOT in this package
 
