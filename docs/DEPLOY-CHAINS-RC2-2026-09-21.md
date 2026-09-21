@@ -69,15 +69,36 @@ release. `systemctl restart fs-xml-api`, **once, after the last hop.**
 | 1 | `switch/c4-office-hours-resolved` | `patch_office_hours_resolved.py <file> --apply` | `390acb43`, **`22be9170`** | `871cb888` |
 | 2 | `switch/c13-open-closed-routing` | `patch_routing_options.py <file> --apply` | `38cbc837`, **`871cb888`** | `4fee6366` |
 | 3 | `switch/c14-switch-policy-parity` | `patch_switch_policy_parity.py --root <dir> --apply` | `4fee6366` | `688521d7` |
-| 4 | `fs-xml-api/c12-caller-id-name` | `apply-c12-caller-id-name.py --target <file> --apply` | anchor-matched, **no pin** | `45e23146` |
-| 5 | `fs-xml-api/c12-room-operators` | `apply-c12-room-operators.py --target <file> --apply` | anchor-matched, **no pin** | `d8f3d6b2` |
-| 6 | `c10-voicemail-levels` group mailbox | `patch_fs_xml_api_group_mailbox.py --root <dir> --apply` | `390acb43`, **`d8f3d6b2`** | `9f878eb3` |
+| **3.5** | `c10-voicemail-levels` group mailbox | `patch_fs_xml_api_group_mailbox.py --root <dir> --apply` | `22be9170` pinned, **`688521d7` via `--accept-md5`** | `996deef8` |
+| 4 | `fs-xml-api/c12-caller-id-name` | `apply-c12-caller-id-name.py --target <file> --apply` | anchor-matched, **no pin** | `f3d8c2f8` |
+| 5 | `fs-xml-api/c12-room-operators` | `apply-c12-room-operators.py --target <file> --apply` | anchor-matched, **no pin** | `477f0b95` |
 
-Hop 6 also installs `group_mailbox.py`, md5 `5ba26a208410abab84eed735f340877c`.
+Hop 3.5 also installs `group_mailbox.py`, md5 `5ba26a208410abab84eed735f340877c`.
 
 **Markers**, in order: `MCM_C4_OFFICE_HOURS` · `MCM_C13_ROUTING_OPTIONS` ·
-`MCM_C14_SWITCH_POLICY_PARITY` · the C12 caller-ID-name marker · the C12
-room-members marker · `MCM_C10_GROUP_MAILBOX`.
+`MCM_C14_SWITCH_POLICY_PARITY` · `MCM_C10_GROUP_MAILBOX` · the C12
+caller-ID-name marker · the C12 room-members marker.
+
+> **C10 goes at 3.5, not last.** `build/c10-audit-fixes-20260921` re-cut its own
+> patcher by content against today's live bytes and made it **REQUIRE**
+> `MCM_C14_SWITCH_POLICY_PARITY` (exit 3 without it): C14's edit 3 is what puts
+> the `voicemail` key on the department record, and applying C10 before it would
+> be an edit that reads a key nothing writes. An earlier ordering in this
+> document put C10 last and measured `9f878eb3`; **that number is superseded.**
+
+> **The two C12 post-md5s in their own READMEs are wrong for this chain.**
+> `c12-caller-id-name/README.md` records `588efc17` and
+> `c14-switch-policy-parity/README.md` records `d18eeec8`; `c12-room-operators`
+> records `f3e2cf4b` / `6b1ccf67`. All four were measured **without C10 in
+> front**. Measured here with C10 at 3.5 they are **`f3d8c2f8`** and
+> **`477f0b95`**. Neither package pins an md5 at apply — both are anchor-matched
+> and verify md5 only at rollback — so nothing refuses over this. It is a
+> documentation correction, and the READMEs still carry the old numbers.
+
+> **Rolling C10 back needs the PREVIOUS step's post-md5, not the current one.**
+> `--rollback --accept-md5 688521d7…` (what the backup holds) exits 0 and
+> restores exactly; passing the file's current `996deef8…` exits 3 and moves
+> nothing. Correct behaviour, easy to get wrong under pressure.
 
 **The order is enforced by the packages, not by this document.** With a pristine
 file, `c13 --check` exits **3** ("C4's marker is absent") and `c14 --check`
@@ -88,12 +109,17 @@ exits **3** naming both missing predecessors. Both refusals were exercised.
 - **Dry run writes nothing.** The whole-tree fingerprint (md5 of the sorted md5s
   of every file under the replica) is identical before and after dry-running
   c4, c13 and c14.
-- **Forward, with no `--accept-md5` anywhere**: all six hops exit 0 and produce
-  exactly the md5s above.
+- **Forward**: all six hops exit 0 and produce exactly the md5s above. C4 and
+  C13 need no flag at all after the re-cut below; C10 and C14 take the previous
+  step's printed hash with `--accept-md5`, which is what their own headers say
+  to do.
 - **Idempotent**: all six run a second time, whole-tree fingerprint unchanged.
-- `python3 -m py_compile` on the result: **exit 0**.
-- **Rollback in exact reverse** (6→5→4→3→2→1): all six exit 0 and `cmp` reports
-  the replica **byte-for-byte identical to today's live file**.
+- `python3 -m py_compile` on the result and on `group_mailbox.py`: **exit 0**.
+- **Rollback in exact reverse** (5→4→3.5→3→2→1): all six exit 0 and `cmp`
+  reports the replica **byte-for-byte identical to today's live file**.
+- C10's own `exercise/run-switch-chain.sh` reproduces hops 1–3.5 **independently
+  of this replay**, including a foreign file exiting 3 and a missing C14 marker
+  exiting 3. Two sessions, same seven numbers.
 
 ### Pins re-cut for this release, and why
 
@@ -101,7 +127,7 @@ exits **3** naming both missing predecessors. Both refusals were exercised.
 |---|---|---|---|
 | `c4` | `("390acb43",)` | `("390acb43", "22be9170")` | the single pin was the 20 Sep rescue copy; 181 has moved twice since |
 | `c13` | `("38cbc837",)` | `("38cbc837", "871cb888")` | its pin was c4's post-md5 **from the old base** |
-| `c10` group mailbox | `KNOWN_MD5 = "390acb43"`, **no escape hatch** | `KNOWN_MD5S = ("390acb43", "d8f3d6b2")` **+ `--accept-md5`** | C14's own README recorded that this package "CANNOT be applied today at all". It can now |
+| `c10` group mailbox | `KNOWN_MD5 = "390acb43"`, **no escape hatch** | `KNOWN_MD5 = "22be9170"` **+ `--accept-md5` + `REQUIRED_MARKERS`** | C14's README recorded that this package "CANNOT be applied today at all". Re-cut twice: once here, then **superseded by `build/c10-audit-fixes-20260921`**, whose version is the one that shipped — it also gates on the C14 marker, which this one did not |
 | `c14` | `KNOWN_MD5 = "4fee6366"` | unchanged | its lane had already cut it for today's bytes |
 
 The `--accept-md5` flag added to the C10 patcher **adds** to the set for one
