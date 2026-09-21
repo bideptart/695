@@ -138,7 +138,15 @@ export interface ScopeCounts {
   chose: number;
   /** People a lock at another level puts out of reach. */
   lockedElsewhere: number;
-  /** Everybody the count was taken over. */
+  /**
+   * RE-AUDIT R-8. People a write would not actually reach, by reason. They are
+   * NOT in `neverChose` or `chose`, because counting somebody who cannot sign
+   * in as "they will follow this" is what made the admin type an inflated
+   * number. On 181 on 21 Sep 2026 this was 11 of 150 live users: 139 ACTIVE,
+   * 9 INACTIVE, 1 SUSPENDED, 1 PENDING.
+   */
+  excluded: { invited: number; suspended: number; inactive: number; other: number };
+  /** Everybody the count was taken over, including the excluded. */
   total: number;
 }
 
@@ -159,6 +167,34 @@ const settingsOf = (person: any): any => {
 const uuidOf = (person: any): string => {
   const stored = person?.user_info || person || {};
   return String(person?.uuid ?? stored?.uuid ?? '');
+};
+
+/**
+ * RE-AUDIT R-8. Whether a write would actually reach this person.
+ *
+ * `/api/user/list` builds `const where = { company_uuid }` and no status clause
+ * (`UserController.js:518` on 181), so the list the dialog is handed carries
+ * suspended, inactive and never-accepted people. Soft-deleted rows are already
+ * excluded, because the model is `paranoid`.
+ *
+ * Returns `null` when the person will be written, or the reason they will not.
+ * The reason is kept rather than a boolean so the screen can say "3 invited
+ * people will follow this when they join" instead of silently dropping them —
+ * an admin who is not told why a number moved goes looking for a bug.
+ *
+ * The server re-counts the same way and refuses a mismatch with 409, so this
+ * being wrong shows up as a refusal rather than as the wrong people changed.
+ */
+export type ExclusionReason = 'invited' | 'suspended' | 'inactive' | 'other';
+
+export const exclusionFor = (person: any): ExclusionReason | null => {
+  const stored = person?.user_info || person || {};
+  const status = String(person?.status ?? stored?.status ?? 'ACTIVE').trim().toUpperCase();
+  if (status === 'ACTIVE' || status === '') return null;
+  if (status === 'PENDING' || status === 'INVITED') return 'invited';
+  if (status === 'SUSPENDED') return 'suspended';
+  if (status === 'INACTIVE') return 'inactive';
+  return 'other';
 };
 
 /**
@@ -204,8 +240,16 @@ export const countByScope = ({
   let neverChose = 0;
   let chose = 0;
   let lockedElsewhere = 0;
+  const excluded = { invited: 0, suspended: 0, inactive: 0, other: 0 };
 
   rows.forEach((person) => {
+    /* R-8, and it is asked FIRST. Somebody a write cannot reach is not somebody
+       the rule "applies to", whatever their settings say. */
+    const reason = exclusionFor(person);
+    if (reason) {
+      excluded[reason] += 1;
+      return;
+    }
     const settings = settingsOf(person);
     const office = officeSettingsByPerson[uuidOf(person)] ?? null;
 
@@ -220,7 +264,7 @@ export const countByScope = ({
     else neverChose += 1;
   });
 
-  return { neverChose, chose, lockedElsewhere, total: rows.length };
+  return { neverChose, chose, lockedElsewhere, excluded, total: rows.length };
 };
 
 /** The live-count sentence, in the owner's own words. */
@@ -234,6 +278,21 @@ export const describeCounts = (counts: ScopeCounts): string => {
     parts.push(
       `${people(counts.lockedElsewhere)} are governed by their office and are not affected.`,
     );
+  }
+  /* R-8. Named separately, in the order that matters to an admin: the invited
+     ones WILL get it eventually, which is a different fact from the other two. */
+  /* A hand-built counts object from an older caller has no `excluded`, and a
+     sentence generator is the wrong place to throw. */
+  const { invited, suspended, inactive, other } =
+    counts.excluded ?? { invited: 0, suspended: 0, inactive: 0, other: 0 };
+  if (invited > 0) {
+    parts.push(
+      `${people(invited)} ${invited === 1 ? 'has' : 'have'} been invited and ${invited === 1 ? 'has' : 'have'} not joined yet — they will follow this when they join.`,
+    );
+  }
+  const dormant = suspended + inactive + other;
+  if (dormant > 0) {
+    parts.push(`${people(dormant)} cannot sign in at the moment and are not counted.`);
   }
   return parts.join(' ');
 };
@@ -286,8 +345,15 @@ export const planApplyScope = ({
 
   /* Anybody an office lock puts out of reach is removed before planning, not
      filtered out of the result: a plan that built a payload for them and then
-     dropped it is one refactor away from sending it. */
+     dropped it is one refactor away from sending it.
+
+     RE-AUDIT R-8. The same is now true of anybody a write would not reach — a
+     suspended, inactive or never-accepted person. They were being counted AND
+     planned, so the number the admin typed to confirm included people the
+     change could not affect. Removed here for the same reason: the plan must
+     not hold a payload it does not mean to send. */
   const reachable = rows.filter((person) =>
+    exclusionFor(person) === null &&
     fields.some(
       (field) =>
         !lockedAtAnotherLevel(
@@ -403,35 +469,86 @@ export const confirmationAccepted = (plan: ScopePlan, typed: string): boolean =>
 
 /* ---- The request, and what to do when the server cannot run it ---------- */
 
+/**
+ * RE-AUDIT R-5 and R-4. The body NAMES a rule. It never carries one, and it
+ * never carries a list of people.
+ *
+ * The old body sent `fields[]` and `people[{uuid, settings}]`, and the server
+ * wrote the settings it was handed to the people it was named. The re-auditor
+ * pushed `{value:"none", sneaked:"yes"}` onto a colleague's record while the
+ * company's own record said `{value:"all"}`, and an office admin from site A
+ * changed somebody in site B. Both halves came from the browser, so both halves
+ * are gone: the server re-reads the stored rule for the value and builds the
+ * target set from the caller's own admin scope. A body carrying any key not on
+ * this interface is refused with 422 rather than ignored, so a stale browser
+ * fails loudly instead of appearing to work.
+ */
 export interface ApplyScopeRequest {
   scope: ApplyScope;
   level: ApplyLevel;
-  fields: ApplyPushField[];
+  /** Present only for an office run, and refused on a company run. */
+  office_uuid?: string;
+  /** ONE rule per request. The server governs one feature at a time. */
+  feature: ApplyPushField;
   dry_run: boolean;
   /** Stable across retries, so a half-finished run can be repeated safely. */
   run_id: string;
-  people: Array<{ uuid: string; settings: Record<string, any> }>;
+  /**
+   * R-8. The number the admin was shown and typed. The server re-counts for
+   * itself and refuses with 409 if its own answer differs, so a run can never
+   * do something other than what was approved.
+   */
+  expected: { changed: number };
 }
 
 /**
- * The body for `POST /api/company/apply-scope`.
+ * The bodies for `POST /api/company/apply-scope` — ONE PER RULE.
  *
  * `run_id` is what makes a retry safe: the endpoint records it and a second run
  * with the same id changes nothing. It is built from what the plan contains
  * rather than from a clock, so the same plan always produces the same id and a
- * retry of a timed-out request is recognised as the same run.
+ * retry of a timed-out request is recognised as the same run. Each rule gets
+ * its own suffix so one rule's undo does not put the others back too.
  */
-export const buildApplyScopeRequest = (plan: ScopePlan, runId: string): ApplyScopeRequest => ({
-  scope: plan.scope,
-  level: plan.level,
-  fields: plan.fields,
-  dry_run: false,
-  run_id: runId,
-  people: plan.writes.map((person) => ({
-    uuid: person.uuid,
-    settings: (person.payload as Record<string, any>).settings,
-  })),
-});
+export const buildApplyScopeRequests = (
+  plan: ScopePlan,
+  runId: string,
+  officeUuid?: string,
+): ApplyScopeRequest[] =>
+  plan.fields.map((feature) => {
+    const body: ApplyScopeRequest = {
+      scope: plan.scope,
+      level: plan.level,
+      feature,
+      dry_run: false,
+      run_id: plan.fields.length > 1 ? `${runId}:${feature}` : runId,
+      /* Counted per rule, because the server counts per rule. The plan's own
+         `writes` are per person across every rule in the run. */
+      expected: {
+        changed: plan.writes.filter((person) => person.changes.some((change) => change.field === feature)).length,
+      },
+    };
+    if (plan.level === 'office' && officeUuid) body.office_uuid = officeUuid;
+    return body;
+  });
+
+/** The single-rule form, for a plan that governs one. */
+export const buildApplyScopeRequest = (
+  plan: ScopePlan,
+  runId: string,
+  officeUuid?: string,
+): ApplyScopeRequest => buildApplyScopeRequests(plan, runId, officeUuid)[0];
+
+/** R-6. The body for `POST /api/company/apply-scope/undo`. */
+export interface ApplyScopeUndoRequest {
+  run_id: string;
+  dry_run?: boolean;
+}
+
+export const buildApplyScopeUndoRequest = (
+  runId: string,
+  dryRun = false,
+): ApplyScopeUndoRequest => (dryRun ? { run_id: runId, dry_run: true } : { run_id: runId });
 
 /** A run id that is the same for the same plan and different for a different one. */
 export const runIdFor = (plan: ScopePlan): string => {

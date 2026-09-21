@@ -21,7 +21,8 @@ const {
   APPLY_SCOPE_CHOICES,
   APPLY_SCOPE_DEFAULT,
   availableScopes,
-  buildApplyScopeRequest,
+  buildApplyScopeRequests,
+  buildApplyScopeUndoRequest,
   confirmationAccepted,
   confirmationRequired,
   countByScope,
@@ -111,11 +112,85 @@ is('two chose their own', counts.chose, 2);
 is('nobody is out of reach', counts.lockedElsewhere, 0);
 is('and the total is everybody', counts.total, 5);
 
+/* ---- RE-AUDIT R-8. The count is what will be WRITTEN --------------------- */
+/* The live count included people a write cannot reach. `/api/user/list` builds
+   `const where = { company_uuid }` and no status clause (UserController.js:518
+   on 181), so the list the dialog is handed carries suspended, inactive and
+   never-accepted people. On 181 on 21 Sep 2026: 150 live users, of whom 139
+   ACTIVE, 9 INACTIVE, 1 SUSPENDED and 1 PENDING - so an admin could be shown
+   "11 people never chose" when as few as 9 of them can sign in, and was asked
+   to type that same inflated number to confirm. */
+
+const withStatus = (person, status) => Object.assign({}, person, { status });
+const MIXED = [
+  neverChose('c'),
+  withStatus(neverChose('invited'), 'PENDING'),
+  withStatus(neverChose('suspended'), 'SUSPENDED'),
+  withStatus(neverChose('inactive'), 'INACTIVE'),
+  withStatus(chose('a', false), 'INACTIVE'),
+];
+const mixed = countByScope({ companySettings: COMPANY_NEW, people: MIXED, fields: FIELDS });
+is('R-8: only the person a write reaches is counted as following it', mixed.neverChose, 1);
+is('R-8: and an inactive person who HAD chosen is not counted as chose either', mixed.chose, 0);
+is('R-8: the rest are reported by reason', mixed.excluded,
+  { invited: 1, suspended: 1, inactive: 2, other: 0 });
+is('R-8: the total still counts everybody the list carried', mixed.total, 5);
+
+/* CONTROL: the same five people, all ACTIVE. If the exclusion did nothing, this
+   would be identical to the run above - it is not. */
+const allActive = countByScope({
+  companySettings: COMPANY_NEW,
+  people: MIXED.map((person) => withStatus(person, 'ACTIVE')),
+  fields: FIELDS,
+});
+is('R-8 CONTROL: with everybody active the count is everybody', allActive.neverChose, 4);
+is('R-8 CONTROL: and nobody is excluded', allActive.excluded,
+  { invited: 0, suspended: 0, inactive: 0, other: 0 });
+ok('R-8 CONTROL: so the exclusion really changed the answer', allActive.neverChose !== mixed.neverChose);
+
+/* A person with no status at all is somebody the list did not say about, and is
+   treated as reachable - which is what every fixture above this line relies on. */
+is('R-8: no status is not an exclusion', counts.excluded, { invited: 0, suspended: 0, inactive: 0, other: 0 });
+
+/* R-8: and the admin is TOLD, in the sentence, rather than the number quietly
+   being smaller than the list they can see on the screen behind the dialog. */
+const mixedSentence = describeCounts(mixed);
+ok('R-8: invited people get their own promise', /invited/.test(mixedSentence) && /when they join/.test(mixedSentence));
+ok('R-8: and the dormant ones are named as not counted', /cannot sign in/.test(mixedSentence));
+ok('R-8: a clean count says none of that', !/invited|cannot sign in/.test(describeCounts(allActive)));
+
+/* THE TYPED CONFIRMATION IS THE WRITTEN COUNT. That is the half of R-8 that
+   reaches the admin's fingers: the number they must type to confirm. */
+const mixedPlan = planApplyScope({ scope: 'everyone', companySettings: COMPANY_NEW, people: MIXED, fields: FIELDS });
+is('R-8: the number to type is the number that will be written',
+  confirmationRequired(mixedPlan), mixedPlan.writes.length === 0 ? null : String(mixedPlan.writes.length));
+ok('R-8: and no excluded person is in the writes',
+  mixedPlan.writes.every((person) => ['invited', 'suspended', 'inactive'].indexOf(person.uuid) === -1));
+/* THE ONE THAT MATTERS, and the one that was still wrong after the count was
+   fixed: person `a` CHOSE for themselves and is INACTIVE. "Everyone" writes to
+   people who have a choice to overrule, so `a` was the only one of the four
+   excluded people the planner would still have written to - and would still
+   have made the admin type a number that included them. */
+ok('R-8: an INACTIVE person who chose is not written to either',
+  mixedPlan.writes.every((person) => person.uuid !== 'a'));
+is('R-8: so nobody is written at all here', mixedPlan.writes.length, 0);
+/* CONTROL: make that same person ACTIVE and they ARE written, so the assertion
+   above is about the status and not about the fixture. */
+const activeChooser = planApplyScope({
+  scope: 'everyone',
+  companySettings: COMPANY_NEW,
+  people: MIXED.map((person) => (person.uuid === 'a' ? withStatus(person, 'ACTIVE') : person)),
+  fields: FIELDS,
+});
+ok('R-8 CONTROL: the same person, active, IS written to',
+  activeChooser.writes.some((person) => person.uuid === 'a'));
+is('R-8 CONTROL: and the number to type becomes 1', confirmationRequired(activeChooser), '1');
+
 is('the sentence is the owner’s sentence',
-  describeCounts({ neverChose: 37, chose: 12, lockedElsewhere: 0, total: 49 }),
+  describeCounts({ neverChose: 37, chose: 12, lockedElsewhere: 0, excluded: { invited: 0, suspended: 0, inactive: 0, other: 0 }, total: 49 }),
   '37 people never chose — they will follow this. 12 people set their own — unchanged.');
 ok('one person reads as a person, not "1 people"',
-  describeCounts({ neverChose: 1, chose: 1, lockedElsewhere: 0, total: 2 }).indexOf('1 people') === -1);
+  describeCounts({ neverChose: 1, chose: 1, lockedElsewhere: 0, excluded: { invited: 0, suspended: 0, inactive: 0, other: 0 }, total: 2 }).indexOf('1 people') === -1);
 
 /* Somebody an OFFICE has locked is out of reach of a COMPANY push. */
 const officeLocked = countByScope({
@@ -209,14 +284,45 @@ is('the same plan always produces the same run id', runIdFor(everyone), runId);
 ok('the run id names the level and the answer', runId.indexOf('apply-company-everyone') === 0);
 ok('a different plan produces a different run id', runIdFor(newPeople) !== runId);
 
-const request = buildApplyScopeRequest(everyone, runId);
+/* RE-AUDIT R-5 and R-4. The body NAMES a rule; it never carries one, and it
+   never carries a list of people. The old body sent `fields[]` and
+   `people[{uuid, settings}]`, and the server wrote what it was handed to whom it
+   was told - which is how {value:"none", sneaked:"yes"} landed verbatim on a
+   colleague, and how a siteA admin changed a siteB person. */
+const requests = buildApplyScopeRequests(everyone, runId);
+const request = requests[0];
 is('the request names the answer', request.scope, 'everyone');
 is('the request names the level', request.level, 'company');
 is('the request carries the run id', request.run_id, runId);
 is('the request is not a dry run', request.dry_run, false);
-is('the request carries one row per person written', request.people.map((row) => row.uuid).sort(), ['a', 'b']);
-ok('each row carries the whole settings blob, not a fragment',
-  request.people.every((row) => row.settings && row.settings.recording));
+is('R-5: the request names ONE rule', request.feature, everyone.fields[0]);
+ok('R-5: and carries no settings, no value and no fields list',
+  request.settings === undefined && request.value === undefined && request.fields === undefined);
+ok('R-4: and no list of people',
+  request.people === undefined && request.uuids === undefined);
+is('R-8: it carries the count the admin was shown, for the server to re-check',
+  request.expected.changed,
+  everyone.writes.filter((person) => person.changes.some((c) => c.field === request.feature)).length);
+is('one request per rule in the plan', requests.length, everyone.fields.length);
+ok('and each names a different rule',
+  new Set(requests.map((r) => r.feature)).size === requests.length);
+ok('a multi-rule plan gives each rule its own run id, so one undo is one rule',
+  requests.length === 1 || new Set(requests.map((r) => r.run_id)).size === requests.length);
+/* CONTROL: the whole contract, asserted as a closed set. A key the server does
+   not name is a 422 there, so a key added here without thinking fails now. */
+requests.forEach((body) => {
+  const allowed = ['level', 'office_uuid', 'feature', 'scope', 'dry_run', 'run_id', 'expected'];
+  is(`${body.feature}: the body carries only what the contract names`,
+    Object.keys(body).filter((key) => allowed.indexOf(key) === -1), []);
+});
+const officeRequest = buildApplyScopeRequests(
+  Object.assign({}, everyone, { level: 'office' }), runId, 'site-a')[0];
+is('an office run names its office', officeRequest.office_uuid, 'site-a');
+ok('and a company run does not', request.office_uuid === undefined);
+
+/* R-6. The undo body is as narrow as the run body. */
+is('the undo body names only the run', Object.keys(buildApplyScopeUndoRequest('run-1')), ['run_id']);
+is('and its dry run says so', buildApplyScopeUndoRequest('run-1', true).dry_run, true);
 
 /* ---- Feature detection --------------------------------------------------- */
 

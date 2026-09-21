@@ -64,13 +64,13 @@ import { useRoutingOptionsCapability } from '@/hooks/use-routing-capability';
 import { useGetIVR } from '@/hooks/common';
 import ApplyScopeDialog from '@/components/mcm/apply-scope-dialog';
 import {
-  buildApplyScopeRequest,
+  buildApplyScopeRequests,
   runIdFor,
   scopableFields,
   type ApplyScope,
   type ScopePlan,
 } from '@/lib/company-apply-scope';
-import { probeApplyScope, runApplyScope } from '@/lib/apply-scope-api';
+import { probeApplyScope, runApplyScopePlan } from '@/lib/apply-scope-api';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
@@ -389,7 +389,9 @@ const OfficePolicy = () => {
     save(undefined, {
       onSuccess: () => {
         if (plan.nothingToWrite || !endpointPresent) return;
-        void runApplyScope(buildApplyScopeRequest(plan, runIdFor(plan))).then((result) => {
+        /* R-5 and R-4: one request per rule, each naming the OFFICE rather
+           than carrying a list of that office's people. */
+        void runApplyScopePlan(buildApplyScopeRequests(plan, runIdFor(plan), locationId)).then((result) => {
           handleAlert({ text: result.message, type: result.ok ? 'success' : 'error' });
         });
       },
