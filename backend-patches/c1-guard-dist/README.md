@@ -483,6 +483,11 @@ node tests/patch-marker-rollback-test.cjs                        -> 0   203 chec
 
 tsc -p tsconfig.json (default-api, at 81d5cd9)                   -> 2    8 errors
       the same 8 the commit message records; none in an edited file; emit succeeded
+
+npm run test:core                                                -> 0
+npx tsc -b --force                                               -> 0
+      and, with a deliberate type error planted in a scratch file,       -> 1
+      TS2322 on that file and nothing else, so the compiler is real
 ```
 
 ### The five phases, per patcher
