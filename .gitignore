@@ -78,3 +78,9 @@ backend-patches/c1-guard-dist/exercise/.work-d1/
 !backend-patches/c1-guard-dist/live-bytes/default-api/dist/**
 !backend-patches/c1-guard-dist/live-bytes/socket-api/dist/
 !backend-patches/c1-guard-dist/live-bytes/socket-api/dist/**
+
+# The dated read-only copies of 181 that scripts/prove-deploy-chains.sh builds its
+# replica from. The bare `dist` rule hid all 41 of them, so the proof only passed
+# on the one disk that still carried them untracked.
+!backend-patches/live-bytes-181/**/dist/
+!backend-patches/live-bytes-181/**/dist/**

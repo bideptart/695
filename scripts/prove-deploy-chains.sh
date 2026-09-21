@@ -45,6 +45,13 @@ MLWORK="$WORK/module-load"
 # a loose tree laid out as 181's own absolute paths; the CLOSURE read is the
 # whole dist as one tarball. Each is the newest of its kind.
 LIVE="${MCM_LIVE:-$(ls -1d "$BP"/live-bytes-181/*/var 2>/dev/null | sort | tail -1)}"
+# An empty glob used to make `dirname` yield "." and the run carried on against
+# the repository root, which is how 41 gitignored live files went unnoticed.
+if [ -z "$LIVE" ]; then
+  echo "REFUSED: no backend-patches/live-bytes-181/<stamp>/var read is on this disk." >&2
+  echo "         The dated copies of 181 are what the replica is built from." >&2
+  exit 1
+fi
 LIVE="$(dirname "${LIVE%/}")"
 
 rm -rf "$WORK"
