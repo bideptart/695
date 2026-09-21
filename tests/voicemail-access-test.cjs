@@ -441,6 +441,22 @@ cpSync(join(LIVE, 'default-api'), bare, { recursive: true });
 try { execFileSync('python3', [join(PKG, 'patch_default_api_voicemail_access.py'), '--root', bare, '--rollback'], { cwd: PKG }); }
 catch (error) { noManifest = error.status || 1; }
 ok('8.3  a rollback with no manifest REFUSES rather than guessing', noManifest, 1);
+
+/* ================================================================== */
+console.log('\n§9  the screen only claims a gate the server is actually applying');
+/* ================================================================== */
+/* The "Who may listen" list is RECORDED and not ENFORCED until the guard both
+   exists and is in enforce mode. The capability the browser feature-detects on
+   therefore has to carry that second condition, or an administrator is told a
+   mailbox is private while anybody in the company can still play it. */
+const policyText = readFileSync(join(target, 'controllers/SitePolicyController.js'), 'utf8');
+ok('9.1  the catalog advertises a capabilities array', policyText.includes('capabilities: mcmCapabilities'), true);
+ok('9.2  ... and only pushes the name when the mode is enforce',
+  /scopeMode\(process\.env\) === "enforce"[\s\S]{0,120}mcmCapabilities\.push/.test(policyText), true);
+ok('9.3  ... and a missing module is caught, so report mode advertises nothing',
+  policyText.includes('catch (mcmError)'), true);
+ok('9.4  the name the server pushes is the name the browser looks for',
+  scope.CAPABILITY, 'voicemail_listen_grant');
 }
 
 /* ================================================================== */
