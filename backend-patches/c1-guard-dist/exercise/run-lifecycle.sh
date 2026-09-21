@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Exercise every apply-*.sh through its whole life, on byte-identical replicas
+# of the real live bytes in ../live-bytes.
+#
+#   1 dry run     the file must not move, and NOTHING may appear under the tree
+#   2 apply       the file must move, carry the marker, and parse
+#   3 re-apply    idempotent: the same md5 as after step 2, nothing written
+#   4 rollback    two-phase, back to the ORIGINAL live md5, exactly
+#   5 foreign     a deliberately altered tree must be REFUSED (exit 3) and
+#                 must not move
+#
+# No exit code is read through a pipe. Every command redirects to a log and
+# `$?` is taken from the command itself. Nothing here touches 104.194.8.181.
+#
+# Usage: bash run-lifecycle.sh [work-dir]
+
+set -u
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PKG="$(cd "$HERE/.." && pwd)"
+LIVE="$PKG/live-bytes"
+WORK="${1:-$HERE/.work}"
+LOGS="$WORK/logs"
+
+rm -rf "$WORK"
+mkdir -p "$WORK" "$LOGS"
+
+# The live API is CommonJS; this repository is "type":"module". Without this,
+# every dist file loaded from under $WORK dies with "exports is not defined".
+printf '{ "type": "commonjs" }\n' > "$WORK/package.json"
+
+PASS=0
+FAIL=0
+note() { printf '%s\n' "$*"; }
+check() {
+    if [ "$2" = "$3" ]; then printf '    PASS  %-46s %s\n' "$1" "$3"; PASS=$((PASS + 1));
+    else printf '    FAIL  %-46s expected %s, got %s\n' "$1" "$2" "$3"; FAIL=$((FAIL + 1)); fi
+}
+md5() { md5sum "$1" | cut -d' ' -f1; }
+# A fingerprint of the WHOLE tree, so "the dry run wrote nothing" means the
+# tree, not just the one file it edits.
+treeprint() { ( cd "$1" && find . -type f | sort | xargs md5sum 2>/dev/null | md5sum | cut -d' ' -f1 ); }
+
+one() { # one <apply-script> <live-subdir> <target-rel> <foreign-find> <foreign-replace>
+    local script="$1" svc="$2" target="$3" ffind="$4" frepl="$5"
+    local name; name="$(basename "$script" .sh)"
+    local root="$WORK/$name/root"
+    local file="$root/$target"
+    local log="$LOGS/$name"
+
+    note ""
+    note "==========================================================================="
+    note "  $name"
+    note "  target: $target   (replica of live-bytes/$svc)"
+    note "==========================================================================="
+
+    mkdir -p "$root"
+    cp -a "$LIVE/$svc/." "$root/"
+
+    local original="absent"; [ -f "$file" ] && original="$(md5 "$file")"
+    local tree_before; tree_before="$(treeprint "$root")"
+    note "    original live md5 : $original"
+
+    bash "$script" --root "$root" > "$log.1-dryrun.log" 2>&1
+    local rc1=$?
+    local after_dry="absent"; [ -f "$file" ] && after_dry="$(md5 "$file")"
+    note "  [1] dry run       exit $rc1"
+    check "dry run exit code is 0" "0" "$rc1"
+    check "dry run left the file alone" "$original" "$after_dry"
+    check "dry run wrote nothing anywhere in the tree" "$tree_before" "$(treeprint "$root")"
+
+    bash "$script" --apply --root "$root" > "$log.2-apply.log" 2>&1
+    local rc2=$?
+    local applied="absent"; [ -f "$file" ] && applied="$(md5 "$file")"
+    note "  [2] apply         exit $rc2   md5 now $applied"
+    check "apply exit code is 0" "0" "$rc2"
+    if [ "$original" = "absent" ]; then
+        check "the new file now exists" "present" "$([ -f "$file" ] && echo present || echo absent)"
+    elif [ "$applied" = "$original" ]; then
+        printf '    FAIL  %-46s the file did not change\n' "apply changed the bytes"; FAIL=$((FAIL + 1))
+    else
+        printf '    PASS  %-46s %s -> %s\n' "apply changed the bytes" "$original" "$applied"; PASS=$((PASS + 1))
+    fi
+    node --check "$file" > "$log.2-nodecheck.log" 2>&1
+    check "node --check on the applied file" "0" "$?"
+    grep -q "$(grep -m1 '^MARKER=' "$script" | cut -d'"' -f2)" "$file"
+    check "the applied file carries the marker" "0" "$?"
+
+    bash "$script" --apply --root "$root" > "$log.3-reapply.log" 2>&1
+    local rc3=$?
+    local again; again="$(md5 "$file")"
+    note "  [3] re-apply      exit $rc3   md5 now $again"
+    check "re-apply exit code is 0" "0" "$rc3"
+    check "re-apply moved no bytes" "$applied" "$again"
+    grep -q "ALREADY APPLIED" "$log.3-reapply.log"
+    check "re-apply said ALREADY APPLIED" "0" "$?"
+
+    bash "$script" --rollback --root "$root" > "$log.4-rollback.log" 2>&1
+    local rc4=$?
+    local back="absent"; [ -f "$file" ] && back="$(md5 "$file")"
+    note "  [4] rollback      exit $rc4   md5 now $back"
+    check "rollback exit code is 0" "0" "$rc4"
+    check "rollback restored the original live md5" "$original" "$back"
+    grep -q "PHASE 1" "$log.4-rollback.log"
+    check "rollback verified before it touched anything" "0" "$?"
+
+    # --- 5 foreign tree ----------------------------------------------------
+    local froot="$WORK/$name/foreign"
+    local ffile="$froot/$target"
+    mkdir -p "$froot"
+    cp -a "$LIVE/$svc/." "$froot/"
+    if [ "$original" = "absent" ]; then
+        mkdir -p "$(dirname "$ffile")"
+        printf '%s\n' "/* not ours */ module.exports = {};" > "$ffile"
+    else
+        python3 "$HERE/alter.py" "$ffile" "$ffind" "$frepl" > "$log.5-setup.log" 2>&1
+        if [ $? -ne 0 ]; then
+            printf '    FAIL  %-46s could not build the altered copy\n' "foreign-tree setup"; FAIL=$((FAIL + 1)); return
+        fi
+    fi
+    local fbefore; fbefore="$(md5 "$ffile")"
+    bash "$script" --apply --root "$froot" > "$log.5-foreign.log" 2>&1
+    local rc5=$?
+    note "  [5] foreign tree  exit $rc5"
+    check "foreign tree refused with exit 3" "3" "$rc5"
+    check "foreign tree untouched" "$fbefore" "$(md5 "$ffile")"
+}
+
+note "live-bytes, as read from 104.194.8.181 (mcm-api-new) on 21 Sep 2026:"
+( cd "$LIVE" && find . -type f -name '*.js' | sort | xargs md5sum | sed 's/^/    /' )
+
+D="default-api/dist"
+
+one "$PKG/apply-workday-permission-keys.sh" "$D" "constants/workdayPermissions.js" \
+    'exports.DUTY_POLICY_SECTION = "duty_policy";' 'exports.DUTY_POLICY_SECTION = "not_this_file";'
+
+one "$PKG/apply-queue-duty-scope-service.sh" "$D" "services/QueueDutyScopeService.js" '' ''
+
+one "$PKG/apply-workday-permission-guard.sh" "$D" "middlewares/WorkdayPermissionGuard.js" \
+    'const RequireWorkdayPermission = (key, options = {}) => {' 'const RequireWorkdayPermission = (key) => {'
+
+one "$PKG/apply-call-queue-duty-route.sh" "$D" "routers/callQueueRoute.js" \
+    'othersKey: "duty.others" })' 'othersKey: "duty.elsewhere" })'
+
+one "$PKG/apply-admin-office-scope.sh" "$D" "helpers/adminScope.js" \
+    '    "person.reactivate",' '    "person.reanimate",'
+
+one "$PKG/apply-audit-record-rejections.sh" "$D" "middlewares/AuditTrail.js" \
+    'exports.NUMBER_RELEASE_RULES = [' 'exports.NUMBER_LETGO_RULES = ['
+
+one "$PKG/apply-auth-monitor-claims.sh" "$D" "controllers/AuthController.js" \
+    'verifySocketToken(request, response) {' 'verifySocketTokenRenamed(request, response) {'
+
+one "$PKG/apply-auth-logout-self-only.sh" "$D" "controllers/AuthController.js" \
+    '/*MCM_LOGOUT_PRIVILEGE_GATE_V1*/' '/*SOMEBODY_ELSES_GATE*/'
+
+one "$PKG/apply-socket-monitor-scope.sh" "socket-api/dist" "src/index.js" \
+    'static async ensureVerifiedUser(socket) {' 'static async ensureVerifiedPerson(socket) {'
+
+note ""
+note "==========================================================================="
+note "  the guard-key gate: an unknown key must REFUSE, not deploy an outage"
+note "==========================================================================="
+KROOT="$WORK/keygate/root"
+mkdir -p "$KROOT"
+cp -a "$LIVE/$D/." "$KROOT/"
+python3 "$HERE/alter.py" "$KROOT/constants/workdayPermissions.js" '    "duty.others",' '    "duty.otherz",' \
+    > "$LOGS/keygate.setup.log" 2>&1
+check "removed duty.others from the replica's constants" "0" "$?"
+bash "$PKG/apply-call-queue-duty-route.sh" --apply --root "$KROOT" > "$LOGS/keygate.log" 2>&1
+check "the router patch REFUSED a box that does not know its key" "3" "$?"
+grep -q "MODULE LOAD" "$LOGS/keygate.log"
+check "  and said why: RequireWorkdayPermission throws at module load" "0" "$?"
+check "  and the router was not edited" "e409dee03a3ed6bf5bbe3fd772c090f4" "$(md5 "$KROOT/routers/callQueueRoute.js")"
+
+note ""
+note "==========================================================================="
+note "  modules load, require paths resolve, imported symbols exist"
+note "==========================================================================="
+node "$HERE/module-load-and-symbols.cjs" "$WORK" > "$LOGS/modules.log" 2>&1
+MRC=$?
+sed 's/^/  /' "$LOGS/modules.log"
+check "module-load and symbol checks all passed" "0" "$MRC"
+
+note ""
+note "==========================================================================="
+note "  behaviour of the patched bytes (not merely that they parse)"
+note "==========================================================================="
+node "$HERE/verify-patched-behaviour.cjs" "$WORK" > "$LOGS/behaviour.log" 2>&1
+BRC=$?
+sed 's/^/  /' "$LOGS/behaviour.log"
+check "behaviour checks all passed" "0" "$BRC"
+
+note ""
+note "==========================================================================="
+note "  checks passed: $PASS    checks failed: $FAIL"
+note "  logs: $LOGS"
+note "==========================================================================="
+[ "$FAIL" -eq 0 ]
+exit $?

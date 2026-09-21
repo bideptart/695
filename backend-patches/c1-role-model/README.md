@@ -96,32 +96,120 @@ carries `access.ALL_CALLS: true` and `action.{barge,hangup,listen,wishper}: true
 
 ---
 
+### A-2 — the two role tables disagree about the key shape, live, today
+
+This is the finding behind the new `003`/`004` step, and it is probably the root
+of the API-guard problem. Measured read-only on **104.194.8.181**
+(`ssh mcm-api-new`, `hostname` = `reliablesite`), 21 September 2026.
+
+Note the paths are **one level deeper** than the guard audit stated: everything
+lives under `$.plan_features.*`, not at the top level. `roles.permission` has
+exactly one top-level key, `plan_features`.
+
+```sql
+-- single quotes throughout: 181 runs ANSI_QUOTES, so "one" parses as a column name
+SELECT COUNT(*) AS total,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.virtual_numbers.action.buy'))                       AS new_shape,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.virtual_numbers.access.VIRTUAL_NUMBER.action.buy')) AS old_shape,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.monitoring'))                                       AS ctrl_pos,
+ SUM(JSON_CONTAINS_PATH(permission,'one','$.plan_features.zzqq_control'))                                     AS ctrl_neg
+FROM <roles | custom_roles>;
+```
+
+| Table | rows | new shape | old shape | positive control | negative control |
+|---|---|---|---|---|---|
+| `roles` | 4 | **0** | **4** | 4 | 0 |
+| `custom_roles` | 16 | **14** | **0** | 14 | 0 |
+
+The two tables are the exact reverse of each other. The four shared predefined
+rows carry only the OLD nested shape; fourteen of sixteen per-company custom
+roles carry only the NEW flat shape. Every seeded plan tree and the website use
+the new shape. Neither zero is bare: `plan_features.monitoring` is present on
+the same rows (positive control) and the invented `plan_features.zzqq_control`
+is absent everywhere (negative control), so the queries were looking at real
+data in the right place.
+
+**What `003` does about it.** It only touches rows that do **not** already carry
+the flat shape (`NOT JSON_CONTAINS_PATH(..., '$.plan_features.<section>.action')`),
+so the fourteen `custom_roles` rows that are already correct are left alone. It
+adds the new keys with the **same truth value** as the old ones and never
+removes the old shape. Proven in the sandbox on a `custom_roles` fixture named
+`Already New Shape`: md5 `02e6c455f589d49013d99f8cfd89b217` **before, after the
+forward, and after the reverse** — identical all three times. A second fixture,
+`Copy Of Agent`, carries `buy=false` and `delete=false` and the step copies
+**false** across, so it is not writing a hard-coded `true`. Effective
+permissions moved for **0 of 8** people in the fingerprint.
+
+---
+
 ## 2 · What is in here
 
 ```
-migrations/     001-role-model-up.sql   002-role-model-down.sql
+migrations/     000-snapshot-table.sql   <- the per-row before-values D-6 restores from
+                001-role-model-up.sql    002-role-model-down.sql
+                003-permission-key-shape-up.sql  004-permission-key-shape-down.sql
                 fingerprint.sql          migrate.cjs      <- DRY RUN by default
 sandbox/        live-schema.sql          fixtures.sql     run-sandbox-proof.sh
 default-api/    c1-c2-c3.bundle          c1-c2-c3-guards.patch
 tests/          verify-guard-keys.sh     drive-duty-guard.cjs
 ```
 
-The website half lives in the repository proper: `src/lib/account-role-model.ts`
-and `tests/account-role-model-test.cjs`, both wired into `npm run test:core`.
+That tree is **this package only**. The `tests/` line above is
+`backend-patches/c1-role-model/tests/`, and the model suite is **not** in it.
+
+The website half lives **in the repository proper**:
+`/home/ucaas/mycountrymobile-web/src/lib/account-role-model.ts` and
+`/home/ucaas/mycountrymobile-web/tests/account-role-model-test.cjs`, both wired
+into `npm run test:core`.
+
+**The model suite will not run as `node tests/account-role-model-test.cjs`.** It
+needs a compiled fixture first: `scripts/test-core-regressions.mjs` esbuilds
+`src/lib/account-role-model.ts` into `account-role-model.build.cjs` in a
+throwaway directory, copies the test file beside it, and runs it there. Use
+`npm run test:core`, or reproduce that one suite by doing those two steps by hand.
+
+**Where the contact-centre ObjectIds came from.** The live **esl-manager**
+journal on `104.194.8.181`. On that host `esl-manager` is a **systemd** service —
+unit `esl-manager.service` in `/etc/systemd/system`, with
+`ExecStart=/usr/bin/node /opt/esl-manager/lib/index.js`. It is **not** under pm2:
+`pm2 list | grep esl` returns nothing there, and that nothing means nothing. Use
+`systemctl status esl-manager` and `journalctl -u esl-manager`.
 
 ### Every test command and its real exit code
 
 Exit codes were redirected to a file and echoed, never read through a pipe.
 
 ```
-node tests/account-role-model-test.cjs                 -> 0    153 checks
-  the same suite against a MUTANT build                -> 1    it can fail
-bash sandbox/run-sandbox-proof.sh                      -> 0    34 checks
-bash tests/verify-guard-keys.sh --live                 -> 0    11 checks
-node tests/drive-duty-guard.cjs                        -> 0    29 checks
-tsc --noEmit (default-api, before my edits)            -> 2    8 errors
-tsc --noEmit (default-api, after my edits)             -> 2    the SAME 8, diffed
+the account-role-model suite, via its fixture           -> 0    214 checks
+  the same suite against a MUTANT build                 -> 1    it can fail
+bash sandbox/run-sandbox-proof.sh                       -> 0    109 checks (was 34 claimed / 38 actual before D-2,4,6,7,9 and A-2)
+bash tests/verify-guard-keys.sh                         -> 0    15 checks
+bash tests/verify-guard-keys.sh --live                  -> 0    19 checks
+node tests/drive-duty-guard.cjs                         -> 0    32 checks
+tsc --noEmit (default-api, before my edits)             -> 2    8 errors
+tsc --noEmit (default-api, after my edits)              -> 2    the SAME 8, diffed
 ```
+
+**What moved, and why.** Re-measured on **215** (`/home/ucaas/mycountrymobile-web`),
+21 September 2026:
+
+- The model suite is **214** checks. This file previously said 153; that was wrong.
+  The mutant row was re-proved too: changing one refusal reason in the compiled
+  build makes it fail at check 9.3 with exit 1.
+- `verify-guard-keys.sh` was rewritten to scan the **whole `src` tree**, not
+  `src/routers` alone, because guards are also registered in controllers and
+  middlewares. It also now names the one call site that passes a **runtime
+  variable** as the key, which no static check can prove safe. Source-only used
+  to refuse at 7 checks; it is now 15, and 19 with `--live`.
+- `drive-duty-guard.cjs` was rewritten to rebuild its source from the patch that
+  ships in this package, byte-verified by git blob hash, instead of reaching into
+  a builder's scratchpad. It used to exit 2 with zero checks; it now runs 32.
+- The **sandbox proof is 109 checks**, not the 34 the README claimed or the 38
+  the auditor counted. It grew because D-2/D-4/D-6/D-7/D-9 and the new A-2 step
+  all added assertions. Re-measured on 215 after those landed: exit **0**.
+  The container is `mysql:8.4` with 181's exact `sql_mode`, asserted as a check.
+- The two `tsc --noEmit` rows are the **original builder's** measurement and were
+  **not** re-run here.
 
 ---
 
@@ -135,7 +223,7 @@ already carry, and step 4 must not run before step 3 has been watched.
 | # | What | Why it is here and not elsewhere |
 |---|---|---|
 | **0** | Land `build/audit-outcome-20260920` first: the `outcome` and `status_code` columns, then its dist patch. | The audit changes in this package set `record_rejections` on rules that write to `company_audit_logs`. Without the two columns those writes have nowhere to go. |
-| **1** | Back up, then ship the compiled `constants/workdayPermissions.js`. | `RequireWorkdayPermission` **throws at module load** on a key it does not know. Constants before routers, always. Run `tests/verify-guard-keys.sh --live` first; it exits non-zero if any router would name a key the box lacks. |
+| **1** | Back up, then ship the compiled `constants/workdayPermissions.js`. | `RequireWorkdayPermission` **throws at module load** on a key it does not know. Constants before routers, always. Run `tests/verify-guard-keys.sh --live` first; it exits non-zero if any call site anywhere in `src` — router, controller or middleware — would name a key the box lacks. It cannot check the one call site that builds its key at runtime, and it says so out loud. |
 | **2** | Ship `services/QueueDutyScopeService.js`, then `middlewares/WorkdayPermissionGuard.js`, then `routers/callQueueRoute.js`. | The guard requires the service; the router requires the guard. |
 | **3** | Ship `helpers/adminScope.js`, `middlewares/AuditTrail.js`, `controllers/AuthController.js`. | Independent of 1–2. `AuthController.js` must keep the existing `MCM_LOGOUT_PRIVILEGE_GATE_V1` behaviour or be replaced by the stricter source version — never reverted to a build that has neither. |
 | **4** | `pm2 restart default-api`. Watch `pm2 logs default-api` for the first 60 seconds. | A module-load throw shows here and nowhere else. If the API does not come up, go straight to rollback. |
@@ -149,8 +237,12 @@ Each step is reversible on its own and in this order:
 
 1. `ADMIN_SCOPE_ENFORCE=report`, restart. **Touches no file** and undoes step 6 completely.
 2. Restore the `.bak-*` copies of the files from steps 1–3, restart.
-3. The migration: `node migrations/migrate.cjs --apply --reverse`, proven in the
-   sandbox to restore the exact before-fingerprint and proven idempotent.
+3. The migration: `node migrations/migrate.cjs --apply --reverse --i-am-a-sandbox`.
+   The token is now REQUIRED on argv for any write (D-9), and no environment
+   variable can stand in for it. The reverse restores the exact per-row
+   before-value from `c1_migration_snapshot` (D-6) and **refuses**, naming each
+   row, if a row has moved since the forward ran. Proven in the sandbox to
+   restore the exact before-fingerprint and proven idempotent.
 4. Nothing in this package drops a column, deletes a row or rewrites history, so
    there is no database restore to plan for.
 

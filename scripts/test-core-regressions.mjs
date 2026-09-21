@@ -148,6 +148,17 @@ try {
   /* The C6 vocabulary, read off the editors' source rather than one rendered
      component, so a heading nobody thought to render cannot drift back. */
   run(process.execPath, [join(root, 'tests/c6-label-sweep-test.cjs')]);
+  /* D-1 and D-8. Both read files beside themselves (the dist patcher, the real
+     live bytes, the source patch), so they run from the repo, not the fixture. */
+  run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs')]);
+  run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs')]);
+  run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/capability-contract-test.cjs')]);
+  run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/contract-app-test.cjs')]);
+  /* D-8. The dist patchers, exercised against local copies of the real live
+     bytes: dry-run, apply, re-apply, two-phase rollback, foreign tree, then
+     every module loaded inside a replica of the live tree. */
+  run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-lifecycle.sh')]);
+  run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-after-d1.sh')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

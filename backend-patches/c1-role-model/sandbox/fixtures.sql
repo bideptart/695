@@ -40,3 +40,29 @@ UPDATE users SET settings = JSON_OBJECT('admin_scope', JSON_OBJECT(
   'location_uuids', JSON_ARRAY(),
   'group_uuids', JSON_ARRAY()))
  WHERE first_name = 'group-admin';
+
+-- A per-company copy-on-write tree ALREADY in the new key shape, as 14 of 16 custom_roles on 181 are.
+-- 003 must leave this one completely alone.
+INSERT INTO custom_roles (uuid, role_uuid, company_uuid, name, permission) VALUES (
+ 'cc000000-0000-4000-8000-00000000cc01',
+ '2ba376a2-57fd-11f0-a62f-9600043a34b1',
+ 'c0000000-0000-4000-8000-00000000000b',
+ 'Already New Shape',
+ '{"plan_features": {"monitoring": {"access": {"ALL_CALLS": true}, "action": {"barge": false, "hangup": false, "listen": true, "wishper": false}}, "virtual_numbers": {"action": {"buy": true, "view": true, "release": false, "assign_number": true, "set_forwarding": true, "remove_forwarding": true, "update_forwarding": true}, "IS_SHOW": true}, "phone_system_action": {"access": {"IVR": true, "QUEUE": true, "DEPARTMENT": true, "ANNOUNCEMENT": true}, "action": {"add": true, "edit": true, "view": true, "delete": false}, "IS_SHOW": true}}}');
+
+-- A copy-on-write tree still in the OLD shape, with buy=false so 003 is proven to COPY the value,
+-- not to write a hard-coded true.
+INSERT INTO custom_roles (uuid, role_uuid, company_uuid, name, permission)
+SELECT 'cc000000-0000-4000-8000-00000000cc02', uuid, 'c0000000-0000-4000-8000-00000000000b', 'Copy Of Agent',
+       JSON_SET(permission,
+         '$.plan_features.virtual_numbers.access.VIRTUAL_NUMBER.action.buy', CAST('false' AS JSON),
+         '$.plan_features.phone_system_action.access.IVR.action.delete',        CAST('false' AS JSON),
+         '$.plan_features.phone_system_action.access.QUEUE.action.delete',      CAST('false' AS JSON),
+         '$.plan_features.phone_system_action.access.DEPARTMENT.action.delete', CAST('false' AS JSON))
+  FROM roles WHERE name = 'AGENT' AND company_uuid = 'PREDEFINED';
+
+-- An eighth person, so the fingerprint actually walks the custom_roles join.
+INSERT INTO users (uuid, company_uuid, site_uuid, role, role_uuid, custom_role_uuid, first_name, extension, settings)
+VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03', 'c0000000-0000-4000-8000-00000000000b',
+        '33333333-3333-4333-8333-333333333333', 'AGENT', '2ba376a2-57fd-11f0-a62f-9600043a34b1',
+        'cc000000-0000-4000-8000-00000000cc02', 'london-custom', '2002', NULL);
