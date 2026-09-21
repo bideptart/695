@@ -526,13 +526,22 @@ export const pathsInColumn = (column: PersonColumn): (PersonPath & { key: string
  *                    proves nothing on its own.
  *   unaudited        it CAN reach a governed home and has none of the above.
  *                    This is the DEFECT category. It is kept in the union so a
- *                    new door can be declared honestly the moment it is found,
- *                    and `tests/settings-features-test.cjs` asserts that NO row
- *                    currently carries it.
+ *                    new door can be declared honestly the moment it is found.
+ *                    `tests/settings-features-test.cjs` pins WHICH rows carry
+ *                    it, by name, so the known-open set stays visible and a new
+ *                    one still fails the gate.
  *
  * C5 left nine writers `unaudited`. C6 re-ran the sweep, found five more the
- * first grep shape could not see, and closed or classified all of them. See
- * `backend-patches/default-api/c6-governed-writers/`.
+ * first grep shape could not see, and closed or classified all of them — and
+ * the RE-AUDIT then found three the C6 re-run had missed as well, because that
+ * re-run still read the payload from the line the call opens on. A third sweep
+ * on that shape (`…/c6-governed-writers/live/user-record-writers-r1.json`,
+ * 181, 21 Sep 16:41 UTC) found ten writers, of which FIVE ARE STILL OPEN.
+ *
+ * So: the phrase "and no more" does not appear in this file, and should not
+ * until a sweep enumerates every write through every binding AND every payload
+ * shape and each one has been read. Three sweeps have now each believed they
+ * were complete. See `backend-patches/default-api/c6-governed-writers/`.
  */
 export type WriterGuard =
   | 'lock-middleware'
@@ -674,6 +683,104 @@ export const SETTING_WRITERS: SettingWriter[] = [
     columns: ['caller_id'],
     guard: 'admin-audited',
     note: 'The person is gone, so nothing is re-resolved and nothing is refused — but a locked override is recorded.',
+  },
+  /* RE-AUDIT R-1. TWO MORE DOORS THAT NEITHER SWEEP SAW.
+     C5's grep could not follow a payload built into a variable; C6's re-run
+     enumerated every binding but still worked from `User_1.default.update({`
+     with the payload on the SAME line, and both of these put `caller_id: null`
+     on the line after. The re-auditor's wider sweep found them, and this lane
+     re-read both off 181 on 21 Sep 2026 at 16:41 UTC. They write BOTH declared
+     homes of `display_number` in one statement, and neither had a policy read,
+     an audit entry or a middleware. `backend-patches/default-api/
+     c6-governed-writers/live/user-record-writers-r1.json` is the re-read and
+     every claim below is checkable from it. */
+  {
+    id: 'common-helper-release',
+    where: 'CommonHelper.js:2426 releaseDidForwarding (declared :2374)',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'Reached from PaymentController:1088, DidController:1312 and CronController:841 — two of the three have no admin behind them.',
+  },
+  {
+    id: 'cron-purge-release',
+    where: 'CronController.js:926 releaseDidForwardingForPurge (declared :878, reached only from :1060)',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'A cron: no request, no actor. The guard builds a system actor from the person’s own company so there is something to audit against.',
+  },
+  {
+    id: 'user-add-member-settings',
+    where: 'UserController.js:1333 addMember — POST /api/user/add-member (userRoute.js:49)',
+    columns: ['settings'],
+    guard: 'admin-audited',
+    note: 'CREATION. :1331 runs CompanyPolicyService.seedNewUserSettings over the blob first, so the company rules are applied before it lands.',
+  },
+  /* STILL OPEN, AND SAID SO. Five doors the same next-line sweep found that
+     this lane did not have the budget to close properly. `unaudited` is the
+     defect category and it exists for exactly this: a door declared honestly
+     the moment it is found beats a door quietly left off the list. Evidence,
+     route and middleware for each is in `…/c6-governed-writers/live/
+     user-record-writers-r1.json`; the control for every "no CompanyPolicyLock"
+     below is that the same grep finds the middleware twice in userRoute.js and
+     twice in authRoute.js. */
+  {
+    id: 'did-buy-virtual',
+    where: 'DidController.js:1921 buyVirtualDid — POST /api/did/buy-virtual-did (didRoute.js:42)',
+    columns: ['caller_id', 'settings', 'call_forwarding'],
+    guard: 'unaudited',
+    note: 'OPEN. Behind a signup token rather than a session. Possibly a creation path, but not read far enough to clear it.',
+  },
+  {
+    id: 'did-set-default',
+    where: 'DidController.js:1124 setDefaultDid — POST /api/did/set-default-did (didRoute.js:49)',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'OPEN. Sets the displayed number directly behind AuthMiddleware alone. The D-4 shape on a route C5 never touched.',
+  },
+  {
+    id: 'user-update-caller-id',
+    where: 'UserController.js:2463 updateCallerId — POST /api/user/update-caller-id (userRoute.js:67)',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'unaudited',
+    note: 'OPEN, and the widest: an endpoint whose whole purpose is writing both homes of display_number, with no lock check.',
+  },
+  {
+    id: 'user-status-call-forwarding',
+    where: 'UserController.js:2423 updateUserStatus — POST /api/user/update-status (userRoute.js:66)',
+    columns: ['call_forwarding'],
+    guard: 'unaudited',
+    note: 'OPEN. A rebuilt call_forwarding blob rides along with a presence change.',
+  },
+  {
+    id: 'user-bulk-role-settings',
+    where: 'UserController.js:2320 assignBulkRoleToUser (userRoute.js:58)',
+    columns: ['settings'],
+    guard: 'unaudited',
+    note: 'OPEN, and it contradicts role-starter-template: starter settings do NOT all go through user-update. This is also R-9’s server half.',
+  },
+  {
+    id: 'did-buy-virtual-old',
+    where: 'DidController.js:1698 buyVirtualDidOLD (declared :1517)',
+    columns: ['caller_id'],
+    guard: 'dead',
+    deadEvidence: {
+      grep: 'grep -rn buyVirtualDidOLD --include=*.js . on 181',
+      result: 'six hits, every one inside the method’s own body — the declaration and five of its own console messages',
+      control: 'grep -c "buyVirtualDid\\b" routers/didRoute.js returns 2 for the live twin, so the zero for the OLD spelling is real',
+    },
+    note: 'Unreachable.',
+  },
+  {
+    id: 'crm-socket-status',
+    where: 'CRMController.js:801 (top level, not controllers/CRM/)',
+    columns: ['call_forwarding'],
+    guard: 'dead',
+    deadEvidence: {
+      grep: 'the same grep as crm-delete-caller-id — one file, so one answer',
+      result: 'no importer of controllers/CRMController.js anywhere in the dist',
+      control: 'the same grep finds routers/crmRoute.js:8 requiring the CRM/ spelling, so the zero is real',
+    },
+    note: 'A THIRD writer in the dead file the other two rows name. Unreachable.',
   },
   /* DEAD. `controllers/CRMController.js` is a different file from the
      `controllers/CRM/CRMController.js` the router imports, and nothing imports

@@ -84,6 +84,11 @@ const makeRoot = ({ withC5 = true } = {}) => {
   fs.copyFileSync(path.join(LIVE, 'DidwwController.live.js'), path.join(root, 'dist/controllers/DID/DidwwController.js'));
   fs.copyFileSync(path.join(LIVE, 'DidwwControllerOwn.live.js'), path.join(root, 'dist/controllers/DID/DidwwControllerOwn.js'));
   fs.copyFileSync(path.join(LIVE, 'DeletedUserService.live.js'), path.join(root, 'dist/services/DeletedUserService.js'));
+  /* RE-AUDIT R-1: the two doors neither earlier sweep could see, both read off
+     181 on 21 Sep 16:41 UTC and md5-matched before this suite copies them. */
+  fs.mkdirSync(path.join(root, 'dist/helpers'), { recursive: true });
+  fs.copyFileSync(path.join(LIVE, 'CommonHelper.live.js'), path.join(root, 'dist/helpers/CommonHelper.js'));
+  fs.copyFileSync(path.join(LIVE, 'CronController.live.js'), path.join(root, 'dist/controllers/CronController.js'));
   fs.copyFileSync(path.join(C5, 'live/CompanyPolicyLock.live.js'), path.join(root, 'dist/middlewares/CompanyPolicyLock.js'));
   fs.copyFileSync(path.join(C5, 'live/companyRuleFlags.live.js'), path.join(root, 'dist/helpers/companyRuleFlags.js'));
 
@@ -103,6 +108,11 @@ const TARGETS = [
   ['patch_c6_didww_own.py', 'dist/controllers/DID/DidwwControllerOwn.js', 3],
   ['patch_c6_didww_provider.py', 'dist/controllers/DID/DidwwController.js', 2],
   ['patch_c6_person_purge.py', 'dist/services/DeletedUserService.js', 3],
+  /* RE-AUDIT R-1. Neither of these two is chained behind anybody in this
+     programme: both pin the bytes that are LIVE TODAY, which are already past
+     the several un-md5-pinned packages that also name these files. */
+  ['patch_c6_common_helper_release.py', 'dist/helpers/CommonHelper.js', 2],
+  ['patch_c6_cron_purge_release.py', 'dist/controllers/CronController.js', 2],
 ];
 
 /* ---- 1. --check is the default and writes nothing ------------------------ */

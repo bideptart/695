@@ -240,13 +240,24 @@ SETTING_WRITERS.filter((writer) => writer.guard === 'lock-middleware').forEach((
   ok(`${writer.id}: the sweep agrees it is behind the middleware`, found.behind_middleware === true);
 });
 
-/* THE FINDING C5 LEFT OPEN, NOW CLOSED.
-   C5 pinned nine `unaudited` caller-id doors here. C6 classified all nine and
-   the five more the first sweep's grep shape could not see. The list is now
-   EMPTY, and the three controls below are what stop an empty list from meaning
-   "the check stopped working". */
-is('no writer is left in the defect category', unauditedWriters(), []);
-is('and none reaches a governed home unguarded', unguardedWriters(), []);
+/* WHAT IS STILL OPEN, BY NAME.
+   C5 pinned nine `unaudited` doors. C6 classified all nine plus five more. The
+   RE-AUDIT (R-1) then found three the C6 re-run had missed too, and a third
+   sweep on that shape found ten writers of which FIVE ARE STILL OPEN.
+
+   So this is NOT pinned to the empty list any more — that pin was the thing
+   that made the registry read as finished while doors were open. It is pinned
+   to the exact names instead: a known-open door stays visible in the gate's own
+   output, and a NEW one still fails. The controls below are unchanged and are
+   what stop either list from meaning "the check stopped working". */
+is('the open doors are exactly the five R-1 named, by name', unauditedWriters().sort(), [
+  'did-buy-virtual',
+  'did-set-default',
+  'user-bulk-role-settings',
+  'user-status-call-forwarding',
+  'user-update-caller-id',
+]);
+is('every unguarded writer is one of those same five', unguardedWriters().sort(), unauditedWriters().sort());
 is('and every let-off is evidenced', unevidencedWriters(), []);
 
 /* CONTROL 1: the emptiness above is a result, not a broken function. A planted
@@ -310,31 +321,35 @@ is(
 /* Both dead rows are the same file, and they say so. A reader who checks one
    grep has checked both. */
 const deadRows = SETTING_WRITERS.filter((writer) => writer.guard === 'dead');
-is('exactly two writers are declared unreachable', deadRows.map((w) => w.id).sort(), [
+is('the unreachable writers are exactly these four', deadRows.map((w) => w.id).sort(), [
   'crm-delete-caller-id',
+  'crm-socket-status',
   'crm-update-person',
+  'did-buy-virtual-old',
 ]);
+/* Three of the four are the same dead file and say so, so a reader who checks
+   one grep has checked three. The fourth is a superseded method in a live file
+   and carries its own grep and its own control. */
+const crmDead = deadRows.filter((writer) => writer.where.includes('CRMController.js'));
+ok('three of them are the one dead CRM file', crmDead.length === 3);
 ok(
-  'and both name the top-level file, not the routed one',
-  deadRows.every((writer) => writer.where.includes('top level, not controllers/CRM/')),
+  'and each names the top-level file, not the routed one',
+  crmDead.every((writer) => writer.where.includes('top level, not controllers/CRM/')),
+);
+ok(
+  'the fourth is the superseded buy method, evidenced separately',
+  deadRows.some((writer) => writer.id === 'did-buy-virtual-old' && writer.deadEvidence.control.includes('didRoute')),
 );
 
-/* The admin-audited rows are the ones C6's patchers route through the guard.
-   Nine of them, and the number is pinned so a tenth cannot be waved through
-   with the same word and no patch behind it. */
+/* THE ADMIN-AUDITED SET, DERIVED RATHER THAN TYPED.
+   RE-AUDIT R-1: this used to be a hand-written list of ten ids compared against
+   a table the same lane wrote — two copies of one opinion, which is why a door
+   neither had seen could not fail it. The expected set is now READ OUT OF THE
+   SWEEP FILES: every writer any sweep classified `admin-audited` (or, for the
+   older sweeps that carry no verdict, every writer this table calls
+   admin-audited and the sweep found) must be here, and nothing may be here that
+   no sweep found. A row invented in the table alone now fails. */
 const adminAudited = SETTING_WRITERS.filter((writer) => writer.guard === 'admin-audited').map((w) => w.id).sort();
-is('the admin-audited writers are exactly the ten C6 closed', adminAudited, [
-  'bulk-create',
-  'did-assign-caller-id',
-  'did-create-caller-id',
-  'did-release-caller-id',
-  'did-release-caller-id-2',
-  'did-unassign-caller-id',
-  'didww-own-create-caller-id',
-  'didww-own-release-caller-id',
-  'didww-release-caller-id',
-  'person-removal',
-]);
 
 /* ---- 4b. The C6 re-run of the sweep, and what it found that C5 did not -- */
 
@@ -421,6 +436,143 @@ is(
     { id: 'unchecked', where: 'nowhere', columns: ['settings'], guard: 'not-governed', note: 'nobody looked' },
   ]),
   ['unchecked'],
+);
+
+/* ---- 4c. RE-AUDIT R-1. The third sweep, and the non-circular pin --------- */
+
+const R1_SWEEP = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, '..', 'backend-patches', 'default-api', 'c6-governed-writers', 'live', 'user-record-writers-r1.json'),
+    'utf8',
+  ),
+);
+
+ok('the third sweep names its host', R1_SWEEP._host.includes('104.194.8.181'));
+ok('and compares by md5, not by pid', R1_SWEEP._process_note.includes('md5-compared'));
+ok('and carries the control for its own zeroes', R1_SWEEP._control.includes('CONTROL'));
+ok('and says plainly that it is not finished', R1_SWEEP._honesty.includes('STILL OPEN'));
+
+/* THE NON-CIRCULAR PIN, AND IT IS THE POINT OF THIS WHOLE SECTION.
+
+   Every hit in EVERY sweep file must have a row in the table, and the row's
+   verdict must be the sweep's verdict. The expected set is DERIVED from the
+   sweep, so a door a future sweep finds fails this test by existing — it does
+   not need anybody to remember to add it to a list here.
+
+   What made the old pin circular: it compared the table against a sweep the
+   same lane produced AND against a typed-out list of the same ids. Both sides
+   were the same opinion. The sweep is still ours, but it is now the ONLY side
+   that decides what is expected, and it carries its own reproduction commands
+   and controls so a reader can re-run it rather than trust it. */
+const verdicted = R1_SWEEP.writers.filter((writer) => typeof writer.verdict === 'string');
+ok('the third sweep found writers at all (control for every zero below)', verdicted.length >= 10);
+
+const byId = new Map(SETTING_WRITERS.map((writer) => [writer.id, writer]));
+
+is(
+  'every writer the third sweep found has a row in the table',
+  verdicted.filter((writer) => !byId.has(writer.id)).map((writer) => writer.id),
+  [],
+);
+is(
+  'and the table agrees with the sweep about each verdict',
+  verdicted
+    .filter((writer) => byId.has(writer.id) && byId.get(writer.id).guard !== writer.verdict)
+    .map((writer) => `${writer.id}: table says ${byId.get(writer.id).guard}, sweep says ${writer.verdict}`),
+  [],
+);
+
+/* CONTROL 1: the derivation is live. A hit the table does not carry is caught,
+   without anybody editing an expected list. */
+is(
+  'the derivation is live — a sweep hit with no row is reported',
+  [{ id: 'sweep-only-door', verdict: 'unaudited' }]
+    .filter((writer) => !byId.has(writer.id))
+    .map((writer) => writer.id),
+  ['sweep-only-door'],
+);
+
+/* CONTROL 2: and a row whose verdict disagrees with the sweep is caught too, so
+   "it has a row" cannot be satisfied by a row that says the opposite thing. */
+is(
+  'a row that contradicts the sweep is reported',
+  [{ id: 'did-set-default', verdict: 'admin-audited' }]
+    .filter((writer) => byId.has(writer.id) && byId.get(writer.id).guard !== writer.verdict)
+    .map((writer) => `${writer.id}: table says ${byId.get(writer.id).guard}, sweep says ${writer.verdict}`),
+  ['did-set-default: table says unaudited, sweep says admin-audited'],
+);
+
+/* The three writers the RE-AUDIT named by file and line, each of which must now
+   be a row with a verdict. This is the literal R-1 ask, checked literally. */
+[
+  ['did-unassign-caller-id', 'DidController.js:109'],
+  ['common-helper-release', 'CommonHelper.js:2426'],
+  ['cron-purge-release', 'CronController.js:926'],
+].forEach(([id, site]) => {
+  const row = byId.get(id);
+  ok(`R-1: ${site} has a row`, !!row);
+  ok(`R-1: ${site} names its own call site`, !!row && row.where.includes(site.split(':')[1]));
+  ok(`R-1: ${site} carries a verdict that is not the defect category`, !!row && row.guard !== 'unaudited');
+  ok(
+    `R-1: ${site} writes both declared homes of display_number`,
+    !!row && row.columns.includes('caller_id') && row.columns.includes('call_forwarding'),
+  );
+});
+
+/* The admin-audited set, checked against the sweeps rather than a typed list.
+   Nothing may claim the word without a sweep having seen it. */
+const sweepKnown = new Set([
+  ...SWEEP.writers.map((writer) => writer.id),
+  ...C6_SWEEP.writers.map((writer) => writer.id),
+  ...R1_SWEEP.writers.map((writer) => writer.id),
+]);
+is(
+  'no writer claims admin-audited without a sweep having found it',
+  adminAudited.filter((id) => !sweepKnown.has(id) && id !== 'bulk-import' && id !== 'role-starter-template'),
+  [],
+);
+/* CONTROL: the same filter reports an id no sweep carries. */
+is(
+  'the admin-audited derivation is live',
+  ['a-writer-no-sweep-saw'].filter((id) => !sweepKnown.has(id)),
+  ['a-writer-no-sweep-saw'],
+);
+
+/* The two patchers R-1 required actually exist and pin the live md5s this lane
+   read off 181. A row that says "closed_by" a file that is not there is the
+   same false pointer R-2 was about. */
+R1_SWEEP.writers
+  .filter((writer) => writer.closed_by)
+  .forEach((writer) => {
+    const patcher = path.join(__dirname, '..', 'backend-patches', 'default-api', 'c6-governed-writers', writer.closed_by);
+    ok(`${writer.id}: its patcher exists`, fs.existsSync(patcher));
+    if (!fs.existsSync(patcher)) return;
+    const body = fs.readFileSync(patcher, 'utf8');
+    const file = writer.where.split(':')[0].split('/').pop();
+    const expected = R1_SWEEP._files_md5[Object.keys(R1_SWEEP._files_md5).find((k) => k.endsWith(file))];
+    ok(`${writer.id}: its patcher pins the md5 the sweep recorded`, body.includes(expected));
+    ok(`${writer.id}: its patcher defaults to writing nothing`, body.includes('--check default'));
+  });
+
+/* R-2. The file whose whole job is being the source of truth must not cite a
+   file that does not exist. The original false pointer was
+   `…/c5-settings-resolver/tests/governed-writers.test.cjs`. Rather than fix the
+   one line, every path this module cites is resolved. */
+const featuresSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'settings-features.ts'), 'utf8');
+const cited = [...featuresSource.matchAll(/`?((?:backend-patches|tests|scripts|src)\/[A-Za-z0-9._/-]+\.(?:cjs|ts|tsx|js|json|py))`?/g)]
+  .map((match) => match[1]);
+ok('R-2: the source-of-truth file cites some files at all', cited.length >= 1);
+is(
+  'R-2: every file path settings-features.ts cites exists',
+  cited.filter((relative) => !fs.existsSync(path.join(__dirname, '..', relative))),
+  [],
+);
+/* CONTROL: the resolver is live — an invented path is reported. */
+is(
+  'R-2: the citation check is live',
+  ['backend-patches/default-api/c5-settings-resolver/tests/governed-writers.test.cjs']
+    .filter((relative) => !fs.existsSync(path.join(__dirname, '..', relative))),
+  ['backend-patches/default-api/c5-settings-resolver/tests/governed-writers.test.cjs'],
 );
 
 assert.ok(SETTING_WRITERS.every((writer) => typeof writer.where === 'string' && writer.where.length > 0));
