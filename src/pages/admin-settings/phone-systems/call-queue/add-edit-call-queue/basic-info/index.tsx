@@ -36,13 +36,13 @@ const BasicInformation: FC<IAddMembersProps> = ({ queueDetails }) => {
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1">
       <div className="mt-1 flex flex-col gap-4 sm:mt-2">
         <SettingCard
-          title="What this queue is"
+          title="What this contact centre is"
           description="The name people see in reports and on transfers. Callers reach it on the numbers you add below."
         >
           <SettingRow
             label="Name"
             required
-            description="Shown wherever this queue appears - reports, transfer lists, the queue list."
+            description="Shown wherever this contact centre appears - reports, transfer lists, the contact centre list."
             control={
               /* The word is fixed and the admin types only the team. Every queue
                  here is an inbound line - outbound work is a campaign, a
@@ -91,7 +91,7 @@ const BasicInformation: FC<IAddMembersProps> = ({ queueDetails }) => {
           <SettingRow
             label="Location"
             required
-            description="Sets the clock this queue works to, and the hours it follows."
+            description="Sets the clock this contact centre works to, and the hours it follows."
             control={
               <CustomSelect
                 options={dataSiteList.map((site: { name: string; uuid: string }) => ({
@@ -119,7 +119,7 @@ const BasicInformation: FC<IAddMembersProps> = ({ queueDetails }) => {
             think it was how customers get through. */}
         <SettingCard
           title="Internal extension"
-          description="A short number your own people dial to reach this queue, or transfer a caller into it."
+          description="A short number your own people dial to reach this contact centre, or transfer a caller into it."
         >
           <SettingRow
             label="Extension"
@@ -157,7 +157,7 @@ const BasicInformation: FC<IAddMembersProps> = ({ queueDetails }) => {
           <div className="flex flex-col gap-3">
             <SettingCard
               title="How long a caller waits"
-              description="The limits that decide when the queue stops holding somebody and hands them on."
+              description="The limits that decide when this contact centre stops holding somebody and hands them on."
             >
               {/* A number field rather than a dropdown: the ceiling is 500, and a
                   500-entry list is unusable. The stored shape stays

@@ -11,6 +11,7 @@ import { useFormContext } from 'react-hook-form';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { TIME_LIST } from '@/pages/auto-dialer/campaign/add-edit-campaign/consts';
 import { WRAPUP_DEFAULT_MODE, WRAPUP_PROMPT_MODES } from '../../constant';
+import SupervisorDutyCard from './supervisor-duty-card';
 
 /**
  * What happens around a queue call, rather than to it.
@@ -63,7 +64,7 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1">
       <SettingCard
         title="After a call ends"
-        description="The pause an agent gets before the queue sends them the next caller."
+        description="The pause an agent gets before this contact centre sends them the next caller."
         note="&quot;Required — no time limit&quot; is obeyed: the agent is held until they label the call, with a 20-minute safety ceiling. The two timed options both behave as the plain timer, and &quot;only when the agent asks&quot; gives no wrap-up at all — each says so in its own label."
       >
         <SettingRow
@@ -139,7 +140,7 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
         title="Agent screen capture"
         description="Record what is on the agent's screen during this queue's calls, alongside the audio."
         status="active"
-        note="Lives in the app: the agent is asked to share their screen for the shift, and each call on this queue is recorded from answer to hang-up. Supervisors open it from the call record. Kept as long as call recordings are."
+        note="Lives in the app: the agent is asked to share their screen for the shift, and each call in this contact centre is recorded from answer to hang-up. Supervisors open it from the call record. Kept as long as call recordings are."
       >
         <SettingRow
           label="Also record the agent's screen"
@@ -189,7 +190,7 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
         {watch('script_enabled') ? (
           <SettingRow
             label="Which script"
-            description="Written under Call scripts. Changing it here changes what this queue's agents see."
+            description="Written under Call scripts. Changing it here changes what this contact centre's agents see."
             control={
               <CustomSelect
                 placeholder="Choose a script"
@@ -258,6 +259,8 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
           </div>
         )}
       </SettingCard>
+
+      <SupervisorDutyCard />
     </div>
   );
 };

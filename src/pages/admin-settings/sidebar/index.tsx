@@ -264,7 +264,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
       children: [
         {
-          title: 'Call Queues',
+          title: 'Contact Centres',
           path: '/admin-settings/phone/queues',
           icon: 'CallQueue',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.QUEUE),
@@ -283,7 +283,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           /* A group is a team calls route to, so it belongs beside the other
              routing targets rather than under People. The path keeps the
              platform's own word; only the label changes. */
-          title: 'Groups',
+          title: 'Departments',
           path: '/admin-settings/phone/departments',
           icon: 'DepartmentIcon1',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
