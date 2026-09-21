@@ -252,6 +252,10 @@ try {
      drives the patched helper, and lifts the real setScope out of the patched
      service. MCM_N1_MUTANT=1 leaves the two edits off and must fail. */
   run(process.execPath, [join(root, 'tests/admin-scope-provenance-test.cjs')]);
+  /* The call-report routes carried no permission key while the management
+     routes beside them did. Drives the REAL PermissionGuard from the live
+     bytes; MCM_RPT_MUTANT=1 leaves the edit off and must fail. */
+  run(process.execPath, [join(root, 'tests/report-permission-test.cjs')]);
   /* The closed-hours controls RENDERED, not just the rule under them. D2 was a
      P0 because the library was right and two screens were wrong: each editor
      decided for itself which control to show, and two hid the working one. A
