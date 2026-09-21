@@ -21,6 +21,10 @@ SECRET_LEN = 259
 REPLICAS = {
     "live-bytes/socket-api/dist/src/index.js": "89a61bd6334946c2bb7cf56c67535df0",
     "live-bytes/20260921-1403/socket-api/dist/src/index.js": "93518945669af4363c6c261adae54400",
+    # The third copy, which only the release branch has. Same file as the
+    # 14:03 one above, so the same placeholder and the same live md5.
+    "../live-bytes-181/20260921T1806Z/var/www/prod/socket-api/dist/src/index.js":
+        "93518945669af4363c6c261adae54400",
 }
 
 REMOTE = r"""sed -n 's/^PRIVATE_CALL_SECRET=//p' /var/www/prod/default-api/.env | head -1 | tr -d '\r\n'"""

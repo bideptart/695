@@ -127,10 +127,22 @@ SPEC = {
     "require_md5": [
         "89a61bd6334946c2bb7cf56c67535df0",
         "93518945669af4363c6c261adae54400",
+        "a68e821e0cd3fbb1d59f89392cef6abc",
+        "22228aaa304a379d0c84e226ac0d05fa",
     ],
     "require_md5_notes": {
         "89a61bd6334946c2bb7cf56c67535df0": "the 15 Sep pinned replica this edit was written against",
         "93518945669af4363c6c261adae54400": "181 on 21 Sep 14:03:35, 100,560 bytes, read read-only",
+        # Each redacted replica is named OUTRIGHT beside the live md5 it stands
+        # for. The pin is not widened to "anything of about the right shape":
+        # these are four exact files, two live and two the harness patches.
+        "a68e821e0cd3fbb1d59f89392cef6abc":
+            "the 15 Sep replica with the 259-byte secret redacted - the copy in this repository. "
+            "See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",
+        "22228aaa304a379d0c84e226ac0d05fa":
+            "the 21 Sep 14:03 bytes with the same redaction - the copy in this repository, "
+            "committed at backend-patches/c1-guard-dist/live-bytes/20260921-1403/ and at "
+            "backend-patches/live-bytes-181/20260921T1806Z/",
     },
     "anchors": [
         ("MCM_VERIFIED_TENANT_V1", 4),

@@ -37,6 +37,21 @@ ac41dd7ede656e708d5925be91fea952  var/www/prod/default-api/dist/routers/userRout
 a5a6899d99ba40c902a0b7999b9c4db6  var/www/prod/default-api/dist/services/RetentionSweepService.js
 d12f4840759aa6a2b1cb0a0bc7fb9423  var/www/prod/default-api/dist/services/SitePolicyService.js
 4e12491549d4f16622cdbd3f34e25424  var/www/prod/default-api/dist/services/TenantApiService.js
+# REDACTED IN THIS REPOSITORY. socket-api's bundle carried the LIVE internal
+# service secret (PRIVATE_CALL_SECRET) compiled in as an env fallback. This
+# copy has a 259-byte, SAME-LENGTH placeholder in its place, so every offset
+# holds and the content anchors the patchers match on are untouched.
+# Two md5s, both true, neither replacing the other:
+#   LIVE, as read off 104.194.8.181 at 18:06 on 21 Sep 2026 - what the patchers
+#   pin and what deploy day must find on the host:
+#       93518945669af4363c6c261adae54400
+#   COMMITTED HERE, redacted - what a checkout of this branch has:
+#       22228aaa304a379d0c84e226ac0d05fa
+# scripts/prove-deploy-chains.sh §0c proves the placeholder is the ONLY
+# difference: same byte count, exactly one placeholder, and the recorded live
+# md5 restored when a 259-byte value is put back in its place.
+# See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md. Redaction is not
+# rotation: 181 still holds the original.
 93518945669af4363c6c261adae54400  var/www/prod/socket-api/dist/src/index.js
 47e337e9b256a24105a6a78e4f5a6f18  var/www/prod/tenant-api/dist/controllers/VoicemailController.js
 018c9bfc17970ce8bdbe86dd783aca03  var/www/prod/tenant-api/dist/repositories/CallListRepository.js

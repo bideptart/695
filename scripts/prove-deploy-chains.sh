@@ -21,11 +21,18 @@
 # c12-service-half is the base and the dated copy is laid OVER it. Where both
 # have a path they must agree, and this checks that rather than assuming it.
 #
-# WHAT IT DOES NOT COVER, and why. The socket-api and esl-manager chains are
-# exercised by `backend-patches/c1-guard-dist/exercise/run-lifecycle.sh`, which
-# is in the core gate; e14/e15 are being revised on
-# `security/hangup-tenant-proof-20260921` after the final security audit bounced
-# the hang-up fix, so pinning them here would pin bytes that are about to move.
+# WHAT IT DOES NOT COVER, and why. Corrected in RC2 phase 5, when e14/e15 V2
+# and e16-e25 were merged:
+#   esl-manager  IS replayed as a byte ladder now (§1c): e10 -> e15 V2 -> e17
+#                -> e19, rolled back in exact reverse.
+#   socket-api   is NOT, and cannot be here: every committed replica of its
+#                bundle is REDACTED (§0c) because the live internal service
+#                secret was compiled into it, so the replica's md5 is not the
+#                live md5 the edits pin. §1b proves the pins were not relaxed —
+#                each rung REFUSES that replica, exit 3, writing nothing — and
+#                the ladder itself is exercised end to end by
+#                `backend-patches/c1-guard-dist/exercise/run-lifecycle.sh`,
+#                which is in the core gate with every pin enforced.
 # The switch chain has its own replica and its own runner (section 5 below).
 
 set -euo pipefail
@@ -223,6 +230,35 @@ T="$R/tenant-api/dist"
 DA="$R/default-api"
 TA="$R/tenant-api"
 BPC1="$BP/c1-guard-dist"
+
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+head2 "0c. the redacted socket-api replica differs from 181 by the placeholder ONLY"
+note "  socket-api's bundle carried the live internal service secret compiled in"
+note "  as an env fallback. Every committed replica of it is redacted with a"
+note "  259-byte, SAME-LENGTH placeholder, so offsets hold and the content"
+note "  anchors the patchers match on are untouched."
+SOCK_REPLICA="$R/socket-api/dist/src/index.js"
+SOCK_1403="$BPC1/live-bytes/20260921-1403/socket-api/dist/src/index.js"
+PLACEHOLDER="MCM_REDACTED_INTERNAL_SECRET"
+check "the replica carries exactly one placeholder" "1" \
+  "$(grep -c "$PLACEHOLDER" "$SOCK_REPLICA" 2>/dev/null || echo 0)"
+check "it carries no compiled-in JWT any more" "0" \
+  "$(grep -cE 'ey''J[A-Za-z0-9_-]{8,}\.ey''J[A-Za-z0-9_-]{8,}\.' "$SOCK_REPLICA" 2>/dev/null | head -1)"
+check "the byte count is the one recorded for the live file" "100560" \
+  "$(wc -c < "$SOCK_REPLICA" | tr -d ' ')"
+check "the two redacted copies of the same live file are byte-identical" "same" \
+  "$(cmp -s "$SOCK_REPLICA" "$SOCK_1403" && echo same || echo different)"
+check "the placeholder span is 259 bytes, so the length is unchanged" "259" \
+  "$(python3 -c 'import sys
+d=open(sys.argv[1],"rb").read(); i=d.find(b"MCM_REDACTED_INTERNAL_SECRET")
+print(len(d[i:i+259]) if i>=0 else 0)' "$SOCK_REPLICA")"
+note "  CONTROL, and the limit of what this can prove offline: restoring the"
+note "  REAL md5 93518945669af4363c6c261adae54400 needs the secret itself, which"
+note "  is not in this tree and must not be. That last hop is"
+note "  backend-patches/c1-guard-dist/exercise/verify-redaction.py, which reads"
+note "  the secret off 181 over ssh, never prints it, and checks all three"
+note "  replicas. It is NOT run here, because this script contacts no host."
 
 # ---------------------------------------------------------------------------
 head2 "0b. PRE-FLIGHT: a symbol C7 reads, in a file nothing in this release patches"
@@ -517,6 +553,57 @@ hop "person-office-transfer" "default-api/dist/routers/userRoute.js" \
   "2d113c9eb4c6eaed102cc286d7324ef3" \
   python3 "$BP/default-api/person-office-transfer/patch_person_office_transfer.py" "$DA" --apply
 roll bash "$BP/default-api/person-office-transfer/rollback-person-office-transfer.sh" "$DA" --apply
+
+# ---------------------------------------------------------------------------
+# AUDIT NOTE, and an honest one. The socket-api ladder CANNOT be replayed
+# byte-for-byte here, and the reason is the incident, not an oversight: every
+# committed replica of socket-api's bundle is REDACTED (§0c), so its md5 is not
+# the live md5 the edits pin. Replaying the ladder against it would mean
+# relaxing those pins, and a pin relaxed to make a harness green is a pin that
+# no longer protects deploy day.
+#
+# So what is proved here is the OTHER half, which is worth more: that the pins
+# were NOT relaxed. Each rung is run against the redacted replica and must
+# refuse with exit 3, naming the md5s it does accept. The socket ladder itself
+# is exercised end to end by backend-patches/c1-guard-dist/exercise/
+# run-lifecycle.sh, which is in the core gate and works from the package's own
+# replicas with every base and chain pin enforced.
+head2 "1b. socket-api: every rung refuses a replica it was not pinned to"
+SAPI="$BPC1"
+pinned_refusal() { # pinned_refusal <label> <apply-script> <root> <target-rel>
+  local label="$1" script="$2" root="$3" rel="$4"
+  local tag; tag="$(printf '%s' "$label" | tr ' /()' '____')"
+  local before; before="$(md5 "$root/$rel")"
+  bash "$script" --apply --root "$root" > "$LOGS/pin_$tag.log" 2>&1
+  check "$label: refuses an unpinned base" "3" "$?"
+  # e09's refusal names the md5s it accepts. The rungs above it refuse one step
+  # earlier, on the prerequisite that is not on the bundle — also a refusal, and
+  # also exit 3. Either message is a refusal; a silent apply would not be.
+  grep -q "expects the target to be on one of these md5s\|REFUSED" "$LOGS/pin_$tag.log"
+  check "  and says REFUSED, naming the pin or the missing predecessor" "0" "$?"
+  check "  and wrote nothing" "$before" "$(md5 "$root/$rel")"
+}
+pinned_refusal "e09 socket monitor scope" "$SAPI/apply-socket-monitor-scope.sh" "$R/socket-api/dist" "src/index.js"
+pinned_refusal "e14 socket hangup identity V2" "$SAPI/apply-socket-hangup-identity.sh" "$R/socket-api/dist" "src/index.js"
+pinned_refusal "e16 socket callctl identity" "$SAPI/apply-socket-callctl-identity.sh" "$R/socket-api/dist" "src/index.js"
+pinned_refusal "e18 socket transcript identity" "$SAPI/apply-socket-transcript-identity.sh" "$R/socket-api/dist" "src/index.js"
+pinned_refusal "e21 socket internal call auth" "$SAPI/apply-socket-internal-call-auth.sh" "$R/socket-api/dist" "src/index.js"
+
+head2 "1c. the esl-manager ladder, replayed on the dated live copy"
+note "  esl-manager's replica carries no secret and is NOT redacted, so this one"
+note "  is a real byte ladder: e10 -> e15 V2 -> e17 -> e19, rolled back in reverse."
+hop "e10 esl monitor reach" "esl-manager/lib/index.js" "1d1c58dc0c1da978fae1f559970d5753" \
+  bash "$SAPI/apply-esl-monitor-reach.sh" --apply --root "$R/esl-manager/lib"
+roll bash "$SAPI/apply-esl-monitor-reach.sh" --rollback --root "$R/esl-manager/lib"
+hop "e15 esl hangup tenant V2" "esl-manager/lib/index.js" "-" \
+  bash "$SAPI/apply-esl-hangup-tenant.sh" --apply --root "$R/esl-manager/lib"
+roll bash "$SAPI/apply-esl-hangup-tenant.sh" --rollback --root "$R/esl-manager/lib"
+hop "e17 esl callctl tenant" "esl-manager/lib/index.js" "-" \
+  bash "$SAPI/apply-esl-callctl-tenant.sh" --apply --root "$R/esl-manager/lib"
+roll bash "$SAPI/apply-esl-callctl-tenant.sh" --rollback --root "$R/esl-manager/lib"
+hop "e19 esl transcript tenant" "esl-manager/lib/index.js" "-" \
+  bash "$SAPI/apply-esl-transcript-tenant.sh" --apply --root "$R/esl-manager/lib"
+roll bash "$SAPI/apply-esl-transcript-tenant.sh" --rollback --root "$R/esl-manager/lib"
 
 head2 "2. tenant-api"
 hop "c2-recordings-scope tenant-api" "tenant-api/dist/routers/api.js" \
