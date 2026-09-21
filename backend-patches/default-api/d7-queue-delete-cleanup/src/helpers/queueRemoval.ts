@@ -28,18 +28,18 @@
  * are never touched.
  */
 
+/* From routingSlots, not from removalRouting: the queue clean-up ships as NEW
+   dist files and must not make a dist patch rewrite a file the person delete
+   and the menu delete already run. */
 import {
     StripResult,
     emptyDestinationSlot,
+    emptyHoliday,
+    isObject,
     parseJsonObject,
+    slotNames as names,
     stripRoutingOptions,
-    targetOf,
-} from "./removalRouting";
-
-const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
-
-const names = (slotValue: unknown, target: string): boolean =>
-    targetOf(slotValue) !== "" && targetOf(slotValue) === target;
+} from "./routingSlots";
 
 /** The three JSON columns of a tenant `ivrs` row that can name a destination. */
 export interface MenuColumns {
@@ -135,9 +135,7 @@ export function stripTargetFromMenu(columns: MenuColumns, target: string): MenuS
             if (Array.isArray(hours.holidays)) {
                 hours.holidays.forEach((holiday: any, index: number) => {
                     if (!isObject(holiday) || !names(holiday.value, wanted)) return;
-                    holiday.value = "";
-                    if ("name" in holiday) holiday.name = "";
-                    if ("value_label" in holiday) holiday.value_label = "";
+                    emptyHoliday(holiday);
                     cleared.push(`settings.operational_hours.holidays[${index}]`);
                 });
             }
@@ -188,9 +186,7 @@ export function stripTargetFromDepartmentRouting(
         if (Array.isArray(hours.holidays)) {
             hours.holidays.forEach((holiday: any, index: number) => {
                 if (!isObject(holiday) || !names(holiday.value, wanted)) return;
-                holiday.value = "";
-                if ("name" in holiday) holiday.name = "";
-                if ("value_label" in holiday) holiday.value_label = "";
+                emptyHoliday(holiday);
                 cleared.push(`operational_hours.holidays[${index}]`);
             });
         }
@@ -231,9 +227,7 @@ export function stripTargetFromQueueSettings(
         if (Array.isArray(hours.holidays)) {
             hours.holidays.forEach((holiday: any, index: number) => {
                 if (!isObject(holiday) || !names(holiday.value, wanted)) return;
-                holiday.value = "";
-                if ("name" in holiday) holiday.name = "";
-                if ("value_label" in holiday) holiday.value_label = "";
+                emptyHoliday(holiday);
                 cleared.push(`operational_hours.holidays[${index}]`);
             });
         }

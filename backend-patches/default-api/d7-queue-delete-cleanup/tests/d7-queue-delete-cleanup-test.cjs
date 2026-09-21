@@ -96,9 +96,12 @@ function compileTs(file, shim) {
 
 const world = { order: [], writes: 0 };
 
-built.removalRouting = compileTs(pick("src/helpers/removalRouting.ts"));
+built.routingSlots = compileTs(pick("src/helpers/routingSlots.ts"));
+built.removalRouting = compileTs(pick("src/helpers/removalRouting.ts"), {
+    "./routingSlots": built.routingSlots,
+});
 built.queueRemoval = compileTs(pick("src/helpers/queueRemoval.ts"), {
-    "./removalRouting": built.removalRouting,
+    "./routingSlots": built.routingSlots,
 });
 
 /* ------------------------------------------------------------------- fixture */

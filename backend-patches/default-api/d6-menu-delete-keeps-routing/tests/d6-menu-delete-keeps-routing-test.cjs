@@ -77,17 +77,22 @@ function extractMethod(source, name) {
     return null;
 }
 
-/* The real helper, compiled from the real .ts, not re-implemented. */
-function compileTs(file) {
+/* The real helper, compiled from the real .ts, not re-implemented. Its own
+   relative imports are answered from the modules already built here. */
+function compileTs(file, shim) {
     const js = ts.transpileModule(fs.readFileSync(file, "utf8"), {
         compilerOptions: { target: ts.ScriptTarget.ES2019, module: ts.ModuleKind.CommonJS },
         fileName: path.basename(file),
     }).outputText;
     const mod = { exports: {} };
-    new Function("module", "exports", "require", js)(mod, mod.exports, require);
+    const need = (id) => (shim && Object.prototype.hasOwnProperty.call(shim, id) ? shim[id] : require(id));
+    new Function("module", "exports", "require", js)(mod, mod.exports, need);
     return mod.exports;
 }
-const removalRouting = compileTs(pick("src/helpers/removalRouting.ts"));
+const routingSlots = compileTs(pick("src/helpers/routingSlots.ts"));
+const removalRouting = compileTs(pick("src/helpers/removalRouting.ts"), {
+    "./routingSlots": routingSlots,
+});
 
 /* ------------------------------------------------------------------- fixture */
 

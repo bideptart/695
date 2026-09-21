@@ -35,91 +35,29 @@
  *   honestly: it is exactly what generateCallForwarding gives a new person.
  */
 
-export interface StripResult<T> {
-    value: T;
-    changed: boolean;
-    /** Dotted paths of the slots that were touched, for the log and the reply. */
-    cleared: string[];
-}
+/* The shared primitives now live in helpers/routingSlots.ts and are
+   re-exported here, so every existing importer keeps working. They moved so
+   the queue clean-up could use them without a dist patch having to rewrite
+   this file, which the person delete and the menu delete already run. */
+export {
+    StripResult,
+    MENU_SKILL_SEPARATOR,
+    targetOf,
+    parseJsonObject,
+    emptyDestinationSlot,
+    emptyHoliday,
+    stripRoutingOptions,
+} from "./routingSlots";
 
-/* A destination can carry a skill after the target: "<uuid>~<skill id>". The
-   switch splits on the FIRST separator and only the head is the destination
-   (split_menu_skill in dialplan_service.py). Comparing the whole string would
-   miss those rows -- 2 of the 6 live menu keys that name a queue use it. */
-export const MENU_SKILL_SEPARATOR = "~";
-
-export const targetOf = (slotValue: unknown): string => {
-    const text = String(slotValue ?? "").trim();
-    const at = text.indexOf(MENU_SKILL_SEPARATOR);
-    return at < 0 ? text : text.slice(0, at).trim();
-};
-
-const matches = (slotValue: unknown, extension: string): boolean =>
-    targetOf(slotValue) !== "" && targetOf(slotValue) === extension;
-
-const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
-
-export function parseJsonObject(raw: unknown): Record<string, any> | null {
-    if (isObject(raw)) return raw;
-    if (typeof raw !== "string" || !raw.trim()) return null;
-    try {
-        const parsed = JSON.parse(raw);
-        return isObject(parsed) ? parsed : null;
-    } catch {
-        return null;
-    }
-}
-
-/** Empty a destination slot in place, keeping keys the screens expect. */
-export function emptyDestinationSlot(slot: Record<string, any>): void {
-    slot.type = "";
-    slot.value = "";
-    if ("label" in slot) slot.label = "";
-    if ("name" in slot) slot.name = "";
-    if ("extension" in slot) delete slot.extension;
-    if ("value_label" in slot) slot.value_label = "";
-    if ("type_label" in slot) slot.type_label = "";
-    if ("personal" in slot) slot.personal = false;
-}
-
-/**
- * The C13 open/closed pair, emptied in place wherever it is carried.
- *
- * `routing_options` sits beside the old routing on a number, on a department
- * and on a contact centre, and each half can name a destination twice --
- * `menu` and `fallback`. It is read DEFENSIVELY on purpose: C13 is not
- * deployed, the field is absent from every live record today, and there is
- * deliberately no server-side schema for it. A half that is missing, empty or
- * the wrong type is skipped. Nothing is invented and nothing is created.
- */
-export function stripRoutingOptions(
-    container: unknown,
-    target: string,
-    path: string,
-    cleared: string[],
-): void {
-    const options = (container as any)?.routing_options;
-    if (!isObject(options)) return;
-    for (const half of ["open", "closed"]) {
-        const branch = options[half];
-        if (!isObject(branch)) continue;
-        for (const field of ["menu", "fallback"]) {
-            const slot = branch[field];
-            if (isObject(slot) && matches(slot.value, target)) {
-                emptyDestinationSlot(slot);
-                cleared.push(`${path}routing_options.${half}.${field}`);
-            }
-        }
-        /* operators[] holds bare extension strings, not {type,value} slots. */
-        if (Array.isArray(branch.operators)) {
-            const before = branch.operators.length;
-            branch.operators = branch.operators.filter((who: unknown) => targetOf(who) !== target);
-            if (branch.operators.length !== before) {
-                cleared.push(`${path}routing_options.${half}.operators`);
-            }
-        }
-    }
-}
+import {
+    StripResult,
+    emptyDestinationSlot,
+    emptyHoliday,
+    isObject,
+    parseJsonObject,
+    slotNames as matches,
+    stripRoutingOptions,
+} from "./routingSlots";
 
 /**
  * Remove ONE DESTINATION from a number's routing, whatever kind of thing it
@@ -173,9 +111,7 @@ export function stripTargetFromNumberRouting(
         if (Array.isArray(hours.holidays)) {
             hours.holidays.forEach((holiday: any, index: number) => {
                 if (isObject(holiday) && matches(holiday.value, ext)) {
-                    holiday.value = "";
-                    if ("name" in holiday) holiday.name = "";
-                    if ("value_label" in holiday) holiday.value_label = "";
+                    emptyHoliday(holiday);
                     cleared.push(`${path}.holidays[${index}]`);
                 }
             });

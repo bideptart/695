@@ -46,7 +46,13 @@ import {
     stripTargetFromMenu,
     stripTargetFromQueueSettings,
 } from "@/helpers/queueRemoval";
-import { stripTargetFromNumberRouting } from "@/helpers/removalRouting";
+import * as removalRouting from "@/helpers/removalRouting";
+
+/* The LIVE compiled helper still exports only the old name. Either is taken,
+   so a rename can never stop a delete. Same guard the D6 dist blocks use. */
+const stripTargetFromNumberRouting =
+    (removalRouting as any).stripTargetFromNumberRouting
+    ?? (removalRouting as any).stripExtensionFromNumberRouting;
 
 export interface QueueCleanupRequest {
     queueId: string;

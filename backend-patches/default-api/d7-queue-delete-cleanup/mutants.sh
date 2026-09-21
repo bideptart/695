@@ -14,7 +14,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/src/helpers" "$WORK/src/services" "$WORK/src/controllers/CallQueue"
-cp "$SRC/src/helpers/removalRouting.ts" "$SRC/src/helpers/queueRemoval.ts" "$WORK/src/helpers/"
+cp "$SRC/src/helpers/removalRouting.ts" "$SRC/src/helpers/queueRemoval.ts" "$SRC/src/helpers/routingSlots.ts" "$WORK/src/helpers/"
 cp "$SRC/src/services/QueueReferenceCleanup.ts" "$WORK/src/services/"
 cp "$SRC/src/controllers/CallQueue/CallQueueControllerNew.ts" "$WORK/src/controllers/CallQueue/"
 
@@ -22,7 +22,7 @@ pass=0; fail=0
 run() { DEFAULT_API_REPO="$WORK" D7_BASE_REF=none node "$HERE/tests/d7-queue-delete-cleanup-test.cjs" >"$WORK/out.txt" 2>&1; echo $?; }
 show() { tail -25 "$WORK/out.txt"; }
 reset() {
-  cp "$SRC/src/helpers/removalRouting.ts" "$SRC/src/helpers/queueRemoval.ts" "$WORK/src/helpers/"
+  cp "$SRC/src/helpers/removalRouting.ts" "$SRC/src/helpers/queueRemoval.ts" "$SRC/src/helpers/routingSlots.ts" "$WORK/src/helpers/"
   cp "$SRC/src/services/QueueReferenceCleanup.ts" "$WORK/src/services/"
   cp "$SRC/src/controllers/CallQueue/CallQueueControllerNew.ts" "$WORK/src/controllers/CallQueue/"
 }
@@ -47,7 +47,7 @@ echo "=== the mutants ==="
 
 # M1 -- stop splitting the tilde form, so a menu key that also asks for a skill
 #       is no longer recognised as naming the queue.
-python3 - "$WORK/src/helpers/removalRouting.ts" <<'PY'
+python3 - "$WORK/src/helpers/routingSlots.ts" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
 s = s.replace("    return at < 0 ? text : text.slice(0, at).trim();", "    return text;")
