@@ -160,6 +160,19 @@ one "$PKG/apply-socket-monitor-scope.sh" "socket-api/dist" "src/index.js" \
 one "$PKG/apply-esl-monitor-reach.sh" "esl-manager/lib" "index.js" \
     'const varValue=function(raw){' 'const varVal=function(raw){'
 
+# N-1: D-1's provenance and the admin-scope route's rules. The foreign-tree
+# alteration has to break an anchor THIS edit reads, not one e05 reads.
+one "$PKG/apply-admin-scope-provenance.sh" "$D" "helpers/adminScope.js" \
+    'exports.decideScopeChange = decideScopeChange;' 'exports.decideScopeChanged = decideScopeChanged;'
+
+one "$PKG/apply-admin-scope-route-rules.sh" "$D" "services/AdminScopeService.js" \
+    'const decision = (0, adminScope_1.decideScopeChange)({' 'const decision = (0, adminScope_1.decideScopeChanged)({'
+
+# The call-report routes. Altering the report-mode constant is the right
+# foreign marker: an edit that added the guard without it would start refusing.
+one "$PKG/apply-tenant-report-permission.sh" "$D" "routers/tenantRoute.js" \
+    'const mcmShadow = { mode: "report" };' 'const mcmShadow = { mode: "enforce" };'
+
 note ""
 note "==========================================================================="
 note "  the guard-key gate: an unknown key must REFUSE, not deploy an outage"
