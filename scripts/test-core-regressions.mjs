@@ -78,6 +78,11 @@ try {
   for (const script of [
     'backend-patches/default-api/person-office-transfer/tests/parity.test.cjs',
     'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
+    /* S-2. Audit defect D-5: this defaulted to the pre-fix twin and exited 1
+       with the word PWNED. It now drives the fixed file and keeps the pre-fix
+       twin as case 9's control, which must still show the attack succeeding.
+       Worth a place in the gate now that a bare run is deterministic. */
+    'backend-patches/crm-integration-api/tests/crm-owner-scope-test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }

@@ -35,8 +35,24 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const REPO = process.env.CRM_API_REPO || path.resolve(__dirname, "..");
-const REPOSITORY = path.join(REPO, "src/repositories/CRMRepository.ts");
 const BASE_REF = process.env.S2_BASE_REF || "76ddf9c5c52f57faeee62be6c44b306bcdf82320";
+
+/* Audit defect D-5. This used to point at src/repositories/CRMRepository.ts,
+   which is the PRE-FIX twin shipped as the patcher's input. So a bare run drove
+   the unfixed code, exited 1, and printed "PWNED-BY-ALPHA" -- a shipped test
+   whose default failure reads like a live breach.
+
+   The default now drives the FIXED file, extracted from
+   s2-crm-owner-scope.bundle and shipped beside it. The pre-fix twin stays
+   exactly where it was and is now case 9's input by name: the control must
+   still show the attack succeeding, or cases 1-8 prove nothing.
+
+   CRM_API_REPO still overrides both, for a run against a real checkout. */
+const FIXED_DEFAULT = path.join(__dirname, "../src/repositories/CRMRepository.fixed.ts");
+const PREFIX_DEFAULT = path.join(__dirname, "../src/repositories/CRMRepository.ts");
+const REPOSITORY = process.env.CRM_API_REPO
+    ? path.join(REPO, "src/repositories/CRMRepository.ts")
+    : FIXED_DEFAULT;
 
 /* TypeScript is needed to compile the lifted method. This repository has no
    node_modules on 215 at all, so try its own, then the ambient one, then the
@@ -290,12 +306,23 @@ const apiKeyOf = (docs, id) => (docs.find((d) => d._id === id) || {}).settings?.
     console.log("");
     console.log("NON-VACUOUS CONTROL -- the same harness must SEE the old overwrite");
     let beforeText = null;
+    /* With CRM_API_REPO set we are in a real checkout, so read the pre-fix
+       method from git at the base commit. Without it we are in the frontend
+       repo, where that commit does not exist and `git show` fails -- which is
+       why this used to be an exit-2 harness failure. The pre-fix twin shipped
+       beside the patch is the same bytes, and is read from disk instead. */
     try {
-        const before = execFileSync("git", ["show", BASE_REF + ":src/repositories/CRMRepository.ts"],
-            { cwd: REPO, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-        beforeText = extractMethod(before, "settings");
+        if (process.env.CRM_API_REPO) {
+            const before = execFileSync("git", ["show", BASE_REF + ":src/repositories/CRMRepository.ts"],
+                { cwd: REPO, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+            beforeText = extractMethod(before, "settings");
+            console.log("control: " + BASE_REF.slice(0, 8) + ":src/repositories/CRMRepository.ts (from git)");
+        } else {
+            beforeText = extractMethod(fs.readFileSync(PREFIX_DEFAULT, "utf8"), "settings");
+            console.log("control: " + PREFIX_DEFAULT + " (the pre-fix twin on disk)");
+        }
     } catch (e) {
-        console.log("  FAIL 9  could not read the pre-fix method at " + BASE_REF + ": " + e.message);
+        console.log("  FAIL 9  could not read the pre-fix method: " + e.message);
         fail++;
     }
     if (beforeText) {
