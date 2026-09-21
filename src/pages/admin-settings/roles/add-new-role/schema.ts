@@ -18,8 +18,11 @@ export const UPSERT_ROLE_SCHEMA = yup.object().shape({
     .required('Name is required')
     .max(ROLE_NAME_MAX_LENGTH, `Name must be ${ROLE_NAME_MAX_LENGTH} characters or less`)
     .matches(ROLE_NAME_PATTERN, ROLE_NAME_RULE)
-    /* The server refuses these too, from the same algorithm; this only says so
-       sooner. Reserved names and homographs both come back as one message. */
+    /* C14's list, imported rather than restated, and the homograph check with
+       it: the server refuses both from the same algorithm and this only says so
+       sooner. Separators are ignored, so "Super_Admin" and "SUPER ADMIN" are
+       the same name, and the refusal names the word so somebody knows what to
+       change. */
     .test('reserved-role-name', '', function reserved(value) {
       const refusal = roleNameRefusal(value);
       if (!refusal) return true;

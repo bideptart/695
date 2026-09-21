@@ -1715,6 +1715,68 @@ export const getPersonScopes = () => {
   });
 };
 
+/* C3's second axis on the same record: the offices an administrator covers,
+   written to settings.admin_scope.admin_office_ids (see the C1 migration).
+
+   `is_admin` IS DELIBERATELY NOT SENT. An admin flag beside a scope is a grant,
+   and grants come from the person's role through the role guard, never from a
+   field in the body of a scope write — the server refuses it for exactly that
+   reason. Scope only narrows somebody who is already an administrator; making
+   someone an administrator is a role change on the Roles and People screens. */
+export const setPersonOfficeScope = (
+  id: string,
+  axes: { admin_office_ids: string[] | 'ALL' },
+) => {
+  return apiClient({
+    method: routes.PERSON_SCOPE_SET.METHOD,
+    url: `${routes.PERSON_SCOPE_SET.URL}/${id}`,
+    data: axes,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* C1 axis 2: the role a person OR A ROOM holds inside one group. The caller
+   answers the 422 itself, inline beside the picker, so the rule lands where the
+   choice was made rather than in a toast at the corner of the screen.
+
+   `member_type` is optional and the server defaults it to 'user', which is
+   every row saved before rooms existed. It is therefore sent ONLY for a room,
+   so an older server and an older row behave exactly as they did. For a room,
+   `user_uuid` carries the sip_devices uuid — the field name does not change. */
+export const setMembershipRole = (body: {
+  group_id: string;
+  group_type: string;
+  user_uuid: string;
+  role: string | null;
+  member_type?: 'room';
+}) => {
+  return apiClient({
+    method: routes.MEMBERSHIP_ROLE_SET.METHOD,
+    url: routes.MEMBERSHIP_ROLE_SET.URL,
+    data: body,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* PE-5: may supervisors change duty in THIS contact centre? */
+export const setSupervisorDutySwitch = (body: { queue_uuid: string; enabled: boolean }) => {
+  return apiClient({
+    method: routes.MEMBERSHIP_DUTY_SWITCH.METHOD,
+    url: routes.MEMBERSHIP_DUTY_SWITCH.URL,
+    data: body,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* The feature probe. A 404 today; the caller turns any failure into "absent". */
+export const getRoleModelCapability = () => {
+  return apiClient({
+    method: routes.ROLE_MODEL_CAPABILITY.METHOD,
+    url: routes.ROLE_MODEL_CAPABILITY.URL,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const listDeletedMembers = () => {
   return apiClient({
     method: routes.LIST_DELETED_MEMBERS.METHOD,

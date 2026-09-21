@@ -23,6 +23,8 @@ import useDebounce from '@/hooks/use-debounce';
 import { SearchLine } from '@/assets/icons';
 import { resolvedRoleKey } from '@/pages/admin-settings/roles/role-names';
 import GroupPicker from './group-picker';
+import MembershipRoleCell from '@/components/custom/membership-role-cell';
+import { CONTACT_CENTRE_WORDS } from '@/lib/group-words';
 
 interface IMEMBER {
   first_name: string;
@@ -189,7 +191,7 @@ const MemberCheckboxCell = ({ memberData }: { memberData: IMEMBER }) => {
       role="button"
       tabIndex={0}
       aria-pressed={isOn}
-      title={isOn ? 'Click to take them off this queue' : 'Click to put them on this queue'}
+      title={isOn ? 'Click to take them out of this contact centre' : 'Click to put them in this contact centre'}
       onClick={() => toggle()}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -260,7 +262,7 @@ const MemberNameCell = memo(({ data }: { data: IMEMBER }) => {
       role="button"
       tabIndex={0}
       aria-pressed={isOn}
-      title={isOn ? 'Click to take them off this queue' : 'Click to put them on this queue'}
+      title={isOn ? 'Click to take them out of this contact centre' : 'Click to put them in this contact centre'}
       onClick={() => toggle()}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -391,7 +393,7 @@ const ChosenStrip = () => {
   if (list.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-gray-300 px-3 py-2.5 text-sm text-gray-600">
-        Nobody on this queue yet. Click a person below to add them.
+        Nobody in this contact centre yet. Click a person below to add them.
       </div>
     );
   }
@@ -399,7 +401,7 @@ const ChosenStrip = () => {
   return (
     <div className="rounded-lg border border-gray-200 bg-gray-50/60 px-3 py-2.5">
       <p className="mb-2 text-sm font-semibold text-gray-900">
-        {list.length} {list.length === 1 ? 'person is' : 'people are'} on this queue
+        {list.length} {list.length === 1 ? 'person is' : 'people are'} in this contact centre
         {managerKey ? '' : ' - nobody can run it yet'}
       </p>
       <div className="flex flex-wrap gap-1.5">
@@ -419,8 +421,8 @@ const ChosenStrip = () => {
               {isManager ? <span className="text-[10px] uppercase">runs it</span> : null}
               <button
                 type="button"
-                aria-label={`Take ${m?.name || m?.label} off this queue`}
-                title="Take them off this queue"
+                aria-label={`Take ${m?.name || m?.label} out of this contact centre`}
+                title="Take them out of this contact centre"
                 onClick={() => remove(m)}
                 className="ml-0.5 rounded-full px-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700"
               >
@@ -458,13 +460,13 @@ const SourceTabs = ({
 }) => {
   const tabs: { id: MemberSource; label: string }[] = [
     { id: 'people', label: 'People' },
-    { id: 'groups', label: 'Groups' },
+    { id: 'groups', label: 'Departments' },
   ];
 
   return (
     <div
       role="tablist"
-      aria-label="Add people to this queue from"
+      aria-label="Add people to this contact centre from"
       className="inline-flex w-fit items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1"
     >
       {tabs.map((tab) => {
@@ -490,7 +492,10 @@ const SourceTabs = ({
   );
 };
 
-const AddMembers: FC = () => {
+/* `groupId` is this contact centre's 24-hex ObjectId while editing one, and
+   empty while a new one is being created — a role cannot be written against a
+   group the server does not have yet. */
+const AddMembers: FC<{ groupId?: string }> = ({ groupId = '' }) => {
   const {
     watch,
     formState: { errors },
@@ -547,6 +552,22 @@ const AddMembers: FC = () => {
         cell: ({ row }: any) => <MemberNameCell data={row?.original} />,
       },
       {
+        /* C1's second axis. Supervisor IS offered here — a contact centre has
+           calls to watch, which is the whole difference from a department. */
+        header: `Role in this ${CONTACT_CENTRE_WORDS.lower}`,
+        id: 'membership_role',
+        accessorKey: 'membership_role',
+        cell: ({ row }: any) => (
+          <MembershipRoleCell
+            groupType="contact_centre"
+            groupId={groupId}
+            memberValue={row?.original?.extension || row?.original?.value || ''}
+            userUuid={row?.original?.uuid || ''}
+            personName={`${row?.original?.first_name || ''} ${row?.original?.last_name || ''}`.trim()}
+          />
+        ),
+      },
+      {
         header: 'Skills',
         id: 'skills',
         accessorKey: 'skills',
@@ -559,19 +580,19 @@ const AddMembers: FC = () => {
         ),
       },
     ],
-    [currentMembers, peopleSkills, routing],
+    [currentMembers, peopleSkills, routing, groupId],
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <SettingCard
-        title="Who this queue rings"
+        title="Who this contact centre rings"
         description={
           source === 'people'
-            ? 'Tick somebody to put them on this queue, untick to take them off. The change is kept when you press Submit on the last step; closing this drawer discards it. Only people at the location chosen on Basic info are listed.'
-            : 'Add a whole team at once. The people in the group are put on this queue exactly as if you had ticked each of them, so you can still take any of them off again individually.'
+            ? 'Tick somebody to put them in this contact centre, untick to take them out. The change is kept when you press Submit on the last step; closing this drawer discards it. Only people at the location chosen on Basic info are listed.'
+            : 'Add a whole department at once. Its people are put in this contact centre exactly as if you had ticked each of them, so you can still take any of them out again individually.'
         }
-        note="Whoever runs the queue is chosen for you as soon as somebody eligible joins. Click a different Manager circle to change it."
+        note="Whoever runs the contact centre is chosen for you as soon as somebody eligible joins. Click a different Manager circle to change it."
         aside={
           /* The groups pane searches groups, not people, and has a box of its
              own - two search boxes meaning different things in one header is

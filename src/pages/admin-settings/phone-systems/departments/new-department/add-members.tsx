@@ -11,6 +11,8 @@ import { Search } from 'lucide-react';
 import useDebounce from '@/hooks/use-debounce';
 import { SearchLine } from '@/assets/icons';
 import { canManage } from '@/lib/queue-members';
+import MembershipRoleCell from '@/components/custom/membership-role-cell';
+import { DEPARTMENT_WORDS } from '@/lib/group-words';
 
 interface Member {
   first_name: string;
@@ -240,7 +242,10 @@ const SelectAllHeader = ({ currentMembers }: { currentMembers: Member[] }) => {
   );
 };
 
-const AddMembers = () => {
+/* `groupId` is this department's uuid while editing one, and empty while a new
+   one is being created — a role cannot be written against a group the server
+   does not have yet. */
+const AddMembers = ({ groupId = '' }: { groupId?: string }) => {
   const {
     watch,
     formState: { errors },
@@ -279,8 +284,26 @@ const AddMembers = () => {
         accessorKey: 'first_name',
         cell: ({ row }: any) => <MemberNameCell data={row?.original} />,
       },
+      {
+        /* C1's second axis. Supervisor is NOT offered here — a department has
+           no calls to watch, so the word means nothing on it (C6). A
+           department's id is a uuid, which is the shape the server's
+           membership endpoint demands for this group type. */
+        header: `Role in this ${DEPARTMENT_WORDS.lower}`,
+        id: 'membership_role',
+        accessorKey: 'membership_role',
+        cell: ({ row }: any) => (
+          <MembershipRoleCell
+            groupType="department"
+            groupId={groupId}
+            memberValue={row?.original?.extension || row?.original?.value || ''}
+            userUuid={row?.original?.uuid || ''}
+            personName={`${row?.original?.first_name || ''} ${row?.original?.last_name || ''}`.trim()}
+          />
+        ),
+      },
     ],
-    [currentMembers],
+    [currentMembers, groupId],
   );
 
   return (
@@ -328,7 +351,7 @@ const AddMembers = () => {
           <TableManager
             {...{
               emptyTablePlaceholder: 'Nobody to add',
-              descriptionEmptyTable: 'There is nobody available to put in this group yet.',
+              descriptionEmptyTable: 'There is nobody available to put in this department yet.',
               fetcherKey: 'forwardActionType',
               fetcherFn: forwardActionType,
               columns,

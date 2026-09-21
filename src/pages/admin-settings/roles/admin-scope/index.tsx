@@ -64,8 +64,22 @@ import {
   type ScopeRow,
   type SystemRole,
 } from '@/lib/admin-scope';
+import OfficeScopeCard, {
+  type OfficeScopePerson,
+} from '@/pages/admin-settings/roles/admin-scope/office-scope-card';
+import {
+  ALL_OFFICES,
+  readOfficeScope,
+  type OfficeScope,
+  type PersonAxes,
+} from '@/lib/account-role-model';
 
 export const PERSON_SCOPES_QUERY_KEY = ['personScopes'];
+
+/* The row the server sends today, plus C3's office list. It defaults to "covers
+   nobody", so a server that has not shipped it cannot be read as having granted
+   anybody anything. */
+type OfficeAxisRow = ScopeRow & { admin_office_ids: OfficeScope };
 
 const nameOf = (person: any): string =>
   `${person?.first_name || ''} ${person?.last_name || ''}`.trim() ||
@@ -87,7 +101,7 @@ const AdminScopePage = () => {
   const { data: scopeRows = [], isLoading: scopesLoading } = useQuery({
     queryKey: PERSON_SCOPES_QUERY_KEY,
     queryFn: getPersonScopes,
-    select: (res: any): ScopeRow[] => {
+    select: (res: any): OfficeAxisRow[] => {
       const list = res?.data?.data?.result?.rows;
       return (Array.isArray(list) ? list : []).map((row: any) => ({
         uuid: String(row?.uuid || ''),
@@ -99,16 +113,29 @@ const AdminScopePage = () => {
         scope_source: row?.scope_source ?? null,
         managed_group_uuids: Array.isArray(row?.managed_group_uuids) ? row.managed_group_uuids : null,
         member_group_uuids: Array.isArray(row?.member_group_uuids) ? row.member_group_uuids : null,
+        /* C3's second axis. Absent on every live row today, and absent reads
+           as "no office", never as "every office". There is no is_admin here:
+           the flag is derived from the role, not stored beside the scope. */
+        admin_office_ids: readOfficeScope(row?.admin_office_ids ?? row?.admin_scope?.admin_office_ids),
       }));
     },
   });
 
-  const { data: people = [], isLoading: peopleLoading } = useQuery({
+  const {
+    data: people = [],
+    isLoading: peopleLoading,
+    isError: peopleFailed,
+    refetch: refetchPeople,
+  } = useQuery({
     queryKey: ['adminScopePeople'],
     queryFn: () => fetchAllPages(getUserList),
   });
 
-  const { data: sites = [] } = useQuery({
+  const {
+    data: sites = [],
+    isError: sitesFailed,
+    refetch: refetchSites,
+  } = useQuery({
     queryKey: ['adminScopeSites'],
     queryFn: () => fetchAllPages(siteList),
   });
@@ -133,7 +160,7 @@ const AdminScopePage = () => {
   );
 
   const roleByUuid = useMemo(() => {
-    const map = new Map<string, ScopeRow>();
+    const map = new Map<string, OfficeAxisRow>();
     scopeRows.forEach((row) => map.set(row.uuid, row));
     return map;
   }, [scopeRows]);
@@ -216,6 +243,49 @@ const AdminScopePage = () => {
         }),
     [scopeRows, roster, myUuid],
   );
+
+  /* C3's second axis, for the office card below. The admin flag is DERIVED from
+     the role, never sent to the server: being an administrator is a grant, and
+     grants come from the role guard. The card shows the flag and points at the
+     screen where a role is really changed. */
+  const officeAdmins: OfficeScopePerson[] = useMemo(
+    () =>
+      scopeRows
+        .filter(
+          (row) =>
+            row.system_role === 'MANAGER' ||
+            row.system_role === 'SUB-ADMIN' ||
+            row.system_role === 'SUPERVISOR',
+        )
+        .map((row) => ({
+          uuid: row.uuid,
+          name: personName(row.uuid),
+          isAdmin: row.system_role === 'MANAGER' || row.system_role === 'SUB-ADMIN',
+          roleLabel: roleDisplayName(row.system_role || ''),
+          scope: row.admin_office_ids,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [scopeRows, roster],
+  );
+
+  const peopleWithNoOffice = useMemo(
+    () => roster.filter((person) => !person.locationUuid).length,
+    [roster],
+  );
+
+  /* The account owner covers every office; everybody else covers what is
+     stored, which today is nothing. */
+  const myAxes: PersonAxes = useMemo(() => {
+    const row = roleByUuid.get(myUuid);
+    const owner = row?.system_role === 'ADMIN';
+    return {
+      uuid: myUuid,
+      is_account_owner: owner,
+      is_admin: owner || row?.system_role === 'MANAGER' || row?.system_role === 'SUB-ADMIN',
+      admin_office_ids: owner ? ALL_OFFICES : (row?.admin_office_ids ?? []),
+      memberships: [],
+    };
+  }, [roleByUuid, myUuid]);
 
   const { mutate: save, isPending } = useMutation({
     mutationFn: ({ uuid, scope }: { uuid: string; scope: AdminScope }) => setPersonScope(uuid, scope),
@@ -326,6 +396,23 @@ const AdminScopePage = () => {
                 />
               ))}
             </SettingCard>
+
+            <OfficeScopeCard
+              people={officeAdmins}
+              offices={directory.locations.map((location) => ({
+                uuid: location.uuid,
+                name: location.name || 'Unnamed office',
+                people: roster.filter((person) => person.locationUuid === location.uuid).length,
+              }))}
+              peopleWithNoOffice={peopleWithNoOffice}
+              me={myAxes}
+              loading={scopesLoading || peopleLoading}
+              error={peopleFailed || sitesFailed}
+              onRetry={() => {
+                refetchPeople();
+                refetchSites();
+              }}
+            />
 
             {draft && chosen ? (
               <SettingCard

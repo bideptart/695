@@ -35,6 +35,11 @@ export interface MembershipRolePickerProps {
   disabled?: boolean;
   /** True only once the server refuses a bad role live. Ships false. */
   enforced?: boolean;
+  /** Narrower than the group allows. A room handset rings with the team and
+      runs nothing, so it may only be an operator. */
+  restrictTo?: Array<Exclude<MembershipRole, null>>;
+  /** Replaces the "not enforced yet" line when the caller has its own. */
+  note?: string;
 }
 
 export function MembershipRolePicker({
@@ -44,9 +49,14 @@ export function MembershipRolePicker({
   personName,
   disabled = false,
   enforced = false,
+  restrictTo,
+  note,
 }: MembershipRolePickerProps) {
-  const offered = rolesOfferedFor(groupType);
-  const supervisorHidden = !offered.includes('supervisor');
+  const allowed = rolesOfferedFor(groupType);
+  /* The group's own list first, then any narrowing the caller asks for. A
+     restriction can never widen what the group type allows. */
+  const offered = restrictTo ? allowed.filter((role) => restrictTo.includes(role)) : allowed;
+  const supervisorHidden = !allowed.includes('supervisor');
 
   return (
     <div className="flex flex-col gap-1">
@@ -72,7 +82,9 @@ export function MembershipRolePicker({
         <span className="text-[11px] text-[var(--ink-4)]">{ROLE_FIT_MESSAGES.SUPERVISOR_NOT_HERE}</span>
       ) : null}
 
-      {!enforced ? (
+      {note ? (
+        <span className="text-[11px] text-[var(--ink-4)]">{note}</span>
+      ) : !enforced ? (
         <span className="text-[11px] text-[var(--ink-4)]">
           Saved with the group. Enforced after deploy — the server does not check this yet.
         </span>

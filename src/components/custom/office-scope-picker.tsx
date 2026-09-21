@@ -14,6 +14,8 @@
  * 44px touch targets, and nothing here needs horizontal room.
  */
 
+import { type ReactNode } from 'react';
+
 import { ALL_OFFICES, cleanIdList, isOfficeIdLike, OfficeScope } from '@/lib/account-role-model';
 
 export interface OfficeOption {
@@ -34,6 +36,12 @@ export interface OfficeScopePickerProps {
   disabled?: boolean;
   /** True only once the server refuses live. Ships false — see ADMIN_SCOPE_ENFORCE. */
   enforced?: boolean;
+  /** Being an administrator is a grant and comes from the role, so a screen
+      that may not change roles shows the flag instead of offering it. The
+      server refuses an is_admin field in a scope write for the same reason. */
+  adminFlagReadOnly?: boolean;
+  /** Where the flag really comes from, and where to go to change it. */
+  adminFlagNote?: ReactNode;
 }
 
 export function OfficeScopePicker({
@@ -45,6 +53,8 @@ export function OfficeScopePicker({
   peopleWithNoOffice = 0,
   disabled = false,
   enforced = false,
+  adminFlagReadOnly = false,
+  adminFlagNote,
 }: OfficeScopePickerProps) {
   const all = value === ALL_OFFICES;
   const chosen = all ? [] : cleanIdList(value, isOfficeIdLike);
@@ -58,15 +68,28 @@ export function OfficeScopePicker({
 
   return (
     <div className="flex w-full flex-col gap-3">
-      <label className="flex min-h-[44px] items-center gap-2 text-[14px]">
-        <input
-          type="checkbox"
-          checked={isAdmin}
-          disabled={disabled}
-          onChange={(event) => onIsAdminChange(event.target.checked)}
-        />
-        This person administers other people
-      </label>
+      {adminFlagReadOnly ? (
+        <div className="flex min-h-[44px] flex-col justify-center gap-0.5">
+          <p className="text-[14px]">
+            {isAdmin
+              ? 'This person administers other people.'
+              : 'This person administers nobody.'}
+          </p>
+          {adminFlagNote ? (
+            <p className="text-[12px] text-[var(--ink-4)]">{adminFlagNote}</p>
+          ) : null}
+        </div>
+      ) : (
+        <label className="flex min-h-[44px] items-center gap-2 text-[14px]">
+          <input
+            type="checkbox"
+            checked={isAdmin}
+            disabled={disabled}
+            onChange={(event) => onIsAdminChange(event.target.checked)}
+          />
+          This person administers other people
+        </label>
+      )}
 
       {!isAdmin ? (
         <p className="text-[12px] text-[var(--ink-4)]">

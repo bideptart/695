@@ -350,7 +350,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
         origin="department"
       />
     ),
-    [DEPARTMENT_TAB_CONSTANT.ADD_MEMBER]: <AddMembers />,
+    [DEPARTMENT_TAB_CONSTANT.ADD_MEMBER]: <AddMembers groupId={rowData?.uuid || ''} />,
     [DEPARTMENT_TAB_CONSTANT.RING_STRETEGY]: <RingStrategy />,
     [DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION]: <Media />,
   };

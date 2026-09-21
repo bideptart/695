@@ -13,8 +13,12 @@ import { invalidateRoleLists } from '@/lib/role-list-cache';
 import { useUser } from '@/hooks/use-user';
 import AssignUsersModal from './assign-users-modal';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import CompanyRoleTreePanel from './company-role-tree-panel';
+import RoleDifferenceBadge from './role-difference-badge';
 
 const UserRoles = () => {
+  /* C1: the role whose per-company tree is open below the table, if any. */
+  const [tuningRole, setTuningRole] = useState<string>('');
   const [drawerState, setDrawerState] = useState<boolean>(false);
   const [viewPermission, setViewPermissions] = useState<boolean>(false);
   const [roleData, setRoleData] = useState<any>(null);
@@ -27,6 +31,7 @@ const UserRoles = () => {
   const { user = {} } = useUser();
   const { company_info } = user || {};
   const isTrial = company_info?.is_trial === 'Y';
+  const companyUuid = String(company_info?.uuid || (user as any)?.company_uuid || '').trim();
 
   const queryClient: any = useQueryClient();
   const { mutate: mutateDeleteRole, isPending: isPendingDelete } = useMutation({
@@ -120,9 +125,11 @@ const UserRoles = () => {
     {
       header: 'Type',
       accessorKey: 'company_uuid',
-      cell: ({ getValue }: any) => (
+      cell: ({ getValue, row }: any) => (
         <p className="font-semibold text-gray-900">
           {getValue() === 'PREDEFINED' ? 'System' : 'Custom'}
+          {/* How far this company's copy has drifted from the standard one. */}
+          <RoleDifferenceBadge roleName={row?.original?.name} companyUuid={companyUuid} />
         </p>
       ),
     },
@@ -239,11 +246,26 @@ const UserRoles = () => {
             isDisabled: false,
           },
           {
+            /* C1: tune what this ONE company allows, without touching the
+               definition the other companies share. */
+            icon: 'SettingsLine',
+            className: 'bg-amber-50 text-amber-700 hover:bg-amber-600 hover:text-white',
+            tooltipText: isSystemRole
+              ? `Customise ${data?.name} for this company`
+              : `What ${data?.name} allows in this company`,
+            cb: () => setTuningRole(String(data?.name || '')),
+            isDisabled: false,
+          },
+          {
             icon: 'TrashBin',
             className: isSystemRole
               ? 'bg-gray-100 text-gray-300 cursor-not-allowed'
               : 'bg-red-100 text-red-400 hover:bg-red-500 hover:text-white',
-            tooltipText: 'Delete',
+            /* A built-in role belongs to every company on the platform, so it
+               cannot be deleted by one of them. Saying so beats a grey circle. */
+            tooltipText: isSystemRole
+              ? 'Built-in roles cannot be deleted — every company uses them. Customise it instead.'
+              : 'Delete',
             cb: () => {
               setRoleData(data);
               setIsDeleteRole(true);
@@ -336,6 +358,10 @@ const UserRoles = () => {
               fetcherFn: userRolesList,
             }}
           />
+
+          {tuningRole ? (
+            <CompanyRoleTreePanel roleName={tuningRole} onClose={() => setTuningRole('')} />
+          ) : null}
         </div>
       </section>
 
