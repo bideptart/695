@@ -163,3 +163,128 @@ test('coverage of an empty inventory is zero, not a division by zero', () => {
     percentRoutesWithARule: 0, biggestGaps: [],
   });
 });
+
+/* ============================================================ Lane U, row 55
+ *
+ * The ordering gate. Every value below was read from 104.194.8.181 on
+ * 20 Sep 2026:
+ *   - `company_audit_logs` exists in exactly ONE database, the central
+ *     `mycountrymobile_db`, with 13 columns; control, `call_history` is in 83
+ *     tenant databases and `company_settings` in 82;
+ *   - neither `outcome` nor `status_code` is among those 13;
+ *   - the live dist still holds `statusCode < 200` (1 hit),
+ *     `MCM_AUDIT_OUTCOME_V1` appears in 0 dist files and `auditOutcome` in 0,
+ *     against a control of `MCM_AUDIT_TRAIL_V1` in 16.
+ */
+
+/* The 13 columns, in the order the database returned them. */
+const LIVE_COLUMNS = [
+  'id', 'uuid', 'company_uuid', 'actor_uuid', 'actor_role', 'acting_for_uuid',
+  'action', 'entity_type', 'entity_uuid', 'summary', 'changes', 'client_ip',
+  'created_at',
+];
+
+const LIVE_STATE = {
+  columns: LIVE_COLUMNS,
+  middlewareDeployed: false,
+  migrationRecorded: false,
+};
+
+test('the live box today: the columns go first, and nothing is wrong yet', () => {
+  const gate = A.auditRolloutGate(LIVE_STATE);
+  assert.equal(gate.verdict, 'COLUMNS FIRST');
+  assert.deepEqual(gate.missingColumns, ['outcome', 'status_code']);
+  assert.ok(gate.nextSteps.length >= 3);
+});
+
+test('control: the live column list really is 13 and really lacks both', () => {
+  assert.equal(LIVE_COLUMNS.length, 13);
+  assert.ok(LIVE_COLUMNS.includes('changes'), 'a column that IS there, so the list is real');
+  assert.ok(!LIVE_COLUMNS.includes('outcome'));
+  assert.ok(!LIVE_COLUMNS.includes('status_code'));
+});
+
+test('the dangerous state is named, and named first', () => {
+  const gate = A.auditRolloutGate({ ...LIVE_STATE, middlewareDeployed: true });
+  assert.equal(gate.verdict, 'UNSAFE — ALREADY RECORDING');
+  assert.ok(
+    gate.nextSteps.some((step) => /remove rows/i.test(step)),
+    'it must say the rows already written have to be dealt with',
+  );
+});
+
+test('half a migration is still COLUMNS FIRST — only one of the two arrived', () => {
+  const gate = A.auditRolloutGate({
+    columns: [...LIVE_COLUMNS, 'outcome'],
+    middlewareDeployed: false,
+    migrationRecorded: true,
+  });
+  assert.equal(gate.verdict, 'COLUMNS FIRST');
+  assert.deepEqual(gate.missingColumns, ['status_code']);
+});
+
+test('columns present and the migration recorded is SAFE', () => {
+  const gate = A.auditRolloutGate({
+    columns: [...LIVE_COLUMNS, 'outcome', 'status_code'],
+    middlewareDeployed: false,
+    migrationRecorded: true,
+  });
+  assert.equal(gate.verdict, 'SAFE');
+  assert.deepEqual(gate.nextSteps, []);
+});
+
+test('columns present with no migration behind them is UNPROVEN, not SAFE', () => {
+  const gate = A.auditRolloutGate({
+    columns: [...LIVE_COLUMNS, 'outcome', 'status_code'],
+    middlewareDeployed: true,
+    migrationRecorded: false,
+  });
+  assert.equal(gate.verdict, 'UNPROVEN', 'the next environment may not have them');
+});
+
+test('the gate never throws on a missing or malformed state', () => {
+  for (const bad of [{}, { columns: null }, { columns: 'outcome' }]) {
+    assert.equal(A.auditRolloutGate(bad).verdict, 'COLUMNS FIRST');
+  }
+});
+
+/* ------------------------------------------- what the change actually buys */
+
+/* Re-measured by Lane U over the whole retained nginx window on 181 — every
+   `/recording/` request across access.log and its rotations, 20 Sep 2026:
+     780 x 302, 482 x 204, 10 x 401, 3 x 403, 1 x 404, and nothing else.
+   Control: 3,686 lines matching /api/media/ in the same files.
+   Lane F's 661 x 302 was the narrower 15-19 Sep window; the 10 and the 3 agree
+   exactly. `default-api/src/helpers/auditOutcome.ts` on 215 says "4 x 401",
+   which disagrees with both — worth settling before that comment is trusted. */
+const LIVE_MEDIA_COUNTS = { 204: 482, 302: 780, 401: 10, 403: 3, 404: 1 };
+
+test('the recording route gains 793 rows, and says what each one is', () => {
+  const gained = A.rowsGainedFrom(LIVE_MEDIA_COUNTS);
+  assert.equal(gained.gained, 780 + 10 + 3);
+  assert.deepEqual(gained.byStatus, [
+    { statusCode: 302, count: 780, outcome: 'succeeded' },
+    { statusCode: 401, count: 10, outcome: 'denied' },
+    { statusCode: 403, count: 3, outcome: 'denied' },
+  ]);
+});
+
+test('control: the 482 x 204 already recorded are NOT counted as a gain', () => {
+  const gained = A.rowsGainedFrom(LIVE_MEDIA_COUNTS);
+  assert.ok(!gained.byStatus.some((row) => row.statusCode === 204));
+});
+
+test('ordinary rejections are excluded until a rule opts in, then they appear', () => {
+  assert.ok(!A.rowsGainedFrom(LIVE_MEDIA_COUNTS).byStatus.some((r) => r.statusCode === 404));
+  const opted = A.rowsGainedFrom(LIVE_MEDIA_COUNTS, { recordRejections: true });
+  assert.deepEqual(
+    opted.byStatus.filter((r) => r.statusCode === 404),
+    [{ statusCode: 404, count: 1, outcome: 'rejected' }],
+  );
+});
+
+test('an empty or absent log is a gain of nothing, not a crash', () => {
+  for (const input of [{}, null, undefined]) {
+    assert.deepEqual(A.rowsGainedFrom(input), { gained: 0, byStatus: [] });
+  }
+});
