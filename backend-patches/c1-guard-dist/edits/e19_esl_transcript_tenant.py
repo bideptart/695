@@ -87,7 +87,7 @@ for the same inputs `__mcmTrans.decide` and `__mcmHangup.decide` return the
 same verdict and the same reason. A copy that drifts fails the harness.
 
 ================================================================================
-WHAT THIS EDIT DOES, IN SEVEN PLACES
+WHAT THIS EDIT DOES, IN FIVE PLACES
 ================================================================================
 
  1  `__mcmTrans`, inside module 926. Same shape as `__mcmHangup.decide`: only
@@ -98,27 +98,44 @@ WHAT THIS EDIT DOES, IN SEVEN PLACES
     company is refused under `HANGUP_TENANT_ENFORCE`; anything but the exact
     word `enforce` logs one `would-refuse` line and allows.
 
- 2  `_resolveTranscriptionTargets` STOPS seeding from the payload. The two
-    payload lines become the resolved call's ids only. The browser's
-    `sipCallId` still selects the call - that is the legitimate caller's only
-    identifier - but it can no longer smuggle a uuid straight onto a command
-    line. This is a behaviour change in report mode too, deliberately: it is
-    not a refusal, it is removing an input that should never have been read.
-
- 3  `startTrans` is gated on the RESOLVED call's legs before any
+ 2  `startTrans` is gated on the RESOLVED call's legs before any
     `uuid_audio_stream`, and the domain it files under becomes the stamped
     tenant, never `e.domain`.
 
- 4  `stopTrans` and 5 `cleanupTrans` and 6 `restartTrans` are gated on the ids
-    they would act on, each proved independently.
+ 3  `stopTrans` and `restartTrans` are gated on EVERY id they would act on -
+    including the payload-seeded ones - each proved independently off the live
+    channel. An action is atomic: one refused leg refuses all of it.
 
- 7  Row 16: `addQueue`/`updateQueue`/`removeQueue` prove the domain is the
+    TWO THINGS I TRIED AND THEN DID NOT DO, because the command-string sweep
+    showed they would break a working path:
+
+    a · I first made `_resolveTranscriptionTargets` stop seeding from the
+        payload at all. That is the cleanest reading of the defect, but it is
+        wrong here: `cleanupTrans` is called from the CHANNEL_HANGUP handler
+        with `{sipCallId, callerUniqueId, calledUniqueId}` taken off the
+        tracked call, and by then the call may already be out of the
+        `bridgeCalls` store - so the ids would come back empty and automatic
+        cleanup would silently stop. The input is therefore kept and PROVED
+        instead of removed, which is what this package's method says anyway:
+        guard the input, do not delete it and hope.
+
+    b · I first gated `cleanupTrans` too. It has exactly ONE caller in the
+        whole bundle, at byte 93197 in `__onChannelHangup`, and no browser can
+        reach it: the NATS `transcript.request` dispatcher has cases for
+        `transcript`, `transcript-stop` and `transcript-restart` only, and
+        warns on anything else. That caller carries no stamp, so under enforce
+        the gate would have refused every automatic cleanup on every hangup -
+        a false positive on the busiest path in the module. Gating it adds no
+        security and takes a working thing away, so it is not gated, and that
+        is recorded here rather than left as a silent omission.
+
+ 4  Row 16: `addQueue`/`updateQueue`/`removeQueue` prove the domain is the
     stamped tenant and that the queue name is safe for a command line, before
     `callcenter_config queue load|reload|unload <value>@<domain>`. A queue is
     not a channel, so there is no live channel to read: the proof is that the
     domain on the command is the STAMPED one and never the browser's.
 
- 8  Row 9: our tenant proof goes in FRONT of `confMemberControl`, which calls
+ 5  Row 9: our tenant proof goes in FRONT of `confMemberControl`, which calls
     the other lane's `__mcmConfCtl.decide`. THEIR PATCH IS NOT TOUCHED. Ours
     runs first and refuses a foreign-tenant member id before their code is
     reached. Note honestly: their handler throws ReferenceError today
@@ -138,14 +155,6 @@ MARKER = "MCM_TRANSCRIPT_TENANT_ESL_V1"
 # The head of the TranscriptController class, inside module 926.
 CLASS_HEAD = "class w{static _resolveTranscriptionTargets(e,n){"
 
-# ---------------------------------------------------------------- anchor T2
-# The two payload-seeded ids, in _resolveTranscriptionTargets.
-OLD_SEED = ("return i(null==n?void 0:n.callerUniqueId),i(null==n?void 0:n.calledUniqueId),"
-            "i(null==t?void 0:t.callerUniqueId),i(null==t?void 0:t.calledUniqueId),")
-NEW_SEED = ("/*" + MARKER + " -- the payload's own uuids are no longer seeded here:"
-            " stopTrans acted on them with no store lookup at all.*/"
-            "return i(null==t?void 0:t.callerUniqueId),i(null==t?void 0:t.calledUniqueId),")
-
 # ---------------------------------------------------------------- anchor T3
 OLD_START = ('static async startTrans(e){var n,t,a,r;'
              'console.log("TranscriptController ~ startTrans ~ data:",e);')
@@ -158,10 +167,6 @@ NEW_DOMAIN = 'v=String(__mcmTrans.tenantOf(e)||u.domain||"").trim()'
 # ---------------------------------------------------------------- anchor T5
 OLD_STOP = ("static async stopTrans(e){const n=o.store.getState(),"
             "t=w._resolveTranscriptionTargets(n,e);if(0===t.ids.length)return!1;")
-
-# ---------------------------------------------------------------- anchor T6
-OLD_CLEAN = ("static async cleanupTrans(e){const n=o.store.getState(),"
-             "t=w._resolveTranscriptionTargets(n,e);if(0===t.ids.length)return!1;")
 
 # ---------------------------------------------------------------- anchor T7
 OLD_RESTART = ("static async restartTrans(e){const n=o.store.getState(),"
@@ -400,12 +405,6 @@ NEW_STOP = (
     "data:e,ids:t.ids});if(!mcmOkS.allow)return!1;"
 )
 
-NEW_CLEAN = (
-    OLD_CLEAN
-    + "/*" + MARKER + "*/const mcmOkX=await __mcmTrans.decideIds({event:\"transcript-cleanup\","
-    "data:e,ids:t.ids});if(!mcmOkX.allow)return!1;"
-)
-
 NEW_RESTART = (
     OLD_RESTART
     + "/*" + MARKER + "*/const mcmOkR=await __mcmTrans.decideIds({event:\"transcript-restart\","
@@ -430,11 +429,9 @@ SPEC = {
     },
     "anchors": [
         (CLASS_HEAD, 1),
-        (OLD_SEED, 1),
         (OLD_START, 1),
         (OLD_DOMAIN, 1),
         (OLD_STOP, 1),
-        (OLD_CLEAN, 1),
         (OLD_RESTART, 1),
         (OLD_QUEUE, 1),
         (OLD_CONFMEM, 1),
@@ -467,11 +464,9 @@ SPEC = {
         ("the queue guard, beside the call-control guard", "const __mcmCallCtl=(function(){",
          QUEUE_GUARD + "const __mcmCallCtl=(function(){", 1),
         ("the transcript guard, inside the transcript module", CLASS_HEAD, TRANS_GUARD + CLASS_HEAD, 1),
-        ("stop seeding transcription targets from the payload", OLD_SEED, NEW_SEED, 1),
         ("prove the resolved legs before any audio stream starts", OLD_START, NEW_START, 1),
         ("file the transcript under the stamped tenant, never the browser's", OLD_DOMAIN, NEW_DOMAIN, 1),
         ("prove every leg before pausing an audio stream", OLD_STOP, NEW_STOP, 1),
-        ("prove every leg before cleaning a transcription up", OLD_CLEAN, NEW_CLEAN, 1),
         ("prove every leg before resuming an audio stream", OLD_RESTART, NEW_RESTART, 1),
         ("prove the tenant before callcenter_config reloads a queue", OLD_QUEUE, NEW_QUEUE, 1),
         ("our tenant proof in front of the other lane's member decision", OLD_CONFMEM, NEW_CONFMEM, 1),
