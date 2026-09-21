@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import DialpadMaxiTabDispositions from '@/components/dialpad/components/dialpad-maxi-tab-dispositions';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
-import DialpadAddUserList from '@/components/dialpad/components/dialpad-add-user-list';
 import DialpadMergeList from '@/components/dialpad/components/dialpad-merge-list';
 import DialpadConferenceMembersList from '@/components/dialpad/components/dialpad-conference-members-list';
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
@@ -28,6 +27,7 @@ import { useCallerName } from './use-caller-name';
 import CallRecord from './call-record';
 import ParkedCallsStrip from './parked-calls-strip';
 import ConferenceParticipants from './conference-participants';
+import AddParticipant from './add-participant';
 import { isTerminalSession, mmss, type ConsoleCallState } from './use-console-call';
 import {
   buildEnrichment,
@@ -1408,6 +1408,13 @@ const StageColumn = ({
             </button>
           </div>
 
+          {/* Adding somebody. Rendered on the stage, not inside the titled
+              sub-panel below: adding a person to a live call is a primary act
+              and it needs to sit beside the call it is changing. */}
+          {panel === 'add-user' ? (
+            <AddParticipant session={session} onClose={() => setPanel(null)} />
+          ) : null}
+
           {/* Two separate calls and no conference yet. The agent has to merge
               them and nothing on screen said so, which is most of why "add
               another call" felt broken. Announced here until V14 makes Add
@@ -1638,7 +1645,7 @@ const StageColumn = ({
                     ? 'Merge calls'
                     : panel === 'members'
                       ? 'Conference members'
-                      : 'Add to call'}
+                      : 'Call'}
               </span>
               <button
                 type="button"
@@ -1651,13 +1658,6 @@ const StageColumn = ({
             </div>
             {/* the platform's own in-call panels: they carry the conference and
                 merge socket protocol and the call-script fetch */}
-            {panel === 'add-user' ? (
-              <DialpadAddUserList
-                session={session}
-                mode={session?.conferenceData ? 'conference' : 'pre-conference'}
-                onBack={() => setPanel(null)}
-              />
-            ) : null}
             {panel === 'merge' ? (
               <DialpadMergeList session={session} onBack={() => setPanel(null)} />
             ) : null}
