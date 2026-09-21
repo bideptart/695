@@ -1,0 +1,312 @@
+From 531af18890110433fb92a49092f193252d8825bd Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 08:37:36 +0000
+Subject: [PATCH] API guard truth: one env switch for the shadow guards, auth
+ on didw/list, a narrowed public plan list
+
+Measured on 181 (reliablesite, /var/www/prod/default-api) before anything was
+written. Three things the brief assumed turned out to be different there.
+
+1. PERMISSION_ENFORCE is "enforce", not unset. Read from the live .env
+   (mtime 20 Sep 07:45:57; the running process pid 3205044 started 07:46:18, so
+   it is that file the process loaded). COMPANY_POLICY_LOCK is "enforce" too.
+   The fail-closed patch B-NEW-4 is also already live: PermissionGuard.js carries
+   MCM_PERMISSION_FAILCLOSED_V1 once, its own .bak-failclosed backup carries it
+   zero times, control RequirePermission 5 in both.
+
+   So the platform enforces by default and the exposure is the opposite shape to
+   the one described: 119 RequirePermission call sites are live and 49 literal
+   mode:"report" plus 9 mcmShadow consts override the global switch to report.
+   Those routes are islands of non-enforcement inside an enforcing platform,
+   because RequirePermission reads options.mode BEFORE the env default.
+
+   routeGuardMode() replaces the four hard-coded consts with one switch,
+   ROUTE_PERMISSION_ENFORCE, defaulting to report so today's behaviour is
+   unchanged. "all", a comma list of areas, or "inherit" to follow
+   PERMISSION_ENFORCE. A mode passed at a call site still wins. Nothing is
+   flipped on here; the table in the status doc is what the owner decides from.
+
+2. didw/list has no auth and is locked down. didw/order, reservation/general
+   and reservation/quantity ALREADY carry auth in the live dist, but no branch
+   in this repo has it - so a rebuild from source would have re-opened real
+   carrier orders and reservations. Auth is added to all four so source matches
+   live rather than regressing it.
+
+   Safe because nothing calls didw/list: zero callers in both frontends (the
+   constant was moved to /api/numbers/list, which is authenticated), zero across
+   28 repos and captain-api, and zero requests in 6h of nginx api_access.log on
+   181 - against controls of 742, 8604 and 13770 hits for three busy routes in
+   the same log.
+
+3. plan/list is NOT locked down, and the brief's guess was right to hedge. It is
+   load-bearing and public: 17 real requests in the same 6h window, referer
+   unified.mycountrymobile.com, and the pricing page provably renders only when
+   there is no token (router puts it under AuthRemover). A 401 there would also
+   trip the frontend's session-teardown path for a visitor who never had a
+   session.
+
+   It stays public and read-only, and is narrowed instead. An anonymous caller
+   loses twelve internal fields; a caller with a valid token gets exactly what it
+   gets today. The twelve were each checked: the five rate-card ids are read only
+   on an authenticated billing screen, and the other seven appear nowhere in
+   either frontend. Row filtering was NOT done - deciding which plans a stranger
+   may see is a product decision, and guessing it would break sign-up.
+
+Not deployed, not restarted, not confirmed. Status CLAIMED and TESTED.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/helpers/routeGuardMode.ts       | 39 +++++++++++++++++
+ src/middlewares/PublicPlanFields.ts | 68 +++++++++++++++++++++++++++++
+ src/routers/callQueueRoute.ts       |  5 ++-
+ src/routers/contactRoute.ts         |  5 ++-
+ src/routers/didRoute.ts             |  7 ++-
+ src/routers/didWRoute.ts            | 10 +++--
+ src/routers/planRoute.ts            |  6 ++-
+ src/routers/siteRoute.ts            |  5 ++-
+ 8 files changed, 129 insertions(+), 16 deletions(-)
+ create mode 100644 src/helpers/routeGuardMode.ts
+ create mode 100644 src/middlewares/PublicPlanFields.ts
+
+diff --git a/src/helpers/routeGuardMode.ts b/src/helpers/routeGuardMode.ts
+new file mode 100644
+index 0000000..e4fdec3
+--- /dev/null
++++ b/src/helpers/routeGuardMode.ts
+@@ -0,0 +1,39 @@
++// One switch for the per-operation permission guards that hard-coded { mode: "report" }.
++// ROUTE_PERMISSION_ENFORCE: unset/"" = every area reports (today's behaviour on 181).
++// "all" = every area enforces; "numbers,sites" = only those; "inherit" = follow PERMISSION_ENFORCE.
++// A mode passed at the call site still wins, because RequirePermission reads options.mode first.
++
++export type GuardMode = "report" | "enforce";
++
++export const GUARD_AREAS = ["numbers", "contacts", "sites", "queues"] as const;
++
++export type GuardArea = (typeof GUARD_AREAS)[number];
++
++export interface GuardModeOption {
++    mode?: GuardMode;
++}
++
++const wantedAreas = (env: NodeJS.ProcessEnv): string[] =>
++    String(env.ROUTE_PERMISSION_ENFORCE ?? "")
++        .trim()
++        .toLowerCase()
++        .split(",")
++        .map((part) => part.trim())
++        .filter(Boolean);
++
++// "report" | "enforce" | null, where null means "say nothing and let PERMISSION_ENFORCE decide".
++export const routeGuardModeFor = (area: GuardArea, env: NodeJS.ProcessEnv = process.env): GuardMode | null => {
++    const wanted = wantedAreas(env);
++    if (!wanted.length) return "report";
++    if (wanted.includes("inherit")) return null;
++    if (wanted.includes("all")) return "enforce";
++    return wanted.includes(area) ? "enforce" : "report";
++};
++
++// The options object the routers hand to RequirePermission.
++export const routeGuardMode = (area: GuardArea, env: NodeJS.ProcessEnv = process.env): GuardModeOption => {
++    const mode = routeGuardModeFor(area, env);
++    return mode === null ? {} : { mode };
++};
++
++export default routeGuardMode;
+diff --git a/src/middlewares/PublicPlanFields.ts b/src/middlewares/PublicPlanFields.ts
+new file mode 100644
+index 0000000..a8e1cf6
+--- /dev/null
++++ b/src/middlewares/PublicPlanFields.ts
+@@ -0,0 +1,68 @@
++import { Response, NextFunction } from "express";
++import jwt from "jsonwebtoken";
++
++// GET /api/plan/list must stay public: the pricing, sign-up, get-started and payment pages read it with no token.
++// So it is narrowed, not gated. A caller without a valid token loses the internal-only fields below.
++// Each hidden field was checked against both frontends: the five rate-card ids are read only on an
++// authenticated billing screen, the other seven are referenced nowhere at all.
++export const PUBLIC_PLAN_HIDDEN_FIELDS: readonly string[] = [
++    "inbound_ratecard_uuid",
++    "outbound_ratecard_uuid",
++    "sms_rate_card_uuid",
++    "mms_rate_card_uuid",
++    "fax_rate_card_uuid",
++    "fax_countries",
++    "sms_countries",
++    "free_outbound_fax",
++    "free_outbound_mms",
++    "number_of_agents",
++    "tollfree_did_count",
++    "tollfree_rates",
++];
++
++// Signature only. A plan list is public, so this never refuses - it decides which shape to answer with.
++export const hasValidSession = (req: any, env: NodeJS.ProcessEnv = process.env): boolean => {
++    const header = req?.headers?.authorization;
++    if (!header) return false;
++    const parts = String(header).split(" ");
++    if (parts.length !== 2 || parts[0] !== "Bearer") return false;
++    const secret = env.JWT_SECRET;
++    if (!secret) return false;
++    try {
++        jwt.verify(parts[1], secret as string);
++        return true;
++    } catch {
++        return false;
++    }
++};
++
++const stripRow = (row: any): any => {
++    if (!row || typeof row !== "object" || Array.isArray(row)) return row;
++    const out: any = {};
++    for (const key of Object.keys(row)) {
++        if (!PUBLIC_PLAN_HIDDEN_FIELDS.includes(key)) out[key] = row[key];
++    }
++    return out;
++};
++
++// Rewrites only the plan rows, wherever they sit, and leaves every other key of the envelope alone.
++export const stripPlanPayload = (body: any): any => {
++    if (Array.isArray(body)) return body.map(stripRow);
++    if (!body || typeof body !== "object") return body;
++    const out: any = Array.isArray(body) ? [] : { ...body };
++    for (const key of Object.keys(out)) {
++        const value = out[key];
++        if (Array.isArray(value)) out[key] = value.map(stripRow);
++        else if (value && typeof value === "object") out[key] = stripPlanPayload(value);
++    }
++    return out;
++};
++
++export const PublicPlanFields = () => (req: any, res: Response, next: NextFunction): void => {
++    if (hasValidSession(req)) return next();
++    const original = res.json.bind(res);
++    (res as any).json = (body: any) => original(stripPlanPayload(body));
++    next();
++};
++
++export default PublicPlanFields;
+diff --git a/src/routers/callQueueRoute.ts b/src/routers/callQueueRoute.ts
+index 6355aad..3e408de 100644
+--- a/src/routers/callQueueRoute.ts
++++ b/src/routers/callQueueRoute.ts
+@@ -4,9 +4,10 @@ import auth from "../middlewares/AuthMiddleware";
+ import callQueueControllerNew from "@/controllers/CallQueue/CallQueueControllerNew";
+ import { RequireWorkdayPermission } from "@/middlewares/WorkdayPermissionGuard";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), shadow mode - see didRoute. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+ const QUEUES = "phone_system_action.access.QUEUE.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("queues");
+ const callQueueRoute = express.Router();
+ 
+ const callQueue = new callQueueControllerNew();
+diff --git a/src/routers/contactRoute.ts b/src/routers/contactRoute.ts
+index 250d5bb..93b5014 100644
+--- a/src/routers/contactRoute.ts
++++ b/src/routers/contactRoute.ts
+@@ -9,9 +9,10 @@ import { CampaignApiError, CampaignApiService } from "@/services/CampaignApiServ
+ import { ResponseModel } from "@/base/ResponseModel";
+ import { blockReachFor, reachAllows } from "@/lib/blockReach";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), shadow mode - see didRoute. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+ const CONTACTS = "contact.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("contacts");
+ 
+ const contactRoute = express.Router();
+ 
+diff --git a/src/routers/didRoute.ts b/src/routers/didRoute.ts
+index 6e372fa..14e36d4 100644
+--- a/src/routers/didRoute.ts
++++ b/src/routers/didRoute.ts
+@@ -12,11 +12,10 @@ import { RateLimit } from "@/middlewares/RateLimit";
+ import { signupPurchaseAuth, ownCompanyDidProcess } from "../middlewares/SignupTokenAuth";
+ import { AuditTrail, NUMBER_RULES } from "@/middlewares/AuditTrail";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), in shadow mode: the guard logs
+-   "would have refused" and lets the call through. Switch to enforce by
+-   dropping `shadow` once a week of logs shows no surprises. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4). ROUTE_PERMISSION_ENFORCE decides report vs enforce; default report.
+ const NUMBERS = "virtual_numbers.access.VIRTUAL_NUMBER.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("numbers");
+ 
+ const didRoute = express.Router();
+ 
+diff --git a/src/routers/didWRoute.ts b/src/routers/didWRoute.ts
+index 0898c88..0d2728f 100644
+--- a/src/routers/didWRoute.ts
++++ b/src/routers/didWRoute.ts
+@@ -13,7 +13,8 @@ const { list, countryList, cityList, groupList, regionList, prefixList, owned, g
+ const { claimIncludedNumber, getNumberEntitlement } = new DidwwControllerOwn() as unknown as { claimIncludedNumber: any; getNumberEntitlement: any };
+ 
+ 
+-didRoute.post("/list", catchErrors(list));
++// Proxies the provider's own inventory on our credential; no caller in any repo and no live request in 6h of nginx logs.
++didRoute.post("/list", auth, catchErrors(list));
+ didRoute.post("/entitlement", auth, catchErrors(getNumberEntitlement));
+ didRoute.post("/claim-included", auth, catchErrors(claimIncludedNumber));
+ 
+@@ -24,9 +25,10 @@ didRoute.post("/region-list", catchErrors(regionList));//used
+ didRoute.post("/nanpa/prefix", catchErrors(prefixList));//used
+ didRoute.post("/group", catchErrors(groupList));//used
+ didRoute.post("/available", catchErrors(AvailableDidNumbers));//used
+-didRoute.post("/reservation/general", catchErrors(reservation));//used
+-didRoute.post("/reservation/quantity", catchErrors(reservationQuantity));//used
+-didRoute.post("/order", catchErrors(createOrderNEW));//used for testing
++// These three already carry auth in the LIVE dist on 181; source never absorbed it, so a rebuild would re-open them.
++didRoute.post("/reservation/general", auth, catchErrors(reservation));//used
++didRoute.post("/reservation/quantity", auth, catchErrors(reservationQuantity));//used
++didRoute.post("/order", auth, catchErrors(createOrderNEW));//used for testing
+ didRoute.post("/create-order", auth, catchErrors(createOrder));//used
+ 
+ didRoute.get("/city-list", catchErrors(cityList));
+diff --git a/src/routers/planRoute.ts b/src/routers/planRoute.ts
+index 3aa5a5f..a3123df 100644
+--- a/src/routers/planRoute.ts
++++ b/src/routers/planRoute.ts
+@@ -4,13 +4,15 @@ import PlanController from "../controllers/PlanController";
+ import auth from "@/middlewares/AuthMiddleware";
+ import { validate } from "@/middlewares/validator";
+ import { buyExtraStorageValidation, getProratedCostValidation, getRateValidation, getSmsRateValidation } from "@/validators/PlanValidator";
++import { PublicPlanFields } from "@/middlewares/PublicPlanFields";
+ 
+ const planRoute = express.Router();
+ 
+ const Main = new PlanController();
+ 
+-planRoute.get("/info/:plan_uuid", catchErrors(Main.info));
+-planRoute.get("/list", catchErrors(Main.list));
++// Deliberately public and read-only: the logged-out pricing and sign-up pages depend on it. Narrowed, not gated.
++planRoute.get("/info/:plan_uuid", PublicPlanFields(), catchErrors(Main.info));
++planRoute.get("/list", PublicPlanFields(), catchErrors(Main.list));
+ planRoute.post("/change/request", auth, catchErrors(Main.changePlanRequest));
+ planRoute.get("/cancel/request/:uuid", auth, catchErrors(Main.cancelPlanRequest));
+ 
+diff --git a/src/routers/siteRoute.ts b/src/routers/siteRoute.ts
+index 2bfd172..8db8e51 100644
+--- a/src/routers/siteRoute.ts
++++ b/src/routers/siteRoute.ts
+@@ -4,9 +4,10 @@ import SiteController from "../controllers/SiteController";
+ import auth from "../middlewares/AuthMiddleware"
+ import { AuditTrail, SITE_RULES } from "@/middlewares/AuditTrail";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), shadow mode - see didRoute. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+ const SITES = "account_setting.access.SITE.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("sites");
+ const siteUpsertKey = (req: any) => (req?.params?.uuid ? `${SITES}.edit` : `${SITES}.add`);
+ 
+ const { list, upsert, rDelete, siteUserList } = new SiteController();
+-- 
+2.43.0
+
