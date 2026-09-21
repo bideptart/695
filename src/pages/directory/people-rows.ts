@@ -138,6 +138,12 @@ export type PersonRow = {
   /** "City, Country" for that site, so the location reads as a place. */
   locationPlace: string;
   jobTitle: string;
+  /** How they want to be referred to. Person-owned, optional, free text.
+      Empty on every row until the API sends the column — `/api/user/list` on
+      181 does not select it today, which is what
+      backend-patches/person-pronouns-visibility/ adds. Nothing is drawn for an
+      empty one, so a screen never claims a person has none. */
+  pronouns: string;
   phone: string;
   /** Outbound number assigned to the user; blank until one is assigned. */
   callerId: string;
@@ -476,6 +482,7 @@ export const usePeopleRows = (query?: PeopleQuery) => {
               return [site?.city, site?.country].filter(Boolean).join(', ');
             })() || '',
           jobTitle: person?.job_title || '',
+          pronouns: String(person?.pronouns || '').trim(),
           phone: person?.phone || person?.mobile || '',
           callerId: person?.caller_id || '',
           queues: memberOfQueues,

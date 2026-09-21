@@ -124,6 +124,20 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
         },
         { title: 'My Phone', icon: 'PhoneIcon', path: '/admin-settings/account/phone' },
         {
+          /* Video settings were routed and unreachable: the screen lived only
+             at `/settings/video`, and when the navigation moved to
+             `/admin-settings/account` nothing pointed at it any more. Same two
+             gates the route carries (`video.IS_SHOW` on the plan,
+             `video.action.view` on the person) — a row that opens a refusal is
+             a new fault, not a fix. */
+          title: 'Video',
+          icon: 'VideoIcon',
+          path: '/admin-settings/account/video',
+          visible:
+            Boolean(features?.plan_features?.video?.IS_SHOW) &&
+            Boolean(features?.plan_features?.video?.action?.view),
+        },
+        {
           title: 'Notifications',
           icon: 'NotificationLine2',
           path: '/admin-settings/account/notifications',
