@@ -99,7 +99,9 @@ carries `access.ALL_CALLS: true` and `action.{barge,hangup,listen,wishper}: true
 ## 2 · What is in here
 
 ```
-migrations/     001-role-model-up.sql   002-role-model-down.sql
+migrations/     000-snapshot-table.sql   <- the per-row before-values D-6 restores from
+                001-role-model-up.sql    002-role-model-down.sql
+                003-permission-key-shape-up.sql  004-permission-key-shape-down.sql
                 fingerprint.sql          migrate.cjs      <- DRY RUN by default
 sandbox/        live-schema.sql          fixtures.sql     run-sandbox-proof.sh
 default-api/    c1-c2-c3.bundle          c1-c2-c3-guards.patch
@@ -134,7 +136,7 @@ Exit codes were redirected to a file and echoed, never read through a pipe.
 ```
 the account-role-model suite, via its fixture           -> 0    214 checks
   the same suite against a MUTANT build                 -> 1    it can fail
-bash sandbox/run-sandbox-proof.sh                       -> ?    count being re-measured in this same change — no number stated here
+bash sandbox/run-sandbox-proof.sh                       -> 0    109 checks (was 34 claimed / 38 actual before D-2,4,6,7,9 and A-2)
 bash tests/verify-guard-keys.sh                         -> 0    15 checks
 bash tests/verify-guard-keys.sh --live                  -> 0    19 checks
 node tests/drive-duty-guard.cjs                         -> 0    32 checks
@@ -156,8 +158,10 @@ tsc --noEmit (default-api, after my edits)              -> 2    the SAME 8, diff
 - `drive-duty-guard.cjs` was rewritten to rebuild its source from the patch that
   ships in this package, byte-verified by git blob hash, instead of reaching into
   a builder's scratchpad. It used to exit 2 with zero checks; it now runs 32.
-- The **sandbox proof count is deliberately absent.** Another agent is changing
-  that proof in this same change. Take the number from their run, not from here.
+- The **sandbox proof is 109 checks**, not the 34 the README claimed or the 38
+  the auditor counted. It grew because D-2/D-4/D-6/D-7/D-9 and the new A-2 step
+  all added assertions. Re-measured on 215 after those landed: exit **0**.
+  The container is `mysql:8.4` with 181's exact `sql_mode`, asserted as a check.
 - The two `tsc --noEmit` rows are the **original builder's** measurement and were
   **not** re-run here.
 
@@ -187,8 +191,12 @@ Each step is reversible on its own and in this order:
 
 1. `ADMIN_SCOPE_ENFORCE=report`, restart. **Touches no file** and undoes step 6 completely.
 2. Restore the `.bak-*` copies of the files from steps 1–3, restart.
-3. The migration: `node migrations/migrate.cjs --apply --reverse`, proven in the
-   sandbox to restore the exact before-fingerprint and proven idempotent.
+3. The migration: `node migrations/migrate.cjs --apply --reverse --i-am-a-sandbox`.
+   The token is now REQUIRED on argv for any write (D-9), and no environment
+   variable can stand in for it. The reverse restores the exact per-row
+   before-value from `c1_migration_snapshot` (D-6) and **refuses**, naming each
+   row, if a row has moved since the forward ran. Proven in the sandbox to
+   restore the exact before-fingerprint and proven idempotent.
 4. Nothing in this package drops a column, deletes a row or rewrites history, so
    there is no database restore to plan for.
 
