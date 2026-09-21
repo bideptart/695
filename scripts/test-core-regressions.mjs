@@ -36,6 +36,10 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* API guard truth: the env mode switch, the narrowed public plan list and the
+     route wiring, each as an allowed/denied pair. Compiles the default-api
+     source twin itself, so it runs from the repo rather than the fixture. */
+  run(process.execPath, [join(root, 'tests/api-guard-truth-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

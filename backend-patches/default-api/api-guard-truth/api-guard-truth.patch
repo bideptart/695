@@ -1,8 +1,8 @@
 From 531af18890110433fb92a49092f193252d8825bd Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 08:37:36 +0000
-Subject: [PATCH] API guard truth: one env switch for the shadow guards, auth
- on didw/list, a narrowed public plan list
+Subject: [PATCH 1/2] API guard truth: one env switch for the shadow guards,
+ auth on didw/list, a narrowed public plan list
 
 Measured on 181 (reliablesite, /var/www/prod/default-api) before anything was
 written. Three things the brief assumed turned out to be different there.
@@ -307,6 +307,80 @@ index 2bfd172..8db8e51 100644
  const siteUpsertKey = (req: any) => (req?.params?.uuid ? `${SITES}.edit` : `${SITES}.add`);
  
  const { list, upsert, rDelete, siteUserList } = new SiteController();
+-- 
+2.43.0
+
+
+From 75cdc44869ba35746d2f449a3a4b56e67b80ff0a Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 08:55:50 +0000
+Subject: [PATCH 2/2] PublicPlanFields: lazy-require jsonwebtoken and make the
+ session check injectable
+
+The plan list is public, so this middleware never refuses - it only decides
+which shape to answer with. Requiring jsonwebtoken at module load meant the
+field list and the stripper could not be exercised without it, and the test
+harness in the website repo has no jsonwebtoken. The require moves inside the
+function and PublicPlanFields takes an optional isSignedIn, so the test can run
+both halves of the pair - narrowed for a stranger, untouched for a session -
+against the real code rather than a copy of it.
+
+No behaviour change on 181: with no options passed, isSignedIn is still the
+same signature check against JWT_SECRET.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/middlewares/PublicPlanFields.ts | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/src/middlewares/PublicPlanFields.ts b/src/middlewares/PublicPlanFields.ts
+index a8e1cf6..9f8b85e 100644
+--- a/src/middlewares/PublicPlanFields.ts
++++ b/src/middlewares/PublicPlanFields.ts
+@@ -1,5 +1,4 @@
+ import { Response, NextFunction } from "express";
+-import jwt from "jsonwebtoken";
+ 
+ // GET /api/plan/list must stay public: the pricing, sign-up, get-started and payment pages read it with no token.
+ // So it is narrowed, not gated. A caller without a valid token loses the internal-only fields below.
+@@ -21,6 +20,7 @@ export const PUBLIC_PLAN_HIDDEN_FIELDS: readonly string[] = [
+ ];
+ 
+ // Signature only. A plan list is public, so this never refuses - it decides which shape to answer with.
++// jsonwebtoken is required lazily so the field list and the stripper can be tested without it.
+ export const hasValidSession = (req: any, env: NodeJS.ProcessEnv = process.env): boolean => {
+     const header = req?.headers?.authorization;
+     if (!header) return false;
+@@ -29,6 +29,8 @@ export const hasValidSession = (req: any, env: NodeJS.ProcessEnv = process.env):
+     const secret = env.JWT_SECRET;
+     if (!secret) return false;
+     try {
++        // eslint-disable-next-line @typescript-eslint/no-var-requires
++        const jwt = require("jsonwebtoken");
+         jwt.verify(parts[1], secret as string);
+         return true;
+     } catch {
+@@ -58,11 +60,15 @@ export const stripPlanPayload = (body: any): any => {
+     return out;
+ };
+ 
+-export const PublicPlanFields = () => (req: any, res: Response, next: NextFunction): void => {
+-    if (hasValidSession(req)) return next();
+-    const original = res.json.bind(res);
+-    (res as any).json = (body: any) => original(stripPlanPayload(body));
+-    next();
++// isSignedIn is injectable so a test can exercise both halves of the pair without a real token.
++export const PublicPlanFields = (options: { isSignedIn?: (req: any) => boolean } = {}) => {
++    const isSignedIn = options.isSignedIn || ((req: any) => hasValidSession(req));
++    return (req: any, res: Response, next: NextFunction): void => {
++        if (isSignedIn(req)) return next();
++        const original = res.json.bind(res);
++        (res as any).json = (body: any) => original(stripPlanPayload(body));
++        next();
++    };
+ };
+ 
+ export default PublicPlanFields;
 -- 
 2.43.0
 
