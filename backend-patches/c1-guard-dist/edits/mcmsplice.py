@@ -22,6 +22,12 @@ WHAT IT GUARANTEES
   A file whose anchors do not all match is REFUSED, so a file from another
   service, another version or a mangled copy cannot be edited.
 
+  An edit description may also pin its POSITION IN THE CHAIN with
+  `require_md5`: a list of md5s the target may be on before this edit runs.
+  Anything else is REFUSED (exit 3) without a byte being written, so an edit
+  written to stack on top of another one cannot be applied to a bare file or on
+  top of a third patch nobody tested. Specs without the key are unaffected.
+
   Any guard key the patched code names is checked against the LIVE
   constants/workdayPermissions.js in the same tree. RequireWorkdayPermission
   THROWS AT MODULE LOAD on a key the box does not know, so an unknown key here
@@ -115,6 +121,22 @@ def guard_keys_ok(root, spec):
 
 # ------------------------------------------------------------------- checks
 
+def chain_md5_ok(path, spec):
+    """Refuse unless the target is on an md5 this edit was written to stack on."""
+    want = spec.get("require_md5") or []
+    if not want:
+        return True
+    now = md5_of(path)
+    if now in want:
+        say("CHAIN", "%s is on %s, a base this edit was written for" % (spec["target"], now))
+        return True
+    say("REFUSED", "%s expects the target to be on one of these md5s first:" % spec["marker"])
+    for w in want:
+        say("REFUSED", "  %s  %s" % (w, spec.get("require_md5_notes", {}).get(w, "")))
+    say("REFUSED", "it is on %s. Apply the earlier step in the ORDER first, or re-pin." % now)
+    return False
+
+
 def anchors_ok(text, spec):
     bad = []
     for needle, want in spec.get("anchors", []):
@@ -163,6 +185,8 @@ def do_check(root, pkg, spec):
     if spec["marker"] in text:
         say("OK", "ALREADY APPLIED: %s is present." % spec["marker"])
         return EXIT_OK
+    if not chain_md5_ok(path, spec):
+        return EXIT_REFUSED
     if not anchors_ok(text, spec):
         return EXIT_REFUSED
     for name, find, _repl, count in spec["edits"]:
@@ -227,6 +251,8 @@ def do_apply(root, pkg, spec):
             say("OK", "ALREADY APPLIED: %s is present. Nothing written." % spec["marker"])
             say("OK", "md5 unchanged: %s" % before)
             return EXIT_OK
+        if not chain_md5_ok(path, spec):
+            return EXIT_REFUSED
         if not anchors_ok(text, spec):
             return EXIT_REFUSED
 
