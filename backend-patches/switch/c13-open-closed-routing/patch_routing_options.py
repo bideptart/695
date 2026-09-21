@@ -159,7 +159,104 @@ def c13_holiday_today(hours):
     return None
 
 
-def c13_object_for(db_name, company_uuid, route_type, route_value, site_uuid, extension):
+def c13_sites_default_column():
+    """Which column on `sites` marks the company's default office, or "".
+
+    Read from information_schema rather than assumed, because the column that
+    carries this flag is being introduced by another lane. A column that is not
+    there yet means "no default office", not an error."""
+    key = ("sites-default-column",)
+    now = time.time()
+    if key in _c13_cache and (now - _c13_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _c13_cache[key]
+    column = ""
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT column_name FROM information_schema.columns
+                 WHERE table_schema = DATABASE() AND table_name = 'sites'
+                   AND column_name IN ('is_default_office', 'default_office', 'is_default')
+                 ORDER BY FIELD(column_name, 'is_default_office', 'default_office', 'is_default')
+                 LIMIT 1
+            """)
+            row = cur.fetchone() or {}
+        column = str(row.get("column_name") or row.get("COLUMN_NAME") or "").strip()
+    except Exception as e:
+        log("error", "default-office column lookup failed, treating as absent: %s" % e)
+        return ""
+    _c13_cache[key] = column
+    _c13_cache_time[key] = now
+    return column
+
+
+def c13_default_site(company_uuid):
+    """The company's default office, or "". Empty whenever anything is unclear."""
+    if not company_uuid:
+        return ""
+    column = c13_sites_default_column()
+    if not column:
+        return ""
+    key = ("default-site", str(company_uuid), column)
+    now = time.time()
+    if key in _c13_cache and (now - _c13_cache_time.get(key, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _c13_cache[key]
+    site = ""
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT uuid FROM sites WHERE company_uuid = %%s AND deleted_at IS NULL "
+                "AND `%s` IN ('1', 1, 'true', 'TRUE', 'yes', 'YES') LIMIT 1" % column,
+                (company_uuid,))
+            row = cur.fetchone() or {}
+        site = str(row.get("uuid") or "").strip()
+    except Exception as e:
+        log("error", "default office lookup failed, treating as none: %s" % e, company=company_uuid)
+        return ""
+    _c13_cache[key] = site
+    _c13_cache_time[key] = now
+    return site
+
+
+def c13_office_options(db_name, company_uuid, site_uuid, extension=None):
+    """One office's hours and its two configurations, or ({}, None)."""
+    office = site_policy_section(company_uuid, site_uuid, "operational_hours")
+    options = read_routing_options(_as_object(office).get("routing_options")) if office else None
+    if options is None:
+        return {}, None
+    hours = effective_operational_hours(db_name, company_uuid, site_uuid, extension=extension)
+    if isinstance(hours, tuple):
+        hours = hours[0]
+    return hours, options
+
+
+def c13_unowned_office(db_name, company_uuid, site_uuid, dest):
+    """For a number with no destination: its office, then the company's default
+    office, then nothing at all.
+
+    A number whose owner was removed keeps everything except the one slot that
+    named them, and today both that and a missing record end at the same
+    recorded "cannot be completed as dialed". The main line IS the office's
+    routing configuration, so the office is the right place to land instead.
+    Nothing configured anywhere leaves the call exactly as it is today."""
+    hours, options = c13_office_options(db_name, company_uuid, site_uuid)
+    if options:
+        log("info", "unowned-number fallback", did=dest, resolved="office:%s" % (site_uuid or ""))
+        return "office", (site_uuid or ""), hours, options
+    fallback_site = c13_default_site(company_uuid)
+    if fallback_site and fallback_site != site_uuid:
+        hours, options = c13_office_options(db_name, company_uuid, fallback_site)
+        if options:
+            log("info", "unowned-number fallback", did=dest,
+                resolved="default-office:%s" % fallback_site)
+            return "office", fallback_site, hours, options
+    log("info", "unowned-number fallback", did=dest, resolved="none")
+    return "office", (site_uuid or ""), {}, None
+
+
+def c13_object_for(db_name, company_uuid, route_type, route_value, site_uuid, extension,
+                   dest=""):
     """Which object owns this call, and what it has saved.
 
     Returns (object_type, object_id, hours, options). options is None whenever
@@ -171,13 +268,9 @@ def c13_object_for(db_name, company_uuid, route_type, route_value, site_uuid, ex
     if route_type == "QUEUE":
         hours, options = c13_queue_options(route_value)
         return "contact_centre", route_value, hours, options
-    office = site_policy_section(company_uuid, site_uuid, "operational_hours")
-    options = read_routing_options(_as_object(office).get("routing_options")) if office else None
-    if options is None:
-        return "office", (site_uuid or ""), {}, None
-    hours = effective_operational_hours(db_name, company_uuid, site_uuid, extension=extension)
-    if isinstance(hours, tuple):
-        hours = hours[0]
+    if not str(route_type or "").strip():
+        return c13_unowned_office(db_name, company_uuid, site_uuid, dest)
+    hours, options = c13_office_options(db_name, company_uuid, site_uuid, extension=extension)
     return "office", (site_uuid or ""), hours, options
 
 
@@ -239,7 +332,8 @@ NEW_4 = '''    # MCM_C13_ROUTING_OPTIONS: open and closed are two configurations
             c13_type, c13_id, c13_hours, c13_options = c13_object_for(
                 db_name, company_uuid, c13_route_type, c13_route_value,
                 did_row.get("site_uuid"),
-                c13_route_value if c13_route_type == "EXTENSION" else None)
+                c13_route_value if c13_route_type == "EXTENSION" else None,
+                dest=dest)
             if c13_options:
                 state, reason, config, _fields = resolve_routing(
                     c13_type, c13_id, c13_hours, c13_options,
@@ -313,7 +407,27 @@ NEW_5 = '''    if route_type == "OPERATORS":
         actions = [
             {"application": "set", "data": f"sip_h_X-Domain={domain}"},'''
 
-EDITS = [(OLD_1, NEW_1), (OLD_2, NEW_2), (OLD_3, NEW_3), (OLD_4, NEW_4), (OLD_5, NEW_5)]
+# --- edit 6: a number whose whole routing record is gone -------------------
+OLD_6 = '''    if not forward_actions:
+        log("warn", "no forward_call_actions for DID", did=dest)
+        return NOT_FOUND_TPL'''
+
+NEW_6 = '''    if not forward_actions:
+        log("warn", "no forward_call_actions for DID", did=dest)
+        # MCM_C13_ROUTING_OPTIONS: a number whose record is missing entirely
+        # returned here, before anything else was considered, and the caller
+        # heard "cannot be completed as dialed". Give the office that owns the
+        # number its chance first. An office with nothing configured returns the
+        # same NOT_FOUND it always did, byte for byte.
+        _c13_own, _c13_id, _c13_hrs, _c13_opts = c13_unowned_office(
+            did_row.get("db_name", ""), did_row.get("company_uuid", ""),
+            did_row.get("site_uuid"), dest)
+        if not _c13_opts:
+            return NOT_FOUND_TPL
+        forward_actions = {"call_handling": {"business_hours": {"type": "", "value": ""}}}'''
+
+EDITS = [(OLD_1, NEW_1), (OLD_2, NEW_2), (OLD_3, NEW_3), (OLD_4, NEW_4), (OLD_5, NEW_5),
+         (OLD_6, NEW_6)]
 
 
 def md5_of(path):
@@ -406,7 +520,7 @@ def main():
         os.remove(candidate)
 
     if not apply_it:
-        print("CHECK OK (nothing written). 5 anchors matched, both files compile.")
+        print("CHECK OK (nothing written). 6 anchors matched, both files compile.")
         print("  target md5 %s" % md5_of(target))
         print("  would also install %s beside it" % MODULE_NAME)
         print("  run again with --apply to write it.")

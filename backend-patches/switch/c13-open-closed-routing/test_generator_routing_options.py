@@ -298,6 +298,74 @@ def main():
     check("and the caller is never dropped in silence",
           "save-voicemail.lua" in xml or "bridge" in xml, destination_of(xml))
 
+    # ---- a number with no destination: its office, the default office, or today
+    print("\n  [a number whose destination slot is empty, and one whose record is gone]")
+
+    def unowned(module, office_has, default_has):
+        """site_policy_section answers for one office only, so the three
+        outcomes are distinguishable."""
+        module.site_policy_section = lambda company, site, section: (
+            dict(hours_now("closed"), routing_options=ROUTING)
+            if section == "operational_hours" and (
+                (office_has and site == "site-uuid") or
+                (default_has and site == "default-site-uuid"))
+            else None)
+        module.effective_operational_hours = lambda *a, **k: hours_now("closed")
+        module.c13_sites_default_column = lambda: ("is_default_office" if default_has else "")
+        module.c13_default_site = lambda company: ("default-site-uuid" if default_has else "")
+
+    def resolved_line(lines):
+        hits = [kw.get("resolved") for level, msg, kw in lines if msg == "unowned-number fallback"]
+        return hits[0] if hits else None
+
+    for label, actions in (("empty slot", {"call_handling": {"business_hours": {"type": "", "value": ""}}}),
+                           ("record gone", None)):
+        # 1 the number's own office answers
+        module = load(patched, "dp_unowned_office_%s" % label.replace(" ", "_"))
+        lines, _r = stub(module, hours_now("closed"), None)
+        unowned(module, office_has=True, default_has=False)
+        did_row = dict(DID_ROW, forward_call_actions=actions)
+        xml = module.build_inbound_dialplan(dict(PARAMS), did_row, "acme.mycountrymobile.com")
+        check("%s: its own office answers" % label, resolved_line(lines) == "office:site-uuid",
+              str(resolved_line(lines)))
+        check("%s: and the caller reaches the office's closed configuration" % label,
+              "701" in destination_of(xml) and "702" in destination_of(xml), destination_of(xml))
+
+        # 2 the company's default office answers
+        module = load(patched, "dp_unowned_default_%s" % label.replace(" ", "_"))
+        lines, _r = stub(module, hours_now("closed"), None)
+        unowned(module, office_has=False, default_has=True)
+        did_row = dict(DID_ROW, forward_call_actions=actions)
+        xml = module.build_inbound_dialplan(dict(PARAMS), did_row, "acme.mycountrymobile.com")
+        check("%s: the company's default office answers" % label,
+              resolved_line(lines) == "default-office:default-site-uuid", str(resolved_line(lines)))
+        check("%s: and the caller reaches that office's configuration" % label,
+              "701" in destination_of(xml), destination_of(xml))
+
+        # 3 nothing configured anywhere - today's behaviour, byte for byte
+        after_mod = load(patched, "dp_unowned_none_%s" % label.replace(" ", "_"))
+        lines, _r = stub(after_mod, hours_now("closed"), None)
+        unowned(after_mod, office_has=False, default_has=False)
+        after = after_mod.build_inbound_dialplan(
+            dict(PARAMS), dict(DID_ROW, forward_call_actions=actions), "acme.mycountrymobile.com")
+        before_mod = load(plain, "dp_unowned_plain_%s" % label.replace(" ", "_"))
+        stub(before_mod, hours_now("closed"), None)
+        before = before_mod.build_inbound_dialplan(
+            dict(PARAMS), dict(DID_ROW, forward_call_actions=actions), "acme.mycountrymobile.com")
+        check("%s: nothing configured says so" % label, resolved_line(lines) == "none",
+              str(resolved_line(lines)))
+        check("%s: and the call is handled exactly as today, byte for byte" % label,
+              before == after, "%d vs %d bytes" % (len(before), len(after)))
+        check("%s: a default-office column that does not exist yet is not an error" % label,
+              "Traceback" not in after)
+
+    # the real column probe, not a stub of it: an unreachable or column-less
+    # database must answer "no default office", never raise
+    probe = load(patched, "dp_column_probe")
+    stub(probe, hours_now("closed"), None)
+    check("the default-office column probe survives a database it cannot read",
+          probe.c13_sites_default_column() == "" and probe.c13_default_site("company-uuid") == "")
+
     shutil.rmtree(folder, ignore_errors=True)
     failed = len([1 for _, ok in results if not ok])
     print("\n  %d passed, %d failed" % (len(results) - failed, failed))

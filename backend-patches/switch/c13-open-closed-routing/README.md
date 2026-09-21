@@ -68,8 +68,8 @@ configuration, and nothing changes for it.
 |---|---|
 | `routing_options.py` | the resolver, installed beside the dialplan |
 | `test_routing_options.py` | 17 cases, run against the **real** `business_hours_state` lifted out of the live dialplan with `ast` |
-| `patch_routing_options.py` | the generator edit, five anchors, `--check` by default |
-| `test_generator_routing_options.py` | **57 cases**, running the real `build_inbound_dialplan` before and after |
+| `patch_routing_options.py` | the generator edit, six anchors, `--check` by default |
+| `test_generator_routing_options.py` | **72 cases**, running the real `build_inbound_dialplan` before and after |
 
 ## The generator edit
 
@@ -96,11 +96,41 @@ and a second naming the destination when the route is actually rewritten.
 **AI-routed numbers are not covered** — the `AI` branch returns above this
 decision. That is 1 of the 47 live numbers.
 
+### A number with no destination, from the C7 lane's evidence
+
+C7 establishes that after a person is removed the number keeps everything
+except the one slot that named them, and that **an empty slot and a missing
+record end at the same place**: the router returns `NOT_FOUND_TPL` and
+`/etc/freeswitch/dialplan/public.xml:14-23` on 181 answers, waits 500 ms, plays
+*"your call cannot be completed as dialed"* and hangs up with
+`UNALLOCATED_NUMBER`. VERIFIED by reading that file on 181. C7 declined to give
+those numbers a destination because `sites` has no destination column — which
+is true, and is exactly what `routing_options` now adds.
+
+The spec's rule is that every callable thing has a fallback, and the main line
+**is** the office's routing configuration. So a number whose destination is
+empty or whose record is gone resolves, in this order:
+
+1. **its own office's** `routing_options`, open or closed by that office's hours;
+2. failing that, the **company's default office's**;
+3. failing both, **exactly today's behaviour** — the same warning, the same
+   `NOT_FOUND_TPL`, the same recorded announcement.
+
+One line is logged either way:
+`unowned-number fallback did=<x> resolved=office:<id>|default-office:<id>|none`.
+
+The default-office flag is read **defensively**. Another lane
+(`build/c12-structure-setups-20260921`) is adding it to `sites`, so the column
+name is looked up in `information_schema` from a short candidate list
+(`is_default_office`, `default_office`, `is_default`) and a column that is not
+there yet means "no default office", not an error. A database that cannot be
+read at all also answers "no default office". Both are tested.
+
 ### Verified on 215, against a byte-identical copy of 181's file
 
 ```
 python3 test_generator_routing_options.py <clean copy of dialplan_service.py>
-  57 passed, 0 failed
+  72 passed, 0 failed
 ```
 
 The test imports `dialplan_service.py` **itself**, with a stub layer in place of
@@ -119,7 +149,7 @@ the database, and calls `build_inbound_dialplan`. Two things are asserted:
 Patcher lifecycle, all exercised:
 
 ```
-python3 patch_routing_options.py <copy>              # CHECK OK, writes nothing, 5 anchors
+python3 patch_routing_options.py <copy>              # CHECK OK, writes nothing, 6 anchors
 python3 patch_routing_options.py <copy> --apply      # APPLIED, backup + module installed
 python3 patch_routing_options.py <copy> --apply      # ALREADY APPLIED, md5 unchanged
 python3 patch_routing_options.py <copy> --rollback   # md5 back to 390acb43…, module removed
@@ -127,7 +157,7 @@ python3 patch_routing_options.py <a junk file>       # ABORT: not the dialplan t
 ```
 
 **It stacks with `c4-office-hours-resolved` in either order**, and both orders
-produce the same final md5 `5f7bce7c7988dce71a77633bac523265`; rolling both back
+produce the same final md5 `42a97a96323b6b45add5a73aa38eb697`; rolling both back
 returns the file to `390acb4386a1696ad8fb7ade24bd4449`.
 
 The module deliberately holds **no clock of its own**. `business_hours_state`
