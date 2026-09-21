@@ -157,6 +157,21 @@ export interface StarterOffer {
   /** Keys the person has already chosen. These are never touched. */
   keeps: StarterChange[];
   /**
+   * RE-AUDIT R-9. Keys a company or office rule has LOCKED. Never offered, and
+   * named in the preview so the admin is told why rather than just not shown
+   * them. A LOCKED KEY THE PERSON HAS NO VALUE FOR IS NOT "SAFE TO FILL" — that
+   * is precisely the state a valueless lock creates, and it was the one this
+   * function used to treat as the safest possible add.
+   */
+  locked: StarterChange[];
+  /**
+   * How far the lock check could see. `full` means a reader was supplied;
+   * `company-only` means the office tier was not read for THIS person;
+   * `not-performed` means no reader was supplied at all and the offer has NOT
+   * been checked against any lock. An honesty label, not a status.
+   */
+  lockCheck: 'full' | 'company-only' | 'not-performed';
+  /**
    * The settings blob to send, or null when there is nothing to add. It is the
    * person's own settings with only the `adds` merged in, so a save built from
    * it cannot lose anything the person already had.
@@ -192,11 +207,22 @@ export const offerStarterOnRoleChange = ({
   map,
   roleId,
   templates,
+  isLocked,
+  lockCheck,
 }: {
   currentSettings: unknown;
   map: RoleTemplateMap;
   roleId: string | null | undefined;
   templates: StarterTemplate[];
+  /**
+   * RE-AUDIT R-9. Whether a company or office rule has locked this key for this
+   * person. Omitting it is allowed and is recorded as `not-performed` rather
+   * than silently treated as "nothing is locked" — a caller that forgets says
+   * so on the screen instead of offering to write a locked value.
+   */
+  isLocked?: (key: string) => boolean;
+  /** How far that reader could see. See `StarterOffer.lockCheck`. */
+  lockCheck?: 'full' | 'company-only';
 }): StarterOffer => {
   const template = templateForRole(map, roleId, templates);
   const starter = settingsFromTemplate(template);
@@ -204,41 +230,72 @@ export const offerStarterOnRoleChange = ({
     currentSettings && typeof currentSettings === 'object' && !Array.isArray(currentSettings)
       ? (currentSettings as Record<string, unknown>)
       : {};
+  const reach: StarterOffer['lockCheck'] = isLocked ? (lockCheck || 'full') : 'not-performed';
 
-  if (!template || !starter) return { template, adds: [], keeps: [], settings: null };
+  if (!template || !starter)
+    return { template, adds: [], keeps: [], locked: [], lockCheck: reach, settings: null };
 
   const adds: StarterChange[] = [];
   const keeps: StarterChange[] = [];
+  const locked: StarterChange[] = [];
 
   Object.keys(starter).forEach((key) => {
     const change = { key, label: labelFor(key), to: starter[key] };
+    /* R-9, and the ORDER MATTERS. The lock is asked FIRST, before "does the
+       person hold a value". Under a valueless lock the person holds nothing,
+       which is exactly the condition the `adds` branch below treats as safe to
+       fill — so asking about the value first is what let a role change write a
+       person-level value for a rule the company had locked. The person's own
+       screen then read "Set by you" for a setting they never touched and could
+       not change. */
+    if (isLocked && isLocked(key)) {
+      locked.push(change);
+      return;
+    }
     const held = current[key];
     if (held === undefined || held === null) adds.push(change);
     else keeps.push(change);
   });
 
-  if (adds.length === 0) return { template, adds, keeps, settings: null };
+  if (adds.length === 0) return { template, adds, keeps, locked, lockCheck: reach, settings: null };
 
   const settings: Record<string, unknown> = { ...current };
   adds.forEach((change) => {
     settings[change.key] = change.to;
   });
-  return { template, adds, keeps, settings };
+  return { template, adds, keeps, locked, lockCheck: reach, settings };
 };
 
 /** The sentence above the preview. Never a bare "a template will be applied". */
 export const describeStarterOffer = (offer: StarterOffer): string => {
   if (!offer.template) return '';
   const name = offer.template.name || 'unnamed';
+  const join = (items: string[]) =>
+    items.length === 1 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  /* R-9. Said in the preview, not silently dropped. An admin who is not told
+     why a setting is missing from the list assumes the template does not cover
+     it, and goes and sets it by hand. */
+  const held =
+    offer.locked.length > 0
+      ? ` ${join(offer.locked.map((change) => change.label))} ${offer.locked.length === 1 ? 'is' : 'are'} set by a company rule and would not be changed.`
+      : '';
+  /* The honesty label. A check nobody ran is not a check that passed. */
+  const caveat =
+    offer.lockCheck === 'not-performed'
+      ? ' This has not been checked against your company rules.'
+      : offer.lockCheck === 'company-only'
+        ? ' Office rules for this person were not read, so an office lock would not show here.'
+        : '';
   if (offer.adds.length === 0) {
-    return `This role starts with the "${name}" template, and this person already has a setting of their own for everything in it. Nothing would change.`;
+    if (offer.locked.length > 0 && offer.keeps.length === 0) {
+      return `This role starts with the "${name}" template, and everything in it is set by a company rule. Nothing would change.${caveat}`;
+    }
+    return `This role starts with the "${name}" template, and this person already has a setting of their own for everything in it. Nothing would change.${held}${caveat}`;
   }
-  const names = offer.adds.map((change) => change.label);
-  const list =
-    names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  const list = join(offer.adds.map((change) => change.label));
   const kept =
     offer.keeps.length > 0
       ? ` ${offer.keeps.length} setting${offer.keeps.length === 1 ? '' : 's'} they chose themselves would be left alone.`
       : '';
-  return `This role starts with the "${name}" template. It would set ${list} for this person.${kept}`;
+  return `This role starts with the "${name}" template. It would set ${list} for this person.${kept}${held}${caveat}`;
 };
