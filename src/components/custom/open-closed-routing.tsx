@@ -13,9 +13,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  ROUTING_OPTIONS_PENDING_LABEL,
+  ROUTING_OPTIONS_PENDING_NOTE,
+} from '@/lib/routing-capability';
+import {
   DEFAULT_RING_STRATEGY,
   describeClosed,
+  isKnownTimezone,
   resolveRouting,
+  wallClockToInstant,
   type FirstActionKind,
   type RoutingConfiguration,
   type RoutingDestination,
@@ -44,6 +50,10 @@ export interface OpenClosedRoutingProps {
   menuOptions?: PickerOption[];
   ringStrategyOptions?: PickerOption[];
   disabled?: boolean;
+  /* Shown but not editable, with `note` saying why. Used while the server
+     does not yet read this field: see src/lib/routing-capability.ts. */
+  readOnly?: boolean;
+  note?: string;
 }
 
 const RING_STRATEGIES: PickerOption[] = [
@@ -205,18 +215,34 @@ const Column = ({ title, subtitle, config, onChange, props }: {
   );
 };
 
-const OpenClosedRouting = (props: OpenClosedRoutingProps) => {
+const OpenClosedRouting = (rawProps: OpenClosedRoutingProps) => {
   const [previewAt, setPreviewAt] = useState('');
+  /* Read-only and disabled reach every control the same way, so no child has
+     to remember to check both. */
+  const props: OpenClosedRoutingProps = {
+    ...rawProps,
+    disabled: rawProps.disabled || rawProps.readOnly,
+  };
   const open = half(props.value?.open);
   const closed = half(props.value?.closed);
   const followOpen = props.value?.holidays_follow === 'open';
 
-  const emit = (patch: Partial<RoutingOptions>) =>
+  const emit = (patch: Partial<RoutingOptions>) => {
+    if (props.disabled) return;
     props.onChange({ open, closed, holidays_follow: followOpen ? 'open' : 'closed', ...patch });
+  };
+
+  /* The object's clock, not the admin's. */
+  const zone = String(props.timezone ?? '').trim();
+  const objectZone = isKnownTimezone(zone) ? zone : null;
 
   const preview = useMemo(() => {
-    const at = previewAt ? new Date(previewAt) : new Date();
-    if (Number.isNaN(at.getTime())) return null;
+    /* D5: `previewAt` is a bare wall-clock string from a datetime-local input.
+       Reading it with `new Date(...)` would mean "in the browser's timezone",
+       so an admin in one country testing an office in another would be shown
+       the answer for a different moment than the one they typed. */
+    const at = previewAt ? wallClockToInstant(previewAt, objectZone) : new Date();
+    if (!at || Number.isNaN(at.getTime())) return null;
     return resolveRouting({
       objectType: props.objectType,
       objectId: props.objectId,
@@ -226,10 +252,19 @@ const OpenClosedRouting = (props: OpenClosedRoutingProps) => {
       extraHolidays: props.extraHolidays,
       routing: props.value,
     });
-  }, [previewAt, props.objectType, props.objectId, props.timezone, props.hours, props.extraHolidays, props.value]);
+  }, [previewAt, objectZone, props.objectType, props.objectId, props.timezone, props.hours, props.extraHolidays, props.value]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-testid="open-closed-routing" data-readonly={props.readOnly ? 'yes' : 'no'}>
+      {props.readOnly ? (
+        <div
+          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700"
+          data-testid="open-closed-routing-pending"
+        >
+          <span className="font-semibold text-gray-900">{ROUTING_OPTIONS_PENDING_LABEL}.</span>{' '}
+          {props.note || ROUTING_OPTIONS_PENDING_NOTE}
+        </div>
+      ) : null}
       <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-gray-700">
         <span className="font-semibold text-gray-900">What happens when we are closed.</span>{' '}
         {describeClosed(props.value)}
@@ -263,11 +298,17 @@ const OpenClosedRouting = (props: OpenClosedRoutingProps) => {
       </label>
 
       <div className="rounded-lg border border-gray-200 p-3">
-        <Label className="text-xs text-gray-600">Test as if it were</Label>
+        <Label className="text-xs text-gray-600">
+          Test as if it were{' '}
+          <span className="font-semibold text-gray-900" data-testid="preview-timezone">
+            {objectZone ? `— ${objectZone} time` : '— no timezone is set, so this is read as UTC'}
+          </span>
+        </Label>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <Input
             type="datetime-local"
             className="h-9 w-56"
+            aria-label={objectZone ? `Test time, in ${objectZone}` : 'Test time, in UTC'}
             value={previewAt}
             onChange={(event) => setPreviewAt(event.target.value)}
           />

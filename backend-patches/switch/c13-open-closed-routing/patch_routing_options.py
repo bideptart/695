@@ -56,12 +56,26 @@ import os
 import py_compile
 import shutil
 import sys
+import tempfile
 import time
 
 DEFAULT_TARGET = "/opt/fs-xml-api-1.2.5/dialplan_service.py"
 BACKUP_TAG = "bak-c13routing"
 APPLIED_MARKER = "MCM_C13_ROUTING_OPTIONS"
 MODULE_NAME = "routing_options.py"
+# The C4 office-hours patch must already be installed: it is what joins the
+# office schedule to sites.timezone. See C4_REQUIRED below.
+C4_MARKER = "MCM_C4_OFFICE_HOURS"
+
+# D10. The exact bytes this patch was written for. C13 is applied AFTER C4, so
+# the file it expects to find is the live dialplan WITH the C4 patch on it.
+# 390acb43... is the pristine live file (rescue manifest, 181, 20 Sep 06:08:29);
+# 38cbc837... is that file after patch_office_hours_resolved.py --apply.
+# Anything else is a file that has drifted since this was written, and this
+# patcher refuses it (exit 3) rather than editing bytes nobody has read.
+PRISTINE_MD5 = "390acb4386a1696ad8fb7ade24bd4449"
+EXPECTED_MD5S = ("38cbc83773bb3faa507e4e0ca5b5b863",)
+EXIT_WRONG_TARGET = 3
 
 # --- edit 1: the resolver this file will use -------------------------------
 OLD_1 = '''from queue_media import queue_audio_actions, queue_closed_route, fetch_greeting, safe_name'''
@@ -102,7 +116,7 @@ def c13_group_options(db_name, group_uuid):
     except Exception as e:
         log("error", "group routing options lookup failed, routing as today: %s" % e,
             group=group_uuid)
-        return {}, None
+        value = ({}, None)
     _c13_cache[key] = value
     _c13_cache_time[key] = now
     return value
@@ -135,20 +149,99 @@ def c13_queue_options(queue_id):
     except Exception as e:
         log("error", "queue routing options lookup failed, routing as today: %s" % e,
             queue=queue_id)
-        return {}, None
+        value = ({}, None)
     _c13_cache[key] = value
     _c13_cache_time[key] = now
     return value
 
 
-def c13_holiday_today(hours):
-    """The holiday covering today on this object's own clock, or None."""
+_c13_tz_cache = {}
+_c13_tz_time = {}
+
+
+def c13_site_timezone(site_uuid):
+    """The IANA zone on the location record, or "".
+
+    Its own reader rather than a call into the C4 patch, so this patch does not
+    depend on another patch's private function name. A failure is cached like a
+    success, so an unhealthy database is not re-dialled on every inbound call."""
+    site_uuid = str(site_uuid or "").strip()
+    if not site_uuid:
+        return ""
+    now = time.time()
+    if site_uuid in _c13_tz_cache and (now - _c13_tz_time.get(site_uuid, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _c13_tz_cache[site_uuid]
+    zone = ""
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("SELECT timezone FROM sites WHERE uuid = %s AND deleted_at IS NULL LIMIT 1",
+                        (site_uuid,))
+            row = cur.fetchone() or {}
+        zone = str(row.get("timezone") or "").strip()
+    except Exception as e:
+        log("error", "office clock lookup failed, treating as unknown: %s" % e, site=site_uuid)
+        zone = ""
+    _c13_tz_cache[site_uuid] = zone
+    _c13_tz_time[site_uuid] = now
+    return zone
+
+
+def c13_timezone(hours, site_uuid=None, company_uuid=None, db_name=None):
+    """The clock this object is judged on, and where it came from.
+
+    Order: the object's own hours, then its office's `sites.timezone`, then the
+    company's hours, then the server.
+
+    This exists because an OFFICE row cannot carry a clock. The office policy
+    contract in default-api refuses a `regional` key on purpose - the location
+    record owns the timezone - so reading only `regional.timezone.value` and
+    falling back to UTC judged every office holiday in UTC. 104 of the 111 live
+    offices are Asia/Kolkata, so each of their holidays began and ended five and
+    a half hours late: calls answered as a normal working day between 18:30 and
+    24:00 UTC on the eve of every holiday."""
     settings = _as_object(hours)
-    tz_name = str(_as_object(_as_object(settings.get("regional")).get("timezone")).get("value") or "").strip()
+    own = str(_as_object(_as_object(settings.get("regional")).get("timezone")).get("value") or "").strip()
+    if own:
+        return own, "object"
+    zone = c13_site_timezone(site_uuid)
+    if zone:
+        return zone, "office"
+    try:
+        company = _as_object(company_operational_hours(db_name)) if db_name else {}
+    except Exception:
+        company = {}
+    zone = str(_as_object(_as_object(company.get("regional")).get("timezone")).get("value") or "").strip()
+    if zone:
+        return zone, "company"
+    return "", "server"
+
+
+def c13_with_clock(hours, tz_name):
+    """The same hours, carrying a clock, so the weekly timetable is judged on it
+    too and not only the holiday list. An office schedule with no clock answers
+    UNKNOWN for ever, and UNKNOWN never diverts a call."""
+    settings = _as_object(hours)
+    name = str(tz_name or "").strip()
+    if not name or not settings:
+        return settings
+    if str(_as_object(_as_object(settings.get("regional")).get("timezone")).get("value") or "").strip():
+        return settings
+    merged = dict(settings)
+    merged["regional"] = {"timezone": {"value": name, "label": name}}
+    return merged
+
+
+def c13_holiday_today(hours, tz_name=""):
+    """The holiday covering today on the clock it is given, or None."""
+    settings = _as_object(hours)
+    name = str(tz_name or "").strip()
+    if not name:
+        name = str(_as_object(_as_object(settings.get("regional")).get("timezone")).get("value") or "").strip()
     tz = None
-    if tz_name and ZoneInfo is not None:
+    if name and ZoneInfo is not None:
         try:
-            tz = ZoneInfo(tz_name)
+            tz = ZoneInfo(name)
         except Exception:
             tz = None
     today = datetime.datetime.now(datetime.timezone.utc).astimezone(
@@ -184,7 +277,7 @@ def c13_sites_default_column():
         column = str(row.get("column_name") or row.get("COLUMN_NAME") or "").strip()
     except Exception as e:
         log("error", "default-office column lookup failed, treating as absent: %s" % e)
-        return ""
+        column = ""
     _c13_cache[key] = column
     _c13_cache_time[key] = now
     return column
@@ -213,7 +306,7 @@ def c13_default_site(company_uuid):
         site = str(row.get("uuid") or "").strip()
     except Exception as e:
         log("error", "default office lookup failed, treating as none: %s" % e, company=company_uuid)
-        return ""
+        site = ""
     _c13_cache[key] = site
     _c13_cache_time[key] = now
     return site
@@ -335,12 +428,20 @@ NEW_4 = '''    # MCM_C13_ROUTING_OPTIONS: open and closed are two configurations
                 c13_route_value if c13_route_type == "EXTENSION" else None,
                 dest=dest)
             if c13_options:
+                # The object's own clock, resolved in order and said out loud.
+                # Without this an office holiday is judged in UTC, because an
+                # office row is forbidden from carrying a `regional` key.
+                c13_tz, c13_tz_from = c13_timezone(
+                    c13_hours, did_row.get("site_uuid"), company_uuid, db_name)
+                c13_hours = c13_with_clock(c13_hours, c13_tz)
+                log("info", "routing-config clock", object="%s:%s" % (c13_type, c13_id),
+                    timezone=(c13_tz or "UTC"), source=c13_tz_from, did=dest)
                 state, reason, config, _fields = resolve_routing(
                     c13_type, c13_id, c13_hours, c13_options,
                     lambda hours: ("closed"
                                    if business_hours_state(hours) == OPERATIONAL_HOURS_CLOSED
                                    else "open"),
-                    holiday_of=c13_holiday_today)
+                    holiday_of=lambda hours: c13_holiday_today(hours, c13_tz))
                 log("info", "routing-config resolved", object="%s:%s" % (c13_type, c13_id),
                     state=state, reason=reason, did=dest, configured=config is not None)
                 own_mailbox = (c13_route_value if c13_route_type == "EXTENSION"
@@ -435,6 +536,60 @@ def md5_of(path):
         return hashlib.md5(fh.read()).hexdigest()
 
 
+def compile_quietly(path):
+    """py_compile with the .pyc sent to a temp directory.
+
+    D11. The default writes `__pycache__/<name>.pyc` NEXT TO the file, so a
+    `--check` that reports "nothing written" was writing a 300 KB artefact into
+    /opt/fs-xml-api-1.2.5 on the live switch host. A pre-flight check that
+    writes to the production directory is not a pre-flight check."""
+    previous = os.environ.get("PYTHONDONTWRITEBYTECODE")
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        with tempfile.TemporaryDirectory(prefix="c13-compile-") as scratch:
+            py_compile.compile(path, cfile=os.path.join(scratch, "candidate.pyc"),
+                               doraise=True)
+    finally:
+        if previous is None:
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+        else:
+            os.environ["PYTHONDONTWRITEBYTECODE"] = previous
+
+
+def accepted_md5s(argv):
+    """The md5s this run may write to. `--accept-md5 <hex>` lets an operator
+    who has read a drifted file authorise it by naming its hash, which leaves a
+    record of the decision in the shell history rather than in nobody's head."""
+    extra = []
+    for index, arg in enumerate(argv):
+        if arg == "--accept-md5" and index + 1 < len(argv):
+            extra.append(argv[index + 1].strip().lower())
+        elif arg.startswith("--accept-md5="):
+            extra.append(arg.split("=", 1)[1].strip().lower())
+    return tuple(EXPECTED_MD5S) + tuple(extra)
+
+
+def require_known_target(target, argv):
+    """D10. Refuse a file this patch was not written for, by its bytes."""
+    actual = md5_of(target)
+    allowed = accepted_md5s(argv)
+    if actual in allowed:
+        return actual
+    sys.stderr.write(
+        "ABORT: %s is not the file this patch was written for.\n"
+        "  its md5   %s\n"
+        "  expected  %s\n"
+        "%s"
+        "  The live dialplan has drifted since this patch was written, or C4 has\n"
+        "  not been applied. Read the file, then re-run with --accept-md5 %s if\n"
+        "  the difference is understood and harmless.\n"
+        % (target, actual, ", ".join(allowed),
+           ("  (that is the PRISTINE live file: apply "
+            "c4-office-hours-resolved first)\n" if actual == PRISTINE_MD5 else ""),
+           actual))
+    raise SystemExit(EXIT_WRONG_TARGET)
+
+
 def newest_backup(target):
     folder = os.path.dirname(os.path.abspath(target)) or "."
     base = os.path.basename(target) + "." + BACKUP_TAG + "-"
@@ -450,10 +605,22 @@ def module_source():
     return path
 
 
-def rollback(target):
+def rollback(target, argv):
     backup = newest_backup(target)
     if not backup:
         raise SystemExit("ABORT: no backup written by this patcher was found beside %s" % target)
+    allowed = accepted_md5s(argv)
+    # D12. Check the BACKUP before trusting it. The old code only proved
+    # "restored == newest backup", which is true even when the backup is itself
+    # a wrong or already-patched file, and the README claimed more than that.
+    backup_md5 = md5_of(backup)
+    if backup_md5 not in allowed:
+        sys.stderr.write(
+            "ABORT: the backup is not the file this patch was written for.\n"
+            "  backup    %s\n  its md5   %s\n  expected  %s\n"
+            "  Restoring it would put bytes nobody has checked onto the switch.\n"
+            % (backup, backup_md5, ", ".join(allowed)))
+        raise SystemExit(EXIT_WRONG_TARGET)
     before = md5_of(target)
     shutil.copy2(backup, target)
     after = md5_of(target)
@@ -461,9 +628,14 @@ def rollback(target):
         src = fh.read()
     if APPLIED_MARKER in src:
         raise SystemExit("ABORT: the restored file still carries the marker")
-    if after != md5_of(backup):
+    if after != backup_md5:
         raise SystemExit("ABORT: the restored file does not match the backup")
-    py_compile.compile(target, doraise=True)
+    # And the restored file is one of the known-good md5s, not merely a faithful
+    # copy of whatever the newest backup happened to be.
+    if after not in allowed:
+        raise SystemExit("ABORT: the restored file md5 %s is not a known-good one (%s)"
+                         % (after, ", ".join(allowed)))
+    compile_quietly(target)
     installed = os.path.join(os.path.dirname(os.path.abspath(target)), MODULE_NAME)
     stamp_marker = installed + "." + BACKUP_TAG + ".installed"
     if os.path.isfile(stamp_marker):
@@ -474,7 +646,8 @@ def rollback(target):
     else:
         print("left %s in place: this patcher did not install it" % MODULE_NAME)
     print("rolled back from %s" % backup)
-    print("  md5 before %s -> after %s (backup %s)" % (before, after, md5_of(backup)))
+    print("  md5 before %s -> after %s" % (before, after))
+    print("  the backup's own md5 %s is a known-good one" % backup_md5)
     print("  marker absent, py_compile ok")
     print("restart fs-xml-api so the running process picks it up.")
 
@@ -488,7 +661,7 @@ def main():
     if not os.path.isfile(target):
         raise SystemExit("ABORT: not found: %s" % target)
     if roll:
-        return rollback(target)
+        return rollback(target, argv)
 
     with io.open(target, "r", encoding="utf-8") as fh:
         src = fh.read()
@@ -498,6 +671,23 @@ def main():
     if APPLIED_MARKER in src:
         print("ALREADY APPLIED, no-op. md5 %s" % md5_of(target))
         return
+
+    # D1. C4 must go on first. It is the patch that joins the office schedule to
+    # sites.timezone, and this one's holiday decision is judged on that clock.
+    # The old guard tested only for tokens that are present in the UNPATCHED
+    # file, so C13 installed happily without C4 and then judged every office
+    # holiday in UTC.
+    if C4_MARKER not in src:
+        sys.stderr.write(
+            "ABORT: the C4 office-hours patch is not installed on %s.\n"
+            "  %s is absent, so an office schedule still has no clock and every\n"
+            "  office holiday would be judged in UTC - five and a half hours out\n"
+            "  for the 104 Asia/Kolkata offices on 181.\n"
+            "  Apply backend-patches/switch/c4-office-hours-resolved first.\n"
+            % (target, C4_MARKER))
+        raise SystemExit(EXIT_WRONG_TARGET)
+
+    require_known_target(target, argv)
 
     out = src
     for old, new in EDITS:
@@ -509,19 +699,20 @@ def main():
     if APPLIED_MARKER not in out:
         raise SystemExit("ABORT: result did not contain the expected marker")
 
+    # D11. The candidate and its .pyc both live in a temp directory, so a
+    # --check writes NOTHING anywhere under the target's directory.
     source = module_source()
-    candidate = target + ".candidate-c13.py"
-    with io.open(candidate, "w", encoding="utf-8") as fh:
-        fh.write(out)
-    try:
-        py_compile.compile(candidate, doraise=True)
-        py_compile.compile(source, doraise=True)
-    finally:
-        os.remove(candidate)
+    with tempfile.TemporaryDirectory(prefix="c13-candidate-") as scratch:
+        candidate = os.path.join(scratch, "dialplan_candidate.py")
+        with io.open(candidate, "w", encoding="utf-8") as fh:
+            fh.write(out)
+        compile_quietly(candidate)
+        compile_quietly(source)
 
     if not apply_it:
         print("CHECK OK (nothing written). 6 anchors matched, both files compile.")
-        print("  target md5 %s" % md5_of(target))
+        print("  target md5 %s (a known-good one)" % md5_of(target))
+        print("  %s present, so C4 is installed" % C4_MARKER)
         print("  would also install %s beside it" % MODULE_NAME)
         print("  run again with --apply to write it.")
         return
@@ -538,7 +729,7 @@ def main():
     with io.open(target, "w", encoding="utf-8") as fh:
         fh.write(out)
     try:
-        py_compile.compile(target, doraise=True)
+        compile_quietly(target)
     except py_compile.PyCompileError as exc:
         shutil.copy2(backup, target)
         raise SystemExit("ABORT: py_compile failed, restored backup:\n%s" % exc)

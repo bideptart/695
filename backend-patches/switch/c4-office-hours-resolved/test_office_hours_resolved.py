@@ -199,7 +199,13 @@ def run(path, label, patched):
 
 
 def main():
-    original = sys.argv[1] if len(sys.argv) > 1 else "/opt/fs-xml-api-1.2.5/dialplan_service.py"
+    # Default to the byte-identical rescued copy in this repo, not to the LIVE
+    # path. A test that points at /opt/fs-xml-api-1.2.5 by default is one
+    # `--apply` typo away from being run against the switch itself.
+    _rescued = os.path.normpath(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..",
+        "default-api", "rescued-dist-only-source", "fs-xml-api", "dialplan_service.py"))
+    original = sys.argv[1] if len(sys.argv) > 1 else _rescued
     if not os.path.isfile(original):
         raise SystemExit("ABORT: not found: %s" % original)
     folder = tempfile.mkdtemp(prefix="c4-office-hours-")

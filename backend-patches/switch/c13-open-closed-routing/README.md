@@ -20,7 +20,7 @@ All figures read read-only from **181** on 21 September 2026
 | …with an hours `type` set | 44 | |
 | …with `closed_hour_action.enabled` true | **8** | |
 | …with a `routing_options` field | **0** | positive control: 190 have `settings.ring_strategy`; invented key 0 |
-| Offices (`sites`) | 98 | 98 of 98 carry a `timezone` |
+| Offices (`sites`) | 111 | 111 of 111 carry a `timezone`; 104 `Asia/Kolkata` |
 | …with an office policy row | **0** | |
 | Tenants with company `operational_hours` | 29 of 83 | `company_holidays` 21, legacy `site_hours` **2** |
 
@@ -152,7 +152,7 @@ Patcher lifecycle, all exercised:
 python3 patch_routing_options.py <copy>              # CHECK OK, writes nothing, 6 anchors
 python3 patch_routing_options.py <copy> --apply      # APPLIED, backup + module installed
 python3 patch_routing_options.py <copy> --apply      # ALREADY APPLIED, md5 unchanged
-python3 patch_routing_options.py <copy> --rollback   # md5 back to 390acb43…, module removed
+python3 patch_routing_options.py <copy> --rollback   # md5 back to the pinned pre-C13 one, module removed
 python3 patch_routing_options.py <a junk file>       # ABORT: not the dialplan this patch was written for
 ```
 
@@ -215,3 +215,50 @@ office API refuses the key outright until then.
 outside-hours calls take the same path, and the hours branch has never executed
 at all — `operational-hours policy resolved` is 0 over 282,749 journal lines on
 181, against `voicemail light answered` 130,018 in the same journal.
+
+
+## Deploy ORDER, and what each guard enforces
+
+This patch **refuses** (exit 3) a dialplan that does not already carry
+`MCM_C4_OFFICE_HOURS`. C4 is what joins the office schedule to `sites.timezone`,
+and this patch judges holidays on that clock; installed alone it would judge
+every office holiday in UTC, which is five and a half hours out for the 104
+Asia/Kolkata offices on 181.
+
+    1. backend-patches/switch/c4-office-hours-resolved      (the clock)
+    2. backend-patches/switch/c13-open-closed-routing       (this: the decision)
+    3. backend-patches/default-api/c13-routing-options      (the contract + the
+       capability flag the three screens read)
+
+Step 3 last, deliberately: that flag tells the office, department and contact
+centre editors that the field is read. Setting it before the switch reads it
+turns three honest read-only previews into three inert controls, which is the
+exact defect this branch exists to fix.
+
+It also refuses a target whose md5 is not the one it was written for
+(`38cbc837…`, the live dialplan with C4 applied). `--accept-md5 <hex>` lets an
+operator who has read a drifted file authorise it by naming its hash; it does
+**not** bypass the C4 ordering guard.
+
+## What the rollback actually verifies
+
+Stated exactly, because an earlier version of this file claimed more than the
+code did. Before restoring, it checks the **backup's own md5** against the
+pinned known-good set and refuses if it is not one of them, so a backup that is
+itself wrong or already patched is caught rather than copied back onto the
+switch. After restoring, it checks the file matches that backup byte for byte,
+that its md5 is a known-good one, that the marker is gone, and that the result
+compiles. It also removes the `routing_options.py` it installed, and says so
+when it did not install it.
+
+It does **not** prove the restored file is what this host was running before
+anybody touched it — nothing on disk can. The apply-time md5 guard is what makes
+the pinned set mean something.
+
+## `--check` writes nothing, anywhere
+
+The default mode compiles the candidate in a temporary directory with
+`PYTHONDONTWRITEBYTECODE` set and `py_compile`'s `cfile` pointed there, so no
+`__pycache__` and no candidate file is left under the target's directory. This
+matters because the deploy steps tell an operator to run the check against
+`/opt/fs-xml-api-1.2.5/dialplan_service.py` on the live switch host first.

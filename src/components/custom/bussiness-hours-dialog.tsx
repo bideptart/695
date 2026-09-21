@@ -592,14 +592,20 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                   })}
 
                   {!aiMode && closedHoursOwnedElsewhere && (
-                    <div className="p-3 border border-gray-200 rounded-lg bg-gray-50 text-xs text-gray-600">
+                    <div
+                      className="p-3 border border-gray-200 rounded-lg bg-gray-50 text-xs text-gray-600"
+                      data-testid="closed-hours-moved-note"
+                    >
                       Where closed-hours callers go is set in{' '}
                       <span className="font-semibold text-gray-900">Open and Closed routing</span>,
                       below this dialog, so it is not asked for twice.
                     </div>
                   )}
                   {!aiMode && !closedHoursOwnedElsewhere && (
-                    <div className="p-3 border border-gray-200 rounded-lg gap-3 flex flex-col">
+                    <div
+                      className="p-3 border border-gray-200 rounded-lg gap-3 flex flex-col"
+                      data-testid="legacy-closed-hours-picker"
+                    >
                       <ForwardingActions
                         setValue={setValue}
                         watch={watch}
@@ -744,7 +750,10 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                       </Button>
                     </div>
 
-                    {!aiMode && (
+                    {/* Gated with the closed-hours picker above: when the
+                        Open/Closed panel owns closed hours it owns holidays
+                        too, so the same question is not asked a third way. */}
+                    {!aiMode && !closedHoursOwnedElsewhere && (
                       <ForwardingHolidaysActions
                         setValue={setValue}
                         watch={watch}

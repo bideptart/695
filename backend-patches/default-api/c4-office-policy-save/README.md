@@ -35,7 +35,12 @@ the screen now names the sections it withheld and names the toggle that would
 send them.
 
 **2. The evidence that nobody ever got through.** `/var/www/prod/default-api/logs/api.log`
-on 181, covering 4–21 September:
+on 181. The current file covers 9–21 September; the window only reaches back to
+**4 September** if the seven rotated archives (`api.log.1.gz` … `api.log.7.gz`)
+are read as well, which this file previously did not say. Read both. The
+archives decompress to 460,119 lines, 424,041 of them `POST /api/…`, and contain
+**none** of these routes — that line count is the control that makes their zeros
+mean something rather than a broken `zcat`.
 
 | Request | Count |
 |---|---|

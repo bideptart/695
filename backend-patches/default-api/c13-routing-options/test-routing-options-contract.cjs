@@ -60,6 +60,30 @@ const run = (file, label, patched) => {
     registry.validateOfficePolicySettings('operational_hours',
       Object.assign({}, HOURS, { zzinventedkey: true }))
       .some((e) => e.indexOf('zzinventedkey') > -1));
+
+  /* The capability the three editors read. It is DERIVED from
+     allowed_root_keys, so it cannot report a field the validator would refuse,
+     and an unpatched server reports nothing at all - which every reader takes
+     as false. This is what keeps the working closed-hours control on screen
+     until the switch really does read routing_options. */
+  const catalog = registry.officePolicySectionCatalog();
+  const hours = catalog.find((section) => section.section === 'operational_hours');
+  const others = catalog.filter((section) => section.section !== 'operational_hours');
+  if (patched) {
+    check('the catalogue reports capabilities.routing_options = true',
+      !!hours.capabilities && hours.capabilities.routing_options === true);
+    check('CONTROL no OTHER section reports the capability',
+      others.length > 0 && others.every((s) => s.capabilities.routing_options === false));
+    check('CONTROL the flag agrees with the list the validator refuses against',
+      hours.capabilities.routing_options === (hours.allowed_root_keys.indexOf('routing_options') > -1));
+  } else {
+    check('BEFORE: the catalogue reports no capability at all, which reads as false',
+      !hours.capabilities || hours.capabilities.routing_options !== true);
+    check('BEFORE: routing_options is not on the list the validator accepts',
+      hours.allowed_root_keys.indexOf('routing_options') === -1);
+    check('CONTROL the catalogue is readable at all (closed_hour_action is on it)',
+      hours.allowed_root_keys.indexOf('closed_hour_action') > -1);
+  }
 };
 
 /* The registry requires ../helpers/companyRuleFlags at load time, so the copy

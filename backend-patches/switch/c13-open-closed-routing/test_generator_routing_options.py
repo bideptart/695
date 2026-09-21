@@ -28,7 +28,17 @@ import tempfile
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from fixtures_real_shapes import (  # noqa: E402
+    OFFICE_ROW_REAL_SHAPE,
+    OFFICE_TIMEZONE_REAL,
+    REAL_OBJECTS,
+)
+
 PATCHER = os.path.join(HERE, "patch_routing_options.py")
+C4_PATCHER = os.path.normpath(os.path.join(
+    HERE, "..", "c4-office-hours-resolved", "patch_office_hours_resolved.py"))
 RESCUED = os.path.normpath(os.path.join(
     HERE, "..", "..", "default-api", "rescued-dist-only-source", "fs-xml-api"))
 
@@ -141,7 +151,8 @@ def load(path, name):
     return module
 
 
-def stub(module, hours, routing, group_routing=None, queue_routing=None):
+def stub(module, hours, routing, group_routing=None, queue_routing=None,
+         keep_c13_readers=False):
     """One deterministic answer for every reader the generator reaches.
 
     Both the patched and the unpatched module get exactly this, which is what
@@ -202,7 +213,9 @@ def stub(module, hours, routing, group_routing=None, queue_routing=None):
         dict(hours, routing_options=routing) if (routing and section == "operational_hours") else None)
     module.effective_operational_hours = lambda *a, **k: dict(hours)
 
-    if hasattr(module, "c13_group_options"):
+    # keep_c13_readers leaves the real lookups in place, which is the only way
+    # to test what they do when the database is down.
+    if hasattr(module, "c13_group_options") and not keep_c13_readers:
         module.c13_group_options = lambda *a, **k: (dict(hours), module.read_routing_options(group_routing))
         module.c13_queue_options = lambda *a, **k: (dict(hours), module.read_routing_options(queue_routing))
     return lines, real_log
@@ -229,17 +242,29 @@ def main():
         raise SystemExit("ABORT: not found: %s" % original)
     folder = tempfile.mkdtemp(prefix="c13-generator-")
     plain = os.path.join(folder, "plain", "dialplan_service.py")
+    c4only = os.path.join(folder, "c4only", "dialplan_service.py")
     patched = os.path.join(folder, "patched", "dialplan_service.py")
-    os.makedirs(os.path.dirname(plain))
-    os.makedirs(os.path.dirname(patched))
-    shutil.copy2(original, plain)
-    shutil.copy2(original, patched)
+    for path in (plain, c4only, patched):
+        os.makedirs(os.path.dirname(path))
+        shutil.copy2(original, path)
     shutil.copy2(os.path.join(HERE, "routing_options.py"),
                  os.path.join(os.path.dirname(patched), "routing_options.py"))
     with io.open(original, "r", encoding="utf-8") as fh:
         if "MCM_C13_ROUTING_OPTIONS" in fh.read():
             raise SystemExit("ABORT: the source file is already patched; point this at a clean copy")
+    # C4 goes on first - C13 refuses a dialplan without it, because the office
+    # clock this patch judges holidays on is what C4 joins up.
+    subprocess.check_call([sys.executable, C4_PATCHER, c4only, "--apply"],
+                          stdout=subprocess.DEVNULL)
+    subprocess.check_call([sys.executable, C4_PATCHER, patched, "--apply"],
+                          stdout=subprocess.DEVNULL)
     subprocess.check_call([sys.executable, PATCHER, patched, "--apply"], stdout=subprocess.DEVNULL)
+
+    # The ordering guard is part of the contract, so prove it here too.
+    refused = subprocess.call([sys.executable, PATCHER, plain],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    check("C13 refuses a dialplan that has no C4 patch on it (exit 3)", refused == 3,
+          "exit %d" % refused)
 
     # (b) the regression control, first, because it is the one that protects live calls
     print("\n  [no routing configuration saved - the output must not move]")
@@ -365,6 +390,263 @@ def main():
     stub(probe, hours_now("closed"), None)
     check("the default-office column probe survives a database it cannot read",
           probe.c13_sites_default_column() == "" and probe.c13_default_site("company-uuid") == "")
+
+    # ---- C13-b.2: the REAL shapes, not shapes convenient to the patch --------
+    # Two comparisons, because they answer different questions:
+    #   C4-only  vs C4+C13 isolates what THIS patch changes;
+    #   pristine vs C4+C13 is what a customer's call actually meets on deploy.
+    print("\n  [real production shapes - the output must not move]")
+    for label, hours in REAL_OBJECTS:
+        for route_type, route_value in (("EXTENSION", "1000"), ("QUEUE", "queue-id"),
+                                        ("DEPARTMENT", "group-uuid")):
+            tag = "%s_%s" % (abs(hash(label)), route_type)
+
+            plain_mod = load(plain, "dp_real_plain_%s" % tag)
+            stub(plain_mod, hours, None)
+            pristine = generate(plain_mod, route_type, route_value)
+
+            c4_mod = load(c4only, "dp_real_c4_%s" % tag)
+            stub(c4_mod, hours, None)
+            after_c4 = generate(c4_mod, route_type, route_value)
+
+            after_mod = load(patched, "dp_real_patched_%s" % tag)
+            stub(after_mod, hours, None)
+            after = generate(after_mod, route_type, route_value)
+
+            check("%s / %s: C13 changes nothing (C4-only vs C4+C13)" % (label, route_type),
+                  after_c4 == after, "%d vs %d bytes" % (len(after_c4), len(after)))
+            check("%s / %s: and the whole deploy changes nothing vs today"
+                  % (label, route_type),
+                  pristine == after, "%d vs %d bytes" % (len(pristine), len(after)))
+
+    # The control that gives those zeros meaning: the same harness on the same
+    # real shapes DOES move the output once a configuration is saved. Without
+    # this, byte-identity could simply mean the patch never ran.
+    print("\n  [control: the same real shapes DO move once a configuration exists]")
+    moved = 0
+    for label, hours in REAL_OBJECTS:
+        shut = dict(hours, type="weekly",
+                    value=dict((d, {"open": False, "start": "", "end": ""})
+                               for d in ("monday", "tuesday", "wednesday", "thursday",
+                                         "friday", "saturday", "sunday")))
+        before_mod = load(plain, "dp_ctl_plain_%s" % abs(hash(label)))
+        stub(before_mod, shut, None)
+        before = generate(before_mod, "EXTENSION", "1000")
+        after_mod = load(patched, "dp_ctl_patched_%s" % abs(hash(label)))
+        stub(after_mod, shut, ROUTING, group_routing=ROUTING, queue_routing=ROUTING)
+        after = generate(after_mod, "EXTENSION", "1000")
+        if before != after:
+            moved += 1
+    check("CONTROL: every real shape's output moves when one IS saved (%d of %d)"
+          % (moved, len(REAL_OBJECTS)), moved == len(REAL_OBJECTS))
+
+    # ---- D1: an office holiday is judged on the OFFICE clock, not UTC -------
+    print("\n  [D1: the office clock, at the instant the auditor froze]")
+    clockmod = load(patched, "dp_clock")
+    stub(clockmod, hours_now("closed"), None)
+
+    # 21 Sep 2026 20:00 UTC is 22 Sep 01:30 in Asia/Kolkata. An office with a
+    # holiday on the 22nd is on holiday at that instant on its own clock, and is
+    # NOT on holiday if the clock is read as UTC. 104 of 111 live offices are
+    # Asia/Kolkata, so this is the majority case, not an edge one.
+    frozen = datetime.datetime(2026, 9, 21, 20, 0, tzinfo=datetime.timezone.utc)
+    office = dict(OFFICE_ROW_REAL_SHAPE,
+                  holidays=[{"title": "A holiday", "from": "2026-09-22", "to": "2026-09-22"}])
+
+    class FrozenNow(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen.astimezone(tz) if tz else frozen.replace(tzinfo=None)
+
+    real_datetime = clockmod.datetime.datetime
+    clockmod.datetime.datetime = FrozenNow
+    try:
+        # The office row itself carries no clock, which is the whole point.
+        check("the real office row has no clock of its own to read",
+              "regional" not in office)
+        as_utc = clockmod.c13_holiday_today(office, "")
+        as_office = clockmod.c13_holiday_today(office, OFFICE_TIMEZONE_REAL)
+        check("DEFECT SHAPE: read as UTC the office is NOT on holiday", as_utc is None,
+              str(as_utc))
+        check("CONTROL: read on its own clock it IS on holiday",
+              as_office == {"date": "2026-09-22"}, str(as_office))
+
+        # And the resolution order supplies that clock without the row having one.
+        clockmod.c13_site_timezone = lambda site: (
+            OFFICE_TIMEZONE_REAL if site == "site-uuid" else "")
+        zone, source = clockmod.c13_timezone(office, "site-uuid", "company-uuid", "db")
+        check("c13_timezone falls to the office's sites.timezone",
+              (zone, source) == (OFFICE_TIMEZONE_REAL, "office"), str((zone, source)))
+        check("and the holiday is then found without the row carrying a clock",
+              clockmod.c13_holiday_today(office, zone) == {"date": "2026-09-22"})
+
+        # Order: the object's own clock wins over its office's.
+        own = dict(office, regional={"timezone": {"value": "America/New_York"}})
+        check("an object's OWN clock outranks its office's",
+              clockmod.c13_timezone(own, "site-uuid", "c", "db") == ("America/New_York", "object"))
+
+        # Then the company's, then the server's.
+        clockmod.c13_site_timezone = lambda site: ""
+        clockmod.company_operational_hours = lambda db: {
+            "regional": {"timezone": {"value": "Europe/Paris"}}}
+        check("with no office clock it falls to the company's",
+              clockmod.c13_timezone(office, "site-uuid", "c", "db") == ("Europe/Paris", "company"))
+        clockmod.company_operational_hours = lambda db: {}
+        check("and with nothing anywhere it says so rather than pretending",
+              clockmod.c13_timezone(office, "", "", "") == ("", "server"))
+
+        # A database that cannot be read must not raise into the call path.
+        clockmod.company_operational_hours = lambda db: (_ for _ in ()).throw(
+            RuntimeError("mysql is down"))
+        check("FAIL-OPEN: a company-hours lookup that throws returns a clock, not an exception",
+              clockmod.c13_timezone(office, "", "c", "db") == ("", "server"))
+    finally:
+        clockmod.datetime.datetime = real_datetime
+
+    # ---- D1: DST, overnight ranges and 24:00, on the object's own clock -----
+    print("\n  [D1: DST gap and overlap, overnight ranges, 24:00]")
+    dst = load(patched, "dp_dst")
+    stub(dst, hours_now("closed"), None)
+    NY = "America/New_York"
+
+    def state_at(hours, when):
+        return dst.business_hours_state(hours, now_utc=when)
+
+    # A holiday on the spring-forward day is still the whole day: 2026-03-08 in
+    # New York has no 02:00-03:00, and a whole-day holiday must not care.
+    gap_day = dict(OFFICE_ROW_REAL_SHAPE,
+                   regional={"timezone": {"value": NY}},
+                   holidays=[{"title": "Spring forward", "from": "2026-03-08", "to": "2026-03-08"}])
+    for hour in (5, 6, 7, 8, 16):
+        when = datetime.datetime(2026, 3, 8, hour, 30, tzinfo=datetime.timezone.utc)
+
+        class F(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return when.astimezone(tz) if tz else when.replace(tzinfo=None)
+        real = dst.datetime.datetime
+        dst.datetime.datetime = F
+        try:
+            hit = dst.c13_holiday_today(gap_day, NY)
+        finally:
+            dst.datetime.datetime = real
+        expect = "2026-03-08" if 5 <= hour <= 23 else None
+        check("DST gap day %02d:30 UTC: holiday is %s" % (hour, expect or "not today"),
+              (hit or {}).get("date") == expect, str(hit))
+
+    # The autumn overlap: 2026-11-01 01:30 happens twice in New York. Both
+    # instants are the same calendar day, so a whole-day holiday holds for both.
+    overlap_day = dict(gap_day,
+                       holidays=[{"title": "Overlap", "from": "2026-11-01", "to": "2026-11-01"}])
+    for utc_hour in (5, 6):
+        when = datetime.datetime(2026, 11, 1, utc_hour, 30, tzinfo=datetime.timezone.utc)
+
+        class F2(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return when.astimezone(tz) if tz else when.replace(tzinfo=None)
+        real = dst.datetime.datetime
+        dst.datetime.datetime = F2
+        try:
+            hit = dst.c13_holiday_today(overlap_day, NY)
+        finally:
+            dst.datetime.datetime = real
+        check("DST overlap %02d:30 UTC is the same local day either side" % utc_hour,
+              (hit or {}).get("date") == "2026-11-01", str(hit))
+
+    # Overnight range: 22:00 -> 06:00 is open across midnight.
+    overnight = {"type": "weekly",
+                 "regional": {"timezone": {"value": "UTC"}},
+                 "holidays": [],
+                 "value": dict((d, {"open": True, "start": "22:00", "end": "06:00"})
+                               for d in ("monday", "tuesday", "wednesday", "thursday",
+                                         "friday", "saturday", "sunday"))}
+    check("overnight 22:00-06:00 is OPEN at 23:00",
+          state_at(overnight, datetime.datetime(2026, 9, 21, 23, 0, tzinfo=datetime.timezone.utc))
+          == dst.OPERATIONAL_HOURS_OPEN)
+    check("overnight 22:00-06:00 is OPEN at 02:00",
+          state_at(overnight, datetime.datetime(2026, 9, 22, 2, 0, tzinfo=datetime.timezone.utc))
+          == dst.OPERATIONAL_HOURS_OPEN)
+    check("overnight 22:00-06:00 is CLOSED at 12:00",
+          state_at(overnight, datetime.datetime(2026, 9, 21, 12, 0, tzinfo=datetime.timezone.utc))
+          == dst.OPERATIONAL_HOURS_CLOSED)
+
+    # 24:00 as an end time. The live parser does not accept it - "24" is not a
+    # valid hour - so the day answers UNKNOWN, and UNKNOWN never diverts a call.
+    # That is the safe direction: a wrong "closed" sends a real caller to
+    # voicemail on a working day. Asserted exactly, with two controls, because a
+    # check that accepts any of the three answers would pass whatever happened.
+    days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+    def all_days(start, end):
+        return {"type": "weekly", "regional": {"timezone": {"value": "UTC"}}, "holidays": [],
+                "value": dict((d, {"open": True, "start": start, "end": end}) for d in days)}
+
+    noon = datetime.datetime(2026, 9, 21, 12, 0, tzinfo=datetime.timezone.utc)
+    midnight_utc = datetime.datetime(2026, 9, 21, 0, 0, tzinfo=datetime.timezone.utc)
+    try:
+        verdict = state_at(all_days("00:00", "24:00"), noon)
+    except Exception as exc:  # pragma: no cover - this is the thing being ruled out
+        verdict = "raised %s" % exc
+    check("an end time of 24:00 answers UNKNOWN, which never diverts a call",
+          verdict == dst.OPERATIONAL_HOURS_UNKNOWN, str(verdict))
+    check("24:00 answers the same at midnight, so it is not a one-hour fluke",
+          state_at(all_days("00:00", "24:00"), midnight_utc) == dst.OPERATIONAL_HOURS_UNKNOWN)
+    check("CONTROL: 23:59 in the same slot IS read, and answers open",
+          state_at(all_days("00:00", "23:59"), noon) == dst.OPERATIONAL_HOURS_OPEN)
+    check("CONTROL: 09:00-17:00 in the same slot answers closed at midnight",
+          state_at(all_days("09:00", "17:00"), midnight_utc) == dst.OPERATIONAL_HOURS_CLOSED)
+
+    # ---- fail-open on the new lookups, and the per-call cost ----------------
+    print("\n  [fail-open, and what the hot path costs]")
+    failing = load(patched, "dp_failopen")
+    stub(failing, hours_now("closed"), None, keep_c13_readers=True)
+
+    def explode(*a, **k):
+        raise RuntimeError("mongo is down")
+
+    failing.get_db = explode
+    for name in ("c13_group_options", "c13_queue_options"):
+        try:
+            value = getattr(failing, name)("db", "x") if name == "c13_group_options" \
+                else getattr(failing, name)("x")
+            check("%s returns 'nothing configured' when the database is down" % name,
+                  value == ({}, None), str(value))
+        except Exception as exc:
+            check("%s returns 'nothing configured' when the database is down" % name,
+                  False, "raised %s" % exc)
+
+    # D7: a failure must be cached like a success, or an outage re-dials the
+    # database on every single inbound call.
+    failing._c13_cache.clear()
+    failing._c13_cache_time.clear()
+    calls = {"n": 0}
+
+    def counting(*a, **k):
+        calls["n"] += 1
+        raise RuntimeError("mongo is down")
+
+    failing.get_db = counting
+    for _ in range(5):
+        failing.c13_group_options("db", "group-1")
+    check("D7: five calls during an outage make ONE lookup, not five",
+          calls["n"] == 1, "%d lookups" % calls["n"])
+
+    # The office path adds no query of its own: site_policy_section was already
+    # called by the existing gate, and the column probe is cached.
+    probe2 = load(patched, "dp_cost")
+    stub(probe2, hours_now("closed"), None)
+    schema_calls = {"n": 0}
+
+    def count_schema(*a, **k):
+        schema_calls["n"] += 1
+        raise RuntimeError("no database")
+
+    probe2.get_db = count_schema
+    for _ in range(10):
+        probe2.c13_sites_default_column()
+    check("the information_schema probe runs ONCE for ten calls, not ten times",
+          schema_calls["n"] == 1, "%d queries" % schema_calls["n"])
 
     shutil.rmtree(folder, ignore_errors=True)
     failed = len([1 for _, ok in results if not ok])

@@ -85,11 +85,31 @@ const WEEK = {
 const SCREEN_PAYLOAD = { override: true, type: 'weekly', value: WEEK, apply: true, locked: false };
 
 const one = async (sql) => (await sequelize.query(sql, { type: QueryTypes.SELECT }))[0];
+
+/* The auto-increment counter, read so that it actually moves.
+ *
+ * On MySQL 8 `information_schema.tables.auto_increment` is a CACHED statistic,
+ * refreshed only when `information_schema_stats_expiry` (default 86400s)
+ * expires. Reading it without setting that to 0 returns a value that does not
+ * change, which is how two refusal controls here passed in a run where two ids
+ * were in fact burned. `SHOW TABLE STATUS` is read as well, and the two must
+ * agree - if they ever disagree the harness says so rather than picking one. */
+const nextIdOf = async (table) => {
+  await sequelize.query('SET SESSION information_schema_stats_expiry = 0');
+  const schema = Number((await one(
+    `select auto_increment a from information_schema.tables where table_schema='${dbName}' and table_name='${table}'`)).a);
+  const status = Number((await one(`show table status like '${table}'`)).Auto_increment);
+  if (schema !== status) {
+    throw new Error(`the two counter readings disagree for ${table}: information_schema ${schema} vs SHOW TABLE STATUS ${status}`);
+  }
+  return schema;
+};
+
 const counters = async () => ({
   sections: Number((await one('select count(*) c from site_policy_sections')).c),
   history: Number((await one('select count(*) c from site_policy_history')).c),
   outbox: Number((await one('select count(*) c from domain_outbox')).c),
-  nextId: Number((await one(`select auto_increment a from information_schema.tables where table_schema='${dbName}' and table_name='site_policy_sections'`)).a),
+  nextId: await nextIdOf('site_policy_sections'),
 });
 
 const results = [];
@@ -114,6 +134,38 @@ const attempt = async (input) => {
   check('CONTROL the office row the save needs is present',
     !!(await one(`select uuid from sites where uuid='${SITE}'`)));
 
+  /* HARNESS SELF-TEST, before anything is claimed from this counter.
+   *
+   * "The counter did not move" is only evidence if the counter CAN move. This
+   * burns two ids on purpose - an insert inside a transaction that is rolled
+   * back is exactly what a refused save leaves behind - and requires the
+   * reading to go up by two while the row count stays put. If this fails,
+   * every later "burns no id" check below is worthless and the run stops. */
+  {
+    const before = await counters();
+    for (let i = 0; i < 2; i += 1) {
+      const tx = await sequelize.transaction();
+      try {
+        await sequelize.query(
+          `insert into site_policy_sections (uuid, company_uuid, site_uuid, section, settings, version, created_at, updated_at)
+           values (uuid(), '${COMPANY}', '${SITE}', 'recording', '{}', 1, now(), now())`,
+          { transaction: tx });
+        await tx.rollback();
+      } catch (e) { await tx.rollback().catch(() => {}); }
+    }
+    const after = await counters();
+    check('SELF-TEST the id counter is read uncached, so it moves when ids are burned',
+      after.nextId === before.nextId + 2);
+    check('SELF-TEST and the rolled-back rows really are absent',
+      after.sections === before.sections);
+    if (after.nextId !== before.nextId + 2) {
+      console.error(`\n  ABORT: the counter read ${before.nextId} -> ${after.nextId} after burning 2 ids.`);
+      console.error('  Every "burns no id" assertion below would pass whatever happened.');
+      await sequelize.close();
+      process.exit(2);
+    }
+  }
+
   const first = await attempt({ companyUuid: COMPANY, siteUuid: SITE, section: 'operational_hours',
     settings: SCREEN_PAYLOAD, expectedVersion: 0, actorUuid: '33333333-3333-4333-8333-333333333333', actorName: 'Proof Admin' });
   check('1 a first save commits', first.ok && first.changed && first.row.version === 1);
@@ -129,25 +181,61 @@ const attempt = async (input) => {
     actorUuid: '33333333-3333-4333-8333-333333333333', actorName: 'Proof Admin' });
   check('2 a second save versions the same row', second.ok && second.row.version === 2 && second.after.sections === 1);
 
+  /* Each refusal asserts three separate things, and would fail if the refusal
+     did not happen: the SPECIFIC error, that no row appeared, and that no
+     auto-increment id was allocated. The third is only meaningful because of
+     the self-test above. */
+  const refusal = (n, what, outcome, status, needle) => {
+    const body = JSON.stringify((outcome.error && outcome.error.data) || '') +
+      String((outcome.error && outcome.error.message) || '');
+    check(`${n} CONTROL ${what} is refused ${status}`,
+      !outcome.ok && outcome.error && outcome.error.status === status);
+    check(`${n} CONTROL and the message names ${needle}`, body.indexOf(needle) > -1);
+    check(`${n} CONTROL and no row appeared`, outcome.after.sections === outcome.before.sections);
+    check(`${n} CONTROL and no history or outbox row appeared`,
+      outcome.after.history === outcome.before.history &&
+      outcome.after.outbox === outcome.before.outbox);
+    check(`${n} CONTROL and no auto-increment id was burned`,
+      outcome.after.nextId === outcome.before.nextId);
+  };
+
   const stale = await attempt({ companyUuid: COMPANY, siteUuid: SITE, section: 'operational_hours',
     settings: SCREEN_PAYLOAD, expectedVersion: 0, actorUuid: null, actorName: null });
-  check('3 CONTROL a stale version is refused 409', !stale.ok && stale.error.status === 409);
-  check('3 CONTROL and burns no id', !stale.burnedAnId && stale.after.nextId === stale.before.nextId);
+  refusal(3, 'a stale version', stale, 409, 'version');
 
   const foreign = await attempt({ companyUuid: COMPANY, siteUuid: '99999999-9999-4999-8999-999999999999',
     section: 'operational_hours', settings: SCREEN_PAYLOAD, expectedVersion: 0, actorUuid: null, actorName: null });
-  check('4 CONTROL an office outside the company is refused 404', !foreign.ok && foreign.error.status === 404);
+  refusal(4, 'an office outside the company', foreign, 404, 'Office could not be found');
 
   const forbidden = await attempt({ companyUuid: COMPANY, siteUuid: SITE, section: 'operational_hours',
     settings: { type: 'weekly', value: WEEK, regional: { timezone: { value: 'UTC' } }, apply: true },
     expectedVersion: 2, actorUuid: null, actorName: null });
-  check('5 CONTROL the office contract refuses a regional block', !forbidden.ok && forbidden.error.status === 400);
-  check('5 CONTROL and says which key it refused',
-    !!(forbidden.error && forbidden.error.data && String(JSON.stringify(forbidden.error.data)).indexOf('regional') > -1));
+  refusal(5, 'a regional block the office contract does not own', forbidden, 400, 'regional');
 
+  /* C13: the same office API must accept routing_options once the registry
+     patch is on, and go on refusing regional. Skipped, loudly, on an unpatched
+     dist - a silent skip is how an untested path gets called tested. */
+  const registrySrc = fs.readFileSync(path.join(dist, 'services/policyRegistry.js'), 'utf8');
+  if (registrySrc.indexOf('"routing_options"') > -1) {
+    const routed = await attempt({ companyUuid: COMPANY, siteUuid: SITE, section: 'operational_hours',
+      settings: Object.assign({}, SCREEN_PAYLOAD, {
+        routing_options: { closed: { first_action: 'RING_OPERATORS', operators: ['701'] } },
+      }),
+      expectedVersion: 2, actorUuid: '33333333-3333-4333-8333-333333333333', actorName: 'Proof Admin' });
+    check('6 with the C13 registry patch an office may save routing_options',
+      routed.ok && routed.row && routed.row.version === 3);
+    check('6 and it is stored, not dropped',
+      routed.ok && JSON.stringify(routed.row.settings || '').indexOf('routing_options') > -1);
+  } else {
+    console.log('    SKIP  6 routing_options: this dist has no C13 registry patch on it');
+  }
+
+  /* Two saves, plus a third only when the C13 registry patch is present. Every
+     refusal in between must have left the table alone. */
+  const expectedVersion = registrySrc.indexOf('"routing_options"') > -1 ? 3 : 2;
   const survivors = await sequelize.query('select section, version from site_policy_sections', { type: QueryTypes.SELECT });
-  check('the table ends with exactly one surviving row at version 2',
-    survivors.length === 1 && Number(survivors[0].version) === 2);
+  check(`the table ends with exactly one surviving row at version ${expectedVersion}`,
+    survivors.length === 1 && Number(survivors[0].version) === expectedVersion);
 
   const failed = results.filter(([, ok]) => !ok).length;
   console.log(`\n  ${results.length - failed} passed, ${failed} failed`);
