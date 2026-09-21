@@ -511,6 +511,16 @@ export const pathsInColumn = (column: PersonColumn): (PersonPath & { key: string
  *                    records what it did. Used by admin actions that are
  *                    ALLOWED to overwrite a locked value but must not do it
  *                    silently.
+ *   policy-refusal   no middleware; the writer reads the policy itself and
+ *                    REFUSES, with the same 403 and the same `locked_fields`
+ *                    body `CompanyPolicyLock` sends. This is the PERSON case,
+ *                    and it needed its own word: a person changing their own
+ *                    governed value is exactly who a lock is against, so an
+ *                    audit entry is the wrong answer and `policy-read` would
+ *                    have said the wrong thing. The decision itself is not a
+ *                    second opinion — `governedFieldGuard` asks the two policy
+ *                    services the middleware asks, so it refuses exactly when
+ *                    the middleware would.
  *   not-governed     the writer cannot reach a governed path at all, and
  *                    `confinedTo` says which paths it does write so that claim
  *                    is checkable rather than asserted.
@@ -536,16 +546,41 @@ export const pathsInColumn = (column: PersonColumn): (PersonPath & { key: string
  * the RE-AUDIT then found three the C6 re-run had missed as well, because that
  * re-run still read the payload from the line the call opens on. A third sweep
  * on that shape (`…/c6-governed-writers/live/user-record-writers-r1.json`,
- * 181, 21 Sep 16:41 UTC) found ten writers, of which FIVE ARE STILL OPEN.
+ * 181, 21 Sep 16:41 UTC) found ten writers, of which five were left open.
  *
- * So: the phrase "and no more" does not appear in this file, and should not
- * until a sweep enumerates every write through every binding AND every payload
- * shape and each one has been read. Three sweeps have now each believed they
- * were complete. See `backend-patches/default-api/c6-governed-writers/`.
+ * THOSE FIVE ARE NOW CLOSED (`…/c6b-governed-writers-final/`), and a FOURTH
+ * sweep found a sixth door none of the three earlier ones could see.
+ *
+ * The fourth sweep (`…/c6b-governed-writers-final/live/user-record-writers-r2
+ * .json`, 181, 21 Sep 2026) is the first that does not grep for a call shape.
+ * All three earlier sweeps described what a write LOOKS like and then searched
+ * for that description, which is a guess about the code dressed up as a search;
+ * each one was defeated by a payload sitting somewhere it had not imagined.
+ * R-2 never matches a payload. It finds every file that BINDS the User model,
+ * then every write VERB on that binding whatever follows it, then raw SQL
+ * across line breaks, then the two company-level stores, then every cron and
+ * worker, then every other service on the host holding credentials for the same
+ * database. Its method is written up so it can be re-run rather than trusted.
+ *
+ * It found `person-delete-routing-clear` — a raw `UPDATE users SET
+ * call_forwarding` at `UserController.js:881` whose verb and table name are on
+ * DIFFERENT LINES, which is precisely why three sweeps missed it. It writes the
+ * second declared home of `business_hours`. It was recorded `unaudited` and
+ * NAMED first, because closing it meant changing a module another lane had
+ * already delivered, and an honest open row beats a guessed clearance. It was
+ * then closed on an explicit instruction, additively — the sweep file records
+ * both states in order rather than only today's answer.
+ *
+ * So: the phrase "and no more" still does not appear in this file. Four sweeps
+ * have now each believed they were complete, and the fourth found something the
+ * other three could not. What has changed is that the fourth one's population
+ * is structural rather than a guess, so the next sweep can argue with the
+ * METHOD instead of adding one more shape to a list.
  */
 export type WriterGuard =
   | 'lock-middleware'
   | 'policy-read'
+  | 'policy-refusal'
   | 'admin-audited'
   | 'not-governed'
   | 'dead'
@@ -715,48 +750,76 @@ export const SETTING_WRITERS: SettingWriter[] = [
     guard: 'admin-audited',
     note: 'CREATION. :1331 runs CompanyPolicyService.seedNewUserSettings over the blob first, so the company rules are applied before it lands.',
   },
-  /* STILL OPEN, AND SAID SO. Five doors the same next-line sweep found that
-     this lane did not have the budget to close properly. `unaudited` is the
-     defect category and it exists for exactly this: a door declared honestly
-     the moment it is found beats a door quietly left off the list. Evidence,
-     route and middleware for each is in `…/c6-governed-writers/live/
-     user-record-writers-r1.json`; the control for every "no CompanyPolicyLock"
-     below is that the same grep finds the middleware twice in userRoute.js and
-     twice in authRoute.js. */
-  {
-    id: 'did-buy-virtual',
-    where: 'DidController.js:1921 buyVirtualDid — POST /api/did/buy-virtual-did (didRoute.js:42)',
-    columns: ['caller_id', 'settings', 'call_forwarding'],
-    guard: 'unaudited',
-    note: 'OPEN. Behind a signup token rather than a session. Possibly a creation path, but not read far enough to clear it.',
-  },
-  {
-    id: 'did-set-default',
-    where: 'DidController.js:1124 setDefaultDid — POST /api/did/set-default-did (didRoute.js:49)',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'OPEN. Sets the displayed number directly behind AuthMiddleware alone. The D-4 shape on a route C5 never touched.',
-  },
+  /* THE FIVE R-1 LEFT OPEN, NOW CLOSED (`…/c6b-governed-writers-final/`).
+     Two of them turned out not to be the class R-1 and the brief assumed. The
+     live bytes of `setDefaultDid` take the uuid from the TOKEN and already
+     check the DID is the caller's, so it is a person editing their own value
+     rather than an admin side effect — and the answer for a person is a
+     refusal, not an audit entry. `buyVirtualDid` is bound to its token by
+     `signupPurchaseAuth` (SignupTokenAuth.js:94-107) and confined by its own
+     `existingDid` refusal to a company that has never held a number, so it is
+     a first-number creation path. Both differences are recorded here rather
+     than smoothed over. */
   {
     id: 'user-update-caller-id',
     where: 'UserController.js:2463 updateCallerId — POST /api/user/update-caller-id (userRoute.js:67)',
     columns: ['caller_id', 'call_forwarding'],
-    guard: 'unaudited',
-    note: 'OPEN, and the widest: an endpoint whose whole purpose is writing both homes of display_number, with no lock check.',
+    guard: 'policy-refusal',
+    note: 'The widest of the five, and self-only: 403 with locked_fields when locked, and it now asks whether the number is yours.',
+  },
+  {
+    id: 'did-set-default',
+    where: 'DidController.js:1124 setDefaultDid — POST /api/did/set-default-did (didRoute.js:49)',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'policy-refusal',
+    note: 'A person setting their OWN displayed number, not an admin side effect. It wrote one home of two; it now writes both.',
+  },
+  {
+    id: 'did-buy-virtual',
+    where: 'DidController.js:1921 buyVirtualDid — POST /api/did/buy-virtual-did (didRoute.js:42)',
+    columns: ['caller_id', 'settings', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'A first-number purchase. Never refused after a carrier order, but the company rules now seed the generated blob and a locked number is kept.',
   },
   {
     id: 'user-status-call-forwarding',
     where: 'UserController.js:2423 updateUserStatus — POST /api/user/update-status (userRoute.js:66)',
     columns: ['call_forwarding'],
-    guard: 'unaudited',
-    note: 'OPEN. A rebuilt call_forwarding blob rides along with a presence change.',
+    guard: 'not-governed',
+    confinedTo: ['call_forwarding:status'],
+    note: 'It rewrites the whole column; the governed sub-paths are re-imposed from a fresh read, so the confinement is true by construction.',
   },
   {
     id: 'user-bulk-role-settings',
-    where: 'UserController.js:2320 assignBulkRoleToUser (userRoute.js:58)',
+    where: 'UserController.js:2320 assignBulkRoleToUser — POST /api/user/assign-role-bulk-users (userRoute.js:55)',
     columns: ['settings'],
-    guard: 'unaudited',
-    note: 'OPEN, and it contradicts role-starter-template: starter settings do NOT all go through user-update. This is also R-9’s server half.',
+    guard: 'admin-audited',
+    note: 'It moves settings.role and nothing else. Every other governed value the person holds is re-imposed, and one entry per run carries the counts.',
+  },
+  /* R-2. THE FOURTH SWEEP'S OWN FINDING, NOW CLOSED.
+     A raw `UPDATE users SET call_forwarding` whose verb and table name sit on
+     different lines, inside a template literal, inside a transaction — which is
+     exactly why C5, C6 and R-1 all missed it. It writes the second declared
+     home of `business_hours`: removalRouting.js:183-185 rewrites
+     `incoming_calls.closed_hour_action` to the colleague's own voicemail when
+     it pointed at the person being removed.
+
+     THE WRITE IS RIGHT AND IS NOT TOUCHED. Removing somebody has to be able to
+     re-point routing that named them, or the company is left ringing a person
+     who is gone. It is admin-only and company-scoped. What was wrong was the
+     SILENCE when the rule is locked, and that is what `noteRoutingRewrite`
+     fixes — added to `governedWriteGuard` ADDITIVELY, as a new export that
+     takes the lock ANSWER rather than reading one, so nothing that module
+     already exported changed and its own suite passes untouched.
+
+     Closed by `…/c6b-governed-writers-final/patchers/
+     patch_c6b_person_delete_routing.py`, which chains after C7. */
+  {
+    id: 'person-delete-routing-clear',
+    where: 'UserController.js:881 delete (declared :756) — DELETE /api/user/delete/:uuid (userRoute.js:43)',
+    columns: ['call_forwarding'],
+    guard: 'admin-audited',
+    note: 'Removing a person re-points a colleague’s closed-hours action. Allowed and never refused, but a locked business_hours rule is now recorded.',
   },
   {
     id: 'did-buy-virtual-old',
@@ -810,12 +873,26 @@ export const SETTING_WRITERS: SettingWriter[] = [
     },
     note: 'Unreachable. Builds obj["settings"] and obj["caller_id"] and writes them.',
   },
+  /* THE CONTRADICTION R-1 NAMED, RESOLVED FROM THE LIVE BYTES.
+     This row used to say, flatly, that starter settings are saved through
+     `user-update` and therefore inherit its refusal. R-1 called that a
+     contradiction with `user-bulk-role-settings`, which writes `settings`
+     directly. Reading both: the row was right about the WEBSITE and silent
+     about the server. `withStarterSettings` and `offerStarterOnRoleChange` in
+     `src/lib/role-templates.ts` do save through `POST /api/user/update/:uuid?`,
+     which carries `CompanyPolicyLock` — but `POST /api/user/assign-role-bulk
+     -users` does not go anywhere near that route, and the live server applies
+     NO template at all: the only settings key it moves is `role`, which the
+     deployed middleware refuses to enforce anyway (`.filter(field => field !==
+     "role")`, twice in CompanyPolicyLock.js). So the two rows do not contradict
+     each other once each says which half it is about, and that is what they
+     now say. */
   {
     id: 'role-starter-template',
-    where: 'Add person / role change — withStarterSettings, client side',
+    where: 'Add person / role change — withStarterSettings and offerStarterOnRoleChange, src/lib/role-templates.ts',
     columns: ['settings'],
     guard: 'lock-middleware',
-    note: 'Saves through user-update, so the same refusal applies.',
+    note: 'THE WEBSITE HALF ONLY. It saves through user-update, so the same refusal applies. The server half is user-bulk-role-settings, which applies no template.',
   },
   {
     id: 'bulk-import',
@@ -895,6 +972,134 @@ export const SETTING_WRITERS: SettingWriter[] = [
     confinedTo: [],
     note: 'IVR and queue media files. Never touches users.greetings.',
   },
+  /* R-2. EVERYTHING ELSE THE STRUCTURAL SWEEP FOUND.
+     None of these is a defect. They are here because the population R-2
+     enumerated is "every write verb on a User binding, whatever the payload",
+     and a row that is absent from this table is indistinguishable from a row
+     nobody looked at. `…/c6b-governed-writers-final/live/user-record-writers
+     -r2.json` carries each one's evidence. */
+  {
+    id: 'auth-signup-create',
+    where: 'AuthController.js:319, :1572, :1957 and :3440 — User.create at sign-up',
+    columns: ['settings', 'call_forwarding', 'caller_id'],
+    guard: 'admin-audited',
+    note: 'CREATION, and at sign-up there is not yet a company policy for a lock to protect.',
+  },
+  {
+    id: 'admin-portal-create-person',
+    where: 'Admin/UserController.js:113 and Admin/CompanyController.js:1071 — User.create',
+    columns: ['settings', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'CREATION from the internal admin portal. Same reasoning as bulk-create.',
+  },
+  {
+    id: 'user-auto-recharge',
+    where: 'UserController.js:2218 — POST /api/user/update-auto-recharge-settings (userRoute.js:53)',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'Writes users.auto_recharge_setting only, self-only. No feature row claims it.',
+  },
+  {
+    id: 'user-low-balance-settings',
+    where: 'UserController.js:2235 — POST /api/user/update-low-balance-settings (userRoute.js:54)',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'The third site of the shape low-balance-email-flag already names. Self-only.',
+  },
+  {
+    id: 'payment-status-writes',
+    where: 'Stripe/PaymentController.js:1021, :1184, :2055, :2140, :2873, :2930, :3030 and :3776',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'Only status, deleted_at and custom_role_uuid. `custom_role_uuid` is a COLUMN this table declares no home for — see the R-2 sweep.',
+  },
+  {
+    id: 'cron-status-writes',
+    where: 'CronController.js:1113, :1719, :1782, :1885 and :1903',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'Only status and deleted_at, company-scoped.',
+  },
+  {
+    id: 'auth-password',
+    where: 'AuthController.js:3807 and :4020',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'Writes users.password only.',
+  },
+  {
+    id: 'auth-notification-settings',
+    where: 'AuthController.js:4078',
+    columns: ['notification_settings'],
+    guard: 'not-governed',
+    confinedTo: ['notification_settings:'],
+    note: 'No feature row lists notification_settings.',
+  },
+  {
+    id: 'user-invite-accept',
+    where: 'UserInviteService.js:217',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'Password and status, company-scoped, in a transaction.',
+  },
+  {
+    id: 'person-state',
+    where: 'PersonStateService.js:197 and :230',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'Suspend and reinstate. Status only, company-scoped.',
+  },
+  {
+    id: 'last-login-stamp',
+    where: 'AuthMiddleware.js:252',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'last_login_at, fire and forget, hooks off.',
+  },
+  {
+    id: 'didww-own-entitlement',
+    where: 'DidwwControllerOwn.js:1239',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'did_entitlement_used only.',
+  },
+  {
+    id: 'tenant-api-company-settings',
+    where: 'tenant-api CompanySettingsRepository.js:205, :293 and :302 — POST user/company-settings/save',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'The writer of the COMPANY-level homes, not of a person’s record. The only writer of company_settings on the host.',
+  },
+  {
+    id: 'tenant-api-user-template',
+    where: 'tenant-api api.js:197 — POST user/template/upsert',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'The writer of the `user_template "Company Default"` store. Again a company home rather than a person’s record.',
+  },
+  {
+    id: 'crm-auto-recharge',
+    where: 'CRMController.js:770 (top level, not controllers/CRM/)',
+    columns: [],
+    guard: 'dead',
+    deadEvidence: {
+      grep: 'the same grep as crm-delete-caller-id — one file, so one answer',
+      result: 'no importer of controllers/CRMController.js anywhere in the dist',
+      control: 'the same grep finds routers/crmRoute.js:8 requiring the CRM/ spelling, so the zero is real',
+    },
+    note: 'A FOURTH writer in the dead file, found only by the structural sweep. Unreachable.',
+  },
 ];
 
 /**
@@ -906,9 +1111,17 @@ export const SETTING_WRITERS: SettingWriter[] = [
  * adding a `caller_id` home to the table, as D-4 did, would have moved the
  * number-assignment writer into this list by itself.
  *
- * Since C6 the list is expected to be EMPTY, and `tests/settings-features-test.cjs`
- * pins that — together with the control that a planted bad row is still caught,
- * because an empty list from a check that cannot fail is worth nothing.
+ * C6b closed the five R-1 left open; the fourth sweep immediately found a
+ * sixth; that one was closed too, on an explicit instruction, once it was clear
+ * what closing it cost. So the list IS empty today — but it was not empty for
+ * most of the work, and the history is in the sweep files rather than smoothed
+ * out of them.
+ *
+ * `tests/settings-features-test.cjs` pins the set against the sweep files
+ * rather than against a typed list, together with the control that a planted
+ * bad row is still caught. An empty list from a check that cannot fail is worth
+ * nothing, and the emptiness here is the result of the check, not its
+ * assumption.
  *
  * `admin-audited` and `dead` are not counted. An admin action that records what
  * it did is not an unguarded door, and neither is code nothing can call. Both
@@ -970,7 +1183,12 @@ export const unevidencedWriters = (writers: SettingWriter[] = SETTING_WRITERS): 
           !evidence.control?.trim()
         );
       }
-      if (writer.guard === 'admin-audited') return !/[.:]\d+|bulkCreate|Add people/.test(writer.where);
+      /* `policy-refusal` is let off the same hook as `admin-audited` and owes
+         the same thing: a real call site, so the refusal can be found and run.
+         A row that claims to refuse without naming where is not checkable. */
+      if (writer.guard === 'admin-audited' || writer.guard === 'policy-refusal') {
+        return !/[.:]\d+|bulkCreate|Add people|role-templates\.ts/.test(writer.where);
+      }
       return false;
     })
     .map((writer) => writer.id);
