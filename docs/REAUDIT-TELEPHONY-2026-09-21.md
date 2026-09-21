@@ -87,9 +87,9 @@ a control. **STILL OPEN** = the retest did not hold. **NEW** = found by me.
 | Prior row | Was | Now | Evidence host |
 |---|---|---|---|
 | D-C14 · reservation bypassable by 7 spellings | OPEN | **FIXED-CONFIRMED** — 45/45 refused, 18/18 controls accepted | 215 + 181 |
-| D1 · C7 patcher does not assert its cross-file dependency | OPEN P1 | **NOT RUN** | — |
-| D2 · `captureReason` writes an unredacted message into `summary` | OPEN P1 | **NOT RUN** | — |
-| D3 · nothing pins the ordering C7 calls load-bearing | OPEN P2 | **NOT RUN** | — |
+| D1 · C7 patcher does not assert its cross-file dependency | OPEN P1 | **FIXED-CONFIRMED** — refuses 3 ways, incl. an *inconclusive* verdict when its own control fails | 215 + 181 bytes |
+| D2 · `captureReason` writes an unredacted message into `summary` | OPEN P1 | **FIXED-CONFIRMED** for every real Joi shape; residual gap **N7** | 215 |
+| D3 · nothing pins the ordering C7 calls load-bearing | OPEN P2 | **FIXED-CONFIRMED** — fails under my own M2 reversal | 215 |
 | D6 · menu / department delete keeps routing | new | live counts **re-derived**; patcher lifecycle **NOT RUN** | 181 |
 | D7 · contact-centre delete empties the slots | new | live counts **re-derived**; failure injected at **every** step — guarantee holds | 181 + 215 |
 | D7 · `repair-report.sh` has no write path | new | **FIXED-CONFIRMED** | 215 + 181 |
@@ -105,6 +105,7 @@ a control. **STILL OPEN** = the retest did not hold. **NEW** = found by me.
 | **N4** | **P2** | Nothing pins website/server parity for the C14 algorithm — two hand-copied files, two hand-copied test lists |
 | **N5** | **P2** | D7 README figures do not survive re-derivation (4→5 numbers, 1→**0** `generic_keys`, 95/630→104/644 seats) |
 | **N6** | **P2** | `repair-report.sh` re-resolves `DB_HOST`/`DB_USER` at call time after sourcing a second `.env` |
+| **N7** | **P2** | The audit-reason redaction backstop walks only **top-level** body keys; a secret nested one level down survives a message that neither quotes the field nor says "with value" |
 
 ---
 
@@ -735,6 +736,109 @@ silently switches credentials. The password is safely captured up front in
 
 ---
 
+### C7 D1 · the patcher asserts its cross-file dependency. FIXED-CONFIRMED.
+
+`patch_c7_delete_keeps_routing.py:47–48, 90–106, 162–164`. Exercised on local
+copies of 181's live bytes. Both files were copied off 181 read-only and hash to
+the live values (`UserController.js` `b346ec0601c72e79bf94fdd17a98aa4d` —
+unchanged since the previous audit; `DIDNumber.js` `c090b57dc8d88dda3e1841aaae17f295`).
+
+| Case | Exit | Result |
+|---|---|---|
+| A · dependency present, `--check` | 0 | prints `exports.__mcmOwnerFromRouting: 1 occurrence(s)` **and a control**, `control (exports.default = DIDNumber): 1 -- must be > 0` |
+| B · symbol renamed away in `DIDNumber.js`, `--apply` | **3** | `REFUSED: exports.__mcmOwnerFromRouting was not found exactly once`; target md5 still `b346ec06…` |
+| C · `DIDNumber.js` missing entirely, `--apply` | **3** | `MISSING -- no ../models/DIDNumber.js beside the controller`; refuses, does not crash |
+| D · a **different** file in its place, `--apply` | **3** | `control … 0 -- must be > 0` → `INCONCLUSIVE: the control found nothing either, so the count above proves nothing` |
+| E · `--apply` for real | 0 | backup in the same run, `node --check pass`, md5 → `d30bd3c6…`, and it says *"The process is NOT restarted. A patch on disk is not a patch in the running process"* |
+| F · `--apply` again, then `--rollback` | 0 | `ALREADY APPLIED`; rollback restores `b346ec06…`, **byte-identical to 181's live file** (`cmp` against a fresh read) |
+
+Case D is the one worth naming: the patcher does not treat its own zero as an
+absence. It carries a positive control of the same shape and reports
+**inconclusive** rather than refusing for the wrong reason. That is the
+`verify-before-claiming` rule built into the tool itself.
+
+The runtime half is there too — the patched block does not merely assume the
+symbol: `expected/UserController.delete-block.after.js:99–100`
+
+```js
+const __mcmOwnerOf = typeof DIDNumber_1.__mcmOwnerFromRouting === "function"
+    ? DIDNumber_1.__mcmOwnerFromRouting
+```
+
+with an inline fallback, so the 14-September backup scenario the prior audit
+described no longer makes every removal throw.
+
+### C7 D3 · the ordering is pinned. FIXED-CONFIRMED under my own M2.
+
+`tests/c7-delete-keeps-routing-test.cjs:478–498` now asserts the ordering on the
+text of the extracted method — four assertions, and a comment that is honest
+about the behavioural case passing either way.
+
+I wrote my own M2 rather than reusing the builder's: a python script that lifts
+the `DIDNumber.update({ user_uuid: null, type: "P" })` block out and re-inserts it
+immediately **before** the protective strip loop, asserting each anchor occurs
+exactly once first.
+
+```
+BASELINE                      passed 55, failed 0     exit 0
+UNDER M2                      passed 54, failed 1     exit 1
+  FAIL 10 the protective strip appears before the ownership update
+       -> strip at 4122, ownership at 3793
+```
+
+The source was restored from a pristine copy; `git status --porcelain` in that
+worktree is empty.
+
+### C7 D2 · the audit reason is redacted. FIXED-CONFIRMED for every real Joi shape.
+
+`backend-patches/default-api/audit-outcome/src/middlewares/AuditTrail.ts:105–129`
+adds `redactReason(message, body)` with three layers: strip `with value …`, refuse
+to record a message that quotes a secret-ish field name, and a backstop that drops
+any message repeating a value submitted under a secret-ish key.
+
+I drove it with **real Joi** (`/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/joi`),
+building the messages rather than quoting them:
+
+```
+== SECRET-BEARING MESSAGES (none may survive with the value in it)
+  ok   Joi pattern on password      -> "password" was refused. The reason is not recorded…
+  ok   Joi pattern on voicemail_pin -> "voicemail_pin" was refused…
+  ok   Joi valid() on otp           -> "otp" was refused…
+  ok   Joi length on api_token      -> "api_token" was refused…
+  ok   Joi pattern on a NESTED pin  -> "user.pin" was refused…
+  ok   custom message, top-level otp echoed   -> Refused. …it repeated a protected value.
+  LEAK custom message, NESTED pin echoed
+  ok   custom message, token echoed in a sentence -> Refused. …it repeated a protected value.
+
+== CONTROLS (a harmless reason must NOT be destroyed)
+  ok   "You may not change your own role."      -> unchanged
+  ok   '"extension" must be 4 digits'           -> unchanged
+```
+
+The prior audit's exact reproduction — *add `.pattern()` to `password`, POST, read
+`company_audit_logs.summary`* — is **closed**: Joi labels the field, the field is
+quoted, and layer 2 fires. Joi also labels a nested field with its dotted path
+(`"user.pin"`), so the realistic nested case is covered too.
+
+The two controls are what make this mean something: a harmless refusal survives
+intact, so the fix has not become "record nothing".
+
+**N7 (P2), the residual gap.** Layer 3 iterates only
+`Object.entries(body)` — top level. A message that neither quotes the field nor
+uses "with value", carrying a value nested one level down, survives verbatim:
+
+```
+in : Code 4821 is not valid for this account.     body { user: { pin: "4821" } }
+out: Code 4821 is not valid for this account.
+```
+
+Control: the identical message with `{ otp: "4821" }` at the top level **is**
+caught. So the backstop works and its reach is the defect, not its logic. I found
+no live route that produces such a message, so this is hardening, not a leak
+today — and I am saying "I did not find one", not "there is none".
+
+---
+
 ## Scope and honesty about my own work
 
 I changed no application source, no patch, no config and no file on 181 that
@@ -770,9 +874,6 @@ state, and nothing below should be read as either a pass or a failure.
 | Item | Why |
 |---|---|
 | C4-a.2 — `prove-office-policy-save.cjs` self-test and its four mutants | needs a throwaway MySQL with the 181 schema; not stood up |
-| C7 D1 — the patcher asserting `__mcmOwnerFromRouting` and its runtime inline fallback | not reached |
-| C7 D2 — audit-summary redaction, my own Joi echoes for PIN/OTP/token fields | not reached |
-| C7 D3 — whether the ordering test now fails under the M2 mutation | not reached |
 | D6 patcher full lifecycle (`patch_d6_delete_keeps_routing.py`) on dist copies | not reached; only the D6 **counts** were re-derived |
 | D7 **dist patcher** lifecycle, incl. removing only the three files it installs | not reached; the switch-side equivalent was exercised |
 | The C14 hop `688521d7` in the four-patch chain | cited from the parity lane, not verified by me |
