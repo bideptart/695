@@ -90,8 +90,8 @@ a control. **STILL OPEN** = the retest did not hold. **NEW** = found by me.
 | D1 · C7 patcher does not assert its cross-file dependency | OPEN P1 | **FIXED-CONFIRMED** — refuses 3 ways, incl. an *inconclusive* verdict when its own control fails | 215 + 181 bytes |
 | D2 · `captureReason` writes an unredacted message into `summary` | OPEN P1 | **FIXED-CONFIRMED** for every real Joi shape; residual gap **N7** | 215 |
 | D3 · nothing pins the ordering C7 calls load-bearing | OPEN P2 | **FIXED-CONFIRMED** — fails under my own M2 reversal | 215 |
-| D6 · menu / department delete keeps routing | new | live counts **re-derived**; patcher lifecycle **NOT RUN** | 181 |
-| D7 · contact-centre delete empties the slots | new | live counts **re-derived**; failure injected at **every** step — guarantee holds | 181 + 215 |
+| D6 · menu / department delete keeps routing | new | live counts **re-derived**; patcher lifecycle **CONFIRMED**, incl. all-or-nothing across two files | 181 + 215 |
+| D7 · contact-centre delete empties the slots | new | live counts **re-derived**; failure injected at **every** step — guarantee holds; dist patcher lifecycle **CONFIRMED** | 181 + 215 |
 | D7 · `repair-report.sh` has no write path | new | **FIXED-CONFIRMED** | 215 + 181 |
 | tenant `ivrs`/`ring_groups` have no `deleted_at` | claim | **CONFIRMED** — 0 of 166 tables | 181 |
 
@@ -736,6 +736,56 @@ silently switches credentials. The password is safely captured up front in
 
 ---
 
+### The D6 and D7 dist patchers, full lifecycle. CONFIRMED.
+
+Run on local mirrors of 181's `dist` tree (the patchers take `--root`, so the
+whole absolute path is redirected). Every mirrored file hashes to the live value
+and to the patcher's own pin:
+
+```
+11feac22cf68cb5936042a59c4bfab0f  dist/controllers/Tenant/TenantController.js
+6e7c1a4bcca0d04609f722c5f2619c53  dist/controllers/Tenant/TenantDepartmentController.js
+b167051111bf02d3da9a78328516b755  dist/controllers/CallQueue/CallQueueControllerNew.js
+9b0e98ab6276572eb8deafbd695a49f6  dist/helpers/removalRouting.js
+eb00c81f968368819760cde17f50bee7  dist/models/QueueModel.js
+```
+
+**Neither is deployed**, confirmed with a control: the three files D7 installs
+(`helpers/routingSlots.js`, `helpers/queueRemoval.js`,
+`services/QueueReferenceCleanup.js`) are all `No such file or directory` on 181,
+while the identical `ls` on `helpers/removalRouting.js` returns a real file
+(10,578 bytes, 3 Sep). The zero is a real absence.
+
+**D7 (one block, three installed files):**
+
+| # | Case | Exit | Result |
+|---|---|---|---|
+| 1 | default, no flag | 0 | `--check only`; md5 unchanged; names the three files and their md5s |
+| 2 | `--apply` | 0 | three files installed, one backup, controller `b1670511` → `c84c54b7`, `node --check pass` |
+| 3 | `--apply` again | 0 | `ALREADY APPLIED. Nothing to do.` |
+| 4 | **my own** `node --check` on all six `.js` | — | all ok (not the script's own claim) |
+| 5 | `--rollback`, with a foreign `helpers/somebodyElses.js` planted first | 0 | restores `b1670511`, **byte-identical to 181's live file**; removes exactly the three it installed (each printed `ours`); **the planted file survives** |
+| 6 | dependency symbols renamed away in `removalRouting.js` | **3** | `REFUSED: neither exports.stripTargetFromNumberRouting nor exports.stripExtensionFromNumberRouting was found` |
+| 7 | a **different** file in `removalRouting.js`'s place | **3** | `control (exports.parseJsonObject): 0 -- must be > 0` → `INCONCLUSIVE: the control found nothing either` |
+| 8 | controller drifted by two lines | **3** | `md5 is e722a18f…, not the pinned b1670511…` |
+
+Case 5 is the "removes only the three files it installed" property, proved with a
+planted control rather than by reading the code. The backup is deliberately left
+behind, which is right.
+
+**D6 (two files, two-phase):** cases 1–4 and 6 behave the same way. The two that
+matter are mine:
+
+| # | Case | Exit | Result |
+|---|---|---|---|
+| 5 | **half-applied** — menu patched, department reverted to its backup, then `--apply` | 0 | patches the department only and reports `both files done`. A partial state is recoverable by re-running |
+| 6 | `--rollback` | 0 | `all 2 backups verified. Restoring.` — **both** backups' md5s are checked against the pinned pre-patch values *before* either is restored; both come back byte-identical to 181's live files |
+| 7 | **only one of the two drifted** (two lines appended to the department file) | **3** | `REFUSED … Nothing was written.` — and the *good* menu file was **not** patched either: `menu=11feac22…` unchanged |
+
+Case 7 answers the ordering question in my brief for the delete family: D6 cannot
+leave one controller patched and the other not because of drift, because it
+verifies both before writing either.
+
 ### C7 D1 · the patcher asserts its cross-file dependency. FIXED-CONFIRMED.
 
 `patch_c7_delete_keeps_routing.py:47–48, 90–106, 162–164`. Exercised on local
@@ -864,6 +914,16 @@ mathematical-alphanumeric bypass case was built from hand-typed code points that
 did not spell "Super Admin", and it looked like a live bypass until I rebuilt the
 mapping programmatically.
 
+And one near-miss worth recording, because it is the shape of an accident rather
+than a finding: while re-pointing my D7 lifecycle script at the right directory
+layout, a careless `perl -pi -e` substitution stripped the local-root variable and
+left literal `/var/www/prod/default-api/dist/...` paths in it. I noticed before
+running it and rewrote the script with an explicit
+`[ -f "$T" ] || exit 2` guard on the local mirror. That path does not exist on
+215, so nothing would have been written even if it had run — but it is exactly
+how a "local only" run stops being local, and it is recorded rather than tidied
+away.
+
 ---
 
 ## NOT RUN — named, not guessed
@@ -873,9 +933,7 @@ state, and nothing below should be read as either a pass or a failure.
 
 | Item | Why |
 |---|---|
-| C4-a.2 — `prove-office-policy-save.cjs` self-test and its four mutants | needs a throwaway MySQL with the 181 schema; not stood up |
-| D6 patcher full lifecycle (`patch_d6_delete_keeps_routing.py`) on dist copies | not reached; only the D6 **counts** were re-derived |
-| D7 **dist patcher** lifecycle, incl. removing only the three files it installs | not reached; the switch-side equivalent was exercised |
+| C4-a.2 — `prove-office-policy-save.cjs` self-test and its four mutants | needs a throwaway MySQL with the 181 schema; not stood up. The prior audit's finding (the script reads a **cached** `information_schema` auto-increment, so two of the four refusal controls pass unconditionally) is therefore **neither confirmed nor cleared** by me |
 | The C14 hop `688521d7` in the four-patch chain | cited from the parity lane, not verified by me |
 | Any live call | deploy is not approved; no call was placed |
 
