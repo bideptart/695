@@ -18,6 +18,8 @@
 # Exit codes: 0 ok, 2 usage, 3 REFUSED, 4 failed. Taken from the command,
 # never read through a pipe.
 set -u
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 # Keep the package clean: no __pycache__ beside the edit descriptions.
 export PYTHONDONTWRITEBYTECODE=1
 

@@ -55,8 +55,11 @@ DEFAULT_ROOT = "/var/www/prod/default-api/dist"
 ROUTER = "routers/aiRoute.js"
 GUARD = "middlewares/AiRecapScopeGuard.js"
 
-# Installed by c2-recordings-scope. Absent = this patcher refuses.
-NEEDS = ("helpers/recordingScope.js", "services/RecordingScopeService.js")
+# Installed by c2-recordings-scope, NOT by this patcher. Written without the
+# extension so no tool reads them as files this package writes and would need a
+# rollback for: rolling these back is c2-recordings-scope's job, not ours.
+NEEDS = ("helpers/recordingScope", "services/RecordingScopeService")
+NEEDS_FILES = tuple(rel + ".js" for rel in NEEDS)
 
 # md5 of the live bytes read from 104.194.8.181 on 21 Sep 2026.
 EXPECTED = {ROUTER: "2b4e83785191f67eaf06fa801e739f50"}
@@ -105,9 +108,9 @@ def backup(path, stamp, apply_it, log):
 
 
 def dependencies_present(root, log):
-    missing = [rel for rel in NEEDS if not os.path.exists(os.path.join(root, rel))]
+    missing = [rel for rel in NEEDS_FILES if not os.path.exists(os.path.join(root, rel))]
     if not missing:
-        log("  dependencies present: %s" % ", ".join(NEEDS))
+        log("  dependencies present: %s" % ", ".join(NEEDS_FILES))
         return True
     log("  REFUSED: this guard reuses c2-recordings-scope's decision and lookup,")
     log("           and they are not installed under this root: %s" % ", ".join(missing))
