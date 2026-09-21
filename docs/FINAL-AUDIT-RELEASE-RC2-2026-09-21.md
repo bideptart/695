@@ -432,6 +432,83 @@ that is drift or a stale document.
   needs `BASH_SOURCE`). This is the only step in the release whose delivery method is
   constrained, and it is a footnote inside Step 0 rather than part of the step.
 
+## 5. Honesty of the screens on the assembled build
+
+Harness: the existing `scratchpad/rc-ui-fixes/harness.cjs` **copied** to
+`scratchpad/ui-audit/harness-audit.cjs` and repointed — it was **not edited in place**. Both
+servers were repointed at the `dist/` **I built in the fresh clone** (F6), not at the builders'
+prebuilt `distA`/`distB`. State: `/api/meta/role-model` → **404**, every other `/api/**` mocked
+200, all third-party origins aborted. 15 pages × 2 viewports = 30 captures.
+
+**Two routes I had wrong, reported as my error, not as a finding.** `/admin-settings/phone/numbers`
+and `/admin-settings/office-policy` both rendered `Page Not Found! 😔` (33 characters). That is a
+bad-path zero, not a broken page. Traced through `src/router/index.tsx` to
+`/admin-settings/numbers/all` and `/admin-settings/company/locations/:locationId/policies`; both
+then rendered normally (599 and 596 characters). No page in this audit is reported as a pass
+while blank.
+
+| Page | renders | `main` landmark | overflow 375×667 | overflow 1280×800 |
+|---|---|---|---|---|
+| all 15 sampled | yes | **True on 15/15** | **0 px on 15/15** | **0 px on 15/15** |
+
+Pages: roles · admin-scope · company (tab strip) · departments · a department editor ·
+a contact-centre member editor · a contact-centre hours/routing panel · the office policy screen ·
+account/{phone, greetings, preferences, notifications} · People (Pending tab) ·
+People (Removed → restore offer) · Numbers list.
+
+### Does any control LOOK like it saves when the server half is absent? — No, on this sample
+
+Every enabled save-shaped control I found is either on a page whose server half **is** live
+(`Save preferences`, `Save call handling`, `Add Member`, `Add people`), or carries its honesty
+statement **inside its own accessible name**, which is the strongest form of it:
+
+```
+Mobile Alert: Not available. Nothing delivers this way yet. Your choice is saved and ignored
+SMS: Not available. Nothing delivers this way yet. Your choice is saved and ignored
+```
+
+### Are the "Available after the next release" labels present where they should be?
+
+Four pages carry one, and each names the specific missing capability rather than a generic
+apology:
+
+- **admin-scope** — *"Not an administrator — their role is Supervisor, so an office list would
+  narrow nothing. — Available after the next release."*
+- **cc-members** — *"Available after the next release. The server does not store a role on a
+  contact centre membership yet."*
+- **cc-hours-routing** — *"…the live server's duty check does not look at this switch, or at
+  which contact centre a supervisor belongs to, so today a supervisor can change duty for
+  anybody in the company however this is set. Leaving it off changes nothing until that ships;
+  turning it on would change nothing either, which is why it cannot be turned on here yet."*
+- **people-pending** — *"Takes effect after the next release. Taking an invite back is built and
+  not installed on the live system yet… Resend still works."*
+
+**Absent where it should be?** The one candidate is `/admin-settings/roles`, which has no label
+despite `role-model` being the 404'd endpoint. It is **not** a miss: that page's recorded
+`roleModelProbe` is **empty** — it never requests `/api/meta/role-model` — and every one of its
+five non-reachable controls is `disabled=true`, so it claims nothing. Control: the three pages
+that DO call it all recorded `404 GET /api/meta/role-model` and all three carry a label. I found
+no page missing a label it should have.
+
+### D-A14 (P2, qualified) five enabled wizard tabs not reachable by keyboard
+
+`department-editor` at 1280×800: the 40-key Tab walk never reaches five **enabled** buttons —
+`People`, `Settings & Permissions`, `Add people`, `Ring Strategy`, `Media` — although the page
+has only 39 visible controls, so the walk was long enough. `account-phone` shows the same shape
+for three enabled `input` elements (`[value] on`, likely the hidden input behind a styled switch)
+and one `div`.
+
+Qualified, because my harness also logged `DID NOT REACH "Add people" (data-state=inactive)` —
+the wizard step strip is guarded while step 1 is invalid, so these tabs may be deliberately
+inert rather than unreachable. I could not separate the two without driving the wizard, and I
+did not. **Needs a human with a keyboard**; I am not asserting a defect.
+
+**Not a finding, stated so it is not mistaken for one:** roles (5), admin-scope (5),
+departments (4) and account-preferences (1) also show "never focused" controls, but **every one
+of them is `disabled=true`**. Disabled controls are correctly not focusable. On `cc-members`
+(76 controls), `cc-hours-routing` (45), `account-notifications` (59) and `people-restore` (43)
+the counts exceed the 40-key walk, so those numbers are a limit of my method, not evidence.
+
 ## 7. Repo hygiene
 
 | # | Check | Result | Control | State |
