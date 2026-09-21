@@ -36,6 +36,11 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* The guard rails themselves (S0-6 and S0-8). These read and stub; no patch
+     script is executed and no host is contacted. */
+  for (const name of ['patch-guard-test.cjs', 'patch-script-defaults-test.cjs', 'deploy-guard-test.cjs']) {
+    run(process.execPath, [join(root, 'tests', name)]);
+  }
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

@@ -39,6 +39,8 @@
 # source - see F8 in docs/admin-audit-tracker.md.
 #
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 # 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
 # 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.
 HOSTS="${*:-mcm-api-new mcm-ucaas3 mcm-switch}"

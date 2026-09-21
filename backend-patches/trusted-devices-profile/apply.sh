@@ -9,6 +9,8 @@
 # the restart is whatever runs default-api on that box (pm2 assumed here;
 # on api3 systemctl is a stub that does nothing - see the memory notes).
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 TARGET="${1:?usage: apply.sh /path/to/default-api}"
 HERE="$(cd "$(dirname "$0")" && pwd)"

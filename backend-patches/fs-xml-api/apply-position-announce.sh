@@ -25,6 +25,8 @@
 #
 # REVERT: cp queue_media.py.bak-<stamp> back, systemctl restart fs-xml-api.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TARGET=/opt/fs-xml-api-1.2.5/queue_media.py
 STAMP=$(date +%Y%m%d-%H%M%S)
