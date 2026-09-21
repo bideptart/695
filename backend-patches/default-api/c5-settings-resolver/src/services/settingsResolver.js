@@ -335,7 +335,7 @@ const materialGreeting = (block) => {
    them are equal. The same trick `companyRuleFlags.canonical` uses. */
 const canonical = (value) => {
     if (value === undefined)
-        return " undefined";
+        return "\u0000undefined";
     if (value === null || typeof value !== "object")
         return JSON.stringify(value);
     if (Array.isArray(value))

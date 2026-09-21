@@ -355,7 +355,7 @@ const materialGreeting = (block: any): any => {
 /* Key-order-independent, so two blobs that differ only in how a form rebuilt
    them are equal. The same trick `companyRuleFlags.canonical` uses. */
 export const canonical = (value: any): string => {
-    if (value === undefined) return " undefined";
+    if (value === undefined) return "\u0000undefined";
     if (value === null || typeof value !== "object") return JSON.stringify(value);
     if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
     const keys = Object.keys(value).sort();
