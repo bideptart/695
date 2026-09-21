@@ -9,12 +9,26 @@ Every live md5 below was read **read-only from 181** (`104.194.8.181`,
 behind on that host. Every *produced* md5 was measured by running the real
 patchers against a **local replica** of those bytes on 215.
 
-> **RC2 PHASE 3.** Every chain except the two named at the end is now PROVEN,
-> hop by hop, forward and in exact reverse, by **`scripts/prove-deploy-chains.sh`**
-> — 201 checks, 0 failures, and the replica comes back byte-for-byte with
-> nothing installed left behind. **That script is what the owner's developer
-> re-runs on deploy day**, after re-reading 181 and re-cutting the pins per
-> `scripts/recut-pins-for-deploy-day.md`. It exits non-zero on any mismatch.
+> **RC2 PHASE 3/4.** Every chain except the two named at the end is PROVEN, hop
+> by hop, forward and in exact reverse, by **`scripts/prove-deploy-chains.sh`** —
+> **233 checks, 0 failures** as of phase 4, and the replica comes back
+> byte-for-byte with nothing installed left behind. **That script is what the
+> owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
+> the pins per `scripts/recut-pins-for-deploy-day.md`. It exits non-zero on any
+> mismatch.
+>
+> **Phase 4 added hop 41** (`person-office-transfer`, step 9b) and two printed
+> tables — the six files `contact-center-authz` pins, and `userRoute.js` — so the
+> md5s those packages are pinned to are re-measured on every run rather than
+> copied from here.
+>
+> **Phase 4 also found this script did not run on a fresh checkout of the
+> branch.** The `20260921T1806Z` read of 181 lays its files out as
+> `var/www/prod/.../dist/...`, which the bare `dist` rule in `.gitignore` hid, so
+> its 41 files were never committed and survived on one disk only. The script
+> read the empty glob as `.` and carried on. Both are fixed: the files are
+> committed and verified against the package's own `MD5SUMS`, and the script now
+> refuses when no dated read is present.
 
 The replica is built from two dated read-only copies of 181, both taken on
 21 Sep 2026 and neither overwriting an older one:
@@ -138,6 +152,7 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 38 | internal auth — **tenant-api REQUIRES** | `tenant-api middlewares/TenantAuthMiddleware.js` | `c705f617` | `95f00ee7` |
 | 39 | `crm-integration-api` owner scope | `crm dist/src/index.js` | `7039913a` | `19220599` |
 | 40 | `crm-integration-api` integration health | `crm dist/src/index.js` | `19220599` | `71004832` |
+| 41 | **`person-office-transfer` — step 9b, new in phase 4** | `routers/userRoute.js` | `2d113c9e` (after `account-people-truth`) | `d3813123` |
 
 Also proved in the same run: every dry run leaves the **whole-tree** fingerprint
 unchanged; `node --check` passes on every patched `.js`; the fully patched tree
@@ -267,7 +282,7 @@ hops 1–3.5 independently, and `scripts/prove-deploy-chains.sh` §5 runs it.
 
 ---
 
-## 2. `socket-api/dist/src/index.js` — NOT PROVEN in this release, and why
+## 2. `socket-api/dist/src/index.js` — first hop proven; e14/e15 V2 + call-control pending merge
 
 Live today `93518945…`, written at 14:03:35 by a session that is not this one,
 and **running** (pm2 started 0.27 s after the file).
@@ -291,9 +306,16 @@ refused exit 3, with a control that the same tree without it is accepted.
 `origin/audit/final-security-20260921`) bounced the hang-up fix as OPEN: a
 second browser-supplied uuid `b_leg_uuid`, an unstamped `extension`, an unread
 `tenant_proof` and the `remove-call-conf` event all still reach `uuid_kill`
-unproven. e14 and e15 are being revised on
-`security/hangup-tenant-proof-20260921`. **Pinning them today would pin bytes
-that are about to move**, so this chain is completed after that lane is final.
+unproven. The revised e14/e15 are final on
+`security/hangup-tenant-proof-20260921` (tip `3de48220`), but
+`security/call-control-tenant-proof-20260921` is extending the same edits, so
+the two merge together and **neither is in this release yet**. **Pinning these
+hops today would pin bytes that are about to move**, so this chain is completed
+after both lanes land.
+
+`contact-center-authz/patch_socket_monitor_authz.py` (hop 3) is the one patcher
+in that package RC2 phase 4 left unpinned, for the same reason. Its two
+default-api siblings and the shared rollback were brought to the standard.
 
 **Senders before requirers.** Step 8 must come after step 6 (default-api mints
 the claim). Without it every scope reads as nothing — noise in `report` mode,
@@ -302,7 +324,7 @@ and in `enforce` mode **it refuses every supervisor on the platform**.
 
 ---
 
-## 3. `/opt/esl-manager/lib/index.js` — NOT PROVEN, same reason
+## 3. `/opt/esl-manager/lib/index.js` — first hop proven; e15 V2 + call-control pending merge
 
 Live today `1d1c58dc…`, changed at 14:03:32. Whether it is running **cannot be
 settled**: systemd's `ActiveEnterTimestamp` is 14:03:32 and it is reported only

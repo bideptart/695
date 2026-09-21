@@ -4,10 +4,24 @@
 `origin/release/customer-account-rc1-20260921` @ `69847be1`
 **Assembled** 21 September 2026 on host **215** (this build machine).
 **Status: TESTED.** Not CONFIRMED, not MERGED, not DEPLOYED.
-**Phase 3** (this revision): every deploy chain replayed and proved, forward and
-in reverse, by `scripts/prove-deploy-chains.sh`; ten packages brought to the
-standard; `security/governed-writers-final-20260921` merged. What phase 3 did
-NOT do is in §7 (bundles) and §8.
+**Phase 3**: every deploy chain replayed and proved, forward and in reverse, by
+`scripts/prove-deploy-chains.sh`; ten packages brought to the standard;
+`security/governed-writers-final-20260921` merged.
+**Phase 4** (this revision): the last four packages brought to the standard;
+`person-office-transfer` placed in the order as step 9b; all eleven drifted
+`.patch`/twin pairs closed and `KNOWN_DRIFT` emptied; **all sixteen bundles made
+self-contained**, which closes §6.7. Phase 4 merged nothing. What it did NOT do
+is in §8.
+
+> **Phase 4 also found that the chain proof did not run on a fresh checkout.**
+> The `20260921T1806Z` read of 181 lays its files out as
+> `var/www/prod/.../dist/...`, and the bare `dist` rule in `.gitignore` meant
+> **none of its 41 files was ever committed** — they existed only as untracked
+> files on one disk, which is the failure mode this project has had before.
+> `scripts/prove-deploy-chains.sh` read the empty glob as `.` and carried on, so
+> it exited 1 with five CRM failures rather than saying why. Both are fixed: the
+> files are committed (all 43 verify against the package's own `MD5SUMS`) and the
+> script now refuses when no dated read is on the disk.
 
 ---
 
@@ -459,10 +473,10 @@ Three things that bite:
 6. **Where the real TypeScript source of the office-policy feature and the call
    router lives.** Fifteen files on 181 exist only as the deployed artefact.
    `backend-patches/default-api/rescued-dist-only-source/` is a backup, not a fix.
-7. **Ten of the sixteen source bundles are not self-contained.** They are
-   incremental against prerequisite commit `97553abac` (default-api) or
-   `3e4def95` (tenant-api). Both exist **only** in `/home/ucaas/UCAAS/mcm-repos`
-   on 215. If 215 were lost, those ten bundles could not be applied anywhere.
+7. ~~**Ten of the sixteen source bundles are not self-contained.**~~ **CLOSED in
+   phase 4.** All sixteen now verify as a complete history from an empty
+   repository; see §7. Nothing here depends on `97553abac` or `3e4def95` being
+   reachable any more, and the core gate checks it with two controls.
 
 ---
 
@@ -492,14 +506,28 @@ Nine packages were brought to the standard, and the changes are in
 | `default-api/patch_tenant_client_auth_header.py` | no rollback at all, no `node --check` | every candidate parses before any is written; two-phase rollback |
 | `switch/c4-*`, `switch/c13-*` | `--accept-md5 <hex> <file>` made the hex the target | proper flag parsing, both orders tested against today's bytes, pre-fix parser fails the test |
 
+### What phase 4 changed
+
+The four packages §7 listed as STILL FAILING are fixed. Each has a new
+`tests/lifecycle.test.cjs` in `npm run test:core`, and
+`scripts/prove-deploy-chains.sh` was re-run after every one of them.
+
+| Package | Was failing | Now |
+|---|---|---|
+| `c10-voicemail-access` | wrote two targets before it checked the third | **Two-phase both directions.** Phase one checks every target and builds every output in a PRIVATE temp tree outside the target, `node --check`ing each; nothing moves until all pass. Its case is the LAST target made foreign: exit 3 and the **whole-tree fingerprint unchanged**, with the untampered replica as the control. The pre-fix patcher was driven as a positive control and does exit 3 while leaving three markers on `mediaRoute.js`, a module installed and a manifest written |
+| `contact-center-authz` | **MD5**, **2PH** | Every target pinned to the md5 SET for its position, measured by replaying the order (`prove-deploy-chains.sh` prints the table). Refusal is **exit 3**, and it reads differently for the two mistakes: a later package's marker is **ORDERING** and names the package to roll back; a file that moved is **DRIFT** and asks for the pin re-cut by name. `rollback-queue-scope-guard.sh` verifies all seven targets — present, marked, backup readable and parsing — before restoring one |
+| `crm-integration-api` (both) | **MD5**, **2PH** | Both pinned to a SET of two measured positions, exit 3 otherwise. **Order-independence is now measured, not claimed**: both orders were run and both land on `71004832`. Both rollbacks check the backup is pre-patch, holds the control and parses **before** restoring, and the parse probe goes to a scratch `.js` name instead of beside the live bundle |
+| `person-office-transfer` | "not in any chain" | **It IS a deployable**, read from the code: a helper, a controller and one route. It stood down from a *different* file. It is now **step 9b**, LAST on `routers/userRoute.js` after `account-people-truth`, pinned to two measured positions, and replayed and rolled back in `prove-deploy-chains.sh` (`2d113c9e` → `d3813123`). Its README states the honest limit: **the route has no caller on any screen** |
+
+`node --check` reads the file EXTENSION, so a `.bak-<stamp>` backup fails it for a
+reason that has nothing to do with its syntax. Three rollbacks now copy the
+candidate to a `.js` name in a scratch directory first. That trap cost one
+debugging round in phase 4 and is written down here so it costs nobody another.
+
 ### STILL FAILING — listed, not fixed
 
 | Package | Fails | Why it was not done |
 |---|---|---|
-| `contact-center-authz` (four patchers) | **MD5**, **2PH** | Its three patchers still carry **no `EXPECTED_MD5` anywhere**, a missing target file is reported and skipped rather than refused, and `rollback-queue-scope-guard.sh` restores file by file rather than verifying all seven first. Its place in the chain **is** now proven (tenantRoute `37524bfa` → `2d69373d`, TenantController `11feac22` → `94401c96`) and its rollback runs in exact reverse in `scripts/prove-deploy-chains.sh`, but the package itself has not been rewritten |
-| `crm-integration-api` (both) | **MD5**, **2PH** | Order-independent, and both rollbacks now run and verify in the chain proof. The patchers still carry no pin |
-| `person-office-transfer` | **MD5**, **2PH**, **NH** | Stood down over `UserController.js` and hands its edit on by document. It is **not in any chain** and was not touched |
-| `c10-voicemail-access` | writes before it has checked every target | It refused on `tenantRoute.js` **after** it had already written `mediaRoute.js` and `SitePolicyController.js`. Its own message ("nothing was changed by the failing step") is true and misleading. Its `ACCEPTED` map is the best in the programme and the new positions are named, but the all-or-nothing rewrite was not attempted |
 | `c1-role-model` | **MD5** | **Confirmed: it ships no patchers at all.** `ls backend-patches/c1-role-model` is `default-api/ migrations/ sandbox/ tests/ README.md` — migrations, a sandbox harness and documents, and nothing to apply to a live tree. Its role migration is **sandbox only** and additionally requires the literal `--i-am-a-sandbox` token on argv. **Use `c1-guard-dist`'s step table as the operative order for that lane** |
 | `central-office-policy` | **MD5**, **2PH**, **RB** | **Not touched, on purpose.** It is already live on 181 (deployed 17 Sep) and is not this programme's. Recorded here only so it is not mistaken for done: it has **no automated rollback** — restore by hand from `.bak-central-office-policy-<stamp>` |
 | `fs-xml-api/c12-caller-id-name`, `c12-room-operators` | **MD5** at apply, **2PH** | Anchor-matched at apply; md5 verified only at rollback. Both are in the proven switch chain |
@@ -516,10 +544,8 @@ in this release and must never be added to one.
 |---|---|---|
 | `default-api/c4-office-policy-save` | **everything** | **It is not a deployable package.** It holds a proof harness, a `prove-the-controls-can-fail.sh` and a schema dump from 181. Nothing to apply. It should not appear in a deploy order and does not appear in one above |
 | `central-office-policy` | **MD5**, **2PH**, **RB** | Source-file copy, existence checks only, **no automated rollback** (restore by hand from `.bak-central-office-policy-<stamp>`). It predates the dist-patcher rule — and **it is the one package already live** (deployed 17 Sep) |
-| `contact-center-authz` (all four patchers) | **MD5**, **2PH** | **No `EXPECTED_MD5` anywhere.** Safety is backup + `node --check` + marker idempotence only |
-| `crm-integration-api` (both) | **MD5**, **2PH** | No pin; single-phase |
-| `person-office-transfer` | **MD5**, **2PH**, **NH** | Anchor-based, no whole-file pin; single-phase; hands a whole `UserController.update` edit to another lane by document |
-| `c7-delete-keeps-routing`, `c14-reserved-role-names` | **MD5** | Whole-file mismatch prints a **NOTE, not a refusal**. Only the anchor block is a hard pin |
+| `contact-center-authz` — **the fourth patcher only** | **MD5**, **2PH** | `patch_socket_monitor_authz.py` still carries no pin. It is the socket-api half, which waits on `security/hangup-tenant-proof-20260921` for the same reason e14/e15 do (§8), so pinning it today would pin bytes that are about to move. The two **default-api** patchers and the rollback are fixed |
+| ~~`c7-delete-keeps-routing`, `c14-reserved-role-names`~~ | — | **Corrected in phase 4's read of this table.** These two were fixed in phase 3 (whole-file mismatch is now a REFUSAL, exit 3, against a named set of chain positions, with an acceptance beside it) and the row above contradicted that. They belong in the passing list |
 | `fs-xml-api/c12-caller-id-name`, `c12-room-operators` | **MD5** at apply, **2PH** | Anchor-matched at apply; md5 only verified on rollback. **And their READMEs' post-md5s are wrong for the shipped chain order** — see `DEPLOY-CHAINS-RC2` §1 |
 | `c1-guard-dist` (socket-api and esl-manager steps) | **MD5** | Anchor-based, no pin, against two files another session rewrote on 181 today |
 | `c5-settings-resolver`, `c5-apply-scope`, `c1-settings-privilege` | **2PH** | Single-phase rollback |
@@ -533,49 +559,91 @@ in this release and must never be added to one.
 one hand step — the restart**; its bundled `patch-guard.sh` is byte-identical to
 the shared one), `c10-voicemail-levels`, `c10-voicemail-access`,
 `c6-governed-writers`, `switch/c14-switch-policy-parity`, `c12-service-half`
-(apart from NH), `d6-menu-delete-keeps-routing`, `d7-queue-delete-cleanup`.
+(apart from NH), `d6-menu-delete-keeps-routing`, `d7-queue-delete-cleanup`,
+`c7-delete-keeps-routing`, `c14-reserved-role-names`, and — **new in phase 4** —
+`contact-center-authz`'s two default-api patchers, both `crm-integration-api`
+patchers, and `person-office-transfer`.
 
 `c10-voicemail-access` is the model the rest should converge on: its `ACCEPTED`
 map names an md5 **per position in the chain**, with a sentence saying which
-predecessor produced it.
+predecessor produced it, and since phase 4 it is two-phase in both directions.
 
-### Bundles — STILL OPEN, and NOT attempted in phase 3
+### Bundles — CLOSED in phase 4
 
-`git bundle verify` on all 16: **6 complete, 10 incremental** against a
-prerequisite commit (see §6.7). `tests/bundle-twin-drift-test.cjs`, registered
-in the core gate, still finds **eleven `.patch`/`src/` twin pairs that have
-parted company** across six packages. They are carried in a dated `KNOWN_DRIFT`
-list that **fails the moment a pair is fixed and its line is not deleted**, so
-the list cannot outlive the problem.
+`git bundle verify` on all 16, **run from an empty `git init` repository**:
+**16 complete, 0 incremental**. `tests/bundle-twin-drift-test.cjs` finds **0
+drifted pairs across the 20 it compares**, and `KNOWN_DRIFT` is **empty**.
 
-**Phase 3 did not re-export any of them, and did not make any bundle
-self-contained.** The work is understood and unstarted: for each pair, take a
-worktree of the relevant service in `/home/ucaas/UCAAS/mcm-repos` (never the
-shared checkout's working tree), rebuild the lane's source branch from its
-existing bundle, commit the twin's current content, re-export with the
-prerequisite range included so `git bundle verify` says *complete history from a
-fresh clone*, re-export the `.patch`, delete that pair's `KNOWN_DRIFT` line and
-re-run the drift test. Phase 3's whole budget went to the chains, the package
-standard and the two lanes the coordinator landed mid-task. **Eleven pairs and
-ten incremental bundles remain OPEN.**
+**How the eleven pairs were closed.**
 
-Until that is done, §6.7 stands: if 215 were lost, ten of the sixteen bundles
-could not be applied anywhere, because prerequisites `97553abac` (default-api)
-and `3e4def95` (tenant-api) exist **only** in `/home/ucaas/UCAAS/mcm-repos` on
-this machine.
+*Nine pairs, five default-api packages* — re-exported from worktrees of
+`/home/ucaas/UCAAS/mcm-repos/default-api` on host 215. Each worktree was built by
+FETCHING the package's own existing bundle (never from a shared checkout's
+working tree), the twin's current content was committed on top, and the bundle
+re-exported with **no `^prerequisite` exclusion**.
+
+| Package | new tip | commits | bundle |
+|---|---|---|---|
+| `audit-outcome` | `cb5e3e3` | 45 | 2.1M complete |
+| `c14-reserved-role-names` | `c55a4ac` | 45 | 2.1M complete |
+| `c5-settings-resolver` | `392b51f` | 39 | 2.0M complete |
+| `c7-delete-keeps-routing` | `8c7ef54` | 44 | 2.1M complete |
+| `d7-queue-delete-cleanup` | `abaa069` | 47 | 2.1M complete |
+
+Each `.patch` is now **one squashed change against the prerequisite**
+(`97553abac`), restricted to the files that package ships a twin for. A
+`format-patch` of the whole range re-emits every intermediate commit, including
+lines a later commit replaced — which **is** the drift it was meant to fix.
+
+*Two pairs, `crm-integration-api` — **not real drift**.* That package ships the
+PRE-FIX copy as `CRMRepository.ts` and the twin as `CRMRepository.fixed.ts`, and
+its own test documents that (`FIXED_DEFAULT` / `PREFIX_DEFAULT`). `twinFor` was
+comparing the fix against the file the fix changes, so it could only ever report
+drift. The mapping is corrected. Its hand-written
+`CRMRepository.settings-owner-scope.patch` **had** fallen behind the fixed
+copy's wording and was regenerated from the two twins, keeping only the two
+hunks in `settings()` — the fixed copy does not carry lane E's
+integration-health change, so a whole-file diff would also ask for that to be
+removed. `git apply --check` passes against the pre-fix copy.
+
+**The last six incremental bundles** (`c10-voicemail-levels`, `c1-role-model`,
+both `c2-recordings-scope` halves, `api-guard-truth`, `c12-service-half`) were
+re-exported the same way, from default-api and tenant-api. Content is untouched:
+each re-export asserts the tip sha is the one the old bundle carried before it
+writes. None of the sixteen is near the ~50 MB ceiling — the largest is 2.4 MB —
+so none has to stay incremental and name a prerequisite that lives only on 215.
+
+The drift test now checks bundle completeness itself, from a `git init` scratch
+repository (a repository that already holds the prerequisite would pass either
+way), with two controls: a deliberately incremental bundle must be reported as
+not complete, and a complete bundle of the same repository must not.
+
+**§6.7 is closed.** No package depends on a prerequisite commit that exists only
+in `/home/ucaas/UCAAS/mcm-repos` on this machine.
+
+The mcm-repos worktrees were removed and every branch created in them deleted.
+`default-api`'s `git status --short` is byte-identical to the 155 lines recorded
+before the work began; `crm-integration-api` and `tenant-api` are unchanged.
 
 ---
 
 ## 8. WHAT THIS RELEASE CANDIDATE DOES NOT CLAIM
 
-- **`socket-api` and `esl-manager` are NOT proven end to end.** Their first hops
-  (e09, e10) are, on today's bytes, with pins and a refusal test. e14 and e15
-  are being revised on `security/hangup-tenant-proof-20260921` after the final
-  security audit bounced the hang-up fix as OPEN; pinning them today would pin
-  bytes that are about to move.
+- **`socket-api` and `esl-manager`: first hop proven; e14/e15 V2 + call-control
+  pending merge.** Their first hops (e09, e10) are proven on today's bytes, with
+  pins and a refusal test. The revised e14/e15 are final on
+  `security/hangup-tenant-proof-20260921` (tip `3de48220`), but
+  `security/call-control-tenant-proof-20260921` is extending the same edits, so
+  the two merge together and neither is in this branch. Pinning those hops today
+  would pin bytes that are about to move. **Phase 4 merged nothing.**
 - **The five unauthenticated write routes are OPEN.** Nothing here closes them.
-- **Eleven `.patch`/twin pairs are still drifted and ten bundles are still
-  incremental.** Not attempted in phase 3.
+  `security/unauth-write-routes-20260921` is still in flight and is **not** in
+  this branch; the coordinator merges it next.
+- **`person-office-transfer`'s route has no caller.** It is step 9b and it works,
+  but no screen calls it, so deploying it does not stop the edit drawer saying it
+  moved somebody. That is `HANDOVER-update-refusal.md`, and it is unwritten.
+- ~~Eleven `.patch`/twin pairs drifted and ten incremental bundles.~~ **Closed in
+  phase 4** — §7.
 - **Nothing is deployed.** Every md5 from 181 was read read-only, and three of
   the live files were written **today by a session that is not this one**. They
   will move again before deploy day. Re-run
