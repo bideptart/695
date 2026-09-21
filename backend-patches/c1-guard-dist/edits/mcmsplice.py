@@ -80,11 +80,21 @@ def node_check(path):
     return True, "parses"
 
 
-def manifest_path(root, spec):
+def manifest_path(root, spec, marker=None):
+    marker = marker or spec["marker"]
     if spec.get("target"):
-        return os.path.join(root, spec["target"]) + "." + spec["marker"] + ".manifest.json"
+        return os.path.join(root, spec["target"]) + "." + marker + ".manifest.json"
     first = spec["install"][0][0]
-    return os.path.join(root, first) + "." + spec["marker"] + ".manifest.json"
+    return os.path.join(root, first) + "." + marker + ".manifest.json"
+
+
+def rollback_markers(spec):
+    """This edit's own marker first, then the older generations it replaces.
+
+    Bumping V1 to V2 must not strand a box carrying V1: the V2 script has to be
+    able to reverse it. The marker a manifest was written under decides which
+    marker the file is checked for, never this spec's current one."""
+    return [spec["marker"]] + list(spec.get("rollback_markers") or [])
 
 
 # --------------------------------------------------------------- guard keys
@@ -295,14 +305,28 @@ def do_apply(root, pkg, spec):
 # ----------------------------------------------------------------- rollback
 
 def do_rollback(root, pkg, spec):
-    mpath = manifest_path(root, spec)
-    if not os.path.exists(mpath):
-        say("REFUSED", "no %s manifest under %s. This patcher did not write here." % (spec["marker"], root))
+    wanted = rollback_markers(spec)
+    mpath = None
+    for marker in wanted:
+        candidate = manifest_path(root, spec, marker)
+        if os.path.exists(candidate):
+            mpath = candidate
+            break
+    if mpath is None:
+        say("REFUSED", "no manifest under %s for any of: %s. This patcher did not write here."
+            % (root, ", ".join(wanted)))
         return EXIT_REFUSED
     manifest = json.load(open(mpath, encoding="utf8"))
-    if manifest.get("marker") != spec["marker"]:
-        say("REFUSED", "that manifest belongs to %r, not %r." % (manifest.get("marker"), spec["marker"]))
+    applied_marker = manifest.get("marker")
+    if applied_marker not in wanted:
+        say("REFUSED", "that manifest belongs to %r, which this patcher does not reverse." % applied_marker)
         return EXIT_REFUSED
+    if applied_marker != spec["marker"]:
+        say("PHASE 1", "reversing an EARLIER generation: the file carries %s, not %s"
+            % (applied_marker, spec["marker"]))
+    # Everything below checks the file for the marker the manifest was written
+    # under, never this spec's current one.
+    spec = dict(spec, marker=applied_marker)
 
     # ---- PHASE ONE: verify everything. Touch nothing. --------------------
     say("PHASE 1", "verifying every backup and every file before touching any of them")
