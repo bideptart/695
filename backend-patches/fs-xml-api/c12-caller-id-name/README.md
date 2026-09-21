@@ -4,6 +4,11 @@
 been installed, copied to, or run on 181. The patcher has been rehearsed
 against a byte-identical copy of the live file, taken read-only.
 
+> **The deploy order for EVERY C12 package is in one place:**
+> `backend-patches/default-api/c12-service-half/README.md`, §10. This package
+> is step 6 of it, and it must not go first: the switch reads columns that
+> nothing writes until default-api is installed at step 3.
+
 ## What is already on the switch
 
 `dialplan_service.py` on 181 already has a **location** caller-ID rule:

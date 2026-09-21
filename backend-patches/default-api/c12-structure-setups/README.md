@@ -4,6 +4,13 @@
 been run on 181 or on any other live host. No migration has touched a real
 database.
 
+> **The deploy order for EVERY C12 package is in one place:**
+> `backend-patches/default-api/c12-service-half/README.md`, §10. This package is
+> steps 1 and 2 of it — the two read-only reports, then these migrations — and
+> it must not be run on its own without reading that section, because rolling
+> the migration back after people have been given extensions through it loses
+> those extensions.
+
 ## What is in the bundle
 
 `c12-structure-setups.bundle` and `.patch` carry two commits on
