@@ -213,12 +213,22 @@ export const sourceTag = (
   return 'Not set';
 };
 
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/* Written out rather than left to `toLocaleDateString`, which answers
+   differently on the browser and under node depending on the machine's default
+   locale — so a sentence a test pins would pass here and read differently in
+   front of a customer. UTC for the same reason the rest of the platform stores
+   UTC: the date a rule was set is not a fact about the reader's clock. */
 const asDate = (when: string | null | undefined): string => {
   const raw = String(when ?? '').trim();
   if (!raw) return '';
   const parsed = new Date(raw);
   if (Number.isNaN(parsed.getTime())) return '';
-  return parsed.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  return `${parsed.getUTCDate()} ${MONTHS[parsed.getUTCMonth()]} ${parsed.getUTCFullYear()}`;
 };
 
 /**

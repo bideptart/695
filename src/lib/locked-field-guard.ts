@@ -59,10 +59,14 @@ export const asRecord = (value: unknown): Record<string, any> | null => {
   return isPlainObject(value) ? value : null;
 };
 
+/* `undefined`, not `null`, the moment the walk runs out of record. The two are
+   different instructions to `setPath` below — absent means "delete the key",
+   null means "write null" — and a failed read handing back `null` would write a
+   null into a record that simply had no such key. */
 const readPath = (source: any, path: string): any =>
   path === ''
     ? source
-    : path.split('.').reduce((value, key) => (value == null ? value : value[key]), source);
+    : path.split('.').reduce((value, key) => (value == null ? undefined : value[key]), source);
 
 /* Clones only the nodes along the path. `undefined` removes the leaf instead of
    writing it, so "the record had no such key" round-trips as itself. */
