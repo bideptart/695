@@ -78,19 +78,33 @@ module.exports = {
 `);
 put('default-api/services/TenantApiService.js.rigged', '');
 put('default-api/services/__rig.js', `
-let state = { reach: null, row: undefined, queueThrows: false };
+let state = { reach: null, row: undefined, queueThrows: false, company: undefined };
 module.exports = { get: () => state, set: (s) => { state = s; } };
 `);
 /* TenantApiService is a patched live file; the rig swaps only the transport. */
 put('default-api/services/TenantApiService.js', `
 const RIG = require('./__rig');
 class TenantApiService {}
+TenantApiService.asked = [];
 TenantApiService.callTenantApi = async (db, endpoint) => {
+  TenantApiService.asked.push({ db, endpoint });
   const row = RIG.get().row;
   if (row === undefined) throw new Error('tenant-api unreachable');
   return { data: { data: { found: !!row, row: row || null } } };
 };
 exports.TenantApiService = TenantApiService;
+`);
+/* The Company row the db-name resolver reads when req.auth carries none. The
+   ONLY way §9's controls can reach a row, so a control that goes 200 there
+   proves the real resolution ran rather than a stub handing the name over. */
+put('default-api/models/Company.js', `
+const RIG = require('../services/__rig');
+module.exports = { findOne: async () => {
+  const c = RIG.get().company;
+  if (c === 'throw') throw new Error('database down');
+  return c === undefined ? { uuid: 'x', db_name: 'mcm_resolved' } : c;
+} };
+module.exports.default = module.exports;
 `);
 put('default-api/services/AuditLogService.js', `
 const written = [];
@@ -100,7 +114,8 @@ module.exports.default = module.exports;
 
 const rigState = require(join(rig, 'default-api/services/__rig.js'));
 const auditLog = require(join(rig, 'default-api/services/AuditLogService.js'));
-const setRig = (over) => rigState.set(Object.assign({ reach: { unresolved: false, queues: [] }, row: null, queueThrows: false }, over));
+const setRig = (over) => rigState.set(Object.assign({ reach: { unresolved: false, queues: [] }, row: null, queueThrows: false, company: undefined }, over));
+const tenantApi = require(join(rig, 'default-api/services/TenantApiService.js')).TenantApiService;
 
 /* The guard and the decision module, required out of the PATCHED tree. */
 const guardModule = require(join(rig, 'default-api/middlewares/RecordingScopeGuard.js'));
@@ -402,6 +417,36 @@ async function pair(label, attack, control) {
     ok('8.2  CONTROL: both allow their own queue, for the same reason', [webOk.ok, webOk.reason], [runtimeOk.ok, runtimeOk.reason]);
     ok('8.3  both agree [] is not everything', [web.recordingQueueFilter([]), scopeModule.recordingQueueFilter([])], ['none', 'none']);
   }
+
+  /* ---------------------------------------------------------------- */
+  console.log('\n§9  the tenant database name is RESOLVED, not assumed');
+  /* ---------------------------------------------------------------- */
+  /* The voicemail lane reported that req.auth carries no db_name, which would
+     make every call-row lookup resolve to "" and refuse the ATTACK and the
+     CONTROL alike - and a guard that refuses everybody is indistinguishable
+     from one that works. Measured on 104.194.8.181, read-only, 21 Sep 2026:
+     middlewares/AuthMiddleware.js:223 merges the whole company row into
+     req.auth and :224 then dereferences company.db_name with NO optional
+     chaining, which would throw on every authenticated request if it were
+     absent; companies has 83 rows and 0 with a blank db_name (positive control:
+     83 with one). So the field IS set for a signed-in person. It is NOT set on
+     the guest/aiBot branch (:238). Either way the service now resolves it the
+     way MediaController.js:395 and TenantController.js:51 already do live.
+     The actors below carry NO db_name, so the Company lookup is the only way
+     any row can be reached. */
+  const noDbB = { uuid: 'agB', company_uuid: COMPANY, extension: '3002', roles: 'AGENT' };
+  const noDbSup = { uuid: 'supA', company_uuid: COMPANY, extension: '2001', roles: 'AGENT' };
+  tenantApi.asked.length = 0;
+  const resolvedControl = await fetchRecording(noDbB, 'b.wav', { row: bOwnRow, reach: { unresolved: false, queues: [] } });
+  isTrue('9.1  CONTROL: with no db_name on the session, your own recording still opens',
+    resolvedControl.code === 200 || resolvedControl.code === 302);
+  ok('9.2  and the lookup really went to the RESOLVED database name', (tenantApi.asked[0] || {}).db, 'mcm_resolved');
+  ok('9.3  ATTACK: the same kind of session reaching another queue is still refused',
+    (await fetchRecording(noDbSup, 'x.wav', { row: supportRow, reach: { unresolved: false, queues: [SALES] } })).code, 403);
+  ok('9.4  a Company lookup that throws refuses, it does not open the door',
+    (await fetchRecording({ uuid: 'z', company_uuid: 'no-such', extension: '3002', roles: 'AGENT' }, 'b.wav', { row: bOwnRow, company: 'throw' })).code, 403);
+  ok('9.5  a company with no db_name refuses too',
+    (await fetchRecording({ uuid: 'z2', company_uuid: 'blank-db', extension: '3002', roles: 'AGENT' }, 'b.wav', { row: bOwnRow, company: { uuid: 'x', db_name: '' } })).code, 403);
 
   rmSync(scratch, { recursive: true, force: true });
   console.log(`\n${checks} checks, ${failed} failed`);

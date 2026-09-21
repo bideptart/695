@@ -10,16 +10,26 @@
  * Connection comes from the environment, never from a file on a live host:
  *   MCM_DB_HOST MCM_DB_PORT MCM_DB_USER MCM_DB_PASS MCM_DB_NAME
  *
- * THREE INDEPENDENT REFUSALS guard the live database. Each one can refuse on its own and
- * none of them can satisfy another, so they cannot collapse into one on a loopback address:
+ * THREE INDEPENDENT REFUSALS guard the live database:
  *   1. the target host is RESOLVED, and refused if it is a live name or resolves to a live IP
  *   2. the schema name is refused if it is a live one, with no override of any kind
  *   3. --apply requires the --i-am-a-sandbox token on the command line, which no variable can set
+ *
+ * WHAT HOLDS ON A LOOPBACK ADDRESS, exactly (N-5). Run ON 104.194.8.181 itself with the app's
+ * own MCM_DB_HOST=127.0.0.1, guard 1 is satisfied for free: 127.0.0.1 is neither a live name
+ * nor a live IP, so it refuses nothing. TWO of the three still bite there - guard 2 refuses
+ * the live schema name and guard 3 refuses --apply without the argv token. Off loopback all
+ * three bite. Do not read "three" as three everywhere.
+ *
+ * WHERE FINGERPRINT FILES GO (N-6). --out= defaults to a fresh directory under the system
+ * temp dir, never the caller's working directory, and a DRY RUN writes no fingerprint file
+ * at all. Only --fingerprint and --apply write one, and both print the path.
  */
 
 const { spawnSync } = require('node:child_process');
-const { readFileSync, writeFileSync, existsSync, statSync } = require('node:fs');
+const { readFileSync, writeFileSync, existsSync, statSync, mkdtempSync } = require('node:fs');
 const { join } = require('node:path');
+const { tmpdir } = require('node:os');
 const { createHash } = require('node:crypto');
 const net = require('node:net');
 const dns = require('node:dns').promises;
@@ -31,7 +41,14 @@ const REVERSE = has('--reverse');
 const SANDBOX_TOKEN = has('--i-am-a-sandbox');
 const FINGERPRINT_ONLY = has('--fingerprint');
 const ONLY = (argv.find((a) => a.startsWith('--only=')) || '--only=').slice(7);
-const OUT_DIR = (argv.find((a) => a.startsWith('--out=')) || '--out=.').slice(6);
+const OUT_ARG = (argv.find((a) => a.startsWith('--out=')) || '').slice(6);
+// N-6: never the caller's working directory. A repository is not a scratch area.
+let outDirMade = '';
+const outDir = () => {
+  if (OUT_ARG) return OUT_ARG;
+  if (!outDirMade) outDirMade = mkdtempSync(join(tmpdir(), 'mcm-c1-migrate-'));
+  return outDirMade;
+};
 
 const cfg = {
   host: process.env.MCM_DB_HOST || '127.0.0.1',
@@ -165,7 +182,7 @@ async function main() {
   console.log(`fingerprint BEFORE  ${before.length} people, digest ${digest(before)}, effective ${digest(effOf(before))}`);
 
   if (FINGERPRINT_ONLY) {
-    const file = join(OUT_DIR, 'fingerprint-before.txt');
+    const file = join(outDir(), 'fingerprint-before.txt');
     writeFingerprint(file, before);
     console.log(`written    ${file}`);
     process.exit(0);
@@ -182,7 +199,7 @@ async function main() {
     for (const s of steps) console.log(`would run  ${s}`);
     console.log(`\nTo run it for real add --apply --i-am-a-sandbox. To see what it would do to each person,`);
     console.log(`run --fingerprint before and after and diff the two files.\n`);
-    writeFingerprint(join(OUT_DIR, 'fingerprint-before.txt'), before);
+    // N-6: a dry run writes nothing anywhere. --fingerprint is the way to get the file.
     process.exit(0);
   }
 
@@ -194,8 +211,11 @@ async function main() {
 
   const after = fingerprint();
   console.log(`fingerprint AFTER   ${after.length} people, digest ${digest(after)}, effective ${digest(effOf(after))}`);
-  writeFingerprint(join(OUT_DIR, 'fingerprint-before.txt'), before);
-  writeFingerprint(join(OUT_DIR, 'fingerprint-after.txt'), after);
+  const dir = outDir();
+  writeFingerprint(join(dir, 'fingerprint-before.txt'), before);
+  writeFingerprint(join(dir, 'fingerprint-after.txt'), after);
+  console.log(`written    ${join(dir, 'fingerprint-before.txt')}`);
+  console.log(`written    ${join(dir, 'fingerprint-after.txt')}`);
 
   const moved = diff(before, after);
   const effMoved = diff(effOf(before), effOf(after));
@@ -206,7 +226,7 @@ async function main() {
     if (row.before) console.log(`     was  ${row.before}`);
     if (row.after) console.log(`     now  ${row.after}`);
   }
-  if (moved.length > 40) console.log(`  ... and ${moved.length - 40} more, in fingerprint-after.txt`);
+  if (moved.length > 40) console.log(`  ... and ${moved.length - 40} more, in ${join(dir, 'fingerprint-after.txt')}`);
   console.log('');
 }
 

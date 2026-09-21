@@ -98,20 +98,39 @@ function recordingRowFor(CallsHistory, fileName, sq) {
             "forward_type", "forward_value", "members", "is_voicemail", "recording_file",
         ],
     })
-        .then(function (row) {
-            if (!row) return null;
-            var v = row.dataValues || row;
-            return {
-                sipcall_id: str(v.sipcall_id),
-                accountcode: str(v.accountcode),
-                extension: str(v.extension),
-                destination_number: str(v.destination_number),
-                forward_type: str(v.forward_type),
-                forward_value: str(v.forward_value),
-                members: v.members === null || v.members === undefined ? "" : String(v.members),
-                is_voicemail: Number(v.is_voicemail) === 1 ? 1 : 0,
-            };
-        })
+        .then(function (row) { return row ? shapeRow(row) : null; })
+        .catch(function () { return undefined; });
+}
+
+/* One shape for both lookups: the binding facts the decision reads, and
+   nothing else. No audio, no URL, no caller details. */
+function shapeRow(row) {
+    var v = row.dataValues || row;
+    return {
+        sipcall_id: str(v.sipcall_id),
+        accountcode: str(v.accountcode),
+        extension: str(v.extension),
+        destination_number: str(v.destination_number),
+        forward_type: str(v.forward_type),
+        forward_value: str(v.forward_value),
+        members: v.members === null || v.members === undefined ? "" : String(v.members),
+        is_voicemail: Number(v.is_voicemail) === 1 ? 1 : 0,
+    };
+}
+
+/* The SAME lookup, asked by call uuid instead of by file name. The AI recap
+   endpoints name a call, not a file; the row that decides is the same row. */
+function recordingRowForCall(CallsHistory, callUuid) {
+    var uuid = str(callUuid);
+    if (!CallsHistory || !uuid) return Promise.resolve(undefined);
+    return CallsHistory.findOne({
+        where: { sipcall_id: uuid },
+        attributes: [
+            "sipcall_id", "accountcode", "extension", "destination_number",
+            "forward_type", "forward_value", "members", "is_voicemail", "recording_file",
+        ],
+    })
+        .then(function (row) { return row ? shapeRow(row) : null; })
         .catch(function () { return undefined; });
 }
 
@@ -164,6 +183,7 @@ module.exports = {
     listWhereFor: listWhereFor,
     listScopeSummary: listScopeSummary,
     recordingRowFor: recordingRowFor,
+    recordingRowForCall: recordingRowForCall,
     guardRow: guardRow,
     applyMode: applyMode,
     scope: scope,

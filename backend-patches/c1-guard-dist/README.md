@@ -55,6 +55,22 @@ has a positive control of the same shape, in the same file.
 | `record_rejections` is read by nothing | `record_rejections` **0** in `middlewares/AuditTrail.js`; `helpers/auditOutcome.js` **absent**; `outcome` **0** in `services/AuditLogService.js` | `PEOPLE_RULES` **3**; `company_audit_logs` **8** in `AuditLogService.js` |
 | MA-4's replacement route exists | `POST /sign-out/:uuid` behind `RequireAdminRole` + `RequireInScope("person.signout")` at `routers/personStateRoute.js:23` | `POST /suspend/:uuid` at `:20`, same shape |
 
+**The socket-api and esl-manager bytes MOVED on 21 September at 14:03 UTC**,
+after the rows above were measured: another lane applied a conference-control
+patch to both and left its own backups, `index.js.bak-confctl-20260921-140335`
+(99,729 bytes) and `index.js.bak-confctl-20260921-140332` (215,054 bytes) —
+exactly the sizes of the replicas pinned above, so the pinned bytes are what
+that lane started from. What is running now is in `live-bytes/20260921-1403/`:
+
+| file | pinned replica | running on 181, 21 Sep 15:1x |
+|---|---|---|
+| `socket-api/dist/src/index.js` | `89a61bd6…5df0`, 99,729 B | `93518945669af4363c6c261adae54400`, 100,560 B |
+| `/opt/esl-manager/lib/index.js` | `b32471af…7cc8`, 215,054 B | `1d1c58dc0c1da978fae1f559970d5753`, 217,738 B |
+
+Every anchor the monitoring and hang-up edits use occurs the **same number of
+times in both copies**, so the older patchers still apply; the hang-up pair
+pins **both** chain bases by md5 and refuses anything else.
+
 `live-bytes/MD5SUMS` records every byte read. `live-bytes/DEPENDENCIES-ON-181.txt`
 records the files the patched code reaches for that this package does not
 mirror, with their md5s and the two ABSENT rows.
@@ -119,7 +135,16 @@ Two rules decide this order.
 | **8** | `apply-socket-monitor-scope.sh` | 181, **socket-api** | **After default-api, never before.** Without step 6 every scope reads as nothing: in report mode that is noise in the log, in enforce mode it refuses every supervisor on the platform. Ships in **report** mode. Restart socket-api |
 | **9** | Watch `grep 'would-refuse' `socket-api's log under real traffic for a full working day | 181 | The whole point of report mode. A jump means somebody's real job is wider than their membership row says, and that must be seen before it refuses them |
 | **10** | `MONITOR_SCOPE_ENFORCE=enforce`, restart socket-api | 181 | The step that actually refuses. Touches no file, and is undone by unsetting it |
-| **11** | **NOT BUILT.** esl-manager must intersect `allowed_queue_uuids` with the queue it reads off the channel | 181, `/opt/esl-manager/lib/index.js` | See §6.1. This is a **systemd** service — `esl-manager.service`, `ExecStart=/usr/bin/node /opt/esl-manager/lib/index.js`, `WorkingDirectory=/opt/esl-manager`. It is **NOT under pm2**; `pm2 restart` will not touch it and `pm2 list` will not show it. Use `systemctl restart esl-manager` |
+| **11** | `apply-esl-monitor-reach.sh` | 181, **esl-manager** | **The switch half, and it goes LAST.** It intersects `allowed_queue_uuids` with the queue it reads off the channel. Ships in **report** mode. Without step 8 every request arrives with no reach at all: in report mode that is a log line per monitor action, in enforce mode it refuses everybody. This is a **systemd** service — `esl-manager.service`, `ExecStart=/usr/bin/node /opt/esl-manager/lib/index.js`, `WorkingDirectory=/opt/esl-manager`. It is **NOT under pm2**; `pm2 restart` will not touch it and `pm2 list` will not show it. Use `systemctl restart esl-manager` |
+| **12** | Watch `journalctl -u esl-manager \| grep monitor-queue` under real traffic for a full working day | 181 | The same discipline as step 9, for the half that actually refuses. A `would-refuse` with reason `no-reach-on-request` means step 8 is not live; any other reason means somebody's real job is wider than their membership row says |
+| **13** | `MONITOR_QUEUE_ENFORCE=enforce` on esl-manager, `systemctl restart esl-manager` | 181 | The step that makes the switch refuse. There is **no drop-in today** (`/etc/systemd/system/esl-manager.service.d/` does not exist, measured 21 Sep), so this means creating one. Touches no application file, and is undone by removing it |
+
+| **14** | `apply-socket-hangup-identity.sh` | 181, **socket-api** | **The hang-up pair, carrier first.** It CHAINS ON step 8 and refuses any other base by md5, exit 3. It stamps the verified tenant, the requester and step 8's minted reach on EVERY `call-hangup`, not only when the browser set `rescue`. Additive fields only; nothing existing is dropped, and the rescue branch is left exactly as it is. Ships with `HANGUP_IDENTITY_ENFORCE` unset, so it can refuse nothing. Restart socket-api |
+| **15** | `apply-esl-hangup-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last.** It CHAINS ON step 11 and refuses any other base by md5, exit 3. Before `uuid_kill` it reads the target channel's `sip_h_X-Domain` and compares it with the stamped tenant. Ships in **report**: `HANGUP_TENANT_ENFORCE` unset and `MONITOR_QUEUE_ENFORCE` whatever step 13 left it. SYSTEMD: `systemctl restart esl-manager` |
+| **16** | Watch `journalctl -u esl-manager \| grep hangup-tenant` for a full working day of real traffic | 181 | **ZERO false positives before any flip.** A `no-tenant-on-request` means step 14 is not live. A `channel-unreadable` means the call was on a FreeSWITCH this esl-manager cannot query — real traffic measured 21 Sep was all `fsServer:"127.0.0.1"`, so any other value is new information. A `tenant-mismatch` in report mode is the defect this lane exists for, happening for real |
+| **17** | `HANGUP_TENANT_ENFORCE=enforce` on esl-manager, `systemctl restart esl-manager` | 181 | **Tenant first, reach later.** This is the half that is never a policy choice: no signed-in person of one company may end another company's call. Touches no application file and is undone by removing the drop-in |
+| **18** | Keep watching for a second working day, now for `gate":"MONITOR_QUEUE_ENFORCE` lines | 181 | The reach half is the one that can be wrong about somebody's real job. `not-a-queue-call` on a direct extension-to-extension call is expected and is why this step is separate |
+| **19** | `MONITOR_QUEUE_ENFORCE=enforce` (if step 13 has not already set it), `systemctl restart esl-manager` | 181 | The step that stops a supervisor ending a call in a contact centre that is not theirs. **Check first** that the agent's own web phone still ends its own call — it uses a SIP BYE and does not come through here at all, so it is the control that proves a refusal is the guard and not an outage |
 
 `MONITOR_SCOPE_MAX_AGE_SECONDS` (default 30, floor 5) bounds how long a minted
 claim may be acted on. socket-api re-calls `socket-verify` once the claim it
@@ -130,6 +155,11 @@ within the max age rather than at the end of the token's life.
 
 | Undo | How |
 |---|---|
+| 19 / 17 | remove the `MONITOR_QUEUE_ENFORCE` / `HANGUP_TENANT_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
+| 15 | `apply-esl-hangup-tenant.sh --rollback`, `systemctl restart esl-manager` |
+| 14 | `apply-socket-hangup-identity.sh --rollback`, restart socket-api |
+| 13 | remove the `MONITOR_QUEUE_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
+| 11 | `apply-esl-monitor-reach.sh --rollback`, `systemctl restart esl-manager` |
 | 10 | unset `MONITOR_SCOPE_ENFORCE`, restart socket-api. **Touches no file** |
 | 8 | `apply-socket-monitor-scope.sh --rollback`, restart socket-api |
 | 7 | `apply-auth-logout-self-only.sh --rollback` |
@@ -191,61 +221,68 @@ order, with the switch still on report, run #12. It must return **200** and
 write a `would-refuse` line. If it already 403s in report mode, something other
 than this guard is refusing.
 
+### The two-handset pairs for step 11 — the only proof the switch half works
+
+Steps 1–16 are HTTP and socket; none of them proves what the **switch** does.
+That needs real audio on real handsets, in a **disposable company**, and it is
+**NOT fired here**.
+
+Set up two live queue calls at the same time: a customer talking to **G** in
+SALES, and a customer talking to **T** in SUPPORT. Note both call uuids from
+the live-calls board. **S** supervises SALES only.
+
+| # | Do this | Expect |
+|---|---|---|
+| A | **CONTROL, before `MONITOR_QUEUE_ENFORCE` is set.** As **S**, listen to **T**'s SUPPORT call | Audio connects, **and** `journalctl -u esl-manager` shows one `{"kind":"monitor-queue","decision":"would-refuse","reason":"queue-not-in-reach"}`. If it refuses in report mode, something other than this guard is refusing |
+| B | Set `MONITOR_QUEUE_ENFORCE=enforce`, `systemctl restart esl-manager`. As **S**, listen to **G**'s SALES call | **Audio connects.** This is the control that matters most — a guard that refuses everybody looks identical to a guard that works |
+| C | As **S**, same button, same moment, **T**'s SUPPORT call | No audio. The screen says "You can only listen to calls in the contact centres you look after." One `"decision":"refused"` line |
+| D | Repeat B and C for **whisper**, **barge** and **takeover** | Same pair each time — all four modes go through the one guard |
+| E | **CONTROL** as **O** (owner, reach `null`): **T**'s SUPPORT call | Audio connects. Proves `null` still means every contact centre |
+| F | **CONTROL**: a direct extension-to-extension call between two colleagues, as **O** | Audio connects. As **S**, the same call: refused, reason `not-a-queue-call` |
+| G | **CONTROL** as **G** (an agent, reach `[]`): **G** tries to listen to a colleague | Refused, reason `reach-empty` |
+| H | Both queue ids must be real **24-hex ObjectIds** | A dashed uuid is dropped by the id check and **both** halves refuse, which reads as a working guard and proves nothing. Check the ids first |
+
+**CDR:** rows must be written for the calls in B and C alike — the refusal in C
+must not disturb the underlying call, and the two customers must hear nothing
+change. Confirm both calls are still up after C.
+
+### The hang-up pairs — TWO disposable companies, two handsets
+
+The cross-company half cannot be proved inside one company. Use **two**
+disposable companies with their own test accounts, and delete them afterwards.
+Never use a real customer's call.
+
+Set up: company **A** with contact centres SALES and SUPPORT, agent **G** in
+SALES, agent **T** in SUPPORT, supervisor **S** over SALES only, owner **O**.
+Company **B** with agent **X**. One live call in A on **G**'s handset, one live
+call in B on **X**'s handset, at the same time. Note both call uuids from each
+company's own live-calls board.
+
+| # | Do this | Expect |
+|---|---|---|
+| A1 | **CONTROL, FIRST, before anything is enforced.** As **G**, end your own call from the web phone's red button | The call ends. This is the control that matters most, and it must be run before and after every flip. It does not even use this path — it is a SIP BYE — so if it ever stops working, the cause is not this guard |
+| A2 | **CONTROL.** As **S**, end **G**'s SALES call from the live-calls board | The call ends, and `journalctl -u esl-manager \| grep hangup-tenant` writes **nothing**: S is in reach, so there is no line at all |
+| A3 | As **T** (an agent, reach `[]`), end **G**'s call from whatever board T can see | In report: it ends, and one `{"kind":"hangup-tenant","decision":"would-refuse","reason":"reach-empty"}`. After step 19: it does NOT end, `"decision":"refused"`, and G's customer hears nothing change |
+| A4 | As **S**, end **T**'s SUPPORT call | In report: it ends, one `would-refuse` with `"reason":"queue-not-in-reach"`. After step 19: refused |
+| A5 | **CONTROL** as **O** (reach `null`), end **T**'s SUPPORT call | It ends, in every mode. An owner who cannot end a call means the guard is refusing everybody |
+| B1 | **THE CROSS-COMPANY PAIR.** Signed in as **S** of company A, send `call-hangup` with **X**'s call uuid from company B | In report: one `{"decision":"would-refuse","reason":"tenant-mismatch","gate":"HANGUP_TENANT_ENFORCE"}` **and the call in B ends** — that is the defect, seen happening. After step 17: `"decision":"refused"`, **and X's call is still up and audible** |
+| B2 | **CONTROL, in the same minute as B1.** As **B**'s own supervisor, end **X**'s call | It ends. Without this the refusal in B1 proves only that something refused |
+| C | **CDR.** Pull the call records for every call above | A row for each real call, with its true duration. The refusals in A3, A4 and B1 must leave the underlying call's CDR exactly as an ordinary hang-up would — a refused hang-up writes **no** CDR of its own, because no call ended |
+| D | Repeat A1 after every flip | Still ends. An agent who cannot end their own call is the outage this whole design is shaped around |
+
+**The negative control for the whole exercise.** Before step 17, run B1. It must
+still END the call in B and write a `would-refuse` line. If the call in B is
+already refused while `HANGUP_TENANT_ENFORCE` is unset, something other than
+this guard is refusing it, and nothing below can be read.
+
 ---
 
 ## 6 · What this package does NOT close
 
 Stated plainly so nobody reads a gap as a fix.
 
-1. **The switch still checks no role and no queue, and this package does not
-   change that.** `MonitorController.monitorCall` in `/opt/esl-manager/lib/index.js`
-   (md5 `b32471afe45c1d8a20d3d6c269627cc8`, read from 181) proves the tenant
-   domain off the channel and refuses you your own call — and reads no role and
-   no queue. Step 8 forwards `allowed_queue_uuids` for it to intersect;
-   **nothing reads that field yet.** No patcher for esl-manager is shipped
-   here, deliberately: neither bundle carries any esl-manager source, the
-   deployed file is a 215 KB single-line minified webpack bundle, and writing a
-   queue-intersection against it by guessing how the queue is read off the
-   channel is exactly how this project has produced inert controls before. The
-   live bytes are in `live-bytes/esl-manager/` with their md5. **This is a
-   hand-off to the VoIP Engineer**, who owns the switch layer, and until it is
-   built, step 10 narrows who may *ask* and not what the switch will *do*.
-
-   ### The contract that patcher must meet — and a field-name clash to settle first
-
-   **There is already an esl-manager patcher in the tree**:
-   `backend-patches/contact-center-authz/patch_esl_monitor_queue.py`, marker
-   `MCM_MONITOR_QUEUE_V1`, from the S-3 correction. It does the intersection
-   this step needs. **It does not read the field this lane sends.** Measured,
-   not assumed:
-
-   | | field on the NATS payload | set / read by |
-   |---|---|---|
-   | this lane sends | `data.allowed_queue_uuids` | `edits/e09_socket_monitor_scope.py:114` |
-   | S-3 reads | `data.monitor_scope.queue_uuids` | `patch_esl_monitor_queue.py:145` (`const mcmReach=mcmScope.queue_uuids`, where `mcmScope=data&&data.monitor_scope`) |
-
-   As they stand, S-3's guard takes its `!mcmScope` branch and **refuses every
-   monitor request**, because the object it looks for is never sent. The
-   release-candidate phase must reconcile the two — by making socket-api send
-   `data.monitor_scope = { may_monitor, queue_uuids }` as well as (or instead
-   of) `allowed_queue_uuids`, or by re-pointing S-3's read. Whichever is
-   chosen, **the deployed pair must be tested together**; either half alone is
-   either inert or a total refusal.
-
-   The value contract, whatever the field ends up being called:
-
-   | value | meaning | what the switch must do |
-   |---|---|---|
-   | `null` | every contact centre (account owner / company-wide admin) | no queue filter — but the caller still passes every other check |
-   | `[]` | **none** | refuse, always. `[]` must NEVER be read as "no filter" |
-   | `[ids]` | those contact centres, 24-hex ObjectIds | resolve the call's queue off the channel (`uuid_getvar … cc_queue_id`) and refuse unless it is in the list |
-
-   `null` and `[]` are different values and must stay different all the way
-   down. Reading `[]` as "no filter" is the exact shape of bug that turns a
-   narrowing into a widening. S-3's `if(Array.isArray(mcmReach))` already gets
-   this right: `null` skips the filter, `[]` is an array that matches nothing.
-   A refusal must also cost no channel — S-3 places its check after the tenant
-   proof and before anything is originated, which is the right place.
+1. **The switch half is now BUILT — see §6.1 — but it is not deployed and
+   nothing here is live.** Everything else in this list still stands.
 2. **`record_rejections` is correct and inert.** Nothing on 181 reads it: the
    helper that consumes it is absent and `AuditLogService` has no `outcome`
    column. The whole `MCM_AUDIT_OUTCOME_V1` chain — `helpers/auditOutcome.js`,
@@ -267,6 +304,159 @@ Stated plainly so nobody reads a gap as a fix.
 
 ---
 
+## 6.1 · The monitoring wire contract, written down once
+
+This is the only place it is defined. Every half is built against this table
+and nothing else.
+
+**The field is `data.allowed_queue_uuids`, on the `callcenter.monitor` NATS
+payload.** It is minted by default-api at `POST /socket-verify` from the
+caller's resolved role and membership rows, carried by socket-api, and never
+touched by the browser — the same trust chain `domain` already uses.
+
+| value | meaning | what esl-manager does |
+|---|---|---|
+| **absent** (key not present) | the carrier half is not deployed | **refuse** — `no-reach-on-request`. In report mode: log and allow |
+| **`null`** | every contact centre in this tenant (account owner, company-wide admin) | no queue filter. The caller still passes every other check |
+| **`[]`** | **none** — and this is how `may_monitor: false` arrives | **refuse, always.** `[]` is NEVER read as "no filter" |
+| **`[ids]`** | those contact centres, 24-hex ObjectIds | read `cc_queue_id` off the **live channel** and refuse unless it is in the list |
+
+`null` and `[]` are different values and stay different all the way down.
+Reading `[]` as "no filter" is the exact shape of bug that turns a narrowing
+into a widening, so it has its own test and its own control.
+
+`data.monitor_scope_enforced` also rides along. It is **informational only**:
+esl-manager has its own switch and never takes the upstream's word for whether
+to enforce.
+
+### Why this field and not S-3's `data.monitor_scope`
+
+The two halves did not meet. Measured, not assumed: `edits/e09_socket_monitor_scope.py:114`
+always assigns `data.allowed_queue_uuids`, and S-3's
+`patch_esl_monitor_queue.py` read `data.monitor_scope`, which nothing sends —
+so its fail-closed branch would have **refused every monitor request on the
+platform**. The reader was moved to the sender, not the other way round:
+
+1. socket-api is the newer, **audited** half. Its live bytes are md5-pinned and
+   its whole lifecycle exercised. Re-deriving anchors inside 99,729 bytes of
+   eval-wrapped webpack to add a redundant field buys no security.
+2. `may_monitor: false` is **already** encoded, in the safe direction, as `[]`.
+   A separate boolean would be a second source of truth for one decision, and
+   when `may_monitor: true` meets `queue_uuids: []` somebody has to pick a
+   winner. That is how a narrowing becomes a widening.
+3. `undefined` and `null` survive JSON distinctly (`JSON.stringify` omits an
+   undefined key), so "field missing → fail closed" needs no boolean.
+4. S-3's `monitor_scope` also carried `system_role`. The switch must not decide
+   on a role: that belongs at the minter, where the role is resolved.
+
+`patch_esl_monitor_queue.py` is **retired** — see
+`backend-patches/contact-center-authz/RETIRED-patch_esl_monitor_queue.md`.
+There is now exactly one esl-manager patcher, and `apply-esl-monitor-reach.sh`
+**refuses with exit 3** if it finds `MCM_MONITOR_QUEUE_V1` on the bundle, so the
+two can never both be applied.
+
+### The queue comes off the live channel, never from the browser
+
+`uuid_getvar <target> cc_queue_id`, beside the `sip_h_X-Domain` tenant proof,
+for the same reason: esl-manager is the only participant that can read the
+truth of the target channel instead of a claim about it. The browser names a
+call uuid or an extension and never a queue.
+
+The check sits **after** the tenant proof and **before** anything is
+originated, so a refusal costs one `uuid_getvar` and never a channel. Both
+entry points — the `callcenter.monitor` request/reply and the
+`case "call-monitor"` on the ESL event stream — call `monitorCall(data)`, so
+one guard covers both. That ordering is asserted by byte offset in
+`backend-patches/contact-center-authz/tests/verify-monitor-queue-chain.sh`
+and behaviourally (nothing originated on a refusal) in the harness.
+
+### Report then enforce
+
+`MONITOR_QUEUE_ENFORCE`, default **report**. Anything but the exact word
+`enforce` logs one `would-refuse` line and lets the request through. A wrong
+refusal here is a supervisor who cannot listen to their own contact centre, so
+it ships in report and step 13 is the step that refuses.
+
+It is deliberately **not** the same variable as socket-api's
+`MONITOR_SCOPE_ENFORCE`: two processes, two unit files, and the order needs
+them flipped independently.
+
+### Either half alone must be safe — and both are, by test
+
+| | what happens | test |
+|---|---|---|
+| old socket-api + **new** esl-manager | no field on the payload; report mode allows everybody and writes one `would-refuse` line each time | §13 of `exercise/verify-esl-monitor-reach.cjs` |
+| **new** socket-api + old esl-manager | the extra field is simply ignored. Not fatal — and that is also the finding: today the switch checks no queue at all | §13, run against the unpatched live bytes |
+
+### What this does NOT cover
+
+- socket-api's `POST /api/v1/monitor-call` (behind `InternalServerCall`,
+  internal hosts only) publishes to `callcenter.monitor` from a request body
+  and sets no reach. Under enforce it is refused as `no-reach-on-request`,
+  which is fail-closed and correct, **and it will stop that route working**.
+  Measured on 181 on 21 Sep: `monitor-call` appears in exactly **one** file
+  under `/var/www/prod` — socket-api's own bundle — with `callcenter.monitor`
+  finding that same one file as a positive control, so no other service in that
+  tree calls it. That is not a proof that nothing outside `/var/www/prod` does.
+  Watch report mode for it before step 13.
+- **Hang-up is now BUILT — see §6.2 — and is not deployed.** The reach field
+  and its four values are the same contract on both subjects; only the guard
+  that reads it differs.
+
+---
+
+## 6.2 · The hang-up wire contract, and what it shares with monitoring
+
+`call-hangup` rides the **`callfsevents`** NATS subject, not `callcenter.monitor`,
+and lands on `CallController.hangupUuid`. Measured on 181 on 21 Sep, read-only:
+`hangupUuid` has exactly **one** caller in the whole esl-manager bundle (the
+`case "call-hangup"` arm), and `call-hangup` is named in exactly **two** files
+on the box — socket-api's bundle and esl-manager's. The control search for
+`callfsevents` finds socket-api, socket-presence-api and esl-manager;
+socket-presence-api has the publish helper but names `call-hangup` **zero**
+times, with its own `presence` string (2) as the positive control. So **the
+only publisher of a hang-up today is socket-api**, and there is no internal
+publisher to exempt.
+
+| field | who sets it | what esl-manager does |
+|---|---|---|
+| `domain` | socket-api, from the verified token, **overwriting the browser** | compared with `sip_h_X-Domain` read off the target channel |
+| `requested_extension` / `supervisor_extension` | socket-api, from the token | compared with the target channel's extension to decide "your own leg" |
+| `requested_by` | socket-api, from the token | written into every log line |
+| `allowed_queue_uuids` | socket-api, from the minted claim | the SAME four values as §6.1, for somebody else's call only |
+| `rescue` | the browser | **a label for the log line, never a gate** |
+
+**"Your own leg" is the extension**, because the extension is the only
+per-person identifier on the channel. The dialplan service on 181 sets 23
+`X-Domain` headers and no `sip_h_X-User*` of any kind, so the name
+`sofia/internal/<ext>@<domain>` and `cid_num` are all there is. That is the
+same definition the live monitor guard already uses for "you cannot monitor
+your own call".
+
+**The blast radius is smaller than it looks, and that is measured.** The
+agent's own hang-up on the web phone does **not** use this path: the console
+ends a call with JsSIP `session.terminate()` — a SIP BYE straight to the
+switch. `call-hangup` is the supervisor/board path. Six buttons in this
+repository emit it, and **five of them send no `rescue` at all**:
+`monitoring/all-calls`, `monitoring/all-users`, `monitoring/department`,
+`monitoring/call-queue` and `dashboard/live-dashboard` all send
+`{data:{call_uuid}}`; only the auto-dialer campaign summary sends
+`rescue: true`. So the tenant stamp was not merely bypassable — it was absent
+from five of the six places the product itself ends somebody's call.
+
+Two switches, both default report, deliberately not the same variable:
+`HANGUP_IDENTITY_ENFORCE` on socket-api, `HANGUP_TENANT_ENFORCE` on
+esl-manager, and the reach reuses `MONITOR_QUEUE_ENFORCE`.
+
+### Either half alone must be safe — and both are, by test
+
+| | what happens | test |
+|---|---|---|
+| old socket-api + **new** esl-manager | no tenant on the payload; report allows everybody and writes one `would-refuse` line with reason `no-tenant-on-request` | §11 of `exercise/verify-hangup-tenant.cjs` |
+| **new** socket-api + old esl-manager | every field the new carrier adds is a field the unpatched `hangupUuid` never reads, and the one it does read, `domain`, is now filled correctly instead of by the browser. Proven by listing the keys the unpatched bundle reads and diffing | §11, against `live-bytes/20260921-1403` |
+
+---
+
 ## 7 · Every test command and its real exit code
 
 Exit codes were redirected to a file and echoed. None was read through a pipe.
@@ -275,22 +465,29 @@ Exit codes were redirected to a file and echoed. None was read through a pipe.
 bash exercise/build-install.sh <default-api checkout>            -> 0
       esbuild per file; the @/ alias must not survive; node --check
 
-bash exercise/run-lifecycle.sh                                   -> 0   141 checks, 0 failed
+bash exercise/run-lifecycle.sh                                   -> 0   243 checks, 0 failed
       per patcher: dry run / apply / re-apply / two-phase rollback / foreign tree
-      plus the guard-key gate, plus the two harnesses below
+      plus the guard-key gate, the chain pin, and the three harnesses below
 
   node exercise/module-load-and-symbols.cjs                      -> 0    48 checks
   node exercise/verify-patched-behaviour.cjs                     -> 0    69 checks
+  node exercise/verify-hangup-tenant.cjs                         -> 0   136 checks
 
 bash exercise/run-after-d1.sh                                    -> 0    26 checks
       D-1's REAL script first, then both AuthController patches on top,
       reverse rollback, and an out-of-order rollback refused
 
-node tests/patch-marker-rollback-test.cjs                        -> 0
-      all nine apply-*.sh pass §2.a-2.g
+node tests/patch-marker-rollback-test.cjs                        -> 0   203 checks
+      every apply-*.sh passes §2.a-2.g, and the four markers of the monitoring
+      and hang-up chains are named outright rather than left to discovery
 
 tsc -p tsconfig.json (default-api, at 81d5cd9)                   -> 2    8 errors
       the same 8 the commit message records; none in an edited file; emit succeeded
+
+npm run test:core                                                -> 0
+npx tsc -b --force                                               -> 0
+      and, with a deliberate type error planted in a scratch file,       -> 1
+      TS2322 on that file and nothing else, so the compiler is real
 ```
 
 ### The five phases, per patcher
@@ -308,6 +505,8 @@ Every one ran. Nothing below is a claim about a phase that was skipped.
 | `apply-auth-monitor-claims.sh` | `52f2989a…008e` → `cea078b9…7740` | 0 | 0 | 0 | 0 → `52f2989a…008e` | **3** |
 | `apply-auth-logout-self-only.sh` | `52f2989a…008e` → `84fe5a10…d89b` | 0 | 0 | 0 | 0 → `52f2989a…008e` | **3** |
 | `apply-socket-monitor-scope.sh` | `89a61bd6…5df0` → `847ff134…775f` | 0 | 0 | 0 | 0 → `89a61bd6…5df0` | **3** |
+| `apply-socket-hangup-identity.sh` | `0e459ea4…a865e` → `9dca56e7…0205` | 0 | 0 | 0 | 0 → `0e459ea4…a865e` | **3** |
+| `apply-esl-hangup-tenant.sh` | `0bb599e1…43e3` → `b49170bd…cfc6` | 0 | 0 | 0 | 0 → `0bb599e1…43e3` | **3** |
 
 Exit **3** is the refusal. In every foreign-tree case the altered file's md5 did
 not move.

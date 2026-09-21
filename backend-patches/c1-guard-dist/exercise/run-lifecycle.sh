@@ -41,8 +41,8 @@ md5() { md5sum "$1" | cut -d' ' -f1; }
 # tree, not just the one file it edits.
 treeprint() { ( cd "$1" && find . -type f | sort | xargs md5sum 2>/dev/null | md5sum | cut -d' ' -f1 ); }
 
-one() { # one <apply-script> <live-subdir> <target-rel> <foreign-find> <foreign-replace>
-    local script="$1" svc="$2" target="$3" ffind="$4" frepl="$5"
+one() { # one <apply-script> <live-subdir> <target-rel> <foreign-find> <foreign-replace> [prereq-scripts]
+    local script="$1" svc="$2" target="$3" ffind="$4" frepl="$5" prereqs="${6:-}"
     local name; name="$(basename "$script" .sh)"
     local root="$WORK/$name/root"
     local file="$root/$target"
@@ -52,10 +52,20 @@ one() { # one <apply-script> <live-subdir> <target-rel> <foreign-find> <foreign-
     note "==========================================================================="
     note "  $name"
     note "  target: $target   (replica of live-bytes/$svc)"
+    [ -n "$prereqs" ] && note "  chained on: $prereqs"
     note "==========================================================================="
 
     mkdir -p "$root"
     cp -a "$LIVE/$svc/." "$root/"
+
+    # An edit that stacks on another one is exercised on the stack, never on a
+    # bare file. Its require_md5 pin refuses a bare file, and that refusal is
+    # checked separately below.
+    local p
+    for p in $prereqs; do
+        bash "$PKG/$p" --apply --root "$root" > "$log.0-prereq-$p.log" 2>&1
+        check "prerequisite $p applied" "0" "$?"
+    done
 
     local original="absent"; [ -f "$file" ] && original="$(md5 "$file")"
     local tree_before; tree_before="$(treeprint "$root")"
@@ -109,6 +119,9 @@ one() { # one <apply-script> <live-subdir> <target-rel> <foreign-find> <foreign-
     local ffile="$froot/$target"
     mkdir -p "$froot"
     cp -a "$LIVE/$svc/." "$froot/"
+    for p in $prereqs; do
+        bash "$PKG/$p" --apply --root "$froot" > "$log.5-prereq-$p.log" 2>&1
+    done
     if [ "$original" = "absent" ]; then
         mkdir -p "$(dirname "$ffile")"
         printf '%s\n' "/* not ours */ module.exports = {};" > "$ffile"
@@ -157,6 +170,72 @@ one "$PKG/apply-auth-logout-self-only.sh" "$D" "controllers/AuthController.js" \
 one "$PKG/apply-socket-monitor-scope.sh" "socket-api/dist" "src/index.js" \
     'static async ensureVerifiedUser(socket) {' 'static async ensureVerifiedPerson(socket) {'
 
+one "$PKG/apply-esl-monitor-reach.sh" "esl-manager/lib" "index.js" \
+    'const varValue=function(raw){' 'const varVal=function(raw){'
+
+# N-1: D-1's provenance and the admin-scope route's rules. The foreign-tree
+# alteration has to break an anchor THIS edit reads, not one e05 reads.
+one "$PKG/apply-admin-scope-provenance.sh" "$D" "helpers/adminScope.js" \
+    'exports.decideScopeChange = decideScopeChange;' 'exports.decideScopeChanged = decideScopeChanged;'
+
+one "$PKG/apply-admin-scope-route-rules.sh" "$D" "services/AdminScopeService.js" \
+    'const decision = (0, adminScope_1.decideScopeChange)({' 'const decision = (0, adminScope_1.decideScopeChanged)({'
+
+# The call-report routes. Altering the report-mode constant is the right
+# foreign marker: an edit that added the guard without it would start refusing.
+one "$PKG/apply-tenant-report-permission.sh" "$D" "routers/tenantRoute.js" \
+    'const mcmShadow = { mode: "report" };' 'const mcmShadow = { mode: "enforce" };'
+
+# --------------------------------------------------------------------------
+# The hang-up pair. These run against live-bytes/20260921-1403, the bytes that
+# were actually running on 181 when this lane read them - another lane patched
+# both bundles at 14:03 on 21 Sep - and each one is CHAINED on its predecessor,
+# so the lifecycle exercises the stack the ORDER actually deploys.
+# The foreign-tree alteration has to break an anchor THIS edit reads.
+L="20260921-1403"
+
+one "$PKG/apply-socket-hangup-identity.sh" "$L/socket-api/dist" "src/index.js" \
+    'static async ensureVerifiedUser(socket) {' 'static async ensureVerifiedPerson(socket) {' \
+    "apply-socket-monitor-scope.sh"
+
+one "$PKG/apply-esl-hangup-tenant.sh" "$L/esl-manager/lib" "index.js" \
+    'static async hangupUuid(e){' 'static async hangupUuidRenamed(e){' \
+    "apply-esl-monitor-reach.sh"
+
+note ""
+note "==========================================================================="
+note "  the chain pin: a well-anchored file on an UNTESTED base must REFUSE"
+note "==========================================================================="
+# A bare bundle - no e09/e10 - is already caught by the anchors. The pin exists
+# for the harder case: every anchor matches, but a third patch nobody tested is
+# also on the file. A trailing comment breaks no anchor and moves the md5.
+chainpin() { # chainpin <script> <live-subdir> <target-rel> <prereq>
+    local script="$1" svc="$2" target="$3" prereq="$4"
+    local name; name="$(basename "$script" .sh)"
+    local croot="$WORK/$name/chainpin"
+    mkdir -p "$croot"
+    cp -a "$LIVE/$svc/." "$croot/"
+    bash "$PKG/$prereq" --apply --root "$croot" > "$LOGS/$name.6-prereq.log" 2>&1
+    printf '/*a third patch nobody tested*/' >> "$croot/$target"
+    local before; before="$(md5 "$croot/$target")"
+    bash "$script" --apply --root "$croot" > "$LOGS/$name.6-chainpin.log" 2>&1
+    check "$name refused an untested base" "3" "$?"
+    grep -q "CHAIN\|expects the target to be on one of these md5s" "$LOGS/$name.6-chainpin.log"
+    check "  and said so: the chain pin, not the anchors" "0" "$?"
+    check "  and not one byte was written" "$before" "$(md5 "$croot/$target")"
+
+    # CONTROL: the same tree WITHOUT the third patch must be accepted, or the
+    # exit 3 above would only mean "this patcher refuses everything".
+    local kroot="$WORK/$name/chainpin-control"
+    mkdir -p "$kroot"
+    cp -a "$LIVE/$svc/." "$kroot/"
+    bash "$PKG/$prereq" --apply --root "$kroot" > "$LOGS/$name.6-control-prereq.log" 2>&1
+    bash "$script" --apply --root "$kroot" > "$LOGS/$name.6-control.log" 2>&1
+    check "  CONTROL: the same tree on the pinned base is accepted" "0" "$?"
+}
+chainpin "$PKG/apply-socket-hangup-identity.sh" "$L/socket-api/dist" "src/index.js" "apply-socket-monitor-scope.sh"
+chainpin "$PKG/apply-esl-hangup-tenant.sh" "$L/esl-manager/lib" "index.js" "apply-esl-monitor-reach.sh"
+
 note ""
 note "==========================================================================="
 note "  the guard-key gate: an unknown key must REFUSE, not deploy an outage"
@@ -190,6 +269,26 @@ node "$HERE/verify-patched-behaviour.cjs" "$WORK" > "$LOGS/behaviour.log" 2>&1
 BRC=$?
 sed 's/^/  /' "$LOGS/behaviour.log"
 check "behaviour checks all passed" "0" "$BRC"
+
+note ""
+note "==========================================================================="
+note "  the switch half: allowed/denied pairs through the real patched bytes,"
+note "  the socket-api payload end to end, and a mutant that must be detected"
+note "==========================================================================="
+node "$HERE/verify-esl-monitor-reach.cjs" "$WORK" > "$LOGS/esl-reach.log" 2>&1
+ERC=$?
+sed 's/^/  /' "$LOGS/esl-reach.log"
+check "esl-manager reach checks all passed" "0" "$ERC"
+
+note ""
+note "==========================================================================="
+note "  the hang-up pair: who may end whose call, through the real patched bytes,"
+note "  the socket-api payload end to end, and three mutants that must be caught"
+note "==========================================================================="
+node "$HERE/verify-hangup-tenant.cjs" "$WORK" > "$LOGS/hangup.log" 2>&1
+HRC=$?
+sed 's/^/  /' "$LOGS/hangup.log"
+check "hang-up authorization checks all passed" "0" "$HRC"
 
 note ""
 note "==========================================================================="

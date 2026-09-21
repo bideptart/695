@@ -28,6 +28,72 @@ function tenantService() {
     }
 }
 
+function companyModel() {
+    try {
+        var mod = require("../models/Company");
+        return (mod && mod.default) || mod || null;
+    } catch (error) {
+        return null;
+    }
+}
+
+/* WHICH TENANT SCHEMA THIS CALLER'S CALLS LIVE IN.
+
+   Measured on 104.194.8.181, 21 Sep 2026, read-only: middlewares/
+   AuthMiddleware.js:223 merges the whole company row into req.auth and then
+   deletes req.auth.company, and :224 dereferences response.company.db_name
+   with NO optional chaining - it would throw on every authenticated request if
+   the column were absent. companies: 83 rows, 0 with a blank db_name (positive
+   control: 83 with one). So for a signed-in person auth.db_name IS set.
+
+   It is NOT set on the guest/aiBot branch (AuthMiddleware.js:238 builds
+   req.auth from the decoded token alone), and controllers/Media/
+   MediaController.js:395 and controllers/Tenant/TenantController.js:51 both
+   look it up from the Company row rather than trusting the field. This follows
+   them: a guard that resolves "" refuses the attack AND the control alike, and
+   a guard that refuses everybody is indistinguishable from one that works.
+
+   Cached per company. A genuine lookup error resolves to "" - which fails
+   closed - and is logged ONCE per company rather than on every request. */
+var DB_NAME_CACHE = Object.create(null);
+var DB_NAME_COMPLAINED = Object.create(null);
+
+function resolveDbName(auth) {
+    var a = auth || {};
+    var named = str(a.db_name);
+    if (named) return Promise.resolve(named);
+    var company = str(a.company_uuid);
+    if (!company) return Promise.resolve("");
+    if (DB_NAME_CACHE[company] !== undefined) return Promise.resolve(DB_NAME_CACHE[company]);
+    var Company = companyModel();
+    if (!Company || typeof Company.findOne !== "function") {
+        if (!DB_NAME_COMPLAINED[company]) {
+            DB_NAME_COMPLAINED[company] = true;
+            console.error("recordingScope: no Company model to resolve the tenant database for " + company + "; every check for this company will fail closed");
+        }
+        return Promise.resolve("");
+    }
+    return Promise.resolve(Company.findOne({ where: { uuid: company }, attributes: ["uuid", "db_name"] }))
+        .then(function (row) {
+            var found = str(row && (row.db_name !== undefined ? row.db_name : (row.dataValues || {}).db_name));
+            if (found) { DB_NAME_CACHE[company] = found; return found; }
+            if (!DB_NAME_COMPLAINED[company]) {
+                DB_NAME_COMPLAINED[company] = true;
+                console.error("recordingScope: company " + company + " has no db_name, so no call row can be read for it; every check will fail closed");
+            }
+            return "";
+        })
+        .catch(function (error) {
+            if (!DB_NAME_COMPLAINED[company]) {
+                DB_NAME_COMPLAINED[company] = true;
+                console.error("recordingScope: could not resolve the tenant database for " + company + ": " + ((error && error.message) || error));
+            }
+            /* Not cached: a transient database error must not pin this company
+               to "refuse everybody" for the life of the process. */
+            return "";
+        });
+}
+
 /* One request, one answer. The guard asks twice on a download. */
 var CACHE_KEY = "__mcmRecordingScope";
 
@@ -79,13 +145,29 @@ var RecordingScopeService = {
      * `undefined` means the lookup failed, which is not the same as "no row".
      */
     callRowForFile: function (auth, fileName) {
+        return RecordingScopeService.rowByKey(auth, { file_name: str(fileName) });
+    },
+
+    /* The SAME row, named by call uuid. The AI recap endpoints name a call. */
+    callRowForCall: function (auth, callUuid) {
+        return RecordingScopeService.rowByKey(auth, { call_uuid: str(callUuid) });
+    },
+
+    /* One transport for both, so the media guard and the recap guard cannot
+       end up deciding on rows fetched two different ways. */
+    /* Exposed so a harness can prove an ALLOWED control really went through
+       this resolution rather than a stub that handed the name over. */
+    dbNameOf: resolveDbName,
+
+    rowByKey: function (auth, key) {
         var a = auth || {};
-        var db = str(a.db_name);
-        var file = str(fileName);
-        if (!db || !file) return Promise.resolve(undefined);
+        var value = str(key.file_name || key.call_uuid);
+        if (!value) return Promise.resolve(undefined);
         var tenant = tenantService();
         if (!tenant || typeof tenant.callTenantApi !== "function") return Promise.resolve(undefined);
-        return tenant.callTenantApi(db, "report/recording-row", "POST", { file_name: file }, a)
+        return resolveDbName(a).then(function (db) {
+        if (!db) return undefined;
+        return tenant.callTenantApi(db, "report/recording-row", "POST", key, a)
             .then(function (response) {
                 var body = (response && response.data) || {};
                 var payload = body.data || body;
@@ -94,15 +176,25 @@ var RecordingScopeService = {
                 return row || null;
             })
             .catch(function () { return undefined; });
+        });
     },
 
     /* Cached per request so play and download do not ask twice. */
     contextFor: function (request, fileName) {
+        return RecordingScopeService.contextBy(request, { file_name: str(fileName) });
+    },
+
+    /* The same context, for a request that names a call rather than a file. */
+    contextForCall: function (request, callUuid) {
+        return RecordingScopeService.contextBy(request, { call_uuid: str(callUuid) });
+    },
+
+    contextBy: function (request, key) {
         var req = request || {};
         if (req[CACHE_KEY]) return Promise.resolve(req[CACHE_KEY]);
         return Promise.all([
             RecordingScopeService.listenReachOf(req.auth),
-            RecordingScopeService.callRowForFile(req.auth, fileName),
+            RecordingScopeService.rowByKey(req.auth, key),
         ]).then(function (both) {
             var context = {
                 caller: RecordingScopeService.axesOf(req.auth),
