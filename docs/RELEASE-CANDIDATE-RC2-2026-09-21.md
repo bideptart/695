@@ -130,7 +130,7 @@ the checker carries a positive control (a planted absent registration is found).
 
 | Command | Exit | Note |
 |---|---|---|
-| `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** **282 checks, 0 failures** as re-measured in phase 5: every chain forward, **47 rollbacks** in exact reverse, the replica byte-for-byte back. AUDIT D-A12: this row used to say 227/37, which was the phase-3 figure left behind by two later phases |
+| `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** **299 checks, 0 failures** as re-measured in phase 5: every chain forward, **54 rollbacks** in exact reverse, the replica byte-for-byte back. AUDIT D-A12: this row used to say 227/37, which was the phase-3 figure left behind by two later phases |
 | `npm run test:core` | **0** | After every one of the nine merges, and after every change since. 231 registrations |
 | `npx tsc -b --force` | **0** | |
 | *planted type error control* | **1**, `TS2322` | The compiler is real, proved on the assembled tree **before** trusting any green |
@@ -858,12 +858,12 @@ the three security merges over it.
 owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
 the pins. It exits non-zero on any mismatch.
 
-- **282 checks, 0 failures** (phase 5; it was 227 in phase 3 and 233 in phase 4), on host 215, against a dated read-only copy of
+- **299 checks, 0 failures** (phase 5; it was 227 in phase 3 and 233 in phase 4), on host 215, against a dated read-only copy of
   181 taken on 21 Sep at 18:06 and 18:30 UTC.
 - It replays the **whole consolidated deploy order** on ONE replica —
   40-odd hops across `default-api`, `tenant-api` and `crm-integration-api` —
   records the md5 before and after every hop, `node --check`s every patched
-  `.js`, and then runs **47 rollbacks in exact reverse**.
+  `.js`, and then runs **54 rollbacks in exact reverse**.
 - After the rollbacks the replica is **byte-for-byte** the copy it was built
   from, with **no installed file left behind**.
 - Dry runs are checked with a **whole-tree fingerprint**, not just the file

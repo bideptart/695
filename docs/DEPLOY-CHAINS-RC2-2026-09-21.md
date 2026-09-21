@@ -11,7 +11,7 @@ patchers against a **local replica** of those bytes on 215.
 
 > **RC2 PHASE 3/4.** Every chain except the two named at the end is PROVEN, hop
 > by hop, forward and in exact reverse, by **`scripts/prove-deploy-chains.sh`** —
-> **282 checks, 0 failures** as of phase 5 (227 in phase 3, 233 in phase 4 —
+> **299 checks, 0 failures** as of phase 5 (227 in phase 3, 233 in phase 4 —
 > AUDIT D-A12: quote the number your own run prints, not a remembered one),
 > and the replica comes back
 > byte-for-byte with nothing installed left behind. **That script is what the
