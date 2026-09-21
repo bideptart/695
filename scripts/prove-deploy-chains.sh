@@ -1,0 +1,494 @@
+#!/usr/bin/env bash
+# Replay EVERY deploy chain in RC2 against a replica of the live bytes, forward
+# and then in exact reverse, and fail if any md5 does not land where this
+# release says it will.
+#
+# THIS IS THE SCRIPT THE OWNER'S DEVELOPER RE-RUNS ON DEPLOY DAY, after
+# re-reading 181 and re-cutting the pins (scripts/recut-pins-for-deploy-day.md).
+# It contacts no host, installs nothing and restarts nothing. Every byte it
+# touches is under a throwaway directory.
+#
+#   bash scripts/prove-deploy-chains.sh              # full run
+#   bash scripts/prove-deploy-chains.sh <work-dir>   # keep the replica to look at
+#   MCM_LIVE=<dir> bash scripts/prove-deploy-chains.sh
+#                                                    # a different dated live copy
+#
+# Exit 0 only if every check passed. Any mismatch is exit 1.
+#
+# THE REPLICA. `backend-patches/live-bytes-181/<stamp>/` is a dated read-only
+# copy of 181, laid out as the host's own absolute paths. It does not hold every
+# file default-api's dist contains, so the 156-file closure shipped with
+# c12-service-half is the base and the dated copy is laid OVER it. Where both
+# have a path they must agree, and this checks that rather than assuming it.
+#
+# WHAT IT DOES NOT COVER, and why. The socket-api and esl-manager chains are
+# exercised by `backend-patches/c1-guard-dist/exercise/run-lifecycle.sh`, which
+# is in the core gate; e14/e15 are being revised on
+# `security/hangup-tenant-proof-20260921` after the final security audit bounced
+# the hang-up fix, so pinning them here would pin bytes that are about to move.
+# The switch chain has its own replica and its own runner (section 5 below).
+
+set -u
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+BP="$ROOT/backend-patches"
+WORK="${1:-$(mktemp -d -t prove-chains-XXXXXX)}"
+LOGS="$WORK/logs"
+R="$WORK/tree"
+ORIG="$WORK/original"
+# module-load-and-symbols.cjs CLEARS <work>/replica and builds its own there,
+# so this replica is deliberately NOT called that.
+MLWORK="$WORK/module-load"
+
+# Two dated reads are used, and they are not the same shape. The FILE read is
+# a loose tree laid out as 181's own absolute paths; the CLOSURE read is the
+# whole dist as one tarball. Each is the newest of its kind.
+LIVE="${MCM_LIVE:-$(ls -1d "$BP"/live-bytes-181/*/var 2>/dev/null | sort | tail -1)}"
+LIVE="$(dirname "${LIVE%/}")"
+
+rm -rf "$WORK"
+mkdir -p "$WORK" "$LOGS" "$R" "$ORIG" "$MLWORK"
+
+PASS=0
+FAIL=0
+note() { printf '%s\n' "$*"; }
+head2() { note ""; note "==============================================================================="; note "  $*"; note "==============================================================================="; }
+check() { # check <what> <expected> <got>
+  if [ "$2" = "$3" ]; then printf '    PASS  %-56s %s\n' "$1" "$3"; PASS=$((PASS + 1));
+  else printf '    FAIL  %-56s expected %s, got %s\n' "$1" "$2" "$3"; FAIL=$((FAIL + 1)); fi
+}
+md5() { if [ -f "$1" ]; then md5sum "$1" | cut -d' ' -f1; else echo absent; fi; }
+treeprint() { ( cd "$1" && find . -type f | sort | xargs md5sum 2>/dev/null | md5sum | cut -d' ' -f1 ); }
+
+# ---------------------------------------------------------------------------
+head2 "0. the replica, built from $(basename "$LIVE")"
+
+if [ ! -d "$LIVE" ]; then
+  note "  REFUSED: no dated live copy under backend-patches/live-bytes-181/"
+  exit 1
+fi
+
+mkdir -p "$R/default-api/dist" "$R/tenant-api/dist" "$R/socket-api/dist" \
+         "$R/crm-integration-api/dist" "$R/esl-manager/lib" "$R/fs-xml-api"
+# The live API is CommonJS; this repository is "type":"module". Without this,
+# every dist file loaded from the replica dies with "exports is not defined".
+printf '{ "type": "commonjs" }\n' > "$R/package.json"
+
+# The WHOLE default-api and tenant-api dist, as read read-only from 181 on
+# 21 Sep 2026 at 18:30 UTC, minus backups and source maps. A partial replica
+# makes a patcher say "that file is not on this host" and look like a refusal
+# when it is only a gap in the copy.
+CLOSURE="$(ls -1 "$BP"/live-bytes-181/*/default-api-and-tenant-api-dist.tgz 2>/dev/null | sort | tail -1)"
+if [ -z "$CLOSURE" ]; then
+  note "  REFUSED: no dated dist closure under backend-patches/live-bytes-181/"
+  exit 1
+fi
+tar -xzf "$CLOSURE" -C "$R" > "$LOGS/closure.log" 2>&1
+check "the dated default-api + tenant-api dist closure unpacked" "0" "$?"
+note "  closure : $(basename "$(dirname "$CLOSURE")")  $(find "$R" -type f | wc -l) files"
+# The 156-file closure c12-service-half ships is an EARLIER read. Where it and
+# today's read have the same path they must agree, and that is checked rather
+# than assumed.
+OLDC="$WORK/c12-closure"
+mkdir -p "$OLDC"
+tar -xzf "$BP/default-api/c12-service-half/live-bytes/default-api-dist-closure.tgz" -C "$OLDC" 2>/dev/null
+older=0
+while IFS= read -r rel; do
+  [ -f "$R/default-api/dist/$rel" ] || continue
+  if [ "$(md5 "$OLDC/$rel")" != "$(md5 "$R/default-api/dist/$rel")" ]; then
+    note "    DISAGREES with the c12 closure: $rel"
+    older=$((older + 1))
+  fi
+done < <(cd "$OLDC" && find . -type f -printf '%P\n')
+check "c12's own 156-file closure agrees with today's read" "0" "$older"
+
+# Today's dated bytes go over the closure, and must agree where both have a file.
+disagree=0
+while IFS= read -r rel; do
+  src="$LIVE/$rel"
+  case "$rel" in
+    var/www/prod/default-api/dist/*)       dst="$R/default-api/dist/${rel#var/www/prod/default-api/dist/}" ;;
+    var/www/prod/tenant-api/dist/*)        dst="$R/tenant-api/dist/${rel#var/www/prod/tenant-api/dist/}" ;;
+    var/www/prod/socket-api/dist/*)        dst="$R/socket-api/dist/${rel#var/www/prod/socket-api/dist/}" ;;
+    var/www/prod/crm-integration-api/dist/*) dst="$R/crm-integration-api/dist/${rel#var/www/prod/crm-integration-api/dist/}" ;;
+    opt/esl-manager/lib/*)                 dst="$R/esl-manager/lib/${rel#opt/esl-manager/lib/}" ;;
+    opt/fs-xml-api-1.2.5/*)                dst="$R/fs-xml-api/${rel#opt/fs-xml-api-1.2.5/}" ;;
+    *) continue ;;
+  esac
+  if [ -f "$dst" ] && [ "$(md5 "$dst")" != "$(md5 "$src")" ]; then
+    note "    DISAGREES with today's live bytes: $rel"
+    note "      closure $(md5 "$dst")   today $(md5 "$src")"
+    disagree=$((disagree + 1))
+  fi
+  mkdir -p "$(dirname "$dst")"
+  cp -p "$src" "$dst"
+done < <(cd "$LIVE" && find . -type f ! -name MD5SUMS ! -name 'READ-FROM-181.txt' -printf '%P\n')
+check "the 18:06 file read agrees with the 18:30 dist closure" "0" "$disagree"
+
+# tenant-api's other live files come from the two packages that rescued them.
+for pkg in c2-recordings-scope c10-voicemail-access; do
+  [ -d "$BP/$pkg/live-bytes/tenant-api" ] || continue
+  while IFS= read -r rel; do
+    [ -f "$R/tenant-api/dist/$rel" ] && continue
+    mkdir -p "$(dirname "$R/tenant-api/dist/$rel")"
+    cp -p "$BP/$pkg/live-bytes/tenant-api/$rel" "$R/tenant-api/dist/$rel"
+  done < <(cd "$BP/$pkg/live-bytes/tenant-api" && find . -type f -printf '%P\n')
+done
+
+cp -a "$R/." "$ORIG/"
+note "  replica : $R"
+note "  files   : $(find "$R" -type f | wc -l)"
+note ""
+note "  the live md5s this run is pinned to:"
+for f in default-api/dist/controllers/UserController.js \
+         default-api/dist/controllers/AuthController.js \
+         default-api/dist/controllers/DID/DidController.js \
+         default-api/dist/controllers/DID/DidwwControllerOwn.js \
+         default-api/dist/routers/mediaRoute.js \
+         default-api/dist/routers/tenantRoute.js \
+         default-api/dist/services/RetentionSweepService.js \
+         default-api/dist/helpers/adminScope.js \
+         default-api/dist/helpers/CommonHelper.js \
+         default-api/dist/controllers/CronController.js \
+         default-api/dist/middlewares/CompanyPolicyLock.js \
+         default-api/dist/middlewares/AuditTrail.js \
+         default-api/dist/services/AdminScopeService.js \
+         tenant-api/dist/routers/api.js \
+         socket-api/dist/src/index.js \
+         crm-integration-api/dist/src/index.js \
+         esl-manager/lib/index.js \
+         fs-xml-api/dialplan_service.py ; do
+  printf '    %-56s %s\n' "$f" "$(md5 "$R/$f")"
+done
+
+D="$R/default-api/dist"
+T="$R/tenant-api/dist"
+DA="$R/default-api"
+TA="$R/tenant-api"
+BPC1="$BP/c1-guard-dist"
+
+# A hop. Runs a real patcher against the replica and records the md5 ladder.
+#
+#   hop <label> <file-under-replica> <expected-before> <command...>
+#
+# `-` for <expected-before> means "do not assert, just record".
+LADDER=""
+ROLLBACK_PLAN=""
+hop() {
+  local label="$1" rel="$2" want="$3"; shift 3
+  local file="$R/$rel"
+  local before; before="$(md5 "$file")"
+  if [ "$want" != "-" ]; then check "$label: starts on the expected bytes" "$want" "$before"; fi
+  local log="$LOGS/$(printf '%s' "$label" | tr ' /()' '____').log"
+  "$@" > "$log" 2>&1
+  local rc=$?
+  local after; after="$(md5 "$file")"
+  check "$label: exit 0" "0" "$rc"
+  if [ "$before" = "$after" ] && [ "$before" != absent ]; then
+    printf '    FAIL  %-56s the file did not move\n' "$label: changed the bytes"; FAIL=$((FAIL + 1))
+  else
+    printf '    PASS  %-56s %s -> %s\n' "$label: changed the bytes" "$before" "$after"; PASS=$((PASS + 1))
+  fi
+  case "$rel" in
+    *.js) node --check "$file" > "$log.nodecheck" 2>&1; check "$label: node --check" "0" "$?" ;;
+    *.py) python3 -m py_compile "$file" > "$log.pycompile" 2>&1; check "$label: py_compile" "0" "$?" ;;
+  esac
+  LADDER="$LADDER
+$label|$rel|$before|$after"
+}
+
+# A hop that must NOT move the file: a refusal, with its exit code asserted.
+refuse() { # refuse <label> <file-under-replica> <expected-exit> <command...>
+  local label="$1" rel="$2" want="$3"; shift 3
+  local file="$R/$rel"
+  local before; before="$(md5 "$file")"
+  "$@" > "$LOGS/refuse_$(printf '%s' "$label" | tr ' /()' '____').log" 2>&1
+  check "$label: exit $want" "$want" "$?"
+  check "$label: moved no bytes" "$before" "$(md5 "$file")"
+}
+
+# A dry run must write NOTHING anywhere under the replica.
+dryrun_writes_nothing() { # dryrun_writes_nothing <label> <command...>
+  local label="$1"; shift
+  local before; before="$(treeprint "$R")"
+  "$@" > "$LOGS/dry_$(printf '%s' "$label" | tr ' /()' '____').log" 2>&1
+  check "$label: dry run wrote nothing under the replica" "$before" "$(treeprint "$R")"
+}
+
+# Remember a rollback command so section 4 can run them in exact reverse.
+roll() { ROLLBACK_PLAN="$*
+$ROLLBACK_PLAN"; }
+# The same, but the line is kept verbatim, for a rollback whose own arguments
+# need quoting that joining "$*" would lose.
+rollraw() { ROLLBACK_PLAN="$1
+$ROLLBACK_PLAN"; }
+
+# ---------------------------------------------------------------------------
+head2 "1. the consolidated deploy order, on ONE replica of default-api"
+note "  Three --root shapes are in use and they are NOT interchangeable:"
+note "    <dist>          c1-guard-dist, c2-*, c10-voicemail-access, D-1"
+note "    <install root>  c10-voicemail-levels, c5-*, c6-* (they append dist/)"
+note "    positional      account-people-truth, the two internal-auth halves"
+note ""
+
+# ---- step 1: constants before routers -------------------------------------
+dryrun_writes_nothing "e01 workday-permission-keys" \
+  bash "$BPC1/apply-workday-permission-keys.sh" --root "$D"
+hop "e01 workday-permission-keys" "default-api/dist/constants/workdayPermissions.js" \
+  "20fd43c75401a8d029c4a5ac20489132" \
+  bash "$BPC1/apply-workday-permission-keys.sh" --apply --root "$D"
+roll bash "$BPC1/apply-workday-permission-keys.sh" --rollback --root "$D"
+
+# ---- step 2: D-1, before the guard-dist AuthController edits ---------------
+dryrun_writes_nothing "D-1 settings privilege" \
+  bash "$BP/c1-settings-privilege/apply-settings-privilege.sh" --check --root "$D"
+hop "D-1 settings privilege" "default-api/dist/controllers/AuthController.js" \
+  "52f2989ae5e68be2928e9f9cf4ca008e" \
+  bash "$BP/c1-settings-privilege/apply-settings-privilege.sh" --apply --root "$D"
+roll bash "$BP/c1-settings-privilege/apply-settings-privilege.sh" --rollback --root "$D"
+check "D-1 also moved UserController" "658852094e6598ad7a11d4bd7fc7d5d0" \
+  "$(md5 "$D/controllers/UserController.js")"
+check "D-1 installed the helper" "present" \
+  "$([ -f "$D/helpers/settingsPrivilege.js" ] && echo present || echo absent)"
+
+# ---- step 3: the rest of c1-guard-dist, minter before its readers ----------
+hop "e02 queue-duty-scope-service" "default-api/dist/services/QueueDutyScopeService.js" "-" \
+  bash "$BPC1/apply-queue-duty-scope-service.sh" --apply --root "$D"
+roll bash "$BPC1/apply-queue-duty-scope-service.sh" --rollback --root "$D"
+hop "e05 admin-office-scope" "default-api/dist/helpers/adminScope.js" \
+  "d2ca5a430ea8bf7c6a9c9c4ae4b20697" \
+  bash "$BPC1/apply-admin-office-scope.sh" --apply --root "$D"
+roll bash "$BPC1/apply-admin-office-scope.sh" --rollback --root "$D"
+hop "e03 workday-permission-guard" "default-api/dist/middlewares/WorkdayPermissionGuard.js" \
+  "0eb09c61fb9004fa7c607b3429a58760" \
+  bash "$BPC1/apply-workday-permission-guard.sh" --apply --root "$D"
+roll bash "$BPC1/apply-workday-permission-guard.sh" --rollback --root "$D"
+hop "e04 call-queue-duty-route" "default-api/dist/routers/callQueueRoute.js" \
+  "e409dee03a3ed6bf5bbe3fd772c090f4" \
+  bash "$BPC1/apply-call-queue-duty-route.sh" --apply --root "$D"
+roll bash "$BPC1/apply-call-queue-duty-route.sh" --rollback --root "$D"
+hop "e06 audit-record-rejections" "default-api/dist/middlewares/AuditTrail.js" \
+  "3fec0fc696f721ec319a2ce3bcb9ed72" \
+  bash "$BPC1/apply-audit-record-rejections.sh" --apply --root "$D"
+roll bash "$BPC1/apply-audit-record-rejections.sh" --rollback --root "$D"
+hop "e07 auth-monitor-claims the minter" "default-api/dist/controllers/AuthController.js" \
+  "c8c98ee647d9c22394b0b9d0eee95aac" \
+  bash "$BPC1/apply-auth-monitor-claims.sh" --apply --root "$D"
+roll bash "$BPC1/apply-auth-monitor-claims.sh" --rollback --root "$D"
+hop "e08 auth-logout-self-only MA-4" "default-api/dist/controllers/AuthController.js" \
+  "2013a8214567fcfffae45783c0987fce" \
+  bash "$BPC1/apply-auth-logout-self-only.sh" --apply --root "$D"
+roll bash "$BPC1/apply-auth-logout-self-only.sh" --rollback --root "$D"
+hop "e11 admin-scope-provenance" "default-api/dist/helpers/adminScope.js" "-" \
+  bash "$BPC1/apply-admin-scope-provenance.sh" --apply --root "$D"
+roll bash "$BPC1/apply-admin-scope-provenance.sh" --rollback --root "$D"
+hop "e12 admin-scope-route-rules" "default-api/dist/services/AdminScopeService.js" \
+  "3cf64a4f187845b3426bc0b2a802c70d" \
+  bash "$BPC1/apply-admin-scope-route-rules.sh" --apply --root "$D"
+roll bash "$BPC1/apply-admin-scope-route-rules.sh" --rollback --root "$D"
+
+# tenantRoute.js: contact-center-authz first, then e13, then c10 access.
+hop "cc-authz queue-scope guard" "default-api/dist/routers/tenantRoute.js" \
+  "37524bfa48a28e9d5a3dd9634c81bb16" \
+  python3 "$BP/contact-center-authz/patch_queue_scope_guard.py" --root "$D" --apply
+# One rollback script covers both contact-center-authz patchers, so it is
+# registered at the position of the EARLIER one: in exact reverse it then runs
+# AFTER c1-guard-dist step 13, which went onto the same router after it.
+roll bash "$BP/contact-center-authz/rollback-queue-scope-guard.sh" --apply --root "$D"
+hop "e13 tenant-report-permission" "default-api/dist/routers/tenantRoute.js" "-" \
+  bash "$BPC1/apply-tenant-report-permission.sh" --apply --root "$D"
+roll bash "$BPC1/apply-tenant-report-permission.sh" --rollback --root "$D"
+hop "cc-authz queue-series scope" "default-api/dist/controllers/Tenant/TenantController.js" \
+  "11feac22cf68cb5936042a59c4bfab0f" \
+  python3 "$BP/contact-center-authz/patch_tenant_queue_series_scope.py" --root "$D" --apply
+
+# ---- step 5: recordings, people, the delete-integrity set ------------------
+hop "c2-recordings-scope default-api" "default-api/dist/routers/mediaRoute.js" \
+  "460c4100ae346bbf650509a31f8d818e" \
+  python3 "$BP/c2-recordings-scope/patch_default_api_recording_scope.py" --root "$D" --apply
+roll python3 "$BP/c2-recordings-scope/patch_default_api_recording_scope.py" --root "$D" --rollback
+hop "c2-ai-recap-scope" "default-api/dist/routers/aiRoute.js" \
+  "2b4e83785191f67eaf06fa801e739f50" \
+  python3 "$BP/c2-ai-recap-scope/patch_default_api_ai_recap_scope.py" --root "$D" --apply
+roll python3 "$BP/c2-ai-recap-scope/patch_default_api_ai_recap_scope.py" --root "$D" --rollback
+hop "account-people-truth" "default-api/dist/controllers/UserController.js" \
+  "658852094e6598ad7a11d4bd7fc7d5d0" \
+  bash "$BP/account-people-truth/apply-dist.sh" "$DA" --apply
+roll bash "$BP/account-people-truth/apply-dist.sh" "$DA" --rollback
+hop "c7-delete-keeps-routing" "default-api/dist/controllers/UserController.js" "-" \
+  python3 "$BP/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py" \
+    --target "$D/controllers/UserController.js" --apply
+hop "c14-reserved-role-names" "default-api/dist/controllers/Roles/index.js" \
+  "009cd40eb17f207677f07795d118f1d3" \
+  python3 "$BP/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py" \
+    --target "$D/controllers/Roles/index.js" --apply
+# c14 takes the BACKUP as the argument to --rollback, not a flagless undo.
+rollraw "python3 '$BP/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py' --target '$D/controllers/Roles/index.js' --rollback \"\$(ls -1t '$D'/controllers/Roles/index.js.bak-* | head -1)\""
+
+# default-api SENDS the internal-auth header before tenant-api REQUIRES it.
+hop "internal auth default-api sends" "default-api/dist/services/TenantApiService.js" "-" \
+  python3 "$BP/default-api/patch_tenant_client_auth_header.py" "$D" --apply
+roll python3 "$BP/default-api/patch_tenant_client_auth_header.py" "$D" --rollback
+
+# ---- step 7: C5, then C6 --------------------------------------------------
+hop "c5-settings-resolver" "default-api/dist/middlewares/CompanyPolicyLock.js" \
+  "90de325bd57580f44f27b25389c52581" \
+  python3 "$BP/default-api/c5-settings-resolver/patch_c5_settings_resolver.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c5-settings-resolver/patch_c5_settings_resolver.py" --root "$DA" --rollback
+check "c5 installed settingsResolver.js which is absent on 181" "present" \
+  "$([ -f "$D/services/settingsResolver.js" ] && echo present || echo absent)"
+hop "c5 did-caller-id" "default-api/dist/controllers/DID/DidController.js" \
+  "dc6853b4626485df58c47b2fa57bf53f" \
+  python3 "$BP/default-api/c5-settings-resolver/patch_c5_did_caller_id.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c5-settings-resolver/patch_c5_did_caller_id.py" --root "$DA" --rollback
+hop "c5-apply-scope" "default-api/dist/routers/companySelfRoute.js" \
+  "2a2fee1fdacf2898bbbe708ed4006ed2" \
+  python3 "$BP/default-api/c5-apply-scope/patch_c5_apply_scope.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c5-apply-scope/patch_c5_apply_scope.py" --root "$DA" --rollback
+hop "c6 did-controller" "default-api/dist/controllers/DID/DidController.js" "-" \
+  python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_did_controller.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_did_controller.py" --root "$DA" --rollback
+hop "c6 didww-own" "default-api/dist/controllers/DID/DidwwControllerOwn.js" \
+  "30cf31b36b60f7b6cc8db5d45154b6c6" \
+  python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_didww_own.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_didww_own.py" --root "$DA" --rollback
+hop "c6 didww-provider" "default-api/dist/controllers/DID/DidwwController.js" \
+  "506e597b5d089ebc1b642591aae657fa" \
+  python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_didww_provider.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_didww_provider.py" --root "$DA" --rollback
+hop "c6 person-purge" "default-api/dist/services/DeletedUserService.js" \
+  "5aa482d1d0080c5485ca901a376c6af1" \
+  python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_person_purge.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_person_purge.py" --root "$DA" --rollback
+
+# ---- step 8: C10 ----------------------------------------------------------
+hop "c10 voicemail pin policy" "default-api/dist/middlewares/VoicemailPinPolicy.js" \
+  "770c85807b8ffa8b64c5a41bccf8a172" \
+  python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_voicemail_pin_policy.py" --root "$DA" --apply
+roll python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_voicemail_pin_policy.py" --root "$DA" --rollback
+hop "c10 retention sweep" "default-api/dist/services/RetentionSweepService.js" \
+  "a5a6899d99ba40c902a0b7999b9c4db6" \
+  python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_retention_sweep.py" --root "$DA" --apply
+roll python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_retention_sweep.py" --root "$DA" --rollback
+hop "c6 queue retention after C10" "default-api/dist/services/RetentionSweepService.js" "-" \
+  python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_queue_retention.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_queue_retention.py" --root "$DA" --rollback
+hop "c10 listen grant" "default-api/dist/routers/mediaRoute.js" \
+  "b00e289384dc91dd1a5027e4e495b90c" \
+  python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_voicemail_listen_grant.py" --root "$DA" --apply
+roll python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_voicemail_listen_grant.py" --root "$DA" --rollback
+hop "c10-voicemail-access default-api" "default-api/dist/routers/mediaRoute.js" "-" \
+  python3 "$BP/c10-voicemail-access/patch_default_api_voicemail_access.py" --root "$D" --apply
+roll python3 "$BP/c10-voicemail-access/patch_default_api_voicemail_access.py" --root "$D" --rollback
+
+# ---- the two C6 release patchers go LAST on their two files ---------------
+hop "c6 CommonHelper release LAST" "default-api/dist/helpers/CommonHelper.js" \
+  "5b4c2de0688aa3fe9ae815ab63a67000" \
+  python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_common_helper_release.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_common_helper_release.py" --root "$DA" --rollback
+hop "c6 CronController purge LAST" "default-api/dist/controllers/CronController.js" \
+  "1b62a0ce82c0f72fe50ab5a6b1a9e497" \
+  python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_cron_purge_release.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_cron_purge_release.py" --root "$DA" --rollback
+
+# ---- step 9: C12, which lands on five files other packages have moved ------
+note ""
+note "  the five files C12 pins, as the deploy order leaves them at step 9:"
+for f in app.js routers/callQueueRoute.js routers/TenantRouter/tenantDepartment.js \
+         services/DeletedUserService.js controllers/UserController.js; do
+  printf '    %-52s %s\n' "$f" "$(md5 "$D/$f")"
+done
+hop "c12 service half" "default-api/dist/controllers/UserController.js" "-" \
+  python3 "$BP/default-api/c12-service-half/install_c12.py" --target "$D" --apply
+roll python3 "$BP/default-api/c12-service-half/install_c12.py" --target "$D" --rollback
+
+head2 "2. tenant-api"
+hop "c2-recordings-scope tenant-api" "tenant-api/dist/routers/api.js" \
+  "aeb73ddae0b79504cbbef0cb0e0af088" \
+  python3 "$BP/c2-recordings-scope/patch_tenant_api_recording_scope.py" --root "$T" --apply
+roll python3 "$BP/c2-recordings-scope/patch_tenant_api_recording_scope.py" --root "$T" --rollback
+hop "c10-voicemail-access tenant-api" "tenant-api/dist/repositories/CallListRepository.js" \
+  "a9e890a5881c1315c8e3dd556f8ee7bb" \
+  python3 "$BP/c10-voicemail-access/patch_tenant_api_voicemail_access.py" --root "$T" --apply
+roll python3 "$BP/c10-voicemail-access/patch_tenant_api_voicemail_access.py" --root "$T" --rollback
+hop "internal auth tenant-api requires" "tenant-api/dist/middlewares/TenantAuthMiddleware.js" "-" \
+  python3 "$BP/tenant-api/patch_tenant_internal_auth.py" \
+    "$T/middlewares/TenantAuthMiddleware.js" --apply
+
+head2 "3. crm-integration-api, order independent"
+hop "crm owner scope" "crm-integration-api/dist/src/index.js" \
+  "7039913a66eff03573243950c20b8c16" \
+  python3 "$BP/crm-integration-api/patch_crm_owner_scope.py" \
+    --target "$R/crm-integration-api/dist/src/index.js" --apply
+# both crm rollbacks take their target through TARGET in the environment.
+roll env TARGET="$R/crm-integration-api/dist/src/index.js" bash "$BP/crm-integration-api/rollback-crm-owner-scope.sh" --apply
+hop "crm integration health" "crm-integration-api/dist/src/index.js" "-" \
+  python3 "$BP/crm-integration-api/patch_integration_health.py" \
+    --path "$R/crm-integration-api/dist/src/index.js" --apply
+roll bash "$BP/crm-integration-api/rollback-integration-health.sh" --apply --path "$R/crm-integration-api/dist/src/index.js"
+
+head2 "4. the FULLY patched tree loads"
+# Run on the fully patched tree, never per package: RequireWorkdayPermission
+# throws at MODULE LOAD on an unknown guard key, so a package that is fine on
+# its own can still stop the API from starting once the routers are on too.
+node "$BPC1/exercise/module-load-and-symbols.cjs" "$MLWORK" > "$LOGS/module-load.log" 2>&1
+MRC=$?
+sed 's/^/  /' "$LOGS/module-load.log" | tail -30
+check "module-load and symbol checks on the fully patched tree" "0" "$MRC"
+
+head2 "5. the switch chain, on its own replica"
+bash "$BP/c10-voicemail-levels/exercise/run-switch-chain.sh" > "$LOGS/switch-chain.log" 2>&1
+check "run-switch-chain.sh exit 0" "0" "$?"
+grep -q "py_compile OK on the fully chained file" "$LOGS/switch-chain.log"
+check "the fully chained dialplan compiles" "0" "$?"
+grep -q "restored to pre-patch: yes" "$LOGS/switch-chain.log"
+check "the switch rollback restores the pre-patch bytes" "0" "$?"
+python3 "$BP/switch/test_target_argument_order.py" > "$LOGS/switch-argv.log" 2>&1
+check "both C4/C13 argument orders read the same target" "0" "$?"
+
+head2 "THE LADDER"
+printf '%s\n' "$LADDER" | awk -F'|' 'NF==4 {printf "  %-40s %-54s %s -> %s\n", $1, $2, substr($3,1,8), substr($4,1,8)}'
+
+head2 "6. every rollback, in EXACT REVERSE"
+printf '%s\n' "$ROLLBACK_PLAN" > "$WORK/rollback-plan.sh"
+n=0
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  case "$line" in '#'*) continue ;; esac
+  n=$((n + 1))
+  # < /dev/null matters: without it a patcher given an empty argument reads
+  # the REST OF THE PLAN off stdin and tries to run it as a script.
+  eval "$line" > "$LOGS/rollback-$n.log" 2>&1 < /dev/null
+  rc=$?
+  if [ $rc -ne 0 ]; then
+    printf '    FAIL  rollback %-2s exit %-46s %s\n' "$n" "$rc" "$(printf '%s' "$line" | sed 's#.*/##' | cut -c1-60)"
+    FAIL=$((FAIL + 1))
+    sed 's/^/          /' "$LOGS/rollback-$n.log" | tail -6
+  else
+    PASS=$((PASS + 1))
+  fi
+done < "$WORK/rollback-plan.sh"
+note "  $n rollbacks run, in exact reverse of the order they were applied"
+
+note ""
+note "  the replica, byte for byte against the live copy it was built from:"
+differ=0
+while IFS= read -r rel; do
+  if ! cmp -s "$ORIG/$rel" "$R/$rel"; then
+    note "    DIFFERS  $rel   $(md5 "$ORIG/$rel") -> $(md5 "$R/$rel")"
+    differ=$((differ + 1))
+  fi
+done < <(cd "$ORIG" && find . -type f -printf '%P\n' | sort)
+check "every original file is byte-for-byte back" "0" "$differ"
+extra="$( (cd "$R" && find . -type f ! -name '*.bak-*' ! -name '*.pre-rollback-*' ! -path './*/.*-backup/*' -printf '%P\n' | sort) | comm -13 <(cd "$ORIG" && find . -type f -printf '%P\n' | sort) - | grep -v '__pycache__' | wc -l)"
+note "  files left behind after every rollback (backups excepted):"
+(cd "$R" && find . -type f ! -name '*.bak-*' ! -name '*.pre-rollback-*' ! -path './*/.*-backup/*' -printf '%P\n' | sort) \
+  | comm -13 <(cd "$ORIG" && find . -type f -printf '%P\n' | sort) - | grep -v '__pycache__' | sed 's/^/    /' 
+check "no installed file is left behind (backups excepted)" "0" "$extra"
+
+head2 "RESULT"
+note "  checks passed: $PASS    checks failed: $FAIL"
+note "  logs: $LOGS"
+[ "$FAIL" -eq 0 ] || exit 1
+exit 0

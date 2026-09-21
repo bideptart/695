@@ -67,6 +67,18 @@ MARKER = "/*MCM_C12_V1*/"
 # 21 September 2026. If one of these does not match, the live tree has moved
 # and the package must be re-measured (collect-live-bytes.cjs) before it is
 # installed. That refusal is the point, not an obstacle.
+def accepted_pre(edit):
+    """The md5s one edit's target may be on, as a {hex: why} map of POSITIONS
+    IN THE CHAIN. C12 is step 9 of the deploy order, so four of its five files
+    have already been moved by earlier steps; until RC2 phase 3 each pin named
+    only the pristine bytes and C12 refused itself. `pre_md5` may still be a
+    single hex string for a file nothing else touches."""
+    pin = edit["pre_md5"]
+    if isinstance(pin, dict):
+        return dict(pin)
+    return {pin: "live on 181, nothing else applied"}
+
+
 EDITS = [
     {
         "path": "app.js",
@@ -85,7 +97,11 @@ EDITS = [
     },
     {
         "path": "routers/callQueueRoute.js",
-        "pre_md5": "e409dee03a3ed6bf5bbe3fd772c090f4",
+        "pre_md5": {
+            "e409dee03a3ed6bf5bbe3fd772c090f4": "live on 181, nothing else applied",
+            "9e4e6ddab53a7541c67bf247a71eaec1":
+                "after c1-guard-dist step 4 and contact-center-authz, which is where the deploy order puts it",
+        },
         "block_from": "const callQueueRoute = express_1.default.Router();",
         "block_to": None,  # to the end of the file
         "anchor": ", (0, responseHelper_1.catchErrors)(callQueue.callQueueSave));",
@@ -112,7 +128,10 @@ EDITS = [
     # refuses with a code and the holder's name. See C12RestoreService.
     {
         "path": "services/DeletedUserService.js",
-        "pre_md5": "5aa482d1d0080c5485ca901a376c6af1",
+        "pre_md5": {
+            "5aa482d1d0080c5485ca901a376c6af1": "live on 181, nothing else applied",
+            "58f430771df058430ae915498fe46605": "after c6-governed-writers person-purge (step 7)",
+        },
         # TWO operations on this one file, and the split is the whole point.
         # The first only DECIDES, at the top, where it cannot write anything.
         # The second does the single UPDATE, inside the transaction that
@@ -155,7 +174,11 @@ EDITS = [
     # third argument is the body's `data`, which is where c12RefusalCode looks.
     {
         "path": "controllers/UserController.js",
-        "pre_md5": "b346ec0601c72e79bf94fdd17a98aa4d",
+        "pre_md5": {
+            "b346ec0601c72e79bf94fdd17a98aa4d": "live on 181, nothing else applied",
+            "739699b954badc5439c945acb7652d86":
+                "after D-1, account-people-truth and c7-delete-keeps-routing - the deploy order",
+        },
         "block_from": "    restore(req, res) {",
         "block_to": "    roles(req, res) {",
         "anchor": (
@@ -308,8 +331,10 @@ def plan(target, files):
             edits.append((edit, "already", text))
             continue
         actual = md5_text(text)
-        if actual != edit["pre_md5"]:
-            edits.append((edit, "MD5 %s, expected %s" % (actual, edit["pre_md5"]), text))
+        if actual not in accepted_pre(edit):
+            edits.append((edit, "MD5 %s, in none of these positions: %s"
+                          % (actual, "; ".join("%s (%s)" % (h, why)
+                                               for h, why in accepted_pre(edit).items())), text))
             continue
         state = "ready"
         for op in ops_of(edit):
@@ -501,7 +526,9 @@ def do_apply(target, files):
         state["edited"].append({
             "path": edit["path"],
             "backup": os.path.basename(backup),
-            "pre_md5": edit["pre_md5"],
+            # The md5 that was ACTUALLY there, not the pin, so a rollback can
+            # verify the backup whichever chain position this ran at.
+            "pre_md5": md5_text(text),
             "post_md5": md5_text(patched),
         })
         print("edited     %s  (backup %s)" % (edit["path"], os.path.basename(backup)))

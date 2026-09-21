@@ -85,6 +85,23 @@ def build_parser(doc):
     return parser
 
 
+def any_c6_marker_left(root):
+    """True while ANY C6 edit is still on the tree. Read from the files, never
+    from a note somewhere else."""
+    dist = os.path.join(root, "dist")
+    for base, _dirs, names in os.walk(dist if os.path.isdir(dist) else root):
+        for name in names:
+            if not name.endswith(".js") or name.endswith(GUARD_REL.rsplit("/", 1)[-1]):
+                continue
+            try:
+                with open(os.path.join(base, name), encoding="utf8", errors="ignore") as handle:
+                    if "MCM_C6_" in handle.read():
+                        return True
+            except OSError:
+                continue
+    return False
+
+
 def md5_set(known_md5, argv=None):
     """`known_md5` may be one hex string or a {hex: why} map of POSITIONS IN
     THE CHAIN. `--accept-md5 <hex>` ADDS one for a single run; it never
@@ -260,5 +277,15 @@ def rollback(target, marker, known_md5, backup_tag, root=None, extra_files=()):
         print("REFUSING TO CLAIM SUCCESS: %s is still in the file." % marker)
         return 3
     print("restored  %s  (md5 %s)" % (target, restored_md5))
+
+    # The shared guard belongs to whichever C6 patchers are still on the tree.
+    # No single patcher may remove it, or rolling one back would break the
+    # others - so the LAST one out takes it with it. Leaving it behind made
+    # "roll everything back" stop short of the bytes it started from.
+    if root is not None:
+        guard = os.path.join(root, GUARD_REL)
+        if os.path.isfile(guard) and not any_c6_marker_left(root):
+            os.remove(guard)
+            print("removed   %s (no C6 marker is left on this tree)" % guard)
     print("\nNOT RELOADED. The process runs the patched code until somebody restarts it.")
     return 0

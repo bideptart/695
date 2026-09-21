@@ -133,9 +133,33 @@ mediaRoute.get("/:uuid/:type/:file_name", AuthMiddleware_1.default, (0, Permissi
     when: (req) => voicemailGrants_1.isVoicemailMedia(req),
 }), (0, responseHelper_1.catchErrors)(getMediaFile));'''
 
+# THE ANCHOR COLLISION, found while replaying the chains for RC2 phase 3.
+# c2-recordings-scope goes FIRST on this file and edits the SAME line this
+# patch anchors on: it splices its recording-scope guard in between the
+# recording guard's closing `})` and `catchErrors(getMediaFile)`. So the route
+# anchor exists in two shapes, one per POSITION IN THE CHAIN. Exactly one must
+# match: zero means the file moved for some other reason, and more than one
+# would mean the route is duplicated.
+C2_GUARD = '/*MCM_RECORDING_SCOPE_V1*/ (0, RecordingScopeGuard_1.RecordingScopeGuard)("play"), '
+
+OLD_ROUTE_AFTER_C2 = OLD_ROUTE.replace(
+    '}), (0, responseHelper_1.catchErrors)(getMediaFile));',
+    '}), ' + C2_GUARD + '(0, responseHelper_1.catchErrors)(getMediaFile));')
+
+NEW_ROUTE_AFTER_C2 = NEW_ROUTE.replace(
+    '}), (0, PermissionGuard_1.RequirePermission)(voicemailGrants_1.VOICEMAIL_LISTEN_KEY, {',
+    '}), ' + C2_GUARD + '(0, PermissionGuard_1.RequirePermission)(voicemailGrants_1.VOICEMAIL_LISTEN_KEY, {'
+).replace(
+    'guard below is unchanged - same key, same `when`, same place - and this one',
+    'guard below is unchanged, C2\'s recording-scope guard still sits between it\n   and the handler, and this one')
+
+ROUTE_SHAPES = [
+    ("mediaRoute.js as 181 has it, nothing applied", OLD_ROUTE, NEW_ROUTE),
+    ("mediaRoute.js after c2-recordings-scope", OLD_ROUTE_AFTER_C2, NEW_ROUTE_AFTER_C2),
+]
+
 EDITS = [
     ("require the voicemail grants", OLD_REQUIRE, NEW_REQUIRE),
-    ("guard voicemail audio on its own key", OLD_ROUTE, NEW_ROUTE),
 ]
 
 
@@ -168,7 +192,20 @@ def patched_text(original):
             raise SystemExit("REFUSING: anchor for '%s' appears %d times, expected once."
                              % (name, out.count(old)))
         out = out.replace(old, new, 1)
-    return out
+
+    matched = [(why, old, new) for why, old, new in ROUTE_SHAPES if out.count(old) == 1]
+    if len(matched) != 1:
+        lines = ["REFUSING: the media route is in none of the shapes this patcher knows"
+                 if not matched else
+                 "REFUSING: the media route matched %d shapes, expected exactly one" % len(matched)]
+        for why, old, _ in ROUTE_SHAPES:
+            lines.append("  %d x  %s" % (out.count(old), why))
+        lines.append("Re-read the live bytes and add the new shape by NAME beside the")
+        lines.append("others. Do not widen an anchor you cannot account for.")
+        raise SystemExit("\n".join(lines))
+    why, old, new = matched[0]
+    print("route shape: %s" % why)
+    return out.replace(old, new, 1)
 
 
 def main():

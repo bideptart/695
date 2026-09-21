@@ -62,9 +62,12 @@ that rewrites it.
 """
 
 import hashlib
+import os
 import pathlib
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 
 MARKER = "MCM_TENANT_CLIENT_AUTH_V1"
@@ -132,6 +135,75 @@ def md5(path):
     return hashlib.md5(path.read_bytes()).hexdigest()
 
 
+def node_check_text(text):
+    """node --check refuses a file whose name is not *.js, so the candidate is
+    written to a scratch .js. Nothing is left beside the target."""
+    scratch = tempfile.mkdtemp(prefix="tenantclientauth-")
+    try:
+        candidate = os.path.join(scratch, "candidate.js")
+        with open(candidate, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        result = subprocess.run(["node", "--check", candidate],
+                                capture_output=True, text=True)
+        return result.returncode == 0, (result.stderr or result.stdout).strip()
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def rollback(root):
+    """TWO PHASE. Phase one verifies every backup and every marker and writes
+    nothing; phase two only runs if all of them verified. Restoring one file
+    and refusing another leaves the header half sent, which is the 401 storm
+    this package exists to avoid."""
+    print("PHASE 1: verifying every backup before anything is touched")
+    plan = []
+    problems = 0
+    for rel in TARGETS:
+        path = root / rel
+        if not path.is_file():
+            print("  MISSING: %s" % path)
+            problems += 1
+            continue
+        if MARKER not in path.read_text():
+            print("  %s does not carry %s; this patcher did not write it" % (path, MARKER))
+            problems += 1
+            continue
+        backups = sorted(path.parent.glob(path.name + ".bak-tenantclientauth-*"))
+        if not backups:
+            print("  NO BACKUP for %s" % path)
+            problems += 1
+            continue
+        newest = backups[-1]
+        if MARKER in newest.read_text():
+            print("  %s already carries the marker; it is not a pre-patch file" % newest)
+            problems += 1
+            continue
+        ok, why = node_check_text(newest.read_text())
+        if not ok:
+            print("  backup does not parse: %s (%s)" % (newest, why))
+            problems += 1
+            continue
+        print("  ok: %s <- %s (backup md5 %s)" % (path, newest.name, md5(newest)))
+        plan.append((path, newest))
+    if problems:
+        print("REFUSED: %d item(s) failed phase 1. NOTHING was written." % problems)
+        return 3
+    if not plan:
+        print("Nothing to roll back.")
+        return 0
+    print("PHASE 2: restoring")
+    for path, backup in plan:
+        want = md5(backup)
+        shutil.copy2(str(backup), str(path))
+        got = md5(path)
+        if want != got:
+            print("REFUSED: restore of %s did not match the backup (%s != %s)" % (path, got, want))
+            return 4
+        print("restored %s (md5 %s)" % (path, got))
+    print("ROLLBACK COMPLETE. Reload to load the restored bytes (a deploy step).")
+    return 0
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     # Dry run is the DEFAULT. Writing needs --apply; --check is its old
@@ -139,13 +211,16 @@ def main():
     check_only = "--apply" not in sys.argv
     if not args:
         raise SystemExit(
-            "usage: patch_tenant_client_auth_header.py [--apply] <default-api dist dir>\n"
+            "usage: patch_tenant_client_auth_header.py [--apply|--rollback] <default-api dist dir>\n"
             "       without --apply this is a dry run and writes nothing"
         )
 
     root = pathlib.Path(args[0])
     if not root.is_dir():
         raise SystemExit("ABORT: not a directory: %s" % root)
+
+    if "--rollback" in sys.argv:
+        return rollback(root)
 
     planned = []
     for rel, (anchor, replacement, expect_n, symbol) in TARGETS.items():
@@ -187,6 +262,15 @@ def main():
         print("CHECK ONLY: %d file(s) would change. Nothing written." % len(planned))
         return 0
 
+    # Every candidate parses BEFORE any of them is written. A tree with three
+    # of four files patched and the fourth refused is a tree nobody tested.
+    for path, patched in planned:
+        ok, why = node_check_text(patched)
+        if not ok:
+            print("REFUSED: the patched %s does not parse. Nothing written.\n  %s"
+                  % (path.name, why))
+            return 3
+
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for path, patched in planned:
         backup = path.with_name(path.name + ".bak-tenantclientauth-" + stamp)
@@ -194,7 +278,8 @@ def main():
         path.write_text(patched)
         print("backup: %s" % backup)
         print("PATCHED %s  new md5: %s" % (path.name, md5(path)))
-    print("Next: node --check each file, then reload (deploy step, owner approval).")
+    print("Next: reload (a deploy step, and it needs the owner's approval).")
+    print("Rollback: patch_tenant_client_auth_header.py --rollback <dist dir>")
     return 0
 
 

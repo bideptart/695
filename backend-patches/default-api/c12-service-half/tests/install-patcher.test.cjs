@@ -318,7 +318,12 @@ ok("REFUSES a changed byte in a pinned file, and ACCEPTS the file as it is", () 
     fs.writeFileSync(target, `${original}\n// somebody else has been here\n`);
     const refused = run(tree, "--apply");
     assert.strictEqual(refused.code, 3, refused.out);
-    assert.match(refused.out, /MD5 [0-9a-f]{32}, expected e409dee03a3ed6bf5bbe3fd772c090f4/);
+    /* The pin is a SET now - C12 is step 9, so four of its five files have
+       already been moved by earlier steps and each position is named. The
+       refusal has to print the md5 it found AND every position it accepts. */
+    assert.match(refused.out, /MD5 [0-9a-f]{32}, in none of these positions:/);
+    assert.match(refused.out, /e409dee03a3ed6bf5bbe3fd772c090f4 \(live on 181, nothing else applied\)/);
+    assert.match(refused.out, /9e4e6ddab53a7541c67bf247a71eaec1 \(after c1-guard-dist step 4/);
     assert.ok(!fs.existsSync(path.join(tree, "lib/c12/mount.js")), "it wrote despite refusing");
     /* CONTROL: put the byte back and it applies. */
     fs.writeFileSync(target, original);

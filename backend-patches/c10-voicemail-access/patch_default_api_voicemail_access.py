@@ -76,10 +76,17 @@ ACCEPTED = {
         "460c4100ae346bbf650509a31f8d818e": "live on 181, no package applied",
         "b00e289384dc91dd1a5027e4e495b90c": "after c2-recordings-scope",
         "85e0829f42d82e4cc883dd1b69b4cd83": "after c10-voicemail-levels listen-grant",
+        # Measured in RC2 phase 3 by replaying the whole consolidated order on
+        # one replica of 181's 21 Sep bytes. This is where the deploy order
+        # actually puts this file: BOTH predecessors, not one of them.
+        "c6c9abae9ffea5d0fb2be0cb89cb4240":
+            "after c2-recordings-scope AND c10-voicemail-levels listen-grant",
     },
     TENANT_ROUTER: {
         "37524bfa48a28e9d5a3dd9634c81bb16": "live on 181, no package applied",
         "2d69373d699ab361d8b8488e4eabc4c8": "after contact-center-authz queue-scope guard",
+        "2431c607fe3bce442e7f74ed44b1a235":
+            "after contact-center-authz queue-scope guard AND c1-guard-dist step 13",
     },
     POLICY: {
         "e06238327f75d76063d294954c2acd57": "live on 181; no other package patches this file",
