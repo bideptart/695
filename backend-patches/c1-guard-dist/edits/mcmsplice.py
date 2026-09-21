@@ -185,9 +185,9 @@ def do_check(root, pkg, spec):
     if spec["marker"] in text:
         say("OK", "ALREADY APPLIED: %s is present." % spec["marker"])
         return EXIT_OK
-    if not chain_md5_ok(path, spec):
-        return EXIT_REFUSED
     if not anchors_ok(text, spec):
+        return EXIT_REFUSED
+    if not chain_md5_ok(path, spec):
         return EXIT_REFUSED
     for name, find, _repl, count in spec["edits"]:
         got = text.count(find)
@@ -251,9 +251,9 @@ def do_apply(root, pkg, spec):
             say("OK", "ALREADY APPLIED: %s is present. Nothing written." % spec["marker"])
             say("OK", "md5 unchanged: %s" % before)
             return EXIT_OK
-        if not chain_md5_ok(path, spec):
-            return EXIT_REFUSED
         if not anchors_ok(text, spec):
+            return EXIT_REFUSED
+        if not chain_md5_ok(path, spec):
             return EXIT_REFUSED
 
         backup = "%s.bak-%s-%s" % (path, spec["marker"], stamp)
