@@ -250,9 +250,10 @@
   <div class="masthead">
     <p class="eyebrow">Audit and build brief · Outbound campaigns · Section 8</p>
     <h1>The campaign module: what works, what is broken, and what to build</h1>
-    <p class="standfirst">Five defects break a campaign call for the customer at the other end of it. They are all
-      root-caused here, to a file and a line. Everything else in the module is in better shape than
-      any previous document says — and none of it has been watched working on a real call.</p>
+    <p class="standfirst">Two defects break the call for the customer at the other end of it. A third makes the
+      compliance figures meaningless, and a fourth means five controls on the agent's own screen do nothing at
+      all. Every one is root-caused here, to a file and a line. Everything <em>else</em> in the module is in
+      better shape than any previous document says — and none of it has been watched working on a real call.</p>
     <div class="masthead-meta">
       <span><b>21 September 2026</b></span>
       <span>For the development team</span>
@@ -286,13 +287,14 @@
   <section id="s1">
     <h2 class="sec"><span class="n">Section one</span>One campaign call, and the five places it breaks</h2>
 
-    <p class="lede">A campaign call passes through eight hands. Six of them do their job. Five specific
-      failures sit in the other two, and between them they account for fourteen of the seventeen
-      problems the tester found on 16 September.</p>
+    <p class="lede">A campaign call passes through eight hands. Five of them do their job. The failures cluster
+      at exactly two moments, and between them they account for fourteen of the seventeen problems the tester
+      found on 16 September — plus several nobody had reported.</p>
 
-    <p>The story is worth telling in order, because the defects are not scattered — they cluster at
-      exactly two moments: <strong>the handover from the answered customer to a free agent</strong>, and
-      <strong>the agent's own screen</strong>. Everything before and after those two moments is sound.</p>
+    <p>The story is worth telling in order, because the defects are not scattered. They sit at
+      <strong>the handover from the answered customer to a free agent</strong> — moment three — and at
+      <strong>the agent's own screen</strong> — moments four and five. Everything before moment three and
+      everything after moment five is sound, and most of it is better than any previous document credits.</p>
 
     <h3>1 · The dialler decides to place a call</h3>
     <p><span class="pill p-works">Works</span> Before every call the engine asks, in order: is this number
@@ -334,18 +336,27 @@
       browser answers it without checking whether that agent is mid-conversation. The customer they were
       talking to is silently put on hold, and in the tester's runs was dropped. That is <strong>CM-2</strong>.</p>
 
-    <h3>4 · The agent's screen fills</h3>
-    <p><span class="pill p-partial">Partial</span> The dialpad carries the campaign and contact identity on its
-      own SIP headers and the script builder is complete. What has never been checked is what the agent
-      actually sees, and whether imported fields reach the screen at all.</p>
-    <p>What <em>is</em> now known is that the agent's campaign state — which lead, which timer, which wrap-up,
-      how far through the list — lives only in browser memory. A refresh loses it. That is <strong>CM-6</strong>,
-      and it is exactly the tester's "refreshing a campaign resets the progress".</p>
+    <h3>4 · The agent's screen fills — and on a server-dialled call it barely does</h3>
+    <p><span class="pill p-broken">Broken</span> In <em>preview</em> mode this works well: the whole lead row
+      arrives, Contact Info is promoted to the first tab and opened, and it is all on screen before the agent
+      speaks. On <em>progressive and predictive</em> the contact card is rebuilt from six SIP header fields —
+      no imported fields, no email, no notes, no attempt history — and it arrives <em>after</em> the call
+      connects. The agent starts speaking without it. That is <strong>CM-22</strong>.</p>
+    <p>The agent's campaign state — which lead, which timer, which wrap-up, how far through the list — also
+      lives only in browser memory, so a refresh loses it. That is <strong>CM-6</strong>, and it is exactly the
+      tester's "refreshing a campaign resets the progress".</p>
 
-    <h3>5 · The agent handles the call</h3>
-    <p><span class="pill p-unchecked">Not checked</span> Hold, mute, transfer, conference and notes all exist in
-      the dialpad. None has been proven on a <em>campaign</em> leg, which takes a different path through the
-      switch. This is the most likely place in the module for a control that looks fine and does nothing.</p>
+    <h3>5 · The agent handles the call — and five of their controls do nothing</h3>
+    <p><span class="pill p-broken">Broken</span> This was not on anybody's list and it is the most surprising
+      thing in the audit. On the agent's campaign screens, <strong>five controls are enabled, look normal, and
+      have their working code commented out in the source.</strong> Dial Contact places no call. Stop Dialer
+      never releases the agent's queue slot, so the dialler keeps counting them available — which is a second,
+      independent route into the defect at moment three. Skip skips the wrong lead. And every disposition saved
+      from that page is written with no call id, which is why a disposition report may be structurally unable to
+      be correct. That is <strong>CM-21</strong>.</p>
+    <p>Hold, mute and notes exist and are unproven on a campaign leg. Transfer, conference and the keypad are
+      <em>deliberately hidden</em> on a campaign leg with no explanation anywhere — which is a different problem
+      from being broken, and needs a decision before it needs a fix.</p>
 
     <h3>6 · A supervisor listens in</h3>
     <p><span class="pill p-works">Works</span> Listen, whisper and join exist, are campaign-aware, and have been
@@ -423,11 +434,18 @@
     </div>
 
     <div class="call ok">
-      <h4>What the list does not contain, and should</h4>
-      <p>The tester found nothing about the compliance figures, because nothing on screen tells them. Every
-        connected campaign call on the live box is currently being <strong>counted as a compliance
-        abandon</strong> — see <strong>CM-3</strong>. That is invisible from the agent's seat and would be the
-        first thing a regulator or a buyer asked about.</p>
+      <h4>Three things the list does not contain, and should</h4>
+      <p><strong>The compliance figures are meaningless.</strong> Every connected campaign call on the live box
+        is currently being counted as a compliance abandon — <strong>CM-3</strong>. The tester could not have
+        found this, because nothing on any screen shows it. It is the first thing a regulator or a buyer would
+        ask about.</p>
+      <p><strong>Five controls on the agent's own screen have their working code commented out</strong> —
+        <strong>CM-21</strong>. Dial Contact places no call; Stop Dialer never frees the agent; Skip skips the
+        wrong lead; every disposition saved from that page carries no call id. A tester working a campaign from
+        a different surface would never hit them, which is how they survived.</p>
+      <p><strong>On a server-dialled call the agent gets a name and a number</strong>, after the call connects —
+        <strong>CM-22</strong>. In preview they get the whole record beforehand. Nobody had noticed the two
+        modes behave differently.</p>
     </div>
   </section>
 
@@ -818,7 +836,10 @@
           <tr><td>Automatic answer on a campaign call</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-2</b> — answers while the agent is on another call</td></tr>
           <tr><td>Run state survives a refresh</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-6</b></td></tr>
           <tr><td>Agent sees the campaign's true running state</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-7</b></td></tr>
-          <tr><td>Screen pop / contact panel</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-14</b> — what the agent sees is unchecked</td></tr>
+          <tr><td>Screen pop — preview mode</td><td><span class="pill p-works">Works</span></td><td>The whole lead row, on screen before the call, Contact Info opened automatically</td></tr>
+          <tr><td>Screen pop — progressive and predictive</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-22</b> — six fields rebuilt from SIP headers, arriving after the bridge</td></tr>
+          <tr><td>Dial Contact, Stop Dialer, Skip, and the disposition's call id</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-21</b> — the working code is commented out in all four</td></tr>
+          <tr><td>Transfer, conference and keypad on a campaign leg</td><td><span class="pill p-partial">Deliberately hidden</span></td><td><b>CM-22</b> — removed, not broken, and undocumented. Decide whether an agent should have them</td></tr>
           <tr><td>Scripts</td><td><span class="pill p-works">Works</span></td><td>The answers report route now exists. Unverified</td></tr>
           <tr><td>Hold, mute, transfer, conference, notes</td><td><span class="pill p-unchecked">Not checked on a campaign leg</span></td><td><b>CM-14</b></td></tr>
           <tr><td>Wrap-up, with the same five rules a queue has</td><td><span class="pill p-works">Works</span></td><td>Measured and reported nowhere — <b>CM-15</b></td></tr>
@@ -951,6 +972,32 @@
           <li><strong>The dialpad refuses to auto-answer while any session is established.</strong> It shows the
             call as an ordinary ringing offer instead, so the agent can take it deliberately after wrap-up. A
             softphone that answers over a live conversation is a defect regardless of what the switch sent.</li>
+        </ul>
+        <p class="k">The third guard, specified — build exactly this</p>
+        <p>The frontend audit pinned this down to the line, so it does not need re-deriving:</p>
+        <ul>
+          <li><strong>Where.</strong> After <code>dialpad/index.tsx:543</code>, before the
+            <code>setTimeout</code> at <code>:545</code>.</li>
+          <li><strong>The condition.</strong> Suppress auto-answer when another session exists that is
+            established <em>and not on local hold</em>. Use <code>allSessions</code> — already in scope at
+            <code>:170–173</code> — and the status set <code>{accepted, confirmed, connected}</code>, which is
+            the same predicate the codebase already uses at <code>dialpad-context.tsx:3437</code>. <strong>Do
+            not use <code>isEstablished()</code></strong>: that lives on the JsSIP objects inside the context,
+            not on the session list the component sees. A call on hold is not a call you are speaking on, so
+            exclude it.</li>
+          <li><strong>Do not set <code>autoAnsweredSessionIdRef</code>.</strong> Leave the latch alone, so
+            auto-answer resumes correctly if the other call ends while this one is still ringing. The existing
+            <code>clearTimeout</code> at <code>:537–540</code> already cancels a pending auto-answer if a second
+            call becomes established during the delay.</li>
+          <li><strong>What the agent sees.</strong> The call as an ordinary ringing offer through the existing
+            <code>DialpadIncomingCallAlert</code>, with one line of explanation — <em>"Not answered
+            automatically — you are on another call. Answering will put [name] on hold"</em> — and a
+            confirmation before Answer. <strong>No zip tone</strong> (<code>:553</code>): that sound means
+            somebody is being connected, and here nobody is yet.</li>
+          <li><strong>Suppressing must not drop the offer silently.</strong> A comment at
+            <code>dialpad-context.tsx:1971–1975</code> records that the queue engine counts unanswered offers and
+            stops offering to an agent past a limit. A guard that silently declines would quietly take the agent
+            out of the campaign — the exact failure this is meant to prevent.</li>
         </ul>
         <p class="k">Do not</p>
         <p>Do not fix this by removing automatic answer. It is worth 3.8 seconds per call — a third of the
@@ -1153,23 +1200,207 @@
           and its own controls.</p>
         <div class="tw tw--tight">
           <table>
-            <thead><tr><th>Surface</th><th>Size</th><th>Reached by</th></tr></thead>
+            <thead><tr><th>Surface</th><th>Size</th><th>Reached by</th><th>Verdict</th></tr></thead>
             <tbody>
-              <tr><td><code>pages/auto-dialer/campaign/agent-running-campaign</code></td><td class="num">1,290 lines</td><td>Route <code>/running-campaign</code> — <code>router/index.tsx:2251</code>. <b>Live</b></td></tr>
-              <tr><td><code>components/running-campaign-outer</code></td><td class="num">4 files + CSS</td><td>Mounted globally in <code>layout/auth-layout.tsx:7</code>. <b>Always present</b></td></tr>
-              <tr><td><code>components/dialpad/components/dialpad-campaign-*</code></td><td class="num">5 components</td><td>Inside the softphone. <b>Live</b></td></tr>
-              <tr><td><code>components/power-dialer-campaign</code></td><td class="num">229 lines</td><td>Only a commented-out import at <code>auth-layout.tsx:19</code>. <b>Genuinely dead</b></td></tr>
+              <tr>
+                <td><code>components/dialpad/components/dialpad-campaign-*</code></td>
+                <td class="num">5 components</td>
+                <td>Inside the softphone</td>
+                <td><span class="pill p-works">Should own it</span></td>
+              </tr>
+              <tr>
+                <td><code>pages/auto-dialer/campaign/agent-running-campaign</code></td>
+                <td class="num">1,290 lines</td>
+                <td>Route <code>/running-campaign</code>, <code>router/index.tsx:2251</code>, lazy-imported
+                  <code>:181</code>, prefetched <code>route-prefetch.ts:75</code></td>
+                <td><span class="pill p-broken">Redirect, never delete</span></td>
+              </tr>
+              <tr>
+                <td><code>components/running-campaign-outer</code></td>
+                <td class="num">892 lines</td>
+                <td>Gated on <code>isStartCampaign</code> at <code>auth-layout.tsx:201</code> —
+                  <b>not</b> unconditionally mounted</td>
+                <td><span class="pill p-partial">A headless state machine, not a screen</span></td>
+              </tr>
+              <tr>
+                <td><code>components/power-dialer-campaign</code></td>
+                <td class="num">229 lines</td>
+                <td>One hit in the whole tree: a comment at <code>auth-layout.tsx:19</code></td>
+                <td><span class="pill p-broken">Genuinely dead — delete</span></td>
+              </tr>
+              <tr>
+                <td><code>pages/auto-dialer/power-predictive/dialer-agents-view</code></td>
+                <td class="num">8 hard-coded zeros</td>
+                <td><b>Unroutable</b> — <code>router/index.tsx:1918–1921</code> redirects
+                  <code>/campaign/:type?</code>, with a comment recording this exact fault</td>
+                <td><span class="pill p-broken">Delete, do not label</span></td>
+              </tr>
             </tbody>
           </table>
         </div>
+        <p class="k">Which one should own the agent</p>
+        <p><strong>The dialpad.</strong> It is the only surface that filters the live board by campaign id and
+          ages it out, explains in plain English why the screen is quiet, re-checks the lead before dialling,
+          reads the campaign's configured wait times, and actually places the call
+          (<code>dialpad-campaign-overview.tsx:621</code>, <code>:628</code>, <code>:620–671</code>,
+          <code>:887–932</code>, <code>:768–772</code>, <code>:1003</code>). The other two are older attempts at
+          the same job with less of it done.</p>
+        <p class="k">They already disagree, provably</p>
+        <div class="ev">
+          <div><code>dialpad-campaign-overview.tsx:1547</code> sets <code>ongoingCampaignActivity</code> to
+            <code>null</code> after handling a pause.</div>
+          <div><code>running-campaign-outer/index.tsx:656–664</code> reads the same field.</div>
+          <div><b>Whichever runs second sees <code>null</code>.</b> This is not a theoretical risk about
+            duplicated state; it is a live race between two surfaces over one field.</div>
+        </div>
         <p class="k">Build</p>
         <ul>
-          <li>Decide and write down which surface owns the agent's campaign work, and reduce the others to views
-            of it. Three screens holding three copies of the run state is the reason CM-6 and CM-7 are hard to
-            fix properly rather than patch.</li>
-          <li>Delete <code>components/power-dialer-campaign</code>. That is the dead code — <strong>not</strong>
-            <code>agent-running-campaign</code>, which an earlier document marked for deletion and which is on a
-            live route. See section eleven.</li>
+          <li>Write down that the dialpad owns the agent's campaign work, and reduce the others to views of it.
+            Three surfaces holding three copies of the run state is why CM-6 and CM-7 cannot be patched cleanly.</li>
+          <li><strong>Redirect <code>/running-campaign</code>; do not delete it.</strong>
+            <code>context/socket-events-context.tsx:2419</code> gates campaign socket state on
+            <code>pathname.includes('running-campaign')</code> — so removing the route stops campaign state
+            arriving at all. <strong>That path test must be removed in the same change</strong>, or the redirect
+            breaks the very thing it redirects to.</li>
+          <li>Delete <code>components/power-dialer-campaign</code> and
+            <code>power-predictive/dialer-agents-view</code>. Both are unreachable. The second one has eight
+            hard-coded zero tiles that look like a monitoring screen needing honesty labels; a developer told to
+            label them would spend a day on a screen nobody can open.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CM-21 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-21</span>
+        <span class="cti">Five controls on the agent's campaign screens have their working code commented out</span>
+        <span class="pill p-broken">P0 · silent data loss</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>This was not in the tester's list and it is worse than anything in it. On the agent's campaign
+          screens, five controls look normal, are enabled, and do nothing — because the line that would have
+          done the work is commented out in the source. Two of them lose data silently, and one of them is
+          invoked <em>automatically</em>, without the agent touching anything.</p>
+        <div class="tw tw--tight">
+          <table>
+            <thead><tr><th>Control</th><th>What is commented out</th><th>Consequence</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><b>Dial Contact</b></td>
+                <td><code>agent-running-campaign/index.tsx:310</code> — <code>_makeCall</code> inside
+                  <code>handleMakeCall</code>, called from <code>:1154</code>. Same fault at
+                  <code>running-campaign-outer/index.tsx:289</code></td>
+                <td><b>No call is placed.</b> And the second one is invoked automatically for NORMAL campaigns
+                  at <code>:254</code>, <code>:474</code> and <code>:706</code> — so a campaign can appear to
+                  run while dialling nothing</td>
+              </tr>
+              <tr>
+                <td><b>Stop Dialer</b></td>
+                <td><code>running-campaign-outer/index.tsx:143</code> —
+                  <code>// await mutateMakeAvailable(payload);</code></td>
+                <td><b>The agent's queue slot is never released.</b> The dialler keeps counting them available.
+                  This is a second, independent route to a call being sent to somebody who is not free —
+                  see <b>CM-2</b></td>
+              </tr>
+              <tr>
+                <td><b>Every disposition saved from that page</b></td>
+                <td><code>running-campaign-outer/index.tsx:511</code> — the only real setter for
+                  <code>activeCallSessionData</code>; every other setter passes <code>null</code></td>
+                <td><b>The disposition is written with no call id</b>
+                  (<code>agent-running-campaign/index.tsx:222</code>). The agent sees it save. It cannot be
+                  tied back to the call. This is why a disposition report may be structurally unable to be
+                  right</td>
+              </tr>
+              <tr>
+                <td><b>Skip</b></td>
+                <td><code>running-campaign-outer/index.tsx:878</code> — the index-aware call</td>
+                <td><b>The wrong lead is skipped.</b> <code>contacts[0]</code> is always skipped, whichever
+                  lead the agent was looking at</td>
+              </tr>
+              <tr>
+                <td><b>Transcription tab</b></td>
+                <td><code>agent-running-campaign/index.tsx:661–682</code></td>
+                <td>Renders <code>null</code> in both branches — an empty tab with a name</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="k">And two things a customer would see</p>
+        <ul>
+          <li><strong>Raw source code is rendered on screen.</strong>
+            <code>agent-running-campaign/index.tsx:569</code> renders the literal text
+            <code>activeCallSessionData?._status === CALL_STATUS_CONST.CONNECTED ? (</code> — the opening brace
+            was swallowed by the comment on the line above. And <code>:407</code> renders the literal
+            <code>:flag-in:</code> inside a full-screen modal.</li>
+          <li><strong>A customer's details are printed to the browser console on every render.</strong>
+            <code>dialpad-campaign-contact-card.tsx:96</code> is an unguarded <code>console.log</code> of the
+            whole SIP session — the lead's name, their number, and the headers. That is personal data in a log
+            anyone with the agent's screen open can read, and it should come out regardless of anything else in
+            this document.</li>
+        </ul>
+        <p class="k">Build</p>
+        <ul>
+          <li>Restore each of the five, or delete the control. <strong>A control that is going to stay broken
+            must not look enabled</strong> — this project's own rule is that a screen is honest about what does
+            not work yet.</li>
+          <li><strong>Do Stop Dialer first.</strong> It is the one that feeds CM-2, and it is one line.</li>
+          <li>Fix the two rendering leaks and remove the <code>console.log</code>. These are minutes of work and
+            they are the most visible things in the module.</li>
+          <li>Then decide whether the surface survives at all — see <strong>CM-8</strong>. If the dialpad is to
+            own the agent's work, four of these five controls should be removed rather than repaired. Decide
+            that before anybody repairs them.</li>
+        </ul>
+        <div class="call warn">
+          <p><strong>The dispositions already written with no call id need counting before anything else is
+            decided about the reports.</strong> If the number is large, the disposition and script-answer
+            reports need a backfill, not just a route — and <strong>CM-15</strong> and the report verification
+            in Wave 3 both depend on the answer.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- CM-22 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-22</span>
+        <span class="cti">On a server-dialled campaign the agent sees a name and a number, after the call connects</span>
+        <span class="pill p-broken">P1</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>The screen pop is two different things depending on the mode, and nobody had noticed.</p>
+        <p><strong>On preview it is good.</strong> The acknowledgement carries the whole lead row,
+          <code>dialpad-maxi-tab-contact-info.tsx:74–81</code> passes it straight through, and Contact Info is
+          promoted to the first tab and opened automatically
+          (<code>dialpad-maxi-side-panel.tsx:301–325</code>). The detail is on screen <em>before</em> the call.</p>
+        <p><strong>On progressive and predictive it is a name and a number.</strong>
+          <code>dialpad-campaign-overview.tsx:1566–1607</code> replaces the contact card with a six-field object
+          rebuilt from the SIP headers — no imported fields, no email, no notes, no attempt history, no script
+          answers. Every detail section collapses to empty, and the imported-fields renderer returns
+          <code>null</code>. And the detail arrives <em>after</em> the call connects, so the agent starts
+          speaking without it.</p>
+        <p>The renderer itself is not the problem — <code>dialpad-campaign-lead-details.tsx:105–116</code>
+          iterates <code>Object.entries(lead.fields)</code> with no allow-list, so it would display whatever it
+          were given. Nothing gives it anything. Whether the backend projects a <code>fields</code> object at
+          all is with the auditor; a measured comment at
+          <code>campagin-summary/tab-contacts.tsx:85–91</code> says the lead endpoint "returns the name and the
+          number and no more — it does not project <code>contactEmail</code>, though the record stores one",
+          which suggests it does not.</p>
+        <p class="k">Also removed rather than broken, which is different and needs saying</p>
+        <p><strong>Transfer, conference and the keypad are hidden on a campaign leg</strong>, with no
+          explanation — <code>dialpad-connected-screen.tsx:492</code>, <code>:500</code>, <code>:583</code>,
+          <code>:632</code>. They are not inert; somebody deliberately removed them. That may be right, but it
+          is undocumented, and it changes what <strong>CM-14</strong> can prove: there is no point testing
+          whether transfer works on a campaign call until somebody says whether an agent is supposed to have it.</p>
+        <p class="k">Build</p>
+        <ul>
+          <li>Project the lead's full row — imported fields included — onto the server-dialled path, and get it
+            to the screen <strong>before</strong> the bridge, not after. The agent already has an
+            answered-customer wait to fill; that is the window.</li>
+          <li>Decide and write down whether a campaign agent may transfer and conference. Then either restore
+            the controls or label their absence.</li>
         </ul>
       </div>
     </div>
@@ -1277,12 +1508,17 @@
           <tr><td class="id">CM-1</td><td>The customer is being hung up on to satisfy a reporting threshold. One write-through in campaign-api; the switch and the website are already waiting for it</td><td>CM-3, CM-13</td></tr>
           <tr><td class="id">CM-2</td><td>A live customer is dropped when the wrong agent's browser answers. Three guards, all needed</td><td>CM-3, and half the test list</td></tr>
           <tr><td class="id">CM-4</td><td>The engine loses its database mid-run and can strand an agent as held. Any fix built on an unstable engine cannot be verified</td><td>The whole proving pass</td></tr>
+          <tr><td class="id">CM-21</td><td>Five agent controls have their working code commented out. Two lose data silently, one is invoked automatically, and one of them — Stop Dialer — is a second route into CM-2. It is one line</td><td>CM-2, CM-15, and the report verification</td></tr>
         </tbody>
       </table>
     </div>
     <p><strong>CM-1 and CM-2 may be built in parallel by two people</strong> — CM-1 is campaign-api and the queue
       record; CM-2 is the switch, the queue ring list and the dialpad. They meet only at the reservation, and
       CM-2's first guard is the meeting point, so whoever takes CM-2 owns it.</p>
+    <p><strong>Three things inside CM-21 should be done immediately and separately from the rest of it</strong>,
+      because each is minutes of work and each is visible or lossy: the Stop Dialer line, the two places that
+      render raw source code to the screen, and the <code>console.log</code> printing a customer's name and
+      number to the browser console on every render.</p>
 
     <div class="wave"><span class="wn">Wave two</span><h3>Make the screens tell the truth</h3></div>
     <div class="tw tw--tight">
@@ -1294,6 +1530,7 @@
           <tr><td class="id">CM-3</td><td>Re-measure time-to-agent after Wave 1, then make the compliance figures honest</td><td>CM-1, CM-2</td></tr>
           <tr><td class="id">CM-12</td><td>Every rate carries its denominator and window; every timer says what it measures</td><td>Do it with CM-3</td></tr>
           <tr><td class="id">CM-13</td><td>Safe-harbour message mandatory where a campaign can abandon</td><td>CM-1</td></tr>
+          <tr><td class="id">CM-22</td><td>The agent sees the lead's full row, imported fields included, <b>before</b> the bridge rather than a name and a number after it</td><td>CM-8's decision, and the auditor's answer on whether the backend projects the fields at all</td></tr>
         </tbody>
       </table>
     </div>
@@ -1388,6 +1625,16 @@
             <td class="id">CM-4</td>
             <td>A campaign runs for an hour across a tenant-connection recycle with no <code>client was closed</code> in the log, no unexplained restart, and no agent left held after their call ended</td>
             <td>Force the recycle deliberately: the engine reconnects and names it on the board, rather than failing a sweep silently</td>
+          </tr>
+          <tr>
+            <td class="id">CM-21</td>
+            <td>Each of the five controls does what its label says: Dial Contact places a call, Stop Dialer leaves the agent counted unavailable, Skip skips the lead the agent was looking at, and a disposition saved from that page carries the call id. No literal source text renders anywhere on the page, and no customer name or number reaches the browser console</td>
+            <td>For Stop Dialer: read the agent's availability from the server before and after, and prove it changed — the agent's own screen is not evidence. For the disposition: the saved row is findable by its call id. Control for the console: the same screen on a non-campaign call also prints nothing</td>
+          </tr>
+          <tr>
+            <td class="id">CM-22</td>
+            <td>On one progressive call, the agent has the lead's imported fields, email and attempt history on screen <b>before</b> the customer is bridged</td>
+            <td>The same lead in preview mode shows the same fields, which is what proves the data exists and only the server-dialled path was dropping it</td>
           </tr>
           <tr>
             <td class="id">CM-6 + CM-7</td>
@@ -1506,8 +1753,14 @@
         routed: <code>router/index.tsx:2251</code> serves it at <code>/running-campaign</code>, and
         <code>route-prefetch.ts:76</code> prefetches it. Deleting it removes a working agent screen.</p>
       <p>The genuinely dead code is <code>components/power-dialer-campaign</code> — 229 lines, reached only by a
-        commented-out import at <code>layout/auth-layout.tsx:19</code>. That is what to delete, under
-        <strong>CM-8</strong>.</p>
+        commented-out import at <code>layout/auth-layout.tsx:19</code>, whose only other trigger is a window
+        event with zero dispatchers. The same search shape finds 1,074 importers of a neighbouring export from
+        the same file, so the search works. That is what to delete, under <strong>CM-8</strong>.</p>
+      <p><strong>And there is a trap inside the correction.</strong> The live console must be
+        <em>redirected</em>, not deleted, and the redirect breaks campaign state on its own unless one more line
+        goes with it: <code>context/socket-events-context.tsx:2419</code> gates campaign socket state on
+        <code>pathname.includes('running-campaign')</code>. Remove the route and campaign state stops arriving.
+        That path test must come out in the same change.</p>
     </div>
 
     <div class="tw">
@@ -1608,6 +1861,16 @@
             <td class="num">11</td>
             <td><b>The four features that shipped on 21 September</b></td>
             <td><b>Approve a verification pass before they are counted.</b> Caller-ID rotation, the cross-campaign cap, disposition outcomes and the report routes are all deployed and none is verified. They are CLAIMED, not CONFIRMED</td>
+          </tr>
+          <tr>
+            <td class="num">12</td>
+            <td><b>May a campaign agent transfer and conference a call?</b></td>
+            <td><b>Decide it, either way.</b> Somebody hid the controls on a campaign leg and wrote down no reason. Until it is decided there is no point testing whether they work. The recommendation is <b>yes</b> — a campaign agent who cannot pass a live customer to a colleague is a worse product than one who can</td>
+          </tr>
+          <tr>
+            <td class="num">13</td>
+            <td><b>The dispositions already written with no call id</b></td>
+            <td><b>Count them before deciding.</b> If the number is large, the disposition and script-answer reports need a backfill as well as a route, and the wrap-up report depends on the same rows. Do not commission report work until the count is in</td>
           </tr>
         </tbody>
       </table>
