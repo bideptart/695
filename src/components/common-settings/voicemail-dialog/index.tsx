@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import WhoMayListen from '@/components/mcm/who-may-listen';
 import { useUser } from '@/hooks/use-user';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { ModalProps } from '@/interfaces/common-interface';
@@ -65,6 +66,7 @@ const VoiceMailConfigureModal: FC<ModalProps> = ({ modalState, setModalState, da
       'settings.voicemail_pin.voicemail_to_text',
       settings?.voicemail_pin?.voicemail_to_text || 'NO',
     );
+    setValue('settings.voicemail_pin.listeners', settings?.voicemail_pin?.listeners || []);
     setModalState(false);
   };
   return (
@@ -105,6 +107,21 @@ const VoiceMailConfigureModal: FC<ModalProps> = ({ modalState, setModalState, da
           inputClass="team_chat"
           FormatOptionLabel={ExtensionListViewForVoiceMail}
         />
+        {/* C10: who may LISTEN is a different grant from who may configure.
+            Written to its own key so the picker above keeps doing exactly what
+            it does today for the things that already read it. */}
+        <WhoMayListen
+          value={watchVoicemailSettings?.listeners ?? null}
+          options={(membersList ?? []).map((item: IMEMBER) => ({
+            label: `${capitalizeFirstLetter(item?.first_name)} ${item?.last_name} / ${item?.extension}`,
+            value: item?.uuid,
+          }))}
+          onChange={(next) =>
+            setValue('settings.voicemail_pin.listeners', next, { shouldValidate: true })
+          }
+          FormatOptionLabel={ExtensionListViewForVoiceMail}
+        />
+
         <div className="flex items-center justify-between">
           <Label htmlFor="voicemail_to_text">Voicemail to text</Label>
           <Switch

@@ -18,7 +18,7 @@ const run = (program, args) => {
 };
 
 try {
-  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'save-confirmed', 'incoming-alert-visibility', 'person-profile-fields', 'rollout-registry', 'audit-outcome', 'custom-role-ceiling', 'role-model', 'contact-center-roles', 'company-settings-save', 'recording-policy', 'person-record-echo', 'effective-policy', 'location-clock', 'greeting-in-use', 'integration-health', 'person-transfer', 'account-record-save', 'personal-greetings-payload', 'build-env-contract', 'settings-lock', 'policy-instruction', 'voicemail-pin-policy', 'company-phone-rules', 'menu-skill-contract', 'settings-features', 'settings-resolver', 'locked-field-guard', 'routing-options']) {
+  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'save-confirmed', 'incoming-alert-visibility', 'person-profile-fields', 'rollout-registry', 'audit-outcome', 'custom-role-ceiling', 'role-model', 'contact-center-roles', 'company-settings-save', 'recording-policy', 'person-record-echo', 'effective-policy', 'location-clock', 'greeting-in-use', 'integration-health', 'person-transfer', 'account-record-save', 'personal-greetings-payload', 'build-env-contract', 'settings-lock', 'policy-instruction', 'voicemail-pin-policy', 'company-phone-rules', 'menu-skill-contract', 'settings-features', 'settings-resolver', 'locked-field-guard', 'routing-options', 'voicemail-cascade', 'voicemail-retention', 'voicemail-mailbox', 'voicemail-grants', 'ring-and-voicemail', 'company-ring-time']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
       `--outfile=${join(tests, `${name}.build.cjs`)}`,
@@ -49,10 +49,10 @@ try {
     ]);
   }
 
-  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-live-fixture.json', 'role-model-test.cjs', 'contact-center-live-fixture.json', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'routing-options-test.cjs']) {
+  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-live-fixture.json', 'role-model-test.cjs', 'contact-center-live-fixture.json', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'routing-options-test.cjs', 'voicemail-cascade-test.cjs', 'voicemail-retention-cascade-test.cjs', 'group-mailbox-test.cjs', 'voicemail-grants-test.cjs', 'ring-and-voicemail-test.cjs']) {
     copyFileSync(join(root, 'tests', name), join(tests, name));
   }
-  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-test.cjs', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'routing-options-test.cjs']) {
+  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-test.cjs', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'routing-options-test.cjs', 'voicemail-cascade-test.cjs', 'voicemail-retention-cascade-test.cjs', 'group-mailbox-test.cjs', 'voicemail-grants-test.cjs', 'ring-and-voicemail-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
   /* The backend twin of the audit-outcome decision, and the patched
@@ -63,6 +63,21 @@ try {
      compared are two opinions, not one answer. */
   for (const name of ['audit-outcome-dist.test.cjs', 'audit-trail-dist.test.cjs']) {
     run(process.execPath, [join(root, 'backend-patches/default-api/audit-outcome/tests', name)]);
+  }
+  /* C10's two Python suites. The switch half of voicemail is Python on the
+     switch, and its patchers are Python too, so there is no honest way to make
+     either of them a .cjs — and leaving them out of the gate would mean the
+     only proof that a department's mailbox plays its own greeting lived in a
+     file nobody runs.
+       group_mailbox_test       C10 test 3, over the pure decision module the
+                                patcher installs beside dialplan_service.py
+       patcher_contract_test    all four patchers driven against LOCAL copies of
+                                the real live bytes: check, apply, backup,
+                                idempotence, rollback, and a foreign file refused
+     `python3` is a hard requirement, not a soft one. A suite that skips itself
+     when its interpreter is missing is not a gate. */
+  for (const name of ['group_mailbox_test.py', 'patcher_contract_test.py']) {
+    run('python3', [join(root, 'backend-patches/c10-voicemail-levels/tests', name)]);
   }
   // Two suites that live beside the backend change they guard rather than in
   // tests/, because they are about a patch rather than about a src/lib module.
