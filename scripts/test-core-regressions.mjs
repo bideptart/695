@@ -89,6 +89,11 @@ try {
     'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
     'backend-patches/default-api/c5-settings-resolver/tests/parity.test.cjs',
     'backend-patches/default-api/c5-settings-resolver/tests/lock-refusal.test.cjs',
+    //   c5 caller id  the REAL DidController bytes off 181, patched by this
+    //                 package's own patcher: an admin assigning a number may
+    //                 change a locked Default Caller ID, and may not do it
+    //                 without an audit entry saying so.
+    'backend-patches/default-api/c5-settings-resolver/tests/did-caller-id.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
