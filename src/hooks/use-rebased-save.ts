@@ -115,7 +115,12 @@ export const useRebasedSave = ({
 
         /* The independent check, on the value that is actually going out rather
            than on the one the builder produced. A rebase that dropped somebody
-           else's key would be a new bug wearing this module's name. */
+           else's key would be a new bug wearing this module's name.
+
+           Checked against `owns`, not against `plan.edited`: the question here
+           is "did this save erase anything outside this screen's business",
+           and the screen's business is everything it owns whether it edited it
+           this time or not. */
         const isolation = checkSectionIsolation({ stored: freshColumn, next: plan.value, owns });
         if (!isolation.ok) {
           onRefused(isolation.reason || STALE_UNCHECKED_REASON);

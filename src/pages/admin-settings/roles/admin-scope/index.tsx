@@ -18,10 +18,13 @@
  * group's members instead.
  *
  * The scope is saved on the person's own record through POST /api/person/scope/:uuid
- * and the server enforces the EFFECTIVE scope on every request that acts on a
- * person (remove, edit, change role, restore, suspend, reactivate): a request
- * outside the caller's scope is refused. Lists and reports do not filter by
- * scope yet, so an administrator still sees everybody. The card says exactly that.
+ * and the server reads the EFFECTIVE scope on every request that acts on a
+ * person (remove, edit, change role, restore, suspend, reactivate). What it
+ * does with the answer is a second, separate switch, and on 181 that switch is
+ * set to record rather than to stop anybody — so this page used to overstate
+ * its own guard. The card's sentence is `ADMIN_SCOPE_RECORDED_NOTE` in
+ * `lib/server-enforcement-truth.ts`, which carries the measurement, the date
+ * and why a flat claim in either direction would go stale silently.
  *
  * The rules — who may set a scope, what a valid one is — are in
  * `lib/admin-scope.ts`, the same rules the server applies. This file is only the

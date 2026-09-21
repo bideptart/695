@@ -112,6 +112,7 @@ export const conflictVersionFrom = (error: any): string | null => {
  */
 export const FIELD_LABELS: Record<string, string> = {
   ai_call_monitoring: 'AI call monitoring',
+  away: 'your away setting',
   busy_action: 'what happens when you are busy',
   call_forwarding: 'call handling',
   display_number: 'the number you show',
@@ -133,12 +134,17 @@ export const FIELD_LABELS: Record<string, string> = {
   pronouns: 'your pronouns',
   recording: 'call recording',
   ring_tone: 'your ringtone',
+  /* The older spelling of the same thing, on one live row. Both are labelled
+     because the sentence that names a field must never fall back to a raw
+     column name for a key that genuinely exists on 181. */
+  ringtone: 'your ringtone',
   role: 'your role',
   scim_external_id: 'your directory link',
   settings: 'your preferences',
   sms: 'text alerts',
   status: 'your availability',
   transcription: 'transcription',
+  vm_setting: 'your voicemail delivery',
   voicemail: 'voicemail alerts',
   voicemail_pin: 'your voicemail PIN',
   welcome: 'your welcome greeting',
@@ -189,15 +195,55 @@ export interface ColumnSavePlanInput {
 }
 
 export interface ColumnSavePlan {
-  /** The value to send: the fresh column with this screen's own keys laid on. */
+  /** The value to send: the fresh column with this screen's edits laid on. */
   value: Record<string, any>;
   /** Keys outside this screen's own that moved while it was open. */
   changedElsewhere: string[];
+  /** Owned keys the person actually edited. Only these are sent from the form. */
+  edited: string[];
   /** True when anything moved, so the caller knows to say so. */
   rebased: boolean;
-  /** True when this screen's own keys are identical to the fresh ones. */
+  /** True when nothing this screen owns was actually edited. */
   noChange: boolean;
 }
+
+/**
+ * Which of this screen's own keys did the person actually change?
+ *
+ * OWNING A KEY IS NOT THE SAME AS HAVING EDITED IT, and the difference is the
+ * whole bug. Every payload builder on these screens starts by spreading the
+ * column as it was loaded — `{ ...storedSettings, ...whatTheFormHolds }` — so a
+ * proposal carries a value for all eight keys Preferences owns whether the
+ * person touched them or not.
+ *
+ * Rebasing only the keys the screen does not own is therefore not enough. Both
+ * tabs in the acceptance test ("two tabs edit different fields of one person")
+ * are the SAME screen: tab B sets a voicemail PIN, tab A turns transcription
+ * off, and both keys belong to Preferences. Laying all eight of tab A's keys
+ * onto the fresh record puts tab B's PIN straight back to what it was when tab
+ * A loaded, and the isolation check sees nothing wrong because nothing was
+ * deleted.
+ *
+ * So the form's value is taken ONLY for keys that differ from the record this
+ * screen hydrated from. Everything else — owned or not, touched by somebody
+ * else or not — comes from the fresh read.
+ *
+ * The one case this cannot separate is two tabs editing the SAME key. Nothing
+ * can: one of them has to win, the last writer does, and `changedElsewhere`
+ * cannot report it because it is this screen's own key. That is the honest
+ * limit, and it is why the sentence says "we kept both where we could".
+ */
+export const editedOwnedKeys = (
+  loadedValue: unknown,
+  proposedValue: unknown,
+  owns: readonly string[],
+): string[] => {
+  const before = asObject(loadedValue);
+  const proposed = asObject(proposedValue);
+  return owns
+    .map(String)
+    .filter((key) => key in proposed && !deepEqual(before[key], proposed[key]));
+};
 
 /**
  * What to send, and what to say afterwards.
@@ -217,12 +263,16 @@ export const planColumnSave = ({
   owns,
 }: ColumnSavePlanInput): ColumnSavePlan => {
   const { changedElsewhere } = staleKeys({ loadedValue, freshValue, owns });
-  const value = rebaseOwnedKeys(freshValue, proposedValue, owns);
+  const edited = editedOwnedKeys(loadedValue, proposedValue, owns);
+  const value = rebaseOwnedKeys(freshValue, proposedValue, edited);
 
-  const fresh = asObject(freshValue);
-  const noChange = owns.every((key) => deepEqual(fresh[String(key)], value[String(key)]));
-
-  return { value, changedElsewhere, rebased: changedElsewhere.length > 0, noChange };
+  return {
+    value,
+    changedElsewhere,
+    edited,
+    rebased: changedElsewhere.length > 0,
+    noChange: edited.length === 0,
+  };
 };
 
 /* ---- The retry ----------------------------------------------------------- */

@@ -18,12 +18,14 @@
  * Two things it is careful to be honest about, because an administrator who
  * believes otherwise would find out the wrong way:
  *
- *   How far a permission really reaches. This page used to say the platform
- *   does not check them when it answers a request; it does, for fifty-one of
- *   them, and saying otherwise made a tighter role look like decoration. The
- *   card's sentence now comes from `lib/server-enforcement-truth.ts`, measured
- *   on the live host and dated, because both of these are server settings that
- *   can move without a website release.
+ *   How far a permission really reaches. This page used to deny the server
+ *   check outright — the exact wording is kept as `WITHDRAWN_APP_ONLY_CLAIM` in
+ *   `lib/server-enforcement-truth.ts`, in one place so a search for it finds
+ *   the correction rather than a copy. The server does check, for fifty-one
+ *   keys, and saying otherwise made a tighter role look like decoration. The
+ *   card's sentence now comes from that same module, measured on the live host
+ *   and dated, because both of these are server settings that can move without
+ *   a website release.
  *
  *   A permission applies to the whole company. There is no column saying which
  *   office or team somebody looks after, so "manager" here means the routing of
