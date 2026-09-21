@@ -270,6 +270,20 @@ function settingsOf(sink) {
     checkTrue("rollback reported complete", /ROLLBACK COMPLETE/.test(rolled));
     for (const [f, want] of Object.entries(LIVE_MD5)) check(`md5 back to the live bytes: ${f}`, md5(path.join(work, f)), want);
 
+    console.log("\n== 9. the patcher refuses a file it was not written for ==");
+    const foreign = fs.mkdtempSync(path.join(os.tmpdir(), "mcm-d1-foreign-"));
+    fs.mkdirSync(path.join(foreign, "controllers"), { recursive: true });
+    for (const f of ["controllers/UserController.js", "controllers/AuthController.js"]) fs.copyFileSync(path.join(LIVE, f), path.join(foreign, f));
+    const target = path.join(foreign, "controllers/UserController.js");
+    fs.appendFileSync(target, "\n// a byte that is not the live file\n");
+    const before = md5(target);
+    const res = require("child_process").spawnSync("bash", [PATCHER, "--apply"], { env: { ...process.env, MCM_DIST: foreign }, encoding: "utf8" });
+    checkTrue("it exits non-zero on a foreign file", res.status !== 0);
+    checkTrue("and says REFUSED with both md5s", /REFUSED:.*md5 is .*expected/.test(res.stderr || res.stdout || ""));
+    check("and writes nothing", md5(target), before);
+    checkTrue("and installs no helper", !fs.existsSync(path.join(foreign, "helpers/settingsPrivilege.js")));
+    fs.rmSync(foreign, { recursive: true, force: true });
+
     console.log(`\n${pass} checks passed, ${failures.length} failed`);
     if (failures.length) { console.log("failed:"); failures.forEach((f) => console.log("  - " + f)); process.exit(1); }
     process.exit(0);

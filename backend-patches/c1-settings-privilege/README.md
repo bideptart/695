@@ -202,7 +202,7 @@ Exit codes were redirected to a file and echoed, never read through a pipe.
 All on **215**, in this worktree.
 
 ```
-node backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs   -> 0   34 checks
+node backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs   -> 0   38 checks
   the same suite, MUTANT build (MCM_D1_MUTANT=1)                              -> 1   it can fail
 node backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs        -> 0   39 checks
 node backend-patches/c1-settings-privilege/tests/capability-contract-test.cjs  -> 0   24 checks
