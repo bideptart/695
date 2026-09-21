@@ -56,12 +56,20 @@ DEFAULT_TARGET = "/opt/fs-xml-api-1.2.5/dialplan_service.py"
 BACKUP_TAG = "bak-officehours-c4"
 APPLIED_MARKER = "MCM_C4_OFFICE_HOURS"
 
-# D10. The exact bytes this patch was written for: the live dialplan on 181,
-# md5 from the rescue manifest (read 20 Sep 06:08:29, re-verified 21 Sep).
-# C4 goes on FIRST, so the file it expects is the pristine one. Anything else
-# has drifted since this was written and is refused (exit 3) rather than
-# edited unread.
-EXPECTED_MD5S = ("390acb4386a1696ad8fb7ade24bd4449",)
+# D10. The bytes this patch may be applied to. C4 goes on FIRST, so the file it
+# expects is an UNPATCHED live dialplan. Two are known, and both are named
+# rather than one being quietly replaced:
+#   390acb43...  the rescue manifest's copy (181, 20 Sep 06:08:29)
+#   22be9170...  181 on 21 Sep 2026 at 14:02:59, 310,231 bytes -- the live bytes
+#                after another session's transfer/voicemail-email patches. Read
+#                read-only from 181 and replayed locally; C4 --apply produces
+#                871cb888..., which is what C13 now expects.
+# Anything else has drifted since and is refused (exit 3) rather than edited
+# unread. RE-CUT THIS ON DEPLOY DAY: see scripts/recut-pins-for-deploy-day.md.
+EXPECTED_MD5S = (
+    "390acb4386a1696ad8fb7ade24bd4449",
+    "22be917025c0fb7b5d84f815a3f76630",
+)
 EXIT_WRONG_TARGET = 3
 
 # --- edit 1: the office clock reader, inserted above site_operational_hours ---

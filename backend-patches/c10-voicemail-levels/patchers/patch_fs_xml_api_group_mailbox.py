@@ -70,10 +70,25 @@ DEFAULT_ROOT = "/opt/fs-xml-api-1.2.5"
 ROUTER = "dialplan_service.py"
 MODULE = "group_mailbox.py"
 
-# md5 of dialplan_service.py as deployed, read from 181 on 21 September 2026
-# (6755 lines). A different md5 means the file has moved on and these anchors
-# were not written for it.
-KNOWN_MD5 = "390acb4386a1696ad8fb7ade24bd4449"
+# The bytes this patcher may be applied to. It is the LAST link in the switch
+# chain, so what it expects is the dialplan with its predecessors already on it.
+# Every md5 below was MEASURED by replaying the real patchers, in order, against
+# a local copy of the real live bytes read read-only from 181 on 21 Sep 2026.
+#   390acb43...  the rescue manifest's pristine live file (20 Sep 06:08:29)
+#   d8f3d6b2...  today's live 22be9170... after C4, C13, C14, c12-caller-id-name
+#                and c12-room-operators -- this patcher's real position today
+# RE-CUT ON DEPLOY DAY: see scripts/recut-pins-for-deploy-day.md. `--accept-md5
+# <hex>` names one more for a single run, the same flag C4 and C13 already have.
+KNOWN_MD5S = (
+    "390acb4386a1696ad8fb7ade24bd4449",
+    "d8f3d6b2aa0a4b32e286bbe80d65ddfe",
+)
+KNOWN_MD5 = KNOWN_MD5S[0]  # kept for the message text only
+
+
+def accepted_md5s(extra):
+    """The md5s this run may read. --accept-md5 adds one, it never replaces the set."""
+    return tuple(KNOWN_MD5S) + tuple(h.strip().lower() for h in (extra or []))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE_SOURCE = os.path.join(HERE, "..", "src", MODULE)
@@ -219,6 +234,8 @@ def main():
     parser.add_argument("--apply", action="store_true",
                         help="write the change (default is --check)")
     parser.add_argument("--rollback", action="store_true", help="restore the newest backup")
+    parser.add_argument("--accept-md5", action="append", default=[], metavar="HEX",
+                        help="name one more md5 this run may read; never replaces the set")
     args = parser.parse_args()
 
     router = os.path.join(args.root, ROUTER)
@@ -228,7 +245,7 @@ def main():
         raise SystemExit("REFUSING: %s does not exist." % router)
 
     if args.rollback:
-        return rollback(router, module)
+        return rollback(router, module, accepted_md5s(args.accept_md5))
 
     current = read(router)
     current_md5 = md5_of(router)
@@ -242,15 +259,16 @@ def main():
         print("\nNothing to do. A second run is a no-op, which is the point.")
         return 0
 
-    if current_md5 != KNOWN_MD5:
+    allowed = accepted_md5s(args.accept_md5)
+    if current_md5 not in allowed:
         """Exit 3, not 1: "this is not the file I was written for" is a
         different answer from "I broke", and a deploy script has to be able to
         tell them apart without reading English."""
         print(
-            "REFUSING: this file's md5 is %s, not the %s this patcher was written\n"
-            "for. Read the live bytes again and re-cut the anchors rather than\n"
-            "forcing a patch onto a file nobody has looked at."
-            % (current_md5, KNOWN_MD5)
+            "REFUSING: this file's md5 is %s, and this patcher accepts only %s.\n"
+            "Read the live bytes again and re-cut the anchors, or name this one\n"
+            "with --accept-md5 %s once you have read the difference."
+            % (current_md5, ", ".join(allowed), current_md5)
         )
         return 3
 
@@ -303,7 +321,7 @@ def main():
     return 0
 
 
-def rollback(router, module):
+def rollback(router, module, allowed):
     directory = os.path.dirname(router)
     prefix = os.path.basename(router) + ".bak-c10-group-mailbox-"
     backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
@@ -317,11 +335,11 @@ def rollback(router, module):
     """PHASE ONE: the backup is the file this patcher replaced, or nothing is
     restored. Checked before a single byte moves."""
     backup_md5 = md5_of(newest)
-    if backup_md5 != KNOWN_MD5:
+    if backup_md5 not in allowed:
         print(
-            "REFUSING: that backup's md5 is not %s, so it is not the file this\n"
-            "patcher replaced. Restoring it would install bytes nobody checked."
-            % KNOWN_MD5
+            "REFUSING: that backup's md5 is %s, which is none of %s, so it is not\n"
+            "a file this patcher replaced. Restoring it would install bytes nobody\n"
+            "checked." % (backup_md5, ", ".join(allowed))
         )
         return 3
 

@@ -73,8 +73,14 @@ C4_MARKER = "MCM_C4_OFFICE_HOURS"
 # 38cbc837... is that file after patch_office_hours_resolved.py --apply.
 # Anything else is a file that has drifted since this was written, and this
 # patcher refuses it (exit 3) rather than editing bytes nobody has read.
+# 871cb888... is 22be9170... (181, 21 Sep 14:02:59) after C4 --apply, replayed
+# locally against a copy of the real live bytes. RE-CUT ON DEPLOY DAY: see
+# scripts/recut-pins-for-deploy-day.md.
 PRISTINE_MD5 = "390acb4386a1696ad8fb7ade24bd4449"
-EXPECTED_MD5S = ("38cbc83773bb3faa507e4e0ca5b5b863",)
+EXPECTED_MD5S = (
+    "38cbc83773bb3faa507e4e0ca5b5b863",
+    "871cb8886a9532a92c5744eb71fe5804",
+)
 EXIT_WRONG_TARGET = 3
 
 # --- edit 1: the resolver this file will use -------------------------------
