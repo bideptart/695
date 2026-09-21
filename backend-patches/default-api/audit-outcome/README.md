@@ -139,8 +139,21 @@ npm run test:core        ; echo "core=$?"
 
 Both scripts print their own rollback line as they finish.
 
+- Files, the checked way (added 21 Sep 2026, audit defect D-2):
+
+      python3 patch_audit_outcome.py --rollback            # report only
+      python3 patch_audit_outcome.py --rollback --apply    # restore
+
+  It restores each file from the newest backup this script wrote beside it and
+  removes the helper it created. Every restore is md5-verified twice: the
+  backup must equal the pre-image in `EXPECTED_PRE` before it is used, and the
+  restored file must equal it afterwards, and then `node --check` must pass. It
+  refuses a backup it did not write (exit 13), a file it was not written for
+  (11), a patched file with no backup (12), and a helper somebody has edited
+  since (14). It restarts nothing.
+
 - Database: `mysql mycountrymobile_db < /var/backups/mcm-audit-outcome/company_audit_logs.<stamp>.sql`
-- Files: `cp -p <file>.bak.<stamp> <file>`, then restart.
+- Files, by hand if you prefer: `cp -p <file>.bak.<stamp> <file>`, then restart.
 
 The backups are written by the scripts themselves, in the same run, immediately
 before the thing they protect is replaced. A backup taken in a separate command

@@ -35,9 +35,20 @@ run prints ALREADY APPLIED and leaves every file byte-identical.
 REFUSES rather than guesses: if a file's md5 is not the one this patch was
 written against, it stops and says so. `--expect-current` re-states the md5s it
 wants, so a later dist build can be checked against them deliberately.
+
+ROLLBACK
+    python3 patch_audit_outcome.py --rollback            # report only
+    python3 patch_audit_outcome.py --rollback --apply    # restore
+
+Restores each file from the newest backup this script wrote beside it, and
+removes the helper it created. Every restore is md5-verified twice: the backup
+must equal the pre-image in EXPECTED_PRE before it is used, and the restored
+file must equal it afterwards. It refuses a backup it did not write, a file it
+was not written for, and a helper somebody has since edited.
 """
 
 import argparse
+import glob
 import hashlib
 import os
 import shutil
@@ -213,6 +224,90 @@ def node_check(path):
     return result.returncode == 0, (result.stderr or result.stdout).strip()
 
 
+def rollback(root, apply_it, helper_bytes, helper_md5):
+    """Undo what --apply did, or say exactly why it will not.
+
+    Audit defect D-2: this was the one patcher in the candidate with no way
+    back. The md5 checks are the whole point - a rollback that restores
+    something it cannot identify is a second outage, not a remedy."""
+    helper_path = os.path.join(root, NEW_FILE)
+    plan = []
+
+    for rel, _edits in TARGETS:
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            say("REFUSING:", rel, "is not there at all.")
+            return 10
+
+        current = md5(path)
+        if current == EXPECTED_PRE[rel]:
+            say("%-34s already at the pre-image - nothing to undo" % rel)
+            continue
+
+        text = open(path, encoding="utf-8").read()
+        if MARKER not in text:
+            say("REFUSING:", rel, "carries neither", MARKER, "nor the expected")
+            say("          pre-image md5. This is not a file this patch wrote.")
+            return 11
+
+        backups = sorted(glob.glob(path + ".bak.*"))
+        if not backups:
+            say("REFUSING:", rel, "is patched but has no .bak. beside it.")
+            return 12
+
+        backup = backups[-1]
+        backup_md5 = md5(backup)
+        if backup_md5 != EXPECTED_PRE[rel]:
+            say("REFUSING:", os.path.basename(backup), "is", backup_md5)
+            say("          expected", EXPECTED_PRE[rel], "- not a backup this patch wrote.")
+            return 13
+
+        plan.append((rel, path, backup))
+        say("%-34s <- %s (md5 verified)" % (rel, os.path.basename(backup)))
+
+    helper_action = None
+    if os.path.isfile(helper_path):
+        if md5(helper_path) == helper_md5:
+            helper_action = helper_path
+            say("%-34s would be removed" % NEW_FILE)
+        else:
+            say("REFUSING:", NEW_FILE, "has been edited since this patch created it.")
+            say("          Leaving it alone; move it aside by hand if you mean to.")
+            return 14
+
+    if not plan and helper_action is None:
+        say("-" * 63)
+        say("Nothing to roll back. Every file is already at its pre-image.")
+        return 0
+
+    say("-" * 63)
+    if not apply_it:
+        say("--rollback only. NOTHING was written. Add --apply to restore.")
+        return 0
+
+    for rel, path, backup in plan:
+        shutil.copy2(backup, path)
+        after = md5(path)
+        if after != EXPECTED_PRE[rel]:
+            say("FAILED:", rel, "restored to", after, "- expected", EXPECTED_PRE[rel])
+            return 15
+        ok, detail = node_check(path)
+        say("restored %-30s md5 %s  node --check %s" % (rel, after, "ok" if ok else "FAILED"))
+        if not ok:
+            say("   ", detail)
+            return 16
+
+    if helper_action:
+        os.remove(helper_action)
+        say("removed ", NEW_FILE)
+
+    say("-" * 63)
+    say("ROLLED BACK. Every restored file matches the pre-image md5 and parses.")
+    say("THE SERVICE HAS NOT BEEN RESTARTED. It is still running whatever it")
+    say("loaded at start-up. Restarting it is the owner's developer's call.")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default="/var/www/prod/default-api",
@@ -221,6 +316,8 @@ def main():
                         help="actually write. Without it nothing is touched.")
     parser.add_argument("--expect-current", action="store_true",
                         help="print the md5s this patch was written against and exit")
+    parser.add_argument("--rollback", action="store_true",
+                        help="restore from the backups this script wrote. Needs --apply to write.")
     args = parser.parse_args()
 
     if args.expect_current:
@@ -231,7 +328,10 @@ def main():
 
     root = os.path.abspath(args.root)
     say("root  :", root)
-    say("mode  :", "--apply" if args.apply else "--check (nothing is written)")
+    if args.rollback:
+        say("mode  :", "--rollback --apply" if args.apply else "--rollback (nothing is written)")
+    else:
+        say("mode  :", "--apply" if args.apply else "--check (nothing is written)")
     say("-" * 63)
 
     if not os.path.isdir(os.path.join(root, "dist")):
@@ -241,6 +341,9 @@ def main():
     helper_bytes = open(NEW_HELPER_SOURCE, "rb").read()
     helper_md5 = md5_bytes(helper_bytes)
     helper_path = os.path.join(root, NEW_FILE)
+
+    if args.rollback:
+        return rollback(root, args.apply, helper_bytes, helper_md5)
 
     # ---------------------------------------------------------- read state
     state = {}
