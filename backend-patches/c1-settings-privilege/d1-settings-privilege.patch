@@ -1,7 +1,7 @@
 From 2af6ab16b4d6e031d908e28d93567af2b09cf642 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:08:26 +0000
-Subject: [PATCH 1/4] D-1: strip privileged keys from every client settings
+Subject: [PATCH 1/5] D-1: strip privileged keys from every client settings
  blob, and require provenance on a stored scope
 
 users.settings was written verbatim from the client (UserController update,
@@ -607,7 +607,7 @@ index e1dd658..4402228 100644
 From 1021ef5088c003cf6bab09c1e3bd7c0f3d370f54 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:24:51 +0000
-Subject: [PATCH 2/4] D-8: bound the monitor-scope staleness window, and fail
+Subject: [PATCH 2/5] D-8: bound the monitor-scope staleness window, and fail
  closed on a blank key
 
 The monitor claim was minted once per token, so a membership removed after that
@@ -730,7 +730,7 @@ index 2327030..9f91bbe 100644
 From 0253c0a8273a45aeb9f06bc6b2bf2bec310f51b6 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:33:23 +0000
-Subject: [PATCH 3/4] Contract: GET /api/meta/role-model, derived from what is
+Subject: [PATCH 3/5] Contract: GET /api/meta/role-model, derived from what is
  actually installed
 
 The screen lane wired four screens against a capability probe it had to
@@ -951,7 +951,7 @@ index 0000000..35f3db6
 From a1530e585817889a9b0beabbbf6a8128c9c8cd14 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:47:40 +0000
-Subject: [PATCH 4/4] Contract: membership role write with group_type
+Subject: [PATCH 4/5] Contract: membership role write with group_type
  validation, and the duty switch write
 
 Supervisor is refused on a department and on an office with a 422 that names
@@ -1250,6 +1250,223 @@ index 0000000..9de61f0
 +        };
 +    }
 +}
+-- 
+2.43.0
+
+
+From f4fa012a56402e11df1379c2c376e6ac9a05ecdd Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 10:56:11 +0000
+Subject: [PATCH 5/5] Contract: a room member may be an operator and nothing
+ else
+
+Rooms are about the MEMBER, not the group: a department or an office operator
+list can carry a common-area handset instead of a person. A room is a
+sip_devices row nobody owns (lib/sipDeviceLogic deviceKind), so there is nobody
+behind it to hold authority.
+
+member_type is optional and defaults to 'user', which is every row saved before
+today. For 'room' the user lookup is skipped, the device must belong to the
+caller's company (another company's handset reads exactly like one that is not
+there), a handset that DOES belong to a person is refused with a message saying
+to give the person the role, and the only accepted role is operator - admin and
+supervisor get a 422 naming the rule. Mirrors AUTHORITY_ROLES in the C12 lane's
+src/lib/room-operators.ts.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/controllers/MembershipController.ts |  1 +
+ src/services/MembershipRoleService.ts   | 97 +++++++++++++++++++++----
+ 2 files changed, 83 insertions(+), 15 deletions(-)
+
+diff --git a/src/controllers/MembershipController.ts b/src/controllers/MembershipController.ts
+index 0a49eb4..1d5b563 100644
+--- a/src/controllers/MembershipController.ts
++++ b/src/controllers/MembershipController.ts
+@@ -19,6 +19,7 @@ export default class MembershipController extends BaseController {
+             group_type: (req.body as any)?.group_type,
+             user_uuid: (req.body as any)?.user_uuid,
+             role: (req.body as any)?.role,
++            member_type: (req.body as any)?.member_type,
+         });
+         if (!result.ok) {
+             console.warn(
+diff --git a/src/services/MembershipRoleService.ts b/src/services/MembershipRoleService.ts
+index 9de61f0..5cdf468 100644
+--- a/src/services/MembershipRoleService.ts
++++ b/src/services/MembershipRoleService.ts
+@@ -9,8 +9,10 @@
+  */
+ 
+ import QueueModel from "@/models/QueueModel";
++import SipDevice from "@/models/SipDevice";
+ import { IAuth } from "@/interfaces/IRequest";
+ import { TenantApiService } from "@/services/TenantApiService";
++import { deviceKind, extensionOfLogin } from "@/lib/sipDeviceLogic";
+ 
+ export type GroupType = "office" | "department" | "contact_centre" | "coaching_team";
+ export type MembershipRole = "admin" | "operator" | "supervisor" | null;
+@@ -28,8 +30,29 @@ export const ROLE_FIT_MESSAGES = {
+     UNKNOWN_TYPE: "That is not a kind of group we have. Choose an office, a department, a contact centre or a coaching team.",
+     UNKNOWN_ROLE: "A role on a group is Admin, Operator, Supervisor, or none.",
+     SUPERVISOR_NOT_HERE: "Supervisor belongs to a contact centre or a coaching team. A department has an admin and operators.",
++    ROOM_AUTHORITY:
++        "That is a room phone. A room can ring with the team, but it cannot be a supervisor, a manager or an admin - there is nobody behind it.",
++    ROOM_NOT_FOUND: "That is not a room phone we recognise.",
++    ROOM_IS_A_PERSON: "That handset belongs to a person, so give the person the role, not the handset.",
+ } as const;
+ 
++/** What kind of thing is being given a role. Absent means a person, which is every row saved before today. */
++export type MemberType = "user" | "room";
++
++/* A room is a sip_devices row nobody owns (lib/sipDeviceLogic deviceKind). It
++   may be a member and ring with the team; it may hold no authority, because
++   there is nobody behind a handset in a corridor to hold one. The list mirrors
++   AUTHORITY_ROLES in the website's src/lib/room-operators.ts. */
++export const ROOM_ALLOWED_ROLES: ReadonlyArray<Exclude<MembershipRole, null>> = ["operator"];
++
++/** May a ROOM hold this role? Null when it may. */
++export function checkRoomMayHoldRole(role: unknown): RoleFitProblem | null {
++    const wanted = String(role ?? "").trim().toLowerCase();
++    if (wanted === "" || wanted === "null" || wanted === "none") return null;
++    if ((ROOM_ALLOWED_ROLES as ReadonlyArray<string>).includes(wanted)) return null;
++    return { field: "role", message: ROLE_FIT_MESSAGES.ROOM_AUTHORITY };
++}
++
+ export interface RoleFitProblem {
+     field: "group_type" | "role";
+     message: string;
+@@ -56,7 +79,7 @@ const isUuidLike = (value: unknown): boolean =>
+     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? "").trim());
+ 
+ export type SetRoleResult =
+-    | { ok: true; group_id: string; user_uuid: string; role: MembershipRole }
++    | { ok: true; group_id: string; user_uuid: string; role: MembershipRole; member_type: MemberType; extension?: string }
+     | { ok: false; status: number; message: string; problems?: RoleFitProblem[] };
+ 
+ export default class MembershipRoleService {
+@@ -67,31 +90,65 @@ export default class MembershipRoleService {
+      * cannot be passed off as a contact centre or the reverse. Refuses before
+      * it writes; a refusal never partially applies.
+      */
+-    static async setMembershipRole(auth: IAuth, args: { group_id: unknown; group_type: unknown; user_uuid: unknown; role: unknown }): Promise<SetRoleResult> {
++    static async setMembershipRole(
++        auth: IAuth,
++        args: { group_id: unknown; group_type: unknown; user_uuid: unknown; role: unknown; member_type?: unknown },
++    ): Promise<SetRoleResult> {
+         const company_uuid = String(auth?.company_uuid ?? "").trim();
+         const group_id = String(args.group_id ?? "").trim();
+         const user_uuid = String(args.user_uuid ?? "").trim();
+         const type = String(args.group_type ?? "").trim().toLowerCase() as GroupType;
+ 
++        const memberRaw = String(args.member_type ?? "user").trim().toLowerCase();
++        if (memberRaw !== "user" && memberRaw !== "room") {
++            return { ok: false, status: 422, message: "A member is a person or a room." };
++        }
++        const member_type = memberRaw as MemberType;
++
+         const fit = checkRoleFitsGroup(args.group_type, args.role);
+         if (fit) return { ok: false, status: 422, message: fit.message, problems: [fit] };
+ 
+-        if (!isUuidLike(user_uuid)) return { ok: false, status: 422, message: "That is not a person we recognise." };
+-
+         const raw = String(args.role ?? "").trim().toLowerCase();
+         const role: MembershipRole = raw === "" || raw === "null" || raw === "none" ? null : (raw as MembershipRole);
+ 
++        /* A room is a handset, not a person: no user row to look up, and the
++           only role it may ever hold is operator. */
++        let extension: string | undefined;
++        if (member_type === "room") {
++            const roomFit = checkRoomMayHoldRole(args.role);
++            if (roomFit) return { ok: false, status: 422, message: roomFit.message, problems: [roomFit] };
++            if (!isUuidLike(user_uuid)) return { ok: false, status: 422, message: ROLE_FIT_MESSAGES.ROOM_NOT_FOUND };
++            const device: any = await (SipDevice as any).findOne({
++                where: { uuid: user_uuid, company_uuid },
++                attributes: ["uuid", "user_uuid", "sip_username"],
++                raw: true,
++            });
++            /* Another company's handset reads exactly like one that is not there. */
++            if (!device) return { ok: false, status: 403, message: ROLE_FIT_MESSAGES.ROOM_NOT_FOUND };
++            if (deviceKind(device) !== "room") return { ok: false, status: 422, message: ROLE_FIT_MESSAGES.ROOM_IS_A_PERSON };
++            extension = extensionOfLogin(device.sip_username);
++        } else if (!isUuidLike(user_uuid)) {
++            return { ok: false, status: 422, message: "That is not a person we recognise." };
++        }
++
+         if (MONGO_GROUP_TYPES.includes(type)) {
+             if (!isQueueIdLike(group_id)) return { ok: false, status: 422, message: "That is not a contact centre we recognise." };
+-            return MembershipRoleService.writeQueueRole(company_uuid, group_id, user_uuid, role);
++            return MembershipRoleService.writeQueueRole(company_uuid, group_id, user_uuid, role, member_type, extension);
+         }
+ 
+         if (!isUuidLike(group_id)) return { ok: false, status: 422, message: "That is not a group we recognise." };
+-        return MembershipRoleService.writeRingGroupRole(auth, group_id, user_uuid, role);
++        return MembershipRoleService.writeRingGroupRole(auth, group_id, user_uuid, role, member_type, extension);
+     }
+ 
+     /** Contact centres and coaching teams: the MongoDB `members` array. */
+-    private static async writeQueueRole(company_uuid: string, group_id: string, user_uuid: string, role: MembershipRole): Promise<SetRoleResult> {
++    private static async writeQueueRole(
++        company_uuid: string,
++        group_id: string,
++        user_uuid: string,
++        role: MembershipRole,
++        member_type: MemberType,
++        extension?: string,
++    ): Promise<SetRoleResult> {
+         const queue: any = await (QueueModel as any).findOne({ _id: group_id, company_uuid }).select("_id members").lean();
+         /* A group in another company reads exactly like one that does not exist. */
+         if (!queue) return { ok: false, status: 403, message: "That group is not one of yours." };
+@@ -104,19 +161,29 @@ export default class MembershipRoleService {
+ 
+         let found = false;
+         const next = members.map((m: any) => {
+-            const uuid = String(m?.user_uuid ?? m?.uuid ?? "").trim();
+-            if (uuid !== user_uuid) return m;
++            /* A room is matched on its device, a person on their user row. */
++            const key = member_type === "room" ? String(m?.device_uuid ?? "").trim() : String(m?.user_uuid ?? m?.uuid ?? "").trim();
++            if (key !== user_uuid) return m;
+             found = true;
+-            return { ...m, role };
++            return { ...m, role, member_kind: member_type === "room" ? "room" : m?.member_kind };
+         });
+-        if (!found) return { ok: false, status: 404, message: "That person is not in this group." };
++        if (!found) {
++            return { ok: false, status: 404, message: member_type === "room" ? "That room is not in this group." : "That person is not in this group." };
++        }
+ 
+         await (QueueModel as any).updateOne({ _id: group_id, company_uuid }, { $set: { members: next } });
+-        return { ok: true, group_id, user_uuid, role };
++        return { ok: true, group_id, user_uuid, role, member_type, extension };
+     }
+ 
+     /** Offices and departments: ring_groups in the tenant database, through tenant-api. */
+-    private static async writeRingGroupRole(auth: IAuth, group_id: string, user_uuid: string, role: MembershipRole): Promise<SetRoleResult> {
++    private static async writeRingGroupRole(
++        auth: IAuth,
++        group_id: string,
++        user_uuid: string,
++        role: MembershipRole,
++        member_type: MemberType,
++        extension?: string,
++    ): Promise<SetRoleResult> {
+         const db_name = String((auth as any)?.db_name ?? "").trim();
+         /* No tenant database on the session means no group store to reach. Refusing
+            is the only honest answer; a success here would be a write that never happened. */
+@@ -125,11 +192,11 @@ export default class MembershipRoleService {
+             db_name,
+             "department/member-role",
+             "POST",
+-            { group_uuid: group_id, user_uuid, role },
++            { group_uuid: group_id, user_uuid, role, member_kind: member_type === "room" ? "room" : "person", device_uuid: member_type === "room" ? user_uuid : null, extension },
+             auth,
+         );
+         const status = Number(response?.status ?? 0);
+-        if (status >= 200 && status < 300) return { ok: true, group_id, user_uuid, role };
++        if (status >= 200 && status < 300) return { ok: true, group_id, user_uuid, role, member_type, extension };
+         /* A tenant-api failure is a refusal, never a silent success. */
+         return {
+             ok: false,
 -- 
 2.43.0
 

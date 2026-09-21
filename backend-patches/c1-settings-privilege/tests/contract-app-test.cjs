@@ -93,10 +93,32 @@ const DEPT = "33333333-3333-4333-8333-333333333333";
 const AGENT = "44444444-4444-4444-8444-444444444444";
 const STRANGER = "55555555-5555-4555-8555-555555555555";
 
+/* A room is a sip_devices row nobody owns (lib/sipDeviceLogic deviceKind). */
+const ROOM = "66666666-6666-4666-8666-666666666666";
+const DESK = "77777777-7777-4777-8777-777777777777";
+const ROOM_ALLOWED_ROLES = ["operator"];
+const ROOM_MESSAGES = {
+    AUTHORITY: "That is a room phone. A room can ring with the team, but it cannot be a supervisor, a manager or an admin - there is nobody behind it.",
+    NOT_FOUND: "That is not a room phone we recognise.",
+    IS_A_PERSON: "That handset belongs to a person, so give the person the role, not the handset.",
+};
+function checkRoomMayHoldRole(role) {
+    const wanted = String(role ?? "").trim().toLowerCase();
+    if (wanted === "" || wanted === "null" || wanted === "none") return null;
+    if (ROOM_ALLOWED_ROLES.includes(wanted)) return null;
+    return { field: "role", message: ROOM_MESSAGES.AUTHORITY };
+}
+const deviceKind = (row) => (row && row.user_uuid ? "user" : "room");
+
 let db;
 const resetDb = () => {
     db = {
-        queues: [{ _id: SALES, company_uuid: CO, type: "QUEUE", members: [{ user_uuid: AGENT, role: null }], settings: {} }],
+        queues: [{ _id: SALES, company_uuid: CO, type: "QUEUE", members: [{ user_uuid: AGENT, role: null }, { device_uuid: ROOM, member_kind: "room", role: null }], settings: {} }],
+        /* ROOM is unowned (a room). DESK belongs to a person. */
+        devices: [
+            { uuid: ROOM, company_uuid: CO, user_uuid: null, sip_username: "2050_p1" },
+            { uuid: DESK, company_uuid: CO, user_uuid: AGENT, sip_username: "2051_p1" },
+        ],
         tenantOk: true,
         audit: [],
     };
@@ -142,31 +164,48 @@ function buildApp(env) {
     app.post("/api/membership/role", auth, RequireAdminRole, (req, res) => {
         const { group_id, group_type, user_uuid, role } = req.body || {};
         const company_uuid = String(req.auth?.company_uuid ?? "");
-        const fit = checkRoleFitsGroup(group_type, role);
         const refuse = (status, message) => {
             audit({ action: "membership.role.set", outcome: "failure", status_code: status });
             return res.status(status).json({ success: false, error: { message } });
         };
+
+        const memberRaw = String((req.body || {}).member_type ?? "user").trim().toLowerCase();
+        if (memberRaw !== "user" && memberRaw !== "room") return refuse(422, "A member is a person or a room.");
+
+        const fit = checkRoleFitsGroup(group_type, role);
         if (fit) return refuse(422, fit.message);
-        if (!isUuidLike(user_uuid)) return refuse(422, "That is not a person we recognise.");
+
         const type = String(group_type).toLowerCase();
         const raw = String(role ?? "").trim().toLowerCase();
         const value = raw === "" || raw === "null" || raw === "none" ? null : raw;
+
+        let extension;
+        if (memberRaw === "room") {
+            const roomFit = checkRoomMayHoldRole(role);
+            if (roomFit) return refuse(422, roomFit.message);
+            if (!isUuidLike(user_uuid)) return refuse(422, ROOM_MESSAGES.NOT_FOUND);
+            const device = db.devices.find((d) => d.uuid === user_uuid && d.company_uuid === company_uuid);
+            if (!device) return refuse(403, ROOM_MESSAGES.NOT_FOUND);
+            if (deviceKind(device) !== "room") return refuse(422, ROOM_MESSAGES.IS_A_PERSON);
+            extension = String(device.sip_username).split("_p")[0];
+        } else if (!isUuidLike(user_uuid)) {
+            return refuse(422, "That is not a person we recognise.");
+        }
 
         if (MONGO_GROUP_TYPES.includes(type)) {
             if (!isQueueIdLike(group_id)) return refuse(422, "That is not a contact centre we recognise.");
             const q = db.queues.find((x) => x._id === group_id && x.company_uuid === company_uuid);
             if (!q) return refuse(403, "That group is not one of yours.");
-            const m = q.members.find((x) => x.user_uuid === user_uuid);
-            if (!m) return refuse(404, "That person is not in this group.");
+            const m = q.members.find((x) => (memberRaw === "room" ? x.device_uuid === user_uuid : x.user_uuid === user_uuid));
+            if (!m) return refuse(404, memberRaw === "room" ? "That room is not in this group." : "That person is not in this group.");
             m.role = value;
             audit({ action: "membership.role.set", outcome: "succeeded", status_code: 200 });
-            return res.status(200).json({ success: true, data: { data: { result: { group_id, user_uuid, role: value } } } });
+            return res.status(200).json({ success: true, data: { data: { result: { group_id, user_uuid, role: value, member_type: memberRaw, extension } } } });
         }
         if (!isUuidLike(group_id)) return refuse(422, "That is not a group we recognise.");
         if (!db.tenantOk) return refuse(502, "That group's members could not be reached.");
         audit({ action: "membership.role.set", outcome: "succeeded", status_code: 200 });
-        return res.status(200).json({ success: true, data: { data: { result: { group_id, user_uuid, role: value } } } });
+        return res.status(200).json({ success: true, data: { data: { result: { group_id, user_uuid, role: value, member_type: memberRaw, extension } } } });
     });
 
     app.post("/api/membership/duty-switch", auth, RequireAdminRole, (req, res) => {
@@ -287,6 +326,43 @@ const OTHER_ADMIN = { uuid: "owner-2", company_uuid: OTHER_CO, role: "ADMIN" };
     ok("6.f  CONTROL the owner turns it off -> 200", r.status, 200);
     ok("6.g  off is stored as false, not removed", db.queues[0].settings[QUEUE_DUTY_SWITCH_KEY], false);
 
+    console.log("\n§6b  a ROOM member is operator-only");
+    /* A room is a handset with nobody behind it. It may ring with the team and
+       hold nothing else. The member kind decides this, not the group type. */
+    resetDb(); app = buildApp(TODAY);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: ROOM, member_type: "room", role: "operator" }, OWNER);
+    ok("6b.a ALLOWED room + operator -> 200", r.status, 200);
+    ok("6b.b and it really was written", db.queues[0].members[1].role, "operator");
+    ok("6b.c and the room's extension comes back", r.body.data.data.result.extension, "2050");
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: ROOM, member_type: "room", role: "supervisor" }, OWNER);
+    ok("6b.d DENIED room + supervisor -> 422", r.status, 422);
+    ok("6b.e and the refusal names the rule", r.body.error.message, ROOM_MESSAGES.AUTHORITY);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: ROOM, member_type: "room", role: "admin" }, OWNER);
+    ok("6b.f DENIED room + admin -> 422", r.status, 422);
+    ok("6b.g and the refusal names the rule", r.body.error.message, ROOM_MESSAGES.AUTHORITY);
+    ok("6b.h and the refusals changed nothing", db.queues[0].members[1].role, "operator");
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: ROOM, member_type: "room", role: null }, OWNER);
+    ok("6b.i ALLOWED room + no role -> 200", r.status, 200);
+
+    /* A supervisor is legitimate on a contact centre for a PERSON. Without this
+       the three 422s above would also pass on a build that refused everyone. */
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: AGENT, role: "supervisor" }, OWNER);
+    ok("6b.j CONTROL the same group, a PERSON, supervisor -> 200", r.status, 200);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: DESK, member_type: "room", role: "operator" }, OWNER);
+    ok("6b.k DENIED a handset that belongs to a person -> 422", r.status, 422);
+    ok("6b.l and it says to give the person the role", r.body.error.message, ROOM_MESSAGES.IS_A_PERSON);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: ROOM, member_type: "room", role: "operator" }, OTHER_ADMIN);
+    ok("6b.m DENIED another company's room -> 403", r.status, 403);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: ROOM, member_type: "spaceship", role: "operator" }, OWNER);
+    ok("6b.n DENIED an invented member type -> 422", r.status, 422);
+
     console.log("\n§7  every refusal left an audit row");
     const failures = db.audit.filter((a) => a.outcome === "failure");
     const successes = db.audit.filter((a) => a.outcome === "succeeded");
@@ -305,6 +381,23 @@ const OTHER_ADMIN = { uuid: "owner-2", company_uuid: OTHER_CO, role: "ADMIN" };
     ok("8.c  the website supervises the same two types", /SUPERVISABLE_GROUP_TYPES[^=]*=\s*\["contact_centre", "coaching_team"\]/.test(lib), true);
     ok("8.d  and its refusal wording is the server's, word for word", lib.includes(ROLE_FIT_MESSAGES.SUPERVISOR_NOT_HERE), true);
     ok("8.e  CONTROL an invented message is not in the website's copy", lib.includes("Supervisor is fine anywhere."), false);
+
+    /* The room rule has its own owner: the C12 lane's src/lib/room-operators.ts.
+       If that file is present, the two must agree about what a room may hold. */
+    const roomLib = path.join(ROOT, "src", "lib", "room-operators.ts");
+    if (fs.existsSync(roomLib)) {
+        const rl = fs.readFileSync(roomLib, "utf8");
+        ok("8.g  the C12 lane refuses the same authority roles", /AUTHORITY_ROLES\s*=\s*\['MANAGER', 'SUPERVISOR', 'ADMIN', 'SUB-ADMIN', 'SUPER-ADMIN'\]/.test(rl), true);
+        ok("8.h  and neither of them lets a room be an operator's superior",
+            ["admin", "supervisor"].every((r2) => checkRoomMayHoldRole(r2) !== null), true);
+        ok("8.i  CONTROL both let a room be an operator", checkRoomMayHoldRole("operator"), null);
+    } else {
+        console.log("  ...   src/lib/room-operators.ts is not on this branch (C12 lane); the room rule is");
+        console.log("        mirrored here and checked against the C12 wording in the README, not by this file.");
+        ok("8.g  room: admin and supervisor are both refused", ["admin", "supervisor"].every((r2) => checkRoomMayHoldRole(r2) !== null), true);
+        ok("8.h  CONTROL room: operator is allowed", checkRoomMayHoldRole("operator"), null);
+        ok("8.i  CONTROL room: no role at all is allowed", checkRoomMayHoldRole(null), null);
+    }
 
     let matrix = 0;
     for (const type of GROUP_TYPES) {

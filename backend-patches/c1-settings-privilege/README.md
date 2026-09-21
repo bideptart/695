@@ -168,15 +168,27 @@ migration but no endpoints. This is the server half, and what is still missing.
 | `PERSON_SCOPE_SET` | `POST /api/person/scope/:uuid` | **YES** (already existed; hardened by D-1) | The only writer of privileged keys. Stamps `granted_by`/`granted_at`; refuses wider-than-own, self-edit and non-owner `ALL`; every outcome audited. |
 | `PERSON_SCOPES` | `POST /api/person/scope` | already existed | unchanged |
 | per-company role tree write / reset | `POST /api/roles/custom/upsert`, `DELETE /api/roles/custom/remove/:uuid` | **already existed** | Not rebuilt. `decideRoleChange` untouched. Reserved-name refusal is **C14's lane** (`origin/build/c7-c9-c14-20260921`, which ships a compiled `install/lib/reservedRoleNames.js` and patches `controllers/Roles/index.ts`) — not duplicated here. |
-| `membership_role` on department / contact-centre members | `POST /api/membership/role` | **YES** | `group_type` validated: supervisor refused on a department **and** on an office with a 422 naming the rule. The id shape must match the store — 24-hex ObjectIds for contact centres and coaching teams (MongoDB `members`), uuids for offices and departments (ring_groups via tenant-api). A tenant-api failure is a 502, never a silent 200. |
+| `membership_role` on department / contact-centre members | `POST /api/membership/role` | **YES** | Optional `member_type: 'user'|'room'` (default `user`); a room is operator-only. `group_type` validated: supervisor refused on a department **and** on an office with a 422 naming the rule. The id shape must match the store — 24-hex ObjectIds for contact centres and coaching teams (MongoDB `members`), uuids for offices and departments (ring_groups via tenant-api). A tenant-api failure is a 502, never a silent 200. |
 | `supervisors_may_change_duty` switch | `POST /api/membership/duty-switch` | **YES** | Writes the exact key the PE-5 guard already reads, per contact centre, with the company setting as the default. `false` is stored, not removed — the narrower answer must survive. |
 
-**A group type the brief named that the model does not have.** There is no
-`room` group type. The four are `office`, `department`, `contact_centre`,
-`coaching_team` (`src/lib/account-role-model.ts:42`, and the server's mirror).
-"Rooms operator-only" is therefore not implemented — inventing a fifth type to
-satisfy the sentence would have put a group in the model that nothing else
-knows about. Flagged rather than guessed.
+**Rooms are a kind of MEMBER, not a kind of group.** There is no `room` group
+type — the four are `office`, `department`, `contact_centre`, `coaching_team`.
+What a room is, is a member: a department or an office operator list can carry a
+common-area handset instead of a person. A room is a `sip_devices` row nobody
+owns (`lib/sipDeviceLogic` `deviceKind`), so there is nobody behind it to hold
+authority.
+
+`POST /api/membership/role` takes an optional `member_type: 'user' | 'room'`,
+defaulting to `'user'` — which is every row saved before today. For a room the
+user lookup is skipped, the device must belong to the caller's company, and the
+only role accepted is `operator` (or none). `admin` and `supervisor` are refused
+**422** naming the rule. The wording mirrors `AUTHORITY_ROLES` in the C12 lane's
+`src/lib/room-operators.ts` (`origin/build/c12-service-half-20260921`), and the
+contract test asserts the two agree when that file is on the branch.
+
+Two refusals worth calling out: a handset that **does** belong to a person is
+refused with "give the person the role, not the handset", and another company's
+handset reads exactly like one that does not exist.
 
 **One field the screens propose that this server does not accept.** The screen
 constant sends `is_admin` and `admin_office_ids` in the `PERSON_SCOPE_SET` body.
@@ -213,7 +225,7 @@ node backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs   -
   the same suite, MUTANT build (MCM_D1_MUTANT=1)                              -> 1   it can fail
 node backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs        -> 0   39 checks
 node backend-patches/c1-settings-privilege/tests/capability-contract-test.cjs  -> 0   24 checks
-node backend-patches/c1-settings-privilege/tests/contract-app-test.cjs        -> 0   43 checks (real Express app)
+node backend-patches/c1-settings-privilege/tests/contract-app-test.cjs        -> 0   60 checks (real Express app)
 node tests/patch-marker-rollback-test.cjs                                     -> 0   29 checks
 npm run test:core                                                             -> 0   all three wired in
 npx tsc -b --force                                                            -> 0
