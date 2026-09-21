@@ -1,7 +1,805 @@
+From 6f81f6c09c8b4ac3220f0f9acd0bbf3e38c8786d Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:18:11 +0000
+Subject: [PATCH 1/7] C12 structure setups: the schema, the two dry-run
+ reports, and a rehearsal
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Three additive, idempotent, reversible migrations and two SELECT-only reports.
+Nothing has been run on 181.
+
+  20260921100000-c12-extension-pool
+    companies.extension_pool_start / _end, sites.extension_prefix and an
+    optional explicit range, and the unique index on (company_uuid, extension)
+    that src/models/User.ts has declared all along and the live table has
+    never had. SHOW INDEX FROM users on 181 returns PRIMARY, uuid and a
+    NON-unique company_uuid, so nothing has been enforcing it.
+
+  20260921100100-c12-manager-and-caller-id-name
+    users.manager_uuid (nullable, no foreign key on purpose — a manager who
+    leaves must orphan their reports, never delete them), companies.
+    caller_id_name and did_numbers.caller_id_name, both VARCHAR(15) to match
+    sites.caller_id_name, which already exists and which the switch reads.
+
+  20260921100200-c12-default-office-guard
+    NO new column. sites.is_default already exists and every company on 181
+    has exactly one today. What it adds is the guard: MySQL has no partial
+    index, so a virtual generated column that is the company_uuid only when
+    the row is a live default, with a unique index over it. NULLs do not
+    collide, so any number of non-defaults are fine and a second default is
+    refused.
+
+  scripts/c12-extension-collisions.js   people, room phones and departments in
+    one namespace. Reports duplicates, reserved codes in use and office range
+    overlaps. It says in its output that contact-centre queues are in MongoDB
+    and are NOT covered, so a zero is not read as a clean sweep.
+
+  scripts/c12-default-office-report.js  companies with none, and companies with
+    more than one. For none it proposes the oldest office; for more than one it
+    proposes nothing at all.
+
+Neither report has a write path and neither takes a --fix.
+
+Rehearsed against a throwaway MySQL 8 on 21 Sep 2026 — up, up again, the
+refusals with a control of the same shape beside each, a handover of the
+default inside one transaction, then down. REHEARSAL PASSED.
+scripts/c12-rehearsal/rehearse-migrations.js repeats it.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ .../20260921100000-c12-extension-pool.js      |  95 +++++++++
+ ...21100100-c12-manager-and-caller-id-name.js |  59 ++++++
+ ...20260921100200-c12-default-office-guard.js |  58 +++++
+ scripts/c12-default-office-report.js          |  90 ++++++++
+ scripts/c12-extension-collisions.js           | 200 ++++++++++++++++++
+ scripts/c12-rehearsal/rehearse-migrations.js  | 143 +++++++++++++
+ 6 files changed, 645 insertions(+)
+ create mode 100644 migrations/20260921100000-c12-extension-pool.js
+ create mode 100644 migrations/20260921100100-c12-manager-and-caller-id-name.js
+ create mode 100644 migrations/20260921100200-c12-default-office-guard.js
+ create mode 100644 scripts/c12-default-office-report.js
+ create mode 100644 scripts/c12-extension-collisions.js
+ create mode 100644 scripts/c12-rehearsal/rehearse-migrations.js
+
+diff --git a/migrations/20260921100000-c12-extension-pool.js b/migrations/20260921100000-c12-extension-pool.js
+new file mode 100644
+index 0000000..51be302
+--- /dev/null
++++ b/migrations/20260921100000-c12-extension-pool.js
+@@ -0,0 +1,95 @@
++"use strict";
++
++/* c12-extension-pool: the company's extension range, and each office's slice
++ * of it.
++ *
++ * WHAT READS THESE COLUMNS
++ *   src/lib/c12/extensionPool.ts (default-api) — the allocator and the checks
++ *   src/lib/extension-pool.ts (frontend) — the same decisions, for the screen
++ *
++ * WHY THE UNIQUE INDEX IS IN THIS MIGRATION AND NOT ALREADY THERE
++ *
++ * src/models/User.ts:269 declares a composite unique index on
++ * (company_uuid, extension). The LIVE table on 181 does not have it — a
++ * SHOW INDEX FROM users on 21 Sep 2026 returned only PRIMARY, uuid and a
++ * NON-unique company_uuid. So for as long as anybody has believed extensions
++ * were unique, nothing has been enforcing it.
++ *
++ * It is safe to add: the same read found 0 duplicate (company_uuid, extension)
++ * pairs among live, non-deleted people. Run
++ * scripts/c12-extension-collisions.js FIRST anyway — that number is from
++ * 21 Sep and the index will be added on some later day.
++ *
++ * THE INDEX IS NOT THE WHOLE GUARD. It covers people only. Room phones live in
++ * sip_devices.sip_username and groups live in other databases entirely, so the
++ * allocator still has to look at all four. The index is the backstop for the
++ * one race a transaction cannot see: two requests inserting the same extension
++ * at the same instant.
++ *
++ * NULL EXTENSIONS: MySQL treats every NULL as distinct in a unique index, so
++ * any number of people may have none. That is what we want — the index refuses
++ * a duplicate, never an absence.
++ *
++ * Additive and idempotent. Running it twice does nothing the second time.
++ */
++module.exports = {
++  async up(queryInterface, Sequelize) {
++    const companies = await queryInterface.describeTable("companies");
++    if (!companies.extension_pool_start) {
++      await queryInterface.addColumn("companies", "extension_pool_start", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "licenses",
++      });
++    }
++    if (!companies.extension_pool_end) {
++      await queryInterface.addColumn("companies", "extension_pool_end", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "extension_pool_start",
++      });
++    }
++
++    const sites = await queryInterface.describeTable("sites");
++    if (!sites.extension_prefix) {
++      await queryInterface.addColumn("sites", "extension_prefix", {
++        type: Sequelize.STRING(4), allowNull: true, defaultValue: null, after: "timezone",
++      });
++    }
++    /* An explicit range wins over the prefix, for the office that needs
++       2000-2049 rather than the whole of 20xx. */
++    if (!sites.extension_range_start) {
++      await queryInterface.addColumn("sites", "extension_range_start", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "extension_prefix",
++      });
++    }
++    if (!sites.extension_range_end) {
++      await queryInterface.addColumn("sites", "extension_range_end", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "extension_range_start",
++      });
++    }
++
++    const existing = await queryInterface.showIndex("users").catch(() => []);
++    const named = (existing || []).map((index) => String(index.name));
++    if (!named.includes("users_company_extension_unique")) {
++      const already = (existing || []).some(
++        (index) =>
++          index.unique
++          && (index.fields || []).length === 2
++          && String((index.fields[0] || {}).attribute) === "company_uuid"
++          && String((index.fields[1] || {}).attribute) === "extension",
++      );
++      if (!already) {
++        await queryInterface.addIndex("users", ["company_uuid", "extension"], {
++          name: "users_company_extension_unique", unique: true,
++        });
++      }
++    }
++  },
++
++  async down(queryInterface) {
++    await queryInterface.removeIndex("users", "users_company_extension_unique").catch(() => {});
++    for (const column of ["extension_range_end", "extension_range_start", "extension_prefix"]) {
++      await queryInterface.removeColumn("sites", column).catch(() => {});
++    }
++    for (const column of ["extension_pool_end", "extension_pool_start"]) {
++      await queryInterface.removeColumn("companies", column).catch(() => {});
++    }
++  },
++};
+diff --git a/migrations/20260921100100-c12-manager-and-caller-id-name.js b/migrations/20260921100100-c12-manager-and-caller-id-name.js
+new file mode 100644
+index 0000000..6b229a7
+--- /dev/null
++++ b/migrations/20260921100100-c12-manager-and-caller-id-name.js
+@@ -0,0 +1,59 @@
++"use strict";
++
++/* c12-manager-and-caller-id-name: two nullable columns that had to be added
++ * now rather than later.
++ *
++ * users.manager_uuid — the reporting line. One nullable self-reference. Read
++ * and written by src/lib/c12/managerLine.ts and the People screens; grouped on
++ * by the "By manager" report. It is added now because adding it later means
++ * asking an admin to set it by hand on every person they already have.
++ *
++ * NO FOREIGN KEY, deliberately. `users` is paranoid (soft delete) and the rest
++ * of this schema uses uuid strings without constraints throughout; a real FK
++ * here would be the only one on the table and would turn "the manager left"
++ * into a failed delete. The reports become Unassigned instead — cleared by
++ * the service, never cascaded. See managerLine.orphanedReports.
++ *
++ * companies.caller_id_name — the business name sent on outbound calls, the
++ * default beneath every number. VARCHAR(15) to match sites.caller_id_name,
++ * which already exists and which the switch already reads
++ * (dialplan_service.py, site_caller_id_rule, verified on 181 21 Sep 2026).
++ *
++ * did_numbers.caller_id_name — the per-number override, same width.
++ *
++ * Additive and idempotent. A second run does nothing.
++ */
++module.exports = {
++  async up(queryInterface, Sequelize) {
++    const users = await queryInterface.describeTable("users");
++    if (!users.manager_uuid) {
++      await queryInterface.addColumn("users", "manager_uuid", {
++        type: Sequelize.STRING(36), allowNull: true, defaultValue: null, after: "site_uuid",
++      });
++      await queryInterface.addIndex("users", ["company_uuid", "manager_uuid"], {
++        name: "users_company_manager",
++      }).catch(() => {});
++    }
++
++    const companies = await queryInterface.describeTable("companies");
++    if (!companies.caller_id_name) {
++      await queryInterface.addColumn("companies", "caller_id_name", {
++        type: Sequelize.STRING(15), allowNull: true, defaultValue: null, after: "name",
++      });
++    }
++
++    const dids = await queryInterface.describeTable("did_numbers");
++    if (!dids.caller_id_name) {
++      await queryInterface.addColumn("did_numbers", "caller_id_name", {
++        type: Sequelize.STRING(15), allowNull: true, defaultValue: null, after: "did_name",
++      });
++    }
++  },
++
++  async down(queryInterface) {
++    await queryInterface.removeColumn("did_numbers", "caller_id_name").catch(() => {});
++    await queryInterface.removeColumn("companies", "caller_id_name").catch(() => {});
++    await queryInterface.removeIndex("users", "users_company_manager").catch(() => {});
++    await queryInterface.removeColumn("users", "manager_uuid").catch(() => {});
++  },
++};
+diff --git a/migrations/20260921100200-c12-default-office-guard.js b/migrations/20260921100200-c12-default-office-guard.js
+new file mode 100644
+index 0000000..9058c75
+--- /dev/null
++++ b/migrations/20260921100200-c12-default-office-guard.js
+@@ -0,0 +1,58 @@
++"use strict";
++
++/* c12-default-office-guard: make "exactly one default office per company" a
++ * fact the database enforces, not a promise the API makes.
++ *
++ * THE COLUMN ALREADY EXISTS. `sites.is_default` is declared in
++ * src/models/Site.ts and is live on 181: varchar(50), 83 sites flagged, 28 not,
++ * and every company with sites has exactly one today (read 21 Sep 2026,
++ * read-only). So this migration adds NO column and backfills NOTHING. What it
++ * adds is the guard nobody has.
++ *
++ * WHY A GENERATED COLUMN
++ *
++ * MySQL has no partial index, so a plain UNIQUE (company_uuid, is_default)
++ * would also forbid a company having two NON-default offices, which is the
++ * ordinary case. The standard answer on MySQL 8 (181 runs 8.4.11) is a virtual
++ * generated column that is the company_uuid when the row IS the default and
++ * NULL otherwise, with a unique index over it: NULLs do not collide, so any
++ * number of non-defaults are fine and a second default is refused.
++ *
++ * `is_default` is a varchar in the live table rather than the model's BOOLEAN,
++ * so the expression accepts the four shapes that turn up — 1, '1', 'true', 'y'
++ * — exactly as isDefaultOffice() does on both sides of the API. A soft-deleted
++ * office is excluded, because a deleted default must not block a live one.
++ *
++ * A COMPANY WITH TWO DEFAULTS WOULD FAIL THIS MIGRATION. That is on purpose.
++ * scripts/c12-default-office-report.js reports them first and proposes nothing;
++ * deciding which of two offices is a company's home is not a script's decision.
++ *
++ * Idempotent: it looks for the column and the index before adding either.
++ */
++const COLUMN = "default_office_key";
++const INDEX = "sites_default_office_unique";
++
++module.exports = {
++  async up(queryInterface) {
++    const sites = await queryInterface.describeTable("sites");
++    if (!sites[COLUMN]) {
++      await queryInterface.sequelize.query(
++        "ALTER TABLE `sites` ADD COLUMN `" + COLUMN + "` VARCHAR(36) "
++        + "GENERATED ALWAYS AS ("
++        + "  CASE WHEN `deleted_at` IS NULL "
++        + "         AND LOWER(COALESCE(`is_default`, '')) IN ('1','true','y','yes') "
++        + "       THEN `company_uuid` ELSE NULL END"
++        + ") VIRTUAL",
++      );
++    }
++    const existing = await queryInterface.showIndex("sites").catch(() => []);
++    if (!(existing || []).some((index) => String(index.name) === INDEX)) {
++      await queryInterface.addIndex("sites", [COLUMN], { name: INDEX, unique: true });
++    }
++  },
++
++  async down(queryInterface) {
++    await queryInterface.removeIndex("sites", INDEX).catch(() => {});
++    await queryInterface.removeColumn("sites", COLUMN).catch(() => {});
++  },
++};
+diff --git a/scripts/c12-default-office-report.js b/scripts/c12-default-office-report.js
+new file mode 100644
+index 0000000..870394d
+--- /dev/null
++++ b/scripts/c12-default-office-report.js
+@@ -0,0 +1,90 @@
++"use strict";
++
++/* Which companies have no default office, and which have more than one.
++ *
++ * SELECT ONLY. It proposes; it never writes. The proposal is always the OLDEST
++ * live office, because that is the one a company started with and the one its
++ * numbers and people are most likely already pointed at. Where a company has
++ * TWO defaults the script proposes nothing at all — choosing between two
++ * offices somebody deliberately flagged is not a script's decision.
++ *
++ * Run it before migrations/20260921100200-c12-default-office-guard.js. That
++ * migration adds a unique index that a company with two defaults will fail.
++ *
++ * Measured on 181 on 21 Sep 2026 (read-only): 83 companies, every one with
++ * exactly one default, so this report was empty. It is still the right thing to
++ * run on the day, because that number is not today's.
++ *
++ *   node scripts/c12-default-office-report.js
++ */
++
++const mysql = require("mysql2/promise");
++
++const isDefault = (value) => ["1", "true", "y", "yes"].includes(String(value ?? "").trim().toLowerCase());
++
++const main = async () => {
++    const db = await mysql.createConnection({
++        host: process.env.DB_HOST || "127.0.0.1",
++        port: Number(process.env.DB_PORT || 3306),
++        user: process.env.DB_USER,
++        password: process.env.DB_PASSWORD,
++        database: process.env.DB_NAME || "mycountrymobile_db",
++    });
++
++    const [companies] = await db.execute(
++        "SELECT uuid, name FROM companies WHERE deleted_at IS NULL ORDER BY id",
++    );
++
++    let none = 0;
++    let many = 0;
++    let fine = 0;
++    let empty = 0;
++
++    for (const company of companies) {
++        const [offices] = await db.execute(
++            "SELECT uuid, name, is_default, created_at FROM sites "
++            + "WHERE company_uuid = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC",
++            [company.uuid],
++        );
++        if (!offices.length) {
++            empty += 1;
++            continue;
++        }
++        const defaults = offices.filter((office) => isDefault(office.is_default));
++
++        if (defaults.length === 1) {
++            fine += 1;
++            continue;
++        }
++
++        if (defaults.length === 0) {
++            none += 1;
++            const oldest = offices[0];
++            console.log(`\nNO DEFAULT  ${company.name}  ${company.uuid}`);
++            console.log(`  ${offices.length} locations. A repair WOULD choose the oldest:`);
++            console.log(`      ${oldest.name}  ${oldest.uuid}  created ${oldest.created_at}`);
++            continue;
++        }
++
++        many += 1;
++        console.log(`\nTWO OR MORE ${company.name}  ${company.uuid}`);
++        console.log("  This script proposes nothing here. Somebody must choose:");
++        defaults.forEach((office) => {
++            console.log(`      ${office.name}  ${office.uuid}  created ${office.created_at}`);
++        });
++    }
++
++    console.log(`\n${companies.length} companies examined.`);
++    console.log(`  exactly one default : ${fine}`);
++    console.log(`  no default          : ${none}`);
++    console.log(`  more than one       : ${many}`);
++    console.log(`  no locations at all : ${empty}`);
++    console.log("\nNothing was changed. This script has no write path.");
++
++    await db.end();
++};
++
++main().catch((error) => {
++    console.error(error.message);
++    process.exitCode = 1;
++});
+diff --git a/scripts/c12-extension-collisions.js b/scripts/c12-extension-collisions.js
+new file mode 100644
+index 0000000..080b786
+--- /dev/null
++++ b/scripts/c12-extension-collisions.js
+@@ -0,0 +1,200 @@
++"use strict";
++
++/* Extension collisions across a whole company, reported and never repaired.
++ *
++ * SELECT ONLY. There is no write in this file, no --fix flag, and none is
++ * coming. Deciding which of two people keeps 2001 changes whose phone rings,
++ * and that is the business's decision, not a script's.
++ *
++ * WHAT IT LOOKS AT — one namespace, four homes
++ *   users.extension                       people          central MySQL
++ *   sip_devices.sip_username <ext>_p<n>   room phones     central MySQL
++ *   <tenant>.ring_groups.extension        departments     each company's own DB
++ * Contact-centre queues live in MongoDB and are NOT read here; that is stated
++ * in the output rather than left for somebody to assume. A report that silently
++ * covers three of four sources is a report that produces a false all-clear.
++ *
++ * It also lists anybody sitting on an emergency or feature code, and any two
++ * offices whose extension ranges overlap.
++ *
++ * Run it BEFORE migrations/20260921100000-c12-extension-pool.js, because that
++ * migration adds a unique index on (company_uuid, extension) and will fail on a
++ * company that has a duplicate.
++ *
++ *   node scripts/c12-extension-collisions.js            all companies
++ *   node scripts/c12-extension-collisions.js <uuid>     one company
++ */
++
++const mysql = require("mysql2/promise");
++
++const EMERGENCY_CODES = ["911", "112", "999", "988", "000", "0"];
++const FEATURE_CODES = ["*97"];
++
++const isReserved = (value) => {
++    const text = String(value || "").trim();
++    if (!text) return false;
++    if (FEATURE_CODES.includes(text)) return true;
++    return EMERGENCY_CODES.some((code) => text === code || text.startsWith(code));
++};
++
++const extensionOfLogin = (login) => {
++    const text = String(login || "").trim();
++    const cut = text.indexOf("_p");
++    return cut > 0 ? text.slice(0, cut) : text;
++};
++
++const officeRange = (office, pool) => {
++    const start = String(office.extension_range_start || "").trim();
++    const end = String(office.extension_range_end || "").trim();
++    if (/^\d{3,6}$/.test(start) && /^\d{3,6}$/.test(end) && Number(start) <= Number(end)) {
++        return { start, end };
++    }
++    const prefix = String(office.extension_prefix || "").trim();
++    if (!/^\d+$/.test(prefix)) return null;
++    const width = /^\d{3,6}$/.test(String(pool.start || "")) ? String(pool.start).length : 4;
++    const tail = width - prefix.length;
++    if (tail <= 0) return null;
++    return { start: prefix + "0".repeat(tail), end: prefix + "9".repeat(tail) };
++};
++
++const connection = async () => mysql.createConnection({
++    host: process.env.DB_HOST || "127.0.0.1",
++    port: Number(process.env.DB_PORT || 3306),
++    user: process.env.DB_USER,
++    password: process.env.DB_PASSWORD,
++    database: process.env.DB_NAME || "mycountrymobile_db",
++});
++
++const main = async () => {
++    const only = process.argv[2] || null;
++    const db = await connection();
++
++    const [companies] = await db.execute(
++        "SELECT uuid, name, db_name, extension_pool_start, extension_pool_end "
++        + "FROM companies WHERE deleted_at IS NULL"
++        + (only ? " AND uuid = ?" : ""),
++        only ? [only] : [],
++    );
++
++    let duplicateCount = 0;
++    let reservedCount = 0;
++    let overlapCount = 0;
++
++    for (const company of companies) {
++        const holders = [];
++
++        const [people] = await db.execute(
++            "SELECT uuid, first_name, last_name, extension, site_uuid FROM users "
++            + "WHERE company_uuid = ? AND deleted_at IS NULL AND extension IS NOT NULL AND extension <> ''",
++            [company.uuid],
++        );
++        people.forEach((row) => holders.push({
++            kind: "person",
++            uuid: row.uuid,
++            name: `${row.first_name || ""} ${row.last_name || ""}`.trim() || row.uuid,
++            extension: String(row.extension),
++            site_uuid: row.site_uuid,
++        }));
++
++        const [devices] = await db.execute(
++            "SELECT uuid, label, sip_username, site_uuid FROM sip_devices "
++            + "WHERE company_uuid = ? AND deleted_at IS NULL AND user_uuid IS NULL",
++            [company.uuid],
++        );
++        devices.forEach((row) => {
++            const extension = extensionOfLogin(row.sip_username);
++            if (extension) {
++                holders.push({
++                    kind: "room", uuid: row.uuid, name: row.label || `Room ${extension}`,
++                    extension, site_uuid: row.site_uuid,
++                });
++            }
++        });
++
++        /* The tenant database is a separate schema per company. A company whose
++           schema is missing or unreadable is REPORTED, never skipped silently —
++           a silent skip is how a clean report gets produced for a company that
++           was never examined. */
++        if (company.db_name) {
++            try {
++                const [groups] = await db.query(
++                    "SELECT uuid, name, extension FROM `" + company.db_name.replace(/[^A-Za-z0-9_]/g, "") + "`.ring_groups "
++                    + "WHERE extension IS NOT NULL AND extension <> ''",
++                );
++                groups.forEach((row) => holders.push({
++                    kind: "department", uuid: row.uuid, name: row.name || row.uuid,
++                    extension: String(row.extension),
++                }));
++            } catch (error) {
++                console.log(`  ! ${company.name}: departments not read — ${error.code || error.message}`);
++            }
++        }
++
++        const byExtension = new Map();
++        holders.forEach((holder) => {
++            const list = byExtension.get(holder.extension) || [];
++            list.push(holder);
++            byExtension.set(holder.extension, list);
++        });
++
++        const duplicates = Array.from(byExtension.entries()).filter(([, list]) => list.length > 1);
++        const reserved = holders.filter((holder) => isReserved(holder.extension));
++
++        const [offices] = await db.execute(
++            "SELECT uuid, name, extension_prefix, extension_range_start, extension_range_end "
++            + "FROM sites WHERE company_uuid = ? AND deleted_at IS NULL",
++            [company.uuid],
++        );
++        const pool = { start: company.extension_pool_start, end: company.extension_pool_end };
++        const ranged = offices
++            .map((office) => ({ office, range: officeRange(office, pool) }))
++            .filter((entry) => entry.range);
++        const overlaps = [];
++        for (let i = 0; i < ranged.length; i += 1) {
++            for (let j = i + 1; j < ranged.length; j += 1) {
++                const a = ranged[i];
++                const b = ranged[j];
++                if (Number(a.range.start) > Number(b.range.end)) continue;
++                if (Number(b.range.start) > Number(a.range.end)) continue;
++                overlaps.push(`${a.office.name} (${a.range.start}-${a.range.end}) overlaps `
++                    + `${b.office.name} (${b.range.start}-${b.range.end})`);
++            }
++        }
++
++        if (!duplicates.length && !reserved.length && !overlaps.length) continue;
++
++        console.log(`\n${company.name}  ${company.uuid}`);
++        duplicates.forEach(([extension, list]) => {
++            duplicateCount += 1;
++            console.log(`  DUPLICATE ${extension}`);
++            list.forEach((holder) => {
++                console.log(`      ${holder.kind.padEnd(11)} ${holder.name}  (${holder.uuid})`
++                    + (holder.site_uuid ? `  office ${holder.site_uuid}` : ""));
++            });
++        });
++        reserved.forEach((holder) => {
++            reservedCount += 1;
++            console.log(`  RESERVED  ${holder.extension}  ${holder.kind} ${holder.name} (${holder.uuid})`);
++        });
++        overlaps.forEach((line) => {
++            overlapCount += 1;
++            console.log(`  OVERLAP   ${line}`);
++        });
++    }
++
++    console.log(`\n${companies.length} companies examined.`);
++    console.log(`  duplicate extensions : ${duplicateCount}`);
++    console.log(`  reserved codes in use: ${reservedCount}`);
++    console.log(`  office range overlaps: ${overlapCount}`);
++    console.log("\nCONTACT-CENTRE QUEUES ARE NOT IN THIS REPORT. They live in MongoDB,");
++    console.log("not in MySQL. A zero above is a zero for people, room phones and");
++    console.log("departments only.");
++    console.log("\nNothing was changed. This script has no write path.");
++
++    await db.end();
++};
++
++main().catch((error) => {
++    console.error(error.message);
++    process.exitCode = 1;
++});
+diff --git a/scripts/c12-rehearsal/rehearse-migrations.js b/scripts/c12-rehearsal/rehearse-migrations.js
+new file mode 100644
+index 0000000..6d82513
+--- /dev/null
++++ b/scripts/c12-rehearsal/rehearse-migrations.js
+@@ -0,0 +1,143 @@
++/* Rehearsal of the three C12 migrations against a THROWAWAY MySQL 8.
++ *
++ * NOT part of npm run test:core, because it needs a database. It is here so
++ * anybody can repeat what was proved on 21 Sep 2026 before these migrations go
++ * anywhere near a real server.
++ *
++ *   docker run --rm -d --name c12-rehearsal -e MYSQL_ALLOW_EMPTY_PASSWORD=yes \
++ *     -e MYSQL_DATABASE=c12 -p 33061:3306 mysql:8.0
++ *   node scripts/c12-rehearsal/rehearse-migrations.js
++ *   docker stop c12-rehearsal
++ *
++ * It builds a minimal copy of the four tables the migrations touch, with the
++ * column shapes read off 181 (note is_default is varchar(50) live, not the
++ * model's BOOLEAN), then:
++ *   up, up again          -> the shape must be identical (idempotent)
++ *   a duplicate extension -> must be REFUSED, with a free one ACCEPTED beside it
++ *   a second default      -> must be REFUSED, with a non-default, another
++ *                            company's default, and a soft-deleted default all
++ *                            ACCEPTED beside it
++ *   a handover in one transaction -> must succeed
++ *   down                  -> the shape must return to what it was
++ *
++ * Every refusal has a control of the same shape. A migration that refuses
++ * everything would pass a test that only checked the refusals.
++ *
++ * It exits non-zero if any of that is untrue. On 21 Sep 2026, against
++ * mysql:8.0 (181 runs 8.4.11), it printed REHEARSAL PASSED.
++ */
++const mysql = require('mysql2/promise');
++const { Sequelize } = require('sequelize');
++
++const DDL = [
++  `CREATE TABLE companies (
++     id INT AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     name VARCHAR(60), db_name VARCHAR(100), licenses INT,
++     created_at DATETIME NULL, updated_at DATETIME NULL, deleted_at DATETIME NULL)
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++  `CREATE TABLE sites (
++     id INT AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     company_uuid VARCHAR(36), name VARCHAR(60), timezone VARCHAR(100),
++     caller_id_type ENUM('CUSTOM','MAIN','BLANK') NULL, caller_id_name VARCHAR(15) NULL,
++     is_default VARCHAR(50) NULL,
++     created_at DATETIME NULL, updated_at DATETIME NULL, deleted_at DATETIME NULL)
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++  `CREATE TABLE users (
++     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     company_uuid VARCHAR(36), site_uuid VARCHAR(36), first_name VARCHAR(50),
++     last_name VARCHAR(50), email VARCHAR(60), extension VARCHAR(6) NULL,
++     created_at DATETIME NULL, updated_at DATETIME NULL, deleted_at DATETIME NULL,
++     KEY company_uuid (company_uuid))
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++  `CREATE TABLE did_numbers (
++     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     company_uuid VARCHAR(36), did_number VARCHAR(36), did_name VARCHAR(36),
++     created_at TIMESTAMP NULL, updated_at TIMESTAMP NULL, deleted_at DATETIME NULL)
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++];
++
++const MIGRATIONS = [
++  '20260921100000-c12-extension-pool.js',
++  '20260921100100-c12-manager-and-caller-id-name.js',
++  '20260921100200-c12-default-office-guard.js',
++];
++const DIR = require('path').join(__dirname, '..', '..', 'migrations') + '/';
++
++const snapshot = async (qi) => {
++  const out = {};
++  for (const t of ['companies', 'sites', 'users', 'did_numbers']) {
++    out[t] = { columns: Object.keys(await qi.describeTable(t)).sort(),
++               indexes: (await qi.showIndex(t)).map(i => i.name).sort() };
++  }
++  return JSON.stringify(out, null, 1);
++};
++
++(async () => {
++  const raw = await mysql.createConnection({ host: '127.0.0.1', port: 33061, user: 'root', database: 'c12' });
++  for (const t of ['did_numbers','users','sites','companies']) await raw.query('DROP TABLE IF EXISTS ' + t);
++  for (const ddl of DDL) await raw.query(ddl);
++  await raw.query("INSERT INTO companies (uuid,name,db_name,licenses) VALUES ('c1','Acme','mcm_c1',5)");
++  await raw.query("INSERT INTO sites (uuid,company_uuid,name,is_default,created_at) VALUES ('s1','c1','HQ','1','2025-01-01'),('s2','c1','Mumbai','0','2025-06-01')");
++  await raw.query("INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u1','c1','s1','a@x.com','2001'),('u2','c1','s2','b@x.com','2002'),('u3','c1','s2','c@x.com',NULL),('u4','c1','s2','d@x.com',NULL)");
++  await raw.end();
++
++  const sequelize = new Sequelize('c12', 'root', '', { host: '127.0.0.1', port: 33061, dialect: 'mysql', logging: false });
++  const qi = sequelize.getQueryInterface();
++
++  const before = await snapshot(qi);
++
++  for (const name of MIGRATIONS) await require(DIR + name).up(qi, Sequelize);
++  const afterFirst = await snapshot(qi);
++
++  for (const name of MIGRATIONS) await require(DIR + name).up(qi, Sequelize);
++  const afterSecond = await snapshot(qi);
++
++  console.log('IDEMPOTENT (second up changed nothing):', afterFirst === afterSecond);
++
++  const fail = async (label, sql) => {
++    try { await sequelize.query(sql); console.log('NOT REFUSED  ' + label); return false; }
++    catch (e) { console.log('REFUSED      ' + label + '  [' + (e.original && e.original.code) + ']'); return true; }
++  };
++  const pass = async (label, sql) => {
++    try { await sequelize.query(sql); console.log('ACCEPTED     ' + label); return true; }
++    catch (e) { console.log('WRONGLY REFUSED ' + label + ' ' + e.message); return false; }
++  };
++
++  const r1 = await fail('a duplicate extension in the same company',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u5','c1','s2','e@x.com','2001')");
++  const r2 = await pass('CONTROL: a free extension in the same company',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u6','c1','s2','f@x.com','2003')");
++  const r3 = await pass('CONTROL: the same extension in a DIFFERENT company',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u7','c2','s9','g@x.com','2001')");
++  const r4 = await pass('CONTROL: two people with no extension at all',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u8','c1','s2','h@x.com',NULL)");
++
++  const r5 = await fail('a second default office for the same company',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s3','c1','Delhi','1')");
++  const r6 = await pass('CONTROL: another NON-default office for the same company',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s4','c1','Pune','0')");
++  const r7 = await pass('CONTROL: a default office for a DIFFERENT company',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s5','c2','Other HQ','1')");
++  const r8 = await pass('CONTROL: a SOFT-DELETED default does not block a live one',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default,deleted_at) VALUES ('s6','c1','Closed HQ','1','2026-01-01')");
++  const r10 = await fail("the varchar shape 'true' counts as default too",
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s7','c2','Other second','true')");
++
++  const swap = await sequelize.transaction(async (t) => {
++    await sequelize.query("UPDATE sites SET is_default='0' WHERE uuid='s1'", { transaction: t });
++    await sequelize.query("UPDATE sites SET is_default='1' WHERE uuid='s2'", { transaction: t });
++    return true;
++  }).then(() => true).catch((e) => { console.log('SWAP FAILED ' + e.message); return false; });
++  console.log('handover of the default inside one transaction:', swap);
++
++  for (const name of [...MIGRATIONS].reverse()) await require(DIR + name).down(qi, Sequelize);
++  const afterDown = await snapshot(qi);
++  console.log('REVERSIBLE (down returns the shape to what it was):', afterDown === before);
++  if (afterDown !== before) { console.log('--- before ---\n' + before + '\n--- after ---\n' + afterDown); }
++
++  await sequelize.close();
++  const allOk = [r1,r2,r3,r4,r5,r6,r7,r8,r10,swap].every(Boolean)
++    && afterFirst === afterSecond && afterDown === before;
++  console.log(allOk ? 'REHEARSAL PASSED' : 'REHEARSAL FAILED');
++  process.exit(allOk ? 0 : 1);
++})().catch(e => { console.error(e); process.exit(1); });
+-- 
+2.43.0
+
+
+From 864262076e6cd7b00909e36d90194ad18668e810 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:31:56 +0000
+Subject: [PATCH 2/7] C12: name the default-office guard column so C13's probe
+ cannot find it
+
+The hours-and-routing lane's call router looks for a company's default office
+by probing sites for is_default_office, then default_office, then is_default.
+This lane adds no flag column at all - sites.is_default already exists and is
+populated on 181 - so the flag C13 finds is is_default, which is the one this
+guard is derived from.
+
+The guard's own generated column was called default_office_key, close enough to
+default_office to be found by a prefix match. It is now c12_default_office_guard,
+which nothing will mistake for a flag. Rehearsal re-run: REHEARSAL PASSED.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ migrations/20260921100200-c12-default-office-guard.js | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/migrations/20260921100200-c12-default-office-guard.js b/migrations/20260921100200-c12-default-office-guard.js
+index 9058c75..13b78d7 100644
+--- a/migrations/20260921100200-c12-default-office-guard.js
++++ b/migrations/20260921100200-c12-default-office-guard.js
+@@ -27,9 +27,17 @@
+  * scripts/c12-default-office-report.js reports them first and proposes nothing;
+  * deciding which of two offices is a company's home is not a script's decision.
+  *
++ * THE COLUMN NAME IS DELIBERATELY UGLY. The C13 hours-and-routing lane's call
++ * router finds a company's default office by probing `sites` for a column
++ * called `is_default_office`, then `default_office`, then `is_default`. This
++ * guard column is none of those, and is named so that it cannot be mistaken
++ * for one by a prefix match either. The flag C13 will find is `is_default`,
++ * which already exists, is already populated on 181, and is the column this
++ * guard is derived FROM.
++ *
+  * Idempotent: it looks for the column and the index before adding either.
+  */
+-const COLUMN = "default_office_key";
++const COLUMN = "c12_default_office_guard";
+ const INDEX = "sites_default_office_unique";
+ 
+ module.exports = {
+-- 
+2.43.0
+
+
 From f83bb61a5423f5eed8b6e35e974f36e920a09d14 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:55:25 +0000
-Subject: [PATCH 1/3] C12: the extension index would have failed on 181 - move
+Subject: [PATCH 3/7] C12: the extension index would have failed on 181 - move
  it onto a generated column
 
 Measured on 104.194.8.181, live, read-only, 21 Sep 2026:
@@ -262,7 +1060,7 @@ index 6d82513..4df890c 100644
 From ab86b7c592145ae5ffe53cc146436e58aba0c220 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:05:11 +0000
-Subject: [PATCH 2/3] C12 service half: the API behind the six structure setups
+Subject: [PATCH 4/7] C12 service half: the API behind the six structure setups
 
 The decisions are not rewritten. src/lib/c12/ holds BYTE-IDENTICAL copies of the
 six modules the previous builder tested in the frontend repository; a twin-drift
@@ -3894,7 +4692,7 @@ index 0000000..7a16656
 From fc67b7dc077ea09e9ce6f1993312f047d2768c2b Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:22:57 +0000
-Subject: [PATCH 3/3] C12: IUser had no manager_uuid, so the release-reports
+Subject: [PATCH 5/7] C12: IUser had no manager_uuid, so the release-reports
  WHERE did not typecheck
 
 npx tsc --noEmit went from 48 errors to 46. The 46 that remain are pre-existing
@@ -3923,6 +4721,961 @@ index 045aff9..2342cb6 100644
    timezone?: string;
    profile?: string;
    device_token?: string;
+-- 
+2.43.0
+
+
+From a58ac02951ff284359d551a56617e07c6a15a196 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 10:34:26 +0000
+Subject: [PATCH 6/7] C12: one implementation for the repo build and the dist
+ install
+
+The gates moved out of two live controllers and into middleware of their own,
+and the mount moved behind mountC12(). The point is the dist package: every
+live file a package rewrites is a file that can collide with another lane and
+a file whose rollback has to be verified. This shape adds new modules and
+changes three LINES in three existing files, and the repository build and the
+dist install then run the SAME bytes - which is the only way a source twin
+stays a twin.
+
+ - lib/c12/auditRules.ts     C12_RULES, out of middlewares/AuditTrail.ts
+ - lib/c12/mount.ts          the one line the router index gains
+ - middlewares/C12MembershipGuards.ts  the licence gate and the room gate
+ - routers/c12UserRoute.ts   PUT /api/user/:uuid/manager, by fall-through
+                             (userRoute has no top-level /:param route)
+ - C12ManagerService.searchManagers + GET /api/c12/people/search: the manager
+   picker's only source, already filtered by eligibleManagers so the list
+   cannot offer what the save refuses. The save re-checks anyway.
+
+Reverted to base: AuditTrail.ts, userRoute.ts, CallQueueControllerNew.ts,
+TenantDepartmentController.ts.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/app.ts                                    |   7 +-
+ src/controllers/C12StructureController.ts     |  18 +++
+ .../CallQueue/CallQueueControllerNew.ts       |  46 -------
+ .../Tenant/TenantDepartmentController.ts      |  38 ------
+ src/lib/c12/auditRules.ts                     |  36 +++++
+ src/lib/c12/mount.ts                          |  40 ++++++
+ src/middlewares/AuditTrail.ts                 |  18 ---
+ src/middlewares/C12MembershipGuards.ts        | 125 ++++++++++++++++++
+ src/routers/TenantRouter/tenantDepartment.ts  |   5 +-
+ src/routers/c12Route.ts                       |   9 ++
+ src/routers/c12UserRoute.ts                   |  43 ++++++
+ src/routers/callQueueRoute.ts                 |   5 +-
+ src/routers/userRoute.ts                      |  15 ---
+ src/services/C12ManagerService.ts             |  77 ++++++++++-
+ 14 files changed, 359 insertions(+), 123 deletions(-)
+ create mode 100644 src/lib/c12/auditRules.ts
+ create mode 100644 src/lib/c12/mount.ts
+ create mode 100644 src/middlewares/C12MembershipGuards.ts
+ create mode 100644 src/routers/c12UserRoute.ts
+
+diff --git a/src/app.ts b/src/app.ts
+index 6bc6151..165ecbd 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -17,7 +17,7 @@ import numberRoute from "./routers/numberRoute";
+ import paymentRoute from "./routers/paymentRoute";
+ import planRoute from "./routers/planRoute";
+ import siteRoute from "./routers/siteRoute";
+-import c12Route from "./routers/c12Route";
++import { mountC12 } from "./lib/c12/mount";
+ import tenantRoute from "./routers/tenantRoute";
+ import userRoute from "./routers/userRoute";
+ import validatorRoute from "./routers/validatorRoute";
+@@ -183,8 +183,9 @@ const startServer = async () => {
+     app.use("/api/user", userRoute);
+ 
+     app.use("/api/site", siteRoute);
+-/* C12 structure setups: extensions, offices, the caller-ID name, licences. */
+-app.use("/api/c12", c12Route);
++
++    /* C12 structure setups: extensions, offices, the caller-ID name, licences. */
++    mountC12(app);
+ 
+     app.use("/api/plan", planRoute);
+ 
+diff --git a/src/controllers/C12StructureController.ts b/src/controllers/C12StructureController.ts
+index 7d80e7e..d653bcb 100644
+--- a/src/controllers/C12StructureController.ts
++++ b/src/controllers/C12StructureController.ts
+@@ -186,6 +186,24 @@ export default class C12StructureController extends BaseController {
+         });
+     };
+ 
++    /** GET /api/c12/people/search?person=<uuid>&q=<term>&limit=<n>
++     *
++     *  The manager picker's only source. It answers with people this ONE person
++     *  may report to, already filtered for company, self and loops, so the list
++     *  cannot offer something the save refuses. The save still re-checks. */
++    public searchManagers = async (req: IRequest, res: Response) => {
++        const { company_uuid } = req.auth as IAuth;
++        const person_uuid = String((req.query as any)?.person ?? "").trim();
++        if (!person_uuid) return super.sendError(res, "Which person?");
++        const result = await ManagerService.searchManagers(
++            company_uuid,
++            person_uuid,
++            (req.query as any)?.q ?? "",
++            Number((req.query as any)?.limit ?? 20),
++        );
++        return super.sendSuccess(res, "People who could be the manager", result);
++    };
++
+     /** GET /api/c12/people/by-manager - the grouped list, Unassigned included. */
+     public peopleByManager = async (req: IRequest, res: Response) => {
+         const { company_uuid } = req.auth as IAuth;
+diff --git a/src/controllers/CallQueue/CallQueueControllerNew.ts b/src/controllers/CallQueue/CallQueueControllerNew.ts
+index b7cd1d6..9f0d5c0 100644
+--- a/src/controllers/CallQueue/CallQueueControllerNew.ts
++++ b/src/controllers/CallQueue/CallQueueControllerNew.ts
+@@ -3,59 +3,13 @@ import BaseController from "../BaseController";
+ import { IAuth, IRequest } from "@/interfaces/IRequest";
+ import { CampaignApiError, CampaignApiService } from "@/services/CampaignApiService";
+ import { ResponseModel } from "@/base/ResponseModel";
+-import C12MembershipService from "@/services/C12MembershipService";
+-import { recordC12, c12Actor } from "@/lib/c12/auditSeam";
+ 
+ export default class callQueueControllerNew extends BaseController {
+-    /* C12: the licence gate, and why it is HERE and not in campaign-api.
+-     *
+-     * campaign-api writes the roster and has no SQL client at all - no mysql,
+-     * no sequelize in its package.json, and its own live comments say it reads
+-     * tenant MySQL through tenant-api because it cannot. `companies.licenses`
+-     * exists there as a mongoose field and is read nowhere. So the licence pool
+-     * is unreachable from the place the roster is written, and this proxy - the
+-     * only path the product uses - is the nearest point to it that can see both.
+-     *
+-     * The refusal happens BEFORE the forward, so campaign-api is never called
+-     * and nothing partial is written. That is the atomicity available: it is not
+-     * a database constraint, and anything calling campaign-api directly still
+-     * gets past it.
+-     *
+-     * A LICENCE LOOKUP THAT FAILS DOES NOT REFUSE THE SAVE. Nobody should be
+-     * unable to staff a contact centre because a count could not be taken. */
+     public async callQueueSave(request: IRequest, response: Response) {
+         try {
+             const req = request.auth as IAuth;
+             const requestedData: any = request.body;
+ 
+-            const members = Array.isArray(requestedData?.members) ? requestedData.members : [];
+-            if (members.length) {
+-                try {
+-                    const plan = await C12MembershipService.checkRoster(
+-                        req.company_uuid,
+-                        requestedData?.uuid ?? null,
+-                        members.map((member: any) => String(member?.user_uuid ?? member?.value ?? "").trim()),
+-                    );
+-                    if (!plan.ok) {
+-                        await recordC12(c12Actor(req), {
+-                            action: "c12.licence.join",
+-                            entity_type: "queue",
+-                            entity_uuid: requestedData?.uuid ?? null,
+-                            summary: String(plan.message ?? "").slice(0, 200),
+-                            outcome: "denied",
+-                            status_code: 422,
+-                        });
+-                        return response.status(422).json({
+-                            success: false,
+-                            message: plan.message,
+-                            data: { code: plan.code, used: plan.used, licensed: plan.licensed, link: plan.link },
+-                        });
+-                    }
+-                } catch (licenceError: any) {
+-                    console.error(`[c12 licences] could not count seats, letting the save through: ${licenceError?.message || licenceError}`);
+-                }
+-            }
+-
+             const campaignApiResponse = await CampaignApiService.callCampaignApi(
+                 "queue/upsert",
+                 "POST",
+diff --git a/src/controllers/Tenant/TenantDepartmentController.ts b/src/controllers/Tenant/TenantDepartmentController.ts
+index 65d3352..43873fe 100644
+--- a/src/controllers/Tenant/TenantDepartmentController.ts
++++ b/src/controllers/Tenant/TenantDepartmentController.ts
+@@ -5,8 +5,6 @@ import { TenantApiError, TenantApiService } from "@/services/TenantApiService";
+ import { IRequestTenant } from "@/interfaces/IRequestBody";
+ import { SmsController } from "../SmsController";
+ import { sequelize } from "@/config/database";
+-import C12MembershipService from "@/services/C12MembershipService";
+-import { recordC12, c12Actor } from "@/lib/c12/auditSeam";
+ 
+ interface IDepartment {
+     uuid?: string;
+@@ -52,42 +50,6 @@ export default class TenantDepartmentController extends BaseController {
+         const { db_name, uuid: user_uuid, domain, extension, first_name, last_name, company_uuid } = req.auth as IAuth;
+         const { uuid = null } = req.params as { uuid?: string };
+         const body: IDepartment = req.body;
+-
+-        /* C12: a room phone may ring with the team and may never run it.
+-         *
+-         * This is the ONLY gate on a department's member list. tenant-api's
+-         * department upsert validates the department NAME and nothing else -
+-         * no Validator middleware on any /department/* route, no schema in
+-         * src/schemas - and stores `members` and `manager` verbatim into a
+-         * MySQL JSON column. So a room given the supervisor role would simply
+-         * be saved, and the screens would then show a handset supervising
+-         * people.
+-         *
+-         * Marking also happens here: an entry that matches a room device comes
+-         * back with member_kind "room" and its device_uuid, so a list saved
+-         * before this existed is read correctly on the way past. */
+-        try {
+-            const rooms = await C12MembershipService.roomsFor(company_uuid, (body as any)?.site?.uuid ?? null);
+-            const verdict = C12MembershipService.checkDepartmentMembers(body.members, body.manager, rooms);
+-            if (!verdict.ok) {
+-                await recordC12(c12Actor(req.auth), {
+-                    action: "c12.room.member",
+-                    entity_type: "department",
+-                    entity_uuid: uuid ?? null,
+-                    summary: String(verdict.message ?? "").slice(0, 200),
+-                    outcome: "denied",
+-                    status_code: 422,
+-                });
+-                return res.status(422).json({ success: false, message: verdict.message });
+-            }
+-            if (verdict.members) body.members = verdict.members as any;
+-        } catch (roomError: any) {
+-            /* A picker that cannot list rooms must not stop somebody saving a
+-               department of ordinary people. The role rule is re-applied on
+-               the screen; this is the server half of a pair, not the only one. */
+-            console.error(`[c12 rooms] could not check department members, letting the save through: ${roomError?.message || roomError}`);
+-        }
+-
+         body.members = JSON.stringify(body.members);
+         body.manager = JSON.stringify(body.manager);
+ 
+diff --git a/src/lib/c12/auditRules.ts b/src/lib/c12/auditRules.ts
+new file mode 100644
+index 0000000..07d767a
+--- /dev/null
++++ b/src/lib/c12/auditRules.ts
+@@ -0,0 +1,36 @@
++/* C12's audit rules, kept HERE and not in middlewares/AuditTrail.ts.
++ *
++ * The reason is the dist install. AuditTrail.ts is a live file, and every live
++ * file a package edits is a file that can collide with another lane and a file
++ * whose rollback has to be verified. C12's rules are C12's; the only thing they
++ * need from AuditTrail is the `AuditTrail(rules)` factory, which is already
++ * exported. So the package adds a module and edits nothing.
++ *
++ * Each of these changes who a call reaches - an extension moves whose phone
++ * rings, a default office is what everything with no office of its own falls
++ * back to, a caller-ID name is what the person being called sees.
++ * `entity_type` matches the thing, not the route, so the entity filter on the
++ * audit screen finds a site's changes whether they came from the site screen
++ * or from here.
++ */
++
++import type { AuditRule } from "@/middlewares/AuditTrail";
++
++/** Anchored exact-path matcher, the same one AuditTrail.ts uses internally. */
++const P = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
++
++export const C12_RULES: AuditRule[] = [
++    { method: "PUT", path: P("/extension/:user_uuid"), action: "c12.extension.set", entity_type: "user", summary: (r) => `Set an extension to ${(r.body as any)?.extension || ""}`.trim() },
++    { method: "POST", path: P("/extension/pool"), action: "c12.extension.pool", entity_type: "company", summary: "Changed the company's extension range" },
++    { method: "POST", path: P("/office/:site_uuid/extension-range"), action: "c12.office.range", entity_type: "site", summary: "Changed a location's extension range" },
++    { method: "POST", path: P("/office/:site_uuid/make-default"), action: "c12.office.default", entity_type: "site", summary: "Made a location the default" },
++    { method: "DELETE", path: P("/office/:site_uuid"), action: "c12.office.delete", entity_type: "site", summary: "Deleted a location" },
++    { method: "POST", path: P("/company/caller-id-name"), action: "c12.caller_id_name.company", entity_type: "company", summary: (r) => `Set the company caller ID name to ${(r.body as any)?.name || "nothing"}` },
++    { method: "POST", path: P("/number/:uuid/caller-id-name"), action: "c12.caller_id_name.number", entity_type: "did_number", summary: (r) => `Set a number's caller ID name to ${(r.body as any)?.name || "nothing"}` },
++    { method: "POST", path: P("/contact-centre/check-roster"), action: "c12.licence.join", entity_type: "queue", summary: "Checked contact-centre licences for a roster" },
++];
++
++/** The manager verb sits on its own router under /api/user, so its rule does. */
++export const C12_USER_RULES: AuditRule[] = [
++    { method: "PUT", path: P("/:uuid/manager"), action: "people.manager", entity_type: "user", summary: (r) => ((r.body as any)?.manager_uuid ? "Changed who somebody reports to" : "Cleared who somebody reports to") },
++];
+diff --git a/src/lib/c12/mount.ts b/src/lib/c12/mount.ts
+new file mode 100644
+index 0000000..50a909a
+--- /dev/null
++++ b/src/lib/c12/mount.ts
+@@ -0,0 +1,40 @@
++/* The one line C12 adds to the router index, behind a function.
++ *
++ * app.ts (and the live app.js) gains exactly this, beside /api/site:
++ *
++ *     mountC12(app);
++ *
++ * Everything else C12 installs is a new file. Putting the mount behind a
++ * function means a later C12 change - another router, another guard - is a
++ * change to THIS file and not a second edit to the router index, and it means
++ * the dist patcher has one anchor to find and one line to remove on rollback.
++ *
++ * ORDER MATTERS AND IS WHY THIS IS CALLED WHERE IT IS.
++ *
++ *   /api/user      is mounted BEFORE this. userRoute has no top-level /:param
++ *                  route, so PUT /api/user/<uuid>/manager falls through it to
++ *                  c12UserRoute. Mounting c12UserRoute first would work too,
++ *                  but falling through is the order that cannot shadow an
++ *                  existing people route by accident.
++ *
++ *   /api/c12       is this lane's own surface. Nothing else claims that prefix.
++ *
++ * The two membership guards are NOT mounted here. They go inside the routers
++ * that own those routes, after that route's own auth and permission guard, so
++ * an unauthorised caller gets the 401 or 403 it always got. Mounting them at
++ * app level would mean authenticating every such request twice - AuthMiddleware
++ * rotates session tokens and stamps last_login_at, so running it twice per
++ * request is not free and not obviously safe.
++ */
++
++import type { Express } from "express";
++import c12Route from "@/routers/c12Route";
++import c12UserRoute from "@/routers/c12UserRoute";
++
++/** C12 structure setups: extensions, offices, the caller-ID name, licences. */
++export function mountC12(app: Express): void {
++    app.use("/api/user", c12UserRoute);
++    app.use("/api/c12", c12Route);
++}
++
++export default mountC12;
+diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
+index 94e0dd2..e127c1a 100644
+--- a/src/middlewares/AuditTrail.ts
++++ b/src/middlewares/AuditTrail.ts
+@@ -157,7 +157,6 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+ const P = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+ 
+ export const PEOPLE_RULES: AuditRule[] = [
+-    { method: "PUT", path: P("/:uuid/manager"), action: "people.manager", entity_type: "user", summary: (r) => ((r.body as any)?.manager_uuid ? "Changed who somebody reports to" : "Cleared who somebody reports to") },
+     { method: "POST", path: P("/add-member"), action: "people.add", entity_type: "person", entity: (r) => (r.body as any)?.email, summary: (r) => `Added ${(r.body as any)?.email || "a person"}` },
+     { method: "POST", path: P("/update/:uuid?"), action: "people.update", entity_type: "person", entity: (r) => (r.params as any)?.uuid || (r.auth as any)?.uuid, summary: "Edited a person" },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "people.remove", entity_type: "person", summary: "Removed a person (restorable 72 h)" },
+@@ -203,23 +202,6 @@ export const SITE_RULES: AuditRule[] = [
+     { method: "DELETE", path: P("/delete/:uuid"), action: "sites.delete", entity_type: "site", summary: "Deleted a location" },
+ ];
+ 
+-/* C12's structure setups. Each of these changes who a call reaches - an
+-   extension moves whose phone rings, a default office is what everything with
+-   no office of its own falls back to, a caller-ID name is what the person
+-   being called sees. `entity_type` matches the thing, not the route, so the
+-   entity filter on the audit screen finds a site's changes whether they came
+-   from the site screen or from here. */
+-export const C12_RULES: AuditRule[] = [
+-    { method: "PUT", path: P("/extension/:user_uuid"), action: "c12.extension.set", entity_type: "user", summary: (r) => `Set an extension to ${(r.body as any)?.extension || ""}`.trim() },
+-    { method: "POST", path: P("/extension/pool"), action: "c12.extension.pool", entity_type: "company", summary: "Changed the company's extension range" },
+-    { method: "POST", path: P("/office/:site_uuid/extension-range"), action: "c12.office.range", entity_type: "site", summary: "Changed a location's extension range" },
+-    { method: "POST", path: P("/office/:site_uuid/make-default"), action: "c12.office.default", entity_type: "site", summary: "Made a location the default" },
+-    { method: "DELETE", path: P("/office/:site_uuid"), action: "c12.office.delete", entity_type: "site", summary: "Deleted a location" },
+-    { method: "POST", path: P("/company/caller-id-name"), action: "c12.caller_id_name.company", entity_type: "company", summary: (r) => `Set the company caller ID name to ${(r.body as any)?.name || "nothing"}` },
+-    { method: "POST", path: P("/number/:uuid/caller-id-name"), action: "c12.caller_id_name.number", entity_type: "did_number", summary: (r) => `Set a number's caller ID name to ${(r.body as any)?.name || "nothing"}` },
+-    { method: "POST", path: P("/contact-centre/check-roster"), action: "c12.licence.join", entity_type: "queue", summary: "Checked contact-centre licences for a roster" },
+-];
+-
+ export const DESK_PHONE_RULES: AuditRule[] = [
+     { method: "POST", path: P("/add"), action: "desk-phones.add", entity_type: "desk_phone", entity: "mac_address", summary: "Added a desk phone" },
+     { method: "POST", path: P("/mine/add"), action: "desk-phones.add.self", entity_type: "desk_phone", entity: "mac_address", summary: "Added their own desk phone" },
+diff --git a/src/middlewares/C12MembershipGuards.ts b/src/middlewares/C12MembershipGuards.ts
+new file mode 100644
+index 0000000..5a86f4d
+--- /dev/null
++++ b/src/middlewares/C12MembershipGuards.ts
+@@ -0,0 +1,125 @@
++/* The two membership gates, as middleware rather than as edits inside two
++ * live controllers.
++ *
++ * WHY THE SHAPE CHANGED. The first cut of this lane put the licence check
++ * inside CallQueueControllerNew.callQueueSave and the room check inside
++ * TenantDepartmentController.upsert. Both are correct and both are edits to
++ * files that are 200 and 207 lines of somebody else's compiled output on the
++ * live host. A middleware does the same work from a file of its own, which
++ * means the dist package adds modules and changes three LINES in three
++ * existing files instead of rewriting two controllers - and the repository
++ * build and the dist install then run the SAME code, which is the only way the
++ * source twin stays a twin.
++ *
++ * Both run AFTER the route's own auth and permission guard, so an unauthorised
++ * caller still gets the 401 or 403 it got before, never a 422 about licences.
++ *
++ * NEITHER GATE REFUSES ON ITS OWN FAILURE. A licence count that cannot be
++ * taken, or a room list that cannot be read, lets the save through and says so
++ * in the log. Nobody should be unable to staff a contact centre because a
++ * count failed.
++ */
++
++import { NextFunction, Response } from "express";
++import { IAuth, IRequest } from "@/interfaces/IRequest";
++import C12MembershipService from "@/services/C12MembershipService";
++import { recordC12, c12Actor } from "@/lib/c12/auditSeam";
++
++/* ---- Contact-centre licences ---------------------------------------------- */
++
++/**
++ * May this roster stand?
++ *
++ * The gate is HERE and not in campaign-api because campaign-api has no SQL
++ * client at all - mongoose, redis, nats and bullmq, and no mysql / sequelize /
++ * knex - so the licence pool is unreachable from the place the roster is
++ * written. default-api's proxy is the only path the product uses to reach
++ * `queue/upsert` and it runs where the pool is.
++ *
++ * THE REFUSAL HAPPENS BEFORE THE FORWARD, so campaign-api is never called and
++ * nothing partial is written. That is the atomicity available: it is not a
++ * database constraint, and anything calling campaign-api directly still gets
++ * past it.
++ */
++export const C12QueueLicenceGuard = async (req: IRequest, res: Response, next: NextFunction) => {
++    try {
++        const auth = req.auth as IAuth;
++        if (!auth?.company_uuid) return next();
++
++        const body: any = req.body ?? {};
++        const members = Array.isArray(body.members) ? body.members : [];
++        if (!members.length) return next();
++
++        const plan = await C12MembershipService.checkRoster(
++            auth.company_uuid,
++            body.uuid ?? body.id ?? body._id ?? null,
++            members.map((member: any) => String(member?.user_uuid ?? member?.value ?? "").trim()),
++        );
++        if (plan.ok) return next();
++
++        await recordC12(c12Actor(auth), {
++            action: "c12.licence.join",
++            entity_type: "queue",
++            entity_uuid: body.uuid ?? null,
++            summary: String(plan.message ?? "").slice(0, 200),
++            outcome: "denied",
++            status_code: 422,
++        });
++        return res.status(422).json({
++            success: false,
++            message: plan.message,
++            data: { code: plan.code, used: plan.used, licensed: plan.licensed, link: plan.link },
++        });
++    } catch (licenceError: any) {
++        console.error(`[c12 licences] could not count seats, letting the save through: ${licenceError?.message || licenceError}`);
++        return next();
++    }
++};
++
++/* ---- Rooms as department members ------------------------------------------ */
++
++/**
++ * A room phone may ring with the team and may never run it.
++ *
++ * This is the ONLY gate on a department's member list. tenant-api's department
++ * upsert validates the department NAME and nothing else - no Validator
++ * middleware on any /department/* route, no schema in its src/schemas - and
++ * stores `members` and `manager` verbatim into a MySQL JSON column. So a room
++ * given the supervisor role would simply be saved, and the screens would then
++ * show a handset supervising people.
++ *
++ * Marking also happens here: an entry that matches a room device is rewritten
++ * with member_kind "room" and its device_uuid, so a list saved before this
++ * existed is read correctly on the way past.
++ */
++export const C12DepartmentRoomGuard = async (req: IRequest, res: Response, next: NextFunction) => {
++    try {
++        const auth = req.auth as IAuth;
++        if (!auth?.company_uuid) return next();
++
++        const body: any = req.body ?? {};
++        const rooms = await C12MembershipService.roomsFor(auth.company_uuid, body?.site?.uuid ?? null);
++        const verdict = C12MembershipService.checkDepartmentMembers(body.members, body.manager, rooms);
++        if (!verdict.ok) {
++            await recordC12(c12Actor(auth), {
++                action: "c12.room.member",
++                entity_type: "department",
++                entity_uuid: String(req.params?.uuid ?? "") || null,
++                summary: String(verdict.message ?? "").slice(0, 200),
++                outcome: "denied",
++                status_code: 422,
++            });
++            return res.status(422).json({ success: false, message: verdict.message });
++        }
++        if (verdict.members) body.members = verdict.members;
++        return next();
++    } catch (roomError: any) {
++        /* A picker that cannot list rooms must not stop somebody saving a
++           department of ordinary people. The role rule is re-applied on the
++           screen; this is the server half of a pair, not the only one. */
++        console.error(`[c12 rooms] could not check department members, letting the save through: ${roomError?.message || roomError}`);
++        return next();
++    }
++};
++
++export default { C12QueueLicenceGuard, C12DepartmentRoomGuard };
+diff --git a/src/routers/TenantRouter/tenantDepartment.ts b/src/routers/TenantRouter/tenantDepartment.ts
+index cba2ce1..b390fae 100644
+--- a/src/routers/TenantRouter/tenantDepartment.ts
++++ b/src/routers/TenantRouter/tenantDepartment.ts
+@@ -2,11 +2,14 @@ import express from "express";
+ import { catchErrors } from "../../helpers/responseHelper";
+ import auth from "@/middlewares/AuthMiddleware";
+ import TenantDepartmentController from "@/controllers/Tenant/TenantDepartmentController";
++import { C12DepartmentRoomGuard } from "@/middlewares/C12MembershipGuards";
+ const tenantDepartmentRoute = express.Router();
+ 
+ const { list, upsert, remove, info, roleBasedDepartment } = new TenantDepartmentController();
+ tenantDepartmentRoute.post("/department/list", auth, catchErrors(list));
+-tenantDepartmentRoute.post("/department/upsert/:uuid?", auth, catchErrors(upsert));
++/* C12: a room phone may ring with the team and may never run it. The only gate
++   there is - tenant-api validates the department's name and nothing else. */
++tenantDepartmentRoute.post("/department/upsert/:uuid?", auth, C12DepartmentRoomGuard, catchErrors(upsert));
+ tenantDepartmentRoute.delete("/department/delete/:uuid", auth, catchErrors(remove));
+ tenantDepartmentRoute.get("/department/info/:uuid", auth, catchErrors(info));
+ tenantDepartmentRoute.get("/department/role-based-list", auth, catchErrors(roleBasedDepartment));
+diff --git a/src/routers/c12Route.ts b/src/routers/c12Route.ts
+index aa21a41..5bbb417 100644
+--- a/src/routers/c12Route.ts
++++ b/src/routers/c12Route.ts
+@@ -133,6 +133,15 @@ c12Route.post(
+ 
+ /* ---- The manager line ---------------------------------------------------- */
+ 
++/* The picker's search. `target` is the person being edited, so an office admin
++   searching for a manager is scope-checked on the person they are editing. */
++c12Route.get(
++    "/people/search",
++    auth,
++    RequirePermission(C12_KEYS.extension_view, { ...shadow, target: (req) => (req.query as any)?.person }),
++    catchErrors(Main.searchManagers),
++);
++
+ c12Route.get(
+     "/people/by-manager",
+     auth,
+diff --git a/src/routers/c12UserRoute.ts b/src/routers/c12UserRoute.ts
+new file mode 100644
+index 0000000..f7b7e05
+--- /dev/null
++++ b/src/routers/c12UserRoute.ts
+@@ -0,0 +1,43 @@
++/* The manager verb, on a router of its own mounted at /api/user.
++ *
++ * WHY A SEPARATE ROUTER AND NOT A LINE IN userRoute.ts. Both mount at
++ * /api/user, and userRoute is registered first, so a PUT to
++ * /api/user/<uuid>/manager walks userRoute, matches nothing there - it has no
++ * top-level /:param route at all - and falls through to this one. The result
++ * is the same URL with no edit to a live file.
++ *
++ * WHY NOT A FIELD ON /api/user/update. That handler destructures a fixed key
++ * list - first_name, last_name, profile, job_title, settings, greetings,
++ * caller_id, role_uuid, custom_role_uuid, call_forwarding - and REPLACES the
++ * record, and eight other callers share it. Widening the list means every one
++ * of them can now write manager_uuid, including the ones that send a whole
++ * person object back and would blank it by omission. One field, one verb.
++ *
++ * `target` brings the scope check with it: an office admin sets a manager only
++ * for people at their own offices.
++ */
++
++import express from "express";
++import { catchErrors } from "@/helpers/responseHelper";
++import auth from "@/middlewares/AuthMiddleware";
++import { RequireAdminRole } from "@/middlewares/RoleGuard";
++import { RequirePermission } from "@/middlewares/PermissionGuard";
++import { AuditTrail } from "@/middlewares/AuditTrail";
++import { C12_USER_RULES } from "@/lib/c12/auditRules";
++import C12StructureController from "@/controllers/C12StructureController";
++import { C12_KEYS } from "@/constants/c12Permissions";
++
++const c12UserRoute = express.Router();
++c12UserRoute.use(AuditTrail(C12_USER_RULES));
++
++const Main = new C12StructureController();
++
++c12UserRoute.put(
++    "/:uuid/manager",
++    auth,
++    RequireAdminRole,
++    RequirePermission(C12_KEYS.manager_edit, { mode: "report", target: (req) => req.params?.uuid }),
++    catchErrors(Main.setManager),
++);
++
++export default c12UserRoute;
+diff --git a/src/routers/callQueueRoute.ts b/src/routers/callQueueRoute.ts
+index 6355aad..08fb409 100644
+--- a/src/routers/callQueueRoute.ts
++++ b/src/routers/callQueueRoute.ts
+@@ -4,6 +4,7 @@ import auth from "../middlewares/AuthMiddleware";
+ import callQueueControllerNew from "@/controllers/CallQueue/CallQueueControllerNew";
+ import { RequireWorkdayPermission } from "@/middlewares/WorkdayPermissionGuard";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
++import { C12QueueLicenceGuard } from "@/middlewares/C12MembershipGuards";
+ /* Per-operation permissions (audit row 9.4), shadow mode - see didRoute. */
+ const QUEUES = "phone_system_action.access.QUEUE.action";
+ const shadow = { mode: "report" as const };
+@@ -23,7 +24,9 @@ callQueueRoute.post("/user", auth, catchErrors(Main.getAgentCallQueues));
+ callQueueRoute.post("/monitoring", auth, catchErrors(Main.callQueueMonitoring));
+ */
+ 
+-callQueueRoute.post("/save", auth, catchErrors(callQueue.callQueueSave));
++/* C12: the licence gate sits BEFORE the forward, so a refusal means
++   campaign-api is never called and nothing partial is written. */
++callQueueRoute.post("/save", auth, C12QueueLicenceGuard, catchErrors(callQueue.callQueueSave));
+ callQueueRoute.post("/list", auth, catchErrors(callQueue.getCallQueueList));
+ callQueueRoute.post("/info", auth, catchErrors(callQueue.getCallQueueDetail));
+ callQueueRoute.delete("/remove", auth, catchErrors(callQueue.removeCallQueue));
+diff --git a/src/routers/userRoute.ts b/src/routers/userRoute.ts
+index 2d08310..45370a1 100644
+--- a/src/routers/userRoute.ts
++++ b/src/routers/userRoute.ts
+@@ -20,7 +20,6 @@ import { CompanyPolicyLock } from "@/middlewares/CompanyPolicyLock";
+ import { VoicemailPinPolicy } from "@/middlewares/VoicemailPinPolicy";
+ import { RequireAdminRole } from "@/middlewares/RoleGuard";
+ import { RequirePermission, RequireInScope } from "@/middlewares/PermissionGuard";
+-import C12StructureController from "@/controllers/C12StructureController";
+ import { AuditTrail, PEOPLE_RULES } from "@/middlewares/AuditTrail";
+ 
+ /* The role's own permission tree (Roles > Add role), read on the server for
+@@ -30,7 +29,6 @@ import { AuditTrail, PEOPLE_RULES } from "@/middlewares/AuditTrail";
+ const PEOPLE = "account_setting.access.USER.action";
+ 
+ const Main = new UserController();
+-const c12 = new C12StructureController();
+ 
+ /** Zapier Routes **/
+ userRoute.get("/me", catchErrors(Main.me));
+@@ -72,19 +70,6 @@ userRoute.post(
+ userRoute.get("/cards", auth, catchErrors(Main.cardListing));
+ 
+ userRoute.post("/add-member", auth, RequireAdminRole, RequirePermission(`${PEOPLE}.add`), catchErrors(Main.addMember));
+-
+-/* C12: who a person reports to. Deliberately its own route rather than a field
+-   on /update - that handler destructures a fixed key list and REPLACES the
+-   record, and eight other callers share it. One field, one verb, and nothing
+-   that goes through /update can touch the manager. `target` brings the scope
+-   check with it: an office admin sets it only for people at their offices. */
+-userRoute.put(
+-    "/:uuid/manager",
+-    auth,
+-    RequireAdminRole,
+-    RequirePermission(`${PEOPLE}.edit`, { target: (req) => req.params?.uuid }),
+-    catchErrors(c12.setManager),
+-);
+ userRoute.put(
+     "/update-settings/",
+     auth,
+diff --git a/src/services/C12ManagerService.ts b/src/services/C12ManagerService.ts
+index 30059bd..7ae513d 100644
+--- a/src/services/C12ManagerService.ts
++++ b/src/services/C12ManagerService.ts
+@@ -34,6 +34,7 @@ import {
+     checkManager,
+     groupByManager,
+     ManagerGroup,
++    eligibleManagers,
+     orphanedReports,
+     UNASSIGNED_LABEL,
+ } from "@/lib/c12/managerLine";
+@@ -159,4 +160,78 @@ export async function releaseReports(
+     return { released: reports.length, names: reports.map((person) => person.name) };
+ }
+ 
+-export default { peopleOf, peopleWithSites, setManager, groupsFor, releaseReports };
++export interface ManagerCandidate {
++    uuid: string;
++    name: string;
++    email: string | null;
++    status: string | null;
++    is_current: boolean;
++}
++
++/**
++ * Who a manager picker may offer for ONE person, narrowed by what was typed.
++ *
++ * The picker never loads the company's people list: a company with 4000 people
++ * would ship 4000 rows to draw one field. It searches, the server answers, and
++ * the answer is already filtered by `eligibleManagers` - same company, usable,
++ * not the person, no loop - so the list cannot offer something the save then
++ * refuses. The save re-checks anyway: a picker is a convenience, never a guard.
++ *
++ * The person's CURRENT manager is always included even when the term does not
++ * match them, because a field that cannot show its own value is a field that
++ * looks empty when it is not.
++ */
++export async function searchManagers(
++    company_uuid: string,
++    person_uuid: string,
++    term: string | null | undefined,
++    limit = 20,
++): Promise<{ candidates: ManagerCandidate[]; total: number; truncated: boolean }> {
++    const rows: any[] = await User.findAll({
++        where: { company_uuid },
++        attributes: ["uuid", "first_name", "last_name", "email", "status", "company_uuid", "manager_uuid"],
++        raw: true,
++    });
++    const people: ManagedPerson[] = rows.map((row) => ({
++        uuid: row.uuid,
++        name: nameOf(row),
++        manager_uuid: row.manager_uuid ?? null,
++        company_uuid: row.company_uuid ?? null,
++        status: row.status ?? null,
++    }));
++    const emails = new Map(rows.map((row) => [row.uuid, row.email ?? null]));
++
++    const person = people.find((entry) => entry.uuid === person_uuid);
++    if (!person) return { candidates: [], total: 0, truncated: false };
++
++    const currentUuid = person.manager_uuid ?? null;
++    const needle = String(term ?? "").trim().toLowerCase();
++    const matches = (entry: ManagedPerson) =>
++        !needle
++        || entry.name.toLowerCase().includes(needle)
++        || String(emails.get(entry.uuid) ?? "").toLowerCase().includes(needle);
++
++    const eligible = eligibleManagers(person, people).filter(matches);
++    /* The current manager first, then by name, so the field's own value is
++       never below the fold of a truncated list. */
++    eligible.sort((a, b) => {
++        if (a.uuid === currentUuid) return -1;
++        if (b.uuid === currentUuid) return 1;
++        return a.name.localeCompare(b.name);
++    });
++
++    const capped = Math.max(1, Math.min(Number(limit) || 20, 50));
++    return {
++        candidates: eligible.slice(0, capped).map((entry) => ({
++            uuid: entry.uuid,
++            name: entry.name,
++            email: emails.get(entry.uuid) ?? null,
++            status: entry.status ?? null,
++            is_current: entry.uuid === currentUuid,
++        })),
++        total: eligible.length,
++        truncated: eligible.length > capped,
++    };
++}
++
++export default { peopleOf, peopleWithSites, setManager, groupsFor, releaseReports, searchManagers };
+-- 
+2.43.0
+
+
+From 5b5aabd08e1c3abb2c3580c1ded064935a132c05 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 11:08:58 +0000
+Subject: [PATCH 7/7] C12: 409 where the world is in the way, 422 where the
+ value is
+
+BaseController.sendError sends 422 for everything. A screen cannot tell
+"retype it" from "somebody else already has it" out of one code, and the
+second one needs the holder's name beside it rather than a note under the
+field. lib/c12/refusalStatus.ts names the conflict codes and the controller
+sends - and audits - the code it really used.
+
+Also: c12Route imported C12_RULES from middlewares/AuditTrail, which the live
+file does not export. It comes from lib/c12/auditRules now, where this lane
+put it. The install-resolves test caught that against the live bytes.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/controllers/C12StructureController.ts | 50 +++++++++++++++--------
+ src/lib/c12/refusalStatus.ts              | 32 +++++++++++++++
+ src/routers/c12Route.ts                   | 16 ++++----
+ 3 files changed, 71 insertions(+), 27 deletions(-)
+ create mode 100644 src/lib/c12/refusalStatus.ts
+
+diff --git a/src/controllers/C12StructureController.ts b/src/controllers/C12StructureController.ts
+index d653bcb..203ff45 100644
+--- a/src/controllers/C12StructureController.ts
++++ b/src/controllers/C12StructureController.ts
+@@ -25,6 +25,7 @@ import CompanyService from "@/services/C12CompanyService";
+ import MembershipService from "@/services/C12MembershipService";
+ import { recordC12, c12Actor } from "@/lib/c12/auditSeam";
+ import { CALLER_ID_DISPLAY_CAVEAT } from "@/lib/c12/callerIdName";
++import { statusForC12Refusal } from "@/lib/c12/refusalStatus";
+ 
+ export default class C12StructureController extends BaseController {
+     private async actor(req: IRequest) {
+@@ -39,14 +40,21 @@ export default class C12StructureController extends BaseController {
+     }
+ 
+     /** One place so a refusal is never recorded with a different shape. */
+-    private async refused(req: IRequest, action: string, entity_type: string, entity_uuid: string | null, summary: string) {
++    private async refused(
++        req: IRequest,
++        action: string,
++        entity_type: string,
++        entity_uuid: string | null,
++        summary: string,
++        status_code = 422,
++    ) {
+         await recordC12(await this.actor(req), {
+             action,
+             entity_type,
+             entity_uuid,
+             summary,
+             outcome: "denied",
+-            status_code: 422,
++            status_code,
+         });
+     }
+ 
+@@ -99,11 +107,12 @@ export default class C12StructureController extends BaseController {
+         });
+ 
+         if (!result.ok) {
+-            await this.refused(req, "c12.extension.set", "user", user_uuid, String(result.message ?? "").slice(0, 200));
++            const status = statusForC12Refusal(result.code);
++            await this.refused(req, "c12.extension.set", "user", user_uuid, String(result.message ?? "").slice(0, 200), status);
+             return super.sendError(res, result.message || "That extension cannot be used.", {
+                 code: result.code,
+                 holder: result.holder ?? null,
+-            });
++            }, status);
+         }
+         return super.sendSuccess(res, "Extension saved", { extension: result.extension });
+     };
+@@ -124,8 +133,8 @@ export default class C12StructureController extends BaseController {
+         const overlaps = await ExtensionService.prefixOverlapsFor(company_uuid, proposed);
+         if (overlaps.length) {
+             const message = overlaps.map((overlap) => overlap.message).join(" ");
+-            await this.refused(req, "c12.office.range", "site", site_uuid, message.slice(0, 200));
+-            return super.sendError(res, message, { code: "OVERLAP", overlaps });
++            await this.refused(req, "c12.office.range", "site", site_uuid, message.slice(0, 200), 409);
++            return super.sendError(res, message, { code: "OVERLAP", overlaps }, 409);
+         }
+ 
+         const Site = require("@/models/Site").default;
+@@ -177,8 +186,9 @@ export default class C12StructureController extends BaseController {
+ 
+         const result = await ManagerService.setManager(company_uuid, person_uuid, manager_uuid);
+         if (!result.ok) {
+-            await this.refused(req, "c12.manager.set", "user", person_uuid, String(result.message ?? "").slice(0, 200));
+-            return super.sendError(res, result.message || "That manager cannot be set.", { code: result.code });
++            const status = statusForC12Refusal(result.code);
++            await this.refused(req, "c12.manager.set", "user", person_uuid, String(result.message ?? "").slice(0, 200), status);
++            return super.sendError(res, result.message || "That manager cannot be set.", { code: result.code }, status);
+         }
+         return super.sendSuccess(res, manager_uuid ? "Manager saved" : "Manager cleared", {
+             manager_uuid: result.manager_uuid ?? null,
+@@ -228,8 +238,9 @@ export default class C12StructureController extends BaseController {
+         const { company_uuid } = req.auth as IAuth;
+         const result = await CompanyService.setCompanyCallerIdName(company_uuid, (req.body as any)?.name);
+         if (!result.ok) {
+-            await this.refused(req, "c12.caller_id_name.company", "company", company_uuid, String(result.message ?? "").slice(0, 200));
+-            return super.sendError(res, result.message || "That name cannot be used.", { code: result.code });
++            const status = statusForC12Refusal(result.code);
++            await this.refused(req, "c12.caller_id_name.company", "company", company_uuid, String(result.message ?? "").slice(0, 200), status);
++            return super.sendError(res, result.message || "That name cannot be used.", { code: result.code }, status);
+         }
+         return super.sendSuccess(res, "Caller ID name saved", { name: result.name, caveat: CALLER_ID_DISPLAY_CAVEAT });
+     };
+@@ -240,8 +251,9 @@ export default class C12StructureController extends BaseController {
+         const number_uuid = String(req.params?.uuid ?? "").trim();
+         const result = await CompanyService.setNumberCallerIdName(company_uuid, number_uuid, (req.body as any)?.name);
+         if (!result.ok) {
+-            await this.refused(req, "c12.caller_id_name.number", "did_number", number_uuid, String(result.message ?? "").slice(0, 200));
+-            return super.sendError(res, result.message || "That name cannot be used.", { code: result.code });
++            const status = statusForC12Refusal(result.code);
++            await this.refused(req, "c12.caller_id_name.number", "did_number", number_uuid, String(result.message ?? "").slice(0, 200), status);
++            return super.sendError(res, result.message || "That name cannot be used.", { code: result.code }, status);
+         }
+         const resolution = await CompanyService.resolveForNumber(company_uuid, number_uuid);
+         return super.sendSuccess(res, "Caller ID name saved", {
+@@ -259,8 +271,9 @@ export default class C12StructureController extends BaseController {
+         const site_uuid = String(req.params?.site_uuid ?? "").trim();
+         const result = await CompanyService.makeDefault(company_uuid, site_uuid);
+         if (!result.ok) {
+-            await this.refused(req, "c12.office.default", "site", site_uuid, String(result.message ?? "").slice(0, 200));
+-            return super.sendError(res, result.message || "That location cannot become the default.", { code: result.code });
++            const status = statusForC12Refusal(result.code);
++            await this.refused(req, "c12.office.default", "site", site_uuid, String(result.message ?? "").slice(0, 200), status);
++            return super.sendError(res, result.message || "That location cannot become the default.", { code: result.code }, status);
+         }
+         return super.sendSuccess(res, "Default location saved", { default_uuid: (result as any).default_uuid });
+     };
+@@ -273,8 +286,9 @@ export default class C12StructureController extends BaseController {
+ 
+         const result = await CompanyService.deleteOffice(company_uuid, site_uuid, successor);
+         if (!result.ok) {
+-            await this.refused(req, "c12.office.delete", "site", site_uuid, String(result.message ?? "").slice(0, 200));
+-            return super.sendError(res, result.message || "That location cannot be deleted.", { code: result.code });
++            const status = statusForC12Refusal(result.code);
++            await this.refused(req, "c12.office.delete", "site", site_uuid, String(result.message ?? "").slice(0, 200), status);
++            return super.sendError(res, result.message || "That location cannot be deleted.", { code: result.code }, status);
+         }
+         return super.sendSuccess(res, "Location deleted", { new_default_uuid: (result as any).new_default_uuid ?? null });
+     };
+@@ -297,8 +311,8 @@ export default class C12StructureController extends BaseController {
+             Array.isArray(body.user_uuids) ? body.user_uuids : [],
+         );
+         if (!plan.ok) {
+-            await this.refused(req, "c12.licence.join", "queue", body.queue_uuid ?? null, String(plan.message ?? "").slice(0, 200));
+-            return super.sendError(res, plan.message || "No contact-centre licences left.", plan);
++            await this.refused(req, "c12.licence.join", "queue", body.queue_uuid ?? null, String(plan.message ?? "").slice(0, 200), 409);
++            return super.sendError(res, plan.message || "No contact-centre licences left.", plan, 409);
+         }
+         return super.sendSuccess(res, "Licences available", plan);
+     };
+diff --git a/src/lib/c12/refusalStatus.ts b/src/lib/c12/refusalStatus.ts
+new file mode 100644
+index 0000000..e54aac6
+--- /dev/null
++++ b/src/lib/c12/refusalStatus.ts
+@@ -0,0 +1,32 @@
++/* Which HTTP code a C12 refusal gets.
++ *
++ * BaseController.sendError defaults to 422 for everything, which is right for
++ * "what you typed is not allowed" and wrong for "somebody else already has
++ * it". The screens need to tell those two apart: a 422 belongs under the
++ * field, a 409 belongs beside the thing that is already there, usually with
++ * the holder's name and a way to go and look at them.
++ *
++ * 409 CONFLICT means the request is well-formed and the world is in the way.
++ * Retyping will not help; something has to give first - somebody has to give
++ * up an extension, a successor has to be chosen, a loop has to be broken.
++ *
++ * 422 means the value itself is not allowed, and the fix is in the field.
++ *
++ * Anything not listed is 422, because a code this file has not been told
++ * about is more likely to be a validation than a collision.
++ */
++
++/** Refusal codes where the world, not the value, is the problem. */
++export const C12_CONFLICT_CODES = [
++    "IN_USE",          // an extension somebody else holds
++    "CYCLE",           // a reporting line that would close a loop
++    "NO_SUCCESSOR",    // the default office, with nowhere for it to go
++    "LAST_OFFICE",     // the only office there is
++    "IS_DEFAULT",      // the default office, being cleared rather than handed over
++    "ALREADY_DEFAULT", // it is already the default
++    "OVERLAP",         // two offices' extension ranges touching
++    "NO_LICENCES",     // every contact-centre seat is taken
++] as const;
++
++export const statusForC12Refusal = (code: unknown): number =>
++    (C12_CONFLICT_CODES as readonly string[]).includes(String(code ?? "")) ? 409 : 422;
+diff --git a/src/routers/c12Route.ts b/src/routers/c12Route.ts
+index 5bbb417..2ea406a 100644
+--- a/src/routers/c12Route.ts
++++ b/src/routers/c12Route.ts
+@@ -29,7 +29,8 @@ import { catchErrors } from "@/helpers/responseHelper";
+ import auth from "@/middlewares/AuthMiddleware";
+ import { RequireAdminRole } from "@/middlewares/RoleGuard";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-import { AuditTrail, C12_RULES } from "@/middlewares/AuditTrail";
++import { AuditTrail } from "@/middlewares/AuditTrail";
++import { C12_RULES } from "@/lib/c12/auditRules";
+ import C12StructureController from "@/controllers/C12StructureController";
+ import { C12_KEYS } from "@/constants/c12Permissions";
+ 
+@@ -175,11 +176,8 @@ c12Route.get(
+ 
+ export default c12Route;
+ 
+-/* The manager route lives on userRoute, not here, because it is a verb on a
+-   person and belongs beside the other person verbs - and because userRoute
+-   already carries AuditTrail(PEOPLE_RULES), so a manager change is recorded in
+-   the same place as every other change to that person. Registered in
+-   userRoute.ts as:
+-     userRoute.put("/:uuid/manager", auth, RequireAdminRole,
+-         RequirePermission(`${PEOPLE}.edit`, { target: (req) => req.params?.uuid }),
+-         catchErrors(C12.setManager)); */
++/* The manager verb is NOT here. It is a verb on a person and keeps the URL
++   /api/user/:uuid/manager, on c12UserRoute - a router of its own mounted at
++   /api/user after userRoute, which a request reaches by falling through.
++   See routers/c12UserRoute.ts for why that is better than a line in
++   userRoute.ts. */
 -- 
 2.43.0
 
