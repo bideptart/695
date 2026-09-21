@@ -60,16 +60,29 @@ before anyone tries to rebuild default-api from source.
 
 ## Deploying, and rolling back
 
+**This goes on LAST**, after both switch patches. It adds
+`capabilities.routing_options: true` to the office catalogue, which is what tells
+the three editors the field is really read. Setting it before the switch reads it
+turns three honest read-only previews into three inert controls.
+
 ```
-# on 181, as root, after the owner approves
+# on 181, as root, after the owner approves, and AFTER the two switch patches
 node patch-dist-routing-options.cjs /var/www/prod/default-api/dist/services/policyRegistry.js
 node patch-dist-routing-options.cjs /var/www/prod/default-api/dist/services/policyRegistry.js --apply
 pm2 restart default-api
 ```
 
 Rollback: the same command with `--rollback`, then `pm2 restart default-api`.
-It verifies the md5 returns to `58ffc7c95e8f3e2951043565ec2ac7a5` and that the
-marker is gone.
+
+**What it actually verifies.** Before restoring, it checks the **backup's own
+md5** against the pinned known-good set (`58ffc7c95e8f3e2951043565ec2ac7a5`) and
+refuses if it is not one of them, so a backup that is itself wrong or already
+patched is caught rather than copied back. After restoring, it checks the file
+matches that backup byte for byte, that its md5 is a known-good one, that the
+marker is gone, and that it parses. It does **not** prove the restored file is
+what this host ran before anybody touched it; the apply-time md5 guard, which
+refuses an unrecognised target with exit 3, is what makes the pinned set mean
+something.
 
 ## The live test, and its control
 
@@ -82,3 +95,19 @@ marker is gone.
    too wide.
 3. **Control:** a save of the schedule alone, with no `routing_options`, must
    behave exactly as it does today.
+
+
+## The capability flag
+
+`officePolicySectionCatalog()` gains a `capabilities` object, served by the
+existing `POST /api/site/policy/catalog`. No new route.
+
+```js
+capabilities: { routing_options: allowed_root_keys.indexOf("routing_options") >= 0 }
+```
+
+It is **derived** from `allowed_root_keys`, deliberately: it cannot advertise a
+field the validator would refuse, and there is no way for it to report `true`
+without the key actually being on the contract. An unpatched server has no
+`capabilities` key at all, and every reader treats absent as `false`
+(`src/lib/routing-capability.ts`).

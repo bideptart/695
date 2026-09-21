@@ -899,7 +899,10 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
     setValue('settings', settingsValues);
     /* C13: the new field if this queue has one, otherwise its existing
        closed-hours destination read as a closed configuration, so the eight
-       queues that use that field open with their answer already in place. */
+       live queues that use that field open with their answer already in place.
+       D9: this HYDRATES the form only. The save path decides separately whether
+       routing_options is written at all, so reading a queue whose legacy action
+       is enabled does not quietly migrate it on the next save of anything. */
     setValue('routing_options', initialRoutingOptions(
       (queueInfo as any)?.settings?.routing_options, operational_hours));
 
