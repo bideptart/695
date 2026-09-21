@@ -404,19 +404,25 @@ unproven claim presented as a finding is the failure this project keeps repeatin
 
 **WORKS** built and behaving · **PARTIAL** built, not finished or not wired · **BROKEN** built, and it
 does the wrong thing · **MISSING** no screen, no field · **UNPROVEN** code exists, nobody has made it
-refuse · **CLAIMED** built on 21 September, not yet retested by anyone else
+refuse · **CLAIMED** built, not yet retested by anyone else · **DEPLOYED** on the live site, and proven
+to be there — but **not proven on a call**
+
+> **Updated after the deploy of 21 September, 10:27 UTC** — commit `a1c42fa4`, entry bundle
+> `index-BInZWdSb.js`, logged. Verified by fetching the live site's own chunks: every new screen's text
+> present, the old screen's text absent, with an invented string returning 0 and a known word returning
+> 15 to prove the search worked. **DEPLOYED is gate 5. Gate 6, live verified, still needs a phone call.**
 
 ## A · The in-call control surface
 
 | Function | How it should work | State | What to build |
 |---|---|---|---|
-| The control bar, console | Same controls, same places, all call long. What does not apply is disabled with a reason, never hidden | **WORKS** | — **do not rebuild it** |
-| The control bar, overlay | The same | **BROKEN** | **V11** — hides Transfer and Add Call at a second call, and Hold in a conference. Count of `hidden`: **6**. Control: **0** in the console |
+| The control bar, console | Same controls, same places, all call long. What does not apply is disabled with a reason, never hidden | **DEPLOYED** 21 Sep | Rebuilt from eleven tiles to **six** — Mute, Hold, Transfer, Add, Keypad, More — with the rest behind More |
+| The control bar, overlay | The same | **BROKEN** — unchanged | **V11** — still hides Transfer and Add Call at a second call, and Hold in a conference. Only its **Add** now opens the new screen |
 | Hangup | Separate from the grid, and the only red thing on screen | **BROKEN** (overlay) | **V11** — it is a tile among Notes and Keypad, placed by `col-start-2` |
 | One vocabulary | Two controls: Transfer, and Add | **BROKEN** | **V11** — five labels for two ideas: Transfer, Transfer Now, Add Call, Add User, Merge |
 | Hold, mute, speaker, keypad | Always available on a connected call | **WORKS** (console) · **PARTIAL** (overlay) | **V11** — Hold is not rendered at all in an overlay conference |
 | Call park | Park to a shared spot, pick up from a bar or by dialling the slot | **WORKS** | — built 5 Sep. **Do not rebuild** |
-| Recording badge | Matches the switch in all four combinations of company rule and personal choice | **BROKEN** | **V2** (original brief) — reads the person's setting alone, never the company rule |
+| Recording badge | Matches the switch in all four combinations of company rule and personal choice | **another session's fix is now live** (`8cbfbd34`, carried in by the 10:21 deploy) | **V2** — I have **not** verified it. Somebody must check all four combinations before it is believed |
 | Recording toggle | Starts and stops recording, and the screen reflects what the switch did | **PARTIAL** | Sends the `*2` / `*3` feature codes and keeps its own optimistic state, which is part of why the badge lies. Folded into **V2** |
 
 ## B · Transfer
@@ -426,22 +432,23 @@ refuse · **CLAIMED** built on 21 September, not yet retested by anyone else
 | Blind transfer | Hand it over, drop out | **WORKS** | — reaches the switch, `handleTransfer` |
 | Warm transfer (ask first) | Caller on hold, agent speaks first | **WORKS** | — consult bar added 5 Sep |
 | Transfer to a person | By name or extension | **WORKS** | — |
-| **Transfer to a department, contact centre or menu** | The same picker, kind named on the row | **CLAIMED** | **V12** — built 21 Sep. **The live-call test is still owed.** All three carry an `extension`, so the REFER is the one that already works |
+| **Transfer to a department, contact centre or menu** | The same picker, kind named on the row | **DEPLOYED** 21 Sep | **V12** — on the site. **The live-call test is still owed**: does a call transferred to a queue reach an agent of that queue? |
 | Transfer to an outside number | Allowed or refused by company rule | **WORKS** as a dial · **BROKEN** as a rule | **V13** |
 | **Transfer permission enforced** | The switch refuses it | **MISSING** | **V13** — the switch half. This is the item that matters and it is not built |
-| Transfer permission explained | The screen says why, before they try | **CLAIMED** | **V13** browser half, levelled up 21 Sep. The console had **0** references to the check; control: the overlay had **2** |
+| Transfer permission explained | The screen says why, before they try | **DEPLOYED** 21 Sep | **V13** browser half. Both screens now check. **This is a courtesy, not a gate** |
 | Transfer straight to voicemail | Caller goes to the mailbox without ringing | **PARTIAL** | **V15** — console only; the overlay, which is on every other page, has none |
-| The third consult exit | Complete · to voicemail · cancel | **CLAIMED, UNVERIFIED** | **V15** — built 21 Sep. **Failure mode is a dropped caller, not an error message.** Prove it before anyone relies on it |
+| The third consult exit | Complete · to voicemail · cancel | **DEPLOYED, UNVERIFIED** | **V15** — on the site and untested on a call. **Failure mode is a dropped caller, not an error message.** Prove it before anyone relies on it |
 | Recording across a hand-off | The call record says which file holds which part | **UNPROVEN** | **V15** — nobody has established whether ours splits |
 
 ## C · Adding a person
 
 | Function | How it should work | State | What to build |
 |---|---|---|---|
-| Add a third party | One action: pick, dial, join | **BROKEN** | **V14** — two controls and two mental models (Add Call + Merge, versus Add User) |
-| Participant list | Everyone visible | **PARTIAL** | **V14** — a list exists; it is not the thing you act on |
-| Mute or remove one party | Per participant | **MISSING** | **V14** |
-| The ceiling | Enforced by the server | **BROKEN** | **V14** — five, enforced in the browser only |
+| Add a third party | One action: pick, dial, join | **DEPLOYED** 21 Sep | One **Add**, a visible keypad, contact match by number, and the join happens automatically once they answer. **The automatic join is the thing to test first** |
+| Participant list | Everyone visible | **DEPLOYED** 21 Sep | A roster on the call screen: name, number, how long each person has been on, You / Host |
+| Remove one party | Per participant | **DEPLOYED** 21 Sep | **Drop** works per person, and warns when only two remain, because that ends the call |
+| Mute or hold one party | Per participant | **MISSING** | **V14** — no socket event exists. Shown greyed with the reason |
+| The ceiling | Enforced by the server | **BROKEN** | **V14** — five, still browser-only. Now at least **visible** on screen as "n of 5" |
 | Hold during a conference | Available | **BROKEN** (overlay) | **V11** / **V14** |
 | Legs stitched in the call record | One conversation, not three rows | **UNPROVEN** | **V14** — we dial extra legs, so this has to be done deliberately |
 
@@ -982,25 +989,40 @@ Anything *not* on this list comes back as a fresh question.
 
 ---
 
-# 14 · What has already been built — status CLAIMED
+# 14 · What is on the live site — status DEPLOYED, not LIVE VERIFIED
 
-Written by Claude on 21 September, pushed to branch **`build/section-07-incall-20260921`** and
-verified on the remote by matching commit id. **Status CLAIMED. Not confirmed, and not live verified.**
+Deployed **21 September, 10:27 UTC**, commit `a1c42fa4` on branch
+`build/section-07-incall-on-live-20260921`, entry bundle `index-BInZWdSb.js`, recorded in the deploy log.
+Rollback command printed by the script and kept with the release.
 
-| Item | What was built |
+**How it was verified:** the live site's own chunks were fetched and searched. Every new screen's text
+is present; the old screen's text (`Add User to Call`) returns **0**; an invented string returns **0**
+and a common word returns **15**, which is what proves the search works at all. The same search run
+before the deploy found the reverse — the old text present, every new marker absent.
+
+| What is on the site now | Item |
 |---|---|
-| **V12** | The console's transfer picker now searches **people, departments, contact centres and menus** in one box, grouped with the kind named on each row. The six-result cap is gone. Rows without an extension are dropped rather than offered and then failing |
-| **V13** (browser half) | The console now checks the company's transfer rules — **it never did**. The reason shows under the buttons, not just as a greyed control, and it is re-checked at the moment of the press. **The switch half is not built and is the part that matters** |
-| **V15** (part) | The consult bar has its **third exit**, *Caller to voicemail*. It ends the consult, restores the caller, then sends them to the mailbox — in that order, because the transfer acts on whichever call is active and during a consult that is the colleague's leg |
+| The control bar: **six controls** — Mute, Hold, Transfer, Add, Keypad, More — that never move, with the rest behind More | V11 (console half) |
+| Transfer reaching **people, departments, contact centres and menus**, grouped by kind | V12 |
+| The company's transfer rules **explained** on both screens, re-checked at the press | V13 (browser half) |
+| A third consult exit: **Caller to voicemail** | V15 (part) |
+| **Add a person**: one button, a visible keypad, contact match by number, Ask first, and an automatic join when they answer | V14 (part) |
+| A **roster** of everyone on a merged call, with **Drop** per person | V14 (part) |
+| The overlay's **Add Call** on every other page opening the same screen | V10 (part) |
 
-**Gates passed:** 1 (pushed) and 2 — forced typecheck **0**, core regression suite **0** (9 tests;
-32 and 30 assertions in the two related suites). Exit codes read directly, never through a pipe.
+**Gates passed:** 1 built and pushed · 2 tested (forced typecheck, regression suite, lint — all exit 0)
+· 5 deployed and proven to be on the site.
 
-**Gates not passed:** 3, 4, 5 and 6. **None of it has touched a switch.** The three tests it still
-owes are in V12, V13 and V15 above — and the V15 one carries real risk, because if the ordering is
-wrong the caller is dropped rather than shown an error.
+**Gates NOT passed: 3 reviewed · 4 confirmed by a second party · 6 live verified.**
+**Nothing here has been proven on a phone call.** The seven tests that would do it, each with its
+control, are in the deploy handover note — `docs/DEPLOY-HANDOVER-SECTION-07-2026-09-21.md` §6. The one
+that carries real risk is adding a person: if the automatic join misfires, the failure is a dropped
+caller, not an error message. It is designed to leave both calls up and say so, and that is exactly
+what needs proving.
 
----
+**What this deploy did NOT change:** the switch. No dialplan, no API, no database. Every item in
+Lane B (voicemail) and Lane C (staying up) is untouched, and the switch-side transfer gate (V13) — the
+one that actually stops toll fraud — is still not built.
 
 # What this is built on
 
