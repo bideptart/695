@@ -514,14 +514,33 @@ export const pathsInColumn = (column: PersonColumn): (PersonPath & { key: string
  *   not-governed     the writer cannot reach a governed path at all, and
  *                    `confinedTo` says which paths it does write so that claim
  *                    is checkable rather than asserted.
- *   unaudited        it CAN reach a governed home and has neither. This is the
- *                    defect category and it is named rather than hidden: the
- *                    C5 audit found one caller-id writer outside the guard, the
- *                    sweep in `live/user-record-writers.json` found ten, and
- *                    writing "guarded" beside nine of them would be the same
- *                    kind of false mitigation the audit caught in the README.
+ *   admin-audited    an ADMIN or SYSTEM action that is ALLOWED to change a
+ *                    governed value - assigning, releasing, importing, removing
+ *                    - routed through `governedWriteGuard` by C6, so it records
+ *                    an audit entry when a lock was in force and the value
+ *                    really moved, and re-resolves the default when it clears
+ *                    the value instead of leaving the person showing nothing.
+ *   dead             it CAN reach a governed home and CANNOT BE REACHED ITSELF.
+ *                    `deadEvidence` carries the grep and its control, because
+ *                    "nothing imports it" is exactly the kind of zero that
+ *                    proves nothing on its own.
+ *   unaudited        it CAN reach a governed home and has none of the above.
+ *                    This is the DEFECT category. It is kept in the union so a
+ *                    new door can be declared honestly the moment it is found,
+ *                    and `tests/settings-features-test.cjs` asserts that NO row
+ *                    currently carries it.
+ *
+ * C5 left nine writers `unaudited`. C6 re-ran the sweep, found five more the
+ * first grep shape could not see, and closed or classified all of them. See
+ * `backend-patches/default-api/c6-governed-writers/`.
  */
-export type WriterGuard = 'lock-middleware' | 'policy-read' | 'not-governed' | 'unaudited';
+export type WriterGuard =
+  | 'lock-middleware'
+  | 'policy-read'
+  | 'admin-audited'
+  | 'not-governed'
+  | 'dead'
+  | 'unaudited';
 
 export interface SettingWriter {
   /** How the code names it, for a test failure that points somewhere. */
@@ -538,6 +557,11 @@ export interface SettingWriter {
    * of them must fail to match any feature's home.
    */
   confinedTo?: string[];
+  /**
+   * For a `dead` writer only: the grep that found no importer, and the control
+   * that proves the grep works. A zero with no control is not evidence.
+   */
+  deadEvidence?: { grep: string; result: string; control: string };
   /** Why, in one line. */
   note: string;
 }
@@ -582,75 +606,102 @@ export const SETTING_WRITERS: SettingWriter[] = [
     guard: 'policy-read',
     note: 'Admin action. Allowed to set the caller id, and must say so when a lock was in force.',
   },
-  /* The nine below all write `users.caller_id`, which this table now declares a
-     home of `display_number`. None of them passes the middleware and none reads
-     the policy. They are listed so the number is visible and so a TENTH one
-     cannot appear unnoticed; they are NOT fixed by this change. Six of them
-     clear the caller id because the number or the person has gone, which is a
-     different question from a person editing a locked value, and three set it
-     from a number that has just been bought or assigned. */
+  /* THE NINE C5 LEFT OPEN, PLUS THE FIVE THE FIRST SWEEP COULD NOT SEE.
+     C5's grep was anchored on `User.update({` with an object LITERAL, which
+     cannot see a write whose argument is a variable, a differently-numbered
+     import binding, a bulkCreate, or raw SQL. All four shapes exist. The
+     re-run is `backend-patches/default-api/c6-governed-writers/live/
+     user-record-writers-c6.json` and every row below is classified from it. */
+  {
+    id: 'did-unassign-caller-id',
+    where: 'DidController.js:109 unassignDidNumber (reached from :995 and :1046)',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'The writer C5 never saw: it writes BOTH homes through a variable. It re-resolved already; C6 made it say so.',
+  },
   {
     id: 'did-create-caller-id',
     where: 'DidController.js:663',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'A newly bought number becomes the person’s caller id.',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'A bought number becomes the displayed number. C6 writes the second home too and records a locked override.',
   },
   {
     id: 'did-assign-caller-id',
     where: 'DidController.js:805',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'A number assigned to a person becomes their caller id.',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'An ordered number becomes the displayed number. Same two homes, same record.',
   },
   {
     id: 'did-release-caller-id',
     where: 'DidController.js:883',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'The number went away; the caller id is cleared.',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'Release. C6 scopes it to the company, re-resolves a number the person still holds, and records the override.',
   },
   {
     id: 'did-release-caller-id-2',
     where: 'DidController.js:1091',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'The same, on the second release path.',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'The routing-removal path. Identical treatment.',
   },
   {
     id: 'didww-own-create-caller-id',
     where: 'DidwwControllerOwn.js:1236',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'Own-number import sets the caller id.',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'An included number is assigned when the displayed number is stale.',
   },
   {
     id: 'didww-own-release-caller-id',
     where: 'DidwwControllerOwn.js:1454',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'Own-number release clears it.',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'The DID update above it was company-scoped and this was not. C6 scopes it to the same company.',
   },
   {
     id: 'didww-release-caller-id',
     where: 'DidwwController.js:506',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'Provider release clears it.',
-  },
-  {
-    id: 'crm-delete-caller-id',
-    where: 'CRMController.js:259',
-    columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'Cleared immediately before User.destroy. The person is being deleted.',
+    columns: ['caller_id', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'Provider release. Scoped, re-resolved and recorded.',
   },
   {
     id: 'person-removal',
     where: 'DeletedUserService.js:67',
     columns: ['caller_id'],
-    guard: 'unaudited',
-    note: 'Anonymises a removed person’s row. The person is gone.',
+    guard: 'admin-audited',
+    note: 'The person is gone, so nothing is re-resolved and nothing is refused — but a locked override is recorded.',
+  },
+  /* DEAD. `controllers/CRMController.js` is a different file from the
+     `controllers/CRM/CRMController.js` the router imports, and nothing imports
+     it at all. C5 declared the first of these `unaudited`, one category too
+     severe; the second was never listed. */
+  {
+    id: 'crm-delete-caller-id',
+    where: 'CRMController.js:259 (top level, not controllers/CRM/)',
+    columns: ['caller_id'],
+    guard: 'dead',
+    deadEvidence: {
+      grep: 'grep -rnoE \'require\\("[^"]*CRMController"\\)\' --include=*.js . on 181',
+      result: 'one hit: routers/crmRoute.js:8 requires "../controllers/CRM/CRMController" — a different file',
+      control: 'the same grep finds that subdirectory file\u2019s importer, so a zero here is a real zero',
+    },
+    note: 'Unreachable. Cleared caller_id immediately before User.destroy.',
+  },
+  {
+    id: 'crm-update-person',
+    where: 'CRMController.js:406 (top level, not controllers/CRM/)',
+    columns: ['settings', 'caller_id'],
+    guard: 'dead',
+    deadEvidence: {
+      grep: 'the same grep as crm-delete-caller-id — one file, so one answer',
+      result: 'no importer of controllers/CRMController.js anywhere in the dist',
+      control: 'grep -rn "controllers/CRMController" excluding the file itself exits 1, while the CRM/ spelling exits 0',
+    },
+    note: 'Unreachable. Builds obj["settings"] and obj["caller_id"] and writes them.',
   },
   {
     id: 'role-starter-template',
@@ -664,7 +715,46 @@ export const SETTING_WRITERS: SettingWriter[] = [
     where: 'Add people in bulk — the same POST per row',
     columns: ['settings', 'call_forwarding', 'caller_id'],
     guard: 'lock-middleware',
-    note: 'No separate endpoint; each row is one user-update.',
+    note: 'Editing existing people in bulk is one user-update per row, so the same refusal applies.',
+  },
+  {
+    id: 'bulk-create',
+    where: 'UserController.js:1269 User.bulkCreate(values)',
+    columns: ['settings', 'call_forwarding'],
+    guard: 'admin-audited',
+    note: 'CREATION, not an overwrite: there is no stored person value for a lock to protect, and the company rules are applied by the seeder.',
+  },
+  {
+    id: 'profile-self-write',
+    where: 'ProfileSelfService.js:192 — raw `update users set`',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'The one writer no ORM grep can see. Confined to the five CENTRAL_PROFILE_FIELDS, none of them a governed column.',
+  },
+  {
+    id: 'scim-email',
+    where: 'ScimService.js:127 User.update(fields)',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: '`fields` only ever holds email (ScimService.js:118-126). Names go through ProfileSelfService instead.',
+  },
+  {
+    id: 'company-member-status',
+    where: 'Admin/CompanyController.js:880 and :890',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: '`updated_data` is only ever a status, a plan status or a plan block. No governed column.',
+  },
+  {
+    id: 'low-balance-email-flag',
+    where: 'Stripe/PaymentController.js:64 and CronController.js:765',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'Instance-style `user.update({ low_balance_settings })`. Listed so the instance-style shape is on the record as looked at.',
   },
   {
     id: 'scim',
@@ -709,8 +799,15 @@ export const SETTING_WRITERS: SettingWriter[] = [
  * adding a `caller_id` home to the table, as D-4 did, would have moved the
  * number-assignment writer into this list by itself.
  *
- * The list is expected to be non-empty and its exact contents are pinned by
- * `tests/settings-features-test.cjs`, so a new unguarded door fails a test.
+ * Since C6 the list is expected to be EMPTY, and `tests/settings-features-test.cjs`
+ * pins that — together with the control that a planted bad row is still caught,
+ * because an empty list from a check that cannot fail is worth nothing.
+ *
+ * `admin-audited` and `dead` are not counted. An admin action that records what
+ * it did is not an unguarded door, and neither is code nothing can call. Both
+ * claims are checkable rather than asserted: `admin-audited` rows are the ones
+ * C6's patchers route through `governedWriteGuard`, and `dead` rows must carry
+ * `deadEvidence` with a control.
  */
 export const unguardedWriters = (writers: SettingWriter[] = SETTING_WRITERS): string[] => {
   const homes = new Set<string>();
@@ -740,6 +837,40 @@ export const unguardedWriters = (writers: SettingWriter[] = SETTING_WRITERS): st
     })
     .map((writer) => writer.id);
 };
+
+/**
+ * Rows that claim to be unreachable without showing why, and rows that claim an
+ * audited admin write without naming where it is audited.
+ *
+ * `dead` and `admin-audited` are the two classifications that let a writer off
+ * the hook, so both have to be checkable. A `dead` row must carry
+ * `deadEvidence` with a grep, a result AND a control — a zero with no control
+ * proves nothing, which is the rule this project lost five tracker rows to.
+ * An `admin-audited` row must name a real call site, so it can be found.
+ *
+ * Expected empty, pinned by the test, and the test plants a bad row of each
+ * kind to prove the check can fail.
+ */
+export const unevidencedWriters = (writers: SettingWriter[] = SETTING_WRITERS): string[] =>
+  writers
+    .filter((writer) => {
+      if (writer.guard === 'dead') {
+        const evidence = writer.deadEvidence;
+        return (
+          !evidence ||
+          !evidence.grep?.trim() ||
+          !evidence.result?.trim() ||
+          !evidence.control?.trim()
+        );
+      }
+      if (writer.guard === 'admin-audited') return !/[.:]\d+|bulkCreate|Add people/.test(writer.where);
+      return false;
+    })
+    .map((writer) => writer.id);
+
+/** Every writer still declared with the defect category. Expected empty. */
+export const unauditedWriters = (writers: SettingWriter[] = SETTING_WRITERS): string[] =>
+  writers.filter((writer) => writer.guard === 'unaudited').map((writer) => writer.id);
 
 /* ---- Pinned to the two lists that already existed ------------------------ */
 
