@@ -6,6 +6,7 @@ import { upsertSiteSchema } from './schema';
 import Stepper from '@/components/custom/stepper';
 import { upsertSite } from '@/services/api';
 import { getObjectLength, handleAlert } from '@/lib/utils';
+import { isDefaultOffice } from '@/lib/default-office';
 import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
 import SiteInfo from './site-info';
@@ -66,7 +67,7 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
   }, [formState.isDirty]);
 
   const stepLookUp: any = {
-    1: <SiteInfo formInstance={formInstance} />,
+    1: <SiteInfo formInstance={formInstance} site={data} />,
     // 2: <CallerID formInstance={formInstance} />,
     2: <Summary formInstance={formInstance} />,
   };
@@ -128,6 +129,7 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
       caller_id_name,
       caller_id_type,
       timezone,
+      extension_prefix,
     } = data || {};
 
     reset({
@@ -140,6 +142,9 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
       timezone: timezone ? { value: timezone, label: timezone } : null,
       caller_id_name: caller_id_name || '',
       caller_id_type: caller_id_type || 'MAIN',
+      /* Left out before, so opening a saved location blanked both, and saved that. */
+      extension_prefix: extension_prefix || '',
+      is_default: isDefaultOffice(data),
     });
   }, [data]);
 
@@ -171,7 +176,9 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
         <Button
           onClick={() => {
             if (currentStep === 1) {
-              onCancel ? onCancel() : handleClose();
+              /* Was a ternary used as a statement, which eslint refuses; same two calls. */
+              if (onCancel) onCancel();
+              else handleClose();
             } else {
               setCurrentStep((prev) => prev - 1);
             }

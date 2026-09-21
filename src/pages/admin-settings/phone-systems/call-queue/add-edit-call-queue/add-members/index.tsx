@@ -7,6 +7,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Input } from '@/components/ui/input';
 import StarRating from '@/components/custom/star-rating';
+import { useQuery } from '@tanstack/react-query';
+import {
+  C12_AVAILABILITY_QUERY_KEY,
+  checkRoster,
+  probeC12,
+  readContactCentreLicences,
+} from '@/lib/c12-api';
+import { LICENCES_LINK } from '@/lib/contact-centre-licences';
 import {
   holdsQueueSkills,
   readRouting,
@@ -58,6 +66,17 @@ const roleOf = (member: IMEMBER): string =>
 const MANAGER_ROLES = ['MANAGER', 'ADMIN', 'SUB-ADMIN', 'SUPER-ADMIN'];
 const canManage = (member: IMEMBER): boolean =>
   MANAGER_ROLES.includes(roleOf(member).toUpperCase());
+
+// A licence is held by the person, so somebody in several contact centres still holds one.
+const SEAT_FOLLOWS_PERSON =
+  'A licence follows the person, not the membership: somebody who is in three '
+  + 'contact centres still uses one licence.';
+
+// Said here because this is where an admin would look for a room phone and not find one.
+const ROOMS_NOT_OFFERED_HERE =
+  'Room phones cannot be added here. A place on this list needs a person with a '
+  + 'sign-in and an e-mail address behind it, and a room phone has neither, so the '
+  + 'server turns it away. Put a room phone in a department instead.';
 
 /* How this person rates on the skills the queue asks for. Rated per person,
    on their profile; shown here so an admin building the queue can see who
@@ -499,6 +518,40 @@ const AddMembers: FC = () => {
   const routing: QueueRouting = useMemo(() => readRouting(routingRaw), [routingKey]);
   const { byUser: peopleSkills } = useMembersSkills(currentMembers.map((m) => m?.uuid));
 
+  // Asked once: this build meets servers that have the licence routes and servers that do not.
+  const availability = useQuery({
+    queryKey: C12_AVAILABILITY_QUERY_KEY,
+    queryFn: probeC12,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const hasLicenceApi = availability.data?.present === true;
+
+  const licences = useQuery({
+    queryKey: ['c12ContactCentreLicences'],
+    queryFn: readContactCentreLicences,
+    enabled: hasLicenceApi,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60 * 1000,
+  });
+
+  // The people ticked, as the server names them; a row with no user_uuid cannot be counted.
+  const chosenPeople: string[] = (watch('members') || [])
+    .map((member: any) => String(member?.user_uuid || ''))
+    .filter(Boolean);
+  const chosenKey = useDebounce(chosenPeople.join(','), 600);
+
+  // A preview of the save's own refusal; a check that cannot be made shows nothing, not a guess.
+  const roster = useQuery({
+    queryKey: ['c12RosterCheck', chosenKey],
+    queryFn: () => checkRoster(null, chosenKey ? chosenKey.split(',') : []),
+    enabled: hasLicenceApi && chosenKey.length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const refusal = roster.data?.ok === false ? String(roster.data?.message || '') : '';
+
   const handleSuccess = useCallback((tbldata: any) => {
     const rows = tbldata?.data?.data?.result?.rows || [];
     setCurrentMembers(rows);
@@ -594,6 +647,39 @@ const AddMembers: FC = () => {
             ) : null}
           </div>
         )}
+
+        {/* Licences, and what a room phone cannot do here - only when the server can answer. */}
+        {hasLicenceApi ? (
+          <div className="mt-3 flex flex-col gap-2">
+            {licences.data?.summary ? (
+              <p className="text-sm font-medium text-gray-900">{licences.data.summary}</p>
+            ) : null}
+            <p className="text-xs text-gray-600">{SEAT_FOLLOWS_PERSON}</p>
+            {refusal ? (
+              <div
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                role="alert"
+              >
+                <p>{refusal}</p>
+                <p className="mt-1 text-xs">
+                  <a
+                    href={LICENCES_LINK}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block py-1 underline underline-offset-2"
+                  >
+                    Buy another licence
+                  </a>{' '}
+                  in a new tab, or take somebody out of their contact centres first. Nothing here is
+                  lost while you do.
+                </p>
+              </div>
+            ) : null}
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
+              <p className="text-xs text-amber-900">{ROOMS_NOT_OFFERED_HERE}</p>
+            </div>
+          </div>
+        ) : null}
 
         <div className="flex flex-col gap-3 py-3">
           {/* Who is on the queue sits above both panes, so adding a group shows

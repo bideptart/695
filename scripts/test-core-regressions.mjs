@@ -124,6 +124,11 @@ try {
      unwrapping one level too few, which returned undefined for every field
      with no error anywhere. */
   run(process.execPath, [join(root, 'tests/c12-api-test.cjs')]);
+  /* The six C12 screens read as text: every control is behind the probe, every
+     one that stays visible when the server has not got the routes still wears
+     the honest label, and nobody writes a softer wording of a sentence that
+     has one place. Static on purpose, and says so. */
+  run(process.execPath, [join(root, 'tests/c12-screens-test.cjs')]);
   /* The two C12 switch packages, run as the switch would import them. They are
      Python, so they cannot be bundled into the fixture above; they are spawned
      from the repository root and import nothing but their own module. Both

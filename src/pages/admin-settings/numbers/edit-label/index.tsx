@@ -3,11 +3,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { CloseIcon } from '@/assets/icons';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { handleAlert } from '@/lib/utils';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { callForwarding, updateDidLabel } from '@/services/api';
+import NumberCallerIdName from '../number-caller-id-name';
 import {
   LABEL_MAX_LENGTH,
   buildLabelPatch,
@@ -30,6 +31,10 @@ import {
  * forwarding, or releasing the number, takes the label with it. Somebody who
  * writes thirty labels and then tidies up a number's routing should have been
  * told that beforehand, not discovered it afterwards.
+ *
+ * It is also the only per-number editor there is, so the caller-ID name for one
+ * number lives here too, as its own panel with its own Save. The two are stored
+ * in different places and neither save touches the other.
  */
 
 interface EditNumberLabelProps {
@@ -98,7 +103,7 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
       <DialogContent className="max-w-lg p-4" showCloseButton={false}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <div className="text-md font-semibold text-gray-900">Edit label</div>
+            <DialogTitle className="text-md font-semibold text-gray-900">Edit number</DialogTitle>
             <div className="text-sm text-gray-800">{did?.did_number}</div>
           </div>
           <button
@@ -140,6 +145,9 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
             {allowed.reason}
           </p>
         )}
+
+        {/* Its own store and its own Save, so it stands apart from the label. */}
+        <NumberCallerIdName did={did} />
 
         <DialogFooter>
           <div className="flex justify-end gap-2">
