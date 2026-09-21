@@ -10,6 +10,12 @@ interface VoicemailPinSettingsProps {
   minimumLength: number;
   saving: boolean;
   onSave: (pin: string) => Promise<unknown>;
+  /**
+   * Set when the page's settings could not be loaded. Saving a PIN rewrites the
+   * whole `settings` column, so it is blocked for the same reason the main Save
+   * is, and the sentence is shown here rather than only after a click.
+   */
+  blockedReason?: string | null;
 }
 
 const MAXIMUM_PIN_LENGTH = 10;
@@ -19,6 +25,7 @@ export const VoicemailPinSettings = ({
   minimumLength,
   saving,
   onSave,
+  blockedReason = null,
 }: VoicemailPinSettingsProps) => {
   const [pin, setPin] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -45,8 +52,14 @@ export const VoicemailPinSettings = ({
       setConfirmation('');
       setError('');
     } catch (requestError: any) {
+      /* A refusal raised before the request has no `response`; its own message
+         is the sentence to show. An axios failure does have one, and its
+         `.message` ("Request failed with status code 500") is worse than the
+         fallback, so it is not used. */
+      const refusal = requestError?.response ? '' : String(requestError?.message || '');
       setError(
         requestError?.response?.data?.message ||
+          refusal ||
           'The PIN could not be saved. Check the digits and try again.',
       );
     }
@@ -111,6 +124,11 @@ export const VoicemailPinSettings = ({
             aria-describedby={error ? 'voicemail-pin-error' : undefined}
           />
         </div>
+        {blockedReason ? (
+          <p className="mt-2 text-sm font-medium text-red-700" role="alert">
+            {blockedReason}
+          </p>
+        ) : null}
         {error ? (
           <p
             id="voicemail-pin-error"
@@ -124,7 +142,7 @@ export const VoicemailPinSettings = ({
           <Button
             type="button"
             variant="primary"
-            disabled={saving || !pin || !confirmation}
+            disabled={saving || !pin || !confirmation || Boolean(blockedReason)}
             onClick={() => void save()}
           >
             {saving ? 'Saving PIN...' : configured ? 'Change PIN' : 'Set PIN'}

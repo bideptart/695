@@ -4,6 +4,12 @@ import { getUserDetails, updateUserSettings } from '@/services/api';
 import { saveConfirmedDnd } from '@/lib/save-confirmed-dnd';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  accountLoadState,
+  accountSaveGate,
+  buildAccountColumnSave,
+} from '@/lib/account-record-save';
+import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
@@ -27,7 +33,14 @@ const IncomingCalls = () => {
   const isAdmin = me?.user_info?.role === 'ADMIN';
   const [schemaContext, setSchemaContext] = useState(null);
   const queryClient: any = useQueryClient();
-  const { data: userDetails } = useUserDetails();
+  /* The whole query. This page's protection against deleting what it does not
+     edit is `mergeCallForwarding(userDetails?.call_forwarding, ...)`, and that
+     merge degrades to a plain overwrite when the record never arrived:
+     `mergeCallForwarding(undefined, written)` is `{ ...{}, ...written }`. So a
+     failed read turns the safe save into the unsafe one, silently. */
+  const userDetailsQuery = useUserDetails();
+  const { data: userDetails } = userDetailsQuery;
+  const { loadFailed } = accountLoadState(userDetailsQuery);
   const methods = useForm<any>({
     mode: 'all',
     defaultValues: { callRules: { doNotDisturb: false } },
@@ -72,6 +85,8 @@ const IncomingCalls = () => {
       });
     },
   });
+
+  const gate = accountSaveGate(userDetailsQuery, { saving: isPendingUpdateMember });
 
   const onSubmit = () => {
     const callRules = watch('callRules');
@@ -172,12 +187,18 @@ const IncomingCalls = () => {
     /* Only the keys above belong to this screen. Everything else already on the
        record — the person's presence (`status`) among them — is carried through,
        so saving here does not delete what another screen owns. */
-    const payload = {
+    const built = buildAccountColumnSave({
+      loaded: userDetails,
+      loadFailed,
+      column: 'call_forwarding',
       value: mergeCallForwarding(userDetails?.call_forwarding, callRuleRequest),
-      key: 'call_forwarding',
-    };
+    });
+    if (!built.ok) {
+      handleAlert({ text: built.reason, type: 'error' });
+      return;
+    }
 
-    mutateUpdateMember(payload);
+    mutateUpdateMember(built.payload);
   };
 
   function transformPayloadNew(res: any) {
@@ -489,6 +510,7 @@ const IncomingCalls = () => {
       </div>
       <FormProvider {...methods}>
         <form onSubmit={handleSubmit(onSubmit)} className="flex min-w-0 flex-col gap-4 p-4">
+          <SaveBlockedNote reason={gate.reason} show={loadFailed} />
           {/* `justify-between min-h-full` used to sit here so the Save button
               would land at the bottom of the viewport even when the page's
               own content was short - the same trick that, combined with
@@ -592,7 +614,12 @@ const IncomingCalls = () => {
               `mcm-stickyfoot` used to supply is kept here directly so the
               button does not lose its separation from the content above. */}
           <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
-            <Button variant={'primary'} type="submit" disabled={isPendingUpdateMember || isSavingDnd}>
+            <Button
+              variant={'primary'}
+              type="submit"
+              disabled={gate.disabled || isSavingDnd}
+              title={gate.reason || undefined}
+            >
               {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
             </Button>
           </div>

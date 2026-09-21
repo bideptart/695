@@ -9,27 +9,20 @@ import {
   greetingsInitialState,
 } from '@/pages/admin-settings/constants';
 import PersonalGreetings from './personal-greetings';
+import { buildPersonalGreetingsPayload } from '@/lib/personal-greetings-payload';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
 import { updateUserSettings } from '@/services/api';
+import {
+  accountLoadState,
+  accountSaveGate,
+  buildAccountColumnSave,
+} from '@/lib/account-record-save';
+import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-
-type GreetingValue = {
-  label?: string;
-  value?: string;
-  uuid?: string;
-  is_default?: boolean | number;
-};
-
-type GreetingItem = {
-  enabled?: boolean;
-  value?: GreetingValue;
-};
-
-type GreetingsMap = Record<string, GreetingItem>;
 
 type GreetingKey = 'welcome_greeting' | 'voicemail' | 'ring_tone' | 'on_hold_music';
 
@@ -67,7 +60,13 @@ const Greetings = () => {
   const isSlotLocked = (slot: GreetingSlot) =>
     companyPolicy.isActive && !companyPolicy.allowsGreeting(slot);
 
-  const { data: userInfoData } = useUserDetails();
+  /* The whole query. This page replaces the person's `greetings` column
+     outright, and the hydration below is guarded by `userInfoData` - so a read
+     that failed leaves the form holding `greetingsInitialState` with the Save
+     button live, and one click unsets all four of the person's recordings. */
+  const userDetailsQuery = useUserDetails();
+  const { data: userInfoData } = userDetailsQuery;
+  const { loadFailed } = accountLoadState(userDetailsQuery);
 
   const { handleSubmit, reset, watch } = methods;
   const { dirtyFields } = methods.formState;
@@ -83,45 +82,30 @@ const Greetings = () => {
     },
   });
 
+  const gate = accountSaveGate(userDetailsQuery, { saving: PendingGreetingSetting });
+
   const onSubmit = () => {
     const greetings: any = watch('greetings');
-    const greetingsRequest = {
-      welcome: getGreetingConfig('welcome_greeting', greetings),
-      voicemail: getGreetingConfig('voicemail', greetings),
-      ring_tone: getGreetingConfig('ring_tone', greetings),
-      hold: getGreetingConfig('on_hold_music', greetings),
-    };
+    /* Each slot written under BOTH the name the router reads
+       (`welcome_greeting`, `on_hold_music`) and the short name 4,162 records
+       already carry — and laid over the stored record rather than replacing it.
+       Before this, a personal welcome greeting and personal hold music were
+       saved as `welcome` and `hold`, which dialplan_service.py never looks up.
+       The reasoning and the measured counts are in the module's own header. */
+    const greetingsRequest = buildPersonalGreetingsPayload(userInfoData?.greetings, greetings);
 
-    const payload = {
-      key: 'greetings',
+    const built = buildAccountColumnSave({
+      loaded: userInfoData,
+      loadFailed,
+      column: 'greetings',
       value: greetingsRequest,
-    };
-    mutateGreetingSettings(payload);
+    });
+    if (!built.ok) {
+      handleAlert({ text: built.reason, type: 'error' });
+      return;
+    }
+    mutateGreetingSettings(built.payload);
   };
-
-  const getGreetingConfig = (
-    key: string,
-    greetings: GreetingsMap,
-  ): {
-    enabled?: boolean;
-    label?: string;
-    value?: string;
-    uuid?: string;
-    is_default?: boolean | number;
-  } => ({
-    enabled: greetings?.[key]?.enabled,
-    label: greetings?.[key]?.value?.label,
-    value: greetings?.[key]?.value?.value,
-    /* Without these two, a stock recording that plays fine right after picking
-       it stops playing the moment the page reloads: the player only knows to
-       fetch from the shared default path (not this company's folder, where a
-       stock file does not exist) when it can see is_default or a uuid on the
-       recognised list — see greeting-select.tsx's own note. Losing them here,
-       at save, is what "Unable to load this recording." on a saved default
-       traces back to. */
-    uuid: greetings?.[key]?.value?.uuid,
-    is_default: greetings?.[key]?.value?.is_default,
-  });
 
   useEffect(() => {
     if (!userInfoData || hasHydratedGreetingsRef.current) return;
@@ -238,6 +222,7 @@ const Greetings = () => {
             >
               {/* Flows as plain content instead of scrolling inside its own
                   13rem-short box. */}
+              <SaveBlockedNote reason={gate.reason} show={loadFailed} />
               <PersonalGreetings
                 customClass="!h-auto !overflow-visible"
                 isSlotLocked={isSlotLocked}
@@ -251,7 +236,8 @@ const Greetings = () => {
                 <Button
                   variant={'primary'}
                   type="submit"
-                  disabled={PendingGreetingSetting || companyPolicy.isLoading}
+                  disabled={gate.disabled || companyPolicy.isLoading}
+                  title={gate.reason || undefined}
                 >
                   {PendingGreetingSetting ? 'Please wait...' : 'Save greetings'}
                 </Button>
