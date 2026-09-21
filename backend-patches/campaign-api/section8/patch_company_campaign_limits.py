@@ -11,6 +11,7 @@ the only way to set them is by hand in the database.
 
 Three keys, each written only when the request names it, each clamped:
     campaign_max_lines             1-500, null = platform default
+    campaign_total_lines           1-500, null = off (all campaigns together)
     cross_campaign_attempt_cap     1-50,  null/0 = off
     cross_campaign_attempt_window  day | week | month
 
@@ -30,6 +31,7 @@ SCHEMA_REPLACEMENT = '''    disconnect_grace_seconds: { type: Number, default: n
     campaign_max_lines: { type: Number, default: null },
     cross_campaign_attempt_cap: { type: Number, default: null },
     cross_campaign_attempt_window: { type: String, default: null },
+    campaign_total_lines: { type: Number, default: null },
     updated_by: { type: String, default: "" },
 '''
 SAVE_ANCHOR = '''        if (Object.prototype.hasOwnProperty.call(settings, "disconnect_grace_seconds")) {
@@ -46,6 +48,9 @@ SAVE_INSERT = '''        /* MCM_COMPANY_CAMPAIGN_LIMITS: each key only when the 
         };
         if (Object.prototype.hasOwnProperty.call(settings, "campaign_max_lines")) {
             set.campaign_max_lines = wholeOrNull(settings.campaign_max_lines, 1, 500);
+        }
+        if (Object.prototype.hasOwnProperty.call(settings, "campaign_total_lines")) {
+            set.campaign_total_lines = wholeOrNull(settings.campaign_total_lines, 1, 500);
         }
         if (Object.prototype.hasOwnProperty.call(settings, "cross_campaign_attempt_cap")) {
             set.cross_campaign_attempt_cap = wholeOrNull(settings.cross_campaign_attempt_cap, 1, 50);

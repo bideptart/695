@@ -15,6 +15,7 @@ import {
   readAttemptCap,
   readAttemptWindow,
   readMaxLines,
+  readTotalLines,
 } from '@/lib/queue-company-settings';
 import { QUEUE_SECTION_QUERY_KEY } from './company-queue-grace';
 
@@ -41,19 +42,22 @@ const CompanyCampaignLimits = () => {
     refetchOnWindowFocus: false,
   });
   const storedLines = readMaxLines(query.data?.settings);
+  const storedTotal = readTotalLines(query.data?.settings);
   const storedCap = readAttemptCap(query.data?.settings);
   const storedWindow = readAttemptWindow(query.data?.settings);
 
   const [lines, setLines] = useState('');
+  const [total, setTotal] = useState('');
   const [cap, setCap] = useState('');
   const [windowChoice, setWindowChoice] = useState<AttemptWindow>('day');
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
     if (dirty) return;
     setLines(storedLines === null ? '' : String(storedLines));
+    setTotal(storedTotal === null ? '' : String(storedTotal));
     setCap(storedCap === null ? '' : String(storedCap));
     setWindowChoice(storedWindow);
-  }, [storedLines, storedCap, storedWindow, dirty]);
+  }, [storedLines, storedTotal, storedCap, storedWindow, dirty]);
 
   const outOfRange = (text: string, min: number, max: number) => {
     if (text.trim() === '') return false;
@@ -61,6 +65,7 @@ const CompanyCampaignLimits = () => {
     return !Number.isFinite(n) || !Number.isInteger(n) || n < min || n > max;
   };
   const linesInvalid = outOfRange(lines, LINES_RANGE.min, LINES_RANGE.max);
+  const totalInvalid = outOfRange(total, LINES_RANGE.min, LINES_RANGE.max);
   const capInvalid = outOfRange(cap, ATTEMPT_CAP_RANGE.min, ATTEMPT_CAP_RANGE.max);
 
   const { mutate: save, isPending } = useMutation({
@@ -71,6 +76,7 @@ const CompanyCampaignLimits = () => {
         section: QUEUE_SECTION,
         settings: mergeQueueSettings(current?.settings, {
           campaign_max_lines: lines.trim() === '' ? null : Number(lines),
+          campaign_total_lines: total.trim() === '' ? null : Number(total),
           cross_campaign_attempt_cap: cap.trim() === '' ? null : Number(cap),
           cross_campaign_attempt_window: windowChoice,
         }),
@@ -137,6 +143,44 @@ const CompanyCampaignLimits = () => {
       </div>
 
       <div className="flex flex-col gap-1 pl-8">
+        <label className="text-sm font-medium text-gray-900" htmlFor="campaign-total-lines">
+          Lines for all campaigns together
+        </label>
+        <p className="text-xs text-gray-600">
+          Campaign calls are not counted against your incoming-call allowance, so several busy
+          campaigns can take every line and leave callers to your own numbers hearing engaged.
+          This is the most lines all your campaigns may hold between them. When it is reached a
+          campaign simply places no new call, and its board says why; nobody already talking is
+          cut off. Leave it empty to switch it off.
+        </p>
+        <div className="flex items-center gap-3">
+          <div className="w-40">
+            <Input
+              id="campaign-total-lines"
+              type="number"
+              min={LINES_RANGE.min}
+              max={LINES_RANGE.max}
+              placeholder="Off"
+              value={total}
+              disabled={query.isLoading}
+              onChange={(e) => {
+                setTotal(e.target.value);
+                touch();
+              }}
+            />
+          </div>
+          <span className="text-xs text-gray-600">
+            lines ({LINES_RANGE.min} to {LINES_RANGE.max})
+          </span>
+        </div>
+        {totalInvalid ? (
+          <p className="text-xs text-red-600">
+            Enter a whole number between {LINES_RANGE.min} and {LINES_RANGE.max}, or leave it empty.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-1 pl-8">
         <label className="text-sm font-medium text-gray-900" htmlFor="cross-campaign-cap">
           Calls to one person, across all campaigns
         </label>
@@ -195,7 +239,7 @@ const CompanyCampaignLimits = () => {
           type="button"
           variant="primary"
           className="min-h-9"
-          disabled={!dirty || linesInvalid || capInvalid || isPending || query.isLoading}
+          disabled={!dirty || linesInvalid || totalInvalid || capInvalid || isPending || query.isLoading}
           onClick={() => save()}
         >
           {isPending ? 'Saving…' : 'Save'}

@@ -16,6 +16,7 @@ export interface QueueCompanySettings {
      the one section the gateway mirrors to campaign-api, which has no MySQL).
      null = not set. */
   campaign_max_lines?: number | null;
+  campaign_total_lines?: number | null;
   cross_campaign_attempt_cap?: number | null;
   cross_campaign_attempt_window?: AttemptWindow | null;
 }
@@ -38,6 +39,11 @@ const wholeInRange = (raw: unknown, min: number, max: number): number | null => 
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.max(min, Math.min(max, Math.round(n)));
 };
+
+/* All of the company's campaigns together. null = off. This is what stops
+   outbound taking every line and starving the same company's inbound queue. */
+export const readTotalLines = (raw: unknown): number | null =>
+  wholeInRange((raw as any)?.campaign_total_lines, LINES_RANGE.min, LINES_RANGE.max);
 
 export const readMaxLines = (raw: unknown): number | null =>
   wholeInRange((raw as any)?.campaign_max_lines, LINES_RANGE.min, LINES_RANGE.max);
@@ -77,6 +83,7 @@ export const mergeQueueSettings = (
   /* Each key is touched only when the patch names it, so the grace card and
      the limits card can never overwrite each other's values. */
   if ('campaign_max_lines' in patch) base.campaign_max_lines = readMaxLines(patch);
+  if ('campaign_total_lines' in patch) base.campaign_total_lines = readTotalLines(patch);
   if ('cross_campaign_attempt_cap' in patch) base.cross_campaign_attempt_cap = readAttemptCap(patch);
   if ('cross_campaign_attempt_window' in patch) {
     base.cross_campaign_attempt_window = readAttemptWindow(patch);
