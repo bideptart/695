@@ -1,0 +1,88 @@
+/* ------------------------------------------------- in-call control bar ----
+   Rebuilt 21 Sep 2026. The bar was eleven equal tiles in a four-column grid,
+   so it wrapped to three ragged rows and re-flowed as controls appeared and
+   disappeared with the call state. It is now six controls in two even rows of
+   three - the same six, in the same places, for the whole call - with
+   everything occasional moved into the More sheet below it.
+
+   In its own file because console-polish.css is owned by root and cannot be
+   written by the build user. Imported after both of the others so it wins. */
+.mcm-console .controls.controls-primary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Two separate calls that cannot hear each other yet. Announced rather than
+   left for the agent to deduce from a greyed-out Merge control. */
+.mcm-console .console-two-call-prompt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+
+/* The More sheet. Rows, each with a sentence, because these are the controls
+   nobody uses often enough to remember from an icon alone. */
+.mcm-console .console-more-sheet {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+.mcm-console .more-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--r);
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  transition: all 0.12s;
+}
+.mcm-console .more-row:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-console .more-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mcm-console .more-row-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.mcm-console .more-row.on .more-row-ic {
+  background: var(--crit);
+  border-color: var(--crit);
+  color: #fff;
+}
+.mcm-console .more-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.mcm-console .more-row-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+}
+.mcm-console .more-row-hint {
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.35;
+}

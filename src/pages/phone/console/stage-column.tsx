@@ -22,6 +22,7 @@ import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import type { ConsoleCallRow } from './call-list-column';
 import { Ic } from './icons';
+import type { ConsoleIconName } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
 import CallRecord from './call-record';
@@ -355,6 +356,45 @@ const EnrichmentTicker = ({
 
 /* --------------------------------------------------------------- transfer ---- */
 
+/* One row of the More sheet. A row, not a tile: these are the controls an agent
+   reaches for rarely, so each one gets a sentence saying what it does rather
+   than a two-word label they have to remember the meaning of. A row that does
+   not apply is shown disabled WITH ITS REASON, never removed - the bar and this
+   sheet must look the same on every call. */
+const MoreRow = ({
+  icon,
+  label,
+  hint,
+  active,
+  disabled,
+  disabledHint,
+  onClick,
+}: {
+  icon: ConsoleIconName;
+  label: string;
+  hint: string;
+  active?: boolean;
+  disabled?: boolean;
+  disabledHint?: string;
+  onClick: () => void;
+}) => (
+  <button
+    type="button"
+    className={`more-row${active ? ' on' : ''}`}
+    disabled={disabled}
+    title={disabled ? disabledHint : hint}
+    onClick={onClick}
+  >
+    <span className="more-row-ic">
+      <Ic n={icon} size={15} />
+    </span>
+    <span className="more-row-text">
+      <span className="more-row-label">{label}</span>
+      <span className="more-row-hint">{disabled && disabledHint ? disabledHint : hint}</span>
+    </span>
+  </button>
+);
+
 /* ---------------------------------------------------------------- transfer ----
    One picker over every place a live call can be sent.
 
@@ -667,7 +707,9 @@ const StageColumn = ({
   const [dial, setDial] = useState('');
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
-  const [panel, setPanel] = useState<null | 'add-user' | 'merge' | 'members' | 'script'>(null);
+  const [panel, setPanel] = useState<
+    null | 'add-user' | 'merge' | 'members' | 'script' | 'more'
+  >(null);
   /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
      mechanism underneath; only the transfer wants the Complete / Cancel bar. */
   const [consultOrigin, setConsultOrigin] = useState<null | 'transfer' | 'add'>(null);
@@ -702,6 +744,10 @@ const StageColumn = ({
     () => Object.values(dialpad.sessions || {}).filter((s) => !isTerminalSession(s)),
     [dialpad.sessions],
   );
+  /* One definition for the whole control bar, so every control agrees about
+     what "connected" means. A control that is live on one button and dead on
+     the next is how a bar stops being trustworthy. */
+  const isCallConnected = Boolean(session) && state === 'active';
   const sessionStrip = (
     <SessionStrip
       sessions={liveSessions}
@@ -1241,10 +1287,40 @@ const StageColumn = ({
               else toast.error(error || 'That call could not be taken.');
             }}
           />
-          <div className="controls">
+          {/* ------------------------------------------------------- controls ----
+              The in-call bar. Rebuilt 21 Sep 2026 because it was eleven
+              equal-weight tiles in a four-column grid, so it wrapped to three
+              rows and rearranged itself as the call changed - the owner's
+              report was that it "is not user friendly", and this was why.
+
+              The shape the reference platforms use, and now this:
+
+                * SIX controls, always the same six, always in the same place.
+                  Mute, Hold, Transfer, Add, Keypad, More.
+                * ONE Transfer control with its modes INSIDE the panel it opens
+                  (transfer now / ask first / to voicemail) rather than three
+                  controls on the bar.
+                * ONE Add control that picks its own mode - join an existing
+                  conference, or start one - instead of "Add Call" and
+                  "Add User" meaning different things at different moments.
+                * Everything occasional behind More: record, park, speaker,
+                  merge, members, script.
+                * Nothing is ever hidden. What does not apply is disabled and
+                  says why on hover, so the bar never moves under the agent.
+                * End call is not in this grid at all. It is full width, below,
+                  and it is the only red thing on the screen.
+
+              What is NOT fixed here, and needs the server: Add still places a
+              second call that then has to be merged, where the reference dials
+              the new party straight into the live call. That is item V14. Until
+              it is built, the two-call state is at least announced rather than
+              left for the agent to work out - see the merge prompt below. */}
+          <div className="controls controls-primary">
             <button
               type="button"
               className={`ctl ${session?.isMuted ? 'on danger' : ''}`}
+              disabled={!isCallConnected}
+              title={isCallConnected ? 'Mute your microphone' : 'Available once the call connects'}
               onClick={() =>
                 session &&
                 (session.isMuted ? dialpad.unmuteCall(session.id) : dialpad.muteCall(session.id))
@@ -1256,6 +1332,12 @@ const StageColumn = ({
             <button
               type="button"
               className={`ctl ${session?.isOnHold ? 'on hold' : ''}`}
+              disabled={!isCallConnected}
+              title={
+                isCallConnected
+                  ? 'Put the caller on hold. They hear hold music.'
+                  : 'Available once the call connects'
+              }
               onClick={() =>
                 session &&
                 (session.isOnHold ? dialpad.unholdCall(session.id) : dialpad.holdCall(session.id))
@@ -1266,8 +1348,14 @@ const StageColumn = ({
             </button>
             <button
               type="button"
-              className="ctl"
-              onClick={() => setTransfer({ conference: false })}
+              className={`ctl ${transfer && !transfer.conference ? 'on' : ''}`}
+              disabled={!isCallConnected}
+              title={
+                isCallConnected
+                  ? 'Hand this call to a person, a department, a contact centre or a number'
+                  : 'Available once the call connects'
+              }
+              onClick={() => setTransfer(transfer && !transfer.conference ? null : { conference: false })}
             >
               <Ic n="transfer" />
               Transfer
@@ -1275,6 +1363,12 @@ const StageColumn = ({
             <button
               type="button"
               className={`ctl ${panel === 'add-user' ? 'on' : ''}`}
+              disabled={!isCallConnected}
+              title={
+                isCallConnected
+                  ? 'Bring somebody else into this call'
+                  : 'Available once the call connects'
+              }
               onClick={() => {
                 if (panel !== 'add-user') setConsultOrigin('add');
                 setPanel(panel === 'add-user' ? null : 'add-user');
@@ -1285,21 +1379,13 @@ const StageColumn = ({
             </button>
             <button
               type="button"
-              className={`ctl ${panel === 'merge' ? 'on' : ''}`}
-              onClick={() => setPanel(panel === 'merge' ? null : 'merge')}
-              disabled={liveSessions.length < 2}
-              title={
-                liveSessions.length < 2
-                  ? 'Needs a second call to merge'
-                  : 'Merge two calls into a conference'
-              }
-            >
-              <Ic n="merge" />
-              Merge
-            </button>
-            <button
-              type="button"
               className={`ctl ${dtmfOpen ? 'on' : ''}`}
+              disabled={!isCallConnected}
+              title={
+                isCallConnected
+                  ? 'Send keypad tones, for menus and PINs'
+                  : 'Available once the call connects'
+              }
               onClick={() => setDtmfOpen((v) => !v)}
             >
               <Ic n="grid" />
@@ -1307,74 +1393,110 @@ const StageColumn = ({
             </button>
             <button
               type="button"
-              className={`ctl ${session?.isRecording ? 'on rec' : ''}`}
-              onClick={() => session && dialpad.toggleRecordingCall(session.id)}
+              className={`ctl ${panel === 'more' ? 'on' : ''}`}
+              title="Record, park, speaker and the rest"
+              onClick={() => setPanel(panel === 'more' ? null : 'more')}
             >
-              <Ic n="rec" />
-              {session?.isRecording ? 'Recording' : 'Record'}
+              <Ic n="sliders" />
+              More
             </button>
-            {/* Park: the switch puts the other party on hold in the company's
-                lot, reads the slot number to you (71-79) and releases your leg.
-                Anyone picks it up from the Parked calls bar or by dialling * and that number (*71). Built 5 Sep
-                2026 in place of the Transcribe control, which duplicated the Transcript tab on the right. */}
-            <button
-              type="button"
-              className="ctl"
-              disabled={!session || state !== 'active' || !socketEventsManager}
-              title="Put the other party in a parking slot for a colleague to pick up"
-              onClick={() => {
-                if (!session || !socketEventsManager) return;
-                socketEventsManager.emit('park-call', {
-                  data: {
-                    type: 'park-call',
-                    sipCallId: getSessionSipCallId(session),
-                    conferenceOwner: String(user?.user_info?.extension || '').trim(),
-                  },
-                });
-                toast.info(
-                  'Parking. The slot shows in the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for example *71).',
-                );
-              }}
-            >
-              <Ic n="pause" />
-              Park
-            </button>
-            {/* a computer is always "on speaker": lit means the other side can
-                be heard, which is the normal state; pressing it silences them */}
-            <button
-              type="button"
-              className={`ctl ${session?.isSpeakerOn !== false ? 'on' : ''}`}
-              onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
-              title={
-                session?.isSpeakerOn !== false
-                  ? 'Speaker on. Press to silence the other side.'
-                  : 'Speaker off. Press to hear the other side again.'
-              }
-            >
-              <Ic n="mega" />
-              {session?.isSpeakerOn !== false ? 'Speaker' : 'Speaker off'}
-            </button>
-            {scriptId ? (
-              <button
-                type="button"
-                className={`ctl ${panel === 'script' ? 'on' : ''}`}
-                onClick={() => setPanel(panel === 'script' ? null : 'script')}
-              >
-                <Ic n="list" />
-                Script
-              </button>
-            ) : null}
-            {session?.conferenceData ? (
-              <button
-                type="button"
-                className={`ctl ${panel === 'members' ? 'on' : ''}`}
-                onClick={() => setPanel(panel === 'members' ? null : 'members')}
-              >
-                <Ic n="users" />
-                Members
-              </button>
-            ) : null}
           </div>
+
+          {/* Two separate calls and no conference yet. The agent has to merge
+              them and nothing on screen said so, which is most of why "add
+              another call" felt broken. Announced here until V14 makes Add
+              dial straight into the live call. */}
+          {liveSessions.length >= 2 && !session?.conferenceData ? (
+            <div className="card card-pad console-two-call-prompt">
+              <span style={{ flex: 1, minWidth: 180, fontSize: 13 }}>
+                You have <b>{liveSessions.length} separate calls</b>. They cannot hear each other
+                yet.
+              </span>
+              <button type="button" className="btn primary" onClick={() => setPanel('merge')}>
+                <Ic n="merge" />
+                Merge into one call
+              </button>
+            </div>
+          ) : null}
+
+          {/* The overflow sheet. Rows rather than tiles, because each of these
+              needs a sentence saying what it does - they are the controls an
+              agent uses rarely and therefore does not remember. */}
+          {panel === 'more' ? (
+            <div className="card card-pad console-more-sheet">
+              <MoreRow
+                icon="rec"
+                label={session?.isRecording ? 'Stop recording' : 'Record this call'}
+                hint={
+                  session?.isRecording
+                    ? 'Recording. Press to stop.'
+                    : 'Start recording from this point on'
+                }
+                active={Boolean(session?.isRecording)}
+                disabled={!isCallConnected}
+                disabledHint="Available once the call connects"
+                onClick={() => session && dialpad.toggleRecordingCall(session.id)}
+              />
+              <MoreRow
+                icon="park"
+                label="Park the call"
+                hint="Puts the caller in a numbered slot so any colleague can pick them up"
+                disabled={!session || state !== 'active' || !socketEventsManager}
+                disabledHint="Available on a connected call"
+                onClick={() => {
+                  if (!session || !socketEventsManager) return;
+                  socketEventsManager.emit('park-call', {
+                    data: {
+                      type: 'park-call',
+                      sipCallId: getSessionSipCallId(session),
+                      conferenceOwner: String(user?.user_info?.extension || '').trim(),
+                    },
+                  });
+                  setPanel(null);
+                  toast.info(
+                    'Parking. The slot shows in the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for example *71).',
+                  );
+                }}
+              />
+              <MoreRow
+                icon="mega"
+                label={session?.isSpeakerOn !== false ? 'Silence the other side' : 'Hear the other side'}
+                hint={
+                  session?.isSpeakerOn !== false
+                    ? 'You can hear them now. This stops their audio reaching you.'
+                    : 'Their audio is silenced. Press to hear them again.'
+                }
+                active={session?.isSpeakerOn === false}
+                disabled={!session}
+                disabledHint="Available on a connected call"
+                onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
+              />
+              <MoreRow
+                icon="merge"
+                label="Merge two calls"
+                hint="Joins your separate calls so everyone hears each other"
+                disabled={liveSessions.length < 2}
+                disabledHint="Needs a second call before there is anything to merge"
+                onClick={() => setPanel('merge')}
+              />
+              <MoreRow
+                icon="users"
+                label="Who is on this call"
+                hint="Everyone connected, and who has left"
+                disabled={!session?.conferenceData}
+                disabledHint="Only a conference has more than two people on it"
+                onClick={() => setPanel('members')}
+              />
+              {scriptId ? (
+                <MoreRow
+                  icon="list"
+                  label="Call script"
+                  hint="The script for this campaign"
+                  onClick={() => setPanel('script')}
+                />
+              ) : null}
+            </div>
+          ) : null}
 
           {dtmfOpen ? (
             <div className="keypad">
@@ -1488,7 +1610,7 @@ const StageColumn = ({
           </button>
         </div>
 
-        {panel ? (
+        {panel && panel !== 'more' ? (
           <div className="card card-pad console-embed-panel">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <span className="sect-title">
