@@ -242,6 +242,11 @@ try {
      every module loaded inside a replica of the live tree. */
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-lifecycle.sh')]);
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-after-d1.sh')]);
+  /* N-5/N-6. migrate.cjs must claim only what holds on loopback, and a dry run
+     must leave no per-user fingerprint file in the caller's directory. Drives
+     the real write path with a fake mysql first on PATH, so it needs no
+     database, and proves it can fail against a deliberately broken copy. */
+  run(process.execPath, [join(root, 'tests/migrate-out-dir-test.cjs')]);
   /* The closed-hours controls RENDERED, not just the rule under them. D2 was a
      P0 because the library was right and two screens were wrong: each editor
      decided for itself which control to show, and two hid the working one. A
