@@ -262,6 +262,95 @@ above, verified afterwards by `find / -maxdepth 1 -newermt '2026-09-21 21:10'` r
 side-effect on a build host, **not** a change to any product file, patch or config. No file in
 the repository was edited. D-A9 is left OPEN, where an outside check would leave it.
 
+## 4. The deploy order document, read as the owner's developer would
+
+**Verdict: substantially executable.** Every hard precondition in the brief IS written down
+somewhere, and several are enforced by the patchers rather than by prose — which is the right
+design. Checked and CONFIRMED present:
+
+| Precondition | Where | Enforced by code? |
+|---|---|---|
+| Restart method: esl-manager and fs-xml-api are **systemd**, not pm2 | DEPLOY-CHAINS:100-102, 246, 345; RC2:190-192 | n/a — stated correctly in both, three times |
+| Constants before routers | RC2:218-223; ladder steps 1 → 5/6 | yes, `RequireWorkdayPermission` throws at module load |
+| D-1 before the AuthController guard edits | RC2:225-237; ladder step 2 before 8/9 | yes, exit 3 both directions, ORDERING vs DRIFT |
+| Internal-auth sender before requirer | DEPLOY-CHAINS:368-370, ladder steps 20 then 38 | partially — documented, order proven on the replica |
+| C4 → C13 → C14 → C10 → C12 on the call router | DEPLOY-CHAINS:243-278 | yes — c13 exit 3 without `MCM_C4_OFFICE_HOURS`, c14 exit 3 naming both, c10 exit 3 without `MCM_C14_SWITCH_POLICY_PARITY` |
+| `default-api/c13-routing-options` LAST | RC2:312-315 only | **no — see D-A10** |
+| Every enforcement switch ships `report`, with flip order and watch period | RC2:451-463, all seven switches with a named watch period | switches are env, so prose only |
+| `ADMIN_SCOPE_ENFORCE` never before D-1 + N-1 | RC2:236-237 and 457 | prose, stated twice |
+| e13 call-report routes never before the role-tree migration (~4,108 users) | RC2:423-431 | **prose only, and absent from DEPLOY-CHAINS — see D-A11** |
+| Migrations: which are sandbox-only, which precede which, none run | RC2:402-412, a five-row table, "None of them was run by this assembler, on any host" | n/a |
+| `RETENTION_SWEEP_MODE=dry-run` untouched | RC2:353-356, 459; DEPLOY-CHAINS:360-363 | n/a |
+| The sweep HOLDS all voicemail until the holds migration lands | RC2:358-361, explicitly "That is the fail-safe direction and it is deliberate" | yes, in the C10 module |
+| Rollback = exact reverse | DEPLOY-CHAINS:109-110, 161; RC2:467+ | yes, proven by the script |
+
+### D-A10 (P1) the C13 default-api capability step is in neither the chain nor the script
+
+`backend-patches/default-api/c13-routing-options` exists in the tree. RC2:312 says it
+**"goes LAST of the C13 work"** and that getting it wrong "turns three honest read-only
+previews into three inert controls". But:
+
+- `docs/DEPLOY-CHAINS-RC2-2026-09-21.md` names it **0 times**. Its call-router chain
+  (§1, hops 0–5) ends at the two C12 switch packages and never mentions a default-api hop.
+- `scripts/prove-deploy-chains.sh` names it **0 times**, so the headline "233 checks" does not
+  cover it.
+- Control: `c12-service-half` appears **6 times in each** document and 8 times in the script, so
+  the greps and the documents are both working.
+
+A developer following DEPLOY-CHAINS — the document titled "one order per live file", and the one
+the release calls the byte detail — completes the call-router chain and never runs this step.
+RC1 carried it as an explicit numbered step 5.3 with its own reasoning; RC2 demoted it to one
+bullet in the other document.
+
+### D-A11 (P2) two hard preconditions live only in the document a developer may not open
+
+`docs/RELEASE-CANDIDATE-RC2-2026-09-21.md:195-196` states: *"That document and this one disagree
+with nothing; this is the sequence, that is the byte detail."*
+
+Two places where the byte-detail document is missing a precondition that governs its own steps:
+
+1. **e13.** DEPLOY-CHAINS ladder step 13 is `e13 tenant-report-permission` with no caveat.
+   `grep -niE "4,108|role-tree"` on that document → **0 hits**. The constraint that flipping
+   this to enforce would refuse most of 4,108 non-owner users, and that it can only be flipped
+   after a migration the owner has ruled out for 181, exists only at RC2:423-431.
+2. **audit-outcome (Step 0).** RC2:198 makes it Step 0 — *"Nothing records a refusal before
+   it"* — with a MySQL migration at 0.1 that must precede the files at 0.2, and notes that
+   `c1-role-model` and `c1-settings-privilege` both name it step 0. DEPLOY-CHAINS mentions
+   `audit-outcome` **once**, at line 353, filed under *"Files only one package touches … need
+   **no ordering beyond their own phase**"*. That is a direct contradiction of RC2:198, and it
+   falsifies the "disagree with nothing" claim. `scripts/prove-deploy-chains.sh` also does not
+   exercise Step 0 at all (**0 mentions**; control: `c10-voicemail-access` appears 8 times).
+
+### D-A12 (P2) stale numbers, including a document that contradicts itself
+
+The chain script's real output today is **233 checks, 42 rollbacks** (my run, and RC2:150 says
+so correctly).
+
+| Location | Says | Actual |
+|---|---|---|
+| `docs/DEPLOY-CHAINS-RC2-2026-09-21.md:161` | "all **37** rollbacks exit 0 in exact reverse" | 42 |
+| `docs/RELEASE-CANDIDATE-RC2-2026-09-21.md:118` | "**227** checks, 0 failures … **37** rollbacks" | 233 / 42 |
+| `docs/RELEASE-CANDIDATE-RC2-2026-09-21.md:687` | "runs **37** rollbacks in exact reverse" | 42 |
+
+RC2:118 and RC2:150 are in the same document and disagree with each other. Harmless in itself,
+but these are the numbers a reader uses to decide whether the run they just did matches the one
+the release was signed off on — and a developer whose run prints 42 has no way to tell whether
+that is drift or a stale document.
+
+### Ambiguities worth the owner knowing (not defects)
+
+- DEPLOY-CHAINS:271 records that **the two C12 switch packages' own READMEs carry post-md5s
+  that are wrong for this chain**, and that the READMEs still carry the old numbers. Correct to
+  disclose, but it leaves a developer reading a README that is knowingly wrong.
+- DEPLOY-CHAINS:274: *"Rolling C10 back needs the PREVIOUS step's post-md5, not the current
+  one"* — stated, but no command is given for it, unlike every other rollback.
+- DEPLOY-CHAINS:57 and 329 correctly refuse to claim whether `esl-manager` is running its
+  current file (`ActiveEnterTimestamp` and file mtime inside the same second). That is exactly
+  the right call and I confirmed the same ambiguity independently.
+- RC2:214-216: `apply-audit-outcome-columns.sh` **cannot be piped over ssh** (its S0-6 guard
+  needs `BASH_SOURCE`). This is the only step in the release whose delivery method is
+  constrained, and it is a footnote inside Step 0 rather than part of the step.
+
 ## 7. Repo hygiene
 
 | # | Check | Result | Control | State |
