@@ -68,7 +68,7 @@ is('a list that needs no defusing gets none', escapeCell(['Sales', 'Ops']), '"Sa
 const amara = {
   first_name: 'Amara',
   last_name: 'Osei',
-  email: 'amara@example.com',
+  email: 'amara@ucaas.co.in',
   role: 'AGENT',
   role_data: { name: 'AGENT' },
   job_title: 'Support',
@@ -127,7 +127,7 @@ is('one person is one row', lines.length, 2);
 is(
   'and every column lands where it should',
   lines[1],
-  `"Amara Osei","amara@example.com","AGENT","Support","London","1001","'+441234567890 +441111111111","Sales","2026-03-04"`,
+  `"Amara Osei","amara@ucaas.co.in","AGENT","Support","London","1001","'+441234567890 +441111111111","Sales","2026-03-04"`,
 );
 
 /* Rows are separated by CRLF, which is what the rule says and what the older

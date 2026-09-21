@@ -14,20 +14,20 @@ import {
 } from './authentication-settings';
 
 test('reads the security section whatever shape it is in', () => {
-  const a = readAuthSettings('{"idle_timeout":{"enabled":true,"seconds":1800},"sso":{"enabled":true},"allowed_domains":["MCMBPO.com"," @example.com "],"provisioning":{"scim":{"enabled":true,"token_hash":"ab","token_hint":"8f2a"}}}');
+  const a = readAuthSettings('{"idle_timeout":{"enabled":true,"seconds":1800},"sso":{"enabled":true},"allowed_domains":["MCMBPO.com"," @ucaas.co.in "],"provisioning":{"scim":{"enabled":true,"token_hash":"ab","token_hint":"8f2a"}}}');
   assert.equal(a.idleEnabled, true); assert.equal(a.idleSeconds, 1800); assert.equal(a.ssoEnabled, true);
-  assert.deepEqual(a.allowedDomains, ['mcmbpo.com', 'example.com']); assert.equal(a.scimEnabled, true); assert.equal(a.scimTokenHint, '8f2a');
+  assert.deepEqual(a.allowedDomains, ['mcmbpo.com', 'ucaas.co.in']); assert.equal(a.scimEnabled, true); assert.equal(a.scimTokenHint, '8f2a');
   const b = readAuthSettings(null);
   assert.equal(b.idleEnabled, false); assert.equal(b.idleSeconds, null); assert.deepEqual(b.allowedDomains, []); assert.equal(b.scimEnabled, false);
   assert.equal(readAuthSettings({ provisioning: { scim: { enabled: true } } }).scimEnabled, false, 'enabled without a hash is not enabled');
 });
 
 test('domains are normalised and checked', () => {
-  assert.deepEqual(normaliseDomains('Example.com, @other.org other.org\nbad domain not-a-domain'), ['example.com', 'other.org']);
-  assert.deepEqual(invalidDomains('example.com, bad_domain, x'), ['bad_domain', 'x']);
-  assert.equal(isAllowedEmail('a@Example.com', ['example.com']), true);
-  assert.equal(isAllowedEmail('a@else.com', ['example.com']), false);
-  assert.equal(isAllowedEmail('nobody', ['example.com']), false);
+  assert.deepEqual(normaliseDomains('Ucaas.co.in, @other.org other.org\nbad domain not-a-domain'), ['ucaas.co.in', 'other.org']);
+  assert.deepEqual(invalidDomains('ucaas.co.in, bad_domain, x'), ['bad_domain', 'x']);
+  assert.equal(isAllowedEmail('a@Ucaas.co.in', ['ucaas.co.in']), true);
+  assert.equal(isAllowedEmail('a@else.com', ['ucaas.co.in']), false);
+  assert.equal(isAllowedEmail('nobody', ['ucaas.co.in']), false);
   assert.equal(isAllowedEmail('a@else.com', []), true, 'no list means no rule');
 });
 

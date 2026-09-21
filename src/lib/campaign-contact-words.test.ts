@@ -129,7 +129,7 @@ test('the export row carries what is on screen, in the same words', () => {
       {
         contactName: 'Ada Lovelace',
         contactNumber: '+919876543210',
-        contactEmail: 'ada@example.com',
+        contactEmail: 'ada@ucaas.co.in',
         requestStatus: 'ATTEMPT_LIMIT_EXHAUSTED',
         systemDisposition: 'NO_ANSWER',
         totalCallAttempts: 3,
@@ -143,7 +143,7 @@ test('the export row carries what is on screen, in the same words', () => {
       'Ada',
       'Lovelace',
       '+919876543210',
-      'ada@example.com',
+      'ada@ucaas.co.in',
       'Asia/Kolkata',
       'Attempts used up',
       '3 / 3',

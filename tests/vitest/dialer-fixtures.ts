@@ -14,7 +14,7 @@ export const TEST_USER = {
   user_info: {
     first_name: 'sushil',
     last_name: 'yadav',
-    email: 'sushil@example.test',
+    email: 'sushil@ucaas.co.in',
     extension: '1000',
     uuid: 'user-1000',
     domain: 'test.example.test',

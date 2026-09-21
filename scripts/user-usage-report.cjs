@@ -8,13 +8,13 @@ const mysql = req("mysql2/promise");
 const { MongoClient } = req("mongodb");
 
 const SINCE = new Date(process.env.SINCE || "2026-08-01T00:00:00Z");
-const LISTED = `abubakar@ucaas.in hanumanbishnoi@ucaas.in kamranansari@ucaas.in abubakarshaikh@ucaas.in danishkhan@ucaas.in
-adarshdubey@ucaas.in rahulchaurasiya@ucaas.in riyapandey@ucaas.in Kajalyadav@ucaas.in Janhavipal@ucaas.in vanditayadav@ucaas.in
-sanjanajambhale@ucaas.in Shazilbukhari@ucaas.in samirshaikh@ucaas.in samruddhichorge@ucaas.in sainathmarsani@ucaas.in
-natashakagda@ucaas.in Shaikhmasir@ucaas.in Ayizsiddiqui@ucaas.in manishram@ucaas.in samarthmore@ucaas.in vivekgupta@ucaas.in
-adarshmishra@ucaas.in shambihari@ucaas.in ashrafdalal@ucaas.in urvishpawar@ucaas.in hrutikaambekar@ucaas.in jeetnakrani@ucaas.in
-manishram@yopmail.com vivekgupta@yopmail.com ashrafdalia@yopmail.com sainath@yopmail.com shyambihari@ucaas.in adarshmishra@gmail.com
-kamran@ucaas.in masirshaikh1912@gmail.com shaikh12336396@gmail.com danishkhan@yopmail.com abubakarshaikh@yopmail.com
+const LISTED = `abubakar@ucaas.co.in hanumanbishnoi@ucaas.co.in kamranansari@ucaas.co.in abubakarshaikh@ucaas.co.in danishkhan@ucaas.co.in
+adarshdubey@ucaas.co.in rahulchaurasiya@ucaas.co.in riyapandey@ucaas.co.in Kajalyadav@ucaas.co.in Janhavipal@ucaas.co.in vanditayadav@ucaas.co.in
+sanjanajambhale@ucaas.co.in Shazilbukhari@ucaas.co.in samirshaikh@ucaas.co.in samruddhichorge@ucaas.co.in sainathmarsani@ucaas.co.in
+natashakagda@ucaas.co.in Shaikhmasir@ucaas.co.in Ayizsiddiqui@ucaas.co.in manishram@ucaas.co.in samarthmore@ucaas.co.in vivekgupta@ucaas.co.in
+adarshmishra@ucaas.co.in shambihari@ucaas.co.in ashrafdalal@ucaas.co.in urvishpawar@ucaas.co.in hrutikaambekar@ucaas.co.in jeetnakrani@ucaas.co.in
+manishram@yopmail.com vivekgupta@yopmail.com ashrafdalia@yopmail.com sainath@yopmail.com shyambihari@ucaas.co.in adarshmishra@gmail.com
+kamran@ucaas.co.in masirshaikh1912@gmail.com shaikh12336396@gmail.com danishkhan@yopmail.com abubakarshaikh@yopmail.com
 ayizsiddiqui@yopmail.com sanjanajambhale@uccas.in janhvi@yopmail.com rutikaambekar@yopmail.com riyapandey@yopmail.com`
   .split(/\s+/).filter(Boolean).map((e) => e.toLowerCase());
 

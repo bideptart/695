@@ -451,7 +451,7 @@ const CompanyAlerts = () => {
                         className="rounded-lg border border-gray-300 p-2 text-sm min-h-16"
                         value={editing.emailsText}
                         onChange={(e) => patch({ emailsText: e.target.value })}
-                        placeholder="ops@example.com, lead@example.com"
+                        placeholder="ops@ucaas.co.in, lead@ucaas.co.in"
                       />
                     </label>
                   ) : null}

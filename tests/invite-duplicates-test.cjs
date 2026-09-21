@@ -42,11 +42,11 @@ const amara = {
   uuid: 'u-1',
   first_name: 'Amara',
   last_name: 'Osei',
-  email: 'amara@example.com',
+  email: 'amara@ucaas.co.in',
   extension: '1001',
   site: { name: 'London' },
 };
-const bo = { uuid: 'u-2', first_name: 'Bo', email: 'bo@example.com', extension: '1002' };
+const bo = { uuid: 'u-2', first_name: 'Bo', email: 'bo@ucaas.co.in', extension: '1002' };
 const ROSTER = [amara, bo];
 
 /* ---- naming somebody ------------------------------------------------- */
@@ -61,8 +61,8 @@ is('nothing passed still reads', nameOfPerson(null), 'somebody already on the ac
 
 const clean = findInviteClashes({
   rows: [
-    { first_name: 'Cai', email: 'cai@example.com', extension: '1010', phone: '447700900001' },
-    { first_name: 'Dee', email: 'dee@example.com', extension: '1011', phone: '447700900002' },
+    { first_name: 'Cai', email: 'cai@ucaas.co.in', extension: '1010', phone: '447700900001' },
+    { first_name: 'Dee', email: 'dee@ucaas.co.in', extension: '1011', phone: '447700900002' },
   ],
   roster: ROSTER,
 });
@@ -86,8 +86,8 @@ is('empty fields are not duplicates of each other', halfTyped, []);
 
 const twice = findInviteClashes({
   rows: [
-    { email: 'cai@example.com', extension: '1010' },
-    { email: 'cai@example.com', extension: '1011' },
+    { email: 'cai@ucaas.co.in', extension: '1010' },
+    { email: 'cai@ucaas.co.in', extension: '1011' },
   ],
 });
 is('a repeated email is caught', kinds(twice), ['email-twice']);
@@ -98,7 +98,7 @@ ok('naming the row it repeats, counting from one', twice[0].message.includes('ro
 
 is(
   'case and spacing do not hide a repeat',
-  kinds(findInviteClashes({ rows: [{ email: 'Cai@Example.com ' }, { email: ' cai@example.com' }] })),
+  kinds(findInviteClashes({ rows: [{ email: 'Cai@Ucaas.co.in ' }, { email: ' cai@ucaas.co.in' }] })),
   ['email-twice'],
 );
 
@@ -136,7 +136,7 @@ ok('both pointing back at the first', thrice[1].message.includes('row 1'));
 /* ---- somebody already on the account --------------------------------- */
 
 const known = findInviteClashes({
-  rows: [{ email: 'amara@example.com', extension: '1050' }],
+  rows: [{ email: 'amara@ucaas.co.in', extension: '1050' }],
   roster: ROSTER,
 });
 is('an email already on the account is caught', kinds(known), ['email-taken']);
@@ -145,14 +145,14 @@ ok('with where they sit', known[0].message.includes('London'));
 ok('and what to do instead', known[0].message.includes('change their location'));
 
 const knownNoSite = findInviteClashes({
-  rows: [{ email: 'bo@example.com' }],
+  rows: [{ email: 'bo@ucaas.co.in' }],
   roster: ROSTER,
 });
 ok('somebody with no location is still named', knownNoSite[0].message.includes('Bo'));
 notOk('without inventing a location', knownNoSite[0].message.includes(' at '));
 
 const takenExtension = findInviteClashes({
-  rows: [{ email: 'new@example.com', extension: '1001' }],
+  rows: [{ email: 'new@ucaas.co.in', extension: '1001' }],
   roster: ROSTER,
 });
 is('an extension already in use is caught', kinds(takenExtension), ['extension-taken']);
@@ -170,9 +170,9 @@ notOk(
 
 const messy = findInviteClashes({
   rows: [
-    { email: 'amara@example.com', extension: '1060' },
-    { email: 'cai@example.com', extension: '1061' },
-    { email: 'cai@example.com', extension: '1001' },
+    { email: 'amara@ucaas.co.in', extension: '1060' },
+    { email: 'cai@ucaas.co.in', extension: '1061' },
+    { email: 'cai@ucaas.co.in', extension: '1001' },
   ],
   roster: ROSTER,
 });
@@ -206,7 +206,7 @@ ok(
   'several existing people read as several',
   summariseClashes(
     findInviteClashes({
-      rows: [{ email: 'amara@example.com' }, { email: 'bo@example.com' }],
+      rows: [{ email: 'amara@ucaas.co.in' }, { email: 'bo@ucaas.co.in' }],
       roster: ROSTER,
     }),
   ).startsWith('Some of these people'),
@@ -217,7 +217,7 @@ is('nothing wrong says nothing', summariseClashes([]), '');
 
 /* ---- explaining what the platform said -------------------------------- */
 
-const inHouse = explainTakenEmail('AMARA@example.com ', ROSTER);
+const inHouse = explainTakenEmail('AMARA@ucaas.co.in ', ROSTER);
 ok('a colleague is named', inHouse.includes('Amara Osei'));
 ok('with their location', inHouse.includes('London'));
 
