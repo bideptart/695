@@ -262,6 +262,87 @@ above, verified afterwards by `find / -maxdepth 1 -newermt '2026-09-21 21:10'` r
 side-effect on a build host, **not** a change to any product file, patch or config. No file in
 the repository was edited. D-A9 is left OPEN, where an outside check would leave it.
 
+## 3. Package standard, on the eight sampled packages
+
+All eight named packages are exercised by `scripts/prove-deploy-chains.sh`, which I ran myself
+in the fresh clone (F1). Mention counts in the script, as the reachability check:
+`c10-voicemail-access` 8, `switch` 8, `contact-center-authz` 6, `c6b-governed-writers-final` 6,
+`c1-guard-dist` 5, `c12-service-half` 5, `account-people-truth` 4, `c5-apply-scope` 3.
+
+| Property | How it was proven this session | State |
+|---|---|---|
+| Dry run writes NOTHING under the target | `dryrun_writes_nothing()` takes a **whole-tree md5 fingerprint** before and after (`prove-deploy-chains.sh:240-245`). Green for e01, D-1 and `person-office-transfer` in my run | CONFIRMED |
+| Apply | 41 hops, every one asserting before-md5, after-md5, exit 0, the bytes actually moved, and `node --check` / `py_compile` on the result | CONFIRMED |
+| Two-phase apply — tamper the LAST target, nothing changes | Proven directly by `c10-voicemail-access/tests/lifecycle.test.cjs` (87 passed) and by the reverted-patcher control below | CONFIRMED |
+| Foreign tree → exit 3 | §3b of the script: c7 and c14 both refuse a one-byte-altered tree with **exit 3** and write nothing, **each with a control** — the same tree unaltered is accepted, exit 0. `c10-voicemail-access` lifecycle steps 8 and 10 do the same | CONFIRMED |
+| Rollback, exact reverse | 42 rollbacks, replica byte-for-byte back, nothing left behind | CONFIRMED |
+| Copy-alone packages carry a byte-identical `patch-guard.sh` | `node tests/patch-guard-test.cjs` exit 0: "bundled patch-guard.sh copies checked: **1** (shared md5 `46b089812244a4214d69040fc548ac26`)", 11 assertions including a refusal **and its control** | CONFIRMED |
+| No hand steps in the README | Grepped the four biggest READMEs for `by hand\|manually edit\|paste`. One hit: `account-people-truth/README.md:89` — *"There is ONE thing left by hand, and it is the restart"*. A restart is the expected hand step, and the surrounding text is an unusually candid disclosure of a past defect | CONFIRMED |
+| Re-apply is a no-op; tamper ONE backup → nothing restored | **NOT RUN as an independent check by me.** The chain script does not re-apply, and I did not tamper a backup myself. `c10-voicemail-access/tests/lifecycle.test.cjs` asserts both and passes (87/0), and RC2:216-218 describes D-1's two-phase rollback refusing when one backup is destroyed — but that is the builders' evidence, not mine | NOT RUN |
+
+### The recommended `c10-voicemail-access` control: CONFIRMED, the test can fail
+
+Baseline: `node backend-patches/c10-voicemail-access/tests/lifecycle.test.cjs` → exit 0,
+**87 passed, 0 failed**.
+
+Control: scratch copy of `backend-patches/` with `patch_default_api_voicemail_access.py`
+reverted to `f582210d` (md5 `9d9b81eb05f9fb5a990c41d3d3e6d3e8` vs the release's
+`12d035867fd242da3e72df7c11967c29`), same test → **exit 1, 75 passed, 12 failed**:
+
+```
+FAIL the WHOLE tree is byte-for-byte what it was
+FAIL mediaRoute.js - the FIRST target - was not touched
+FAIL tenantRoute.js - the SECOND target - was not touched
+FAIL no manifest was written
+FAIL mediaRoute.js still carries the marker, so nothing was restored
+```
+
+The failures land exactly on the two-phase guarantee: the old patcher wrote its first target
+before discovering the last one was unusable. The fix is real and its test is capable of
+failing. This is the strongest single piece of evidence in the release.
+
+## 6. Spot re-audit — C10 retention fail-safe
+
+Run against a real **MySQL 8.4** container built from 181's own DDL, with synthetic rows only.
+The container was created and destroyed by the test; `docker ps -a` afterwards shows **none left
+behind**. Nothing touched 181.
+
+`node backend-patches/c10-voicemail-levels/tests/retention_live_schema_test.cjs` → **exit 0,
+43 passed, 0 failed**, against module md5 `7987759224da77813ec04901128988f5` — **the version the
+release actually ships and deploys.**
+
+Every claim in the brief is proven, and each with a paired control:
+
+- **Unknown-column must HOLD:** `CONTROL: an unknown column really raises 1054` then
+  `D-13: noSuchTable() says NO to 1054, so it cannot be swallowed`. Also NO to a lock timeout
+  and NO to access denied. The control that the shim can see a real 1146 is there too.
+- **Soft-deleted people must not shadow a live department:**
+  `D-2: a deleted person no longer shadows the live DEPARTMENT on 1001`, with
+  `CONTROL: an uncontested mailbox is NOT held`.
+- **Missing hold table = UNKNOWN → no purge:** `D-3: a missing voicemail_legal_holds is UNKNOWN,
+  not "no holds"`, the same for `retention_policies`, and after the down migration
+  `the sweep goes back to UNKNOWN, which holds`.
+- **The specification's own case:** company 30 / department 365 keeps a 31-day message, with the
+  paired control that a mailbox with no rule of its own **is** due at 31 days.
+
+**Mutant control: CONFIRMED.** `MCM_C10_MUTANT=1` puts the two dead columns back into the SELECT
+→ `MUTANT: the dead column list trips the fail-safe`, `the reason names the real server error`,
+`it is NOT silently read as "no departments"`. The harness can catch the original bug.
+
+### D-A13 (P1) the strongest C10 proof is not in the core gate; the one that is tests the wrong module
+
+`grep -c "retention_live_schema_test" scripts/test-core-regressions.mjs` → **0**.
+Control: `grep -c "queue-retention.test.cjs"` → **1**.
+
+So the MySQL harness above — the only thing that proves the fail-safe against the **shipped**
+module — runs only when somebody remembers to run it, while the C10 test that *is* in the core
+gate is the one pinned to the superseded `442e9d…` module (D-A2). The release's automated
+safety net for its highest-risk lane is pointed at the wrong artifact.
+
+This does **narrow** D-A2: the shipped module is not untested, it is just not tested by the
+automatic gate. D-A2 stands as written; its severity is "the gate proves the wrong thing",
+not "nothing proves the right thing".
+
 ## 4. The deploy order document, read as the owner's developer would
 
 **Verdict: substantially executable.** Every hard precondition in the brief IS written down
