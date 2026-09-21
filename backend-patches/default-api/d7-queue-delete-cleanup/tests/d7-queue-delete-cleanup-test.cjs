@@ -174,7 +174,7 @@ const freshWorld = () => ({
     ],
     ivrs: [
         {
-            uuid: "ivr-1", deleted_at: null,
+            uuid: "ivr-1",
             /* Key 3 is the live tilde form: the queue and the skill it asks for. */
             ivr_option: JSON.stringify([
                 { key: 1, type: "EXTENSION", value: "1001", label: "Reception" },
@@ -191,7 +191,7 @@ const freshWorld = () => ({
             settings: JSON.stringify({ greeting: "media-welcome", operational_hours: { closed_hour_action: { type: "QUEUE", value: QUEUE, value_label: "Support" } } }),
         },
         {
-            uuid: "ivr-2", deleted_at: null,
+            uuid: "ivr-2",
             ivr_option: JSON.stringify([{ key: 1, type: "QUEUE", value: OTHER_QUEUE, label: "Sales" }]),
             generic_keys: JSON.stringify({ press_hash: "Return to Previous Menu" }),
             settings: JSON.stringify({ greeting: "media-other" }),
@@ -199,14 +199,14 @@ const freshWorld = () => ({
     ],
     ring_groups: [
         {
-            uuid: "dep-1", deleted_at: null,
+            uuid: "dep-1",
             forward_call_actions: JSON.stringify({
                 call_handling: { failover: { type: "QUEUE", value: QUEUE, label: "Support", name: "Support" } },
                 operational_hours: { weekly: [{ day: "mon" }], closed_hour_action: { type: "EXTENSION", value: "1001" } },
             }),
         },
         {
-            uuid: "dep-2", deleted_at: null,
+            uuid: "dep-2",
             forward_call_actions: JSON.stringify({
                 call_handling: { failover: { type: "EXTENSION", value: "1009", label: "Ops" } },
             }),
@@ -251,27 +251,35 @@ function makeSequelize(w) {
                 if (row) row.forward_call_actions = r.forward_call_actions;
                 return [1];
             }
-            if (/`ivrs` WHERE deleted_at IS NULL/i.test(text) && /^SELECT/i.test(text)) {
+            if (/^SELECT .*`ivrs` WHERE/i.test(text)) {
                 w.order.push("read:menus");
                 if (!text.includes("`" + TENANT + "`")) throw new Error("HARNESS: wrong tenant schema -> " + text.slice(0, 120));
-                return w.ivrs.filter((row) => !row.deleted_at && [row.ivr_option, row.generic_keys, row.settings]
+                /* No deleted_at here: not one of the 83 tenant schemas on
+                   104.194.8.181 has that column on `ivrs`, so naming it would
+                   make the real query throw. The stub is shaped like the real
+                   table, including its absence. */
+                if (/deleted_at/i.test(text)) throw new Error("HARNESS: ivrs has no deleted_at column on 181");
+                return w.ivrs.filter((row) => [row.ivr_option, row.generic_keys, row.settings]
                     .some((column) => String(column || "").includes(likeNeedle(r.needle))));
             }
             if (/^UPDATE `[^`]+`\.`ivrs` SET/i.test(text)) {
                 w.order.push("write:menus"); w.writes++;
+                if (/deleted_at/i.test(text)) throw new Error("HARNESS: ivrs has no deleted_at column on 181");
                 const row = w.ivrs.find((d) => d.uuid === r.uuid);
                 if (row) for (const column of ["ivr_option", "generic_keys", "settings"]) {
                     if (r[column] !== undefined) row[column] = r[column];
                 }
                 return [1];
             }
-            if (/`ring_groups` WHERE deleted_at IS NULL/i.test(text) && /^SELECT/i.test(text)) {
+            if (/^SELECT .*`ring_groups` WHERE/i.test(text)) {
                 w.order.push("read:departments");
-                return w.ring_groups.filter((row) => !row.deleted_at && row.forward_call_actions
+                if (/deleted_at/i.test(text)) throw new Error("HARNESS: ring_groups has no deleted_at column on 181");
+                return w.ring_groups.filter((row) => row.forward_call_actions
                     && String(row.forward_call_actions).includes(likeNeedle(r.needle)));
             }
             if (/^UPDATE `[^`]+`\.`ring_groups` SET/i.test(text)) {
                 w.order.push("write:departments"); w.writes++;
+                if (/deleted_at/i.test(text)) throw new Error("HARNESS: ring_groups has no deleted_at column on 181");
                 const row = w.ring_groups.find((d) => d.uuid === r.uuid);
                 if (row) row.forward_call_actions = r.forward_call_actions;
                 return [1];

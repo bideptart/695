@@ -139,16 +139,21 @@ function cleanUpQueueReferences(request_1) {
         if (tenantUsable) {
             /* The schema name is an identifier, so it cannot be bound. It comes
                from the signed-in company's own row and is checked against
-               [A-Za-z0-9_] before it gets here. */
+               [A-Za-z0-9_] before it gets here.
+    
+               No `deleted_at IS NULL` here, unlike did_numbers: NONE of the 83
+               tenant schemas on 104.194.8.181 has a deleted_at column on `ivrs`
+               or on `ring_groups` (0 of 83, against a control of 83 schemas that
+               have the tables and 1 for did_numbers.deleted_at). Menus and
+               departments are hard-deleted, so there are no soft-deleted rows to
+               leave alone -- and naming the column would make every clean-up
+               throw. */
             const menus = yield db.query(`
                 SELECT uuid, ivr_option, generic_keys, settings
                 FROM \`${schema}\`.\`ivrs\`
-                WHERE deleted_at IS NULL
-                    AND (
-                        CAST(ivr_option AS CHAR) LIKE :needle
-                        OR CAST(generic_keys AS CHAR) LIKE :needle
-                        OR CAST(settings AS CHAR) LIKE :needle
-                    )
+                WHERE CAST(ivr_option AS CHAR) LIKE :needle
+                    OR CAST(generic_keys AS CHAR) LIKE :needle
+                    OR CAST(settings AS CHAR) LIKE :needle
             `, { replacements: { needle: NEEDLE(queueId) }, type: sequelize_1.QueryTypes.SELECT });
             for (const row of menus) {
                 const result = (0, queueRemoval_1.stripTargetFromMenu)(row, queueId);
@@ -161,7 +166,7 @@ function cleanUpQueueReferences(request_1) {
                 }
                 writes.push({
                     run: () => __awaiter(this, void 0, void 0, function* () {
-                        yield db.query(`UPDATE \`${schema}\`.\`ivrs\` SET ${sets} WHERE uuid = :uuid AND deleted_at IS NULL`, { replacements: values, type: sequelize_1.QueryTypes.UPDATE });
+                        yield db.query(`UPDATE \`${schema}\`.\`ivrs\` SET ${sets} WHERE uuid = :uuid`, { replacements: values, type: sequelize_1.QueryTypes.UPDATE });
                     }),
                     note: () => report.menus.push({ uuid: String(row.uuid), cleared: result.cleared }),
                 });
@@ -169,8 +174,7 @@ function cleanUpQueueReferences(request_1) {
             const departments = yield db.query(`
                 SELECT uuid, forward_call_actions
                 FROM \`${schema}\`.\`ring_groups\`
-                WHERE deleted_at IS NULL
-                    AND forward_call_actions IS NOT NULL
+                WHERE forward_call_actions IS NOT NULL
                     AND CAST(forward_call_actions AS CHAR) LIKE :needle
             `, { replacements: { needle: NEEDLE(queueId) }, type: sequelize_1.QueryTypes.SELECT });
             for (const row of departments) {
@@ -183,7 +187,7 @@ function cleanUpQueueReferences(request_1) {
                         yield db.query(`
                             UPDATE \`${schema}\`.\`ring_groups\`
                             SET forward_call_actions = :forward_call_actions
-                            WHERE uuid = :uuid AND deleted_at IS NULL
+                            WHERE uuid = :uuid
                         `, {
                             replacements: { uuid: row.uuid, forward_call_actions: payload },
                             type: sequelize_1.QueryTypes.UPDATE,

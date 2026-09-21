@@ -32,7 +32,7 @@ node "$HOME_DIR/build-dist-files.cjs" --check > "$EX/built.txt" 2>&1
 t "build-dist-files.cjs --check re-derives routingSlots.js" \
   "$(grep -c '909993067458a612d3e91bc8e6718aaa' "$EX/built.txt")" "1"
 t "  ... queueRemoval.js" "$(grep -c 'f1bfd4833bc5d8ae93f91e7e830b9e25' "$EX/built.txt")" "1"
-t "  ... QueueReferenceCleanup.js" "$(grep -c '340af7b191ebc4bda50ec9e5019992e8' "$EX/built.txt")" "1"
+t "  ... QueueReferenceCleanup.js" "$(grep -c '07bee401ca246427a59324f14b53be67' "$EX/built.txt")" "1"
 
 echo
 echo "=== 1. --check is the default and writes NOTHING under the target tree ==="
@@ -55,7 +55,7 @@ t "apply exit 0" "$rc" "0"
 t "controller carries the marker" "$(grep -c MCM_D7_QUEUE_DELETE_CLEANUP_V1 "$EX/root/$CTRL")" "1"
 t "routingSlots.js installed" "$(md5sum "$EX/root/$NEW1" | cut -d' ' -f1)" "909993067458a612d3e91bc8e6718aaa"
 t "queueRemoval.js installed" "$(md5sum "$EX/root/$NEW2" | cut -d' ' -f1)" "f1bfd4833bc5d8ae93f91e7e830b9e25"
-t "QueueReferenceCleanup.js installed" "$(md5sum "$EX/root/$NEW3" | cut -d' ' -f1)" "340af7b191ebc4bda50ec9e5019992e8"
+t "QueueReferenceCleanup.js installed" "$(md5sum "$EX/root/$NEW3" | cut -d' ' -f1)" "07bee401ca246427a59324f14b53be67"
 t "one backup written" "$(find "$EX/root" -name '*.bak-d7-queue-delete-cleanup-*' | wc -l)" "1"
 t "backup md5 = the pre-patch bytes" \
   "$(md5sum "$EX/root/$CTRL".bak-d7-queue-delete-cleanup-* | cut -d' ' -f1)" "b167051111bf02d3da9a78328516b755"

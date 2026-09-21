@@ -76,7 +76,7 @@ INSTALL = [
      "md5": "f1bfd4833bc5d8ae93f91e7e830b9e25"},
     {"path": DIST + "/services/QueueReferenceCleanup.js",
      "source": "dist/services/QueueReferenceCleanup.js",
-     "md5": "340af7b191ebc4bda50ec9e5019992e8"},
+     "md5": "07bee401ca246427a59324f14b53be67"},
 ]
 
 # The installed service calls the number strip through this file, which this
