@@ -41,9 +41,9 @@ md5() { md5sum "$1" | cut -d' ' -f1; }
 # tree, not just the one file it edits.
 treeprint() { ( cd "$1" && find . -type f | sort | xargs md5sum 2>/dev/null | md5sum | cut -d' ' -f1 ); }
 
-one() { # one <apply-script> <live-subdir> <target-rel> <foreign-find> <foreign-replace> [prereq-scripts]
-    local script="$1" svc="$2" target="$3" ffind="$4" frepl="$5" prereqs="${6:-}"
-    local name; name="$(basename "$script" .sh)"
+one() { # one <apply-script> <live-subdir> <target-rel> <foreign-find> <foreign-replace> [prereqs] [label]
+    local script="$1" svc="$2" target="$3" ffind="$4" frepl="$5" prereqs="${6:-}" label="${7:-}"
+    local name; name="${label:-$(basename "$script" .sh)}"
     local root="$WORK/$name/root"
     local file="$root/$target"
     local log="$LOGS/$name"
@@ -235,6 +235,42 @@ chainpin() { # chainpin <script> <live-subdir> <target-rel> <prereq>
 }
 chainpin "$PKG/apply-socket-hangup-identity.sh" "$L/socket-api/dist" "src/index.js" "apply-socket-monitor-scope.sh"
 chainpin "$PKG/apply-esl-hangup-tenant.sh" "$L/esl-manager/lib" "index.js" "apply-esl-monitor-reach.sh"
+
+note ""
+note "==========================================================================="
+note "  e09 and e10 on TODAY'S bytes, and on a base neither was written for"
+note "==========================================================================="
+# Both bundles were rewritten on 181 on 21 Sep at 14:03 by a session that is not
+# this one. Until RC2 phase 3 these two edits were anchor-only, so they would
+# have applied to those bytes without anyone having read them. They now name
+# both bases in `require_md5`, and both are exercised through the whole
+# lifecycle here rather than only as somebody else's prerequisite.
+one "$PKG/apply-socket-monitor-scope.sh" "$L/socket-api/dist" "src/index.js" \
+    'static async ensureVerifiedUser(socket) {' 'static async ensureVerifiedPerson(socket) {' \
+    "" "apply-socket-monitor-scope-1403"
+
+one "$PKG/apply-esl-monitor-reach.sh" "$L/esl-manager/lib" "index.js" \
+    'const varValue=function(raw){' 'const varVal=function(raw){' \
+    "" "apply-esl-monitor-reach-1403"
+
+basepin() { # basepin <apply-script> <live-subdir> <target-rel>
+    local script="$1" svc="$2" target="$3"
+    local name; name="$(basename "$script" .sh)"
+    local broot="$WORK/$name/basepin"
+    mkdir -p "$broot"
+    cp -a "$LIVE/$svc/." "$broot/"
+    # A trailing comment breaks no anchor and moves the md5 - exactly the case
+    # anchors alone cannot see.
+    printf '\n/*a third patch nobody tested*/\n' >> "$broot/$target"
+    local before; before="$(md5 "$broot/$target")"
+    bash "$script" --apply --root "$broot" > "$LOGS/$name.7-basepin.log" 2>&1
+    check "$name refused an unread base" "3" "$?"
+    grep -q "expects the target to be on one of these md5s" "$LOGS/$name.7-basepin.log"
+    check "  and said so: the base pin, not the anchors" "0" "$?"
+    check "  and not one byte was written" "$before" "$(md5 "$broot/$target")"
+}
+basepin "$PKG/apply-socket-monitor-scope.sh" "$L/socket-api/dist" "src/index.js"
+basepin "$PKG/apply-esl-monitor-reach.sh" "$L/esl-manager/lib" "index.js"
 
 note ""
 note "==========================================================================="

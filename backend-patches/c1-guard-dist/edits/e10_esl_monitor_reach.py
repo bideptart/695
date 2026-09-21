@@ -144,6 +144,16 @@ SPEC = {
     "service": "esl-manager (104.194.8.181, /opt/esl-manager/lib) - SYSTEMD, not pm2",
     "target": "index.js",
     "expected_md5": "b32471afe45c1d8a20d3d6c269627cc8",
+    # THE BASE PIN. Same reason as e09: another session rewrote this bundle on
+    # 21 Sep at 14:03. Both bases are NAMED; neither replaces the other.
+    "require_md5": [
+        "b32471afe45c1d8a20d3d6c269627cc8",
+        "1d1c58dc0c1da978fae1f559970d5753",
+    ],
+    "require_md5_notes": {
+        "b32471afe45c1d8a20d3d6c269627cc8": "the 15 Sep pinned replica this edit was written against",
+        "1d1c58dc0c1da978fae1f559970d5753": "181 on 21 Sep 14:03:32, 217,738 bytes, read read-only",
+    },
     "anchors": [
         (ANCHOR, 1),
         ("class MonitorController{static async monitorCall(data,sw){", 1),

@@ -121,6 +121,17 @@ SPEC = {
     "service": "socket-api (104.194.8.181, /var/www/prod/socket-api/dist)",
     "target": "src/index.js",
     "expected_md5": "89a61bd6334946c2bb7cf56c67535df0",
+    # THE BASE PIN. Anchors alone let this edit apply to bytes nobody in this
+    # programme had read: another session rewrote the live bundle on 21 Sep at
+    # 14:03. Both bases are NAMED rather than one quietly replacing the other.
+    "require_md5": [
+        "89a61bd6334946c2bb7cf56c67535df0",
+        "93518945669af4363c6c261adae54400",
+    ],
+    "require_md5_notes": {
+        "89a61bd6334946c2bb7cf56c67535df0": "the 15 Sep pinned replica this edit was written against",
+        "93518945669af4363c6c261adae54400": "181 on 21 Sep 14:03:35, 100,560 bytes, read read-only",
+    },
     "anchors": [
         ("MCM_VERIFIED_TENANT_V1", 4),
         ("ensureVerifiedUser", 4),
