@@ -11,17 +11,29 @@ DIST="${MCM_DIST:-/var/www/prod/default-api/dist}"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 MODE="check"
 
-# md5 of the exact live bytes this patcher was written against (read from 181, 21 Sep 2026).
-EXPECT_USER="b346ec0601c72e79bf94fdd17a98aa4d"
-EXPECT_AUTH="52f2989ae5e68be2928e9f9cf4ca008e"
+# The md5s this patcher may write to, as a SET. D-1 goes FIRST on both
+# controllers, so each set holds today's live bytes and nothing else; the
+# markers below are what tell an operator they have the ORDER wrong rather
+# than the bytes wrong. Re-cut on deploy day: scripts/recut-pins-for-deploy-day.md.
+ACCEPT_USER="b346ec0601c72e79bf94fdd17a98aa4d"
+ACCEPT_AUTH="52f2989ae5e68be2928e9f9cf4ca008e"
+# Markers that only get onto these files AFTER D-1. If one is present, the
+# order is wrong, and saying "regenerate the patcher" would send an operator
+# to rewrite a patcher that is correct.
+LATER_AUTH_MARKERS_READ_ONLY="MCM_C2_MONITOR_CLAIMS_V1 MCM_MA4_LOGOUT_SELF_ONLY_V1"
+LATER_USER_MARKERS_READ_ONLY="MCM_PEOPLE_TRUTH_V1 MCM_C7_DELETE_KEEPS_ROUTING_V1 MCM_C12_SERVICE_V1"
 
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --apply)    MODE="apply" ;;
     --check)    MODE="check" ;;
     --rollback) MODE="rollback" ;;
-    *) echo "usage: $0 [--check|--apply|--rollback]" >&2; exit 64 ;;
+    --root)     shift; DIST="${1:-}" ;;
+    --root=*)   DIST="${1#--root=}" ;;
+    --accept-md5) shift; ACCEPT_USER="$ACCEPT_USER ${1:-}"; ACCEPT_AUTH="$ACCEPT_AUTH ${1:-}" ;;
+    *) echo "usage: $0 [--check|--apply|--rollback] [--root <dist>] [--accept-md5 <hex>]" >&2; exit 64 ;;
   esac
+  shift
 done
 
 USER_JS="$DIST/controllers/UserController.js"
@@ -30,7 +42,16 @@ HELPER_JS="$DIST/helpers/settingsPrivilege.js"
 PAYLOAD="$HERE/payload/settingsPrivilege.js"
 
 fail() { echo "REFUSED: $*" >&2; exit 1; }
+# A file this patcher was not written for is exit 3, the programme's code for
+# REFUSED, and never exit 1 which reads as "it broke".
+wrong_target() { echo "REFUSED: $*" >&2; exit 3; }
 md5of() { md5sum "$1" | cut -d' ' -f1; }
+in_set() { local want="$1"; shift; local h; for h in $*; do [ "$h" = "$want" ] && return 0; done; return 1; }
+first_marker() { # first_marker <file> <markers...>
+  local f="$1"; shift; local m
+  for m in $*; do if grep -q "$m" "$f"; then echo "$m"; return 0; fi; done
+  return 1
+}
 
 [ -f "$PAYLOAD" ] || fail "payload missing: $PAYLOAD"
 [ -f "$USER_JS" ] || fail "not found: $USER_JS"
@@ -38,20 +59,61 @@ md5of() { md5sum "$1" | cut -d' ' -f1; }
 
 # ---------------------------------------------------------------- rollback
 if [ "$MODE" = "rollback" ]; then
-  restored=0
+  # TWO PHASE. Phase 1 verifies every backup and every marker and writes
+  # nothing; phase 2 only runs if phase 1 passed on ALL of them. A rollback
+  # that restores one controller and refuses the other leaves the API in a
+  # state nobody has tested.
+  echo "PHASE 1: verifying every backup before anything is touched"
+  plan=""
+  problems=0
   for target in "$USER_JS" "$AUTH_JS"; do
     backup="$(ls -1t "$target".bak-"$MARKER"-* 2>/dev/null | head -1 || true)"
-    [ -n "$backup" ] || { echo "no backup for $target, skipping"; continue; }
-    # The marker the backup was taken for must be the marker we are rolling back.
-    grep -q "$MARKER" "$target" || fail "$target does not carry $MARKER; refusing to roll back a file this patcher did not write"
-    cp -p "$backup" "$target"
-    echo "restored $target from $backup (md5 $(md5of "$target"))"
-    restored=$((restored+1))
+    if [ -z "$backup" ]; then
+      echo "  NO BACKUP for $target (${target}.bak-$MARKER-*)"; problems=$((problems+1)); continue
+    fi
+    if ! grep -q "$MARKER" "$target"; then
+      echo "  $target does not carry $MARKER; this patcher did not write it"; problems=$((problems+1)); continue
+    fi
+    later="$(first_marker "$target" $LATER_AUTH_MARKERS_READ_ONLY $LATER_USER_MARKERS_READ_ONLY || true)"
+    if [ -n "$later" ]; then
+      echo "  ORDERING: $target still carries $later, which went on AFTER D-1."
+      echo "            Roll that step back first. Rollback is the exact reverse"
+      echo "            of the deploy order; it is not a per-package undo."
+      problems=$((problems+1)); continue
+    fi
+    # node --check refuses a file whose name is not *.js, so the backup is
+    # copied to a scratch .js first. Nothing is left beside the target.
+    scratch="$(mktemp -d)"
+    cp -p "$backup" "$scratch/backup.js"
+    if ! node --check "$scratch/backup.js" >/dev/null 2>&1; then
+      echo "  backup does not parse: $backup"; problems=$((problems+1)); rm -rf "$scratch"; continue
+    fi
+    rm -rf "$scratch"
+    echo "  ok: $target <- $backup (backup md5 $(md5of "$backup"))"
+    plan="$plan$target|$backup
+"
   done
+  if [ "$problems" -gt 0 ]; then
+    echo "REFUSED: $problems item(s) failed phase 1. NOTHING was written." >&2
+    exit 3
+  fi
+  [ -n "$plan" ] || fail "nothing to roll back"
+  echo "PHASE 2: restoring"
+  restored=0
+  while IFS='|' read -r target backup; do
+    [ -n "$target" ] || continue
+    want="$(md5of "$backup")"
+    cp -p "$backup" "$target"
+    got="$(md5of "$target")"
+    [ "$want" = "$got" ] || fail "restore of $target did not match the backup ($got != $want)"
+    echo "restored $target from $backup (md5 $got)"
+    restored=$((restored+1))
+  done <<EOF
+$plan
+EOF
   if [ -f "$HELPER_JS" ] && grep -q "$MARKER" "$HELPER_JS"; then
     rm -f "$HELPER_JS"; echo "removed $HELPER_JS"; restored=$((restored+1))
   fi
-  [ "$restored" -gt 0 ] || fail "nothing to roll back"
   echo "ROLLBACK COMPLETE ($restored items). Restart default-api to load the restored bytes."
   exit 0
 fi
@@ -63,13 +125,36 @@ if grep -q "$MARKER" "$USER_JS" && grep -q "$MARKER" "$AUTH_JS" && [ -f "$HELPER
 fi
 
 # ---------------------------------------------------------------- foreign file refusal
+# Two different refusals, because they need two different answers. A file
+# carrying a LATER marker is an ORDERING mistake and the patcher is fine; a
+# file carrying no marker this programme knows has genuinely drifted.
 GOT_USER="$(md5of "$USER_JS")"
-if [ "$GOT_USER" != "$EXPECT_USER" ]; then
-  fail "$USER_JS md5 is $GOT_USER, expected $EXPECT_USER. This patcher was written for different bytes; re-read the live file and regenerate."
+if ! in_set "$GOT_USER" $ACCEPT_USER; then
+  LATER="$(first_marker "$USER_JS" $LATER_USER_MARKERS_READ_ONLY || true)"
+  if [ -n "$LATER" ]; then
+    wrong_target "$USER_JS already carries $LATER. This is an ORDERING mistake, not a stale patcher.
+         D-1 (this step) goes FIRST on UserController.js, before account-people-truth,
+         c7-delete-keeps-routing and c12-service-half. Roll that step back, apply D-1,
+         then re-cut the later package's pin from the result. Do NOT regenerate this patcher."
+  fi
+  wrong_target "$USER_JS md5 is $GOT_USER; this patcher accepts $ACCEPT_USER.
+         No later marker from this programme is on the file, so it has drifted for
+         another reason. Re-read the live bytes and re-cut the pin as a SET:
+         scripts/recut-pins-for-deploy-day.md"
 fi
 GOT_AUTH="$(md5of "$AUTH_JS")"
-if [ "$GOT_AUTH" != "$EXPECT_AUTH" ]; then
-  fail "$AUTH_JS md5 is $GOT_AUTH, expected $EXPECT_AUTH. This patcher was written for different bytes."
+if ! in_set "$GOT_AUTH" $ACCEPT_AUTH; then
+  LATER="$(first_marker "$AUTH_JS" $LATER_AUTH_MARKERS_READ_ONLY || true)"
+  if [ -n "$LATER" ]; then
+    wrong_target "$AUTH_JS already carries $LATER. This is an ORDERING mistake, not a stale patcher.
+         D-1 (this step) goes FIRST on AuthController.js, before c1-guard-dist step 6
+         (apply-auth-monitor-claims.sh) and step 7 (apply-auth-logout-self-only.sh).
+         Roll those back, apply D-1, then re-apply them. Do NOT regenerate this patcher."
+  fi
+  wrong_target "$AUTH_JS md5 is $GOT_AUTH; this patcher accepts $ACCEPT_AUTH.
+         No later marker from this programme is on the file, so it has drifted for
+         another reason. Re-read the live bytes and re-cut the pin as a SET:
+         scripts/recut-pins-for-deploy-day.md"
 fi
 
 # ---------------------------------------------------------------- the anchors

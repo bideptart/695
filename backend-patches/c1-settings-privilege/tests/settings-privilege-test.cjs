@@ -278,11 +278,64 @@ function settingsOf(sink) {
     fs.appendFileSync(target, "\n// a byte that is not the live file\n");
     const before = md5(target);
     const res = require("child_process").spawnSync("bash", [PATCHER, "--apply"], { env: { ...process.env, MCM_DIST: foreign }, encoding: "utf8" });
-    checkTrue("it exits non-zero on a foreign file", res.status !== 0);
-    checkTrue("and says REFUSED with both md5s", /REFUSED:.*md5 is .*expected/.test(res.stderr || res.stdout || ""));
+    const refusal = (res.stderr || "") + (res.stdout || "");
+    check("a foreign file is REFUSED with exit 3", res.status, 3);
+    checkTrue("and names the md5 it found and the set it accepts", /md5 is [0-9a-f]{32}; this patcher accepts/.test(refusal));
+    checkTrue("and does NOT tell the operator to regenerate a correct patcher", !/regenerate this patcher|and regenerate/i.test(refusal));
     check("and writes nothing", md5(target), before);
     checkTrue("and installs no helper", !fs.existsSync(path.join(foreign, "helpers/settingsPrivilege.js")));
     fs.rmSync(foreign, { recursive: true, force: true });
+
+    /* RC2 phase 3. The drifted-bytes refusal above and the WRONG-ORDER refusal
+       below have to read differently, because they need different answers. A
+       file carrying a marker that only goes on after D-1 is an ordering
+       mistake and this patcher is correct; telling the operator to regenerate
+       it would send them to rewrite a working script under deploy pressure. */
+    console.log("\n== 10. the patcher refuses the WRONG ORDER, and says ORDERING ==");
+    const late = fs.mkdtempSync(path.join(os.tmpdir(), "mcm-d1-order-"));
+    fs.mkdirSync(path.join(late, "controllers"), { recursive: true });
+    fs.mkdirSync(path.join(late, "helpers"), { recursive: true });
+    for (const f of ["controllers/UserController.js", "controllers/AuthController.js"]) fs.copyFileSync(path.join(LIVE, f), path.join(late, f));
+    const auth = path.join(late, "controllers/AuthController.js");
+    // The marker c1-guard-dist step 6 leaves behind, and nothing else.
+    fs.appendFileSync(auth, "\n/* MCM_C2_MONITOR_CLAIMS_V1 */\n");
+    const authBefore = md5(auth);
+    const late1 = require("child_process").spawnSync("bash", [PATCHER, "--apply"], { env: { ...process.env, MCM_DIST: late }, encoding: "utf8" });
+    const lateText = (late1.stderr || "") + (late1.stdout || "");
+    check("the wrong order is REFUSED with exit 3", late1.status, 3);
+    checkTrue("and says ORDERING", /ORDERING mistake/.test(lateText));
+    checkTrue("and names the step that has to come off first", /apply-auth-monitor-claims\.sh/.test(lateText));
+    checkTrue("and says in as many words: do NOT regenerate this patcher", /Do NOT regenerate this patcher/.test(lateText));
+    check("and writes nothing", md5(auth), authBefore);
+    /* THE CONTROL. Take the later marker off again and the same tree must be
+       ACCEPTED, or the refusal above would only mean "it refuses everything". */
+    fs.writeFileSync(auth, fs.readFileSync(path.join(LIVE, "controllers/AuthController.js")));
+    const late2 = require("child_process").spawnSync("bash", [PATCHER, "--apply"], { env: { ...process.env, MCM_DIST: late }, encoding: "utf8" });
+    check("the control: the same tree without that marker is accepted", late2.status, 0);
+    fs.rmSync(late, { recursive: true, force: true });
+
+    console.log("\n== 11. rollback is two-phase: it verifies everything before it moves anything ==");
+    const tp = fs.mkdtempSync(path.join(os.tmpdir(), "mcm-d1-twophase-"));
+    fs.mkdirSync(path.join(tp, "controllers"), { recursive: true });
+    fs.mkdirSync(path.join(tp, "helpers"), { recursive: true });
+    for (const f of ["controllers/UserController.js", "controllers/AuthController.js"]) fs.copyFileSync(path.join(LIVE, f), path.join(tp, f));
+    execFileSync("bash", [PATCHER, "--apply"], { env: { ...process.env, MCM_DIST: tp }, encoding: "utf8" });
+    const tpUser = path.join(tp, "controllers/UserController.js");
+    const tpAuth = path.join(tp, "controllers/AuthController.js");
+    // Destroy ONE backup. A single-phase rollback restores the other file and
+    // leaves the tree half-patched; a two-phase one must move nothing at all.
+    for (const b of fs.readdirSync(path.join(tp, "controllers"))) {
+        if (b.startsWith("AuthController.js.bak-")) fs.rmSync(path.join(tp, "controllers", b));
+    }
+    const userPatched = md5(tpUser);
+    const authPatched = md5(tpAuth);
+    const halfRb = require("child_process").spawnSync("bash", [PATCHER, "--rollback"], { env: { ...process.env, MCM_DIST: tp }, encoding: "utf8" });
+    const halfText = (halfRb.stderr || "") + (halfRb.stdout || "");
+    check("a missing backup REFUSES the whole rollback, exit 3", halfRb.status, 3);
+    checkTrue("and says phase 1 failed and nothing was written", /NOTHING was written/.test(halfText));
+    check("UserController was NOT half-rolled-back", md5(tpUser), userPatched);
+    check("AuthController was not touched either", md5(tpAuth), authPatched);
+    fs.rmSync(tp, { recursive: true, force: true });
 
     console.log(`\n${pass} checks passed, ${failures.length} failed`);
     if (failures.length) { console.log("failed:"); failures.forEach((f) => console.log("  - " + f)); process.exit(1); }

@@ -60,7 +60,14 @@ const JS_PATH = /["'`]((?:[A-Za-z][A-Za-z0-9_]*\/)*[A-Za-z][A-Za-z0-9_]*\.js)["'
 
 const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
 const uniq = (a) => [...new Set(a)];
-const markersIn = (text) => uniq(text.match(MARKER) || []);
+/* RC2 phase 3. A patcher may now READ another package's marker in order to
+   tell an operator the ORDER is wrong rather than the bytes. Those markers are
+   declared in a variable whose name ends `_MARKERS_READ_ONLY`, and the
+   declaration is dropped before the scrape, or "writes exactly one marker"
+   would fail on a patcher that writes exactly one marker. Nothing else is
+   exempt: a marker mentioned anywhere else still counts as written. */
+const READ_ONLY_DECL = /^[A-Z0-9_]*_MARKERS_READ_ONLY=.*$/gm;
+const markersIn = (text) => uniq(text.replace(READ_ONLY_DECL, '').match(MARKER) || []);
 const filesIn = (text) => uniq([...text.matchAll(JS_PATH)].map((m) => m[1]));
 /* A patcher's module docstring explains the change, and several of them name a
    file in order to say it is NOT touched ("`DidController.js` is not touched by

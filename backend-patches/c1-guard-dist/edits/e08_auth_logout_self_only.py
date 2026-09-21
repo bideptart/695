@@ -50,6 +50,22 @@ SPEC = {
     "service": "default-api (104.194.8.181, /var/www/prod/default-api/dist)",
     "target": "controllers/AuthController.js",
     "expected_md5": "52f2989ae5e68be2928e9f9cf4ca008e",
+    # THE BASE PIN, added in RC2 phase 3. MA-4 is deliberately independent of
+    # step 6, so all FOUR positions it can legitimately land on are named and
+    # every one of them was measured against today's live bytes. Anything else
+    # is a file nobody in this programme has read.
+    "require_md5": [
+        "52f2989ae5e68be2928e9f9cf4ca008e",
+        "c8c98ee647d9c22394b0b9d0eee95aac",
+        "cea078b9bee5db76230ab2cfbeae7740",
+        "2013a8214567fcfffae45783c0987fce",
+    ],
+    "require_md5_notes": {
+        "52f2989ae5e68be2928e9f9cf4ca008e": "181 on 21 Sep, nothing applied",
+        "c8c98ee647d9c22394b0b9d0eee95aac": "after D-1 only",
+        "cea078b9bee5db76230ab2cfbeae7740": "after step 6 only (D-1 held back)",
+        "2013a8214567fcfffae45783c0987fce": "after D-1 then step 6 - the deploy order",
+    },
     "anchors": [
         ("/*MCM_LOGOUT_PRIVILEGE_GATE_V1*/", 1),
         ("logoutPrivilegeGate: could not resolve the caller's role:", 1),

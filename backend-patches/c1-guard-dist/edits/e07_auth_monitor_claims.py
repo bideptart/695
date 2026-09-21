@@ -118,6 +118,19 @@ SPEC = {
     "service": "default-api (104.194.8.181, /var/www/prod/default-api/dist)",
     "target": "controllers/AuthController.js",
     "expected_md5": "52f2989ae5e68be2928e9f9cf4ca008e",
+    # THE BASE PIN, added in RC2 phase 3 so this half of AuthController.js
+    # refuses symmetrically with D-1's half. D-1 hard-refuses a file carrying
+    # this marker; this refuses a file that is on neither tested base. Both
+    # positions are NAMED: the deploy order is D-1 first, and the README keeps
+    # D-1 holdable, so both were measured.
+    "require_md5": [
+        "52f2989ae5e68be2928e9f9cf4ca008e",
+        "c8c98ee647d9c22394b0b9d0eee95aac",
+    ],
+    "require_md5_notes": {
+        "52f2989ae5e68be2928e9f9cf4ca008e": "181 on 21 Sep, D-1 not applied (D-1 held back)",
+        "c8c98ee647d9c22394b0b9d0eee95aac": "the same bytes after c1-settings-privilege (D-1) - the deploy order",
+    },
     "anchors": [
         ("var __awaiter = (this && this.__awaiter)", 1),
         ("verifySocketToken(request, response) {", 1),
