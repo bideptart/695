@@ -266,6 +266,31 @@ def accepted_md5s(argv):
     return tuple(EXPECTED_MD5S) + tuple(extra)
 
 
+# Flags that take a separate value. Their value is NOT a positional argument.
+VALUE_FLAGS = ("--accept-md5",)
+
+
+def positional_args(argv):
+    """The non-flag arguments, with every value-taking flag's value consumed.
+
+    Stripping only the `--flags` made `--accept-md5 <hex> <file>` read the HEX
+    as the target and abort with "not found". Flags may now come in any order.
+    """
+    out = []
+    skip = False
+    for index, arg in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        if arg in VALUE_FLAGS:
+            skip = index + 1 < len(argv)
+            continue
+        if arg.startswith("--"):
+            continue
+        out.append(arg)
+    return out
+
+
 def require_known_target(target, argv):
     """D10. Refuse a file this patch was not written for, by its bytes."""
     actual = md5_of(target)
@@ -330,7 +355,7 @@ def main():
     argv = sys.argv[1:]
     apply_it = "--apply" in argv
     roll = "--rollback" in argv
-    args = [a for a in argv if not a.startswith("--")]
+    args = positional_args(argv)
     target = args[0] if args else DEFAULT_TARGET
     if not os.path.isfile(target):
         raise SystemExit("ABORT: not found: %s" % target)

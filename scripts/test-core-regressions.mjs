@@ -106,6 +106,11 @@ try {
   for (const name of ['test_switch_policy_parity.py', 'test_patcher_contract.py']) {
     run('python3', [join(root, 'backend-patches/switch/c14-switch-policy-parity', name)]);
   }
+  /* The C4/C13 CLI trap. Both took the target as the first non-flag argument
+     and stripped flags without their values, so `--accept-md5 <hex> <file>`
+     read the HEX as the target. Drives both patchers in both argument orders
+     against today's live bytes, with a missing target as the control. */
+  run('python3', [join(root, 'backend-patches/switch/test_target_argument_order.py')]);
   // Two suites that live beside the backend change they guard rather than in
   // tests/, because they are about a patch rather than about a src/lib module.
   // They are run from the repository root, not from the scratch fixture: each
