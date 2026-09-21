@@ -291,12 +291,17 @@ export const pathsInColumn = (column: PersonColumn): (PersonPath & { key: string
  *                    records what it did. Used by admin actions that are
  *                    ALLOWED to overwrite a locked value but must not do it
  *                    silently.
- *   not-governed     the writer cannot reach a governed path at all.
- *
- * There is deliberately no fourth value. A writer that can touch a governed
- * path and has neither of the first two is the defect, not a category.
+ *   not-governed     the writer cannot reach a governed path at all, and
+ *                    `confinedTo` says which paths it does write so that claim
+ *                    is checkable rather than asserted.
+ *   unaudited        it CAN reach a governed home and has neither. This is the
+ *                    defect category and it is named rather than hidden: the
+ *                    C5 audit found one caller-id writer outside the guard, the
+ *                    sweep in `live/user-record-writers.json` found ten, and
+ *                    writing "guarded" beside nine of them would be the same
+ *                    kind of false mitigation the audit caught in the README.
  */
-export type WriterGuard = 'lock-middleware' | 'policy-read' | 'not-governed';
+export type WriterGuard = 'lock-middleware' | 'policy-read' | 'not-governed' | 'unaudited';
 
 export interface SettingWriter {
   /** How the code names it, for a test failure that points somewhere. */
@@ -357,6 +362,76 @@ export const SETTING_WRITERS: SettingWriter[] = [
     guard: 'policy-read',
     note: 'Admin action. Allowed to set the caller id, and must say so when a lock was in force.',
   },
+  /* The nine below all write `users.caller_id`, which this table now declares a
+     home of `display_number`. None of them passes the middleware and none reads
+     the policy. They are listed so the number is visible and so a TENTH one
+     cannot appear unnoticed; they are NOT fixed by this change. Six of them
+     clear the caller id because the number or the person has gone, which is a
+     different question from a person editing a locked value, and three set it
+     from a number that has just been bought or assigned. */
+  {
+    id: 'did-create-caller-id',
+    where: 'DidController.js:663',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'A newly bought number becomes the person’s caller id.',
+  },
+  {
+    id: 'did-assign-caller-id',
+    where: 'DidController.js:805',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'A number assigned to a person becomes their caller id.',
+  },
+  {
+    id: 'did-release-caller-id',
+    where: 'DidController.js:883',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'The number went away; the caller id is cleared.',
+  },
+  {
+    id: 'did-release-caller-id-2',
+    where: 'DidController.js:1091',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'The same, on the second release path.',
+  },
+  {
+    id: 'didww-own-create-caller-id',
+    where: 'DidwwControllerOwn.js:1236',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Own-number import sets the caller id.',
+  },
+  {
+    id: 'didww-own-release-caller-id',
+    where: 'DidwwControllerOwn.js:1454',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Own-number release clears it.',
+  },
+  {
+    id: 'didww-release-caller-id',
+    where: 'DidwwController.js:506',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Provider release clears it.',
+  },
+  {
+    id: 'crm-delete-caller-id',
+    where: 'CRMController.js:259',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Cleared immediately before User.destroy. The person is being deleted.',
+  },
+  {
+    id: 'person-removal',
+    where: 'DeletedUserService.js:67',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Anonymises a removed person’s row. The person is gone.',
+  },
   {
     id: 'role-starter-template',
     where: 'Add person / role change — withStarterSettings, client side',
@@ -408,9 +483,14 @@ export const SETTING_WRITERS: SettingWriter[] = [
 /**
  * Writers that can reach a governed value with nothing deciding the lock.
  *
- * Empty is the only acceptable answer. The control for this being a live check
- * rather than a tautology is in the test: flipping one writer's guard to
- * `not-governed` must make it non-empty.
+ * Two kinds end up here: anything declared `unaudited`, and anything declared
+ * `not-governed` whose own `confinedTo` paths contradict that. The second kind
+ * is what makes this a check rather than a restatement of the `guard` field —
+ * adding a `caller_id` home to the table, as D-4 did, would have moved the
+ * number-assignment writer into this list by itself.
+ *
+ * The list is expected to be non-empty and its exact contents are pinned by
+ * `tests/settings-features-test.cjs`, so a new unguarded door fails a test.
  */
 export const unguardedWriters = (writers: SettingWriter[] = SETTING_WRITERS): string[] => {
   const homes = new Set<string>();
@@ -431,7 +511,7 @@ export const unguardedWriters = (writers: SettingWriter[] = SETTING_WRITERS): st
   };
 
   return writers
-    .filter((writer) => writer.guard === 'not-governed')
+    .filter((writer) => writer.guard === 'unaudited' || writer.guard === 'not-governed')
     .filter((writer) => {
       /* No `confinedTo` means nobody has checked what it writes. That is not a
          clearance, so the whole column counts as reachable. */
