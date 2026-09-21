@@ -451,7 +451,7 @@ end
 --------
 
 function curl(cmd)
-    local curlcmd = "/etc/freeswitch/scripts/curl -H 'Authorization: Bearer YWRtaW46c29tZVN1cGVyU2VjcmV0' '" .. cmd .. "'";
+    local curlcmd = "/etc/freeswitch/scripts/curl -H 'Authorization: Bearer REDACTED_ROTATE_ON_181_BEARR' '" .. cmd .. "'";
     freeswitch.consoleLog("notice", "LINE ["..debug.getinfo(1).currentline.."] curlcmd=>"..curlcmd.."\n");
     local handle = io.popen(curlcmd);
     local result = handle:read("*a");
