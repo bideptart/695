@@ -20,6 +20,7 @@ export default tseslint.config(
       // the parser knows about, so linting them only ever produced parse errors.
       '.claude/**',
       'backend-patches/**',
+      'docs/**',
       'ops/**',
       'scripts/**',
       'tests/**',
@@ -64,6 +65,17 @@ export default tseslint.config(
       ],
       '@typescript-eslint/ban-ts-comment': 'error',
       'unused-imports/no-unused-imports': 'error',
+    },
+  },
+  {
+    /* Tests, tool configs and the browser journeys are real source and are
+       linted - but no tsconfig project lists them, so type-aware parsing can
+       only ever report "file not found in any of the provided project(s)".
+       That one config gap was 81 of the 89 errors that kept lint report-only. */
+    files: ['**/*.test.{ts,tsx}', 'vitest.config.ts', 'playwright.config.ts', 'e2e/**/*.ts'],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node },
+      parserOptions: { project: false, projectService: false },
     },
   },
   {

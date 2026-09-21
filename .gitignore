@@ -19,7 +19,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-package-lock.json
+# package-lock.json is COMMITTED since 21 Sep: `npm ci` cannot run without it
 .env
 # Compiled Python bytecode. Two .pyc files under backend-patches/ were tracked
 # by accident, so every run of those services dirtied the working tree with an
@@ -60,3 +60,9 @@ dist.addons-bak*/
 # Local Claude settings, same reasoning as .claude/settings.json above:
 # live-managed and accumulates local command text.
 .claude/settings.local.json
+
+# Playwright output. Reproducible, and the traces are large.
+test-results/
+playwright-report/
+blob-report/
+.playwright/

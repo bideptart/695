@@ -11,7 +11,6 @@ import { upsertCustomRole, userRolesList } from '@/services/api';
 import SelectRole from './select-role';
 import { extractPlanFeatures, useCompanyFeatures } from '@/hooks/rbac';
 import { withWorkdayGroup } from '@/lib/workday-permissions';
-import Loader from '@/components/custom/loader';
 import { handleAlert, sanitizePlainTextInput } from '@/lib/utils';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
 import { BLANK_PARENT, systemRoleUuid } from './role-presets';
@@ -161,7 +160,6 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
               preset picker fills itself in the moment the roles arrive. Holding
               the whole form behind that one request meant a spinner where the
               form should be, for as long as it took. */}
-          {true ? (
             <div className="flex h-full min-h-0 w-full flex-col justify-between gap-4">
               <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
                 <SelectRole
@@ -232,11 +230,6 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
                 )}
               </div>
             </div>
-          ) : (
-            <div className="flex flex-col justify-center items-center gap-2 h-[calc(100%_-_45px)] w-full mx-auto">
-              <Loader variant="blue" />
-            </div>
-          )}
         </form>
       </FormProvider>
     </>
