@@ -66,8 +66,69 @@ configuration, and nothing changes for it.
 
 | File | |
 |---|---|
-| `routing_options.py` | the resolver, for the dialplan generator |
+| `routing_options.py` | the resolver, installed beside the dialplan |
 | `test_routing_options.py` | 17 cases, run against the **real** `business_hours_state` lifted out of the live dialplan with `ast` |
+| `patch_routing_options.py` | the generator edit, five anchors, `--check` by default |
+| `test_generator_routing_options.py` | **57 cases**, running the real `build_inbound_dialplan` before and after |
+
+## The generator edit
+
+One decision, placed above every terminal route-type branch, so all five route
+types a number can carry — EXTENSION, DEPARTMENT, QUEUE, IVR, PHONE — are
+governed by one rule instead of five copies of it. It finds the object the call
+is heading into (a group from `ring_groups`, a queue from Mongo, or the office
+that owns the number), judges `open` or `closed` with `business_hours_state`,
+takes the matching half of `routing_options`, and rewrites `route_type` /
+`route_value` the same way every other reroute in this file already does.
+
+A configuration that rings several operators routes to a new `OPERATORS` branch
+which reuses `department_bridge_target`, so the ring strategy, the desk phones
+and the browser phones behave exactly as a Group's do.
+
+**A fallback is never silence.** When the configuration in force names no
+fallback, the caller lands in that object's own mailbox — the group's
+extension, the queue's extension, or the extension the number points at.
+
+It logs one line per decision:
+`routing-config resolved object=<type>:<id> state=open|closed reason=hours|holiday`,
+and a second naming the destination when the route is actually rewritten.
+
+**AI-routed numbers are not covered** — the `AI` branch returns above this
+decision. That is 1 of the 47 live numbers.
+
+### Verified on 215, against a byte-identical copy of 181's file
+
+```
+python3 test_generator_routing_options.py <clean copy of dialplan_service.py>
+  57 passed, 0 failed
+```
+
+The test imports `dialplan_service.py` **itself**, with a stub layer in place of
+the database, and calls `build_inbound_dialplan`. Two things are asserted:
+
+* **the regression control, and it is the one that protects live calls** — with
+  no `routing_options` saved, the XML from the patched generator is
+  **byte-for-byte identical** to the XML from the unpatched one, for all five
+  route types. Both runs use the same stubs, so this comparison is valid
+  whatever the stubs do.
+* with a configuration saved, the destination outside the hours differs from
+  the destination inside them, a holiday at midday produces the closed one, the
+  configured operators are rung when closed, the configured menu plays when
+  open, and exactly one decision line is logged each time.
+
+Patcher lifecycle, all exercised:
+
+```
+python3 patch_routing_options.py <copy>              # CHECK OK, writes nothing, 5 anchors
+python3 patch_routing_options.py <copy> --apply      # APPLIED, backup + module installed
+python3 patch_routing_options.py <copy> --apply      # ALREADY APPLIED, md5 unchanged
+python3 patch_routing_options.py <copy> --rollback   # md5 back to 390acb43…, module removed
+python3 patch_routing_options.py <a junk file>       # ABORT: not the dialplan this patch was written for
+```
+
+**It stacks with `c4-office-hours-resolved` in either order**, and both orders
+produce the same final md5 `5f7bce7c7988dce71a77633bac523265`; rolling both back
+returns the file to `390acb4386a1696ad8fb7ade24bd4449`.
 
 The module deliberately holds **no clock of its own**. `business_hours_state`
 in `dialplan_service.py` already owns every hours rule — holidays beating the
