@@ -140,6 +140,128 @@ which the project's rules require. Those are not defects.
 | F7 | `npx playwright test --project=mocked` | 16 passed | exit 0, **16 passed (1.6m)**, 0 skipped. Includes two named CONTROL tests | CONFIRMED |
 | F8 | `bash scripts/scan-for-secrets.sh` | clean | exit 0. Runs three positive controls of its own (planted private key / bearer / cloud key, all found). "none new" on all three; one ALLOWLISTED still-OPEN hit — see D-A5 | CONFIRMED (with D-A5 outstanding) |
 
+## 2. The chain proof against the live copies, and the script attacked
+
+**Host identity established behaviourally, not by alias.** `ssh mcm-api-new` →
+`hostname -I` = `104.194.8.181`. `hostname` alone returns the generic `reliablesite`, which is
+why the IP was taken. All 181 work was `md5sum`, `stat`, `grep`, `systemctl show`; nothing was
+written and nothing was left behind.
+
+### L1 — re-hash of 30 live files vs the dated manifests: CONFIRMED, zero drift
+
+Sample spanned default-api (23 files: controllers, routers, services, middlewares, helpers,
+models), tenant-api (3), crm-integration-api (1), socket-api (1), esl-manager (1),
+fs-xml-api/`dialplan_service.py` (1). Compared against
+`backend-patches/live-bytes-181/20260921T1806Z/MD5SUMS` and `.../20260921T1830Z/MD5SUMS`.
+
+**31 of 31 matched. 0 moved.** No pin in this release would now refuse. This includes the files
+touched by the other session today — `socket-api/dist/src/index.js` `93518945…` and
+`esl-manager/lib/index.js` `1d1c58dc…` both still match the 18:06 read, and
+`fs-xml-api/dialplan_service.py` `22be9170…` likewise, so the 12:59–14:03 patching all
+pre-dates the dated reads. Comparison was by md5 only; service **start times** were read
+(`esl-manager` ActiveEnterTimestamp 2026-09-21 14:03:32, `fs-xml-api` 14:02:33) and **no pid was
+used anywhere**.
+
+- Control A (absence): `md5sum /var/www/prod/default-api/dist/services/__mcm-audit-no-such-file.js`
+  → "No such file or directory". The absence check can report absence.
+- Control B (presence): `md5sum /var/www/prod/default-api/dist/app.js` → `7d4da60a1866599cf12648bddf215aa6`,
+  which is line 1 of the 18:30 closure manifest. The path and the hash agree.
+- Control C (absent by design): `services/settingsResolver.js` and `services/voicemailRetentionRules.js`
+  are **still ABSENT on 181**, exactly as the manifests record. C5 and C10 are genuinely not deployed.
+- `models/DIDNumber.js` live = `c090b57dc8d88dda3e1841aaae17f295`, which is the value
+  `prove-deploy-chains.sh:189` pins for C7's pre-flight. Still good.
+
+### L2 — corrupt ONE patcher's pin: the script catches it, but noisily
+
+Scratch copy of `backend-patches/` + `scripts/`;
+`c10-voicemail-levels/patchers/patch_default_api_retention_sweep.py:97` changed from
+`KNOWN_MD5 = "a5a6899d…"` to `"deadbeef…"`. Run → **exit 1**, `checks passed: 202, checks
+failed: 31`, and it does name the culprit:
+
+```
+FAIL  c10 retention sweep: exit 0        expected 0, got 3
+FAIL  c10 retention sweep: changed the bytes   the file did not move
+```
+
+CONFIRMED that a wrong pin is caught and that the patcher writes nothing (exit 3, file did not
+move). **Caveat worth saying:** the script does not stop at the first failure, so one corrupted
+pin produced **31 failures across eight unrelated packages plus 5 broken rollbacks**. On deploy
+day that reads as "everything is broken" rather than "one pin is stale". Not a defect in
+correctness; a defect in diagnosability.
+
+### L3 — reorder two packages: the ORDERING refusal works exactly as documented
+
+Scratch copy with `e13 tenant-report-permission` moved ahead of `cc-authz queue-scope guard`
+(both write `routers/tenantRoute.js`). Run → **exit 1**, 222 passed / 11 failed, and the
+patcher's own log says:
+
+```
+REFUSED routers/tenantRoute.js: md5 e1edd175… is in none of the positions this
+         patcher knows, and the file already carries:
+           MCM_REPORT_PERMISSION_V1  written by c1-guard-dist e13 tenant-report-permission
+         This is an ORDERING mistake, not a stale patcher. That
+         package goes AFTER this one. Roll it back, run this, then
+         run it again. Do NOT regenerate this patcher.
+```
+
+Exit **3**, PHASE ONE checked all six targets before writing any, and nothing moved. It names
+the marker, the package that wrote it, and the remedy. CONFIRMED.
+
+### D-A9 (P1) the chain script relocates its entire replica to `/` when `mktemp` fails
+
+`scripts/prove-deploy-chains.sh:36`
+
+```
+WORK="${1:-$(mktemp -d -t prove-chains-XXXXXX)}"
+```
+
+`set -u` does not protect this: a failed command substitution yields an **empty string**, not an
+unset variable. There is no check that `mktemp` succeeded. Then:
+
+- line 57 `rm -rf "$WORK"` → `rm -rf ""`
+- line 58 `mkdir -p "$WORK" "$LOGS" "$R" "$ORIG" "$MLWORK"` → `mkdir -p "" /logs /tree /original /module-load`
+
+**I reproduced this by accident and then verified it deliberately.** Running with `TMPDIR`
+pointing at a directory that did not exist, the script printed
+`mktemp: failed to create directory via template …`, then `mkdir: cannot create directory ''`,
+**and carried on**, creating at the filesystem root of host 215:
+
+```
+/logs /tree /original /module-load /foreign /refusal-control /c12-closure
+/rollback-plan.sh /before.snap /after.snap /c4.log /c13.log /c14.log
+/c10-apply.log /c10-apply2.log /c10-check.log /c10-rb.log /x.pyc
+/dialplan_service.py  /dialplan_service.py.bak-c13routing-20260921-211339
+/dialplan_service.py.bak-officehours-c4-20260921-211339
+/routing_options.py.bak-c13routing.installed
+```
+
+`/tree` held **733 unpacked live-byte files**. The switch sub-runner
+(`c10-voicemail-levels/exercise/run-switch-chain.sh`) inherited the same empty work dir and wrote
+a further 10 files including a patched `dialplan_service.py` and its backups. **The run still
+reported 202 checks passed.**
+
+The script's own header, lines 8–9, claims: *"It contacts no host, installs nothing and restarts
+nothing. Every byte it touches is under a throwaway directory."* That last sentence is false in
+this condition.
+
+Severity P1 rather than P0: it writes only to `/`, never to `/var/www` or any live path, so it
+cannot damage the platform. But it is run as root on deploy day, a bad or full `TMPDIR` is an
+ordinary condition, and `rm -rf "$WORK"` on an unvalidated variable is one edit away from being
+much worse.
+
+**Control:** re-run with an explicit work directory (`prove-deploy-chains.sh <dir>`, the
+supported second form) → **nothing whatsoever was created outside that directory**
+(`find / -maxdepth 1 -newermt …` empty; the source tree's `git status --porcelain` clean). So
+containment is correct whenever `WORK` is non-empty; the defect is purely the missing guard.
+
+### SCOPE DRIFT — declared
+
+I created that root-level mess on host 215 and I deleted it: `rm -rf` of the 22 paths listed
+above, verified afterwards by `find / -maxdepth 1 -newermt '2026-09-21 21:10'` returning only
+`/root` and `/tmp` (both pre-existing, mtime-touched). This was cleanup of my own test's
+side-effect on a build host, **not** a change to any product file, patch or config. No file in
+the repository was edited. D-A9 is left OPEN, where an outside check would leave it.
+
 ## 7. Repo hygiene
 
 | # | Check | Result | Control | State |
