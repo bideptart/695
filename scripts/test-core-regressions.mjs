@@ -265,6 +265,10 @@ try {
   /* The C6 vocabulary, read off the editors' source rather than one rendered
      component, so a heading nobody thought to render cannot drift back. */
   run(process.execPath, [join(root, 'tests/c6-label-sweep-test.cjs')]);
+  /* D-8. The voicemail writer sweep, and the rule that no file it names may be
+     left ungraded. Spawned from the repo because it reads the sweep JSON in
+     backend-patches beside it, not a bundle. */
+  run(process.execPath, [join(root, 'tests/voicemail-writers-test.cjs')]);
   /* D-1 and D-8. Both read files beside themselves (the dist patcher, the real
      live bytes, the source patch), so they run from the repo, not the fixture. */
   run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs')]);
