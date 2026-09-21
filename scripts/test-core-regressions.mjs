@@ -118,6 +118,12 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* src/lib/c12-api.ts: the probe's status map, and the envelope every C12
+     screen reads its answer out of. Spawned rather than bundled because it
+     needs @/services/api aliased to a stub. It found the shipped readers
+     unwrapping one level too few, which returned undefined for every field
+     with no error anywhere. */
+  run(process.execPath, [join(root, 'tests/c12-api-test.cjs')]);
   /* The two C12 switch packages, run as the switch would import them. They are
      Python, so they cannot be bundled into the fixture above; they are spawned
      from the repository root and import nothing but their own module. Both

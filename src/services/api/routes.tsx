@@ -1107,6 +1107,38 @@ export const routes = {
     METHOD: 'GET',
     URL: '/api/c12/people/by-manager',
   },
+  C12_PEOPLE_SEARCH: {
+    METHOD: 'GET',
+    URL: '/api/c12/people/search',
+  },
+  C12_EXTENSION_SET: {
+    METHOD: 'PUT',
+    URL: '/api/c12/extension/:user_uuid',
+  },
+  C12_EXTENSION_POOL_GET: {
+    METHOD: 'GET',
+    URL: '/api/c12/extension/pool',
+  },
+  C12_OFFICE_RANGE_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/c12/office/:site_uuid/extension-range',
+  },
+  C12_OFFICE_MAKE_DEFAULT: {
+    METHOD: 'POST',
+    URL: '/api/c12/office/:site_uuid/make-default',
+  },
+  C12_CONTACT_CENTRE_LICENCES: {
+    METHOD: 'GET',
+    URL: '/api/c12/contact-centre/licences',
+  },
+  C12_CONTACT_CENTRE_CHECK_ROSTER: {
+    METHOD: 'POST',
+    URL: '/api/c12/contact-centre/check-roster',
+  },
+  C12_ROOMS: {
+    METHOD: 'GET',
+    URL: '/api/c12/rooms',
+  },
   /* The server's configuration-change log (people, roles, numbers, sites, desk
      phones, recording access). Administrators only. */
   AUDIT_LOG_LIST: {
