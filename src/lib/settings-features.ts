@@ -338,7 +338,7 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     'emailing a copy of a voicemail',
     ['company', 'office', 'person'],
     'voicemail_pin',
-    [{ column: 'settings', path: 'voicemail_notify' }],
+    [inSettings('voicemail_notify')],
     {
       /* `voicemail_notify` is a key of its own rather than a field inside
          `voicemail_pin`, and deliberately so: that block is copied wholesale
@@ -372,7 +372,7 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     'the written copy of a voicemail',
     ['company', 'office', 'person'],
     'voicemail_pin',
-    [{ column: 'settings', path: 'voicemail_pin.voicemail_to_text' }],
+    [inSettings('voicemail_pin.voicemail_to_text')],
     {
       /* FOUR WRITERS, not three. Besides the two save endpoints and the office
          policy, `newUserSeeds.js` writes this onto a NEW person from the
@@ -423,7 +423,7 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     'how long a voicemail is kept',
     ['company', 'office', 'person'],
     'voicemail_pin',
-    [{ column: 'settings', path: 'voicemail_pin.retention' }],
+    [inSettings('voicemail_pin.retention')],
     {
       /* THE LIVE HOME IS UNDER `company_policies`, and it is the only one
          anything reads today: RetentionSweepService.js:90 and :116 on 181. The

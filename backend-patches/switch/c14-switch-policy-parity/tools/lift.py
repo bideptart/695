@@ -13,8 +13,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(PACKAGE)))
 
-LIVE_ROUTER = os.path.join(
-    REPO, "backend-patches", "c10-voicemail-levels", "live", "dialplan_service.py")
+# THIS package's own copy of the live bytes, not C10's. C10's copy is the
+# 20 September file (md5 390acb43…) and the live router moved on at 14:02 UTC on
+# 21 September when another session applied three unrelated patches. Reading
+# another lane's `live/` would have meant testing against a file that is no
+# longer on the switch.
+LIVE_ROUTER = os.path.join(PACKAGE, "live", "dialplan_service.py")
 
 
 def live_source():

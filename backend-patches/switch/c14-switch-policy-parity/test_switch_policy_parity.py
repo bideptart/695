@@ -5,9 +5,10 @@ Every function under test is LIFTED OUT OF THE REAL ROUTER FILE with `ast` and
 executed. Nothing here is a transcription of the dialplan; a transcription is a
 second opinion, not a proof.
 
-The file it is lifted from is built in a temporary directory by running the four
-patchers in the deploy order this package documents — C10, then C4, then C13,
-then this one — so what is tested is the stack as it would be installed.
+The file it is lifted from is THIS package's own copy of the live bytes, read
+off 181 at 14:14 UTC on 21 September 2026, with C4, then C13, then this package
+applied to it in a temporary directory — the deploy order README.md documents,
+so what is tested is the stack as it would be installed.
 
 EVERY TEST HAS A CONTROL. The controls are the point:
 
@@ -64,10 +65,13 @@ def eq(name, actual, expected):
 # --------------------------------------------------------------------------
 
 def build_stack(root):
-    """C10 -> C4 -> C13 -> C14, in the order README.md documents, and the md5
-    each step produces. Returns the list of (step, md5)."""
-    shutil.copy2(os.path.join(C10, "live", "dialplan_service.py"),
-                 os.path.join(root, "dialplan_service.py"))
+    """C4 -> C13 -> C14 against THIS package's copy of the live bytes, in the
+    order README.md documents, and the md5 each step produces.
+
+    C10's group-mailbox patcher is deliberately NOT in this chain: it pins the
+    20 September md5 and has no --accept-md5, so on today's live bytes it exits
+    3. That refusal is asserted below rather than worked around."""
+    shutil.copy2(lift.LIVE_ROUTER, os.path.join(root, "dialplan_service.py"))
     target = os.path.join(root, "dialplan_service.py")
     steps = []
 
@@ -78,8 +82,6 @@ def build_stack(root):
 
     steps.append(("live", md5()))
     runs = [
-        ("C10", [os.path.join(C10, "patchers", "patch_fs_xml_api_group_mailbox.py"),
-                 "--root", root, "--apply"]),
         ("C4", [os.path.join(C4, "patch_office_hours_resolved.py"), target,
                 "--apply", "--accept-md5", None]),
         ("C13", [os.path.join(C13, "patch_routing_options.py"), target,
@@ -108,10 +110,38 @@ finally:
 LIVE = lift.live_source()
 EDIT1 = lift.edit1_only(LIVE)
 
-ok("0 · the stack builds and every patcher exits 0", len(STEPS) == 5,
+ok("0 · the stack builds and every patcher exits 0", len(STEPS) == 4,
    "steps: %s" % (STEPS,))
-eq("0 · the live copy is the md5 read off 181", STEPS[0][1],
-   "390acb4386a1696ad8fb7ade24bd4449")
+eq("0 · the live copy is the md5 read off 181 at 14:14 UTC on 21 Sep", STEPS[0][1],
+   "22be917025c0fb7b5d84f815a3f76630")
+
+# THE FINDING, asserted rather than described: C10's switch patcher cannot be
+# applied to today's live bytes at all, and the reason is its md5 pin and
+# nothing else. If this ever passes the other way, C10 has been re-pinned and
+# this package's own pin must be re-cut with it.
+C10_PATCHER = os.path.join(C10, "patchers", "patch_fs_xml_api_group_mailbox.py")
+_c10_probe = tempfile.mkdtemp(prefix="c14-c10-probe-")
+try:
+    shutil.copy2(lift.LIVE_ROUTER, os.path.join(_c10_probe, "dialplan_service.py"))
+    _c10 = subprocess.run([sys.executable, C10_PATCHER, "--root", _c10_probe],
+                          capture_output=True, text=True)
+    eq("0 · C10's group-mailbox patcher REFUSES today's live bytes (exit 3)",
+       _c10.returncode, 3)
+finally:
+    shutil.rmtree(_c10_probe, ignore_errors=True)
+
+# THE CONTROL for that refusal: every one of C10's anchors still occurs exactly
+# once in today's bytes. So it is the pin that blocks it, not a collision with
+# the three foreign edits — which is the difference between "re-pin one line"
+# and "re-cut the whole patch".
+import importlib.util as _ilu  # noqa: E402
+
+_c10_spec = _ilu.spec_from_file_location("c10_patcher", C10_PATCHER)
+_c10_mod = _ilu.module_from_spec(_c10_spec)
+_c10_spec.loader.exec_module(_c10_mod)
+eq("0 · control · and every C10 anchor still occurs exactly once in those bytes",
+   [LIVE.count(old) for _name, old, _new in _c10_mod.EDITS],
+   [1 for _ in _c10_mod.EDITS])
 
 
 # --------------------------------------------------------------------------
@@ -380,8 +410,7 @@ with open(os.path.join(SCRATCH, "dialplan_service.py"), encoding="utf-8") as han
 # Rebuild the same stack WITHOUT C14, for the control.
 CONTROL = tempfile.mkdtemp(prefix="c14-control-")
 try:
-    shutil.copy2(os.path.join(C10, "live", "dialplan_service.py"),
-                 os.path.join(CONTROL, "dialplan_service.py"))
+    shutil.copy2(lift.LIVE_ROUTER, os.path.join(CONTROL, "dialplan_service.py"))
     import hashlib
 
     def _md5(path):
@@ -389,9 +418,6 @@ try:
             return hashlib.md5(handle.read()).hexdigest()
 
     ctl = os.path.join(CONTROL, "dialplan_service.py")
-    subprocess.run([sys.executable,
-                    os.path.join(C10, "patchers", "patch_fs_xml_api_group_mailbox.py"),
-                    "--root", CONTROL, "--apply"], capture_output=True, text=True, check=True)
     subprocess.run([sys.executable, os.path.join(C4, "patch_office_hours_resolved.py"),
                     ctl, "--apply", "--accept-md5", _md5(ctl)],
                    capture_output=True, text=True, check=True)

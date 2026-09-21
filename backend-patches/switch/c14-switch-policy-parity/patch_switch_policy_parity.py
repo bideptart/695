@@ -53,18 +53,39 @@ MARKER = "MCM_C14_SWITCH_POLICY_PARITY"
 DEFAULT_ROOT = "/opt/fs-xml-api-1.2.5"
 ROUTER = "dialplan_service.py"
 
-# The markers this patch stacks on. Each is checked by name, because an md5
-# says WHICH file and a marker says WHICH CHANGE.
+# The markers this patch REQUIRES, checked by name, because an md5 says WHICH
+# file and a marker says WHICH CHANGE.
+#
+#   C4   edit 2 reads the office through the policy path C4 makes work, and
+#        edit 4's holiday judgement rides on the office clock C4 installs.
+#   C13  edit 4 MOVES the AI branch below C13's decision. Without that decision
+#        in the file there is nothing to move it below and the edit is a no-op
+#        dressed up as a change.
 REQUIRED_MARKERS = (
-    ("MCM_C10_GROUP_MAILBOX", "backend-patches/c10-voicemail-levels (group mailbox)"),
     ("MCM_C4_OFFICE_HOURS", "backend-patches/switch/c4-office-hours-resolved"),
     ("MCM_C13_ROUTING_OPTIONS", "backend-patches/switch/c13-open-closed-routing"),
 )
 
-# dialplan_service.py with C10, C4 and C13 applied in that order, computed on
-# 215 from the live bytes (390acb4386a1696ad8fb7ade24bd4449, read off 181 on
-# 21 September 2026). See the chain table in README.md.
-KNOWN_MD5 = "1175705047e00f56578c3d59eecd3129"
+# ADVISORY, not required. Edit 3 puts a `voicemail` key on the department record
+# and nothing reads it until C10's group_mailbox lands, so with C10 absent the
+# edit is byte-identical to today's behaviour rather than wrong. C10's own
+# patcher pins a dialplan md5 that no longer exists on 181 and has no
+# --accept-md5, so it CANNOT be applied today at all; gating this package on it
+# would block a change that does not depend on it.
+ADVISORY_MARKERS = (
+    ("MCM_C10_GROUP_MAILBOX", "backend-patches/c10-voicemail-levels (group mailbox)"),
+)
+
+# dialplan_service.py with C4 then C13 applied, computed on 215 from the live
+# bytes read off 181 at 14:14 UTC on 21 September 2026
+# (22be917025c0fb7b5d84f815a3f76630, 310,231 bytes, mtime 14:02:59).
+#
+# ONE md5, not a set: there is exactly one reachable predecessor state today.
+# **It is expected to be re-cut.** Another session patched this file three times
+# on 21 September alone, so the live bytes move faster than any pin. Re-read the
+# file on the day of deploy, re-run the chain in README.md §1, and name the hash
+# the previous step PRINTED with --accept-md5.
+KNOWN_MD5 = "4fee636692391c4be50af1f1d128ca4d"
 
 # The md5s a rollback may restore: the file this patcher replaced.
 KNOWN_GOOD_MD5S = (KNOWN_MD5,)
@@ -402,11 +423,17 @@ def main(argv=None):
         """Exit 3: a stack this patch was not written to sit on is the same
         class of answer as a foreign file, and a deploy script must be able to
         tell it from a crash without reading English."""
-        print("\nREFUSING: this patch stacks on three others and they are not all here.")
+        print("\nREFUSING: this patch stacks on others and they are not all here.")
         for marker, package in absent:
             print("  missing %-24s from %s" % (marker, package))
         print("Apply them in the order in README.md, then run this again.")
         return 3
+
+    for marker, package in ADVISORY_MARKERS:
+        if marker not in current:
+            print("\nnote: %s is absent (%s)." % (marker, package))
+            print("      Edit 3 still applies and is byte-identical to today's routing\n"
+                  "      without it — nothing reads the key it adds until C10 lands.")
 
     if current_md5 != KNOWN_MD5 and current_md5 != (args.accept_md5 or ""):
         print(

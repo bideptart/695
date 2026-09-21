@@ -87,7 +87,16 @@ const COMPARES = ['material', 'leaf', 'slot'];
 
 FEATURE_KEYS.forEach((key) => {
   const feature = SETTING_FEATURES[key];
-  ok(`${key}: has at least one home`, feature.personPaths.length > 0);
+  /* A feature with no PERSON level has no person home, and that is the correct
+     answer rather than an omission. `voicemail_pin_policy` is the case: the
+     admin sets the RULE and the person sets the PIN, so a person holding their
+     own minimum length would be no minimum at all. Every feature a person CAN
+     hold still has to say where it lands. */
+  if (feature.levels.includes('person')) {
+    ok(`${key}: has at least one home`, feature.personPaths.length > 0);
+  } else {
+    ok(`${key}: has no person level, so no person home`, feature.personPaths.length === 0);
+  }
   feature.personPaths.forEach((home) => {
     ok(`${key}: ${home.column} is a real column`, COLUMNS.includes(home.column));
     ok(`${key}: ${home.column}:${home.path} has a known comparison`, COMPARES.includes(home.compare));

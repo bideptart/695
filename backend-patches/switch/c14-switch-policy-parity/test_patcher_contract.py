@@ -10,7 +10,7 @@ WHAT THIS PROVES
   4. `--rollback` restores it, verifies the BACKUP's md5 before a byte moves and
      the RESTORED md5 after, and the marker it removes is the marker it wrote
   5. a foreign file is refused with exit code **3**, not 1
-  6. a chained file MISSING one of the three markers it stacks on is refused
+  6. a chained file MISSING one of the two markers it stacks on is refused
      with exit 3 — with a control that the same file WITH them is accepted
   7. the patched result compiles (`py_compile`)
   8. the change is really there, with a control that would have caught a
@@ -84,14 +84,17 @@ def run(root, *flags):
         capture_output=True, text=True)
 
 
+LIVE = os.path.join(HERE, "live", "dialplan_service.py")
+
+
 def chained_root():
-    """C10 -> C4 -> C13 against a local copy of the live bytes."""
+    """C4 -> C13 against THIS package's copy of the live bytes (read off 181 at
+    14:14 UTC on 21 Sep). C10 is not in the chain: its patcher pins the
+    20 September md5 and has no --accept-md5, so it refuses these bytes."""
     root = tempfile.mkdtemp(prefix="c14-contract-")
     target = os.path.join(root, "dialplan_service.py")
-    shutil.copy2(os.path.join(C10, "live", "dialplan_service.py"), target)
+    shutil.copy2(LIVE, target)
     steps = [
-        [os.path.join(C10, "patchers", "patch_fs_xml_api_group_mailbox.py"),
-         "--root", root, "--apply"],
         [os.path.join(C4, "patch_office_hours_resolved.py"), target, "--apply", "--accept-md5"],
         [os.path.join(C13, "patch_routing_options.py"), target, "--apply", "--accept-md5"],
     ]
@@ -114,7 +117,7 @@ root, target = chained_root()
 try:
     live_md5 = md5_of(target)
     eq("0 · the chained file is the md5 this patcher pins", live_md5,
-       "1175705047e00f56578c3d59eecd3129")
+       "4fee636692391c4be50af1f1d128ca4d")
 
     # 1 · --check is the default and writes nothing, anywhere.
     before = snapshot(root)
@@ -143,7 +146,7 @@ try:
     finally:
         shutil.rmtree(stripped, ignore_errors=True)
     # CONTROL for 6: the same file WITH the markers is accepted.
-    eq("6 · control · the same file with all three markers is accepted",
+    eq("6 · control · the same file with both markers is accepted",
        run(root).returncode, 0)
 
     # 5 · a foreign file is refused with exit 3, not 1.
@@ -152,12 +155,12 @@ try:
         other = os.path.join(foreign, "dialplan_service.py")
         with open(other, "w", encoding="utf-8") as handle:
             handle.write("# not the dialplan\n"
-                         "MCM_C10_GROUP_MAILBOX MCM_C4_OFFICE_HOURS MCM_C13_ROUTING_OPTIONS\n")
+                         "MCM_C4_OFFICE_HOURS MCM_C13_ROUTING_OPTIONS\n")
         stranger = run(foreign)
         eq("5 · a foreign file is refused with exit 3", stranger.returncode, 3)
         eq("5 · and is left untouched", md5_of(other),
            hashlib.md5(b"# not the dialplan\n"
-                       b"MCM_C10_GROUP_MAILBOX MCM_C4_OFFICE_HOURS MCM_C13_ROUTING_OPTIONS\n"
+                       b"MCM_C4_OFFICE_HOURS MCM_C13_ROUTING_OPTIONS\n"
                        ).hexdigest())
     finally:
         shutil.rmtree(foreign, ignore_errors=True)
@@ -203,14 +206,19 @@ try:
     with open(target, encoding="utf-8") as handle:
         restored = handle.read()
     ok("4 · and the marker it removed is the marker it wrote", MARKER not in restored)
-    ok("4 · and the three it stacks on are still there",
-       all(m in restored for m in ("MCM_C10_GROUP_MAILBOX", "MCM_C4_OFFICE_HOURS",
-                                   "MCM_C13_ROUTING_OPTIONS")))
+    ok("4 · and the two it stacks on are still there",
+       all(m in restored for m in ("MCM_C4_OFFICE_HOURS", "MCM_C13_ROUTING_OPTIONS")))
 
     # 4 · PHASE ONE, proved: a backup that is NOT the file this patcher replaced
     # is refused before a byte moves.
+    # Exactly one backup, so "the newest" and "the one we tampered with" cannot
+    # be two different files — the rollback restores the newest by name.
+    for name in os.listdir(root):
+        if name.startswith("dialplan_service.py.bak-c14-"):
+            os.remove(os.path.join(root, name))
     run(root, "--apply")
-    bad = [n for n in os.listdir(root) if n.startswith("dialplan_service.py.bak-c14-")][0]
+    bad = sorted(n for n in os.listdir(root)
+                 if n.startswith("dialplan_service.py.bak-c14-"))[-1]
     with open(os.path.join(root, bad), "a", encoding="utf-8") as handle:
         handle.write("\n# tampered\n")
     tampered_md5 = md5_of(target)

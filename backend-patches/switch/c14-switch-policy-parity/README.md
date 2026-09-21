@@ -5,72 +5,120 @@ restarted or run on any live host. No call has been placed. Deploy is not
 approved.**
 
 Target: `/opt/fs-xml-api-1.2.5/dialplan_service.py` on **181**
-(`ssh mcm-api-new`, 104.194.8.181). Read read-only on 21 September 2026:
+(`ssh mcm-api-new`, 104.194.8.181).
+
+## 0. THE LIVE FILE MOVED WHILE THIS WAS BEING BUILT — read this first
+
+This package was started against the 20 September file, md5
+`390acb4386a1696ad8fb7ade24bd4449`. At **14:02 UTC on 21 September 2026**
+another session, **not part of this programme**, applied three unrelated patches
+to the same file and restarted `fs-xml-api`. Everything below is re-based on
+what is actually there now, read read-only at 14:14 UTC:
 
 | | |
 |---|---|
-| md5 | `390acb4386a1696ad8fb7ade24bd4449` |
-| size / mtime | 301,621 bytes, 2026-09-20 06:08:29 UTC |
-| running process | pid 3104258, started Sun 20 Sep 06:10:36 — **newer than the file, so the running code IS the file on disk** |
+| md5 | **`22be917025c0fb7b5d84f815a3f76630`** |
+| size / lines | 310,231 bytes, 6,944 lines |
+| mtime | 2026-09-21 14:02:59 UTC |
+| running process | pid **714473**, started Mon 21 Sep **14:02:32** UTC |
 
-**The switch has no source repository.** `mcm-repos/fs-xml-api` is a different,
-dead Go program. The rescued copy under
-`backend-patches/default-api/rescued-dist-only-source/fs-xml-api/` **is** the
-source, and it is byte-identical to `backend-patches/c10-voicemail-levels/live/
-dialplan_service.py`, which every patcher and test in this package reads.
+**The process is 27 seconds OLDER than the file.** So the last of the three
+edits — `vmemail` — is on disk and is **not** in the running process. Recorded,
+not acted on: nothing in this lane restarts anything.
+
+A byte-exact copy is checked in at `live/dialplan_service.py` with its md5 in
+`live/MD5SUMS`, and every patcher and test in this package reads **that** copy
+rather than another lane's, which is still the 20 September file.
+
+### The three foreign edits, and what they touched
+
+Backups they left beside the live file: `.bak-xferloopback-20260921-125902`
+(301,621 B — the 20 Sep file), `.bak-dialledxfer-20260921-140220` (304,165 B),
+`.bak-vmemail-20260921-140251` (305,969 B). A `diff` of the 20 Sep file against
+today's is **192 added lines and 3 removed**, in six hunks:
+
+| Edit | What it added |
+|---|---|
+| `xferloopback` | `is_outside_leg()`, `outside_caller_transfer_hop()` |
+| `dialledxfer` | `dialled_call_external_transfer_allowed()`; `build_user_dialplan` gains a `transfer_dialled=False` parameter |
+| `vmemail` | `company_voicemail_notify()`, `user_email()`, `voicemail_notify_actions()`, and one splice into the **person's** voicemail deposit |
+
+**None of them collides with this programme's switch packages** — established by
+content, not by line number (see §1.2).
+
+**One interaction worth naming for the C10 lane:** the `vmemail` splice adds
+`voicemail_notify_actions(...)` to the **person's** deposit only. C10's
+`group_mailbox_actions` builds its own deposit and does not call it, so a
+department mailbox would not email a copy. That is C10's to decide, not this
+lane's.
 
 ---
 
-## 1. THE CHAIN ON `dialplan_service.py` — the one order, and the md5 at each step
+## 1. THE CHAIN ON `dialplan_service.py`
+
+### 1.1 The one order, and the md5 at each step
 
 Several packages patch this one file and each pins the bytes it was written
-against, so **the order is not a preference, it is the only order that works**.
-Every md5 below was produced on **215** by running the real patchers against a
-local copy of the live bytes, in this order, in one pass. Re-runnable:
-`python3 test_switch_policy_parity.py` builds steps 1–4 of it and fails if any
-md5 has moved.
+against, so **the order is not a preference**. Every md5 below was produced on
+**215** by running the real patchers against the local copy of today's live
+bytes, in this order, in one pass.
 
 | # | Package | Guard | md5 AFTER this step |
 |---|---|---|---|
-| 0 | — the live file on 181 — | — | `390acb4386a1696ad8fb7ade24bd4449` |
-| 1 | `c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py` | md5 **hard**, exit 3, **no override flag** | `8b083ab2ee842ce772a7654c5eee745e` |
-| 2 | `switch/c4-office-hours-resolved/patch_office_hours_resolved.py` | md5, exit 3, `--accept-md5` | `54da28b627db17df1bd895014ecf67ed` |
-| 3 | `switch/c13-open-closed-routing/patch_routing_options.py` | md5 + **requires the C4 marker**, exit 3, `--accept-md5` | `1175705047e00f56578c3d59eecd3129` |
-| 4 | **`switch/c14-switch-policy-parity` (this package)** | md5 + **requires all three markers above**, exit 3, `--accept-md5` | `e4c7337d83b6d0e06fa0be41b03e63ff` |
-| 5 | `fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py` | anchors only at apply; md5 at rollback | `0f0a1a493a0c27088521a62f56fff6c7` |
-| 6 | `fs-xml-api/c12-room-operators/apply-c12-room-operators.py` | anchors only at apply; md5 at rollback | `d909f1a6588cb9f5370f4912d1ae5d0d` |
+| 0 | three foreign patches — **already applied on 181 by another session, 21 Sep** (`xferloopback`, `dialledxfer`, `vmemail`) | — | `22be917025c0fb7b5d84f815a3f76630` |
+| 1 | `switch/c4-office-hours-resolved/patch_office_hours_resolved.py` | md5, exit 3, `--accept-md5` | `871cb8886a9532a92c5744eb71fe5804` |
+| 2 | `switch/c13-open-closed-routing/patch_routing_options.py` | md5 + **requires the C4 marker**, exit 3, `--accept-md5` | `4fee636692391c4be50af1f1d128ca4d` |
+| 3 | **`switch/c14-switch-policy-parity` (this package)** | md5 + **requires the C4 and C13 markers**, exit 3, `--accept-md5` | `688521d76066ec9f7236d191831627b5` |
+| 4 | `fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py` | anchors only at apply; md5 at rollback | `d18eeec86ac598cf3b1078ed6e2651e1` |
+| 5 | `fs-xml-api/c12-room-operators/apply-c12-room-operators.py` | anchors only at apply; md5 at rollback | `6b1ccf67ed50cb4f33e9625b13fb4bcd` |
 
-The fully chained file **compiles** (`py_compile`, verified on 215).
+The fully chained file **compiles** (`py_compile`, on 215).
 
-### Why C10 goes FIRST, and this is the correction to RC1
+**Every pin in that table is a pin against bytes that will move again.** The
+live file changed three times on 21 September alone. On the day of deploy:
+re-read the file, re-run the chain, and name the hash the **previous step
+printed** with `--accept-md5`. That is not a blanket override — each patcher
+still refuses everything else, and C13's requirement of `MCM_C4_OFFICE_HOURS`
+and this package's requirement of both markers are untouched by it.
 
-RC1 puts C4 and C13 in phase 5 and C10's group-mailbox patcher in phase 7.
-**That order cannot run.** C10's patcher pins `390acb43…` and has **no
-`--accept-md5`**, so once C4 has touched the file it refuses for ever. C4 and
-C13 both carry `--accept-md5`. So the only order in which every patcher as it
-stands today can be applied is the one above: **the patcher with no escape
-hatch must go first.**
+### 1.2 Which packages still fit today's bytes, checked BY CONTENT
 
-Steps 2 and 3 therefore need `--accept-md5`, and the hash to name is the one the
-previous step **printed** — it is in the table above, so nobody is guessing. It
-is not a blanket override: each patcher still refuses anything else, and C13's
-ordering guard (it requires `MCM_C4_OFFICE_HOURS`) is untouched by it.
+Every anchor string of every switch package was counted in today's live file.
+A package "fits" when each of its anchors occurs **exactly once**.
 
-The alternative order — C4 → C13 → C10 → C14 — needs one line changed in C10's
-patcher (`KNOWN_MD5`, and its `--rollback` pin with it). **That is the C10
-lane's file, not mine, and I have not touched it.** C10's own README already
-anticipates it: *"whoever goes second re-reads the md5 first."* If the release
-step prefers that order, C10 must re-pin to `1175705047e00f56578c3d59eecd3129`
-minus its own edits — which means re-cutting, not just re-pinning — and this
-package's `KNOWN_MD5` changes with it.
+| Package | Anchors | Still match today? | md5 pin still valid? |
+|---|---|---|---|
+| C4 office-hours | 5 | **yes, all 5** | no — re-cut, `--accept-md5` |
+| C13 routing-options | 6 | **yes, all 6** | no — re-cut, `--accept-md5` |
+| **C10 group-mailbox** | 2 | **yes, both** | **no, AND IT HAS NO `--accept-md5`** |
+| C14 (this package) | 9 | **yes, all 9** | pinned at step 2's output |
+| C12 caller-id-name | inline | **yes — applies cleanly** | n/a at apply |
+| C12 room-operators | inline | **yes — applies cleanly** | n/a at apply |
 
-### Every other package in the tree that patches this file
+### 1.3 The blocker the release-engineering step has to clear
+
+**`c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py` cannot be
+applied to 181 today at all.** It pins `390acb43…` and has **no `--accept-md5`
+flag**, so it exits 3 against today's bytes and there is no operator override.
+
+Its **anchors are fine** — both still occur exactly once — so this is a one-line
+re-pin, not a re-cut. Both facts are asserted in
+`test_switch_policy_parity.py` (the exit 3, and the anchor count as its
+control), so if C10 is re-pinned the test says so.
+
+**I have not touched C10's package.** It belongs to another lane.
+
+Because of that, **C10 is not a hard dependency of this package**. Edit 3 puts a
+`voicemail` key on the department record and nothing reads it until C10 lands,
+so with C10 absent the edit is byte-identical to today's routing. The patcher
+prints a note rather than refusing. C4 and C13 **are** hard requirements, exit 3.
+
+### 1.4 Other packages in the tree that patch this file
 
 `grep -rl 'dialplan_service\.py' backend-patches/` returns 130 paths. Almost all
-are **already deployed** — the live md5 `390acb43…` is the state *after* them —
-or are `apply-*.sh` scripts from lanes that shipped. The ones that are **not
-applied and pin today's live md5**, and would therefore refuse once step 1 runs,
-are exactly these three, and **none of them is in RC1**:
+are already deployed — the live md5 is the state *after* them — or are
+`apply-*.sh` from lanes that shipped. Three are unapplied and pinned at the
+now-dead `390acb43…`, and **none is in RC1**:
 
 | Package | Pinned at | In RC1? |
 |---|---|---|
@@ -78,14 +126,23 @@ are exactly these three, and **none of them is in RC1**:
 | `fs-xml-api/patch_office_tier_safe_activation.py` | `390acb43…` | no |
 | `fs-xml-api/patch_site_timezone_available.py` | `390acb43…` | no |
 
-They are listed so the release-engineering step knows they exist and will
-refuse; deciding whether they belong in a release is not this lane's call.
+Listed so the release step knows they exist and will refuse.
+
+**The switch has no source repository.** `mcm-repos/fs-xml-api` is a different,
+dead Go program. The rescued copy under
+`backend-patches/default-api/rescued-dist-only-source/fs-xml-api/` is the
+source, and it is now **one day behind the live file** — it is the 20 September
+bytes. This package's `live/` copy is today's.
 
 ---
 
 ## 2. What this package changes, and what it deliberately does not
 
-### Edit 1 — a lock asserts NO value  (`resolve_policy_node`, line 1958)
+*Line numbers in this section are from the 20 September file and have all
+moved. Every anchor in the patcher is matched by CONTENT and asserted to occur
+exactly once; no line number is load-bearing anywhere in this package.*
+
+### Edit 1 — a lock asserts NO value  (`resolve_policy_node`)
 
 `src/lib/settings-resolver.ts` makes two corrections on top of the cascade the
 switch runs, and its own header says so:
@@ -120,7 +177,7 @@ counted it on 21 Sep — *their count, on 181, not re-run here* — so today the
 office branch is unreachable and the live blast radius is **zero calls**. C4 is
 what makes it reachable, which is why this belongs in the same release.
 
-### Edit 2 — the PIN rule, resolved office → company  (line 1912 / 4138)
+### Edit 2 — the PIN rule, resolved office → company
 
 `company_voicemail_pin_min_length()` reads the company and nothing else, so an
 office exception governed where a PIN is **set** (C10's server patch) and not
@@ -253,7 +310,7 @@ lane.**
 
 ```
 python3 backend-patches/switch/c14-switch-policy-parity/test_switch_policy_parity.py
-  80 passed, 0 failed      exit 0
+  82 passed, 0 failed      exit 0
 python3 backend-patches/switch/c14-switch-policy-parity/test_patcher_contract.py
   28 passed, 0 failed      exit 0
 node tests/switch-resolver-parity-test.cjs
@@ -262,9 +319,10 @@ node tests/switch-resolver-parity-test.cjs
 
 All three are in `npm run test:core`.
 
-**Nothing here is a transcription of the dialplan.** `tools/lift.py` parses the
-real router file with `ast` and executes the real function bodies. The file it
-parses is built by running the four patchers in the order in §1, so what is
+**Nothing here is a transcription of the dialplan.** `tools/lift.py` parses
+`live/dialplan_service.py` — this package's byte-exact copy of what is on 181
+today — with `ast` and executes the real function bodies. The file it parses is
+built by running C4, C13 and this package in the order in §1.1, so what is
 tested is the stack as it would be installed.
 
 ### The cross-language parity test
@@ -296,9 +354,9 @@ cfile into a temporary directory, so no `__pycache__` can appear beside a live
 service — which matters because the deploy steps tell an operator to run
 `--check` against the live file first.
 
-A file missing any of the three markers this stacks on is refused with **exit
-3** and the refusal names the package, with a control that the same file *with*
-them is accepted. Rollback is two phases: the **backup's own** md5 before a byte
+A file missing either of the two markers this stacks on (C4, C13) is refused
+with **exit 3** and the refusal names the package, with a control that the same
+file *with* them is accepted. C10 is advisory, not required — see §1.3. Rollback is two phases: the **backup's own** md5 before a byte
 moves (a tampered backup is refused, asserted), and the restored md5, the marker
 gone and the result compiling afterwards.
 
@@ -361,11 +419,12 @@ the running module's real cache and deleting it only costs one recompile.
 ## 5. Deploying it, and rolling it back
 
 **Nothing here may be applied without the owner's explicit approval.** When it
-is, the order is §1. Steps 1–4 all patch the same file and share **one**
-`systemctl restart fs-xml-api`.
+is, the order is §1.1, and every md5 in it must be re-derived on the day — the
+live file moved three times on 21 September. Steps 1–5 all patch the same file
+and share **one** `systemctl restart fs-xml-api`.
 
 ```
-# on 181, as root, AFTER steps 1-3 of the chain
+# on 181, as root, AFTER steps 1-2 of the chain (C4, then C13)
 cd /opt/fs-xml-api-1.2.5
 python3 /path/to/patch_switch_policy_parity.py                        # check first
 python3 /path/to/patch_switch_policy_parity.py --apply
