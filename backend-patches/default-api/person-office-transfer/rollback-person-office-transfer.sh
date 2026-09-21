@@ -20,6 +20,11 @@
 #
 # Removing the files does NOT take the route out of a running process. node
 # caches modules, so a restart is a separate act needing the owner's approval.
+#
+# TWO PHASES - RC2 phase 4. The router was restored and the two files removed in
+# one pass, so a backup that did not parse was found with it already installed.
+# Phase one now checks the backup exists, parses and is pre-patch, and phase two
+# moves nothing unless it does.
 
 set -euo pipefail
 
@@ -52,6 +57,25 @@ else
   echo "$ROUTE"
   echo "  now:    $(md5sum "$ROUTE" | cut -d' ' -f1)"
   echo "  backup: $(md5sum "$BACKUP" | cut -d' ' -f1)  ($(basename "$BACKUP"))"
+
+  # PHASE ONE. `node --check` reads the EXTENSION, and
+  # `.bak-person-office-transfer-<stamp>` is not one it knows, so the candidate
+  # is probed under a `.js` name in a scratch directory - never beside the
+  # router it is about to replace.
+  SCRATCH="$(mktemp -d)"
+  trap 'rm -rf "$SCRATCH"' EXIT
+  cp -p "$BACKUP" "$SCRATCH/probe.js"
+  if ! node --check "$SCRATCH/probe.js" >/dev/null 2>&1; then
+    echo "  REFUSING: the backup does not parse. Nothing was restored or removed." >&2
+    exit 2
+  fi
+  if grep -q "MCM_PERSON_OFFICE_TRANSFER_V1" "$BACKUP"; then
+    echo "  REFUSING: the backup itself carries the marker, so it is not a" >&2
+    echo "  pre-patch copy. Nothing was restored or removed." >&2
+    exit 2
+  fi
+  echo "  phase one: the backup exists, is pre-patch and parses"
+
   if [ "$APPLY" = "1" ]; then
     cp -p "$BACKUP" "$ROUTE"
     node --check "$ROUTE"

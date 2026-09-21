@@ -456,6 +456,19 @@ hop "c12 service half" "default-api/dist/controllers/UserController.js" "-" \
   python3 "$BP/default-api/c12-service-half/install_c12.py" --target "$D" --apply
 roll python3 "$BP/default-api/c12-service-half/install_c12.py" --target "$D" --rollback
 
+# ---- step 9b: person-office-transfer, LAST on userRoute.js ------------------
+# RC2 phase 4. It WAS "not in any chain", which read as "not a deployable". It
+# is one: it installs a helper, a controller and one route. What it stood down
+# from is a DIFFERENT file (UserController.js), handed on by document. It goes
+# last on userRoute.js so its pin has one position to name rather than one per
+# predecessor, and its ROOT is the default-api root, not the dist.
+dryrun_writes_nothing "person-office-transfer" \
+  python3 "$BP/default-api/person-office-transfer/patch_person_office_transfer.py" "$DA"
+hop "person-office-transfer" "default-api/dist/routers/userRoute.js" \
+  "2d113c9eb4c6eaed102cc286d7324ef3" \
+  python3 "$BP/default-api/person-office-transfer/patch_person_office_transfer.py" "$DA" --apply
+roll bash "$BP/default-api/person-office-transfer/rollback-person-office-transfer.sh" "$DA" --apply
+
 head2 "2. tenant-api"
 hop "c2-recordings-scope tenant-api" "tenant-api/dist/routers/api.js" \
   "aeb73ddae0b79504cbbef0cb0e0af088" \

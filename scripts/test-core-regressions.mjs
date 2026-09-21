@@ -261,6 +261,12 @@ try {
     //                §4 turns into a measurement by running BOTH orders and
     //                requiring the same final md5.
     'backend-patches/crm-integration-api/tests/lifecycle.test.cjs',
+    //   transfer     person-office-transfer, which RC2 listed as "not in any
+    //                chain". It IS a deployable and is now step 9b, last on
+    //                userRoute.js. The router is the LAST target, so §4 is the
+    //                two-phase case: a refusal on it must leave the helper and
+    //                the controller uninstalled.
+    'backend-patches/default-api/person-office-transfer/tests/lifecycle.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
