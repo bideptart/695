@@ -259,6 +259,8 @@ const REGISTERED = [
   'MCM_C2_ESL_MONITOR_REACH_V1',
   'MCM_HANGUP_TENANT_V2',
   'MCM_HANGUP_TENANT_ESL_V2',
+  'MCM_CALLCTL_IDENTITY_V1',
+  'MCM_CALLCTL_TENANT_ESL_V1',
 ];
 const walked = uniq(selfRollback.flatMap((p) => markersIn(read(p))));
 for (const m of REGISTERED) {

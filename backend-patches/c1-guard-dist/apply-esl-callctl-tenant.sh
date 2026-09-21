@@ -92,7 +92,7 @@ if [ -f "$ROOT/$TARGET" ]; then
     echo "  so one restart carries all three guards."
   fi
   echo "  Check BEFORE enforcing: socket-api must already carry this lane's other"
-  echo "  half - grep its bundle for MCM_CALLCTL_IDENTITY_V1 - or every transfer,"
+  echo "  half - grep its bundle for park-call beside hangup-identity - or every transfer,"
   echo "  merge, park and separation arrives with no tenant and enforce refuses all."
 fi
 

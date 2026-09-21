@@ -88,7 +88,7 @@ if [ -f "$ROOT/$TARGET" ]; then
     echo "  is absent. The ORDER puts apply-socket-hangup-identity.sh first - step 14."
   fi
   echo "  Check BEFORE enforcing: esl-manager must already carry this lane's other"
-  echo "  half - grep its bundle for MCM_CALLCTL_TENANT_ESL_V1 - or the stamp is"
+  echo "  half - grep its bundle for the call-control log line - or the stamp is"
   echo "  written and nothing reads it."
 fi
 
