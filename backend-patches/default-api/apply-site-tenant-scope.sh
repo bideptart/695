@@ -24,6 +24,8 @@
 #   any `sites` row with company_uuid IS NULL becomes unreachable to its owner.
 #
 set -euo pipefail
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 HOST="${HOST:-root@104.194.8.181}"
 F=/var/www/prod/default-api/dist/controllers/SiteController.js

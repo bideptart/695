@@ -19,6 +19,8 @@
 # Run it twice. The second run prints ALREADY APPLIED and changes nothing.
 #
 set -euo pipefail
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 SELF="apply-audit-outcome.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

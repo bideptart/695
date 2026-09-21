@@ -20,6 +20,8 @@
 # ALREADY APPLIED and does nothing.
 #
 set -euo pipefail
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 # Named rather than taken from $0, so the message is right even when the
 # script is piped in over ssh (`ssh host 'bash -s -- --check' < this-file`).

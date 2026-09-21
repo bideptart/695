@@ -21,6 +21,8 @@
 # --reload is separate. Backups are written in the same operation as each rewrite.
 #
 set -euo pipefail
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HOST="${HOST:-root@104.194.8.181}"
 D=/var/www/prod/default-api/dist
 G=$D/middlewares/CompanySettingsReadGuard.js
