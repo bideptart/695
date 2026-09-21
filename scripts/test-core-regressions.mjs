@@ -111,6 +111,17 @@ try {
      read the HEX as the target. Drives both patchers in both argument orders
      against today's live bytes, with a missing target as the control. */
   run('python3', [join(root, 'backend-patches/switch/test_target_argument_order.py')]);
+  /* PWG-1, the six default-api write routes that carry no middleware at all.
+     The first suite is a PAIR harness over the real guard module: for every
+     anonymous request that must be refused there is the legitimate internal
+     caller that must still be allowed, in BOTH modes, plus a mutant the suite
+     has to catch. The second drives the patcher against local copies of the
+     real live bytes. The third is the control for the structural sweep - it
+     proves the method finds a known-guarded route and a known-open one, so the
+     count in docs/UNAUTHENTICATED-ROUTES-181-2026-09-21.md means something. */
+  run(process.execPath, [join(root, 'backend-patches/default-api/public-write-guard/tests/public-write-guard-test.cjs')]);
+  run('python3', [join(root, 'backend-patches/default-api/public-write-guard/tests/patcher_contract_test.py')]);
+  run(process.execPath, [join(root, 'tests/unauthenticated-sweep-test.mjs')]);
   // Two suites that live beside the backend change they guard rather than in
   // tests/, because they are about a patch rather than about a src/lib module.
   // They are run from the repository root, not from the scratch fixture: each
