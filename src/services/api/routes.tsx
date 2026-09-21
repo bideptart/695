@@ -983,6 +983,14 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/person/scope',
   },
+  /* C1's feature probe. THIS ROUTE DOES NOT EXIST ON THE LIVE SERVER — the role
+     model's server half is built and not deployed, so today it 404s and every
+     control that depends on it renders read-only. Called with
+     hideToastOnError so the 404 never reaches the person. */
+  ROLE_MODEL_CAPABILITY: {
+    METHOD: 'GET',
+    URL: '/api/meta/role-model',
+  },
   LIST_DELETED_MEMBERS: {
     METHOD: 'POST',
     URL: '/api/user/list-deleted',

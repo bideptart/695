@@ -1715,6 +1715,32 @@ export const getPersonScopes = () => {
   });
 };
 
+/* C3's second axis on the same record: is_admin and a list of offices, written
+   to settings.admin_scope.admin_office_ids (see the C1 migration). The extra
+   fields go to the SAME endpoint rather than a new one, so nothing has to be
+   routed twice; a server that does not understand them refuses, and the office
+   card only calls this once the capability probe says the server does. */
+export const setPersonOfficeScope = (
+  id: string,
+  axes: { is_admin: boolean; admin_office_ids: string[] | 'ALL' },
+) => {
+  return apiClient({
+    method: routes.PERSON_SCOPE_SET.METHOD,
+    url: `${routes.PERSON_SCOPE_SET.URL}/${id}`,
+    data: axes,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* The feature probe. A 404 today; the caller turns any failure into "absent". */
+export const getRoleModelCapability = () => {
+  return apiClient({
+    method: routes.ROLE_MODEL_CAPABILITY.METHOD,
+    url: routes.ROLE_MODEL_CAPABILITY.URL,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const listDeletedMembers = () => {
   return apiClient({
     method: routes.LIST_DELETED_MEMBERS.METHOD,
