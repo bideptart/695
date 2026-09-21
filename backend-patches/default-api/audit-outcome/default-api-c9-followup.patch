@@ -1,0 +1,882 @@
+From bacf91afa13d378e6f364881f8c44a0ff5eb361b Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Sun, 20 Sep 2026 10:21:25 +0000
+Subject: [PATCH 1/2] Audit trail: record what happened, not only that it
+ succeeded
+
+The finish listener opened with
+
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+
+so company_audit_logs held successes and nothing else. Measured on
+104.194.8.181 on 20 Sep 2026: getMediaFile hands a call recording over with
+response.redirect(), which is a 302, so in the five days 15-19 Sep nginx logged
+661 recording fetches and the table held ZERO recordings.play rows. Control:
+527 rows across 22 other actions in the same window. The same route answered
+4 x 401 and 3 x 403 and recorded none of them.
+
+The decision now lives in helpers/auditOutcome.ts, apart from Express so it can
+be tested without a request or a database: 2xx and 3xx are recorded as
+succeeded, 401 and 403 as denied, 5xx as failed, other 4xx only where a rule
+sets record_rejections. It is judged after the rule is found, so a rule can opt
+in.
+
+The two columns come FIRST - migrations/20260920120000 adds
+company_audit_logs.outcome and .status_code, and the dist patch script refuses
+to install until they exist. A denial recorded into a table with no outcome
+column is indistinguishable from a success, which is worse than not recording
+it. CompanyAuditLog declares both, because without that Sequelize silently
+drops the fields and every denial is stored as a success.
+
+An unauthenticated 401 is still not recorded here, deliberately:
+company_audit_logs.company_uuid is NOT NULL and taking the company from the URL
+would let anyone who knows a company uuid write rows into that company's log.
+Those belong in company_security_audit_logs.
+
+Three of these files (AuditLogService.ts, CompanyAuditLog.ts,
+ICompanyAuditLogAttributes.ts) were untracked and existed on one disk only.
+This commit is also their first backup.
+
+Tested: the repo's own tsc --noEmit reports the same 8 pre-existing errors as
+before, none in these files; the frontend gate in mycountrymobile-web now runs
+25 tests over the compiled dist twin, including a control that the unpatched
+file drops 302, 403 and 500 while still recording a 200.
+
+NOT deployed. The dist on 181 is byte-identical to what it was this morning,
+and the two columns do not exist yet on the live database.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+(cherry picked from commit a9d03da43733f35ccbbe24bac80816ef20e0f84e)
+---
+ ...260920120000-company-audit-logs-outcome.js | 102 +++++++++
+ src/helpers/auditOutcome.ts                   | 123 +++++++++++
+ src/middlewares/AuditTrail.ts                 |  31 ++-
+ src/models/CompanyAuditLog.ts                 |  65 ++++++
+ .../request/ICompanyAuditLogAttributes.ts     |  42 ++++
+ src/services/AuditLogService.ts               | 196 ++++++++++++++++++
+ 6 files changed, 558 insertions(+), 1 deletion(-)
+ create mode 100644 migrations/20260920120000-company-audit-logs-outcome.js
+ create mode 100644 src/helpers/auditOutcome.ts
+ create mode 100644 src/models/CompanyAuditLog.ts
+ create mode 100644 src/models/request/ICompanyAuditLogAttributes.ts
+ create mode 100644 src/services/AuditLogService.ts
+
+diff --git a/migrations/20260920120000-company-audit-logs-outcome.js b/migrations/20260920120000-company-audit-logs-outcome.js
+new file mode 100644
+index 0000000..c72d3c9
+--- /dev/null
++++ b/migrations/20260920120000-company-audit-logs-outcome.js
+@@ -0,0 +1,102 @@
++"use strict";
++
++/* company_audit_logs: what happened, not just that something did.
++ *
++ * WHY THIS COMES FIRST, AND ON ITS OWN
++ *
++ * `middlewares/AuditTrail.ts` recorded 2xx and nothing else, so the table held
++ * successes only. The fix lets it record redirects, refusals and server
++ * errors. These two columns must land BEFORE that fix does: a denial written
++ * into a table with no outcome column is indistinguishable from a success,
++ * which is worse than not recording it at all.
++ *
++ * WHY `outcome` DEFAULTS TO 'succeeded'
++ *
++ * Every one of the rows already in the table was written under the old rule,
++ * which recorded a 2xx and nothing else. So for existing rows "succeeded" is
++ * not a guess - it is the only thing they could have been, and the default
++ * states that rather than leaving 527 rows unreadable. New rows always set the
++ * column explicitly.
++ *
++ * `status_code` is nullable for the opposite reason: no existing row can be
++ * given one honestly, and NULL says "not recorded" where 200 would be a lie.
++ *
++ * WHY NOT AN ENUM
++ *
++ * VARCHAR(12), not ENUM, matching `action` above it: a new outcome word should
++ * never need a migration before the trail can record it. The allowed set is
++ * enforced in helpers/auditOutcome.ts, where it can be tested.
++ *
++ * SCOPE
++ *
++ * Central only. `company_audit_logs` exists in exactly one schema -
++ * `mycountrymobile_db` - confirmed on 104.194.8.181 on 20 Sep 2026 by
++ * `SELECT table_schema FROM information_schema.tables WHERE
++ * table_name='company_audit_logs'`, which returned one row. This is not a
++ * per-tenant table and this migration is not a tenant migration.
++ *
++ * Mirrored by AuditLogService.CREATE_TABLE_SQL, which creates the table on
++ * first use, for the same reason the create migration is mirrored there.
++ * Idempotent: safe to run twice.
++ */
++module.exports = {
++  up: async (queryInterface, Sequelize) => {
++    const table = "company_audit_logs";
++
++    const existing = await queryInterface.showAllTables();
++    const names = existing.map((t) => (typeof t === "string" ? t : t.tableName));
++    if (!names.includes(table)) return;
++
++    const columns = await queryInterface.describeTable(table);
++
++    if (!columns.outcome) {
++      await queryInterface.addColumn(table, "outcome", {
++        type: Sequelize.STRING(12),
++        allowNull: false,
++        defaultValue: "succeeded",
++        /* After client_ip, before created_at, so the row reads in the order a
++           person would tell the story. */
++        after: "client_ip",
++      });
++    }
++
++    if (!columns.status_code) {
++      await queryInterface.addColumn(table, "status_code", {
++        type: Sequelize.SMALLINT.UNSIGNED,
++        allowNull: true,
++        after: "outcome",
++      });
++    }
++
++    /* "Show me every refusal in this company, newest first" is the question
++       this whole change exists to answer. Without an index it is a table scan
++       over every row the company ever wrote. */
++    const indexes = await queryInterface.showIndex(table);
++    const indexNames = indexes.map((i) => i.name);
++    if (!indexNames.includes("company_audit_logs_company_outcome_time")) {
++      await queryInterface.addIndex(table, ["company_uuid", "outcome", "created_at"], {
++        name: "company_audit_logs_company_outcome_time",
++      });
++    }
++  },
++
++  down: async (queryInterface) => {
++    const table = "company_audit_logs";
++
++    const existing = await queryInterface.showAllTables();
++    const names = existing.map((t) => (typeof t === "string" ? t : t.tableName));
++    if (!names.includes(table)) return;
++
++    const indexes = await queryInterface.showIndex(table);
++    if (indexes.map((i) => i.name).includes("company_audit_logs_company_outcome_time")) {
++      await queryInterface.removeIndex(table, "company_audit_logs_company_outcome_time");
++    }
++
++    const columns = await queryInterface.describeTable(table);
++    /* Dropping these loses the recorded outcome of every row written since the
++       middleware change. Reversible in shape, not in evidence - which is why
++       the rollback instructions say to restore the dump, not to run this. */
++    if (columns.status_code) await queryInterface.removeColumn(table, "status_code");
++    if (columns.outcome) await queryInterface.removeColumn(table, "outcome");
++  },
++};
+diff --git a/src/helpers/auditOutcome.ts b/src/helpers/auditOutcome.ts
+new file mode 100644
+index 0000000..ca5ddb6
+--- /dev/null
++++ b/src/helpers/auditOutcome.ts
+@@ -0,0 +1,123 @@
++/* What the audit trail records, and what happened.
++ *
++ * WHY THIS FILE EXISTS
++ *
++ * Until 20 Sep 2026 `middlewares/AuditTrail.ts` opened its finish listener
++ * with:
++ *
++ *     if (res.statusCode < 200 || res.statusCode >= 300) return;
++ *
++ * so `company_audit_logs` held successes and nothing else. Two things followed
++ * from that, both measured on 104.194.8.181 ("reliablesite") on 20 Sep 2026:
++ *
++ *   1. `getMediaFile` hands a call recording over with `response.redirect(url)`
++ *      (controllers/Media/MediaController.ts), which is a 302. In the five days
++ *      15-19 Sep, nginx logged 661 x 302 on
++ *      GET /api/media/<uuid>/recording/<file>, and the table held ZERO
++ *      `recordings.play` rows. Control: the same table held 527 rows across 22
++ *      other actions in the same window.
++ *   2. In the same window the same route answered 4 x 401 and 3 x 403 and
++ *      recorded none of them. Somebody being refused a call recording is
++ *      precisely what an audit trail is for.
++ *
++ * The decision is kept here, apart from Express, so it can be tested without a
++ * request, a response or a database. It is the exact twin of the frontend
++ * specification module `src/lib/audit-outcome.ts` in mycountrymobile-web,
++ * which carries the 16 tests this behaviour was agreed against.
++ *
++ * THE COLUMNS THIS DEPENDS ON
++ *
++ * `company_audit_logs.outcome` and `company_audit_logs.status_code` must exist
++ * before anything here is switched on. A denial recorded without an outcome
++ * column is indistinguishable from a success, which is worse than not
++ * recording it. See migrations/20260920120000-company-audit-logs-outcome.js.
++ */
++
++export type AuditOutcome = "succeeded" | "denied" | "rejected" | "failed";
++
++export interface AuditDecision {
++    record: boolean;
++    outcome: AuditOutcome | null;
++    why: string;
++}
++
++export interface AuditDecisionOptions {
++    /** Ordinary 4xx is noise on most routes and evidence on a few. Off by
++     *  default; turned on per rule with `record_rejections: true`. */
++    recordRejections?: boolean;
++}
++
++/** Every value `outcome` may hold. Anything else is stored as "succeeded",
++ *  because the column is NOT NULL and a row is worth more than a crash. */
++export const AUDIT_OUTCOMES: readonly AuditOutcome[] = Object.freeze([
++    "succeeded",
++    "denied",
++    "rejected",
++    "failed",
++] as const);
++
++/**
++ * Given the status the response finished with, is there something to record,
++ * and what happened?
++ *
++ * A redirect is a success. That is the whole recording-playback defect: the
++ * product delivers a recording by redirecting to a signed URL, so the audited
++ * event and the 2xx test have never once been true at the same time.
++ *
++ * A refusal is worth more than a success. 401 and 403 on an audited route are
++ * somebody being told no, and a trail that holds only the times people were
++ * told yes cannot answer the question anyone ever asks of it.
++ *
++ * A server error is recorded because a mutation that failed partway is the
++ * event most worth having later, and because silence there reads identically
++ * to the request never happening.
++ *
++ * An ordinary 4xx - a validation refusal, a not-found - is noise on most
++ * routes and evidence on a few, so it is off unless the rule opts in.
++ */
++export function auditDecision(
++    statusCode: unknown,
++    options?: AuditDecisionOptions,
++): AuditDecision {
++    const recordRejections = !!(options && options.recordRejections);
++    const code = Number(statusCode);
++    if (!Number.isFinite(code) || code < 100 || code > 599) {
++        return { record: false, outcome: null, why: "no usable status code" };
++    }
++    if (code < 200) {
++        return { record: false, outcome: null, why: "informational; the response is not finished" };
++    }
++    if (code < 400) {
++        return {
++            record: true,
++            outcome: "succeeded",
++            why: code < 300 ? "completed" : "redirect: the resource was handed over",
++        };
++    }
++    if (code === 401 || code === 403) {
++        return { record: true, outcome: "denied", why: "the caller was refused" };
++    }
++    if (code < 500) {
++        return recordRejections
++            ? { record: true, outcome: "rejected", why: "the request was rejected and this rule records that" }
++            : { record: false, outcome: "rejected", why: "ordinary client error; this rule does not record it" };
++    }
++    return { record: true, outcome: "failed", why: "the server failed partway through" };
++}
++
++/** The column is VARCHAR(12) NOT NULL. Never hand it null, never hand it a
++ *  word it does not know. */
++export function normaliseOutcome(outcome: unknown): AuditOutcome {
++    return AUDIT_OUTCOMES.indexOf(outcome as AuditOutcome) === -1
++        ? "succeeded"
++        : (outcome as AuditOutcome);
++}
++
++/** SMALLINT UNSIGNED NULL. An HTTP status or nothing; never a string, never a
++ *  number the column cannot hold. */
++export function normaliseStatusCode(statusCode: unknown): number | null {
++    let code = Number(statusCode);
++    if (!Number.isFinite(code)) return null;
++    code = Math.trunc(code);
++    return code < 100 || code > 599 ? null : code;
++}
+diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
+index e127c1a..5f96b3c 100644
+--- a/src/middlewares/AuditTrail.ts
++++ b/src/middlewares/AuditTrail.ts
+@@ -21,6 +21,8 @@ import { NextFunction, Response } from "express";
+ import { IRequest } from "@/interfaces/IRequest";
+ import AuditLogService from "@/services/AuditLogService";
+ import CommonHelper from "@/helpers/CommonHelper";
++/*MCM_AUDIT_OUTCOME_V1*/
++import { auditDecision } from "@/helpers/auditOutcome";
+ 
+ export interface AuditRule {
+     /** HTTP method(s) the rule applies to. */
+@@ -37,6 +39,11 @@ export interface AuditRule {
+     summary?: string | ((req: IRequest) => string);
+     /** Extra condition, judged when the response is done (params are parsed by then). */
+     when?: (req: IRequest) => boolean;
++    /*MCM_AUDIT_OUTCOME_V1*/
++    /** Record ordinary 4xx refusals (a validation rejection, a not-found) as
++     *  well. Off by default: on most routes that is noise, on a few it is
++     *  evidence. 401 and 403 are always recorded and do not need this. */
++    record_rejections?: boolean;
+ }
+ 
+ const SECRET_KEY = /pass|secret|token|otp|pin\b|cvv|card|stripe|authorization|cookie|signature/i;
+@@ -105,14 +112,33 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+     if (!["POST", "PUT", "PATCH", "DELETE", "GET"].includes(req.method)) return next();
+     res.on("finish", () => {
+         try {
+-            if (res.statusCode < 200 || res.statusCode >= 300) return;
++            /*MCM_AUDIT_OUTCOME_V1: the status is judged further down, after the
++               rule is found, because a rule may opt in to recording ordinary
++               rejections. What used to be here was
++               `if (res.statusCode < 200 || res.statusCode >= 300) return;`,
++               which kept successes and nothing else - so a 302, which is how
++               this product hands over a call recording, was never recorded
++               once. See helpers/auditOutcome.ts. */
+             const auth: any = req.auth;
++            /* An unauthenticated 401 still leaves nothing to record HERE:
++               company_audit_logs.company_uuid is NOT NULL and there is no
++               authenticated company on the request. Taking the company from the
++               URL instead would let anyone who knows a company uuid write rows
++               into that company's audit log. A refused sign-in belongs in
++               company_security_audit_logs, which is the sign-in-decision log.
++               A 403 IS recorded: the caller is authenticated, so the company is
++               known. */
+             if (!auth || !auth.company_uuid) return;
+             const routePath = String((req as any).route?.path || "");
+             if (!routePath) return;
+             const rule = findRule(rules, req.method, routePath);
+             if (!rule) return;
+             if (rule.when && !rule.when(req)) return;
++            /*MCM_AUDIT_OUTCOME_V1*/
++            const decision = auditDecision(res.statusCode, {
++                recordRejections: rule.record_rejections === true,
++            });
++            if (!decision.record) return;
+             const entityUuid = entityOf(rule, req);
+             const summary =
+                 typeof rule.summary === "function"
+@@ -142,6 +168,9 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+                         entity_uuid: entityUuid,
+                         summary: String(summary).slice(0, 255),
+                         changes: Object.keys(changes).length ? changes : null,
++                        /*MCM_AUDIT_OUTCOME_V1*/
++                        outcome: decision.outcome,
++                        status_code: res.statusCode,
+                     },
+                 );
+             })();
+diff --git a/src/models/CompanyAuditLog.ts b/src/models/CompanyAuditLog.ts
+new file mode 100644
+index 0000000..1661427
+--- /dev/null
++++ b/src/models/CompanyAuditLog.ts
+@@ -0,0 +1,65 @@
++/* The configuration-change log. See the migration header for why this is a
++ * separate table from company_security_audit_logs, which records sign-in
++ * decisions rather than administrative changes.
++ */
++
++import { Model, DataTypes } from "sequelize";
++import { sequelize } from "@/config/database";
++import {
++    ICompanyAuditLogAttributes,
++    CompanyAuditLogAttributes,
++} from "./request/ICompanyAuditLogAttributes";
++
++class CompanyAuditLog
++    extends Model<ICompanyAuditLogAttributes, CompanyAuditLogAttributes>
++    implements ICompanyAuditLogAttributes
++{
++    public id!: number;
++    public uuid!: string;
++    public company_uuid!: string;
++    public actor_uuid!: string | null;
++    public actor_role!: string | null;
++    public acting_for_uuid!: string | null;
++    public action!: string;
++    public entity_type!: string | null;
++    public entity_uuid!: string | null;
++    public summary!: string | null;
++    public changes!: string | null;
++    public client_ip!: string | null;
++    /*MCM_AUDIT_OUTCOME_V1*/
++    public outcome!: string;
++    public status_code!: number | null;
++    public created_at!: Date;
++}
++
++CompanyAuditLog.init(
++    {
++        id: { type: DataTypes.BIGINT.UNSIGNED, autoIncrement: true, primaryKey: true },
++        uuid: { type: DataTypes.STRING(36), allowNull: false, unique: true },
++        company_uuid: { type: DataTypes.STRING(36), allowNull: false },
++        actor_uuid: { type: DataTypes.STRING(36), allowNull: true },
++        actor_role: { type: DataTypes.STRING(20), allowNull: true },
++        acting_for_uuid: { type: DataTypes.STRING(36), allowNull: true },
++        action: { type: DataTypes.STRING(60), allowNull: false },
++        entity_type: { type: DataTypes.STRING(40), allowNull: true },
++        entity_uuid: { type: DataTypes.STRING(36), allowNull: true },
++        summary: { type: DataTypes.STRING(255), allowNull: true },
++        changes: { type: DataTypes.TEXT, allowNull: true },
++        client_ip: { type: DataTypes.STRING(45), allowNull: true },
++        /*MCM_AUDIT_OUTCOME_V1: without these two, Sequelize silently drops the
++           fields the service passes and every denial is stored as a success -
++           the one outcome worse than recording nothing. */
++        outcome: { type: DataTypes.STRING(12), allowNull: false, defaultValue: "succeeded" },
++        status_code: { type: DataTypes.SMALLINT.UNSIGNED, allowNull: true },
++        created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
++    },
++    {
++        sequelize,
++        tableName: "company_audit_logs",
++        timestamps: true,
++        createdAt: "created_at",
++        updatedAt: false,
++    },
++);
++
++export default CompanyAuditLog;
+diff --git a/src/models/request/ICompanyAuditLogAttributes.ts b/src/models/request/ICompanyAuditLogAttributes.ts
+new file mode 100644
+index 0000000..802a955
+--- /dev/null
++++ b/src/models/request/ICompanyAuditLogAttributes.ts
+@@ -0,0 +1,42 @@
++/* One recorded administrative action.
++ *
++ * `actor_uuid` is who really sent the request; `acting_for_uuid` is who they
++ * were acting as, when they were acting as somebody. Keeping them apart is the
++ * whole point - an audit log that lets impersonation overwrite the actor is a
++ * log that lies in exactly the case you most need it.
++ */
++
++export interface ICompanyAuditLogAttributes {
++    id?: number;
++    uuid: string;
++    company_uuid: string;
++    actor_uuid: string | null;
++    /** Resolved system role at the time, so a later role change cannot rewrite history. */
++    actor_role: string | null;
++    acting_for_uuid: string | null;
++    /** Dotted key, e.g. "retention.policy.upsert". */
++    action: string;
++    entity_type: string | null;
++    entity_uuid: string | null;
++    summary: string | null;
++    /** JSON string of { field: { from, to } }, or null. */
++    changes: string | null;
++    client_ip: string | null;
++    /*MCM_AUDIT_OUTCOME_V1*/
++    /** "succeeded" | "denied" | "rejected" | "failed". A string, not an enum,
++     *  so a new outcome word never needs a migration before the trail can
++     *  record it; the allowed set lives in helpers/auditOutcome.ts where it is
++     *  tested. NOT NULL, defaulting to "succeeded" - which is what every row
++     *  written before 20 Sep 2026 meant, the trail having recorded 2xx only. */
++    outcome?: string;
++    /** The HTTP status the response finished with. Null on every row written
++     *  before this column existed, because NULL says "not recorded" and 200
++     *  would be a lie. */
++    status_code?: number | null;
++    created_at?: Date;
++}
++
++export type CompanyAuditLogAttributes = Omit<
++    ICompanyAuditLogAttributes,
++    "id" | "created_at"
++>;
+diff --git a/src/services/AuditLogService.ts b/src/services/AuditLogService.ts
+new file mode 100644
+index 0000000..499e683
+--- /dev/null
++++ b/src/services/AuditLogService.ts
+@@ -0,0 +1,196 @@
++/* Recording and reading administrative changes.
++ *
++ * WHY THIS EXISTS
++ *
++ * Before this, one feature wrote to one table: IpAllowlistService recorded
++ * sign-in decisions into company_security_audit_logs. Every other
++ * administrative act - changing a policy, moving a person, editing a role -
++ * left no server-side trace. One of the two reference products has a full
++ * audit viewer with an event stream; the other documents no configuration
++ * audit log anywhere. We were nearer the second. This is the missing half.
++ *
++ * A FAILED WRITE HERE MUST NOT BREAK THE ACTION IT IS RECORDING
++ *
++ * `record()` never throws. If the log write fails, the change the admin asked
++ * for still succeeds and the failure is written to the process log instead.
++ *
++ * That is a real trade-off and it is worth being explicit about which way it
++ * goes and why. The other choice - refuse the change when it cannot be logged -
++ * is defensible for a small number of very high-value acts, and if we ever want
++ * it, it belongs on a named short list (granting the owner role, clearing a
++ * legal hold), not as the default for every settings save. Making every save in
++ * the product fail because an audit insert timed out would take the whole admin
++ * surface down for a logging problem, and an operator would very reasonably rip
++ * the logging out. Non-blocking by default, loud on failure.
++ *
++ * THE ACTOR IS THE REAL CALLER
++ *
++ * `actor_uuid` is taken from the authenticated request, never from the body,
++ * and `acting_for_uuid` carries the impersonated person when there is one.
++ * Support tooling is where audit logs usually start lying; this shape does not
++ * let the impersonated identity overwrite the admin's.
++ */
++
++import { v4 as uuidv4 } from "uuid";
++import { Op } from "sequelize";
++import { sequelize } from "@/config/database";
++import CompanyAuditLog from "@/models/CompanyAuditLog";
++import { ICompanyAuditLogAttributes } from "@/models/request/ICompanyAuditLogAttributes";
++import { diffFields } from "@/helpers/auditDiff";
++/*MCM_AUDIT_OUTCOME_V1*/
++import { AuditOutcome, normaliseOutcome, normaliseStatusCode } from "@/helpers/auditOutcome";
++
++/* Mirrors migrations/20260908180000-create-company-audit-logs-table.js.
++   Tenant migrations are not re-applied here, so the table is created on first
++   use as well - same approach as sip_devices and retention_policies. */
++const CREATE_TABLE_SQL = `
++CREATE TABLE IF NOT EXISTS \`company_audit_logs\` (
++  \`id\` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
++  \`uuid\` VARCHAR(36) NOT NULL,
++  \`company_uuid\` VARCHAR(36) NOT NULL,
++  \`actor_uuid\` VARCHAR(36) NULL,
++  \`actor_role\` VARCHAR(20) NULL,
++  \`acting_for_uuid\` VARCHAR(36) NULL,
++  \`action\` VARCHAR(60) NOT NULL,
++  \`entity_type\` VARCHAR(40) NULL,
++  \`entity_uuid\` VARCHAR(36) NULL,
++  \`summary\` VARCHAR(255) NULL,
++  \`changes\` TEXT NULL,
++  \`client_ip\` VARCHAR(45) NULL,
++  \`outcome\` VARCHAR(12) NOT NULL DEFAULT 'succeeded',
++  \`status_code\` SMALLINT UNSIGNED NULL,
++  \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  PRIMARY KEY (\`id\`),
++  UNIQUE KEY \`company_audit_logs_uuid\` (\`uuid\`),
++  KEY \`company_audit_logs_company_time\` (\`company_uuid\`, \`created_at\`),
++  KEY \`company_audit_logs_entity\` (\`company_uuid\`, \`entity_type\`, \`entity_uuid\`),
++  KEY \`company_audit_logs_actor\` (\`company_uuid\`, \`actor_uuid\`),
++  KEY \`company_audit_logs_company_outcome_time\` (\`company_uuid\`, \`outcome\`, \`created_at\`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
++`;
++
++let tableReady: Promise<void> | null = null;
++
++export interface AuditActor {
++    company_uuid: string;
++    actor_uuid?: string | null;
++    actor_role?: string | null;
++    acting_for_uuid?: string | null;
++    client_ip?: string | null;
++}
++
++export interface AuditEvent {
++    action: string;
++    entity_type?: string | null;
++    entity_uuid?: string | null;
++    summary?: string | null;
++    changes?: Record<string, { from: unknown; to: unknown }> | null;
++    /*MCM_AUDIT_OUTCOME_V1*/
++    /** What happened. Left off by a caller that does not know, which is then
++     *  stored as "succeeded" - what every row written before 20 Sep 2026 meant,
++     *  because the trail recorded 2xx and nothing else. */
++    outcome?: AuditOutcome | null;
++    /** The HTTP status the response finished with, or null when there is not
++     *  one to give. */
++    status_code?: number | null;
++}
++
++export interface AuditQuery {
++    action_prefix?: string;
++    entity_type?: string;
++    entity_uuid?: string;
++    actor_uuid?: string;
++    from?: string;
++    to?: string;
++    page?: number;
++    limit?: number;
++}
++
++class AuditLogService {
++    public static ensureTable(): Promise<void> {
++        if (!tableReady) {
++            tableReady = sequelize
++                .query(CREATE_TABLE_SQL)
++                .then(() => undefined)
++                .catch((error) => {
++                    tableReady = null;
++                    throw error;
++                });
++        }
++        return tableReady;
++    }
++
++    /** Field-level before/after. The logic is pure and lives in
++     *  helpers/auditDiff.ts so it can be tested without a database; this is the
++     *  call site the features use. */
++    public static diff = diffFields;
++
++    /** Never throws. See the header for why a logging failure does not fail the
++     *  action that was being logged. */
++    public static async record(actor: AuditActor, event: AuditEvent): Promise<void> {
++        try {
++            await AuditLogService.ensureTable();
++            await CompanyAuditLog.create({
++                uuid: uuidv4(),
++                company_uuid: actor.company_uuid,
++                actor_uuid: actor.actor_uuid ?? null,
++                actor_role: actor.actor_role ?? null,
++                acting_for_uuid: actor.acting_for_uuid ?? null,
++                action: event.action,
++                entity_type: event.entity_type ?? null,
++                entity_uuid: event.entity_uuid ?? null,
++                summary: event.summary ? String(event.summary).slice(0, 255) : null,
++                changes: event.changes ? JSON.stringify(event.changes) : null,
++                client_ip: actor.client_ip ?? null,
++                /*MCM_AUDIT_OUTCOME_V1: normalised rather than trusted. outcome
++                   is NOT NULL VARCHAR(12) and status_code is SMALLINT UNSIGNED;
++                   a caller that hands over neither gets "succeeded" and null. */
++                outcome: normaliseOutcome(event.outcome),
++                status_code: normaliseStatusCode(event.status_code),
++            } as any);
++        } catch (error: any) {
++            /* Loud, but not fatal to the caller. */
++            console.error(
++                `[AUDIT] failed to record ${event.action} for company ${actor.company_uuid}: ${error?.message ?? error}`,
++            );
++        }
++    }
++
++    public static async list(
++        company_uuid: string,
++        q: AuditQuery = {},
++    ): Promise<{ rows: ICompanyAuditLogAttributes[]; total: number; page: number; limit: number }> {
++        await AuditLogService.ensureTable();
++
++        const page = Math.max(1, Number(q.page) || 1);
++        const limit = Math.min(200, Math.max(1, Number(q.limit) || 50));
++
++        const where: any = { company_uuid };
++        if (q.action_prefix) where.action = { [Op.like]: `${q.action_prefix}%` };
++        if (q.entity_type) where.entity_type = q.entity_type;
++        if (q.entity_uuid) where.entity_uuid = q.entity_uuid;
++        if (q.actor_uuid) where.actor_uuid = q.actor_uuid;
++        if (q.from || q.to) {
++            where.created_at = {};
++            if (q.from) where.created_at[Op.gte] = new Date(q.from);
++            if (q.to) where.created_at[Op.lte] = new Date(q.to);
++        }
++
++        const { rows, count } = await CompanyAuditLog.findAndCountAll({
++            where,
++            order: [["created_at", "DESC"], ["id", "DESC"]],
++            offset: (page - 1) * limit,
++            limit,
++            raw: true,
++        });
++
++        return {
++            rows: rows as unknown as ICompanyAuditLogAttributes[],
++            total: count,
++            page,
++            limit,
++        };
++    }
++}
++
++export default AuditLogService;
+-- 
+2.43.0
+
+
+From 0d3c4a8e5d9308fbb2791facced32d621ab6e17f Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 08:55:07 +0000
+Subject: [PATCH 2/2] Audit trail: record the 422 refusals too, and why the
+ guard said no
+
+Follow-up to a9d03da, which is reviewed and kept. Two gaps against the
+specification for item C9, which asks for "refusals (401/403/422 from guards)
+recorded with outcome=failure, reason and the attempted action".
+
+1. 422 WAS STILL INVISIBLE. 401 and 403 were always recorded, and ordinary 4xx
+   was off unless a rule opted in -- and no rule did. 422 is what the guards on
+   this platform actually refuse with: decideRoleChange, decidePersonDelete,
+   the admin-scope check, the plan ceiling and the reserved role names all
+   answer 422 through sendError. So the refusal an administrator most often
+   meets was recorded nowhere.
+
+   record_rejections is now on for the routes where an administrator CHANGES a
+   configuration -- people, roles, numbers, number release, sites, desk phones
+   -- and off for buying numbers and licences, where a payment flow rejects a
+   lot and none of it is an access decision, and off for the recording route,
+   where a 404 on a file name is not a refusal (its 401 and 403 are recorded
+   without the flag).
+
+2. NO REASON. The row said something was refused and nothing about why, which
+   is half an audit trail. The middleware now keeps the message the guard
+   answered with and the row reads as one sentence: what was attempted, then
+   why it was refused. Only the server's own words are read -- { message } or
+   { error: { message } } -- never the request body, only on 4xx or 5xx, and
+   clipped because summary is VARCHAR(255). The wrap is guarded on
+   typeof res.json === "function" so a test double for a response cannot
+   break it.
+
+Nothing about the outcome column, the migration or the decision helper is
+changed. The migration is additive, idempotent, has a reverse, and is NOT run.
+
+tsc --noEmit: 46 errors before, 46 after, none in AuditTrail.ts. The set moved
+by one in each direction: a9d03da supplies AuditLogService.ts, whose absence
+was error 14, and that file wants helpers/auditDiff.ts, which is another of
+the uncommitted guard files of section 10.9.
+
+Status: CLAIMED. Nothing is deployed and nothing is CONFIRMED.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/middlewares/AuditTrail.ts | 74 +++++++++++++++++++++++++++++++----
+ 1 file changed, 67 insertions(+), 7 deletions(-)
+
+diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
+index 5f96b3c..04c9b52 100644
+--- a/src/middlewares/AuditTrail.ts
++++ b/src/middlewares/AuditTrail.ts
+@@ -110,6 +110,29 @@ export const entityOf = (rule: AuditRule, req: IRequest): string | null => {
+  *  it decides what to record only when the response is done. */
+ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response, next: NextFunction): void => {
+     if (!["POST", "PUT", "PATCH", "DELETE", "GET"].includes(req.method)) return next();
++    /*MCM_AUDIT_REASON_V1: the reason the guard gave, kept for the log.
++      "Refused" without a reason tells an administrator that something was
++      stopped and nothing about why, which is half an audit trail. Only the
++      server's own message is read - `{ message }` or `{ error: { message } }`,
++      which is what sendError and the guards answer with - never the request
++      body, and only on a 4xx or 5xx. Clipped, because summary is VARCHAR(255). */
++    let refusalReason: string | null = null;
++    const captureReason = (body: unknown): void => {
++        if (refusalReason !== null || res.statusCode < 400) return;
++        if (!body || typeof body !== "object") return;
++        const found = (body as any).message ?? (body as any).error?.message;
++        const text = String(found ?? "").trim();
++        if (text) refusalReason = text.length > 160 ? `${text.slice(0, 159)}…` : text;
++    };
++    /* Guarded, because a test double for a response is not Express's. */
++    if (typeof res.json === "function") {
++        const originalJson = res.json.bind(res);
++        res.json = ((body: any) => { captureReason(body); return originalJson(body); }) as typeof res.json;
++    }
++    if (typeof res.send === "function") {
++        const originalSend = res.send.bind(res);
++        res.send = ((body: any) => { captureReason(body); return originalSend(body); }) as typeof res.send;
++    }
+     res.on("finish", () => {
+         try {
+             /*MCM_AUDIT_OUTCOME_V1: the status is judged further down, after the
+@@ -140,10 +163,17 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+             });
+             if (!decision.record) return;
+             const entityUuid = entityOf(rule, req);
+-            const summary =
++            const attempted =
+                 typeof rule.summary === "function"
+                     ? rule.summary(req)
+                     : rule.summary || `${req.method} ${(req as any).baseUrl || ""}${routePath}`;
++            /*MCM_AUDIT_REASON_V1: what was attempted, and why it was refused.
++              The attempted action is kept in full and the reason follows it, so
++              a refused row reads as one sentence. */
++            const summary =
++                decision.outcome === "succeeded" || !refusalReason
++                    ? attempted
++                    : `${attempted} — refused: ${refusalReason}`;
+             const body = req.method === "GET" ? {} : redactBody(req.body);
+             const changes: Record<string, { from: unknown; to: unknown }> = {};
+             for (const [key, value] of Object.entries(body)) changes[key] = { from: null, to: value };
+@@ -185,7 +215,25 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+ 
+ const P = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+ 
+-export const PEOPLE_RULES: AuditRule[] = [
++/*MCM_AUDIT_REJECTIONS_V1: record ordinary 4xx on these rules too.
++ *
++ * 401 and 403 were already always recorded. 422 was not, and 422 is what the
++ * guards this platform actually refuses with answer: decideRoleChange,
++ * decidePersonDelete, the admin-scope check, the plan ceiling and the reserved
++ * role names all return 422 through sendError. A trail that misses them misses
++ * most of the refusals an administrator ever sees.
++ *
++ * It is switched on for the routes where an administrator CHANGES a
++ * configuration and off for the ones where an ordinary 4xx is noise - buying
++ * numbers and licences (a payment flow rejects a lot and none of it is an
++ * access decision) and opening a recording (a 404 on a file name is not a
++ * refusal; its 401 and 403 are recorded without this). */
++const NOISY_ACTIONS = ["numbers.buy", "numbers.buy.trial", "numbers.buy.complete", "people.license.buy"];
++
++const recordingRejections = (rules: AuditRule[]): AuditRule[] =>
++    rules.map((rule) => (NOISY_ACTIONS.includes(rule.action) ? rule : { ...rule, record_rejections: true }));
++
++const PEOPLE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/add-member"), action: "people.add", entity_type: "person", entity: (r) => (r.body as any)?.email, summary: (r) => `Added ${(r.body as any)?.email || "a person"}` },
+     { method: "POST", path: P("/update/:uuid?"), action: "people.update", entity_type: "person", entity: (r) => (r.params as any)?.uuid || (r.auth as any)?.uuid, summary: "Edited a person" },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "people.remove", entity_type: "person", summary: "Removed a person (restorable 72 h)" },
+@@ -197,14 +245,18 @@ export const PEOPLE_RULES: AuditRule[] = [
+     { method: "POST", path: P("/buy-license"), action: "people.license.buy", entity_type: "license", summary: "Bought licences" },
+ ];
+ 
+-export const ROLE_RULES: AuditRule[] = [
++export const PEOPLE_RULES: AuditRule[] = recordingRejections(PEOPLE_RULES_RAW);
++
++const ROLE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/upsert/:uuid?"), action: "roles.upsert", entity_type: "role", summary: (r) => `Saved role ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "roles.delete", entity_type: "role", summary: "Deleted a role" },
+     { method: "POST", path: P("/custom/upsert"), action: "roles.custom.upsert", entity_type: "role", summary: (r) => `Saved custom role ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/custom/remove/:uuid"), action: "roles.custom.delete", entity_type: "role", summary: "Deleted a custom role" },
+ ];
+ 
+-export const NUMBER_RULES: AuditRule[] = [
++export const ROLE_RULES: AuditRule[] = recordingRejections(ROLE_RULES_RAW);
++
++const NUMBER_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/create-order"), action: "numbers.buy", entity_type: "number", summary: "Bought numbers" },
+     { method: "POST", path: P("/buy-virtual-did"), action: "numbers.buy", entity_type: "number", summary: "Bought a number" },
+     { method: "POST", path: P("/buy-trial"), action: "numbers.buy.trial", entity_type: "number", summary: "Took a trial number" },
+@@ -222,16 +274,22 @@ export const NUMBER_RULES: AuditRule[] = [
+     { method: "PATCH", path: P("/:uuid"), action: "numbers.label", entity_type: "number", summary: (r) => `Labelled a number "${(r.body as any)?.did_name || ""}"` },
+ ];
+ 
+-export const NUMBER_RELEASE_RULES: AuditRule[] = [
++export const NUMBER_RULES: AuditRule[] = recordingRejections(NUMBER_RULES_RAW);
++
++const NUMBER_RELEASE_RULES_RAW: AuditRule[] = [
+     { method: "GET", path: P("/release/:uuid"), action: "numbers.release", entity_type: "number", summary: "Released a number to the pool" },
+ ];
+ 
+-export const SITE_RULES: AuditRule[] = [
++export const NUMBER_RELEASE_RULES: AuditRule[] = recordingRejections(NUMBER_RELEASE_RULES_RAW);
++
++const SITE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/upsert/:uuid?"), action: "sites.upsert", entity_type: "site", summary: (r) => `Saved location ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "sites.delete", entity_type: "site", summary: "Deleted a location" },
+ ];
+ 
+-export const DESK_PHONE_RULES: AuditRule[] = [
++export const SITE_RULES: AuditRule[] = recordingRejections(SITE_RULES_RAW);
++
++const DESK_PHONE_RULES_RAW: AuditRule[] = [
+     { method: "POST", path: P("/add"), action: "desk-phones.add", entity_type: "desk_phone", entity: "mac_address", summary: "Added a desk phone" },
+     { method: "POST", path: P("/mine/add"), action: "desk-phones.add.self", entity_type: "desk_phone", entity: "mac_address", summary: "Added their own desk phone" },
+     { method: "POST", path: P("/bulk-add"), action: "desk-phones.add.bulk", entity_type: "desk_phone", summary: "Added desk phones from a file" },
+@@ -240,6 +298,8 @@ export const DESK_PHONE_RULES: AuditRule[] = [
+     { method: "POST", path: P("/remove"), action: "desk-phones.remove", entity_type: "desk_phone", summary: "Removed a desk phone" },
+ ];
+ 
++export const DESK_PHONE_RULES: AuditRule[] = recordingRejections(DESK_PHONE_RULES_RAW);
++
+ /* Recording access: a read, but one that must be recorded (audit row 9.10,
+    "recording access"). Only the recording kind is logged; greetings and
+    hold music are not sensitive. */
+-- 
+2.43.0
+

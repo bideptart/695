@@ -125,6 +125,83 @@ AUDIT_TRAIL_EDITS = [
         '                    status_code: res.statusCode,\n'
         '                });\n',
     ),
+    # ---- MCM_AUDIT_REASON_V1 (21 Sep 2026): the reason the guard gave.
+    # "Refused" without a reason tells an administrator that something was
+    # stopped and nothing about why, which is half an audit trail. Only the
+    # server's own message is read - { message } or { error: { message } },
+    # which is what sendError and the guards answer with - never the request
+    # body, and only on a 4xx or 5xx.
+    (
+        '    if (!["POST", "PUT", "PATCH", "DELETE", "GET"].includes(req.method))\n'
+        '        return next();\n'
+        '    res.on("finish", () => {\n',
+
+        '    if (!["POST", "PUT", "PATCH", "DELETE", "GET"].includes(req.method))\n'
+        '        return next();\n'
+        '    /*MCM_AUDIT_OUTCOME_V1 / MCM_AUDIT_REASON_V1: the refusal message,\n'
+        '       kept for the log. Server words only, never the request body, and\n'
+        '       only on 4xx or 5xx. Clipped: summary is VARCHAR(255). */\n'
+        '    let __mcmRefusalReason = null;\n'
+        '    const __mcmCaptureReason = (body) => {\n'
+        '        if (__mcmRefusalReason !== null || res.statusCode < 400) return;\n'
+        '        if (!body || typeof body !== "object") return;\n'
+        '        const found = body.message !== undefined && body.message !== null\n'
+        '            ? body.message\n'
+        '            : (body.error && body.error.message);\n'
+        '        const text = String(found === undefined || found === null ? "" : found).trim();\n'
+        '        if (text) __mcmRefusalReason = text.length > 160 ? `${text.slice(0, 159)}\\u2026` : text;\n'
+        '    };\n'
+        '    if (typeof res.json === "function") {\n'
+        '        const __mcmJson = res.json.bind(res);\n'
+        '        res.json = (body) => { __mcmCaptureReason(body); return __mcmJson(body); };\n'
+        '    }\n'
+        '    if (typeof res.send === "function") {\n'
+        '        const __mcmSend = res.send.bind(res);\n'
+        '        res.send = (body) => { __mcmCaptureReason(body); return __mcmSend(body); };\n'
+        '    }\n'
+        '    res.on("finish", () => {\n',
+    ),
+    (
+        '            const entityUuid = (0, exports.entityOf)(rule, req);\n'
+        '            const summary = typeof rule.summary === "function"\n'
+        '                ? rule.summary(req)\n'
+        '                : rule.summary || `${req.method} ${req.baseUrl || ""}${routePath}`;\n',
+
+        '            const entityUuid = (0, exports.entityOf)(rule, req);\n'
+        '            /*MCM_AUDIT_REASON_V1: what was attempted, then why it was\n'
+        '               refused, so a refused row reads as one sentence. */\n'
+        '            const __mcmAttempted = typeof rule.summary === "function"\n'
+        '                ? rule.summary(req)\n'
+        '                : rule.summary || `${req.method} ${req.baseUrl || ""}${routePath}`;\n'
+        '            const summary = (decision.outcome === "succeeded" || !__mcmRefusalReason)\n'
+        '                ? __mcmAttempted\n'
+        '                : `${__mcmAttempted} \\u2014 refused: ${__mcmRefusalReason}`;\n',
+    ),
+    # ---- MCM_AUDIT_REJECTIONS_V1 (21 Sep 2026): record ordinary 4xx too.
+    # 401 and 403 were already always recorded. 422 was not, and 422 is what
+    # the guards this platform refuses with answer - decideRoleChange,
+    # decidePersonDelete, the admin-scope check, the plan ceiling and the
+    # reserved role names all return 422 through sendError. Off for buying
+    # numbers and licences (a payment flow rejects a lot and none of it is an
+    # access decision) and off for MEDIA_RULES (a 404 on a file name is not a
+    # refusal; its 401 and 403 are recorded without this).
+    (
+        '        summary: (r) => { var _a; return `Opened recording ${((_a = r.params) === null || _a === void 0 ? void 0 : _a.file_name) || ""}`.trim(); },\n'
+        '    },\n'
+        '];\n',
+
+        '        summary: (r) => { var _a; return `Opened recording ${((_a = r.params) === null || _a === void 0 ? void 0 : _a.file_name) || ""}`.trim(); },\n'
+        '    },\n'
+        '];\n'
+        '/*MCM_AUDIT_OUTCOME_V1 / MCM_AUDIT_REJECTIONS_V1*/\n'
+        'const __mcmNoisyActions = ["numbers.buy", "numbers.buy.trial", "numbers.buy.complete", "people.license.buy"];\n'
+        'const __mcmRecordRejections = (rules) => rules.map((rule) => (__mcmNoisyActions.indexOf(rule.action) >= 0\n'
+        '    ? rule\n'
+        '    : Object.assign({}, rule, { record_rejections: true })));\n'
+        'for (const __mcmName of ["PEOPLE_RULES", "ROLE_RULES", "NUMBER_RULES", "NUMBER_RELEASE_RULES", "SITE_RULES", "DESK_PHONE_RULES"]) {\n'
+        '    exports[__mcmName] = __mcmRecordRejections(exports[__mcmName]);\n'
+        '}\n',
+    ),
 ]
 
 AUDIT_LOG_SERVICE_EDITS = [

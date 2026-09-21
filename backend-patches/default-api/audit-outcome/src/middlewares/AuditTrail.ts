@@ -110,6 +110,29 @@ export const entityOf = (rule: AuditRule, req: IRequest): string | null => {
  *  it decides what to record only when the response is done. */
 export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response, next: NextFunction): void => {
     if (!["POST", "PUT", "PATCH", "DELETE", "GET"].includes(req.method)) return next();
+    /*MCM_AUDIT_REASON_V1: the reason the guard gave, kept for the log.
+      "Refused" without a reason tells an administrator that something was
+      stopped and nothing about why, which is half an audit trail. Only the
+      server's own message is read - `{ message }` or `{ error: { message } }`,
+      which is what sendError and the guards answer with - never the request
+      body, and only on a 4xx or 5xx. Clipped, because summary is VARCHAR(255). */
+    let refusalReason: string | null = null;
+    const captureReason = (body: unknown): void => {
+        if (refusalReason !== null || res.statusCode < 400) return;
+        if (!body || typeof body !== "object") return;
+        const found = (body as any).message ?? (body as any).error?.message;
+        const text = String(found ?? "").trim();
+        if (text) refusalReason = text.length > 160 ? `${text.slice(0, 159)}…` : text;
+    };
+    /* Guarded, because a test double for a response is not Express's. */
+    if (typeof res.json === "function") {
+        const originalJson = res.json.bind(res);
+        res.json = ((body: any) => { captureReason(body); return originalJson(body); }) as typeof res.json;
+    }
+    if (typeof res.send === "function") {
+        const originalSend = res.send.bind(res);
+        res.send = ((body: any) => { captureReason(body); return originalSend(body); }) as typeof res.send;
+    }
     res.on("finish", () => {
         try {
             /*MCM_AUDIT_OUTCOME_V1: the status is judged further down, after the
@@ -140,10 +163,17 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
             });
             if (!decision.record) return;
             const entityUuid = entityOf(rule, req);
-            const summary =
+            const attempted =
                 typeof rule.summary === "function"
                     ? rule.summary(req)
                     : rule.summary || `${req.method} ${(req as any).baseUrl || ""}${routePath}`;
+            /*MCM_AUDIT_REASON_V1: what was attempted, and why it was refused.
+              The attempted action is kept in full and the reason follows it, so
+              a refused row reads as one sentence. */
+            const summary =
+                decision.outcome === "succeeded" || !refusalReason
+                    ? attempted
+                    : `${attempted} — refused: ${refusalReason}`;
             const body = req.method === "GET" ? {} : redactBody(req.body);
             const changes: Record<string, { from: unknown; to: unknown }> = {};
             for (const [key, value] of Object.entries(body)) changes[key] = { from: null, to: value };
@@ -185,7 +215,25 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
 
 const P = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
 
-export const PEOPLE_RULES: AuditRule[] = [
+/*MCM_AUDIT_REJECTIONS_V1: record ordinary 4xx on these rules too.
+ *
+ * 401 and 403 were already always recorded. 422 was not, and 422 is what the
+ * guards this platform actually refuses with answer: decideRoleChange,
+ * decidePersonDelete, the admin-scope check, the plan ceiling and the reserved
+ * role names all return 422 through sendError. A trail that misses them misses
+ * most of the refusals an administrator ever sees.
+ *
+ * It is switched on for the routes where an administrator CHANGES a
+ * configuration and off for the ones where an ordinary 4xx is noise - buying
+ * numbers and licences (a payment flow rejects a lot and none of it is an
+ * access decision) and opening a recording (a 404 on a file name is not a
+ * refusal; its 401 and 403 are recorded without this). */
+const NOISY_ACTIONS = ["numbers.buy", "numbers.buy.trial", "numbers.buy.complete", "people.license.buy"];
+
+const recordingRejections = (rules: AuditRule[]): AuditRule[] =>
+    rules.map((rule) => (NOISY_ACTIONS.includes(rule.action) ? rule : { ...rule, record_rejections: true }));
+
+const PEOPLE_RULES_RAW: AuditRule[] = [
     { method: "POST", path: P("/add-member"), action: "people.add", entity_type: "person", entity: (r) => (r.body as any)?.email, summary: (r) => `Added ${(r.body as any)?.email || "a person"}` },
     { method: "POST", path: P("/update/:uuid?"), action: "people.update", entity_type: "person", entity: (r) => (r.params as any)?.uuid || (r.auth as any)?.uuid, summary: "Edited a person" },
     { method: "DELETE", path: P("/delete/:uuid"), action: "people.remove", entity_type: "person", summary: "Removed a person (restorable 72 h)" },
@@ -197,14 +245,18 @@ export const PEOPLE_RULES: AuditRule[] = [
     { method: "POST", path: P("/buy-license"), action: "people.license.buy", entity_type: "license", summary: "Bought licences" },
 ];
 
-export const ROLE_RULES: AuditRule[] = [
+export const PEOPLE_RULES: AuditRule[] = recordingRejections(PEOPLE_RULES_RAW);
+
+const ROLE_RULES_RAW: AuditRule[] = [
     { method: "POST", path: P("/upsert/:uuid?"), action: "roles.upsert", entity_type: "role", summary: (r) => `Saved role ${(r.body as any)?.name || ""}`.trim() },
     { method: "DELETE", path: P("/delete/:uuid"), action: "roles.delete", entity_type: "role", summary: "Deleted a role" },
     { method: "POST", path: P("/custom/upsert"), action: "roles.custom.upsert", entity_type: "role", summary: (r) => `Saved custom role ${(r.body as any)?.name || ""}`.trim() },
     { method: "DELETE", path: P("/custom/remove/:uuid"), action: "roles.custom.delete", entity_type: "role", summary: "Deleted a custom role" },
 ];
 
-export const NUMBER_RULES: AuditRule[] = [
+export const ROLE_RULES: AuditRule[] = recordingRejections(ROLE_RULES_RAW);
+
+const NUMBER_RULES_RAW: AuditRule[] = [
     { method: "POST", path: P("/create-order"), action: "numbers.buy", entity_type: "number", summary: "Bought numbers" },
     { method: "POST", path: P("/buy-virtual-did"), action: "numbers.buy", entity_type: "number", summary: "Bought a number" },
     { method: "POST", path: P("/buy-trial"), action: "numbers.buy.trial", entity_type: "number", summary: "Took a trial number" },
@@ -222,16 +274,22 @@ export const NUMBER_RULES: AuditRule[] = [
     { method: "PATCH", path: P("/:uuid"), action: "numbers.label", entity_type: "number", summary: (r) => `Labelled a number "${(r.body as any)?.did_name || ""}"` },
 ];
 
-export const NUMBER_RELEASE_RULES: AuditRule[] = [
+export const NUMBER_RULES: AuditRule[] = recordingRejections(NUMBER_RULES_RAW);
+
+const NUMBER_RELEASE_RULES_RAW: AuditRule[] = [
     { method: "GET", path: P("/release/:uuid"), action: "numbers.release", entity_type: "number", summary: "Released a number to the pool" },
 ];
 
-export const SITE_RULES: AuditRule[] = [
+export const NUMBER_RELEASE_RULES: AuditRule[] = recordingRejections(NUMBER_RELEASE_RULES_RAW);
+
+const SITE_RULES_RAW: AuditRule[] = [
     { method: "POST", path: P("/upsert/:uuid?"), action: "sites.upsert", entity_type: "site", summary: (r) => `Saved location ${(r.body as any)?.name || ""}`.trim() },
     { method: "DELETE", path: P("/delete/:uuid"), action: "sites.delete", entity_type: "site", summary: "Deleted a location" },
 ];
 
-export const DESK_PHONE_RULES: AuditRule[] = [
+export const SITE_RULES: AuditRule[] = recordingRejections(SITE_RULES_RAW);
+
+const DESK_PHONE_RULES_RAW: AuditRule[] = [
     { method: "POST", path: P("/add"), action: "desk-phones.add", entity_type: "desk_phone", entity: "mac_address", summary: "Added a desk phone" },
     { method: "POST", path: P("/mine/add"), action: "desk-phones.add.self", entity_type: "desk_phone", entity: "mac_address", summary: "Added their own desk phone" },
     { method: "POST", path: P("/bulk-add"), action: "desk-phones.add.bulk", entity_type: "desk_phone", summary: "Added desk phones from a file" },
@@ -239,6 +297,8 @@ export const DESK_PHONE_RULES: AuditRule[] = [
     { method: "POST", path: P("/rotate-secret"), action: "desk-phones.rotate-secret", entity_type: "desk_phone", summary: "Rotated a desk phone's secret" },
     { method: "POST", path: P("/remove"), action: "desk-phones.remove", entity_type: "desk_phone", summary: "Removed a desk phone" },
 ];
+
+export const DESK_PHONE_RULES: AuditRule[] = recordingRejections(DESK_PHONE_RULES_RAW);
 
 /* Recording access: a read, but one that must be recorded (audit row 9.10,
    "recording access"). Only the recording kind is logged; greetings and
