@@ -179,8 +179,8 @@ let express = null;
 if (process.env.MCM_HTTP_RUNNER !== '1') {
   for (const candidate of [
     'express',
-    '/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/express',
-  ]) {
+    process.env.MCM_EXPRESS_FROM ? require('path').join(process.env.MCM_EXPRESS_FROM, 'express') : null,
+  ].filter(Boolean)) {
     try { express = require(candidate); break; } catch { /* try the next */ }
   }
 }

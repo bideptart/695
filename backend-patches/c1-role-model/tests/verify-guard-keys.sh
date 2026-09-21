@@ -11,13 +11,14 @@ API="${MCM_API_SRC:-}"
 LIVE=0
 [ "${1:-}" = "--live" ] && LIVE=1
 
-# No scratchpad paths. MCM_API_SRC first, then the shared default-api checkout on 215.
-if [ -z "$API" ]; then
-  for c in /home/ucaas/UCAAS/mcm-repos/default-api; do
-    [ -d "$c/src" ] && API="$c" && break
-  done
+# MCM_API_SRC only. This tree ships the change as a bundle and a patch, not as
+# a default-api source checkout, so there is no in-tree default to fall back to
+# and nothing outside this tree is read at run time (audit D-A1). Exit 77 is a
+# DECLARED skip the gate counts and prints; it is not a pass.
+if [ -z "${API:-}" ] || [ ! -d "${API:-}/src" ]; then
+  echo "GATE SKIP: verify-guard-keys needs a default-api source checkout. Set MCM_API_SRC. NOT RUN, NOT PASSED."
+  exit 77
 fi
-[ -d "${API:-}/src" ] || { echo "REFUSED: no default-api source found. Set MCM_API_SRC."; exit 2; }
 CONSTS="$API/src/constants/workdayPermissions.ts"
 [ -f "$CONSTS" ] || { echo "REFUSED: $CONSTS is not there, so nothing could be checked against."; exit 2; }
 

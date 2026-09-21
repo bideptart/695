@@ -54,14 +54,13 @@ const REPOSITORY = process.env.CRM_API_REPO
     ? path.join(REPO, "src/repositories/CRMRepository.ts")
     : FIXED_DEFAULT;
 
-/* TypeScript is needed to compile the lifted method. This repository has no
-   node_modules on 215 at all, so try its own, then the ambient one, then the
-   sibling default-api checkout that does have it, then $TS_PATH. If none is
-   found this exits 2 -- NOT 0. A harness that cannot run has not passed. */
+/* TypeScript is a devDependency of this repository, so the in-tree copy is the
+   default; $TS_PATH is an optional override for an unusual layout. Nothing
+   outside this tree is read (audit D-A1). If none is found this exits 2 --
+   NOT 0. A harness that cannot run has not passed. */
 const TS_CANDIDATES = [
     path.join(REPO, "node_modules/typescript"),
     "typescript",
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/typescript",
     process.env.TS_PATH,
 ].filter(Boolean);
 let ts = null;

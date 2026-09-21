@@ -36,7 +36,6 @@ const REPO = process.env.DEFAULT_API_REPO || "";
 const TS_CANDIDATES = [
     REPO ? path.join(REPO, "node_modules/typescript") : null,
     "typescript",
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/typescript",
     process.env.TS_PATH,
 ].filter(Boolean);
 let ts = null;

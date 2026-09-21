@@ -40,14 +40,13 @@ const REPO = process.env.DEFAULT_API_REPO || path.resolve(__dirname, "..");
 const CONTROLLER = path.join(REPO, "src/controllers/UserController.ts");
 const BASE_REF = process.env.S1_BASE_REF || "97553abacaa01ee334b987a049a3bc85f9d986ce";
 
-/* TypeScript is needed to compile the lifted method. A fresh clone has no
-   node_modules, so try the repo's own, then the ambient one, then the sibling
-   checkout on 215 that does have it, then $TS_PATH. If none is found this
-   exits 2 -- NOT 0. A harness that cannot run has not passed. */
+/* TypeScript is a devDependency of this repository, so the in-tree copy is the
+   default; $TS_PATH is an optional override for an unusual layout. Nothing
+   outside this tree is read (audit D-A1). If none is found this exits 2 --
+   NOT 0. A harness that cannot run has not passed. */
 const TS_CANDIDATES = [
     path.join(REPO, "node_modules/typescript"),
     "typescript",
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/typescript",
     process.env.TS_PATH,
 ].filter(Boolean);
 let ts = null;

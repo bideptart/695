@@ -231,11 +231,66 @@ const daysAgo = (days) => new Date(NOW.getTime() - days * 86400 * 1000).toISOStr
 
 const load = () => rules.loadCompanyRules(COMPANY, connection(TENANT), connection(CENTRAL), COMPANY_POLICIES, QueryTypes);
 
+/* The half that needs no server. It runs on EVERY machine, docker or not, so
+   the shipped module always has coverage in the core gate (audit D-A13). The
+   database half below proves the same rules against real MySQL error numbers;
+   this half proves the decisions they feed. */
+const pureChecks = () => {
+  const mysqlError = (errno, message) => Object.assign(new Error(message), { original: { errno } });
+  ok('noSuchTable() says yes to a 1146 shaped like the server’s', rules.noSuchTable(mysqlError(1146, "Table 'x.y' doesn't exist")) === true);
+  ok('D-13: noSuchTable() says NO to 1054, so an unknown column cannot be swallowed', rules.noSuchTable(mysqlError(1054, 'Unknown column')) === false);
+  ok('D-13: noSuchTable() says no to a lock timeout', rules.noSuchTable(new Error('ER_LOCK_WAIT_TIMEOUT: lock wait timeout exceeded')) === false);
+  ok('D-13: noSuchTable() says no to access denied', rules.noSuchTable(new Error("Access denied for user 'x'@'y'")) === false);
+
+  const lockedNoValue = rules.resolveRetention({ company: { mode: 'days', days: 30 }, office: null, officeLocked: true, person: { mode: 'days', days: 900 } });
+  ok('D-4: an office that locks but states no rule keeps the lock', lockedNoValue.locked === true);
+  is('D-4: and the value below it is handed down read-only', lockedNoValue.source, 'person');
+  const lockedWithValue = rules.resolveRetention({ company: { mode: 'days', days: 30 }, office: { mode: 'days', days: 60 }, officeLocked: true, person: { mode: 'days', days: 900 } });
+  is('CONTROL: an office that locks AND states a rule still wins with its own', lockedWithValue.source, 'office');
+
+  /* SPEC 2 over a hand-built snapshot of the same shape loadCompanyRules
+     returns: company 30 days, one department on 365, one plain person. */
+  const snapshot = {
+    company: { mode: 'days', days: 30 },
+    companyLocked: false,
+    offices: { [OFFICE]: { retention: null, locked: false } },
+    groups: { 1001: { site_uuid: OFFICE, retention: { mode: 'days', days: 365 } } },
+    people: { 5555: { site_uuid: OFFICE, retention: null } },
+    companyHold: null,
+    mailboxHolds: {},
+    unreadable: [],
+  };
+  const deptVerdict = rules.shouldPurge({ start_stamp: daysAgo(31) }, rules.levelsForMailbox(snapshot, '1001'), null, NOW);
+  ok('SPEC 2 (no server): company 30, department 365 -> a 31-day-old department message is KEPT', deptVerdict.purge === false);
+  is('SPEC 2 (no server): and the level that kept it is the department', deptVerdict.source, 'group');
+  const personLevels = rules.levelsForMailbox(snapshot, '5555');
+  const personVerdict = rules.shouldPurge({ start_stamp: daysAgo(31) }, personLevels, null, NOW);
+  ok('SPEC 2 CONTROL (no server): a mailbox with no rule of its own IS due at 31 days', personVerdict.purge === true);
+  is('SPEC 2 CONTROL (no server): and the level is the company', personVerdict.source, 'company');
+  const heldVerdict = rules.shouldPurge({ start_stamp: daysAgo(31) }, personLevels,
+    { scope: 'company', mailbox: null, reason: 'company legal hold' }, NOW);
+  ok('SPEC 2 (no server): a legal hold beats both', heldVerdict.purge === false && heldVerdict.source === 'hold');
+
+  /* The fail-safe shape: when nothing could be read the module returns a
+     snapshot carrying a company-wide hold, so the oldest message survives. */
+  const held = rules.heldSnapshot('the rules could not be read');
+  const heldLevels = rules.levelsForMailbox(held, '1001');
+  const cannotRead = rules.shouldPurge({ start_stamp: daysAgo(900) }, heldLevels, rules.holdForMailbox(held, '1001'), NOW);
+  ok('the fail-safe: a snapshot nothing could be read into purges nothing', cannotRead.purge === false);
+  is('the fail-safe: and it says a hold is why', cannotRead.source, 'hold');
+  ok('CONTROL: the same 900-day message under a readable company rule IS due',
+    rules.shouldPurge({ start_stamp: daysAgo(900) }, personLevels, null, NOW).purge === true);
+  ok('an unreadable level is recorded, not silently dropped', held.unreadable.length > 0);
+};
+
 const main = async () => {
+  pureChecks();
   if (!dockerUsable()) {
-    console.log('SKIPPED: no usable docker daemon, so the MySQL 8.4 half did not run.');
+    console.log(`\n${passed} passed, ${failed} failed in the no-server half.`);
+    if (failed > 0) return 1;
+    console.log('GATE SKIP: no usable docker daemon, so the MySQL 8.4 half did NOT run.');
     console.log('This is a SKIP, not a pass. Run it where docker works before trusting D-13.');
-    return 2;
+    return 77;
   }
 
   startContainer();

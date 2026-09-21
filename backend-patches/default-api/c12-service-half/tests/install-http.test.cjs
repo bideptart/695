@@ -65,11 +65,21 @@ const refuse = (why) => { console.error(`REFUSED: ${why}`); process.exit(2); };
 if (!fs.existsSync(LIVE_TGZ)) refuse("live-bytes/default-api-dist-closure.tgz is missing.");
 if (spawnSync("python3", ["--version"]).status !== 0) refuse("python3 is not available.");
 
-const NM = [
-    process.env.MCM_API_NODE_MODULES,
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules",
-].filter(Boolean).find((dir) => dir && fs.existsSync(path.join(dir, "express")));
-if (!NM) refuse("no default-api node_modules carrying express. Set MCM_API_NODE_MODULES.");
+/* This one cannot be made self-contained: it loads the LIVE dist closure, which
+   requires express, sequelize, mongoose and the rest of default-api's runtime
+   dependencies. None of those is a dependency of this website, and vendoring
+   them would be a bigger lie than the skip. So: MCM_API_NODE_MODULES is the
+   documented, optional pointer at a default-api node_modules, and without it
+   this DECLARES a skip that the gate counts and prints (audit D-A7).
+   Documented in backend-patches/default-api/c12-service-half/README.md and in
+   docs/RELEASE-CANDIDATE-RC2-2026-09-21.md. */
+const { skipGate } = require(path.join(REPO, "tests", "gate-skip.cjs"));
+const NM = [process.env.MCM_API_NODE_MODULES]
+    .filter(Boolean).find((dir) => dir && fs.existsSync(path.join(dir, "express")));
+if (!NM) {
+    skipGate("c12 install-http needs default-api's own node_modules (express, sequelize, mongoose). "
+        + "Set MCM_API_NODE_MODULES to a default-api node_modules directory to run it. NOT RUN, NOT PASSED.");
+}
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "c12-http-"));
 

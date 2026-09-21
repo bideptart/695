@@ -71,15 +71,17 @@ if (!fs.existsSync(INSTALL)) refuse("install/ is missing - run build-install.cjs
 if (!fs.existsSync(LIVE_TGZ)) refuse("live-bytes/default-api-dist-closure.tgz is missing.");
 
 /* node_modules. The live tree requires express, sequelize, mongoose and the
-   rest; a checkout of the service is where those are. This is the only thing
-   borrowed from outside the two directories above. */
-const NM_CANDIDATES = [
-    process.env.MCM_API_NODE_MODULES,
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules",
-    "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/c12dep/default-api/node_modules",
-].filter(Boolean);
+   rest; a checkout of the service is where those are, and none of them is a
+   dependency of this website. MCM_API_NODE_MODULES is the documented, optional
+   pointer; without it this DECLARES a skip the gate counts and prints, rather
+   than failing a fresh clone on a machine that is not 215 (audit D-A7). */
+const { skipGate } = require(path.resolve(PKG, "..", "..", "..", "tests", "gate-skip.cjs"));
+const NM_CANDIDATES = [process.env.MCM_API_NODE_MODULES].filter(Boolean);
 const NODE_MODULES = NM_CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "express")));
-if (!NODE_MODULES) refuse("no default-api node_modules carrying express. Set MCM_API_NODE_MODULES.");
+if (!NODE_MODULES) {
+    skipGate("c12 install-resolves needs default-api's own node_modules (express, sequelize, mongoose). "
+        + "Set MCM_API_NODE_MODULES to a default-api node_modules directory to run it. NOT RUN, NOT PASSED.");
+}
 
 /* ---- Build the replica ---------------------------------------------------- */
 

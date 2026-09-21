@@ -14,9 +14,18 @@ symlinkSync(join(root, 'src'), join(scratch, 'src'), 'dir');
 // The feature-table suite checks itself against the writer sweep read off 181,
 // which is checked in beside the backend patch rather than under src/.
 symlinkSync(join(root, 'backend-patches'), join(scratch, 'backend-patches'), 'dir');
+/* Exit 77 is a DECLARED skip (see tests/gate-skip.cjs). It is counted and
+   printed in the closing summary, never swallowed. Anything else non-zero
+   still fails the gate. */
+const GATE_SKIP_CODE = 77;
+const skipped = [];
 const run = (program, args) => {
   const result = spawnSync(program, args, { cwd: root, stdio: 'inherit' });
   if (result.error) throw result.error;
+  if (result.status === GATE_SKIP_CODE) {
+    skipped.push(args[args.length - 1] ?? program);
+    return;
+  }
   if (result.status !== 0) throw new Error(`${program} failed (${result.status ?? result.signal})`);
 };
 
@@ -291,6 +300,25 @@ try {
      resolver twins carried one. Sweeps the same trees and plants a byte of its
      own as the control. */
   run(process.execPath, [join(root, 'tests/no-control-bytes-test.cjs')]);
+  /* AUDIT D-A1. Everything a test needs is a file in THIS tree. One suite read
+     C10's module out of `origin/build/...`, which every builder's worktree
+     could resolve and a single-branch clone could not, so the gate exited 1 on
+     the release branch as shipped. Sweeps tests/, scripts/ and
+     backend-patches/<pkg>/tests, strips comments with a real scanner rather
+     than a regex, and plants each forbidden shape as its own control. */
+  run(process.execPath, [join(root, 'tests/tests-are-self-contained-test.cjs')]);
+  /* AUDIT D-A2. The same suite pinned an OLDER copy of C10's rules module than
+     the one its patcher installs, so the gate proved a module nobody deploys.
+     Derives what each patcher installs from the patcher itself, requires two
+     patchers installing the same module to install the same bytes, and
+     requires every md5 a test PINS to be bytes this tree has or a declared
+     exception with the reason. */
+  run(process.execPath, [join(root, 'tests/test-module-parity-test.cjs')]);
+  /* AUDIT D-A13. The only harness that proves the C10 retention fail-safe
+     against the SHIPPED module was in no gate at all. Its no-server half runs
+     everywhere; the MySQL 8.4 half runs where docker does and DECLARES a skip
+     (exit 77, counted and printed in the closing summary) where it does not. */
+  run(process.execPath, [join(root, 'backend-patches/c10-voicemail-levels/tests/retention_live_schema_test.cjs')]);
   /* RE-AUDIT R-3. One object must not give two answers about the same lock.
      `company-policy.ts` answered `resolve()` from the corrected cascade and
      `freezesOwnValue()` from the deployed one, and the person's own settings
@@ -450,7 +478,16 @@ try {
      by applying all of them to copies of the real live bytes. The switch half's
      own allowed/denied pairs run inside run-lifecycle.sh above. */
   run('bash', [join(root, 'backend-patches/contact-center-authz/tests/verify-monitor-queue-chain.sh')]);
-  console.log('Core regression gate passed against freshly compiled source.');
+  /* The summary says out loud how many suites did NOT run, and which. A skip
+     that only ever appears mid-scroll is a skip nobody reads. */
+  if (skipped.length > 0) {
+    console.log(`\n!!! ${skipped.length} SUITE(S) SKIPPED — NOT RUN, NOT PASSED:`);
+    for (const name of skipped) console.log(`    SKIPPED  ${name}`);
+    console.log('    Each printed its own GATE SKIP line above with the reason.\n');
+  } else {
+    console.log('\nsuites skipped: 0');
+  }
+  console.log(`Core regression gate passed against freshly compiled source. (skipped: ${skipped.length})`);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

@@ -72,8 +72,15 @@ const patchFiles = parsePatch(readFileSync(PATCH, 'utf8'));
 const NEEDED = ['src/services/QueueDutyScopeService.ts', 'src/constants/workdayPermissions.ts'];
 for (const p of NEEDED) if (!patchFiles.has(p)) refuse(`the shipped patch carries no diff for ${p}.`);
 
-/* Bases for files the patch only edits. No scratchpad paths, and each one is hash-checked below. */
-const BASE_DIRS = [process.env.MCM_API_SRC, '/home/ucaas/UCAAS/mcm-repos/default-api'].filter(Boolean);
+/* Bases for files the patch only edits, each hash-checked below. MCM_API_SRC
+   only: this tree ships the change as a bundle and a patch, not as a source
+   checkout, so nothing outside it is read at run time (audit D-A1). */
+const BASE_DIRS = [process.env.MCM_API_SRC].filter(Boolean);
+if (BASE_DIRS.length === 0) {
+  const { skipGate } = require(require('path').resolve(__dirname, '..', '..', '..', 'tests', 'gate-skip.cjs'));
+  skipGate('drive-duty-guard needs a default-api source checkout for the files the patch edits. '
+    + 'Set MCM_API_SRC. NOT RUN, NOT PASSED.');
+}
 
 const scratch = mkdtempSync(join(tmpdir(), 'mcm-duty-guard-'));
 const SRC = join(scratch, 'src');

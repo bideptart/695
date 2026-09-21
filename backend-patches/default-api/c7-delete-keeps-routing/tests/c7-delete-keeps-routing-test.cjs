@@ -51,7 +51,6 @@ const BEFORE_TWIN = path.join(SHIPPED, "expected/UserController.delete.before.ts
 const TS_CANDIDATES = [
     REPO ? path.join(REPO, "node_modules/typescript") : null,
     "typescript",
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/typescript",
     process.env.TS_PATH,
 ].filter(Boolean);
 let ts = null;

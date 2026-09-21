@@ -40,7 +40,6 @@ const BASE_REF = process.env.D7_BASE_REF || "8c7ef54";
 const TS_CANDIDATES = [
     REPO ? path.join(REPO, "node_modules/typescript") : null,
     "typescript",
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/typescript",
     process.env.TS_PATH,
 ].filter(Boolean);
 let ts = null;

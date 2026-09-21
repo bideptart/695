@@ -52,17 +52,17 @@ const ok = (label, actual, expected) => {
 };
 
 const ROOT = path.resolve(__dirname, "..", "..", "..");
-/* Express lives in the API's node_modules, not the website's. Read-only use.
-   MCM_EXPRESS_FROM overrides for a machine that keeps it elsewhere. */
+/* Express is a dependency of the API services, not of this website. Real
+   express when it resolves, and the in-tree node:http runner when it does not,
+   so this suite runs in a fresh clone on any machine (audit D-A7).
+   MCM_EXPRESS_FROM still points at a node_modules that has it. */
 const EXPRESS_DIRS = [
-    process.env.MCM_EXPRESS_FROM,
-    path.join(ROOT, "node_modules"),
-    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules",
+    process.env.MCM_EXPRESS_FROM ? path.join(process.env.MCM_EXPRESS_FROM, "express") : null,
+    path.join(ROOT, "node_modules", "express"),
 ].filter(Boolean);
-let express = null;
-for (const dir of EXPRESS_DIRS) {
-    try { express = require(path.join(dir, "express")); break; } catch (e) { /* try the next */ }
-}
+const resolved = require(path.join(ROOT, "tests", "mini-express.cjs")).resolveExpress(EXPRESS_DIRS);
+const express = resolved.express;
+console.log(`contract-app: app runner = ${resolved.mode}`);
 if (!express) {
     console.error("REFUSED: express not resolvable. Tried:\n  " + EXPRESS_DIRS.join("\n  "));
     console.error("This test drives a REAL Express app; without it there is nothing to prove.");

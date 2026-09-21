@@ -30,8 +30,8 @@ let ts = null;
 for (const candidate of [
   path.join(ROOT, 'node_modules/typescript'),
   'typescript',
-  '/home/ucaas/UCAAS/mcm-repos/default-api/node_modules/typescript',
-]) {
+  process.env.TS_PATH,
+].filter(Boolean)) {
   try { ts = require(candidate); break; } catch (error) { /* try the next */ }
 }
 if (!ts) {
