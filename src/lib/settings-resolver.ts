@@ -54,7 +54,7 @@
 
 import { resolveEffectivePolicy, type EffectivePolicy } from '@/lib/effective-policy';
 import { featureFor, isLockable, type SettingLevel } from '@/lib/settings-features';
-import { readPath } from '@/lib/company-rule-flags';
+import { readPath, ruleNodePath } from '@/lib/company-rule-flags';
 import type { PolicyField } from '@/lib/company-policy-fields';
 
 /** Where the value in force came from. `default` means no level set one. */
@@ -215,11 +215,22 @@ export const resolveSetting = ({
    * an office lock can be trusted end to end. That is a VoIP change, not this
    * one, and it is written down rather than assumed.
    */
-  const settingsPath = feature.personPaths.find((p) => p.column === 'settings')?.path ?? key;
+  /* READ THE PERSON'S NODE AT THE PATH THE CASCADE READS IT AT.
+   *
+   * `resolveEffectivePolicy` takes the person's value from `ruleNodePath(key)`.
+   * This used to take it from the feature table's `personPaths` settings entry
+   * instead. For all nine `PolicyField` features the two are the same string
+   * and `tests/settings-resolver-test.cjs` pins that — but they are NOT the
+   * same for C10's voicemail keys, whose table path describes the RAW person
+   * record (`voicemail_pin.voicemail_to_text`) while the cascade is handed a
+   * NORMALISED blob keyed by the feature name. `personHasValue` then read false
+   * for somebody who had opted out, correction 1 nulled their node, and the
+   * company's value won a contest the person should have won.
+   */
+  const settingsPath = ruleNodePath(key);
   const personBlob = mayUse('person', person);
-  /* A caller may hand over a blob already keyed by feature, which is how the cascade itself reads it. */
-  const personNode =
-    personBlob == null ? undefined : (readPath(personBlob, settingsPath) ?? readPath(personBlob, key));
+  /* No fallback to the bare key: for three features ruleNodePath is not the key, and falling back reads the wrong node. */
+  const personNode = personBlob == null ? undefined : readPath(personBlob, settingsPath);
   const personHasValue = personNode !== undefined && personNode !== null;
 
   const resolved = resolveEffectivePolicy({

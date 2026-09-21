@@ -89,8 +89,9 @@ FEATURE_KEYS.forEach((key) => {
   const feature = SETTING_FEATURES[key];
   /* A feature that can be set ON A PERSON must say where on the person it
      lives. C10 added the first feature that cannot be (`voicemail_pin_policy`:
-     the admin sets the rule, the person sets the PIN), so the question is asked
-     of the person level rather than of every row -- and asked both ways, so a
+     the admin sets the rule, the person sets the PIN, so a person holding their
+     own minimum length would be no minimum at all), so the question is asked of
+     the person level rather than of every row -- and asked both ways, so a
      person-level feature still cannot arrive with no home. */
   if (feature.levels.includes('person')) {
     ok(`${key}: has at least one home`, feature.personPaths.length > 0);
