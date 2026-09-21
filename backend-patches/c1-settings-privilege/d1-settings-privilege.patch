@@ -1,8 +1,8 @@
 From 2af6ab16b4d6e031d908e28d93567af2b09cf642 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:08:26 +0000
-Subject: [PATCH] D-1: strip privileged keys from every client settings blob,
- and require provenance on a stored scope
+Subject: [PATCH 1/2] D-1: strip privileged keys from every client settings
+ blob, and require provenance on a stored scope
 
 users.settings was written verbatim from the client (UserController update,
 AuthController updateUserSetting), and admin_scope lives inside it. One choke
@@ -600,6 +600,129 @@ index e1dd658..4402228 100644
      }
  
      /**
+-- 
+2.43.0
+
+
+From 1021ef5088c003cf6bab09c1e3bd7c0f3d370f54 Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 10:24:51 +0000
+Subject: [PATCH 2/2] D-8: bound the monitor-scope staleness window, and fail
+ closed on a blank key
+
+The monitor claim was minted once per token, so a membership removed after that
+stayed usable for the token's whole life. The mint now carries resolved_at and
+max_age_seconds; monitorScopeNow re-resolves once it is stale, so the window is
+the max age and not the token lifetime. A token with no company or no uuid now
+refuses before the membership lookup rather than querying on a blank key.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/controllers/AuthController.ts | 69 +++++++++++++++++++++++++------
+ 1 file changed, 56 insertions(+), 13 deletions(-)
+
+diff --git a/src/controllers/AuthController.ts b/src/controllers/AuthController.ts
+index 2327030..9f91bbe 100644
+--- a/src/controllers/AuthController.ts
++++ b/src/controllers/AuthController.ts
+@@ -65,6 +65,20 @@ import { CaptchaService } from "@/services/CaptchaService";
+ import { AlertService } from "@/services/alerts/AlertService";
+ import QueueDutyScopeService from "@/services/QueueDutyScopeService";
+ 
++/** How long a minted monitor scope may be acted on before it is re-resolved (D-8). */
++export const MONITOR_SCOPE_MAX_AGE_SECONDS = Math.max(
++    5,
++    Number.parseInt(String(process.env.MONITOR_SCOPE_MAX_AGE_SECONDS ?? "30"), 10) || 30,
++);
++
++export interface MonitorScope {
++    may_monitor: boolean;
++    /** null = every queue, [] = none. The two must stay different downstream. */
++    queue_uuids: string[] | null;
++    resolved_at: string;
++    max_age_seconds: number;
++}
++
+ const DEFAULT_MAX_CONCURRENT_LOGINS = 3;
+ const MAX_CONCURRENT_LOGINS = Math.max(1, Number.parseInt(String(process.env.MAX_CONCURRENT_LOGINS ?? DEFAULT_MAX_CONCURRENT_LOGINS), 10) || DEFAULT_MAX_CONCURRENT_LOGINS);
+ const FORGOT_PASSWORD_REQUEST_TYPE = "forgot_password";
+@@ -3954,34 +3968,63 @@ export default class AuthController extends BaseController {
+      * outcome of a false refusal is a supervisor retrying, and the worst
+      * outcome of a false allow is somebody listening to a call they should not.
+      */
+-    private static async monitorScopeForSocket(auth: any): Promise<{ may_monitor: boolean; queue_uuids: string[] | null }> {
++    public static async monitorScopeForSocket(auth: any): Promise<MonitorScope> {
+         const role = String(auth?.role ?? "").trim().toUpperCase();
++        const stamp = () => ({ resolved_at: new Date().toISOString(), max_age_seconds: MONITOR_SCOPE_MAX_AGE_SECONDS });
+         try {
+             /* The owner and a company-wide admin watch everything. The role
+                resolver is not consulted for them: ADMIN is the stored string. */
+             if (role === "ADMIN" || role === "SUPER-ADMIN" || role === "GLOBAL") {
+-                return { may_monitor: true, queue_uuids: null };
++                return { may_monitor: true, queue_uuids: null, ...stamp() };
+             }
+-            const queues = await QueueDutyScopeService.queuesOf(
+-                String(auth?.company_uuid ?? "").trim(),
+-                String(auth?.uuid ?? "").trim(),
+-            );
++            /* D-8: a person with no company or no uuid resolves to nothing.
++               Reaching the membership lookup with a blank key is how "everyone"
++               gets returned by a loose query. */
++            const company = String(auth?.company_uuid ?? "").trim();
++            const uuid = String(auth?.uuid ?? "").trim();
++            if (!company || !uuid) {
++                console.warn("monitorScopeForSocket: refusing, no company or no user on the token");
++                return { may_monitor: false, queue_uuids: [], ...stamp() };
++            }
++            const queues = await QueueDutyScopeService.queuesOf(company, uuid);
+             /* Membership alone is not the grant: an AGENT is in a contact
+                centre too. Only the roles that carry `listen` may watch, and on
+                this platform that is the manager of the queue plus anyone the
+                contact-centre role model marks as supervisor. */
+-            const watchable = await QueueDutyScopeService.watchableQueuesOf(
+-                String(auth?.company_uuid ?? "").trim(),
+-                String(auth?.uuid ?? "").trim(),
+-                queues,
+-            );
+-            return { may_monitor: watchable.length > 0, queue_uuids: watchable };
++            const watchable = await QueueDutyScopeService.watchableQueuesOf(company, uuid, queues);
++            return { may_monitor: watchable.length > 0, queue_uuids: watchable, ...stamp() };
+         } catch (error: any) {
++            /* Fails CLOSED: a Mongo outage, a missing user or a malformed id
++               all mint "nothing", never "everything". */
+             console.error("monitorScopeForSocket: refusing, reach not resolved:", error?.message || error);
+-            return { may_monitor: false, queue_uuids: [] };
++            return { may_monitor: false, queue_uuids: [], ...stamp() };
+         }
+     }
+ 
++    /**
++     * D-8: is a minted scope still fresh enough to act on?
++     *
++     * The claim is minted once per token. A membership removed after that would
++     * otherwise stay usable for the whole life of the token. The consumer
++     * (socket-api) calls this before it publishes a monitor request and
++     * re-resolves when it is false, so the staleness window is bounded by
++     * MONITOR_SCOPE_MAX_AGE_SECONDS and NOT by the token lifetime.
++     */
++    public static monitorScopeIsFresh(scope: any, now: Date = new Date()): boolean {
++        const at = Date.parse(String(scope?.resolved_at ?? ""));
++        if (!Number.isFinite(at)) return false;
++        const maxAge = Number(scope?.max_age_seconds ?? MONITOR_SCOPE_MAX_AGE_SECONDS);
++        if (!Number.isFinite(maxAge) || maxAge <= 0) return false;
++        const age = (now.getTime() - at) / 1000;
++        return age >= 0 && age <= maxAge;
++    }
++
++    /** Re-resolve at monitor time. Never widens: it asks the same question again. */
++    public static async monitorScopeNow(auth: any, minted: any): Promise<MonitorScope> {
++        if (AuthController.monitorScopeIsFresh(minted)) return minted as MonitorScope;
++        return AuthController.monitorScopeForSocket(auth);
++    }
++
+     public static async getInboundSmsData(decodedData: any): Promise<any> {
+         const jsonResponse = JSON.stringify(decodedData);
+         Webhook.create({
 -- 
 2.43.0
 

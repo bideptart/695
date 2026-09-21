@@ -36,6 +36,10 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* D-1 and D-8. Both read files beside themselves (the dist patcher, the real
+     live bytes, the source patch), so they run from the repo, not the fixture. */
+  run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs')]);
+  run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
