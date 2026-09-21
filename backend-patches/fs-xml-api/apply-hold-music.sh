@@ -69,3 +69,5 @@
 # queue-agent service, which already reads the MongoDB queue record and which
 # callcenter-queue.lua already calls. This change fixes the DEFAULT, so silence
 # becomes music for everyone; it does not yet honour a per-queue choice.
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"

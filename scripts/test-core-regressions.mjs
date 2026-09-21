@@ -112,6 +112,11 @@ try {
      repo for the same reason: they read the shipped file, not a bundle. */
   run(process.execPath, [join(root, 'tests/company-sections-test.cjs')]);
   run(process.execPath, [join(root, 'tests/admin-route-guards-test.cjs')]);
+  /* The guard rails themselves (S0-6 and S0-8). These read and stub; no patch
+     script is executed and no host is contacted. */
+  for (const name of ['patch-guard-test.cjs', 'patch-script-defaults-test.cjs', 'deploy-guard-test.cjs']) {
+    run(process.execPath, [join(root, 'tests', name)]);
+  }
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

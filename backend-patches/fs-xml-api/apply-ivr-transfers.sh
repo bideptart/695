@@ -18,6 +18,8 @@
 # ROLLBACK: cp $DIR/dialplan_service.py.bak-ivr-transfers-<stamp> back over
 # $DIR/dialplan_service.py, then systemctl restart fs-xml-api.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 # 17 Sep 2026: 142.93.121.121 (mcm-new) is the PBX box - a separate product with its own
 # backend and scoped developer access. It is not a unified target. No default host here:

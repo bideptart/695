@@ -9,6 +9,8 @@
 # and puts it all back automatically if the build fails or the service does not
 # come back. Running it twice changes nothing the second time.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 # 17 Sep 2026: the unified backend is mcm-api-new (104.194.8.181). It is not on
 # 142.93.121.121 (mcm-new) - that box is the PBX deployment, nothing to do with unified.

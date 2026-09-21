@@ -168,7 +168,8 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
         <Button
           onClick={() => {
             if (currentStep === 1) {
-              onCancel ? onCancel() : handleClose();
+              if (onCancel) onCancel();
+              else handleClose();
             } else {
               setCurrentStep((prev) => prev - 1);
             }

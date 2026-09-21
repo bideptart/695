@@ -13,6 +13,8 @@
 #   --check   only verify anchors and that the patches would apply; change nothing
 #   --build   after applying, run the service's own build (needs node_modules)
 set -euo pipefail
+MCM_PATCH_DRY='--check'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK=0

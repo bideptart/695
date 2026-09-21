@@ -8,6 +8,8 @@
 # to the existing userRoute lines instead of copying a whole new app.js over
 # it. Backs the file up beside itself first. Idempotent.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 APP="${1:?path to dist/app.js}"
 [ -f "$APP" ] || { echo "no such file: $APP"; exit 1; }
 
