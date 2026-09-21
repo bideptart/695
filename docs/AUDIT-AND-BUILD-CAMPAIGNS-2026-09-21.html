@@ -1,0 +1,1633 @@
+<title>Campaign Module Build Brief</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+  :root{
+    --ground:#f6f7f8;
+    --panel:#ffffff;
+    --panel-2:#eef1f3;
+    --ink:#171d21;
+    --ink-2:#3f4a52;
+    --ink-3:#69757d;
+    --rule:#d7dde1;
+    --rule-2:#c2cbd1;
+    --accent:#0f5a6b;
+    --accent-soft:#e2eef0;
+    --works:#245f43;
+    --works-bg:#e3efe8;
+    --partial:#7d5a10;
+    --partial-bg:#f4ebd8;
+    --broken:#9c2f1c;
+    --broken-bg:#f6e3df;
+    --unchecked:#4c5a64;
+    --unchecked-bg:#e7ebee;
+    --shadow:0 1px 2px rgba(23,29,33,.06),0 8px 24px rgba(23,29,33,.05);
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --ground:#12161a;
+      --panel:#191f24;
+      --panel-2:#212a30;
+      --ink:#e6ebee;
+      --ink-2:#b3bfc7;
+      --ink-3:#8593a0;
+      --rule:#2c363d;
+      --rule-2:#3b474f;
+      --accent:#5fb6c7;
+      --accent-soft:#1a2c31;
+      --works:#84c9a5;
+      --works-bg:#17291f;
+      --partial:#dcb464;
+      --partial-bg:#2b2517;
+      --broken:#e8927f;
+      --broken-bg:#2e1c18;
+      --unchecked:#a3b0ba;
+      --unchecked-bg:#20272c;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);
+    }
+  }
+  :root[data-theme="dark"]{
+    --ground:#12161a;
+    --panel:#191f24;
+    --panel-2:#212a30;
+    --ink:#e6ebee;
+    --ink-2:#b3bfc7;
+    --ink-3:#8593a0;
+    --rule:#2c363d;
+    --rule-2:#3b474f;
+    --accent:#5fb6c7;
+    --accent-soft:#1a2c31;
+    --works:#84c9a5;
+    --works-bg:#17291f;
+    --partial:#dcb464;
+    --partial-bg:#2b2517;
+    --broken:#e8927f;
+    --broken-bg:#2e1c18;
+    --unchecked:#a3b0ba;
+    --unchecked-bg:#20272c;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);
+  }
+
+  *{box-sizing:border-box}
+  body{
+    background:var(--ground);
+    color:var(--ink);
+    font-family:"Source Serif 4",Georgia,"Times New Roman",serif;
+    font-size:17px;
+    line-height:1.62;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:0 24px 96px;display:grid;grid-template-columns:1fr;gap:0}
+  @media(min-width:1040px){
+    .wrap{grid-template-columns:220px minmax(0,1fr);gap:56px;padding-right:40px}
+    .toc{display:block}
+  }
+
+  /* ── masthead ─────────────────────────────── */
+  .masthead{grid-column:1/-1;border-bottom:2px solid var(--ink);padding:44px 0 22px;margin-bottom:40px}
+  .eyebrow{
+    font-family:"IBM Plex Mono",ui-monospace,monospace;
+    font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--accent);margin:0 0 14px;
+  }
+  h1{
+    font-family:"IBM Plex Sans",system-ui,sans-serif;
+    font-weight:700;font-size:clamp(30px,5vw,46px);line-height:1.08;
+    letter-spacing:-.022em;margin:0 0 14px;text-wrap:balance;
+  }
+  .standfirst{font-size:20px;line-height:1.5;color:var(--ink-2);margin:0 0 26px;max-width:62ch}
+  .masthead-meta{
+    display:flex;flex-wrap:wrap;gap:8px 28px;
+    font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--ink-3);
+  }
+  .masthead-meta b{color:var(--ink-2);font-weight:500}
+
+  /* ── contents rail ────────────────────────── */
+  .toc{display:none;position:sticky;top:20px;align-self:start;max-height:calc(100vh - 40px);overflow-y:auto;padding:8px 0 24px}
+  .toc h2{
+    font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10.5px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--ink-3);margin:0 0 12px;font-weight:500;
+  }
+  .toc ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;counter-reset:toc}
+  .toc a{
+    display:flex;gap:9px;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;
+    line-height:1.35;color:var(--ink-2);text-decoration:none;padding:5px 8px 5px 0;border-radius:3px;
+  }
+  .toc a:hover{color:var(--accent)}
+  .toc a::before{counter-increment:toc;content:counter(toc);color:var(--ink-3);font-variant-numeric:tabular-nums;font-size:11px;padding-top:2px;min-width:14px}
+  .toc a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  /* ── sections ─────────────────────────────── */
+  main{min-width:0}
+  section{margin:0 0 64px;scroll-margin-top:20px}
+  h2.sec{
+    font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:600;
+    font-size:clamp(21px,2.6vw,27px);line-height:1.2;letter-spacing:-.014em;
+    margin:0 0 6px;padding-top:12px;border-top:1px solid var(--ink);text-wrap:balance;
+  }
+  h2.sec .n{
+    font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;letter-spacing:.1em;
+    color:var(--accent);display:block;margin-bottom:9px;font-weight:500;
+  }
+  h3{
+    font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:600;font-size:18.5px;
+    line-height:1.3;letter-spacing:-.008em;margin:34px 0 8px;text-wrap:balance;
+  }
+  h4{
+    font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:600;font-size:15px;
+    margin:22px 0 6px;color:var(--ink);
+  }
+  p{margin:0 0 15px;max-width:68ch}
+  ul,ol{margin:0 0 15px;padding-left:22px;max-width:66ch}
+  li{margin:0 0 7px}
+  strong{font-weight:600}
+  a{color:var(--accent)}
+  code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.86em}
+  code{background:var(--panel-2);padding:1px 5px;border-radius:3px;color:var(--ink)}
+  .lede{font-size:18.5px;color:var(--ink-2);max-width:64ch;margin:0 0 22px}
+
+  /* ── status pills ─────────────────────────── */
+  .pill{
+    display:inline-block;font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:600;
+    font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;
+    padding:2px 7px;border-radius:3px;white-space:nowrap;vertical-align:1px;
+  }
+  .p-works{background:var(--works-bg);color:var(--works)}
+  .p-partial{background:var(--partial-bg);color:var(--partial)}
+  .p-broken{background:var(--broken-bg);color:var(--broken)}
+  .p-missing{background:var(--broken-bg);color:var(--broken)}
+  .p-unchecked{background:var(--unchecked-bg);color:var(--unchecked)}
+  .p-fixed{background:var(--accent-soft);color:var(--accent)}
+
+  /* ── evidence block ──────────────────────── */
+  .ev{
+    border-left:3px solid var(--accent);background:var(--panel);
+    padding:13px 16px;margin:14px 0 20px;border-radius:0 4px 4px 0;
+    font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px;line-height:1.62;
+    color:var(--ink-2);overflow-x:auto;
+  }
+  .ev b{color:var(--ink);font-weight:500}
+  .ev .lbl{
+    display:block;font-size:10px;letter-spacing:.13em;text-transform:uppercase;
+    color:var(--accent);margin-bottom:7px;
+  }
+  .ev div+div{margin-top:4px}
+
+  /* ── callout ─────────────────────────────── */
+  .call{
+    background:var(--panel);border:1px solid var(--rule);border-radius:5px;
+    padding:18px 20px;margin:20px 0;box-shadow:var(--shadow);
+  }
+  .call.warn{border-left:4px solid var(--broken)}
+  .call.ok{border-left:4px solid var(--works)}
+  .call p:last-child{margin-bottom:0}
+  .call h4{margin-top:0}
+
+  /* ── tables ──────────────────────────────── */
+  .tw{overflow-x:auto;margin:16px 0 24px;border:1px solid var(--rule);border-radius:5px;background:var(--panel)}
+  table{border-collapse:collapse;width:100%;font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13.5px;line-height:1.45}
+  th{
+    text-align:left;font-weight:600;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--ink-3);padding:10px 14px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+    background:var(--panel-2);
+  }
+  td{padding:11px 14px;border-bottom:1px solid var(--rule);vertical-align:top;color:var(--ink-2)}
+  tr:last-child td{border-bottom:none}
+  td b,td strong{color:var(--ink)}
+  td.id{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;color:var(--accent);white-space:nowrap;font-size:12.5px}
+  td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tw--tight td,.tw--tight th{padding-left:11px;padding-right:11px}
+
+  /* ── the call path diagram ───────────────── */
+  .path{margin:24px 0 28px;overflow-x:auto}
+  .path svg{display:block;min-width:660px;max-width:100%;height:auto}
+
+  /* ── defect card ─────────────────────────── */
+  .defect{
+    background:var(--panel);border:1px solid var(--rule);border-radius:6px;
+    padding:0;margin:22px 0;overflow:hidden;box-shadow:var(--shadow);
+  }
+  .defect>header{
+    display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;
+    padding:14px 20px 12px;border-bottom:1px solid var(--rule);background:var(--panel-2);
+  }
+  .defect>header .cid{
+    font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;font-size:13px;
+    color:var(--accent);letter-spacing:.04em;
+  }
+  .defect>header .cti{
+    font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:600;font-size:16.5px;
+    letter-spacing:-.008em;color:var(--ink);flex:1 1 320px;line-height:1.3;
+  }
+  .defect>.body{padding:16px 20px 4px}
+  .defect .k{
+    font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:600;font-size:11px;
+    letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);margin:16px 0 5px;
+  }
+  .defect .body>.k:first-child{margin-top:0}
+  .defect p{max-width:70ch}
+
+  /* ── wave header ─────────────────────────── */
+  .wave{
+    display:flex;align-items:baseline;gap:14px;margin:38px 0 4px;
+    padding-bottom:9px;border-bottom:2px solid var(--accent);
+  }
+  .wave .wn{
+    font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--accent);
+  }
+  .wave h3{margin:0;font-size:19px}
+
+  footer{
+    grid-column:1/-1;border-top:1px solid var(--ink);padding-top:22px;margin-top:20px;
+    font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:13px;color:var(--ink-3);
+  }
+  footer p{max-width:72ch;margin-bottom:10px}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div class="wrap">
+
+  <div class="masthead">
+    <p class="eyebrow">Audit and build brief · Outbound campaigns · Section 8</p>
+    <h1>The campaign module: what works, what is broken, and what to build</h1>
+    <p class="standfirst">Five defects break a campaign call for the customer at the other end of it. They are all
+      root-caused here, to a file and a line. Everything else in the module is in better shape than
+      any previous document says — and none of it has been watched working on a real call.</p>
+    <div class="masthead-meta">
+      <span><b>21 September 2026</b></span>
+      <span>For the development team</span>
+      <span>Evidence read from <b>104.194.8.181</b> (unified backend and switch) and the
+        <b>134.119.214.215</b> website source</span>
+      <span><b>Nothing here is CONFIRMED</b></span>
+    </div>
+  </div>
+
+  <nav class="toc" aria-label="Contents">
+    <h2>Contents</h2>
+    <ol>
+      <li><a href="#s1">One campaign call, and the five places it breaks</a></li>
+      <li><a href="#s2">The 16 September test list, re-checked</a></li>
+      <li><a href="#s3">The path of one call, and where each defect sits</a></li>
+      <li><a href="#s4">The architecture as it stands</a></li>
+      <li><a href="#s5">The architecture to build toward</a></li>
+      <li><a href="#s6">Who may do what</a></li>
+      <li><a href="#s7">The functionality register</a></li>
+      <li><a href="#s8">The defects, root-caused</a></li>
+      <li><a href="#s9">What to build, in dependency waves</a></li>
+      <li><a href="#s10">Every item, with the test that proves it</a></li>
+      <li><a href="#s11">Corrections to the previous audit</a></li>
+      <li><a href="#s12">Decisions to sign</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+  <!-- ══════════ 1 ══════════ -->
+  <section id="s1">
+    <h2 class="sec"><span class="n">Section one</span>One campaign call, and the five places it breaks</h2>
+
+    <p class="lede">A campaign call passes through eight hands. Six of them do their job. Five specific
+      failures sit in the other two, and between them they account for fourteen of the seventeen
+      problems the tester found on 16 September.</p>
+
+    <p>The story is worth telling in order, because the defects are not scattered — they cluster at
+      exactly two moments: <strong>the handover from the answered customer to a free agent</strong>, and
+      <strong>the agent's own screen</strong>. Everything before and after those two moments is sound.</p>
+
+    <h3>1 · The dialler decides to place a call</h3>
+    <p><span class="pill p-works">Works</span> Before every call the engine asks, in order: is this number
+      on a do-not-call list; do we have consent; is it inside the legal window for this person; has this
+      person been called too many times across every campaign; and is there a line free. A lead stopped by
+      any of them is parked with its reason named on the board, and is not charged an attempt.</p>
+    <p>All five gates run. The cross-campaign attempt cap — which every earlier document lists as broken —
+      is live in the bundle deployed this morning.</p>
+    <div class="ev">
+      <span class="lbl">Read from the running bundle, 104.194.8.181, 21 Sep</span>
+      <div><b>claimLeads</b> applies, in order: <code>numberIsOnDncList</code> → <code>require_consent</code> →
+        <code>crossCampaignCapBlocks</code> → <code>skillIsCovered</code> → <code>leadCallingWindow</code>,
+        each parking the lead with its own <code>dialerHeldReason</code>.</div>
+      <div>Marker <code>MCM_CROSS_CAMPAIGN_CAP</code> present. Backup
+        <code>index.js.bak-cross-campaign-cap-20260921-110430</code> confirms it shipped today.</div>
+      <div>Line ceiling is the one gate with nothing to compare against — see <b>CM-9</b>.</div>
+    </div>
+
+    <h3>2 · A person answers, or a machine does</h3>
+    <p><span class="pill p-works">Works</span> An agent is never handed a voicemail greeting. Detection runs
+      on the switch, not merely stored as a setting. It listens for about three and a half seconds after
+      the answer before giving its verdict — and that three and a half seconds is the seed of defect
+      <strong>CM-3</strong>.</p>
+
+    <h3>3 · The call looks for the right agent — and this is where it breaks</h3>
+    <p><span class="pill p-broken">Broken</span> The answered leg goes into the campaign's own ACD queue,
+      carrying its skill requirement, its rating bar, its tier and its priority. That machinery is real and
+      it is large. But two things happen to the customer at this moment that should not.</p>
+    <p><strong>The customer is cut off after two seconds.</strong> A campaign the server dials has its queue's
+      give-up timer set from <code>compliance_abandon_seconds</code>, which defaults to 2. That number is an
+      <em>accounting line</em> — the FCC's two-second rule for what counts as an abandoned call — and it is
+      being used as a <em>behaviour</em>. If no agent is free the instant the customer finishes saying hello,
+      they hear the greeting start and then the line drops. The switch already knows this is wrong and has an
+      escape hatch built for it; the website already collects the number for it; <strong>campaign-api never
+      writes it through</strong>. That is <strong>CM-1</strong>, and it is the single worst thing in this module.</p>
+    <p><strong>The call is offered to an agent who is already talking.</strong> The campaign queue rings every
+      member extension without ever asking the switch who is on a call — unlike the Groups path in the same
+      file, which does ask. The agent's leg then carries an automatic-answer instruction, and the agent's
+      browser answers it without checking whether that agent is mid-conversation. The customer they were
+      talking to is silently put on hold, and in the tester's runs was dropped. That is <strong>CM-2</strong>.</p>
+
+    <h3>4 · The agent's screen fills</h3>
+    <p><span class="pill p-partial">Partial</span> The dialpad carries the campaign and contact identity on its
+      own SIP headers and the script builder is complete. What has never been checked is what the agent
+      actually sees, and whether imported fields reach the screen at all.</p>
+    <p>What <em>is</em> now known is that the agent's campaign state — which lead, which timer, which wrap-up,
+      how far through the list — lives only in browser memory. A refresh loses it. That is <strong>CM-6</strong>,
+      and it is exactly the tester's "refreshing a campaign resets the progress".</p>
+
+    <h3>5 · The agent handles the call</h3>
+    <p><span class="pill p-unchecked">Not checked</span> Hold, mute, transfer, conference and notes all exist in
+      the dialpad. None has been proven on a <em>campaign</em> leg, which takes a different path through the
+      switch. This is the most likely place in the module for a control that looks fine and does nothing.</p>
+
+    <h3>6 · A supervisor listens in</h3>
+    <p><span class="pill p-works">Works</span> Listen, whisper and join exist, are campaign-aware, and have been
+      used on real calls in the recording archive. Do not rebuild them. What is owed is proof on a
+      <em>campaign</em> call from a supervisor's screen.</p>
+
+    <h3>7 · The call is recorded</h3>
+    <p><span class="pill p-partial">Partial</span> The campaign has its own recording rule and the switch logs it
+      per campaign call. That the file lands, attaches to the right campaign and plays back is unproven.</p>
+
+    <h3>8 · The agent says what happened</h3>
+    <p><span class="pill p-fixed">Built today</span> A disposition now carries meaning. <code>endsLead</code> and
+      <code>addsToDnc</code> are in the live model, the validation schema, and the code that acts on them when
+      an agent saves a note. Every document before this one says dispositions are inert; as of the bundle
+      deployed this morning they are not. It has not been verified on a real call.</p>
+  </section>
+
+  <!-- ══════════ 2 ══════════ -->
+  <section id="s2">
+    <h2 class="sec"><span class="n">Section two</span>The 16 September test list, re-checked</h2>
+
+    <p class="lede">The tester's seventeen findings are five days older than the code. Four are already fixed,
+      one was never a defect, and the remaining twelve reduce to five root causes.</p>
+
+    <div class="call warn">
+      <h4>Read this before working the list</h4>
+      <p>The spreadsheet was filled in on 16 September. The dialler bundle on the live box has been patched
+        on the 14th, 15th, 19th, 20th and twice on the 21st. <strong>Do not open a ticket from a row in that
+        sheet without re-testing it first.</strong> Four of the seventeen no longer reproduce in the code, and
+        one of them — "all three customers are called at the same time" — was correct behaviour being reported
+        as a bug.</p>
+    </div>
+
+    <h3>Preview mode</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>#</th><th>What the tester saw</th><th>Now</th><th>Cause</th></tr></thead>
+        <tbody>
+          <tr><td class="id">P1</td><td>An incorrect "No agent picked" error is displayed</td><td><span class="pill p-broken">Open</span></td><td><b>CM-1.</b> The two-second give-up timer fires and the screen reports it as nobody having been picked. The message is a symptom, not the bug</td></tr>
+          <tr><td class="id">P2</td><td>Two agents can call the same customer</td><td><span class="pill p-fixed">Fixed in code</span></td><td>Lead claiming became a single atomic <code>findOneAndUpdate</code> with a held reservation on 10 Sep. <b>Re-test</b>, including what happens when the hold lapses mid-call</td></tr>
+          <tr><td class="id">P3</td><td>Customers already called reappear in the queue</td><td><span class="pill p-partial">Re-test</span></td><td>The retry ladder and per-outcome retry are now live and will legitimately re-schedule a no-answer. Prove whether an <em>answered</em> lead comes back — that would be a real defect</td></tr>
+          <tr><td class="id">P4</td><td><code>ORIGINATOR_CANCEL</code> in the logs</td><td><span class="pill p-works">Not a defect</span></td><td>That is the engine cancelling its own unanswered dial. It is already classified as "did not reach this number" and correctly does <em>not</em> count as an attempt. 37 occurrences in the last log window, all handled</td></tr>
+          <tr><td class="id">P5</td><td>A 7-second wait between calls takes longer than 7 seconds</td><td><span class="pill p-partial">Partly by design</span></td><td><code>wait_after_call</code> governs when the agent is offered again, and the engine ticks every 2 s on top of it. The label is wrong, not the timer. Fold into <b>CM-12</b>: say what each timer measures</td></tr>
+          <tr><td class="id">P6</td><td>No way to add an existing lead to the do-not-call list</td><td><span class="pill p-broken">Open</span></td><td><b>CM-11.</b> The add form takes a name, an email and a number typed by hand. Nothing picks from Leads</td></tr>
+          <tr><td class="id">P7</td><td>Refreshing a running campaign resets the progress</td><td><span class="pill p-broken">Open</span></td><td><b>CM-6.</b> Campaign run state is in-memory React state. Only the <em>join</em> survives a refresh</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Progressive mode</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>#</th><th>What the tester saw</th><th>Now</th><th>Cause</th></tr></thead>
+        <tbody>
+          <tr><td class="id">G1</td><td>All three customers called at once; answered call speaks then cuts; logged abandoned</td><td><span class="pill p-broken">Open</span></td><td><b>Two answers.</b> Three simultaneous calls for three idle agents is <em>correct</em> progressive behaviour — one call per free agent. The speaking-then-cutting is <b>CM-1</b></td></tr>
+          <tr><td class="id">G2</td><td>Works sometimes, intermittently shows the same error</td><td><span class="pill p-broken">Open</span></td><td><b>CM-1.</b> Intermittent because it depends on whether an agent happened to be free within two seconds</td></tr>
+          <tr><td class="id">G3</td><td>Calls go to only one or two agents though three are available</td><td><span class="pill p-broken">Open</span></td><td><b>CM-2.</b> Ring-all plus automatic answer means whichever browser answers fastest takes every call</td></tr>
+          <tr><td class="id">G4</td><td>An agent who puts a call on hold receives another incoming call</td><td><span class="pill p-broken">Open</span></td><td><b>CM-2.</b> The queue never asks who is on a call before ringing</td></tr>
+          <tr><td class="id">G5</td><td>A running campaign does not show as running to the other agent</td><td><span class="pill p-broken">Open</span></td><td><b>CM-7.</b> The agent screens emit socket events but never subscribe to <code>campaign-state-update</code></td></tr>
+          <tr><td class="id">G6</td><td>Customer 2's call is auto-answered by Agent 1 and Customer 1 is cut off</td><td><span class="pill p-broken">Open — P0</span></td><td><b>CM-2.</b> Fully root-caused in section eight. Three guards are missing and all three are needed</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Predictive mode</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>#</th><th>What the tester saw</th><th>Now</th><th>Cause</th></tr></thead>
+        <tbody>
+          <tr><td class="id">D1</td><td>Same as G6 — the wrong agent auto-answers and the live call is cut</td><td><span class="pill p-broken">Open — P0</span></td><td><b>CM-2</b></td></tr>
+          <tr><td class="id">D2</td><td>Not all customers are called at the same time</td><td><span class="pill p-works">Not a defect</span></td><td>Predictive deliberately paces. With fewer than five active agents it drops to one call per free agent, and a burst cap of 5 limits any single tick. Both are correct and both are on the board</td></tr>
+          <tr><td class="id">D3</td><td>Call auto-answered and auto-cut on the agent side, still running for the customer</td><td><span class="pill p-broken">Open — P0</span></td><td><b>CM-2</b> for the wrong-agent answer; <b>CM-1</b> for the customer's leg outliving the agent's</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="call ok">
+      <h4>What the list does not contain, and should</h4>
+      <p>The tester found nothing about the compliance figures, because nothing on screen tells them. Every
+        connected campaign call on the live box is currently being <strong>counted as a compliance
+        abandon</strong> — see <strong>CM-3</strong>. That is invisible from the agent's seat and would be the
+        first thing a regulator or a buyer asked about.</p>
+    </div>
+  </section>
+
+  <!-- ══════════ 3 ══════════ -->
+  <section id="s3">
+    <h2 class="sec"><span class="n">Section three</span>The path of one call, and where each defect sits</h2>
+
+    <p class="lede">Ten steps from the dialler's decision to the report. The five defects are marked at the
+      step they break.</p>
+
+    <div class="path" role="img" aria-label="The campaign call path in ten steps, with defects CM-1 through CM-7 marked at the steps they break">
+      <svg viewBox="0 0 700 520" xmlns="http://www.w3.org/2000/svg">
+        <style>
+          .bx{fill:var(--panel);stroke:var(--rule-2);stroke-width:1}
+          .bx-bad{fill:var(--broken-bg);stroke:var(--broken);stroke-width:1.5}
+          .tl{font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:12.5px;font-weight:600;fill:var(--ink)}
+          .tm{font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:11px;fill:var(--ink-3)}
+          .tn{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10.5px;fill:var(--accent);letter-spacing:.08em}
+          .tb{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:500;fill:var(--broken)}
+          .ar{stroke:var(--rule-2);stroke-width:1.5;fill:none}
+          .sec-s{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:10px;fill:var(--ink-3)}
+        </style>
+        <defs>
+          <marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L8,4 L0,8 z" fill="var(--rule-2)"/>
+          </marker>
+        </defs>
+
+        <!-- 1 -->
+        <rect class="bx" x="14" y="8" width="300" height="38" rx="4"/>
+        <text class="tn" x="26" y="24">01</text>
+        <text class="tl" x="52" y="24">Five gates decide</text>
+        <text class="tm" x="52" y="39">do-not-call · consent · window · attempts · lines</text>
+        <line class="ar" x1="164" y1="46" x2="164" y2="62" marker-end="url(#ah)"/>
+
+        <!-- 2 -->
+        <rect class="bx" x="14" y="64" width="300" height="38" rx="4"/>
+        <text class="tn" x="26" y="80">02</text>
+        <text class="tl" x="52" y="80">The switch places the call</text>
+        <text class="tm" x="52" y="95">caller ID picked from the pool, least recently used</text>
+        <line class="ar" x1="164" y1="102" x2="164" y2="118" marker-end="url(#ah)"/>
+
+        <!-- 3 -->
+        <rect class="bx" x="14" y="120" width="300" height="38" rx="4"/>
+        <text class="tn" x="26" y="136">03</text>
+        <text class="tl" x="52" y="136">Machine detection listens</text>
+        <text class="tm" x="52" y="151">about 3.5 s on the answered leg</text>
+        <text class="sec-s" x="324" y="143">the clock in CM-3 starts here</text>
+        <line class="ar" x1="164" y1="158" x2="164" y2="174" marker-end="url(#ah)"/>
+
+        <!-- 4 BAD -->
+        <rect class="bx-bad" x="14" y="176" width="300" height="52" rx="4"/>
+        <text class="tb" x="26" y="193">04</text>
+        <text class="tl" x="52" y="193">The customer waits in the campaign's queue</text>
+        <text class="tm" x="52" y="208">given 2 seconds to find a free agent, then dropped</text>
+        <text class="tb" x="52" y="222">CM-1  ·  the accounting line used as a behaviour</text>
+        <line class="ar" x1="164" y1="228" x2="164" y2="244" marker-end="url(#ah)"/>
+
+        <!-- 5 BAD -->
+        <rect class="bx-bad" x="14" y="246" width="300" height="52" rx="4"/>
+        <text class="tb" x="26" y="263">05</text>
+        <text class="tl" x="52" y="263">The queue rings the agents</text>
+        <text class="tm" x="52" y="278">every member, including whoever is already talking</text>
+        <text class="tb" x="52" y="292">CM-2  ·  no busy check before the ring</text>
+        <line class="ar" x1="164" y1="298" x2="164" y2="314" marker-end="url(#ah)"/>
+
+        <!-- 6 BAD -->
+        <rect class="bx-bad" x="14" y="316" width="300" height="52" rx="4"/>
+        <text class="tb" x="26" y="333">06</text>
+        <text class="tl" x="52" y="333">The agent's browser answers by itself</text>
+        <text class="tm" x="52" y="348">no check for a call already established</text>
+        <text class="tb" x="52" y="362">CM-2  ·  the live customer is silently held</text>
+        <line class="ar" x1="164" y1="368" x2="164" y2="384" marker-end="url(#ah)"/>
+
+        <!-- 7 BAD -->
+        <rect class="bx-bad" x="14" y="386" width="300" height="52" rx="4"/>
+        <text class="tb" x="26" y="403">07</text>
+        <text class="tl" x="52" y="403">Screen pop · script · hold · transfer · notes</text>
+        <text class="tm" x="52" y="418">state lives in browser memory; a refresh loses it</text>
+        <text class="tb" x="52" y="432">CM-6 · CM-7</text>
+        <line class="ar" x1="164" y1="438" x2="164" y2="454" marker-end="url(#ah)"/>
+
+        <!-- 8 -->
+        <rect class="bx" x="14" y="456" width="300" height="38" rx="4"/>
+        <text class="tn" x="26" y="472">08</text>
+        <text class="tl" x="52" y="472">Recording · supervisor listen, whisper, join</text>
+        <text class="tm" x="52" y="487">built and used on real calls; unproven on a campaign leg</text>
+
+        <!-- right column -->
+        <rect class="bx" x="400" y="176" width="286" height="90" rx="4"/>
+        <text class="tn" x="412" y="196">Measured, 15 Sep · 49 calls</text>
+        <text class="tm" x="412" y="215">answer → machine verdict</text><text class="tm" x="640" y="215" text-anchor="end">3.50 s</text>
+        <text class="tm" x="412" y="231">→ a free agent found</text><text class="tm" x="640" y="231" text-anchor="end">0.14 s</text>
+        <text class="tm" x="412" y="247">→ the phone answers</text><text class="tm" x="640" y="247" text-anchor="end">3.80 s</text>
+        <text class="tb" x="412" y="262">median to an agent: 9.70 s against a 2 s rule</text>
+
+        <rect class="bx-bad" x="400" y="286" width="286" height="82" rx="4"/>
+        <text class="tb" x="412" y="306">CM-3</text>
+        <text class="tm" x="412" y="324">Every connected call is flagged a</text>
+        <text class="tm" x="412" y="339">compliance abandon, because the wait is</text>
+        <text class="tm" x="412" y="354">always over 2 s. A real abandon problem</text>
+        <text class="tm" x="412" y="366">would be invisible in the noise.</text>
+
+        <rect class="bx" x="400" y="386" width="286" height="108" rx="4"/>
+        <text class="tn" x="412" y="406">Two rules that govern the whole chain</text>
+        <text class="tm" x="412" y="426">Capacity fails open. Permission fails closed.</text>
+        <text class="tm" x="412" y="443">A limit nobody can calculate must never</text>
+        <text class="tm" x="412" y="457">become zero. A consent check that cannot</text>
+        <text class="tm" x="412" y="471">be confirmed must stop the call.</text>
+        <text class="tm" x="412" y="489">No ceiling is ever enforced by hanging up.</text>
+      </svg>
+    </div>
+
+    <div class="call">
+      <h4>The two rules, spelled out, because CM-1 breaks the second one</h4>
+      <p><strong>Capacity fails open; permission fails closed.</strong> If a line limit cannot be worked out, do
+        not limit — a limit nobody can calculate must never become zero, or a customer's phones go silent. If
+        consent or a do-not-call status cannot be confirmed, do not dial.</p>
+      <p><strong>No limit is ever enforced by hanging up a connected call.</strong> Every ceiling works by not
+        placing the <em>next</em> call. CM-1 is the one place in the module that breaks this rule: it hangs up a
+        connected customer to satisfy a reporting threshold. That is precisely the thing the abandoned-call
+        rules exist to prevent.</p>
+    </div>
+  </section>
+
+  <!-- ══════════ 4 ══════════ -->
+  <section id="s4">
+    <h2 class="sec"><span class="n">Section four</span>The architecture as it stands</h2>
+
+    <p class="lede">Four moving parts own a campaign call, and each one is a different language with a
+      different database. Knowing which owns what saves a developer a day per defect.</p>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>Part</th><th>Where it runs</th><th>What it owns</th><th>Store</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>campaign-api</b><br><span class="mono" style="color:var(--ink-3)">Node, webpack bundle</span></td>
+            <td>104.194.8.181<br><span class="mono">/var/www/prod/campaign-api</span></td>
+            <td>The dialler engine and its pacing; leads and lead groups; the campaign record; dispositions;
+              call scripts; the do-not-call list; the live board; and — importantly — <b>it creates and
+              maintains the campaign's ACD queue record</b></td>
+            <td>MongoDB per tenant, via Mongoose</td>
+          </tr>
+          <tr>
+            <td><b>fs-xml-api</b><br><span class="mono" style="color:var(--ink-3)">Python</span></td>
+            <td>104.194.8.181<br><span class="mono">/opt/fs-xml-api-1.2.5</span></td>
+            <td>The dialplan the switch asks for on every call. Reads the queue record campaign-api wrote and
+              turns it into switch instructions: machine detection, the wait budget, the member ring list, the
+              automatic-answer flag, hold music</td>
+            <td>MySQL, plus reads of the campaign Mongo</td>
+          </tr>
+          <tr>
+            <td><b>FreeSWITCH</b> and <b>Kamailio</b></td>
+            <td>104.194.8.181</td>
+            <td>Places the call, detects the machine, runs the queue script, bridges the two legs, records</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td><b>The website</b><br><span class="mono" style="color:var(--ink-3)">React</span></td>
+            <td>134.119.214.215 source,<br>served as <span class="mono">unified.mycountrymobile.com</span></td>
+            <td>The campaign wizard, the supervisor board, the dialpad softphone, and three overlapping agent
+              campaign surfaces</td>
+            <td>Browser memory, and <span class="mono">localStorage</span> for the join only</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>The seam where CM-1 lives</h3>
+    <p>Three of those four parts agree on a setting called <code>customer_wait_seconds</code> — how long an
+      answered customer may wait for a free agent. The website collects it. The switch reads it and has a
+      comment explaining that it exists specifically to stop the accounting line being used as a behaviour.
+      <strong>campaign-api, which is the only thing that can carry it from one to the other, has never heard
+      of it.</strong></p>
+    <div class="ev">
+      <span class="lbl">The zero, with its controls · live bundle, 104.194.8.181, 21 Sep</span>
+      <div><code>customer_wait_seconds</code> → <b>0 occurrences</b></div>
+      <div><code>no_agent_timeout</code> → 1 &nbsp;·&nbsp; <code>compliance_abandon_seconds</code> → 5
+        &nbsp;<span style="color:var(--ink-3)">(positive controls, same shape, same file set)</span></div>
+      <div><code>zzz_not_a_key</code> → 0 &nbsp;<span style="color:var(--ink-3)">(invented-string control)</span></div>
+      <div>Website: <code>campaign-mappers.ts:200</code>, <code>schema.ts:66</code>,
+        <code>settings/index.tsx:534</code>, <code>lib/campaign-customer-wait.ts</code></div>
+      <div>Switch: <code>dialplan_service.py:6086</code> reads it;
+        <code>:6289–6295</code> falls back to <code>no_agent_timeout</code> and says in a comment that this is
+        "the accounting line being used as a behaviour, and it is the bug this setting exists to let the owner
+        out of"</div>
+    </div>
+
+    <h3>Two storage facts before anybody writes code</h3>
+    <ul>
+      <li><strong>campaign-api is Mongoose, so there is no migration step</strong> — but an existing campaign
+        will not carry a new key. Every read needs a default, never an assumption that the key is there.</li>
+      <li><strong>The switch side is Python against MySQL and does need explicit schema changes</strong>,
+        through a patch script that backs up, compiles, compares checksums and ships a named rollback. Copy
+        <code>backend-patches/fs-xml-api/apply-licence-channels.sh</code>; do not invent a second pattern.</li>
+    </ul>
+
+    <h3>And one fact that governs everything</h3>
+    <div class="call warn">
+      <h4>campaign-api has no source of record</h4>
+      <p>The live service is a single 1.77 MB webpack bundle with no <code>src</code> directory, no
+        <code>.git</code> and no source maps. It was built with <code>NODE_ENV=development</code> and an
+        eval-based devtool, which means every one of its 124 modules sits inside the bundle as readable
+        JavaScript with its original comments — so the code is recoverable today, file by file, and that is how
+        this audit was done.</p>
+      <p>Somebody will want to fix the development build. <strong>Recover first, harden second.</strong> Fixing
+        it destroys the only copy. That is <strong>CM-5</strong>, and it gates every other item.</p>
+    </div>
+  </section>
+
+  <!-- ══════════ 5 ══════════ -->
+  <section id="s5">
+    <h2 class="sec"><span class="n">Section five</span>The architecture to build toward</h2>
+
+    <p class="lede">The enterprise dialler shape is settled across the industry. Measured against it, this
+      module is not missing components — it is missing one contract and three guards.</p>
+
+    <h3>What the enterprise products do that we do not</h3>
+    <p>The two reference platforms we benchmarked (a large enterprise contact-centre suite and a mainstream
+      cloud phone product) differ on plenty, but they agree on five structural points. Four of the five are
+      already true here.</p>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>Structural point</th><th>Why it exists</th><th>Us</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>The agent is reserved before the customer is dialled</b> — in progressive always, in
+              predictive best-effort</td>
+            <td>It closes the race entirely. The person the call is for is already held before the customer's
+              phone rings, so there is nobody to hunt for at the moment it matters</td>
+            <td><span class="pill p-works">Built</span> <code>reserveAgent</code> takes one atomic hold per
+              call, with an expiry and a grace period, and releases orphans on restart. On by default for
+              progressive</td>
+          </tr>
+          <tr>
+            <td><b>The reservation is authoritative for the ring</b> — the queue rings the held agent, not the
+              roster</td>
+            <td>Without it the hold is advisory and the queue can ring somebody else, which is how a call
+              reaches a busy agent</td>
+            <td><span class="pill p-broken">Missing</span> The hold keeps <em>other</em> queues off that agent,
+              but the campaign's own queue still rings the whole member list. <b>CM-2</b></td>
+          </tr>
+          <tr>
+            <td><b>The wait budget and the abandon threshold are two separate numbers</b></td>
+            <td>One is how long you may keep a person on the line; the other is the point past which the call
+              is reported as abandoned. Conflating them makes the system hang up to improve its own figures</td>
+            <td><span class="pill p-broken">Conflated</span> <b>CM-1</b>. Both the field and the switch support
+              already exist; only the write-through is missing</td>
+          </tr>
+          <tr>
+            <td><b>Machine detection and the agent hunt run in parallel</b></td>
+            <td>Detection takes seconds. Running it before the hunt guarantees the two-second rule can never be
+              met on any call</td>
+            <td><span class="pill p-partial">Half</span> The reservation already runs before the dial, which is
+              the right shape. What is missing is bridging on the human verdict rather than re-entering a queue
+              to search again. <b>CM-3</b></td>
+          </tr>
+          <tr>
+            <td><b>Run state is server-authoritative; the screen is a view of it</b></td>
+            <td>Agents refresh, lose network, and work in two tabs. Supervisors pause campaigns. A screen
+              holding its own truth diverges within minutes</td>
+            <td><span class="pill p-broken">Inverted</span> The server already publishes a board and a snapshot;
+              the agent surfaces do not read either. <b>CM-6</b>, <b>CM-7</b></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>The target, in one paragraph</h3>
+    <p>A campaign call should be <strong>a reservation that gets a phone call attached to it</strong>, not a
+      phone call that goes looking for a reservation. The engine holds a named agent; it dials; detection runs
+      while the hold stands; on a human verdict the call bridges <em>to the agent already held</em>, with no
+      second search, no ring-all, and no automatic answer to anyone but the holder. If the hold has lapsed the
+      customer gets the wait budget the campaign configured — not two seconds — and if that budget runs out
+      they get the safe-harbour message, not a dropped line. Everything the agent's screen shows comes from
+      the server's own board, so a refresh, a second tab and a supervisor's pause all land correctly.</p>
+    <p>That paragraph is the whole of Wave 1 and Wave 2. It requires no new subsystem. It requires one write-through,
+      three guards and one state move.</p>
+  </section>
+
+  <!-- ══════════ 6 ══════════ -->
+  <section id="s6">
+    <h2 class="sec"><span class="n">Section six</span>Who may do what</h2>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>Who</th><th>May</th><th>Must not</th></tr></thead>
+        <tbody>
+          <tr><td><b>Agent</b></td><td>Take leads, dial in preview, hold, transfer, note, disposition, skip with a reason, ask for a callback, go on break with a reason</td><td>Change any pacing or compliance setting</td></tr>
+          <tr><td><b>Supervisor</b></td><td>Start, pause and stop; watch the board; listen, whisper and join; lower pacing; reassign agents</td><td>Raise the abandon cap above the legal ceiling — <b>already enforced, do not rebuild it</b>. Raise the company wait budget or line ceiling</td></tr>
+          <tr><td><b>Contact-centre admin</b></td><td>All of the above, plus create campaigns, lead groups, scripts, dispositions and queues</td><td>Reach another contact centre's campaigns. Tenant scope here is <span class="pill p-unchecked">Unproven</span></td></tr>
+          <tr><td><b>Account owner</b></td><td>All of it, plus the company-level ceilings this document adds</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="call">
+      <h4>The one thing to get right</h4>
+      <p>Every ceiling this document adds — the wait budget, the line ceiling, the outbound share of capacity —
+        is an <strong>account-owner setting, read-only below it</strong>. A supervisor who can raise their own
+        ceiling has no ceiling. Build them at company level from the start; retro-fitting the scope is harder
+        than getting it right once.</p>
+    </div>
+  </section>
+
+  <!-- ══════════ 7 ══════════ -->
+  <section id="s7">
+    <h2 class="sec"><span class="n">Section seven</span>The functionality register</h2>
+
+    <p class="lede">Where a state was measured it names its evidence. Where it was not, it says
+      <span class="pill p-unchecked">Not checked</span> — which means nobody looked, not that the feature is
+      absent. Those are different claims and only one of them is safe to repeat to a customer.</p>
+
+    <h3>A · Before the campaign runs</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Function</th><th>State</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td>Import a spreadsheet, with per-row errors</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+          <tr><td>Field mapping — the customer's column names, not ours</td><td><span class="pill p-missing">Missing</span></td><td><b>CM-17</b></td></tr>
+          <tr><td>Duplicate handling</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-17</b> — the rule a customer sees is unstated</td></tr>
+          <tr><td>Lead groups, and list filters</td><td><span class="pill p-partial">Partial</span></td><td><code>ContactGroupModel.filterCriteria</code> exists and nobody has said what it does. <b>Read it first</b></td></tr>
+          <tr><td>Timezone from the number; per-lead calling window</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+          <tr><td>Campaign templates</td><td><span class="pill p-works">Works</span></td><td>Whether a template carries the compliance settings is unchecked</td></tr>
+          <tr><td>Create, schedule, start, pause, stop</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>B · The dialler, while it runs</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Function</th><th>State</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td>Preview · progressive · predictive · inbound</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+          <tr><td>Pacing maths, burst cap, connect-rate correction</td><td><span class="pill p-works">Works</span></td><td><b>Do not refactor.</b> Pure functions, unit-tested, and it already excludes carrier refusals from the connect rate so a carrier fault cannot make it over-dial</td></tr>
+          <tr><td>Reserve an agent before the dial</td><td><span class="pill p-works">Works</span></td><td>One atomic hold, orphan release on restart. <b>Do not rebuild</b></td></tr>
+          <tr><td>The customer's wait budget</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-1</b></td></tr>
+          <tr><td>Line ceiling per campaign</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-9</b> — defaults to unlimited</td></tr>
+          <tr><td>Company line ceiling</td><td><span class="pill p-missing">Missing</span></td><td><b>CM-9</b></td></tr>
+          <tr><td>Abandon cap and its enforcement</td><td><span class="pill p-works">Works</span></td><td><b>CM-12</b> — say what the percentage is <em>of</em></td></tr>
+          <tr><td>The eleven named health states on the board</td><td><span class="pill p-works">Works — and ahead of the field</span></td><td>Protect them. Every new limit gets its own named state and plain-English label</td></tr>
+          <tr><td>Engine stability under tenant connection churn</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-4</b></td></tr>
+          <tr><td>Protect inbound from outbound</td><td><span class="pill p-missing">Missing</span></td><td><b>CM-19</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>C · The call itself</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Function</th><th>State</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td>Machine detection</td><td><span class="pill p-works">Works — on the switch</span></td><td>Nothing. <b>Older notes in the repository saying otherwise are wrong</b></td></tr>
+          <tr><td>Leave a message on a machine</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+          <tr><td>Beep and fax tones</td><td><span class="pill p-unchecked">Not checked</span></td><td><b>Read <code>campaign-amd.lua</code> first</b></td></tr>
+          <tr><td>Safe-harbour message on abandon</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-13</b> — exists, not mandatory where it must be</td></tr>
+          <tr><td>Caller ID, and rotation across a pool</td><td><span class="pill p-fixed">Built today</span></td><td>Least-recently-used rotation shipped 21 Sep. Unverified</td></tr>
+          <tr><td>Recording on a campaign call</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-14</b> — the rule exists and is logged; that it lands and plays is unproven</td></tr>
+          <tr><td>Are campaign calls billed at all?</td><td><span class="pill p-unchecked">Not checked</span></td><td><b>CM-16</b> — they take a different switch path. If they carry no billing headers, every campaign minute is a loss</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>D · The ACD — finding the agent</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Function</th><th>State</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td>Campaign call lands in the campaign's own queue</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+          <tr><td>Required skill, minimum rating, ANY/ALL matching, per-row relaxation</td><td><span class="pill p-works">Works</span></td><td><b>Do not rebuild</b></td></tr>
+          <tr><td>Tiers, escalation, priority, last-agent routing</td><td><span class="pill p-works">Works</span></td><td><b>Do not rebuild</b></td></tr>
+          <tr><td>Queue audio and the campaign's own media</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+          <tr><td>The wait budget on an answered campaign call</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-1</b></td></tr>
+          <tr><td>A busy agent is left out of the ring</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-2</b></td></tr>
+          <tr><td>Proof that any of it works on a live campaign call</td><td><span class="pill p-unchecked">Not checked</span></td><td><b>CM-14</b> — the most valuable non-P0 item here</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>E · The agent</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Function</th><th>State</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td>Automatic answer on a campaign call</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-2</b> — answers while the agent is on another call</td></tr>
+          <tr><td>Run state survives a refresh</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-6</b></td></tr>
+          <tr><td>Agent sees the campaign's true running state</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-7</b></td></tr>
+          <tr><td>Screen pop / contact panel</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-14</b> — what the agent sees is unchecked</td></tr>
+          <tr><td>Scripts</td><td><span class="pill p-works">Works</span></td><td>The answers report route now exists. Unverified</td></tr>
+          <tr><td>Hold, mute, transfer, conference, notes</td><td><span class="pill p-unchecked">Not checked on a campaign leg</span></td><td><b>CM-14</b></td></tr>
+          <tr><td>Wrap-up, with the same five rules a queue has</td><td><span class="pill p-works">Works</span></td><td>Measured and reported nowhere — <b>CM-15</b></td></tr>
+          <tr><td>Dispositions that do something</td><td><span class="pill p-fixed">Built today</span></td><td><code>endsLead</code> and <code>addsToDnc</code> are live. Unverified</td></tr>
+          <tr><td>Callback / reschedule; retry ladder; per-outcome retry</td><td><span class="pill p-works">Works</span></td><td>Whether a callback survives the campaign ending is unchecked</td></tr>
+          <tr><td>Break reasons and duty</td><td><span class="pill p-works">Works</span></td><td>Its own piece of work — do not redesign it here</td></tr>
+          <tr><td>Three overlapping agent campaign surfaces</td><td><span class="pill p-broken">Architectural</span></td><td><b>CM-8</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>F · The supervisor, and afterwards</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Function</th><th>State</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td>Live board: what is dialling, and why it is not</td><td><span class="pill p-works">Works</span></td><td>—</td></tr>
+          <tr><td>Listen · whisper · join a live call</td><td><span class="pill p-works">Works — used on real calls</span></td><td><b>CM-14</b> — prove it on a <em>campaign</em> call</td></tr>
+          <tr><td>Pause, resume, reassign agents mid-campaign</td><td><span class="pill p-works">Works</span></td><td>Does not reach the agent's screen — <b>CM-7</b></td></tr>
+          <tr><td>One agent on a campaign and a queue at once</td><td><span class="pill p-unchecked">Not checked</span></td><td><b>CM-14</b> — test the collision before designing anything</td></tr>
+          <tr><td>Disposition and script-answer reports</td><td><span class="pill p-fixed">Routes now exist</span></td><td>Verify they return rows</td></tr>
+          <tr><td>Wrap-up report</td><td><span class="pill p-missing">Missing</span></td><td><b>CM-15</b></td></tr>
+          <tr><td>Attempts per person, across campaigns</td><td><span class="pill p-fixed">Built today</span></td><td>Unverified</td></tr>
+          <tr><td>Compliance abandon figures</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-3</b> — currently counts nearly every connected call</td></tr>
+          <tr><td>Consent you can produce for one named person</td><td><span class="pill p-unchecked">Not checked</span></td><td><b>CM-18</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══════════ 8 ══════════ -->
+  <section id="s8">
+    <h2 class="sec"><span class="n">Section eight</span>The defects, root-caused</h2>
+
+    <p class="lede">Each one names the file and the line, what to change, and the control that proves the
+      change landed. A zero proves nothing until the same search finds a control of the same shape.</p>
+
+    <!-- CM-1 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-1</span>
+        <span class="cti">The answered customer is cut off after two seconds</span>
+        <span class="pill p-broken">P0 · blocks launch</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>A campaign the server dials has its ACD queue's give-up timer written from
+          <code>compliance_abandon_seconds</code>, which defaults to 2. That number is the FCC's threshold for
+          what <em>counts</em> as an abandoned call. It is being used as the time the customer is <em>allowed</em>
+          to wait. If no agent is free the instant the customer finishes their greeting, the campaign's welcome
+          media starts and the line is then dropped — which is the tester's "the system starts speaking and then
+          the call cuts automatically, and the logs show the call as abandoned".</p>
+        <p>Using it that way does not reduce abandoned calls. It <em>manufactures</em> them, and it breaks the
+          rule in section three that no limit is ever enforced by hanging up a connected call.</p>
+        <p class="k">Where it is</p>
+        <div class="ev">
+          <div><b>campaign-api</b> <code>CampaignRepository.js:3437</code> —
+            <code>abandonSeconds = clamp(dialerSetting.compliance_abandon_seconds || 2, 1, 60)</code></div>
+          <div><b>campaign-api</b> <code>:3447</code> — writes it onto the queue as
+            <code>no_agent_timeout</code>, for <code>PROGRESSIVE</code> and <code>PREDICTIVE</code> only</div>
+          <div><b>switch</b> <code>dialplan_service.py:6293–6295</code> — prefers
+            <code>customer_wait_seconds</code>, falls back to <code>no_agent_timeout</code>; its own comment calls
+            this "the accounting line being used as a behaviour, and it is the bug this setting exists to let the
+            owner out of"</div>
+          <div><b>website</b> <code>campaign-mappers.ts:200</code>, <code>schema.ts:66</code>,
+            <code>settings/index.tsx:534</code> — collects and clamps the field already</div>
+          <div><b>The missing wire:</b> <code>customer_wait_seconds</code> → <b>0</b> occurrences in the live
+            bundle. Controls: <code>no_agent_timeout</code> → 1, <code>compliance_abandon_seconds</code> → 5,
+            invented string → 0</div>
+        </div>
+        <p class="k">Build</p>
+        <ul>
+          <li>campaign-api copies <code>settings.customer_wait_seconds</code> verbatim onto the campaign's queue
+            record, on <strong>create and on update</strong>. The switch then needs no change at all — it is
+            already reading it.</li>
+          <li><code>no_agent_timeout</code> stops being derived from <code>compliance_abandon_seconds</code>.
+            They become two independent numbers with two independent labels: <em>how long a customer may
+            wait</em> and <em>the point past which we report the call as abandoned</em>.</li>
+          <li>When the wait budget runs out the customer hears the <strong>safe-harbour message</strong>, not a
+            dropped line. That joins this item to <strong>CM-13</strong>.</li>
+          <li>Every existing campaign has no <code>customer_wait_seconds</code>. Default the read to the value
+            the switch already defaults to (10 s), never to 2, and never to zero.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CM-2 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-2</span>
+        <span class="cti">A campaign call is answered by an agent who is already on a call, dropping the customer they were talking to</span>
+        <span class="pill p-broken">P0 · blocks launch</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>This is the tester's worst finding and it appears three times on their list. Three separate guards
+          are missing, and it takes all three to produce the fault — which is also why fixing only one will
+          look like it worked and then recur.</p>
+        <p class="k">The chain, in order</p>
+        <div class="ev">
+          <div><b>1 · The queue rings everybody.</b> <code>dialplan_service.py:2704</code>
+            <code>queue_member_ring_actions</code> builds the ring list from every member extension on the queue
+            and never asks the switch who is on a call. The <em>Groups</em> path in the same file, at
+            <code>:5711</code>, does exactly that with <code>on_call_extensions(members, domain)</code> — so the
+            helper exists and is proven in production. The queue path simply never calls it.</div>
+          <div><b>2 · The agent's leg is told to answer itself.</b> <code>campaign_connect.py</code>
+            <code>campaign_auto_answer_actions</code> sets <code>cc_auto_answer=true</code> on the agent leg
+            whenever the campaign asked for automatic answer. It is unconditional on the agent's state.</div>
+          <div><b>3 · The browser answers without looking.</b>
+            <code>src/components/dialpad/index.tsx:542</code> —
+            <code>if (!sessionId || !isAutoAnswerEnabled) return;</code> then answers. No check for an already
+            established session.</div>
+          <div><b>4 · And the live call is silently taken away.</b>
+            <code>src/context/dialpad-context.tsx:2849</code> — <code>answerCall</code> calls
+            <code>switchActiveSession</code>, which puts every other established session on hold without the
+            agent touching anything.</div>
+        </div>
+        <p>The same chain explains the tester's "calls are assigned to only one or two agents even when all three
+          are available": with a ring-all strategy and automatic answer, whichever browser answers fastest takes
+          every single call.</p>
+        <p class="k">Build — all three guards, and they are independent</p>
+        <ul>
+          <li><strong>The reservation becomes authoritative for the ring.</strong> When the engine held an agent
+            for this call — which is the default for progressive — the queue rings <em>that agent only</em>.
+            campaign-api already writes the hold with the queue id on it; the ring list must be narrowed to it.
+            This is the real fix and it also removes the second search that CM-3 is about.</li>
+          <li><strong>The queue excludes members who are on a call.</strong> For predictive dial-ahead, where no
+            hold may exist, reuse <code>on_call_extensions</code> exactly as the Groups path does. Fail open: an
+            unanswered question rings everybody, which is today's behaviour and is safe.</li>
+          <li><strong>The dialpad refuses to auto-answer while any session is established.</strong> It shows the
+            call as an ordinary ringing offer instead, so the agent can take it deliberately after wrap-up. A
+            softphone that answers over a live conversation is a defect regardless of what the switch sent.</li>
+        </ul>
+        <p class="k">Do not</p>
+        <p>Do not fix this by removing automatic answer. It is worth 3.8 seconds per call — a third of the
+          time-to-agent — and the campaign setting for it is real and wanted. Guard it; do not delete it.</p>
+      </div>
+    </div>
+
+    <!-- CM-3 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-3</span>
+        <span class="cti">Every connected campaign call is counted as a compliance abandon</span>
+        <span class="pill p-broken">P0 · reporting and legal</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>The engine flags a compliance abandon whenever the time from the customer's answer to the agent bridge
+          exceeds <code>compliance_abandon_seconds</code>. That is the right definition. The trouble is the
+          measurement behind it: the switch's own log, across 49 campaign calls that reached an agent on
+          15 September, gives a <strong>median of 9.70 seconds and a minimum of 5.26 — not one call under
+          two.</strong> So the flag is set on effectively every call.</p>
+        <p>Two consequences, and the second is worse than the first. The compliance report is nonsense. And a
+          genuine abandon problem would be completely invisible inside it.</p>
+        <p class="k">Where it is</p>
+        <div class="ev">
+          <div><code>CampaignLiveState.js:933</code> —
+            <code>if (call.origin === "engine" &amp;&amp; waited &gt; complianceSeconds) { call.complianceAbandoned = true; }</code></div>
+          <div><code>campaign_connect.py</code> header — the 15 Sep measurement, broken down: machine verdict
+            3.50 s, queue script 0.02 s, agent found 0.14 s, phone rung 1.20 s, ring 0.30 s, phone answers 3.80 s</div>
+          <div>Live log, 104.194.8.181, 21 Sep:
+            <code>outcome ANSWERED written: … talk 8 s, agent 3822 …, compliance abandon</code> — a call that
+            connected, talked for eight seconds, and was flagged</div>
+        </div>
+        <p class="k">Build — two halves, and the first half is mostly already done</p>
+        <ul>
+          <li><strong>Get the time down.</strong> Two of the six components were removed on 15 September (the
+            1.20 s media priming and the 3.80 s browser fallback), which should put the median near 4.5 s.
+            <strong>Re-measure before building anything.</strong> The remaining 3.5 s is machine detection, and
+            the answer there is to bridge on the human verdict directly to the agent already held — which is
+            the same change as the first guard in CM-2. Detection and the hunt already overlap; the second
+            search is what costs the time.</li>
+          <li><strong>Measure honestly.</strong> Print the clock and the denominator beside every abandon figure
+            on screen and in every export: what the percentage is of, over what window, and where the clock
+            starts. A rate without its denominator cannot be defended to a regulator or a buyer. This is the
+            same piece of work as <strong>CM-12</strong> and should be done once.</li>
+        </ul>
+        <p class="k">A decision this raises, and the owner should see it</p>
+        <p>If, after CM-1 and CM-2 land, the median time-to-agent is still above two seconds, then the honest
+          position is that a campaign using machine detection cannot meet the two-second rule, and the
+          safe-harbour message is the compliance mechanism rather than the exception. That is a normal position
+          in the industry and it is defensible — but it has to be a stated choice, not an artefact of a timer
+          nobody had named.</p>
+      </div>
+    </div>
+
+    <!-- CM-4 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-4</span>
+        <span class="cti">The engine loses its database mid-run, and campaigns point at queues that no longer exist</span>
+        <span class="pill p-broken">P0 · stability</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>Two distinct faults, both visible in the live log on 21 September, and both able to stop a running
+          campaign without anything on screen saying why.</p>
+        <div class="ev">
+          <span class="lbl">campaign-api, 104.194.8.181, 21 Sep</span>
+          <div><code>[dialer] member skills not loaded for 6aaba4fe…: Operation interrupted because client was closed</code></div>
+          <div><code>[dialer] campaign 6aaba4fe… hold sweep failed: Operation interrupted because client was closed</code></div>
+          <div><code>Queue Info Error: HttpException: Call Queue ID does not exist.</code> at
+            <code>QueueRepository.ts:908</code> — repeating</div>
+          <div><code>pm2 describe campaign-api</code> → <b>restarts 265</b>, uptime 2 h</div>
+        </div>
+        <p>A closed Mongo client under a running tick means the engine's skill lookup and its agent-hold sweep
+          both fail. The hold sweep failing is the serious one: it is what releases an agent whose call has
+          ended, so a failure there can strand a person as held and take them out of the campaign silently.</p>
+        <p class="k">Build</p>
+        <ul>
+          <li>Find what closes the tenant connection under the engine. The tenant store and connection manager
+            are the place to look; a per-tenant client being closed on a cache eviction or an idle timeout while
+            a tick holds a reference is the shape to expect.</li>
+          <li>The hold sweep must not be able to fail silently. A sweep that throws gets a named health state on
+            the board — an agent stranded as held is a person who has stopped receiving calls and does not
+            know it.</li>
+          <li>A campaign whose queue id does not resolve gets a named health state and a plain-English reason on
+            the board, not a log line. Today it is silent from the supervisor's seat.</li>
+          <li>Report what the 265 restarts are. Restarts on a live dialler mean calls in flight losing their
+            board state, and the number is not normal.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CM-5 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-5</span>
+        <span class="cti">Recover the dialler source, before touching anything else</span>
+        <span class="pill p-broken">P0 · gates every other item</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>The live campaign-api is a 1.77 MB bundle with no source directory, no repository and no source maps.
+          It is the service that owns the dialler, the leads, the dispositions and the campaign's ACD queue. A
+          developer given this document and no source cannot do any of the work in it.</p>
+        <p class="k">Why it is recoverable today and may not be tomorrow</p>
+        <p>The bundle was built with <code>NODE_ENV=development</code> and an eval-based devtool, so each of its
+          124 modules sits inside the bundle as ordinary readable JavaScript — original comments and all — each
+          ending in a comment naming the file it came from. This audit was done by extracting them. A production
+          rebuild destroys that.</p>
+        <div class="ev">
+          <div><code>/var/www/prod/campaign-api/.env</code> → <code>NODE_ENV=development</code>,
+            <code>DIALER_ENGINE_ENABLED=true</code>, <code>DIALER_DRY_RUN=false</code></div>
+          <div><code>dist/src/index.js</code> — 1,767,794 bytes, 21 Sep 11:04, alongside 20-odd dated
+            <code>.bak-</code> copies, which are the only change history that exists</div>
+          <div>Extractor: <code>backend-patches/campaign-api/extract-modules.py</code> → 124 modules</div>
+        </div>
+        <p class="k">Build, strictly in this order</p>
+        <ol>
+          <li>Extract all 124 modules and commit them to a named branch, exactly as they come out. Do not review,
+            do not tidy — stop them being lost.</li>
+          <li>Reconstruct a buildable TypeScript project from them, and prove the rebuilt bundle behaves the
+            same. This is the real work of this item.</li>
+          <li><strong>Only then</strong> switch to a production build and fix <code>NODE_ENV</code>.</li>
+        </ol>
+        <p><strong>Recover first, harden second.</strong> Somebody will see the development build on a live
+          service and want to fix it. Fixing it first destroys the only copy of the code.</p>
+      </div>
+    </div>
+
+    <!-- CM-6 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-6</span>
+        <span class="cti">The agent's campaign state lives only in browser memory</span>
+        <span class="pill p-broken">P1</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p><code>src/context/campaign-context.tsx</code> holds around twenty-five pieces of live campaign state —
+          the current lead, the preview timer, the wrap-up timer, the waiting state, the contact list, the active
+          call session — as React state, every one of them typed <code>any</code>. Nothing is persisted except
+          which campaign the agent joined, which goes to <code>localStorage</code> via
+          <code>src/lib/campaign-join-state.ts</code>.</p>
+        <p>So a refresh, a crashed tab or a dropped connection loses the agent's place in the campaign. That is
+          the tester's finding exactly. It also means two tabs disagree, and the server's own board — which is
+          authoritative and already published — is not what the agent is looking at.</p>
+        <p class="k">Build</p>
+        <ul>
+          <li>The server already has the truth: <code>POST /api/campaign/live/snapshot</code> and the
+            <code>campaign-live-stats</code> socket push. On mount, the agent's surface asks for its own state
+            and renders that. The context becomes a cache of a server fact, not the fact itself.</li>
+          <li>Anything genuinely local — a half-typed note, a collapsed panel — goes to
+            <code>localStorage</code> keyed by agent and campaign, wrapped in try/catch.</li>
+          <li>Type the context. Twenty-five <code>any</code> fields on the live call path is how a rename becomes
+            a silent runtime failure.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CM-7 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-7</span>
+        <span class="cti">The agent's screen never learns that the campaign started, paused or stopped</span>
+        <span class="pill p-broken">P1</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>The server publishes <code>campaign-state-update</code>, <code>campaign-live-stats</code> and
+          <code>campaign-analytics-updated</code>. The supervisor and admin screens subscribe to all three. The
+          <em>agent</em> surfaces subscribe to none of them — they only <code>emit</code>. So when a supervisor
+          starts a campaign, agent B's screen does not know, which is the tester's "the campaign does not show as
+          running to the other agent".</p>
+        <div class="ev">
+          <div>Subscribers: <code>pages/auto-dialer/campaign/index.tsx:354–356</code>,
+            <code>campagin-summary/index.tsx:283</code>, <code>pages/performance/campaign-activity-tab.tsx:99</code>,
+            <code>hooks/use-agent-work-list.ts:53</code></div>
+          <div>Agent surfaces — <code>pages/auto-dialer/campaign/agent-running-campaign/index.tsx</code> and
+            <code>components/running-campaign-outer/index.tsx</code>: <b>emit only</b>, no
+            <code>campaign-state-update</code> subscription</div>
+        </div>
+        <p class="k">Build</p>
+        <p>Subscribe the agent surface to <code>campaign-state-update</code> and reconcile against a snapshot
+          when the socket reconnects. Do this in the same piece of work as CM-6 — they are the same move, and
+          splitting them means writing the reconciliation twice.</p>
+      </div>
+    </div>
+
+    <!-- CM-8 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-8</span>
+        <span class="cti">Three overlapping agent campaign surfaces, and no rule about which one owns the agent</span>
+        <span class="pill p-partial">P1 · architectural</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>An agent working a campaign can be looking at any of three different screens, each with its own state
+          and its own controls.</p>
+        <div class="tw tw--tight">
+          <table>
+            <thead><tr><th>Surface</th><th>Size</th><th>Reached by</th></tr></thead>
+            <tbody>
+              <tr><td><code>pages/auto-dialer/campaign/agent-running-campaign</code></td><td class="num">1,290 lines</td><td>Route <code>/running-campaign</code> — <code>router/index.tsx:2251</code>. <b>Live</b></td></tr>
+              <tr><td><code>components/running-campaign-outer</code></td><td class="num">4 files + CSS</td><td>Mounted globally in <code>layout/auth-layout.tsx:7</code>. <b>Always present</b></td></tr>
+              <tr><td><code>components/dialpad/components/dialpad-campaign-*</code></td><td class="num">5 components</td><td>Inside the softphone. <b>Live</b></td></tr>
+              <tr><td><code>components/power-dialer-campaign</code></td><td class="num">229 lines</td><td>Only a commented-out import at <code>auth-layout.tsx:19</code>. <b>Genuinely dead</b></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="k">Build</p>
+        <ul>
+          <li>Decide and write down which surface owns the agent's campaign work, and reduce the others to views
+            of it. Three screens holding three copies of the run state is the reason CM-6 and CM-7 are hard to
+            fix properly rather than patch.</li>
+          <li>Delete <code>components/power-dialer-campaign</code>. That is the dead code — <strong>not</strong>
+            <code>agent-running-campaign</code>, which an earlier document marked for deletion and which is on a
+            live route. See section eleven.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CM-9 .. -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-9</span>
+        <span class="cti">A line ceiling that actually exists</span>
+        <span class="pill p-partial">P1</span>
+      </header>
+      <div class="body">
+        <p><code>max_lines</code> defaults to 0, and 0 means unlimited — in the pacing engine
+          (<code>pacing.js</code> <code>DEFAULT_PACING.maxLines: 0</code>), in the creation wizard
+          (<code>consts.ts:57</code>) and in its validation (<code>schema.ts:118</code>, minimum 0). Every
+          campaign ever created has no ceiling; two campaigns can take a whole platform. The summary screen is
+          at least honest about it — it prints "no ceiling".</p>
+        <p class="k">Build</p>
+        <p>A company-level ceiling, falling back to the company's licence count × 3 when unset. Each campaign's
+          own value is clamped to it <strong>at read time, not at save time</strong>, so lowering the company
+          ceiling takes effect on campaigns already running. The wizard's minimum becomes 1. Existing campaigns
+          stored on 0 keep working and inherit the company ceiling. It gets its own named health state on the
+          board. <strong>Capacity fails open</strong> — a ceiling that cannot be calculated must not become
+          zero.</p>
+      </div>
+    </div>
+
+    <div class="defect">
+      <header>
+        <span class="cid">CM-10</span>
+        <span class="cti">Show the customer how many calls they may have at once</span>
+        <span class="pill p-missing">P2</span>
+      </header>
+      <div class="body">
+        <p>The concurrent-call allowance is one line per licence plus one spare, capped at 500, and it fails
+          open. It appears on <strong>no screen anywhere</strong>, so support cannot explain a busy tone and
+          sales cannot quote it. A read-only line on the billing summary, and lines-used-against-available on
+          the campaign board. State the delay: a licence bought a moment ago takes up to a minute to count.</p>
+      </div>
+    </div>
+
+    <div class="defect">
+      <header>
+        <span class="cid">CM-11</span>
+        <span class="cti">Add an existing lead to the do-not-call list without retyping it</span>
+        <span class="pill p-missing">P2</span>
+      </header>
+      <div class="body">
+        <p>The add form (<code>pages/auto-dialer/dnc/addDnc.tsx</code>) takes a name, an email, an expiry and a
+          number, all typed by hand. Nothing picks from Leads. A lead picker on the form, and an "add to
+          do-not-call" action on the lead row itself. The agent-side control already exists
+          (<code>agent-running-campaign/add-to-dnc-control.tsx</code>) — this is the admin side of the same
+          thing. Retyping a number onto a do-not-call list is a place where a typo has legal consequences.</p>
+      </div>
+    </div>
+
+    <div class="defect">
+      <header>
+        <span class="cid">CM-12</span>
+        <span class="cti">Say what every rate and every timer measures</span>
+        <span class="pill p-partial">P1 · do it with CM-3</span>
+      </header>
+      <div class="body">
+        <p>Three labels currently mislead. The abandon percentage has one fixed definition stated nowhere — two
+          products' "3%" are not the same 3%. <code>wait_after_call</code> reads as the gap between calls but
+          governs when the agent is offered again, and the engine's two-second tick sits on top of it, which is
+          the tester's "7 seconds takes longer than 7 seconds". And <code>compliance_abandon_seconds</code> has
+          been doing two jobs, which is CM-1.</p>
+        <p class="k">Build</p>
+        <p>A denominator setting for the abandon rate — all calls, or answered calls — defaulting to today's
+          behaviour. Print the denominator and the window beside <em>every</em> abandon figure, on screen and in
+          every export. Relabel each timer to say what it measures and from when. This is one piece of work with
+          CM-3's second half.</p>
+      </div>
+    </div>
+
+    <div class="defect">
+      <header>
+        <span class="cid">CM-13</span>
+        <span class="cti">The safe-harbour message, where the law needs one</span>
+        <span class="pill p-partial">P1 · do it with CM-1</span>
+      </header>
+      <div class="body">
+        <p>The greeting exists and is described correctly in the wizard. Nothing stops a predictive campaign
+          being saved without one. A campaign in a mode that can abandon cannot be saved without it — and once
+          CM-1 lands, a customer whose wait budget runs out hears it instead of a dropped line. That is what
+          makes CM-1 a fix rather than a trade.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 9 ══════════ -->
+  <section id="s9">
+    <h2 class="sec"><span class="n">Section nine</span>What to build, in dependency waves</h2>
+
+    <p class="lede">Ordered by what blocks what, not by calendar. Nothing in Wave 2 can be finished before
+      Wave 1's CM-5, because there is no source to change until it lands.</p>
+
+    <div class="wave"><span class="wn">Wave one</span><h3>Nothing else starts until these are done</h3></div>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Item</th><th>Why it is first</th><th>Blocks</th></tr></thead>
+        <tbody>
+          <tr><td class="id">CM-5</td><td>Recover the dialler source. There is nothing to change until this lands</td><td><b>Everything</b></td></tr>
+          <tr><td class="id">CM-1</td><td>The customer is being hung up on to satisfy a reporting threshold. One write-through in campaign-api; the switch and the website are already waiting for it</td><td>CM-3, CM-13</td></tr>
+          <tr><td class="id">CM-2</td><td>A live customer is dropped when the wrong agent's browser answers. Three guards, all needed</td><td>CM-3, and half the test list</td></tr>
+          <tr><td class="id">CM-4</td><td>The engine loses its database mid-run and can strand an agent as held. Any fix built on an unstable engine cannot be verified</td><td>The whole proving pass</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>CM-1 and CM-2 may be built in parallel by two people</strong> — CM-1 is campaign-api and the queue
+      record; CM-2 is the switch, the queue ring list and the dialpad. They meet only at the reservation, and
+      CM-2's first guard is the meeting point, so whoever takes CM-2 owns it.</p>
+
+    <div class="wave"><span class="wn">Wave two</span><h3>Make the screens tell the truth</h3></div>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Item</th><th>What it closes</th><th>Depends on</th></tr></thead>
+        <tbody>
+          <tr><td class="id">CM-6 + CM-7</td><td>Run state becomes server-authoritative; start, pause and stop reach every agent. <b>One piece of work, not two</b></td><td>CM-8's decision</td></tr>
+          <tr><td class="id">CM-8</td><td>Name the surface that owns the agent, reduce the others to views, delete the genuinely dead one</td><td>—</td></tr>
+          <tr><td class="id">CM-3</td><td>Re-measure time-to-agent after Wave 1, then make the compliance figures honest</td><td>CM-1, CM-2</td></tr>
+          <tr><td class="id">CM-12</td><td>Every rate carries its denominator and window; every timer says what it measures</td><td>Do it with CM-3</td></tr>
+          <tr><td class="id">CM-13</td><td>Safe-harbour message mandatory where a campaign can abandon</td><td>CM-1</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="wave"><span class="wn">Wave three</span><h3>The proving pass, and the ceilings</h3></div>
+    <p>Wave three is mostly <strong>not a build</strong>. Almost everything left is either already built and
+      never watched working, or a small ceiling on something that works. Six checks, on one campaign, on numbers
+      the owner has named in writing, in one sitting. Each produces a written answer with a control, and
+      <strong>whatever they find becomes the rest of the wave</strong>.</p>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Item</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td class="id">CM-14</td><td><b>The proving pass.</b> Six checks: does the ACD route by skill, rating, tier, escalation and priority; can a supervisor listen, whisper and join; do the agent's controls work on a campaign leg; does the recording land and play; does one agent get offered a campaign call and a queue call at once; and what the agent's screen actually shows</td></tr>
+          <tr><td class="id">CM-16</td><td><b>Are campaign calls billed at all?</b> They take a different switch path. If they carry no billing headers, every campaign minute is a loss until the carrier invoice arrives</td></tr>
+          <tr><td class="id">CM-9</td><td>A line ceiling that exists, at company level, clamped at read time</td></tr>
+          <tr><td class="id">CM-15</td><td>The wrap-up report. The timing is measured on every call and shown nowhere, and it is half of occupancy</td></tr>
+          <tr><td class="id">CM-11</td><td>Add an existing lead to the do-not-call list without retyping it</td></tr>
+          <tr><td class="id">CM-10</td><td>Put the concurrent-call allowance on a screen</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Plus three reads with no call attached: <code>campaign-amd.lua</code> for beep and fax tones,
+      <code>ContactGroupModel.filterCriteria</code> for what list filtering already supports, and what a consent
+      record stores today.</p>
+    <p><strong>Also in wave three, and it is verification rather than building:</strong> four features shipped to
+      the live box on 21 September and none is verified — least-recently-used caller-ID rotation, the
+      cross-campaign attempt cap, disposition outcomes (<code>endsLead</code> and <code>addsToDnc</code>), and
+      the disposition and script-answer report routes. Each needs a test and a control before any status word
+      above CLAIMED is used about it.</p>
+
+    <div class="wave"><span class="wn">Wave four</span><h3>Finish what exists</h3></div>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>Item</th><th>Work</th></tr></thead>
+        <tbody>
+          <tr><td class="id">CM-17</td><td>Field mapping on import — the customer's column names, not ours — and a stated duplicate rule. Unmapped columns are kept as custom fields, not discarded</td></tr>
+          <tr><td class="id">CM-18</td><td>A consent record you can produce for one named person through the product, with its source and timestamp. Never overwritten; a change appends</td></tr>
+          <tr><td class="id">CM-19</td><td>An outbound share of company capacity, enforced <b>in the dialler engine and never on the switch</b>, plus automatic give-way when inbound queues fill. It must never hang up a connected call</td></tr>
+          <tr><td class="id">CM-20</td><td>Whatever the proving pass found and Wave 3 did not fix. This item has no content yet, and that is correct</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="call warn">
+      <h4>A separate project — not this section</h4>
+      <p><strong>Agentless campaigns.</strong> A recording calls people and no agent is held. It is the biggest
+        missing mode and the most heavily regulated thing in outbound. It needs its own brief, its own
+        compliance answer and the line-ceiling work underneath it. <strong>It must not be scheduled inside this
+        section.</strong></p>
+    </div>
+  </section>
+
+  <!-- ══════════ 10 ══════════ -->
+  <section id="s10">
+    <h2 class="sec"><span class="n">Section ten</span>Every item, with the test that proves it</h2>
+
+    <p class="lede">The test is written into the item before the work starts, and every one carries a control —
+      because a result without a control proves nothing. Real calls cost real money on real carriers: place
+      test calls only to numbers the owner has agreed in advance, in writing.</p>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>Item</th><th>The test</th><th>The control</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="id">CM-5</td>
+            <td>All 124 module names appear in the mirror's source tree, and a rebuilt bundle passes the same behavioural checks as the one running</td>
+            <td><code>retry_ladder</code>, <code>retry_by_outcome</code>, <code>agentOwnedRecords</code>, <code>declineDispositions</code> and <code>preview_timeout_action</code> each return non-zero in the mirror; an invented string still returns 0</td>
+          </tr>
+          <tr>
+            <td class="id">CM-1</td>
+            <td>A progressive campaign with a 20-second wait budget and every agent busy: the answered customer is held, hears the campaign's media, and gets the safe-harbour message at 20 s — not a dropped line at 2 s</td>
+            <td>Set the budget to 5 s and the same call ends at 5 s. And an <em>inbound</em> queue on the same company is untouched, proving the change is scoped to server-dialled campaigns</td>
+          </tr>
+          <tr>
+            <td class="id">CM-2</td>
+            <td>Two agents, one progressive campaign. Agent A is on a call. The next lead is dialled and answered: <b>A's phone does not ring, A's live call is untouched, and B takes the call</b></td>
+            <td>With A free, either agent may be reached. And with both busy, the customer waits the budget from CM-1 rather than being rung at anybody</td>
+          </tr>
+          <tr>
+            <td class="id">CM-2c</td>
+            <td>The dialpad alone: an <code>X-AutoAnswer</code> call arriving while a session is established is shown as a ringing offer and is <b>not</b> answered</td>
+            <td>The same call arriving with no established session is auto-answered as it is today, with the zip tone</td>
+          </tr>
+          <tr>
+            <td class="id">CM-3</td>
+            <td>Re-measure answer-to-agent across at least 20 campaign calls after Wave 1. Then: a campaign where every call connected shows a compliance abandon rate near <b>zero</b>, with its denominator, window and clock printed beside it</td>
+            <td>A call deliberately abandoned — customer answers, every agent pulled away — appears as one abandon, so the counter still works. And an ordinary inbound queue call is never counted</td>
+          </tr>
+          <tr>
+            <td class="id">CM-4</td>
+            <td>A campaign runs for an hour across a tenant-connection recycle with no <code>client was closed</code> in the log, no unexplained restart, and no agent left held after their call ended</td>
+            <td>Force the recycle deliberately: the engine reconnects and names it on the board, rather than failing a sweep silently</td>
+          </tr>
+          <tr>
+            <td class="id">CM-6 + CM-7</td>
+            <td>An agent mid-campaign refreshes the browser: the same lead, the same timers and the same position in the list come back. A supervisor pauses: <b>both</b> agents' screens say paused within a few seconds</td>
+            <td>Stop the socket: the screen says it has lost touch and recovers from a snapshot on reconnect, rather than showing stale state as current</td>
+          </tr>
+          <tr>
+            <td class="id">CM-8</td>
+            <td>The application builds and every campaign journey still works after the dead surface is removed</td>
+            <td>Searching for <code>power-dialer-campaign</code> returns 0; searching for <code>agent-running-campaign</code> still finds the live route at <code>router/index.tsx:2251</code></td>
+          </tr>
+          <tr>
+            <td class="id">CM-9</td>
+            <td>Company ceiling 2, campaign ceiling 50, ten free agents: at most <b>2</b> calls open and the board reads "at the line limit"</td>
+            <td>Raise the company ceiling to 20 and the same campaign opens more than 2. Remove the company ceiling entirely and it falls back to licences × 3 — never to zero</td>
+          </tr>
+          <tr>
+            <td class="id">CM-10</td>
+            <td>A company with 5 licences reads 6. Buy a sixth and within a minute it reads 7</td>
+            <td>A company with 1 licence reads 2, not 1</td>
+          </tr>
+          <tr>
+            <td class="id">CM-11</td>
+            <td>An existing lead is added to the do-not-call list from the lead row, and the campaign does not dial it again</td>
+            <td>A number typed by hand still works, and the engine's own do-not-call skip still names itself on the board</td>
+          </tr>
+          <tr>
+            <td class="id">CM-12</td>
+            <td>The same campaign shows two different abandon percentages under the two denominators, both labelled with their window</td>
+            <td>The default reproduces today's number exactly</td>
+          </tr>
+          <tr>
+            <td class="id">CM-13</td>
+            <td>Saving a predictive campaign with no safe-harbour greeting is refused, with a plain reason</td>
+            <td>The same campaign in preview mode saves</td>
+          </tr>
+          <tr>
+            <td class="id">CM-14</td>
+            <td>One campaign, two agents, one skill. A lead requiring the skill reaches only the agent who holds it; a minimum rating is respected; tier one is tried before tier two; escalation widens after the configured wait; campaign priority beats a lower-priority queue; last-agent routing returns the lead to the person who handled it. Then, on one live call: contact details on screen before the agent speaks, hold plays music and returns cleanly, mute silences only the agent, a transfer completes and the recording follows it, a conference adds a third party, a note saves against the right contact. Then: the supervisor listens without being heard, whispers and only the agent hears, joins and both hear</td>
+            <td>Each check has its own inverse — the agent without the skill is never rung; lower the requirement and the second agent is reached; both in one tier and both are tried together; answer inside the wait and it never widens; swap the priorities and the other wins; turn last-agent off and any agent may take it. For the agent controls, the same six on an <b>ordinary non-campaign call</b>, so a failure can be attributed to the campaign path rather than to the control. For monitoring, a supervisor without the permission cannot reach any of the three</td>
+          </tr>
+          <tr>
+            <td class="id">CM-15</td>
+            <td>Wrap-up time appears for a real agent on a real campaign call — total, average and distribution, beside talk time. A wrap-up that never ended because the agent walked away is shown separately, not folded into the average</td>
+            <td>An agent who took no calls shows zero, not a blank</td>
+          </tr>
+          <tr>
+            <td class="id">CM-16</td>
+            <td>Place one campaign call and find it on that company's usage</td>
+            <td>An ordinary outbound call from the same company appears alongside it</td>
+          </tr>
+          <tr>
+            <td class="id">CM-17</td>
+            <td>Import a file whose columns are <em>Mobile, Surname, Given name</em>: the preview maps Mobile to phone, the customer corrects the names, and a custom column survives onto the contact</td>
+            <td>Import with no mapping and it is refused, naming the missing phone field</td>
+          </tr>
+          <tr>
+            <td class="id">CM-18</td>
+            <td>For one contact, produce the consent record, its source and its timestamp through the product, with no database access</td>
+            <td>A contact with no consent shows an empty record, not a blank field that reads like consent</td>
+          </tr>
+          <tr>
+            <td class="id">CM-19</td>
+            <td>A company with 5 licences and a 60% outbound cap: the campaign opens at most 3 lines, and an inbound call to the same company still connects</td>
+            <td>Set the cap to 100 and the campaign opens more. And no connected call is ever hung up to enforce it</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>What "done" means — six gates, and all six must be true</h3>
+    <div class="tw tw--tight">
+      <table>
+        <thead><tr><th>#</th><th>Gate</th><th>Who proves it</th><th>What counts</th></tr></thead>
+        <tbody>
+          <tr><td class="num">1</td><td>Built</td><td>Builder</td><td>On a named branch, <b>pushed</b>. Backup comes before testing</td></tr>
+          <tr><td class="num">2</td><td>Tested</td><td>Builder</td><td>Suite green, and a <em>forced</em> typecheck — the incremental one can lie when builds share a cache</td></tr>
+          <tr><td class="num">3</td><td>Reviewed</td><td>Reviewer</td><td>A second person read the diff, commit by commit</td></tr>
+          <tr><td class="num">4</td><td>Confirmed</td><td>Auditor</td><td>Retested independently against the real system, <b>with a control</b>. A builder never confirms their own work</td></tr>
+          <tr><td class="num">5</td><td>Deployed</td><td>Release</td><td>Installed, with the running process proven <b>newer</b> than the file</td></tr>
+          <tr><td class="num">6</td><td>Live verified</td><td>Auditor</td><td><b>Proven with a real phone call</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Three traps that have each cost this project real time</h3>
+    <ul>
+      <li><strong>The quick typecheck can lie.</strong> Parallel builds share a cache. Use the forced form.</li>
+      <li><strong>Never read an exit code through a pipe.</strong> <code>build | tail</code> reports
+        <em>tail's</em> success, not the build's.</li>
+      <li><strong>A deploy can succeed completely and change nothing</strong> if it reached the wrong machine.
+        Confirm by behaviour, not by exit code — and name the host every piece of evidence came from.</li>
+    </ul>
+
+    <h3>And two that are specific to this module</h3>
+    <ul>
+      <li><strong>Do not read-modify-write <code>dialerSetting</code>.</strong> It is a single shared object
+        written by five different screens. Every save must <em>merge</em> into it; a screen that reads it,
+        changes one key and writes the whole object back deletes what its neighbours own.</li>
+      <li><strong>Every read of a new key needs a default.</strong> campaign-api is Mongoose, so there is no
+        migration step — and no existing campaign will carry a key you add today.</li>
+    </ul>
+  </section>
+
+  <!-- ══════════ 11 ══════════ -->
+  <section id="s11">
+    <h2 class="sec"><span class="n">Section eleven</span>Corrections to the previous audit</h2>
+
+    <p class="lede">The 21 September handover pack was written from a source mirror nine days behind the live
+      box. Six of its rows are now wrong, and one of them would break a live route if a developer acted on it.</p>
+
+    <div class="call warn">
+      <h4>The one that would do damage</h4>
+      <p><strong>D15 — "delete the second agent console, around 1,253 lines that nothing routes to."</strong>
+        <code>pages/auto-dialer/campaign/agent-running-campaign</code> is 1,290 lines and it <em>is</em>
+        routed: <code>router/index.tsx:2251</code> serves it at <code>/running-campaign</code>, and
+        <code>route-prefetch.ts:76</code> prefetches it. Deleting it removes a working agent screen.</p>
+      <p>The genuinely dead code is <code>components/power-dialer-campaign</code> — 229 lines, reached only by a
+        commented-out import at <code>layout/auth-layout.tsx:19</code>. That is what to delete, under
+        <strong>CM-8</strong>.</p>
+    </div>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>Previous row</th><th>It said</th><th>What is true on the live box, 21 Sep</th></tr></thead>
+        <tbody>
+          <tr><td class="id">D15</td><td>Delete the second agent console — nothing routes to it</td><td><b>Wrong and dangerous.</b> It is on a live route. See above</td></tr>
+          <tr><td class="id">D19</td><td>Dispositions carry no meaning — BROKEN</td><td><b>Built.</b> <code>DispositionModel.js:49–50</code> carries <code>endsLead</code> and <code>addsToDnc</code>; <code>schemas/Disposition.js:33–34</code> validates them; <code>CallNotesWithDispositionRepository.js:293,305</code> acts on them. Deployed, unverified</td></tr>
+          <tr><td class="id">D16</td><td>The disposition and script-answer reports are dead — the route is missing</td><td><b>Routes exist.</b> <code>call-script/answers-report</code>, <code>disposition/general-summary</code>, <code>disposition/general-single-summary</code>, <code>notes-disposition/summary</code>. Whether they return rows is unverified</td></tr>
+          <tr><td class="id">D18</td><td>Attempt counters are per campaign, so one person can be called twelve times — BROKEN</td><td><b>Built.</b> <code>crossCampaignCapBlocks</code> runs inside <code>claimLeads</code> beside the do-not-call and consent checks, marker <code>MCM_CROSS_CAMPAIGN_CAP</code>, backup <code>index.js.bak-cross-campaign-cap-20260921-110430</code>. Unverified</td></tr>
+          <tr><td class="id">D14</td><td>Caller-ID rotation is random</td><td><b>Shipped today.</b> Backup <code>index.js.bak-callerid-lru-20260921-110430</code>. Unverified</td></tr>
+          <tr><td class="id">D10</td><td><code>max_lines</code> defaults to 0 = unlimited</td><td><b>Still true.</b> Re-confirmed in the engine, the wizard and its validation. Carried forward as <b>CM-9</b></td></tr>
+          <tr><td class="id">—</td><td>"Preview · Progressive · Predictive — WORKS"</td><td><b>Overstated.</b> The pacing is right and the modes are real, but CM-1 and CM-2 break the connected call in all three. The register in section seven separates the engine from the call it places</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>What the previous audit got right, and nobody should re-litigate</h3>
+    <ul>
+      <li><strong>Do not rebuild the ACD.</strong> Skills, ratings, tiers, escalation, priority and last-agent
+        routing are live and already wired to campaign calls. If CM-14 finds a fault, fix the fault.</li>
+      <li><strong>Do not rebuild monitoring.</strong> Listen, whisper and join exist and have been used on real
+        calls. They are provided by <code>mod_dptools</code>, not by a module called
+        <code>mod_eavesdrop</code> — an earlier check for the wrong name turned a working feature into an
+        imaginary gap.</li>
+      <li><strong>Do not rebuild the pacing engine.</strong> Pure, unit-tested, and it already excludes carrier
+        refusals from the connect rate so a carrier fault cannot make it over-dial.</li>
+      <li><strong>Do not rebuild machine detection.</strong> It is enforced on the switch. Older notes in the
+        repository say otherwise and they are wrong.</li>
+      <li><strong>Do not rebuild agent states, break reasons, duty or the dialler timers.</strong></li>
+      <li><strong>Do not weaken the abandon clamp.</strong> Lower is allowed; higher is not.</li>
+      <li><strong>Do not remove an honesty label</strong> before an auditor confirms the behaviour, and never in
+        the same change as the fix.</li>
+    </ul>
+  </section>
+
+  <!-- ══════════ 12 ══════════ -->
+  <section id="s12">
+    <h2 class="sec"><span class="n">Section twelve</span>Decisions to sign</h2>
+
+    <p class="lede">Each carries a recommendation. Anything not on this list comes back as a fresh question.</p>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>#</th><th>Decision</th><th>Recommendation</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="num">1</td>
+            <td><b>Which numbers may be called in testing</b></td>
+            <td><b>Name them in writing, now.</b> Every test in section ten that matters needs a real call, and each one costs real money on a real carrier. Nothing in Wave 1 can reach gate 6 without this</td>
+          </tr>
+          <tr>
+            <td class="num">2</td>
+            <td><b>Recover the dialler source before any feature work</b></td>
+            <td><b>Approve, and treat it as the first thing done.</b> The service that owns the dialler exists as one bundle with no repository. It is recoverable today and may not be after the next deploy</td>
+          </tr>
+          <tr>
+            <td class="num">3</td>
+            <td><b>The default customer wait budget</b></td>
+            <td><b>Approve 10 seconds</b>, which is what the switch already falls back to, with the safe-harbour message at the end of it. Two seconds must not stand: it is a reporting threshold, not a behaviour</td>
+          </tr>
+          <tr>
+            <td class="num">4</td>
+            <td><b>Whether a campaign may use machine detection at all</b></td>
+            <td><b>Yes, and state the position.</b> Detection costs about 3.5 seconds and no campaign using it will connect inside two. After Wave 1, if the median is still over two seconds, the honest answer is that the safe-harbour message is the compliance mechanism rather than the exception. That is a normal industry position — but it must be a stated choice</td>
+          </tr>
+          <tr>
+            <td class="num">5</td>
+            <td><b>Automatic answer stays, guarded</b></td>
+            <td><b>Approve.</b> It is worth a third of the time-to-agent. The fix is three guards, not switching it off</td>
+          </tr>
+          <tr>
+            <td class="num">6</td>
+            <td><b>The default line ceiling</b></td>
+            <td><b>Approve licences × 3</b>, at company level, read-only below it. Name a different number if you prefer, but "unlimited" must not stand</td>
+          </tr>
+          <tr>
+            <td class="num">7</td>
+            <td><b>How much of a company's capacity outbound may take</b></td>
+            <td><b>Approve 70%</b>, an account-owner setting. A supervisor who can raise their own ceiling has no ceiling</td>
+          </tr>
+          <tr>
+            <td class="num">8</td>
+            <td><b>Which agent surface owns the agent's campaign work</b></td>
+            <td><b>Decide it once, and write it down.</b> Three surfaces holding three copies of the run state is why CM-6 and CM-7 cannot be patched cleanly. The recommendation is the global workspace, with the route page reduced to a view</td>
+          </tr>
+          <tr>
+            <td class="num">9</td>
+            <td><b>Agentless campaigns leave this section</b></td>
+            <td><b>Settled 21 September: its own project.</b> It needs its own compliance answer and the line-ceiling work underneath it. Do not let it back into this list</td>
+          </tr>
+          <tr>
+            <td class="num">10</td>
+            <td><b>Which reference product settles a dispute</b></td>
+            <td><b>Name one, once.</b> The two platforms benchmarked disagree on abandon denominators, on what "progressive" means, and on where attempt caps live. Without a tie-breaker every argument reopens</td>
+          </tr>
+          <tr>
+            <td class="num">11</td>
+            <td><b>The four features that shipped on 21 September</b></td>
+            <td><b>Approve a verification pass before they are counted.</b> Caller-ID rotation, the cross-campaign cap, disposition outcomes and the report routes are all deployed and none is verified. They are CLAIMED, not CONFIRMED</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  </main>
+
+  <footer>
+    <p><strong>What this is built on.</strong> Every finding was read on <strong>21 September 2026</strong> from
+      the running services on <strong>104.194.8.181</strong> — the campaign-api bundle extracted to its 124
+      source modules, the switch's Python dialplan service, the live process table and the live dialler log —
+      and from the website source on <strong>134.119.214.215</strong>. The two prior documents it reconciles
+      against are the tester's spreadsheet of 16 September and the handover pack of 21 September.</p>
+    <p><strong>What this is not.</strong> No live system was changed to produce it, and
+      <strong>nothing in it has been proven with a real phone call</strong> — which is why Wave 3 is a proving
+      pass. Where a state says <em>not checked</em>, it means nobody looked, <em>not</em> that the feature is
+      absent. Those are different claims and only one of them is safe to repeat to a customer.</p>
+    <p><strong>Nothing here is CONFIRMED.</strong> That word belongs to an independent auditor and is earned by
+      retesting against the real thing, with a control.</p>
+  </footer>
+
+</div>
