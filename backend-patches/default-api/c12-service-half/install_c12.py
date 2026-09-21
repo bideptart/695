@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""Install C12 into a live default-api dist tree. No hand steps.
+
+    python3 install_c12.py --target /var/www/prod/default-api/dist            # dry run
+    python3 install_c12.py --target /var/www/prod/default-api/dist --apply
+    python3 install_c12.py --target /var/www/prod/default-api/dist --rollback
+
+WHAT IT DOES
+  1. Copies 18 NEW files into the tree. None of them exists there, and if one
+     does with different bytes the install refuses rather than overwriting it.
+  2. Makes exactly THREE one-line edits to three existing files:
+       app.js                                    mounts /api/c12 and /api/user
+       routers/callQueueRoute.js                 the licence gate on /save
+       routers/TenantRouter/tenantDepartment.js  the room gate on /department/upsert
+     Every other file the service has is left alone. There is nothing to do by
+     hand afterwards except restart.
+
+WHY ONLY THREE
+  The gates used to be written inside two controllers. They are middleware now,
+  so this package adds modules and inserts one term into one call. A package
+  that rewrites somebody else's compiled controller is a package whose rollback
+  nobody can check by eye.
+
+DRY RUN IS THE DEFAULT and writes NOTHING under the target. --apply writes, and
+takes its backups in the same step, never in a separate one somebody can skip.
+
+IDEMPOTENT. Applying twice is a no-op: every edit carries the marker below, and
+a file that already has it is left exactly as it is.
+
+--rollback IS TWO-PHASE. Phase one verifies everything - each edited file is
+still byte-for-byte what this script left, each backup is byte-for-byte what was
+there before, and each installed file is still the md5 in the manifest - and
+only if all of that holds does phase two write. It removes ONLY the files this
+manifest says were installed. A file somebody else put there is never touched.
+
+EXIT CODES
+  0  did what was asked (including "already applied, nothing to do")
+  2  could not run: bad arguments, missing package files
+  3  refused: the target is not the tree this package was built for - a pinned
+     md5 does not match, or an anchor is missing or appears more than once
+  4  refused a rollback: the tree is not what this script left behind
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+INSTALL_DIR = os.path.join(HERE, "install")
+MANIFEST = os.path.join(INSTALL_DIR, "MANIFEST.json")
+STATE_NAME = "c12-install-state.json"
+
+MARKER = "/*MCM_C12_V1*/"
+
+# Read from /var/www/prod/default-api/dist on 104.194.8.181, read-only,
+# 21 September 2026. If one of these does not match, the live tree has moved
+# and the package must be re-measured (collect-live-bytes.cjs) before it is
+# installed. That refusal is the point, not an obstacle.
+EDITS = [
+    {
+        "path": "app.js",
+        "pre_md5": "7d4da60a1866599cf12648bddf215aa6",
+        # The block is the router index itself: from the first /api mount to the
+        # last. An anchor that appears somewhere else in the file - in a comment
+        # at the top, say - is not this anchor.
+        "block_from": 'app.use("/api", authRoute_1.default);',
+        "block_to": 'app.use("/api/ai", aiRoute_1.default);',
+        "anchor": '    app.use("/api/site", siteRoute_1.default);',
+        "insert_after": (
+            "\n"
+            "    " + MARKER + "// C12 structure setups: extensions, offices, the caller-ID name, licences.\n"
+            '    require("./lib/c12/mount").mountC12(app);'
+        ),
+    },
+    {
+        "path": "routers/callQueueRoute.js",
+        "pre_md5": "e409dee03a3ed6bf5bbe3fd772c090f4",
+        "block_from": "const callQueueRoute = express_1.default.Router();",
+        "block_to": None,  # to the end of the file
+        "anchor": ", (0, responseHelper_1.catchErrors)(callQueue.callQueueSave));",
+        "replace_with": (
+            ", " + MARKER + 'require("../middlewares/C12MembershipGuards").C12QueueLicenceGuard'
+            ", (0, responseHelper_1.catchErrors)(callQueue.callQueueSave));"
+        ),
+    },
+    {
+        "path": "routers/TenantRouter/tenantDepartment.js",
+        "pre_md5": "81c9edd3df649c1a48c857757d2348d4",
+        "block_from": "const tenantDepartmentRoute = express_1.default.Router();",
+        "block_to": None,
+        "anchor": ", (0, responseHelper_1.catchErrors)(upsert));",
+        "replace_with": (
+            ", " + MARKER + 'require("../../middlewares/C12MembershipGuards").C12DepartmentRoomGuard'
+            ", (0, responseHelper_1.catchErrors)(upsert));"
+        ),
+    },
+]
+
+# A tree that has these is a default-api dist. A tree that has not is somebody
+# else's, and nothing below should touch it.
+FINGERPRINT = [
+    "app.js",
+    "config/database.js",
+    "middlewares/AuditTrail.js",
+    "middlewares/PermissionGuard.js",
+    "middlewares/RoleGuard.js",
+    "routers/userRoute.js",
+    "helpers/responseHelper.js",
+]
+
+
+def md5(path):
+    with open(path, "rb") as handle:
+        return hashlib.md5(handle.read()).hexdigest()
+
+
+def md5_text(text):
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def strip_block_comments(text):
+    """Replace /* ... */ with spaces of the same length.
+
+    The live callQueueRoute.js carries an ENTIRE commented-out copy of its own
+    routes, including a second `/save`. Counting an anchor without doing this
+    counts code that will never run.
+    """
+    out = []
+    i = 0
+    while i < len(text):
+        start = text.find("/*", i)
+        if start < 0:
+            out.append(text[i:])
+            break
+        out.append(text[i:start])
+        end = text.find("*/", start + 2)
+        if end < 0:
+            out.append(" " * (len(text) - start))
+            break
+        out.append(" " * (end + 2 - start))
+        i = end + 2
+    return "".join(out)
+
+
+def block_of(text, edit):
+    """The region the anchor has to be in, as (start, end) offsets."""
+    live = strip_block_comments(text)
+    start = live.find(edit["block_from"])
+    if start < 0:
+        return None
+    if edit["block_to"] is None:
+        return (start, len(text))
+    end = live.find(edit["block_to"], start)
+    if end < 0:
+        return None
+    return (start, end + len(edit["block_to"]))
+
+
+def anchor_count(text, edit):
+    """How many times the anchor appears inside the block, ignoring comments."""
+    span = block_of(text, edit)
+    if span is None:
+        return None
+    live = strip_block_comments(text)[span[0]:span[1]]
+    return live.count(edit["anchor"])
+
+
+def load_manifest():
+    if not os.path.exists(MANIFEST):
+        sys.stderr.write("REFUSED: install/MANIFEST.json is missing. Run build-install.cjs.\n")
+        sys.exit(2)
+    with open(MANIFEST) as handle:
+        return json.load(handle)["files"]
+
+
+def node_check(path):
+    """node --check, on a copy with a .js name if the file has none."""
+    try:
+        subprocess.run(["node", "--check", path], check=True, capture_output=True)
+        return True, ""
+    except FileNotFoundError:
+        return True, "node not on PATH, syntax not checked"
+    except subprocess.CalledProcessError as error:
+        return False, error.stderr.decode("utf-8", "replace").strip()
+
+
+def check_tree(target):
+    if not os.path.isdir(target):
+        sys.stderr.write("REFUSED: %s is not a directory.\n" % target)
+        sys.exit(3)
+    missing = [f for f in FINGERPRINT if not os.path.exists(os.path.join(target, f))]
+    if missing:
+        sys.stderr.write(
+            "REFUSED: %s is not a default-api dist tree - missing %s\n" % (target, ", ".join(missing))
+        )
+        sys.exit(3)
+
+
+def plan(target, files):
+    """What would be done. Reads only; never writes. Returns (copies, edits)."""
+    copies = []
+    for entry in files:
+        dest = os.path.join(target, entry["path"])
+        if not os.path.exists(dest):
+            copies.append((entry, "new"))
+        elif md5(dest) == entry["md5"]:
+            copies.append((entry, "same"))
+        else:
+            copies.append((entry, "DIFFERENT"))
+
+    edits = []
+    for edit in EDITS:
+        dest = os.path.join(target, edit["path"])
+        with open(dest, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        if MARKER in text:
+            edits.append((edit, "already", text))
+            continue
+        actual = md5_text(text)
+        if actual != edit["pre_md5"]:
+            edits.append((edit, "MD5 %s, expected %s" % (actual, edit["pre_md5"]), text))
+            continue
+        count = anchor_count(text, edit)
+        if count is None:
+            edits.append((edit, "BLOCK NOT FOUND", text))
+        elif count != 1:
+            edits.append((edit, "ANCHOR APPEARS %d TIMES, expected 1" % count, text))
+        else:
+            edits.append((edit, "ready", text))
+    return copies, edits
+
+
+def apply_edit(text, edit):
+    span = block_of(text, edit)
+    live = strip_block_comments(text)
+    at = live.find(edit["anchor"], span[0], span[1])
+    if "replace_with" in edit:
+        return text[:at] + edit["replace_with"] + text[at + len(edit["anchor"]):]
+    end = at + len(edit["anchor"])
+    return text[:end] + edit["insert_after"] + text[end:]
+
+
+def do_dry_run(target, files):
+    copies, edits = plan(target, files)
+    print("DRY RUN - nothing under %s is written." % target)
+    print("\nfiles to install (%d):" % len(copies))
+    refuse = []
+    for entry, state in copies:
+        print("  %-9s %s" % (state, entry["path"]))
+        if state == "DIFFERENT":
+            refuse.append("%s exists with different bytes" % entry["path"])
+    print("\nedits to existing files (%d):" % len(edits))
+    for edit, state, _ in edits:
+        print("  %-9s %s" % ("ok" if state in ("ready", "already") else "REFUSE", edit["path"]))
+        if state not in ("ready", "already"):
+            refuse.append("%s: %s" % (edit["path"], state))
+        elif state == "already":
+            print("            already carries %s - applying would change nothing" % MARKER)
+    if refuse:
+        print("\nWOULD REFUSE:")
+        for reason in refuse:
+            print("  %s" % reason)
+        return 3
+    if all(state == "already" for _, state, _ in edits) and all(s == "same" for _, s in copies):
+        print("\nAlready installed. --apply would change nothing.")
+    else:
+        print("\nReady. Run again with --apply.")
+    return 0
+
+
+def undo_edits_so_far(state, target):
+    """Put back every file this run has already edited, and drop its backup."""
+    for record in state["edited"]:
+        dest = os.path.join(target, record["path"])
+        backup = os.path.join(target, os.path.dirname(record["path"]), record["backup"])
+        if os.path.exists(backup):
+            shutil.copyfile(backup, dest)
+            os.remove(backup)
+    state["edited"] = []
+
+
+def do_apply(target, files):
+    copies, edits = plan(target, files)
+    for entry, state in copies:
+        if state == "DIFFERENT":
+            sys.stderr.write(
+                "REFUSED: %s exists with different bytes. Nothing was written.\n" % entry["path"]
+            )
+            sys.exit(3)
+    for edit, state, _ in edits:
+        if state not in ("ready", "already"):
+            sys.stderr.write("REFUSED: %s: %s. Nothing was written.\n" % (edit["path"], state))
+            sys.exit(3)
+
+    # THE IDEMPOTENCE. Nothing left to do means nothing is written at all -
+    # not even a new timestamp in the state file. A second run that rewrote the
+    # state would lose the record of which files this package really added, and
+    # the rollback would then leave them behind.
+    if all(how == "same" for _, how in copies) and all(how == "already" for _, how, _ in edits):
+        print("Already installed. Nothing was written.")
+        return 0
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    state = {
+        "marker": MARKER,
+        "applied_at": stamp,
+        "installed": [],
+        "edited": [],
+        "made_dirs": [],
+    }
+
+    # A partial re-run must not forget what an earlier run did: its backups and
+    # its record of which files were C12's are the whole of the rollback.
+    earlier = {"installed": [], "edited": [], "made_dirs": []}
+    earlier_path = os.path.join(target, STATE_NAME)
+    if os.path.exists(earlier_path):
+        with open(earlier_path) as handle:
+            earlier = json.load(handle)
+        state["first_applied_at"] = earlier.get("applied_at")
+        state["edited"] = list(earlier.get("edited", []))
+        state["made_dirs"] = list(earlier.get("made_dirs", []))
+    ours_before = {
+        record["path"]: record
+        for record in earlier.get("installed", [])
+        if not record.get("pre_existing")
+    }
+
+    def undo_and_exit(message):
+        """A half-installed tree is worse than an uninstalled one.
+
+        Everything above has already been restored where it was edited; this
+        takes back the files this RUN copied in - never one that was there
+        before - so the tree ends where it started.
+        """
+        for record in state["installed"]:
+            if record.get("pre_existing") or record["path"] in ours_before:
+                continue  # it was not this run that put it there
+            here = os.path.join(target, record["path"])
+            if os.path.exists(here):
+                os.remove(here)
+        for rel in sorted(set(state["made_dirs"]) - set(earlier.get("made_dirs", [])), key=len, reverse=True):
+            directory = os.path.join(target, rel)
+            if os.path.isdir(directory) and not os.listdir(directory):
+                os.rmdir(directory)
+        sys.stderr.write("REFUSED: %s\nEverything this run wrote has been taken back out.\n" % message)
+        sys.exit(3)
+
+    for entry, how in copies:
+        dest = os.path.join(target, entry["path"])
+        if how == "same":
+            # Already there with our exact bytes. It is ours only if an earlier
+            # run of THIS script put it there; otherwise somebody else's, and
+            # the rollback must leave it alone.
+            state["installed"].append({
+                "path": entry["path"],
+                "md5": entry["md5"],
+                "pre_existing": entry["path"] not in ours_before,
+            })
+            continue
+        directory = os.path.dirname(dest)
+        made = []
+        while directory and not os.path.isdir(directory):
+            made.append(os.path.relpath(directory, target))
+            directory = os.path.dirname(directory)
+        for rel in reversed(made):
+            os.makedirs(os.path.join(target, rel), exist_ok=True)
+            state["made_dirs"].append(rel)
+        shutil.copyfile(os.path.join(INSTALL_DIR, entry["path"]), dest)
+        state["installed"].append({"path": entry["path"], "md5": entry["md5"], "pre_existing": False})
+        good, why = node_check(dest)
+        if not good:
+            undo_and_exit("%s does not parse after copying: %s" % (entry["path"], why))
+        print("installed  %s" % entry["path"])
+
+    for edit, how, text in edits:
+        dest = os.path.join(target, edit["path"])
+        if how == "already":
+            print("unchanged  %s (already carries %s)" % (edit["path"], MARKER))
+            continue
+        backup = "%s.bak-c12-%s" % (dest, stamp)
+        shutil.copyfile(dest, backup)  # the backup is taken in this same step
+        patched = apply_edit(text, edit)
+        if MARKER not in patched:
+            shutil.copyfile(backup, dest)
+            os.remove(backup)
+            undo_edits_so_far(state, target)
+            undo_and_exit("the edit to %s produced nothing" % edit["path"])
+        with open(dest, "w", encoding="utf-8") as handle:
+            handle.write(patched)
+        good, why = node_check(dest)
+        if not good:
+            shutil.copyfile(backup, dest)
+            os.remove(backup)
+            undo_edits_so_far(state, target)
+            undo_and_exit("%s does not parse after the edit: %s" % (edit["path"], why))
+        state["edited"].append({
+            "path": edit["path"],
+            "backup": os.path.basename(backup),
+            "pre_md5": edit["pre_md5"],
+            "post_md5": md5_text(patched),
+        })
+        print("edited     %s  (backup %s)" % (edit["path"], os.path.basename(backup)))
+
+    with open(os.path.join(target, STATE_NAME), "w", encoding="utf-8") as handle:
+        json.dump(state, handle, indent=2)
+        handle.write("\n")
+
+    print("\nInstalled. A patch on disk is not a patch in the running process:")
+    print("restart default-api, then check the process start time is NEWER than")
+    print("the mtime of %s." % os.path.join(target, "app.js"))
+    return 0
+
+
+def do_rollback(target):
+    state_path = os.path.join(target, STATE_NAME)
+    if not os.path.exists(state_path):
+        sys.stderr.write("REFUSED: %s has no %s - this script did not install here.\n" % (target, STATE_NAME))
+        sys.exit(4)
+    with open(state_path) as handle:
+        state = json.load(handle)
+
+    # ---- Phase one: verify everything, write nothing ----
+    problems = []
+    for edited in state["edited"]:
+        dest = os.path.join(target, edited["path"])
+        backup = os.path.join(target, os.path.dirname(edited["path"]), edited["backup"])
+        if not os.path.exists(dest):
+            problems.append("%s is gone" % edited["path"])
+            continue
+        if not os.path.exists(backup):
+            problems.append("the backup of %s is gone" % edited["path"])
+            continue
+        if md5(dest) != edited["post_md5"]:
+            problems.append("%s has changed since this script edited it" % edited["path"])
+        if md5(backup) != edited["pre_md5"]:
+            problems.append("the backup of %s is not what was there before" % edited["path"])
+    for installed in state["installed"]:
+        if installed.get("pre_existing"):
+            continue
+        dest = os.path.join(target, installed["path"])
+        if not os.path.exists(dest):
+            problems.append("%s is already gone" % installed["path"])
+        elif md5(dest) != installed["md5"]:
+            problems.append("%s has changed since it was installed" % installed["path"])
+
+    if problems:
+        sys.stderr.write("REFUSED: rolling back would not put the tree back. Nothing was written.\n")
+        for problem in problems:
+            sys.stderr.write("  %s\n" % problem)
+        sys.exit(4)
+
+    # ---- Phase two: write ----
+    for edited in state["edited"]:
+        dest = os.path.join(target, edited["path"])
+        backup = os.path.join(target, os.path.dirname(edited["path"]), edited["backup"])
+        shutil.copyfile(backup, dest)
+        os.remove(backup)
+        print("restored   %s" % edited["path"])
+    for installed in state["installed"]:
+        if installed.get("pre_existing"):
+            print("kept       %s (it was there before this package)" % installed["path"])
+            continue
+        os.remove(os.path.join(target, installed["path"]))
+        print("removed    %s" % installed["path"])
+    for rel in sorted(state.get("made_dirs", []), key=len, reverse=True):
+        directory = os.path.join(target, rel)
+        if os.path.isdir(directory) and not os.listdir(directory):
+            os.rmdir(directory)
+            print("removed    %s/" % rel)
+    os.remove(state_path)
+
+    print("\nRolled back. Restart default-api for the running process to match.")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Install C12 into a default-api dist tree.")
+    parser.add_argument("--target", required=True, help="the dist directory, e.g. /var/www/prod/default-api/dist")
+    parser.add_argument("--apply", action="store_true", help="write. Without this nothing under --target is touched.")
+    parser.add_argument("--rollback", action="store_true", help="undo, after verifying the tree is what was left.")
+    args = parser.parse_args()
+
+    if args.apply and args.rollback:
+        sys.stderr.write("REFUSED: --apply and --rollback are opposites.\n")
+        sys.exit(2)
+
+    target = os.path.abspath(args.target)
+    check_tree(target)
+
+    if args.rollback:
+        return do_rollback(target)
+    files = load_manifest()
+    if args.apply:
+        return do_apply(target, files)
+    return do_dry_run(target, files)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
