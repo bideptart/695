@@ -1,7 +1,7 @@
 From 2af6ab16b4d6e031d908e28d93567af2b09cf642 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:08:26 +0000
-Subject: [PATCH 1/2] D-1: strip privileged keys from every client settings
+Subject: [PATCH 1/3] D-1: strip privileged keys from every client settings
  blob, and require provenance on a stored scope
 
 users.settings was written verbatim from the client (UserController update,
@@ -607,7 +607,7 @@ index e1dd658..4402228 100644
 From 1021ef5088c003cf6bab09c1e3bd7c0f3d370f54 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:24:51 +0000
-Subject: [PATCH 2/2] D-8: bound the monitor-scope staleness window, and fail
+Subject: [PATCH 2/3] D-8: bound the monitor-scope staleness window, and fail
  closed on a blank key
 
 The monitor claim was minted once per token, so a membership removed after that
@@ -723,6 +723,227 @@ index 2327030..9f91bbe 100644
      public static async getInboundSmsData(decodedData: any): Promise<any> {
          const jsonResponse = JSON.stringify(decodedData);
          Webhook.create({
+-- 
+2.43.0
+
+
+From 0253c0a8273a45aeb9f06bc6b2bf2bec310f51b6 Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 10:33:23 +0000
+Subject: [PATCH 3/3] Contract: GET /api/meta/role-model, derived from what is
+ actually installed
+
+The screen lane wired four screens against a capability probe it had to
+propose, because C1 shipped no endpoint. This is the server half.
+
+Nothing is hard-coded true. office_scope needs the office axis in the build,
+ADMIN_SCOPE_ENFORCE=enforce AND D-1's choke point (without it a scope is
+self-writable and the screen would promise a protection that is not there).
+per_company_roles is decided by migration 001's unique index, read from
+information_schema. membership_roles is false because nothing installs it -
+said out loud rather than guessed. Every answer carries a reason for the
+auditor; the screens read only the booleans. Fails closed.
+
+Named PlatformMetaController: MetaController is the Facebook one.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/app.ts                                 |   2 +
+ src/controllers/PlatformMetaController.ts  |  18 ++++
+ src/routers/metaRoute.ts                   |  14 +++
+ src/services/RoleModelCapabilityService.ts | 117 +++++++++++++++++++++
+ 4 files changed, 151 insertions(+)
+ create mode 100644 src/controllers/PlatformMetaController.ts
+ create mode 100644 src/routers/metaRoute.ts
+ create mode 100644 src/services/RoleModelCapabilityService.ts
+
+diff --git a/src/app.ts b/src/app.ts
+index 4d5a339..96b60c8 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -28,6 +28,7 @@ import userRoute from "./routers/userRoute";
+ import scimRoute from "./routers/scimRoute";
+ import personStateRoute from "./routers/personStateRoute";
+ import adminScopeRoute from "./routers/adminScopeRoute";
++import metaRoute from "./routers/metaRoute";
+ import validatorRoute from "./routers/validatorRoute";
+ // import v1RouteOld from "./routers/v1RouteOld";
+ import bodyParser from "body-parser";
+@@ -202,6 +203,7 @@ const startServer = async () => {
+     app.use("/api/person", personStateRoute);
+     /* Who each administrator may act on (helpers/adminScope.ts). */
+     app.use("/api/person", adminScopeRoute);
++    app.use("/api/meta", metaRoute);
+ 
+     app.use("/api/site", siteRoute);
+ 
+diff --git a/src/controllers/PlatformMetaController.ts b/src/controllers/PlatformMetaController.ts
+new file mode 100644
+index 0000000..48ece5a
+--- /dev/null
++++ b/src/controllers/PlatformMetaController.ts
+@@ -0,0 +1,18 @@
++/* What this server actually has installed. Read-only, login required.
++   The role-model screens render every control read-only until this says the
++   capability is present, so nothing here is ever hard-coded true.
++   Named PlatformMeta, not Meta: MetaController is the Facebook one. */
++
++import { Response } from "express";
++import BaseController from "./BaseController";
++import { IRequest } from "@/interfaces/IRequest";
++import API_RESPONSE from "@/responses/globalResponse";
++import { roleModelCapabilities } from "@/services/RoleModelCapabilityService";
++
++export default class PlatformMetaController extends BaseController {
++    /** GET /api/meta/role-model */
++    public async roleModel(req: IRequest, res: Response): Promise<object> {
++        const { capabilities, reasons } = await roleModelCapabilities();
++        return super.sendSuccess(res, API_RESPONSE.SUCCESS, { capabilities: { role_model: capabilities }, reasons });
++    }
++}
+diff --git a/src/routers/metaRoute.ts b/src/routers/metaRoute.ts
+new file mode 100644
+index 0000000..fde8552
+--- /dev/null
++++ b/src/routers/metaRoute.ts
+@@ -0,0 +1,14 @@
++import express from "express";
++import { catchErrors } from "../helpers/responseHelper";
++import auth from "../middlewares/AuthMiddleware";
++import PlatformMetaController from "@/controllers/PlatformMetaController";
++
++/* Mounted at /api/meta (app.ts). Login only: it says what the SERVER has, not
++   what this person may do, and the screens call it before they can know who
++   the person is allowed to be. */
++const metaRoute = express.Router();
++const Main = new PlatformMetaController();
++
++metaRoute.get("/role-model", auth, catchErrors(Main.roleModel));
++
++export default metaRoute;
+diff --git a/src/services/RoleModelCapabilityService.ts b/src/services/RoleModelCapabilityService.ts
+new file mode 100644
+index 0000000..35f3db6
+--- /dev/null
++++ b/src/services/RoleModelCapabilityService.ts
+@@ -0,0 +1,117 @@
++/* What the role-model screens are allowed to believe is installed.
++ *
++ * The screens render a control read-only unless this says the capability is
++ * present, so a hard-coded `true` here would be a screen that lies. Every
++ * answer below is derived from something CHECKABLE on the running box: an
++ * export the deployed build either has or does not have, a switch's real
++ * value, an index that either exists in the database or does not. Nothing is
++ * read from a feature flag somebody can set by hand, because a flag can be
++ * wrong and an index cannot.
++ */
++
++import { sequelize } from "@/config/database";
++import { QueryTypes } from "sequelize";
++import * as adminScope from "@/helpers/adminScope";
++import * as settingsPrivilege from "@/helpers/settingsPrivilege";
++import QueueDutyScopeService from "@/services/QueueDutyScopeService";
++
++export interface RoleModelCapabilities {
++    office_scope: boolean;
++    per_company_roles: boolean;
++    membership_roles: boolean;
++    supervisor_duty_switch: boolean;
++}
++
++export const NO_CAPABILITIES: RoleModelCapabilities = {
++    office_scope: false,
++    per_company_roles: false,
++    membership_roles: false,
++    supervisor_duty_switch: false,
++};
++
++/** Why each answer is what it is, for the auditor. The screens read only the booleans. */
++export type CapabilityReasons = Record<keyof RoleModelCapabilities, string>;
++
++/** Probing the database on every request would be silly; it changes at deploy time. */
++const CACHE_MS = 30 * 1000;
++let cached: { at: number; capabilities: RoleModelCapabilities; reasons: CapabilityReasons } | null = null;
++
++const has = (module: any, name: string): boolean => typeof module?.[name] !== "undefined";
++
++/** Does the roles table carry migration 001's unique index on (company_uuid, name)? */
++async function perCompanyRoleStorage(): Promise<boolean> {
++    try {
++        const rows: any[] = await sequelize.query(
++            `SELECT INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols, NON_UNIQUE
++               FROM information_schema.STATISTICS
++              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'roles'
++              GROUP BY INDEX_NAME, NON_UNIQUE`,
++            { type: QueryTypes.SELECT },
++        );
++        return (rows || []).some(
++            (row) => Number(row?.NON_UNIQUE) === 0 && String(row?.cols ?? "").toLowerCase() === "company_uuid,name",
++        );
++    } catch (error: any) {
++        console.warn("RoleModelCapabilityService: cannot read the roles indexes, answering no:", error?.message || error);
++        return false;
++    }
++}
++
++/**
++ * The four answers. Fails CLOSED: anything unreadable is `false`, because a
++ * screen that renders read-only is a nuisance and a screen that offers a
++ * control the server will not honour is a lie.
++ */
++export async function roleModelCapabilities(): Promise<{ capabilities: RoleModelCapabilities; reasons: CapabilityReasons }> {
++    if (cached && Date.now() - cached.at < CACHE_MS) return { capabilities: cached.capabilities, reasons: cached.reasons };
++
++    const reasons: CapabilityReasons = { office_scope: "", per_company_roles: "", membership_roles: "", supervisor_duty_switch: "" };
++
++    /* Office scope. Three things must all be true: the office axis is in this
++       build, the switch is actually enforcing, and D-1's choke point is
++       installed - without it the scope is self-writable and the screen would
++       be promising a protection that is not there. */
++    const axis = has(adminScope, "ALL_OFFICES_TOKEN") && has(adminScope, "effectiveScope");
++    const enforcing = String(process.env.ADMIN_SCOPE_ENFORCE ?? "").trim().toLowerCase() === "enforce";
++    const choke = has(settingsPrivilege, "mergeSettings") && has(adminScope, "scopeIsGranted");
++    const office_scope = axis && enforcing && choke;
++    reasons.office_scope = !axis
++        ? "the office axis is not in this build"
++        : !choke
++          ? "the settings choke point (D-1) is not installed, so a scope is self-writable"
++          : !enforcing
++            ? `ADMIN_SCOPE_ENFORCE is '${process.env.ADMIN_SCOPE_ENFORCE ?? "unset"}', not 'enforce'`
++            : "installed and enforcing";
++
++    /* Per-company roles. Storage decides: migration 001's unique index. */
++    const per_company_roles = await perCompanyRoleStorage();
++    reasons.per_company_roles = per_company_roles
++        ? "roles has the unique index on (company_uuid, name)"
++        : "migration 001 has not run: roles has no unique index on (company_uuid, name)";
++
++    /* Membership roles. Nothing installs the membership `role` field yet, and
++       an empty result from the data would not prove the capability either way,
++       so this is NO until there is a storage change to point at. */
++    const membership_roles = false;
++    reasons.membership_roles = "not installed: no migration adds a role field to membership rows";
++
++    /* The per-contact-centre supervisor duty switch: the PE-5 guard must be in
++       this build AND office scope's choke point must be there, since the guard
++       resolves reach from membership rather than from a self-writable blob. */
++    const dutyGuard = typeof (QueueDutyScopeService as any)?.queuesOf === "function";
++    const supervisor_duty_switch = dutyGuard && choke;
++    reasons.supervisor_duty_switch = !dutyGuard
++        ? "QueueDutyScopeService is not in this build"
++        : !choke
++          ? "the settings choke point (D-1) is not installed"
++          : "installed";
++
++    const capabilities: RoleModelCapabilities = { office_scope, per_company_roles, membership_roles, supervisor_duty_switch };
++    cached = { at: Date.now(), capabilities, reasons };
++    return { capabilities, reasons };
++}
++
++/** For the tests: forget what was probed. */
++export function resetCapabilityCache(): void {
++    cached = null;
++}
 -- 
 2.43.0
 

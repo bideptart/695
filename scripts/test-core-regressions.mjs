@@ -40,6 +40,7 @@ try {
      live bytes, the source patch), so they run from the repo, not the fixture. */
   run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs')]);
   run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs')]);
+  run(process.execPath, [join(root, 'backend-patches/c1-settings-privilege/tests/capability-contract-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
