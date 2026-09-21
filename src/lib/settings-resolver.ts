@@ -54,7 +54,7 @@
 
 import { resolveEffectivePolicy, type EffectivePolicy } from '@/lib/effective-policy';
 import { featureFor, isLockable, type SettingLevel } from '@/lib/settings-features';
-import { readPath } from '@/lib/company-rule-flags';
+import { readPath, ruleNodePath } from '@/lib/company-rule-flags';
 import type { PolicyField } from '@/lib/company-policy-fields';
 
 /** Where the value in force came from. `default` means no level set one. */
@@ -215,11 +215,33 @@ export const resolveSetting = ({
    * an office lock can be trusted end to end. That is a VoIP change, not this
    * one, and it is written down rather than assumed.
    */
-  const settingsPath = feature.personPaths.find((p) => p.column === 'settings')?.path ?? key;
+  /* READ THE PERSON'S NODE AT THE PATH THE CASCADE READS IT AT.
+   *
+   * The re-audit measured all three candidate readings against `ruleNodePath()`
+   * in the LIVE `companyRuleFlags.js` on 181, for all eight governed fields.
+   * This lane's own settings personPath agrees with `ruleNodePath` on all eight.
+   * THE BARE FEATURE KEY IS WRONG FOR THREE OF THEM: `voicemail` is stored at
+   * `voicemail_pin`, `business_hours` at `operational_hours`, and `regional` at
+   * `operational_hours.regional`. Falling back to the key reads `person.regional`
+   * where the record holds `operational_hours.regional` — a silent "this person
+   * has never chosen" about somebody who has.
+   *
+   * So there is no fallback any more. `ruleNodePath` is the single reading, and
+   * for a key it does not know it returns the key itself, which is the same
+   * answer the fallback gave for the one feature that needed it
+   * (`international_calling`, where key, personPath and node path are one
+   * string). What went is the case where BOTH readings existed and the wrong
+   * one could win.
+   *
+   * The 1741-case parity suite could not have caught this: it resolved only
+   * `recording` and `international_calling`, and both are keys where path and
+   * key coincide. It now runs the whole truth table on every governed feature
+   * where key differs from path, and a mutant that reads by the bare key has to
+   * fail it.
+   */
+  const settingsPath = ruleNodePath(key);
   const personBlob = mayUse('person', person);
-  /* A caller may hand over a blob already keyed by feature, which is how the cascade itself reads it. */
-  const personNode =
-    personBlob == null ? undefined : (readPath(personBlob, settingsPath) ?? readPath(personBlob, key));
+  const personNode = personBlob == null ? undefined : readPath(personBlob, settingsPath);
   const personHasValue = personNode !== undefined && personNode !== null;
 
   const resolved = resolveEffectivePolicy({
