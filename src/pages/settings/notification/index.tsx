@@ -60,7 +60,8 @@ const SettingsNotification = () => {
       value,
       /* Only when the server gave us one. A body with no version is today's
          behaviour on every build, which is what keeps this backward
-         compatible - see backend-patches/account-concurrency/README.md. */
+         compatible - see backend-patches/account-people-truth/README.md, step
+         `version`. */
       ...(version ? { if_updated_at: version } : {}),
     }),
     onSaved: () => {

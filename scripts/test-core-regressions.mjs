@@ -104,6 +104,13 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* PE-7-a. The Roles screens may not claim more enforcement than was measured
+     on 181. Run from the repo root because it reads the route census fixture
+     and compiles the module itself. */
+  run(process.execPath, [join(root, 'tests/server-enforcement-truth-test.cjs')]);
+  /* PE-4-a. Every backend-patches/... path named in src/ must be a real
+     directory. Four were not, and they sat on the honesty flags. */
+  run(process.execPath, [join(root, 'tests/backend-patch-paths-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

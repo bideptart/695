@@ -10,7 +10,8 @@
  * Control of the same shape, same file: `resend` IS there, so a grep that finds
  * nothing for `revoke` is finding a real nothing.
  *
- * So the fifth endpoint is a patch package — `backend-patches/invite-revoke/` —
+ * So the fifth endpoint is a patch package — `backend-patches/account-people-truth/`,
+ * step `revoke` —
  * and it is NOT deployed.
  *
  * -----------------------------------------------------------------------------
@@ -39,7 +40,7 @@ import { apiClient } from '@/services/api/axios';
  * FALSE. Change this to `true` only when both of these are true of the live
  * host, not of a branch:
  *
- *   1. `backend-patches/invite-revoke/` has been applied to
+ *   1. `backend-patches/account-people-truth/` step `revoke` has been applied to
  *      /var/www/prod/default-api on 104.194.8.181 and default-api restarted.
  *   2. An auditor — not the builder — has POSTed to `/api/invite/revoke` with a
  *      nonsense uuid and had a 404 rather than the route-not-found shape, and

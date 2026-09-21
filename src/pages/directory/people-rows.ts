@@ -141,7 +141,8 @@ export type PersonRow = {
   /** How they want to be referred to. Person-owned, optional, free text.
       Empty on every row until the API sends the column — `/api/user/list` on
       181 does not select it today, which is what
-      backend-patches/person-pronouns-visibility/ adds. Nothing is drawn for an
+      `backend-patches/account-people-truth/` step `pronouns` adds. Nothing is
+      drawn for an
       empty one, so a screen never claims a person has none. */
   pronouns: string;
   phone: string;

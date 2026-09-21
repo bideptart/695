@@ -4,26 +4,37 @@
  * WHY THIS IS A MODULE AND NOT THREE SENTENCES ON THREE SCREENS
  *
  * Three screens made a claim about the server. All three were wrong, in
- * opposite directions, at the same time:
- *
- *   Roles and the capability matrix said the permission tree decides what the
- *   app puts on screen and "the platform does not check them when it answers a
- *   request". It does. Fifty-one distinct permission keys are read across
- *   twenty-two router files.
- *
- *   Admin scope said scope is enforced and an out-of-scope request is refused.
- *   It is not, yet. The guard runs, decides, and writes down what it would have
- *   refused.
- *
- * A screen that denies a guard that is there is as dishonest as one that claims
- * a guard that is not: the first makes an administrator build a workaround they
- * do not need, and the second makes them trust a lock that is open. So the
- * sentences live here, measured once, dated, and read by every screen that
- * needs them.
+ * opposite directions, at the same time. A screen that denies a guard that is
+ * there is as dishonest as one that claims a guard that is not: the first makes
+ * an administrator build a workaround they do not need, and the second makes
+ * them trust a lock that is open. So the sentences live here, measured once,
+ * dated, and read by every screen that needs them.
  *
  * -----------------------------------------------------------------------------
- * THE MEASUREMENT. Host: 104.194.8.181, /var/www/prod/default-api, 21 Sep 2026.
- * Read-only: the running dist files and the .env the running process loaded.
+ * WHY THE FIRST CORRECTION WAS ALSO WRONG, AND WHAT CHANGED
+ *
+ * The first version of this file replaced "the platform does not check them"
+ * with "51 permissions across 22 areas — people, numbers, campaigns,
+ * recordings, messaging, video, billing — were being checked that way".
+ *
+ * Five of those seven areas refuse nobody. The count was taken one level too
+ * high: `RequirePermission` reads a PER-CALL `options.mode` BEFORE it reads
+ * PERMISSION_ENFORCE —
+ *
+ *     const mode = options.mode || mcmPermissionModeStrict(process.env.PERMISSION_ENFORCE);
+ *
+ * — and most routers carry a file-level `const mcmShadow = { mode: "report" }`
+ * which they pass BY VARIABLE. Counting routers that mention the guard counts
+ * those as enforcing. They are not. The env being set to `enforce` decides
+ * nothing for a call site that overrides it.
+ *
+ * So the numbers below are no longer a count of routers. They are an
+ * ARGUMENT-LEVEL census, and the labels on screen are DERIVED from it rather
+ * than written by hand — see `deriveAreaStatus`. A sentence cannot claim more
+ * than was measured if no human writes the sentence.
+ *
+ * -----------------------------------------------------------------------------
+ * THE MEASUREMENT. Host: 104.194.8.181 (`reliablesite`), read-only, 21 Sep 2026.
  *
  *   .env line 104   PERMISSION_ENFORCE=enforce
  *   .env line 113   ADMIN_SCOPE_ENFORCE=report
@@ -32,60 +43,373 @@
  * started 2026-09-20 07:46:18 — the process is NEWER than the file, so the
  * running service read this .env and not an older one.
  *
- * `middlewares/PermissionGuard.js` is where those two words are spent:
- *   line 131  RequirePermission reads PERMISSION_ENFORCE — "enforce" answers
- *             403 { message, permission }; anything else logs "would have
- *             refused" and calls next().
- *   line  75  the SCOPE question reads ADMIN_SCOPE_ENFORCE FIRST and only falls
- *             back to PERMISSION_ENFORCE when it is unset or empty. It is set.
- *             So the tree refuses and the scope records, and they are two
- *             separate answers from the same middleware.
- *   line 195  RequireInScope (restore, suspend, reactivate — the verbs with no
- *             tree key of their own) takes the same scope mode.
- * `middlewares/ScopeListFilter.js` line 52 reads the same pair, and
- * `routers/userRoute.js` line 39 passes it `{ label: "people", mode: "report" }`
- * explicitly — so list filtering is report mode whatever the env says.
+ * The per-route census is the fixture
+ * `backend-patches/account-people-truth/fixtures/live-dist-routes-20260921.json`
+ * (md5 16bbdf999afa4dbdbd1264ab91f5253f), copied byte-for-byte from
+ * origin/security/api-guard-truth-20260921 at commit 12cbb1c5. That lane parses
+ * the live dist argument-by-argument and resolves the `mcmShadow` variable
+ * form. This lane re-measured 181 with a separately written scanner and agrees
+ * on all 21 files and on all 7 that enforce; see the fixture's PROVENANCE.md for
+ * the unit difference in the totals and for the one place the human audit
+ * differed (two dead call sites inside a block comment in callQueueRoute.js).
  *
- * Counted the same way, with a control: the fifty-one keys come from
- * `grep -rho 'RequirePermission)(...' routers/` over 22 files; the same search
- * for a token that is not there returns nothing, and `grep -rl RequirePermission
- * routers/` returns the 22 files, so the count is a real count.
+ * `tests/server-enforcement-truth-test.cjs` re-derives every number and every
+ * label below from that fixture on each run, and FAILS if an area is labelled
+ * "refused" without an enforce-mode row to cite.
  *
  * -----------------------------------------------------------------------------
  * KEEPING IT TRUE WHEN THE SWITCH MOVES
  *
- * Both values are server settings. Either can be changed without a website
- * release, which would leave a flat sentence here stale and nobody would know.
- * So every sentence below is written as a DATED READING — "on 21 September 2026
- * it was set to…" — which stays true whatever happens afterwards, and tells
- * whoever reads it that a newer reading may exist. A screen must never say a
- * bare "is enforced" or "is not enforced" about either of these.
+ * Both env values are server settings and either can change without a website
+ * release. So every sentence is written as a DATED READING — "on 21 September
+ * 2026 it was set to…" — which stays true whatever happens afterwards. A screen
+ * must never say a bare "is enforced" or "is not enforced" about either.
  */
 
 /** When these readings were taken, from the live host. */
 export const ENFORCEMENT_READ_ON = '21 September 2026';
 
-/** Router files on 181 that ask the permission tree, and distinct keys they ask for. */
-export const ENFORCED_PERMISSION_ROUTERS = 22;
-export const ENFORCED_PERMISSION_KEYS = 51;
+/** The host every reading below came from. Named because five rows were once evidenced against a retired machine. */
+export const ENFORCEMENT_HOST = '104.194.8.181';
+
+/** The fixture the numbers are derived from, and the commit it was copied from. */
+export const ENFORCEMENT_FIXTURE =
+  'backend-patches/account-people-truth/fixtures/live-dist-routes-20260921.json';
+export const ENFORCEMENT_FIXTURE_MD5 = '16bbdf999afa4dbdbd1264ab91f5253f';
+export const ENFORCEMENT_FIXTURE_SOURCE_COMMIT = '12cbb1c5c6b68d0f780337b0120a74f7aa2f39aa';
+
+/* ---- The census ----------------------------------------------------------- */
+
+/** Router files on 181 that ask the permission tree at all. */
+export const GUARDED_ROUTER_FILES = 21;
+
+/** Distinct permission keys those files name. */
+export const GUARDED_PERMISSION_KEYS = 47;
+
+/** Route x guard pairs, and how they split. Not "routers": see the header. */
+export const GUARD_ROWS_TOTAL = 117;
+export const GUARD_ROWS_ENFORCE = 27;
+export const GUARD_ROWS_REPORT = 90;
+
+/** Keys with at least one call site that refuses today. */
+export const KEYS_WITH_AN_ENFORCING_SITE = 7;
+
+export type AreaEnforcement = 'refused' | 'partly' | 'recorded';
+
+export interface PermissionArea {
+  id: string;
+  /** What an administrator calls this on screen. */
+  label: string;
+  /** Every permission key in the fixture that belongs to this area. */
+  keys: readonly string[];
+  /** Route x guard rows for those keys that REFUSE today. */
+  enforceRows: number;
+  /** Route x guard rows for those keys that only RECORD today. */
+  reportRows: number;
+  /** Where the refusals are, for the citation beside the row. */
+  enforcedVia: readonly string[];
+  /** Where the recording-only routes are. */
+  recordedVia: readonly string[];
+}
+
+/**
+ * Every permission key on the live host, grouped the way an administrator reads
+ * the Roles screen.
+ *
+ * The grouping is the only hand-written thing here. The counts are copied from
+ * the fixture and the test re-derives them; the STATUS is computed, never typed.
+ * The test also asserts the grouping is exhaustive — all 47 keys, each in
+ * exactly one area — so a key added by a future backend build cannot quietly
+ * fall outside the table and be described by nothing.
+ */
+export const PERMISSION_AREAS: readonly PermissionArea[] = [
+  {
+    id: 'people',
+    label: 'People',
+    keys: [
+      'account_setting.access.USER.action.view',
+      'account_setting.access.USER.action.add',
+      'account_setting.access.USER.action.edit',
+      'account_setting.access.USER.action.delete',
+    ],
+    enforceRows: 13,
+    reportRows: 3,
+    enforcedVia: ['routers/userRoute.js (/api/user)', 'routers/sipDeviceRoute.js (/api/desk-phones)'],
+    recordedVia: ['routers/siteRoute.js (/api/site)'],
+  },
+  {
+    id: 'sites',
+    label: 'Sites and offices',
+    keys: [
+      'account_setting.access.SITE.action.view',
+      'account_setting.access.SITE.action.add',
+      'account_setting.access.SITE.action.edit',
+      'account_setting.access.SITE.action.delete',
+    ],
+    enforceRows: 0,
+    reportRows: 9,
+    enforcedVia: [],
+    recordedVia: ['routers/siteRoute.js (/api/site)'],
+  },
+  {
+    id: 'numbers',
+    label: 'Numbers',
+    keys: [
+      'virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number',
+      'virtual_numbers.access.VIRTUAL_NUMBER.action.buy',
+      'virtual_numbers.access.VIRTUAL_NUMBER.action.release',
+      'virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding',
+      'virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding',
+      'virtual_numbers.access.VIRTUAL_NUMBER.action.update_forwarding',
+      'virtual_numbers.action.buy',
+    ],
+    enforceRows: 0,
+    reportRows: 13,
+    enforcedVia: [],
+    recordedVia: ['routers/didRoute.js (/api/did)', 'routers/faxRoute.js (/api/fax)'],
+  },
+  {
+    id: 'campaigns',
+    label: 'Campaigns',
+    keys: [
+      'campaign.action.add/.edit',
+      'campaign.action.delete',
+      'campaign.action.pause',
+      'campaign.action.summary',
+      'campaign.action.view',
+    ],
+    enforceRows: 0,
+    reportRows: 17,
+    enforcedVia: [],
+    recordedVia: ['routers/campaignRoute.js (/api/campaign)'],
+  },
+  {
+    id: 'call_recordings',
+    label: 'Call recordings',
+    keys: ['reports.action.call_recording_listen'],
+    enforceRows: 1,
+    reportRows: 0,
+    enforcedVia: ['routers/mediaRoute.js (/api/media)'],
+    recordedVia: [],
+  },
+  {
+    id: 'call_reports',
+    label: 'Call reports',
+    keys: ['reports.action.call'],
+    enforceRows: 8,
+    reportRows: 0,
+    enforcedVia: ['routers/TenantRouter/tenantReportSchedules.js (/api/tenant)'],
+    recordedVia: [],
+  },
+  {
+    id: 'messaging',
+    label: 'Messaging and fax',
+    keys: [
+      'messages.action.send_message',
+      'messages.action.send_fax',
+      'omni_channel.action.add_team',
+      'omni_channel.action.delete',
+      'omni_channel.action.edit',
+      'omni_channel.action.send',
+    ],
+    enforceRows: 0,
+    reportRows: 11,
+    enforcedVia: [],
+    recordedVia: [
+      'routers/smsV1Route.js (/api/v1)',
+      'routers/omniRoute.js (/api/omni)',
+      'routers/faxRoute.js (/api/fax)',
+    ],
+  },
+  {
+    id: 'video',
+    label: 'Video',
+    keys: [
+      'video.access.RECORDING',
+      'video.action.create',
+      'video.action.delete',
+      'video.action.invite',
+    ],
+    enforceRows: 0,
+    reportRows: 4,
+    enforcedVia: [],
+    recordedVia: ['routers/smsV1Route.js (/api/v1)'],
+  },
+  {
+    id: 'billing',
+    label: 'Billing',
+    keys: ['billing.action.cancel_plan', 'billing.action.change_plan', 'billing.action.renew_plan'],
+    enforceRows: 0,
+    reportRows: 5,
+    enforcedVia: [],
+    recordedVia: ['routers/planRoute.js (/api/plan)', 'routers/paymentRoute.js (/api/payment)'],
+  },
+  {
+    id: 'contacts',
+    label: 'Contacts',
+    keys: ['contact.action.add', 'contact.action.delete', 'contact.action.edit'],
+    enforceRows: 0,
+    reportRows: 5,
+    enforcedVia: [],
+    recordedVia: ['routers/contactRoute.js (/api/contact)'],
+  },
+  {
+    id: 'phone_system',
+    label: 'Phone system',
+    keys: [
+      'phone_system_action.access.QUEUE.action.add/.edit',
+      'phone_system_action.access.QUEUE.action.delete',
+      'phone_system_action.action.add/.edit',
+      'phone_system_action.action.delete',
+      'phone_system_action.action.edit',
+    ],
+    enforceRows: 5,
+    reportRows: 8,
+    enforcedVia: [
+      'routers/auditRoute.js (/api/audit)',
+      'routers/TenantRouter/tenantCompanySettings.js (/api/tenant)',
+      'routers/TenantRouter/tenantUserTemplate.js (/api/tenant)',
+    ],
+    recordedVia: [
+      'routers/callQueueRoute.js (/api/call-queue)',
+      'routers/tenantRoute.js (/api/tenant)',
+      'routers/TenantRouter/tenantCallHandling.js (/api/tenant)',
+      'routers/TenantRouter/tenantDepartment.js (/api/tenant)',
+    ],
+  },
+  {
+    id: 'greetings',
+    label: 'Greetings',
+    keys: [
+      'settings.action.greeting.add',
+      'settings.action.greeting.delete',
+      'settings.action.greeting.edit',
+    ],
+    enforceRows: 0,
+    reportRows: 5,
+    enforcedVia: [],
+    recordedVia: ['routers/tenantRoute.js (/api/tenant)'],
+  },
+  {
+    id: 'integrations',
+    label: 'Integrations',
+    keys: ['integration.action.action_performed'],
+    enforceRows: 0,
+    reportRows: 10,
+    enforcedVia: [],
+    recordedVia: ['routers/crmRoute.js (/api/crm)'],
+  },
+];
+
+/**
+ * The label for an area, computed from its rows and never written by hand.
+ *
+ * "refused" requires at least one enforce-mode row AND no report-mode row.
+ * "partly" is the honest answer where both exist — it is the state People is
+ * actually in, and rounding it up to "refused" is how the withdrawn sentence
+ * went wrong.
+ */
+export const deriveAreaStatus = (area: Pick<PermissionArea, 'enforceRows' | 'reportRows'>): AreaEnforcement => {
+  if (area.enforceRows <= 0) return 'recorded';
+  return area.reportRows > 0 ? 'partly' : 'refused';
+};
+
+/** The words for each status, in the order of how much they promise. */
+export const AREA_STATUS_WORDS: Record<AreaEnforcement, string> = {
+  refused: 'refused by the server today',
+  partly: 'refused on some routes, only recorded on others',
+  recorded: 'recorded, not yet refused',
+};
+
+export interface AreaRow {
+  id: string;
+  label: string;
+  status: AreaEnforcement;
+  statusWords: string;
+  /** The routers and paths this row's status is evidenced by. */
+  citation: string;
+}
+
+/** The table a screen renders. Every row's status is derived; none is typed. */
+export const permissionAreaRows = (): AreaRow[] =>
+  PERMISSION_AREAS.map((area) => {
+    const status = deriveAreaStatus(area);
+    const cite = status === 'recorded' ? area.recordedVia : area.enforcedVia;
+    const extra =
+      status === 'partly' ? ` · records only on ${area.recordedVia.join(', ')}` : '';
+    return {
+      id: area.id,
+      label: area.label,
+      status,
+      statusWords: AREA_STATUS_WORDS[status],
+      citation: `${cite.join(', ')}${extra}`,
+    };
+  });
+
+const areasWith = (status: AreaEnforcement): string[] =>
+  permissionAreaRows()
+    .filter((row) => row.status === status)
+    .map((row) => row.label);
+
+/** "a, b and c" — the list read the way somebody would say it aloud. */
+const inWords = (items: readonly string[]): string => {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+};
 
 /* ---- Roles, the capability matrix and the People list -------------------- */
 
 /**
  * What a role's permissions really do.
  *
- * Two clauses, in this order on purpose: the true thing first, the limit after.
- * The old text had only the limit, and read as "none of this is real".
+ * Built from the table rather than written out, so the day a router flips to
+ * enforce mode and the fixture is refreshed, this sentence moves with it and
+ * cannot be left behind saying something that was true in September.
+ *
+ * It leads with the limit this time. The withdrawn sentence led with the
+ * promise and an administrator stopped reading before the caveat — and for 83%
+ * of guarded routes the promise was the wrong half to lead with.
  */
-export const PERMISSIONS_ARE_CHECKED_NOTE =
-  `These permissions are not only about what the app shows you. The server reads the same tree when it answers a request: on ${ENFORCEMENT_READ_ON} it was set to refuse, and ${ENFORCED_PERMISSION_KEYS} permissions across ${ENFORCED_PERMISSION_ROUTERS} areas — people, numbers, campaigns, recordings, messaging, video, billing — were being checked that way. It is a server setting, so your provider can change it. Anything not on that list still only shapes what you see, so treat a permission you cannot find there as tidying rather than as a lock.`;
+export const PERMISSIONS_ARE_CHECKED_NOTE = (() => {
+  const refused = areasWith('refused');
+  const partly = areasWith('partly');
+  const recorded = areasWith('recorded');
+  const parts = [
+    `These permissions decide what the app puts on screen. The server reads the same tree when it answers a request, but on ${ENFORCEMENT_READ_ON} most of it was set to WRITE DOWN a refusal rather than make one: of ${GUARD_ROWS_TOTAL} guarded routes on the platform, ${GUARD_ROWS_REPORT} record and ${GUARD_ROWS_ENFORCE} refuse.`,
+  ];
+  if (refused.length) {
+    parts.push(`Refused by the server today: ${inWords(refused)}.`);
+  }
+  if (partly.length) {
+    parts.push(`Refused on some routes and only recorded on others: ${inWords(partly)}.`);
+  }
+  if (recorded.length) {
+    parts.push(
+      `Recorded but NOT yet refused — a permission you remove here still shapes what is shown, but the server will not stop a request: ${inWords(recorded)}.`,
+    );
+  }
+  parts.push(
+    'This is a server setting your provider can change without a website release, so treat this as a reading taken on the date above rather than a permanent state.',
+  );
+  return parts.join(' ');
+})();
+
+/** The short form, for a screen with no room for the full table. */
+export const PERMISSIONS_ARE_CHECKED_SHORT = (() => {
+  const refused = areasWith('refused');
+  return `On ${ENFORCEMENT_READ_ON}, ${GUARD_ROWS_REPORT} of ${GUARD_ROWS_TOTAL} guarded routes recorded a refusal rather than making one. Only ${inWords(refused)} were refused outright. Everything else here shapes what you see.`;
+})();
 
 /**
- * The older claim, kept so the day somebody reintroduces it a search finds it
- * and this file explains why it was wrong. Never render this.
+ * The older claims, kept so the day somebody reintroduces one a search finds it
+ * and this file explains why it was wrong. Never render these.
  */
 export const WITHDRAWN_APP_ONLY_CLAIM =
   'these permissions decide what the app puts on screen, and the platform does not check them when it answers a request';
+
+export const WITHDRAWN_OVERSTATED_ENFORCEMENT_CLAIM =
+  '51 permissions across 22 areas — people, numbers, campaigns, recordings, messaging, video, billing — were being checked that way';
 
 /* ---- Admin scope --------------------------------------------------------- */
 
@@ -112,9 +436,6 @@ export const TAKES_EFFECT_AFTER_RELEASE =
  * while the People list had no such button. The button exists now, on the
  * Pending tab, and this sentence names the tab rather than the screen so nobody
  * hunts the Active list for it.
- *
- * Resend only. Revoke sits beside it and is not live yet; it says so on itself,
- * and a promise made here would be read long before anybody saw that.
  */
 export const INVITE_RESEND_WHERE =
   'People > Pending, where every invite nobody has accepted is listed with a Resend button beside it.';

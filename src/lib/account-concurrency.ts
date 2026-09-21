@@ -48,7 +48,8 @@ import { asObject, deepEqual, rebaseOwnedKeys, staleKeys } from '@/lib/account-s
  * Where a record's version may be found, in the order they are trusted.
  *
  * `updated_at` is the row's own timestamp and is what the backend patch in
- * `backend-patches/account-concurrency/` returns. `profile_version` is a bigint
+ * `backend-patches/account-people-truth/` (step `version`) returns.
+ * `profile_version` is a bigint
  * already on `users` (the identity projection writes it) and is read as a
  * second choice, because a counter beats a timestamp whenever both exist.
  * Neither is returned by the live build, which is the point of looking in more

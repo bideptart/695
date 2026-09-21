@@ -37,7 +37,8 @@ export const ROLE_CHANGE_WHILE_INVITED_REASON =
  *
  * The server is the one that has to answer this — the screen can only decline
  * to ask. Both are here: the browser check stops the mistake, and
- * `backend-patches/invite-pending-role/` stops the request. Neither replaces
+ * `backend-patches/account-people-truth/` (step `pending`) stops the request.
+ * Neither replaces
  * the other, and the screen never claims the server's half.
  */
 export const canChangeRole = (

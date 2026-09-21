@@ -507,7 +507,7 @@ const PeopleScreen: FC = () => {
                                       under it rather than hidden — an absent
                                       menu item teaches nobody anything. The
                                       server refuses it too from the next
-                                      release (backend-patches/invite-pending-role). */}
+                                      release (backend-patches/account-people-truth/, step `pending`). */}
                                   {roleChange.allowed ? (
                                     <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'changeRole')}>Change role</button>
                                   ) : (
