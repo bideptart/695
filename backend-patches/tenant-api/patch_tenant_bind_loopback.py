@@ -75,8 +75,10 @@ so it discriminates.
 
 USAGE
 
-    python3 patch_tenant_bind_loopback.py --check <path to dist/app.js>
-    python3 patch_tenant_bind_loopback.py         <path to dist/app.js>
+    python3 patch_tenant_bind_loopback.py         <path to dist/app.js>   # dry run. THE DEFAULT.
+    python3 patch_tenant_bind_loopback.py --apply <path to dist/app.js>   # the only form that writes
+
+`--check` is accepted and means the same as the default: nothing is written.
 
 Idempotent: marker checked first, anchor asserted exactly once, a second run
 prints ALREADY APPLIED with an unchanged md5. Backs up in the same operation
@@ -159,10 +161,15 @@ def md5(path):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--check"]
-    check_only = "--check" in sys.argv
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    # Dry run is the DEFAULT. Writing needs --apply; --check is its old
+    # spelling and still means the same thing.
+    check_only = "--apply" not in sys.argv
     if not args:
-        raise SystemExit("usage: patch_tenant_bind_loopback.py [--check] <dist/app.js>")
+        raise SystemExit(
+            "usage: patch_tenant_bind_loopback.py [--apply] <dist/app.js>\n"
+            "       without --apply this is a dry run and writes nothing"
+        )
 
     path = pathlib.Path(args[0])
     if not path.is_file():

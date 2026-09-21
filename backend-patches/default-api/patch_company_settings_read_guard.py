@@ -92,8 +92,10 @@ patch.
 
 Usage
 -----
-    python3 patch_company_settings_read_guard.py --check [DIST_ROOT]
-    python3 patch_company_settings_read_guard.py [DIST_ROOT]
+    python3 patch_company_settings_read_guard.py [DIST_ROOT]          # dry run. THE DEFAULT.
+    python3 patch_company_settings_read_guard.py --apply [DIST_ROOT]  # the only form that writes
+
+`--check` is accepted and means the same as the default: nothing is written.
 
 The new middleware file is shipped beside this script as
     backend-patches/default-api/CompanySettingsReadGuard.dist.js
@@ -275,7 +277,9 @@ def write_patched(path, patched, tag):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    check_only = "--check" in sys.argv
+    # Dry run is the DEFAULT. Writing needs --apply; --check is its old
+    # spelling and still means the same thing.
+    check_only = "--apply" not in sys.argv
     dist = args[0] if args else DIST_DEFAULT
     guard_source = args[1] if len(args) > 1 else GUARD_SOURCE_DEFAULT
 

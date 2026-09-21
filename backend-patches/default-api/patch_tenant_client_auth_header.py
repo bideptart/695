@@ -133,10 +133,15 @@ def md5(path):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--check"]
-    check_only = "--check" in sys.argv
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    # Dry run is the DEFAULT. Writing needs --apply; --check is its old
+    # spelling and still means the same thing.
+    check_only = "--apply" not in sys.argv
     if not args:
-        raise SystemExit("usage: patch_tenant_client_auth_header.py [--check] <default-api dist dir>")
+        raise SystemExit(
+            "usage: patch_tenant_client_auth_header.py [--apply] <default-api dist dir>\n"
+            "       without --apply this is a dry run and writes nothing"
+        )
 
     root = pathlib.Path(args[0])
     if not root.is_dir():

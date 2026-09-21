@@ -81,6 +81,11 @@ try {
   ]) {
     run(process.execPath, [join(root, script)]);
   }
+  /* No patcher may write by default. Audit defect D-1: six did, and one of
+     them targets the live default-api bundle when given no arguments. Source
+     only - it executes no patcher and touches no host. Run from the repo root
+     because it sweeps backend-patches/ rather than a src/lib module. */
+  run(process.execPath, [join(root, 'tests/patchers-default-dry-run-test.cjs')]);
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the

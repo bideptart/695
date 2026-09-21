@@ -83,7 +83,7 @@ ssh "$HOST" "set -e
 
 echo; echo "=== APPLYING (the patcher writes its own backup in the same operation) ==="
 ssh "$HOST" "set -e
-  python3 /tmp/patch_tenant_bind_loopback.py $F
+  python3 /tmp/patch_tenant_bind_loopback.py --apply $F
   echo '--- node --check ---'
   node --check $F && echo '    syntax ok'
   rm -f /tmp/patch_tenant_bind_loopback.py"

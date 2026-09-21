@@ -144,8 +144,10 @@ customer data and was not run by the engineer who wrote this patch.
 
 Usage
 -----
-    python3 patch_tenant_scope_did_and_card.py --check [DIST_ROOT]
-    python3 patch_tenant_scope_did_and_card.py [DIST_ROOT]
+    python3 patch_tenant_scope_did_and_card.py [DIST_ROOT]          # dry run. THE DEFAULT.
+    python3 patch_tenant_scope_did_and_card.py --apply [DIST_ROOT]  # the only form that writes
+
+`--check` is accepted and means the same as the default: nothing is written.
 
 Idempotent: a second run finds the marker, prints ALREADY APPLIED, writes
 nothing and leaves every md5 unchanged. Every edited file is backed up next to
@@ -417,7 +419,9 @@ def md5(path):
 
 
 def main(argv):
-    check_only = "--check" in argv
+    # Dry run is the DEFAULT. Writing needs --apply; --check is its old
+    # spelling and still means the same thing.
+    check_only = "--apply" not in argv
     args = [a for a in argv if not a.startswith("--")]
     dist = args[0] if args else DIST_DEFAULT
 

@@ -22,7 +22,9 @@ DIST="${MCM_API_DIST:-/var/www/prod/default-api/dist}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCHER="$HERE/patch_tenant_scope_did_and_card.py"
 REMOTE="/tmp/patch_tenant_scope_did_and_card.py"
-MODE="${1:-}"
+# Dry run is the default here too: with no argument the patcher reports and
+# writes nothing. Pass --apply to write.
+MODE="${1:---check}"
 
 if [[ ! -f "$PATCHER" ]]; then
   echo "missing $PATCHER" >&2
@@ -31,7 +33,7 @@ fi
 
 echo "== host        : $HOST"
 echo "== dist root   : $DIST"
-echo "== mode        : ${MODE:-apply}"
+echo "== mode        : $MODE"
 echo
 
 echo "-- before: md5 of every file this patch touches, read from the host --"

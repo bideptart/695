@@ -49,9 +49,9 @@ fi
 
 echo; echo "=== APPLYING ==="
 ssh "$HOST" "set -e
-  python3 /tmp/patch_site_admin_role.py
+  python3 /tmp/patch_site_admin_role.py --apply
   echo '--- node --check ---'; node --check $F && echo '    syntax ok'
-  echo '--- second run must be a no-op ---'; python3 /tmp/patch_site_admin_role.py
+  echo '--- second run must be a no-op ---'; python3 /tmp/patch_site_admin_role.py --apply
   rm -f /tmp/patch_site_admin_role.py; md5sum $F"
 
 if [ "$RELOAD" = 0 ]; then

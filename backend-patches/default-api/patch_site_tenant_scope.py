@@ -77,8 +77,10 @@ the check is recorded here as owed rather than assumed.
 
 Usage
 -----
-    python3 patch_site_tenant_scope.py --check [DIST_ROOT]
-    python3 patch_site_tenant_scope.py [DIST_ROOT]
+    python3 patch_site_tenant_scope.py [DIST_ROOT]            # dry run. THE DEFAULT.
+    python3 patch_site_tenant_scope.py --apply [DIST_ROOT]    # the only form that writes
+
+`--check` is accepted and means the same as the default: nothing is written.
 
 Idempotent: a second run finds the marker, prints ALREADY APPLIED, writes
 nothing and leaves the md5 unchanged.
@@ -188,7 +190,9 @@ def md5(path):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    check_only = "--check" in sys.argv
+    # Dry run is the DEFAULT. Writing needs --apply; --check is its old
+    # spelling and still means the same thing.
+    check_only = "--apply" not in sys.argv
     path = os.path.join(args[0] if args else DIST_DEFAULT, TARGET_REL)
 
     if not os.path.exists(path):

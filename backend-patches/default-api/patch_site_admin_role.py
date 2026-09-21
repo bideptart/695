@@ -55,8 +55,10 @@ adds a role check in front of them.
 
 Usage
 -----
-    python3 patch_site_admin_role.py --check [DIST_ROOT]
-    python3 patch_site_admin_role.py [DIST_ROOT]
+    python3 patch_site_admin_role.py [DIST_ROOT]            # dry run. THE DEFAULT.
+    python3 patch_site_admin_role.py --apply [DIST_ROOT]    # the only form that writes
+
+`--check` is accepted and means the same as the default: nothing is written.
 
 Idempotent: a second run prints ALREADY APPLIED and leaves the md5 unchanged.
 """
@@ -93,7 +95,9 @@ def md5(path):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    check_only = "--check" in sys.argv
+    # Dry run is the DEFAULT. Writing needs --apply; --check is its old
+    # spelling and still means the same thing.
+    check_only = "--apply" not in sys.argv
     path = os.path.join(args[0] if args else DIST_DEFAULT, TARGET_REL)
 
     if not os.path.exists(path):

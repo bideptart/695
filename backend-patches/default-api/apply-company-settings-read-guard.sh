@@ -65,11 +65,11 @@ fi
 
 echo; echo "=== APPLYING (each rewrite writes its backup in the same operation) ==="
 ssh "$HOST" "set -e
-  python3 /tmp/patch_company_settings_read_guard.py
+  python3 /tmp/patch_company_settings_read_guard.py --apply
   echo '--- node --check all three ---'
   for f in $G $R $C; do node --check \$f && echo \"    syntax ok: \$f\"; done
   echo '--- second run must be a no-op ---'
-  python3 /tmp/patch_company_settings_read_guard.py
+  python3 /tmp/patch_company_settings_read_guard.py --apply
   rm -f /tmp/patch_company_settings_read_guard.py /tmp/CompanySettingsReadGuard.js
   echo '--- md5 now ---'; md5sum $G $R $C
   echo '--- list MUST still be ungated ---'
