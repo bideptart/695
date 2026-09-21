@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""The bits every C6 patcher repeats, written once so all of them behave alike.
+
+WHAT IT GUARANTEES, FOR EVERY PATCHER THAT USES IT
+
+  --check     THE DEFAULT. Reads, reports, and writes NOTHING under the target.
+  --apply     takes the backup in the SAME operation as the change.
+  --rollback  two-phase: the backup's md5 is checked BEFORE a byte moves, and
+              the restored file is checked AFTER, marker included.
+  idempotent  a second --apply finds the marker and stops. No second backup.
+  refusal     a file whose md5 is not the one the patcher was written for is
+              refused with exit 3 - "not my file" is a different answer from
+              "I broke", and a deploy script must be able to tell them apart
+              without reading English.
+
+Every edit is BLOCK SCOPED: the anchor is a whole function or a whole statement
+that must appear EXACTLY ONCE. A substring that appears twice is a refusal, not
+a guess.
+
+Nothing here restarts anything. A patch on disk is not a patch in the running
+process.
+"""
+
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import time
+
+# --check promises no write under the target, so no interpreter this starts
+# leaves bytecode behind either.
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+
+DEFAULT_ROOT = "/var/www/prod/default-api"
+GUARD_REL = "dist/services/governedWriteGuard.js"
+
+
+def md5_of(path):
+    with open(path, "rb") as handle:
+        return hashlib.md5(handle.read()).hexdigest()
+
+
+def read(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def node_check(path):
+    """A .js.bak-* file fails `node --check` on its extension, so this is only
+    ever called on a real .js path."""
+    result = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+    return result.returncode == 0, (result.stderr or result.stdout).strip()
+
+
+def apply_edits(original, edits, known_md5):
+    out = original
+    for name, old, new in edits:
+        count = out.count(old)
+        if count == 0:
+            raise SystemExit(
+                "REFUSING: anchor not found for '%s'.\n"
+                "This patcher was written for the bytes read off 181 on 21 Sep 2026\n"
+                "(md5 %s). The file has moved on; re-read it and re-cut the anchors."
+                % (name, known_md5)
+            )
+        if count != 1:
+            raise SystemExit(
+                "REFUSING: anchor for '%s' appears %d times, expected exactly once.\n"
+                "A patcher that guesses which one you meant is worse than one that stops."
+                % (name, count)
+            )
+        out = out.replace(old, new, 1)
+    return out
+
+
+def build_parser(doc):
+    parser = argparse.ArgumentParser(
+        description=doc, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--root", default=DEFAULT_ROOT, help="default-api install root")
+    parser.add_argument("--apply", action="store_true", help="write the change (default is --check)")
+    parser.add_argument("--rollback", action="store_true", help="restore the newest backup")
+    return parser
+
+
+def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=True, guard_source=None):
+    """The whole lifecycle of one patched file."""
+    target = os.path.join(args.root, rel_path)
+    guard = os.path.join(args.root, GUARD_REL)
+
+    if not os.path.isfile(target):
+        raise SystemExit("REFUSING: %s does not exist." % target)
+
+    if args.rollback:
+        return rollback(target, marker, known_md5, backup_tag)
+
+    current = read(target)
+    current_md5 = md5_of(target)
+    already = marker in current
+
+    print("file    %s" % target)
+    print("md5     %s" % current_md5)
+    print("marker  %s" % ("present - already patched" if already else "absent"))
+
+    if already:
+        print("\nNothing to do. A second run is a no-op, which is the point.")
+        return 0
+
+    if current_md5 != known_md5:
+        print(
+            "REFUSING: this file's md5 is %s, not the %s this patcher was written\n"
+            "for. Read the live bytes again and re-cut the anchors rather than\n"
+            "forcing a patch onto a file nobody has looked at." % (current_md5, known_md5)
+        )
+        return 3
+
+    new_text = apply_edits(current, edits, known_md5)
+
+    print("\n%d edits resolve cleanly." % len(edits))
+    for name, _, _ in edits:
+        print("  - %s" % name)
+
+    if needs_guard and not os.path.isfile(guard):
+        if guard_source and os.path.isfile(guard_source):
+            print("guard   %s will be installed from this package" % guard)
+        else:
+            print(
+                "REFUSING: %s is not installed and this package cannot supply it.\n"
+                "Run the guard installer first - see this package's README ORDER section."
+                % guard
+            )
+            return 3
+
+    if not args.apply:
+        print("\n--check only. Nothing was written. Re-run with --apply to change the file.")
+        return 0
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = "%s.bak-%s-%s" % (target, backup_tag, stamp)
+    shutil.copy2(target, backup)
+    print("\nbackup  %s  (md5 %s)" % (backup, md5_of(backup)))
+
+    if needs_guard and not os.path.isfile(guard) and guard_source:
+        os.makedirs(os.path.dirname(guard), exist_ok=True)
+        shutil.copy2(guard_source, guard)
+        ok, message = node_check(guard)
+        if not ok:
+            os.remove(guard)
+            raise SystemExit("REFUSING: the guard does not parse.\n%s" % message)
+        print("wrote   %s  (md5 %s)" % (guard, md5_of(guard)))
+
+    tmp = target[: -len(".js")] + ".c6-tmp.js"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(new_text)
+    ok, message = node_check(tmp)
+    if not ok:
+        os.remove(tmp)
+        raise SystemExit("REFUSING: the patched file does not parse.\n%s" % message)
+    os.replace(tmp, target)
+
+    print("patched %s  (md5 %s)" % (target, md5_of(target)))
+    print("\nNOT RELOADED. default-api is still running the old bytes until somebody\nrestarts it, and that needs the owner's approval.")
+    return 0
+
+
+def rollback(target, marker, known_md5, backup_tag):
+    directory = os.path.dirname(target)
+    prefix = os.path.basename(target) + ".bak-%s-" % backup_tag
+    backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
+    if not backups:
+        raise SystemExit("REFUSING: no backup of this patch exists in %s." % directory)
+
+    newest = os.path.join(directory, backups[-1])
+    backup_md5 = md5_of(newest)
+    print("restoring %s" % newest)
+    print("md5       %s" % backup_md5)
+
+    # PHASE ONE: before a byte moves. The backup must be the file this patcher
+    # replaced, or nothing is restored.
+    if backup_md5 != known_md5:
+        print(
+            "REFUSING: that backup's md5 is not %s, so it is not the file this\n"
+            "patcher replaced. Restoring it would install bytes nobody checked." % known_md5
+        )
+        return 3
+
+    if marker not in read(target):
+        print("note: the live file does not carry %s - it may already be rolled back." % marker)
+
+    shutil.copy2(newest, target)
+
+    # PHASE TWO: after. What is on disk is what the backup held, and the marker
+    # is gone. A rollback that leaves the marker makes the next --apply a silent
+    # no-op.
+    restored_md5 = md5_of(target)
+    if restored_md5 != backup_md5:
+        print("REFUSING TO CLAIM SUCCESS: the restored file is %s, not the backup's %s."
+              % (restored_md5, backup_md5))
+        return 3
+    if marker in read(target):
+        print("REFUSING TO CLAIM SUCCESS: %s is still in the file." % marker)
+        return 3
+    print("restored  %s  (md5 %s)" % (target, restored_md5))
+    print("\nNOT RELOADED. The process runs the patched code until somebody restarts it.")
+    return 0
