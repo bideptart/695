@@ -47,19 +47,25 @@ that caught it runs in `npm run test:core`.
 
 ## 2 · What the installer touches, and what it leaves alone
 
-`install_c12.py` copies **19 new files** and makes **three one-line edits**.
+`install_c12.py` copies **20 new files** and makes **five anchored edits**.
 
 | File | The edit | Live md5 (pinned) |
 |---|---|---|
 | `app.js` | `require("./lib/c12/mount").mountC12(app);` beside `/api/site` | `7d4da60a1866599cf12648bddf215aa6` |
 | `routers/callQueueRoute.js` | the licence gate on `POST /save` | `e409dee03a3ed6bf5bbe3fd772c090f4` |
 | `routers/TenantRouter/tenantDepartment.js` | the room gate on `POST /department/upsert/:uuid?` | `81c9edd3df649c1a48c857757d2348d4` |
+| `services/DeletedUserService.js` | the restore guard, before the row is restored | `5aa482d1d0080c5485ca901a376c6af1` |
+| `controllers/UserController.js` | the restore route passes the opt-in, and the refusal's data | `b346ec0601c72e79bf94fdd17a98aa4d` |
 
-The first package would have edited **five** files, two of them whole
-controllers. The gates moved into `middlewares/C12MembershipGuards.ts` and the
-rules into `lib/c12/auditRules.ts`, so the package now **adds modules** instead
-of rewriting somebody else's compiled output. `middlewares/AuditTrail.js` and
-`routers/userRoute.js` are no longer touched at all.
+The last two are §3.1 — the 72-hour restore, which this migration can otherwise
+break. They are still **anchored, md5-pinned, marker-guarded and reversible**;
+neither rewrites a controller, both insert terms into one call.
+
+The first package would have edited two whole **controllers**. The gates moved
+into `middlewares/C12MembershipGuards.ts` and the rules into
+`lib/c12/auditRules.ts`, so the package **adds modules** instead of rewriting
+somebody else's compiled output. `middlewares/AuditTrail.js` and
+`routers/userRoute.js` are not touched at all.
 
 **The manager verb keeps its URL with no edit.** `PUT /api/user/:uuid/manager`
 reaches `c12UserRoute` by falling through `userRoute`, which has no top-level
@@ -111,9 +117,9 @@ install · `4` refused the rollback.
 
 | Measured on 181 | |
 |---|---|
-| `users` rows | 4189 |
+| `users` rows | 4190 |
 | of which soft-deleted (`deleted_at IS NOT NULL`) | 4041 |
-| of which live | 148 |
+| of which live | 149 |
 | duplicate `(company_uuid, extension)` groups among **live** rows | **0** |
 | duplicate groups over **all** rows, which is what an index sees | **1815** |
 
@@ -124,7 +130,9 @@ leaves — company `828a44f5…` has extension `1348` on three rows, all
 soft-deleted.
 
 *Control for the 1815, same query shape:* restricted to live rows it returns 0,
-and 148 groups exist in total. So the query does find groups when there are any.
+and 149 groups exist in total. So the query does find groups when there are any.
+(4189 / 148 were the first reading; one person was added between it and the
+re-read. The load-bearing numbers, 0 and 1815, are the same both times.)
 
 **The fix** is a virtual generated column, `c12_extension_guard`, which is
 `"<company>:<extension>"` for a live row with an extension and `NULL`
@@ -135,7 +143,52 @@ who has none against every other.
 
 The rehearsal carries 181's data shape and a **mutant** that attempts the
 **old** index first and requires it to fail. If the fixture ever stops
-resembling 181, the suite says so instead of passing vacuously.
+resembling 181, the suite says so instead of passing vacuously. It needs a
+MySQL, so it is not in `npm run test:core`; `tests/c12-migration-index-test.cjs`
+is, and it does the same measurement with MySQL's index semantics modelled in
+JavaScript — a model, and it says so — plus the assertion that **exactly one
+package in the tree defines each C12 migration**. Two packages once shipped two
+different versions of this file and the deploy order named the broken one.
+
+### 3.1 · The same index can refuse a person's RESTORE
+
+The guard column is `NULL` while a row is soft-deleted, so it cannot see a
+clash until the moment of the restore. Give a removed person's extension to
+somebody else inside the 72-hour window and `row.restore()` comes back as a raw
+`ER_DUP_ENTRY`, which `DeletedUserService` hands to the admin as a **500 with a
+driver string in it**. Reproduced on 215, `mysql:8.4.11`:
+
+```
+index built over a soft-deleted duplicate        ok
+UPDATE users SET deleted_at = NULL WHERE uuid='gone'
+  -> ERROR 1062 (23000): Duplicate entry 'c1:2001' for key
+     'users_company_extension_unique'
+CONTROL: move them to 2000 first, then the same UPDATE  -> both rows live
+```
+
+**4041 of 181's 4190 rows are soft-deleted**, so this is not a rare corner.
+
+`services/C12RestoreService.js` runs before the write and refuses cleanly:
+
+| | |
+|---|---|
+| code | `EXTENSION_TAKEN_SINCE_REMOVAL` (409, in `C12_CONFLICT_CODES`) |
+| message | names **who holds the number now** and offers the next free one |
+| `data.next_free_extension` | the number to offer, or `null` |
+| `data.retry` | `{ use_next_free_extension: true }` — what to send back to take the offer |
+| taking the offer | moves the soft-deleted row to the next free extension, then the restore proceeds |
+| nothing free to offer | `NO_FREE_EXTENSION` (409), `retry` is `null` |
+
+A refusal writes nothing, which is asserted. The move happens **before**
+`DeletedUserService`'s own licence check, so a restore then refused for want of
+a licence leaves the removed person holding the new number; retrying after a
+licence is bought restores them on it, and nothing else reads a removed
+person's extension.
+
+Seven pairs in `drive-c12-services.test.cjs` drive the real compiled service,
+each with a control: a free extension is allowed, another company's holder does
+not block, a person who was never removed is not this guard's business, and the
+opt-in is only an opt-in in the shapes a form really sends.
 
 ---
 
@@ -262,9 +315,10 @@ All in `npm run test:core`.
 |---|---|---|
 | `tests/twin-drift.test.cjs` | the six decision modules exist in both repos; a mutant proves the comparison can fail | 7 |
 | `tests/permission-keys.test.cjs` | C12's keys against the shapes of the 24 real trees from 181 | 16 |
-| `tests/drive-c12-services.test.cjs` | the C12 services compiled from their real TypeScript, with fake models | 33 |
-| `tests/install-resolves.test.cjs` | every installed file loaded inside a replica of 181's live dist, **nothing stubbed**; every require path and every symbol; two mutants | 52 |
-| `tests/install-patcher.test.cjs` | `install_c12.py` through every mode against a throwaway copy of that tree | 20 |
+| `tests/drive-c12-services.test.cjs` | the C12 services compiled from their real TypeScript, with fake models; includes the restore pairs of §3.1 | 40 |
+| `tests/install-resolves.test.cjs` | every installed file loaded inside a replica of 181's live dist, **nothing stubbed**; every require path and every symbol; two mutants | 54 |
+| `tests/install-patcher.test.cjs` | `install_c12.py` through every mode against a throwaway copy of that tree | 21 |
+| `../../../tests/c12-migration-index-test.cjs` | one copy of each migration, and the index rehearsed over 181's data shape with the old one as the mutant | 17 |
 | `tests/install-http.test.cjs` | the installed routes over a real socket through the real `RoleGuard`, `PermissionGuard`, `AdminScopeService` and `AuditTrail`; the ten pairs; a mutant | 14 |
 | `../../../tests/c12-api-test.cjs` | the probe's status map and the envelope the screens read | 19 |
 | `../../fs-xml-api/c12-*/tests/*.py` | the two switch packages, as the switch imports them | |
@@ -277,6 +331,40 @@ tree has moved and the package must be re-measured before it is installed.**
 
 Exit codes are three-valued: `0` passed, `1` failed, `2` **could not run** —
 never read a 2 as a pass.
+
+### They run on any machine now — `MCM_API_SRC` is an override, not a crutch
+
+`twin-drift`, `drive-c12-services` and `build-install.cjs` all need default-api's
+C12 TypeScript. They used to look for it at a session scratchpad path on one
+developer's machine; anywhere else they exited **2** and 40 of the assertions
+counted as evidence above could not be reproduced. An exit 2 fails the gate
+rather than passing it, so nothing was ever laundered — but a test nobody else
+can run is not a test anybody else can believe.
+
+`api-source.cjs` now extracts that source from **this package's own patch**,
+with `git apply` restricted to the paths the series creates, into a temp
+directory cached by the patch's md5. No default-api checkout is needed.
+
+```
+MCM_API_SRC=/path/to/default-api npm run test:core   # compare against a real worktree instead
+```
+
+When `MCM_API_SRC` is set and does not carry `src/lib/c12/refusalStatus.ts`,
+that is an **error**, not a fallback to something else. A silent fallback is the
+defect this replaced.
+
+### The bundle
+
+```
+git -C <a default-api checkout> fetch \
+    backend-patches/default-api/c12-service-half/c12-service-half.bundle \
+    c12/audit-fixes-20260921
+```
+
+Cut from `default-api` at `97553ab`. The three migrations and the two reports
+are in here and **nowhere else in the tree** — `c12-structure-setups` used to
+ship a second, different copy, and `tests/c12-migration-index-test.cjs` now
+refuses that.
 
 ---
 
@@ -340,8 +428,8 @@ nobody to ring.
 
 | # | Step | Why here |
 |---|---|---|
-| 1 | **The two reports, and read them.** `node scripts/c12-extension-collisions.js` and `node scripts/c12-default-office-report.js` (from the `c12-structure-setups` package). Neither writes; neither takes a `--fix`. | Both migrations add a unique index and **will fail** on data that already breaks the rule. Deciding which of two people keeps 2001 changes whose phone rings, and that is the business's decision, not a script's. `c12-extension-collisions.js` says in its own output that **contact-centre queues are not in the report** — they are in MongoDB. A zero from it is a zero for people, room phones and departments only. |
-| 2 | **The three migrations** (`c12-structure-setups`). | Without them every column here is missing and every read returns nothing — which is safe and completely inert. |
+| 1 | **The two reports, and read them.** `node scripts/c12-extension-collisions.js` and `node scripts/c12-default-office-report.js` (from **this** package). `c12-extension-collisions.js` **exits 1** when the migration would fail, and prints three duplicate counts: live holders, the rows the index covers (must be 0), and all rows including soft-deleted (1815 on 181 — expected, and the reason the index is on a generated column). Neither writes; neither takes a `--fix`. | Both migrations add a unique index and **will fail** on data that already breaks the rule. Deciding which of two people keeps 2001 changes whose phone rings, and that is the business's decision, not a script's. `c12-extension-collisions.js` says in its own output that **contact-centre queues are not in the report** — they are in MongoDB. A zero from it is a zero for people, room phones and departments only. |
+| 2 | **The three migrations** (from **this** package — it is the only one that carries them). | Without them every column here is missing and every read returns nothing — which is safe and completely inert. |
 | 3 | **`install_c12.py --target /var/www/prod/default-api/dist`** (dry run). Read it. Then `--apply`. | The columns must exist first: the service reads them. The dry run is not optional politeness — it is the step that tells you whether the live tree still matches the pinned md5s. |
 | 4 | **Restart default-api.** Then check the process start time is **newer** than the mtime of `dist/app.js`. | *A patch on disk is not a patch in the running process.* |
 | 5 | **Deploy this app's build** (the frontend). | Until then the screens keep their read-only labels, which is honest and harmless. |
