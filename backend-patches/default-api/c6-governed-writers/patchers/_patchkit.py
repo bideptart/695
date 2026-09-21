@@ -26,6 +26,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 # --check promises no write under the target, so no interpreter this starts
@@ -84,6 +85,30 @@ def build_parser(doc):
     return parser
 
 
+def md5_set(known_md5, argv=None):
+    """`known_md5` may be one hex string or a {hex: why} map of POSITIONS IN
+    THE CHAIN. `--accept-md5 <hex>` ADDS one for a single run; it never
+    replaces the set, and there is no blanket override anywhere.
+    """
+    if isinstance(known_md5, dict):
+        out = dict(known_md5)
+    else:
+        out = {known_md5: "the bytes this patcher was written for"}
+    argv = sys.argv[1:] if argv is None else argv
+    for index, arg in enumerate(argv):
+        if arg == "--accept-md5" and index + 1 < len(argv):
+            out[argv[index + 1].strip().lower()] = "named on the command line for this run"
+        elif arg.startswith("--accept-md5="):
+            out[arg.split("=", 1)[1].strip().lower()] = "named on the command line for this run"
+    return out
+
+
+def _say_set(prefix, allowed):
+    print(prefix)
+    for known, why in allowed.items():
+        print("  %s  %s" % (known, why))
+
+
 def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=True,
         guard_source=None, extra_files=()):
     """The whole lifecycle of one patched file.
@@ -113,15 +138,16 @@ def run(args, *, marker, rel_path, known_md5, edits, backup_tag, needs_guard=Tru
         print("\nNothing to do. A second run is a no-op, which is the point.")
         return 0
 
-    if current_md5 != known_md5:
+    allowed = md5_set(known_md5)
+    if current_md5 not in allowed:
+        _say_set("REFUSING: this file's md5 is %s. This patcher accepts:" % current_md5, allowed)
         print(
-            "REFUSING: this file's md5 is %s, not the %s this patcher was written\n"
-            "for. Read the live bytes again and re-cut the anchors rather than\n"
-            "forcing a patch onto a file nobody has looked at." % (current_md5, known_md5)
+            "Read the live bytes again and re-cut the pin as a SET, or pass\n"
+            "--accept-md5 <hex> for one run if the difference is understood."
         )
         return 3
 
-    new_text = apply_edits(current, edits, known_md5)
+    new_text = apply_edits(current, edits, current_md5)
 
     print("\n%d edits resolve cleanly." % len(edits))
     for name, _, _ in edits:
@@ -201,11 +227,10 @@ def rollback(target, marker, known_md5, backup_tag, root=None, extra_files=()):
 
     # PHASE ONE: before a byte moves. The backup must be the file this patcher
     # replaced, or nothing is restored.
-    if backup_md5 != known_md5:
-        print(
-            "REFUSING: that backup's md5 is not %s, so it is not the file this\n"
-            "patcher replaced. Restoring it would install bytes nobody checked." % known_md5
-        )
+    allowed = md5_set(known_md5)
+    if backup_md5 not in allowed:
+        _say_set("REFUSING: that backup's md5 is %s. This patcher restores only:" % backup_md5, allowed)
+        print("Restoring it would install bytes nobody checked.")
         return 3
 
     if marker not in read(target):

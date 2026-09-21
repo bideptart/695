@@ -16,7 +16,7 @@ refused outright. There is no override flag, because a blanket override is how
 a package gets applied on top of bytes nobody has looked at.
 
 It also requires `dist/services/voicemailRetentionRules.js` to be present and to
-be the file C10 installs (md5 442e9d254a46e93aef2866670e42dc49), because every
+be a rules module C10 installs (see C10_RULES_MD5S below), because every
 decision below delegates to it.
 
 WHAT IT CHANGES, AND WHY
@@ -83,9 +83,24 @@ REL = "dist/services/RetentionSweepService.js"
 RULES_REL = "dist/services/voicemailRetentionRules.js"
 QUEUE_REL = "dist/services/queueMailboxRetention.js"
 
-KNOWN_MD5 = "f23492674a7a32f2294b4db78d8e8cc1"   # after C10's retention patcher
+# One entry per POSITION IN THE CHAIN. C10's audit fixes (build/c10-audit-fixes
+# -20260921) changed what its retention patcher writes, so the single pin below
+# was a photograph of a file that had already moved. Both are NAMED; neither
+# replaces the other. Re-cut on deploy day: scripts/recut-pins-for-deploy-day.md.
+KNOWN_MD5 = {
+    "f23492674a7a32f2294b4db78d8e8cc1":
+        "after C10's retention patcher, as measured before its audit fixes",
+    "f0ab7a38c5f7c4330a054e0b45ddf961":
+        "after C10's retention patcher as it ships in RC2, over 181's 21 Sep bytes",
+}
 ORIGINAL_MD5 = "a5a6899d99ba40c902a0b7999b9c4db6"  # 181, before C10
-C10_RULES_MD5 = "442e9d254a46e93aef2866670e42dc49"
+# The rules module C10 INSTALLS. Same story: C10's audit fixes rewrote it.
+C10_RULES_MD5S = {
+    "442e9d254a46e93aef2866670e42dc49":
+        "C10's rules module before its audit fixes",
+    "7987759224da77813ec04901128988f5":
+        "C10's rules module as it ships in RC2",
+}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 QUEUE_SOURCE = os.path.join(HERE, "..", "src", "queueMailboxRetention.js")
@@ -158,12 +173,14 @@ def main():
             )
             return 3
         rules_md5 = kit.md5_of(rules)
-        if rules_md5 != C10_RULES_MD5:
+        allowed_rules = kit.md5_set(C10_RULES_MD5S)
+        if rules_md5 not in allowed_rules:
+            print("REFUSING: %s has md5 %s, which is not a rules module C10 installs." % (rules, rules_md5))
+            for known, why in allowed_rules.items():
+                print("  %s  %s" % (known, why))
             print(
-                "REFUSING: %s has md5 %s, not the %s C10 installs.\n"
                 "This patcher delegates to that exact file; a different one means\n"
                 "the precedence order it assumes is no longer the one in force."
-                % (rules, rules_md5, C10_RULES_MD5)
             )
             return 3
 

@@ -69,6 +69,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 # Nothing this script runs may leave a file under the target, so no
@@ -81,8 +82,32 @@ DEFAULT_ROOT = "/var/www/prod/default-api"
 ROUTER = "dist/routers/mediaRoute.js"
 GRANTS = "dist/lib/voicemailGrants.js"
 
-# md5 of mediaRoute.js as deployed, read from 181 on 21 September 2026.
+# The md5s mediaRoute.js may be on when this patcher runs, as a SET, one entry
+# per POSITION IN THE CHAIN. c2-recordings-scope goes FIRST on this file
+# (docs/DEPLOY-CHAINS-RC2-2026-09-21.md section 4), and until RC2 phase 3 this
+# patcher pinned only the pristine bytes, so the documented order refused at
+# hop 2. Re-cut on deploy day: scripts/recut-pins-for-deploy-day.md.
 KNOWN_MD5 = "460c4100ae346bbf650509a31f8d818e"
+KNOWN_MD5S = {
+    "460c4100ae346bbf650509a31f8d818e":
+        "181 on 21 Sep 2026 - nothing from this programme applied",
+    "b00e289384dc91dd1a5027e4e495b90c":
+        "the same bytes after c2-recordings-scope, which is hop 1 on this file",
+}
+
+
+def accepted_md5s(argv):
+    """The md5s this run may write to. `--accept-md5 <hex>` ADDS one for a
+    single run; it never replaces the set and there is no blanket override."""
+    extra = {}
+    for index, arg in enumerate(argv):
+        if arg == "--accept-md5" and index + 1 < len(argv):
+            extra[argv[index + 1].strip().lower()] = "named on the command line for this run"
+        elif arg.startswith("--accept-md5="):
+            extra[arg.split("=", 1)[1].strip().lower()] = "named on the command line for this run"
+    out = dict(KNOWN_MD5S)
+    out.update(extra)
+    return out
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GRANTS_SOURCE = os.path.join(HERE, "..", "src", "voicemailGrants.js")
@@ -176,15 +201,17 @@ def main():
         print("\nNothing to do. A second run is a no-op, which is the point.")
         return 0
 
-    if current_md5 != KNOWN_MD5:
+    allowed = accepted_md5s(sys.argv[1:])
+    if current_md5 not in allowed:
         """Exit 3, not 1: "this is not the file I was written for" is a
         different answer from "I broke", and a deploy script has to be able to
         tell them apart without reading English."""
+        print("REFUSING: this file's md5 is %s. This patcher accepts:" % current_md5)
+        for known, why in allowed.items():
+            print("  %s  %s" % (known, why))
         print(
-            "REFUSING: this file's md5 is %s, not the %s this patcher was written\n"
-            "for. Read the live bytes again and re-cut the anchors rather than\n"
-            "forcing a patch onto a file nobody has looked at."
-            % (current_md5, KNOWN_MD5)
+            "Read the live bytes again and re-cut the pin as a SET, or pass\n"
+            "--accept-md5 <hex> for one run if the difference is understood."
         )
         return 3
 
@@ -249,12 +276,13 @@ def rollback(router, grants):
     """PHASE ONE: the backup is the file this patcher replaced, or nothing is
     restored. Checked before a single byte moves."""
     backup_md5 = md5_of(newest)
-    if backup_md5 != KNOWN_MD5:
-        print(
-            "REFUSING: that backup's md5 is not %s, so it is not the file this\n"
-            "patcher replaced. Restoring it would install bytes nobody checked."
-            % KNOWN_MD5
-        )
+    allowed = accepted_md5s(sys.argv[1:])
+    if backup_md5 not in allowed:
+        print("REFUSING: that backup's md5 is %s, which is not a position this" % backup_md5)
+        print("patcher was written to restore. It accepts:")
+        for known, why in allowed.items():
+            print("  %s  %s" % (known, why))
+        print("Restoring it would install bytes nobody checked.")
         return 3
 
     if MARKER not in read(router):
