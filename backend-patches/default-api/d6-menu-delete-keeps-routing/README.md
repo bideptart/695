@@ -1,7 +1,10 @@
 # D6 — deleting a menu or a department no longer destroys a number's routing
 
 **Status: CLAIMED / TESTED. NOT DEPLOYED. Nothing here has been run on 181.**
-No dist patcher is shipped yet — see **What is not here** at the bottom.
+
+*Updated 21 September: the dist patcher is here now, the clean-up runs BEFORE
+the delete rather than after it, and the dialog's hand-written warning box has
+become the shared one. See **After the second pass** at the bottom.*
 
 ---
 
@@ -189,15 +192,11 @@ warning would fire on every delete and be ignored. Both are in
 
 ## What is not here
 
-- **No dist patcher yet.** C7 and C14 ship one each; D6 does not. The source
-  fix, its twins, the bundle, the patch and the tests are here, and the live
-  bytes and md5s the patcher would anchor on are recorded above. Writing and
-  exercising it is the next step, and it should not be deployed before then.
 - **Not deployed, not live-verified.** Nothing applied, restarted or migrated.
   No menu has been deleted anywhere.
-- **Neither delete is put in a transaction.** They were not in one before and
-  making them transactional means re-ordering the tenant-api call, which is a
-  bigger change than this item. It is recorded as still open.
+- **Neither delete is in a transaction, and neither can be** — two stores, and
+  nothing spans them. What replaces it is the ordering and idempotence
+  described under *After the second pass*.
 
 ## The post-deploy test, and its control — DISPOSABLE COMPANY ONLY
 
@@ -217,3 +216,106 @@ greeting and hold music, and only the slot that named the menu is `""`.
 **un-patched** code. The first number's whole record must come back `NULL`, and
 the second must come back still pointing at the deleted menu. If it does not,
 the environment is not reproducing the defect and the pass proves nothing.
+
+
+---
+
+# After the second pass — 21 September 2026
+
+Three things the first pass left open are closed here. Nothing about what the
+fix *does to the data* changed.
+
+## The dist patcher is here
+
+`patch_d6_delete_keeps_routing.py`, with `exercise-d6-patcher.sh` beside it.
+Written against and exercised ONLY on local byte-identical copies of the real
+bytes read from 104.194.8.181. Nothing was run on 181.
+
+    dist/controllers/Tenant/TenantController.js            11feac22cf68cb5936042a59c4bfab0f  (:1348-1364)
+    dist/controllers/Tenant/TenantDepartmentController.js  6e7c1a4bcca0d04609f722c5f2619c53  (:115-134)
+
+- `--check` is the DEFAULT and writes **nothing** under the target tree: no
+  backup, no temp file, no `node --check` probe (that copy goes to a system
+  temp directory), no `__pycache__`. Snapshot-tested — every path's name and
+  size before and after must be identical.
+- `--apply` pins the **whole-file md5 per file** and refuses anything else with
+  exit 3. Each backup is written in the same step as its file.
+- A second `--apply` is a no-op and writes no third backup.
+- A half-applied tree (one file patched, one not) is named as `PART APPLIED`,
+  and `--apply` finishes the remaining file.
+- `--rollback` is **two phase**: every backup is verified first — name tag,
+  owning target, md5 equals the pinned pre-patch md5, marker absent,
+  `node --check` — and nothing is written unless **all** of them pass. The
+  harness corrupts one of the two backups and asserts the good file was **not**
+  restored. After restoring, each md5 is checked again.
+- The marker `--rollback` refuses on is the single `MARKER` constant `--apply`
+  writes, asserted in the harness.
+- The cross-file dependency on `helpers/removalRouting.js` is asserted with a
+  positive control (`exports.parseJsonObject`) on the same file, so a zero is a
+  real absence. The patched blocks take **either** export name, so a rename
+  cannot break a delete; a tree with neither is refused with exit 3.
+
+**61 assertions, 61 passed, exit 0 on 215.** `node --check` passes on both
+patched outputs. There are no hand steps.
+
+## The clean-up now runs BEFORE the delete
+
+The first pass called tenant-api first and cleaned up afterwards, so a failure
+in the clean-up left the menu **gone** and the numbers pointing at a uuid that
+no longer resolves. That is now reversed in both methods.
+
+**What the ordering guarantees.** A failure leaves the menu or group **alive**
+and the numbers repairable, with an administrator able to see both. Pressing
+delete again finishes the job, because emptying a slot that is already empty
+reports `changed: false` and writes nothing.
+
+**What it does not guarantee.** It is not atomic. If the tenant-api delete
+fails after the clean-up succeeded, the menu survives with nothing pointing at
+it — visible and repairable, not silent loss. Two stores, no transaction spans
+them, and no lock is taken.
+
+The harness's stubs now record which store was touched first. Cases 4b and 6b
+require clean-up before delete; **case 9 is their control** and requires the
+PRE-FIX methods to delete first. Without it, 4b and 6b are vacuous.
+**27 assertions, 27 passed, exit 0.**
+
+## The dialog's warning is now the shared one
+
+`src/components/mcm/points-here-warning.tsx` and `src/lib/points-here.ts`
+replace the hand-written amber box this screen carried. The group and
+contact-centre dialogs, which both said *"Are you sure, you want to delete this
+record?"*, now say the same thing. It counts **menu keys and other fallbacks**
+as well as numbers, which the numbers-only read could not see. A lookup that
+failed is still its own branch and still never reads as "nothing points here".
+
+`tests/points-here-test.cjs`, 35 assertions, in `npm run test:core`.
+`src/lib/menu-numbers.ts` and its test are untouched.
+
+## Two things the shared helper gained, which this package's dist patch carries
+
+- `removalRouting.ts` now splits a destination on the first `~` before
+  comparing. A menu key that also requests a skill stores its target as
+  `"<uuid>~<skill id>"` (`split_menu_skill` in `dialplan_service.py` on 181) and
+  a whole-string compare misses it.
+- `removalRouting.ts` now empties the C13 `routing_options` open/closed pair
+  where a record carries one, read defensively: C13 is **not deployed**, 0 of
+  193 live queues carry the field, and there is deliberately no server-side
+  schema for it, so an absent or malformed half is skipped rather than guessed.
+
+The shared primitives moved into a new `src/helpers/routingSlots.ts` so that
+D7's dist patch could use them without having to rewrite
+`dist/helpers/removalRouting.js`, which the person delete already runs.
+`removalRouting.ts` re-exports all of them, so nothing that imports it changed.
+
+**The live `dist/helpers/removalRouting.js` has neither yet.** This package's
+dist patcher does not rewrite that file, so on the live dist the menu and group
+deletes still compare the whole value and still ignore `routing_options`.
+Neither matters today — 0 live records carry `routing_options`, and no
+did_numbers row uses the `~` form — but when C13 ships, that file needs a dist
+patch of its own.
+
+## The queue delete is its own package
+
+The "deleting a call queue cleans up nothing" row this package filed is built
+in `backend-patches/default-api/d7-queue-delete-cleanup/`, with the read-only
+repair report and the three owner questions.

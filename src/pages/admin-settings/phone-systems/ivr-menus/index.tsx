@@ -1,11 +1,11 @@
 import TableManager from '@/components/custom/table-manager';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
-import { allNumbersList, deleteIvr, ivrList } from '@/services/api';
-import { FC, useMemo, useState } from 'react';
+import { deleteIvr, ivrList } from '@/services/api';
+import { FC, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ColumnDef } from '@tanstack/react-table';
 import AddEditIvrMenu from './add-edit-ivr';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { Plus } from '@/assets/icons';
@@ -17,8 +17,7 @@ import { Icon, IconName } from '@/assets/icons/icon';
 import useDebounce from '@/hooks/use-debounce';
 import { Input } from '@/components/ui/input';
 import { useCompanyFeatures } from '@/hooks/rbac';
-import { fetchAllPages } from '@/lib/fetch-all-pages';
-import { menuNumbersWarning, numbersOnMenu } from '@/lib/menu-numbers';
+import PointsHereWarning, { usePointsHere } from '@/components/mcm/points-here-warning';
 
 interface IIVR {
   name: string;
@@ -58,25 +57,11 @@ const IvrMenus: FC = () => {
   const hasIvrAccess = Boolean(phoneSystem?.access?.IVR);
   const ivrActions = phoneSystem?.action;
 
-  /* Which numbers answer through the menu being deleted. Asked only once the
-     dialog is open, because it is a whole-estate read and nobody needs it
-     while they are just looking at the list. Same key and endpoint the numbers
-     screens use, so it is usually already cached. */
-  const {
-    data: allNumbers = [],
-    isPending: numbersLoading,
-    isError: numbersFailed,
-  } = useQuery({
-    queryKey: ['numbersByLine'],
-    queryFn: () => fetchAllPages(allNumbersList),
-    staleTime: 60 * 1000,
-    enabled: !!deleteIVRMenu,
-  });
-
-  const numbersOnThisMenu = useMemo(
-    () => numbersOnMenu(allNumbers as any[], String(deleteIVRMenu?.uuid || '')),
-    [allNumbers, deleteIVRMenu],
-  );
+  /* The delete dialog's warning is the shared one, so this screen, the
+     department screen and the contact-centre screen all say the same thing.
+     It reads the same ['numbersByLine'] query this screen already used, and
+     only once the dialog is open. */
+  const menuImpact = usePointsHere('IVR', deleteIVRMenu?.uuid, !!deleteIVRMenu);
 
   const { mutate: deleteIvrMutate, isPending: isDeletePending } = useMutation({
     mutationFn: deleteIvr,
@@ -250,41 +235,13 @@ const IvrMenus: FC = () => {
             apiLoading: isDeletePending,
             headerText: 'Delete this menu',
             descriptionTextComp: (
-              <div className="flex flex-col gap-2 text-md">
-                <div>Are you sure, you want to delete this record?</div>
-                {numbersLoading ? (
-                  <div className="text-xs text-muted-foreground">
-                    Checking which numbers answer through this menu&hellip;
-                  </div>
-                ) : numbersOnThisMenu.length ? (
-                  <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
-                    <p>{menuNumbersWarning(numbersOnThisMenu)}</p>
-                    <ul className="mt-1 list-disc pl-4">
-                      {numbersOnThisMenu.slice(0, 8).map((row) => (
-                        <li key={row.uuid}>
-                          {row.did_number}
-                          {row.label ? ` — ${row.label}` : ''}
-                          {row.slots.includes('closed_hours') && !row.slots.includes('business_hours')
-                            ? ' (after hours only)'
-                            : ''}
-                        </li>
-                      ))}
-                    </ul>
-                    {numbersOnThisMenu.length > 8 ? (
-                      <p className="mt-1">and {numbersOnThisMenu.length - 8} more.</p>
-                    ) : null}
-                  </div>
-                ) : numbersFailed ? (
-                  /* Honest about not knowing, rather than showing a reassuring
-                     blank. A failed lookup is not "no numbers". */
-                  <div className="text-xs text-amber-800">
-                    The list of numbers could not be read, so this cannot say whether any
-                    answer through this menu. Check the Numbers screen before deleting it.
-                  </div>
-                ) : (
-                  <div className="text-xs text-muted-foreground">No number answers through this menu.</div>
-                )}
-              </div>
+              <PointsHereWarning
+                thing="menu"
+                name={deleteIVRMenu?.name}
+                found={menuImpact.found}
+                loading={menuImpact.loading}
+                failed={menuImpact.failed}
+              />
             ),
             onConfirm: () => {
               deleteIvrMutate({ uuid: deleteIVRMenu?.uuid });

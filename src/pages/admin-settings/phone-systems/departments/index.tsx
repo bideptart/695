@@ -9,6 +9,7 @@ import NewDepartment from './new-department';
 import DepartmentDetails from './department-details';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import PointsHereWarning, { usePointsHere } from '@/components/mcm/points-here-warning';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Plus, SearchLine } from '@/assets/icons';
 import SideDrawer from '@/components/custom/side-drawer';
@@ -47,6 +48,11 @@ const UserDepartment = () => {
 
   const hasDepartmentAccess = Boolean(phoneSystem?.access?.DEPARTMENT);
   const departmentActions = phoneSystem?.action;
+
+  /* What still sends calls to this group, read only once the delete dialog is
+     open. The shared component says it the same way the menu and contact
+     centre screens do. */
+  const departmentImpact = usePointsHere('DEPARTMENT', rowData?.uuid, open);
 
   const { mutate: mutateDeleteDepartment, isPending } = useMutation({
     mutationKey: ['deleteDepartment'],
@@ -329,6 +335,18 @@ const UserDepartment = () => {
       <AlertConfirm
         {...{
           apiLoading: isPending,
+          headerText: 'Delete this group',
+          /* It used to fall through to "Are you sure, you want to delete this
+             record?", which named nothing and warned about nothing. */
+          descriptionTextComp: (
+            <PointsHereWarning
+              thing="group"
+              name={rowData?.name}
+              found={departmentImpact.found}
+              loading={departmentImpact.loading}
+              failed={departmentImpact.failed}
+            />
+          ),
           onConfirm: () => {
             mutateDeleteDepartment(rowData?.uuid);
           },
