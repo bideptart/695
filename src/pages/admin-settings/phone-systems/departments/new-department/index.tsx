@@ -41,6 +41,11 @@ import { initialRoutingOptions, readRoutingOptions } from '@/lib/routing-options
 import { closedHoursControls, legacyActionFromRouting } from '@/lib/routing-capability';
 import { useRoutingOptionsCapability } from '@/hooks/use-routing-capability';
 import { dedupeMembers } from '@/lib/queue-members';
+import {
+  EMPTY_MAILBOX,
+  departmentMailboxPayload,
+  readDepartmentMailbox,
+} from '@/lib/department-mailbox';
 
 const baseValueSchema = yup.object({
   label: yup.string(),
@@ -208,6 +213,9 @@ const NewDepartment = ({
       personal: false,
     },
     timeout: DEPARTMENT_DEFAULT_TIMEOUT,
+    /* C10 / AUDIT D-12. Off for a brand new department, exactly as every
+       department on the platform is today. */
+    voicemail: EMPTY_MAILBOX,
     media: greetingsInitialState,
     // callerId: {
     //   enabled: false,
@@ -430,6 +438,7 @@ const NewDepartment = ({
       members,
       call_waiting,
       routing_options,
+      voicemail,
       ...rest
     } = data || {};
     /* Keyed on the id, falling back to the extension. Keying on user_uuid alone
@@ -455,6 +464,9 @@ const NewDepartment = ({
     /* N3: built over the block above, so `personal` survives the dual-write. */
     const c13Legacy =
       c13 && closedHours.writesLegacyAction ? legacyActionFromRouting(c13, legacyClosed) : null;
+    /* C10 / AUDIT D-12. null when this department has no mailbox, which is
+       every department on the platform today. */
+    const c10Mailbox = departmentMailboxPayload(voicemail);
     const payload = {
       site: JSON.stringify(site),
       forward_call_actions: {
@@ -470,6 +482,13 @@ const NewDepartment = ({
         /* Omitted entirely when the admin has set neither side, so a group that
            never opens this screen is stored exactly as it is today. */
         ...(c13 ? { routing_options: c13 } : {}),
+        /* C10 / AUDIT D-12: the department's OWN mailbox, at the only place
+           `department_record` and `group_mailbox.py` look for it. Omitted
+           entirely when nobody has given this department one, so a department
+           that never touches this control is stored byte-identically to today.
+           Its no-answer failover below is untouched and stays the second
+           choice, exactly as the switch patch orders them. */
+        ...(c10Mailbox ? { voicemail: c10Mailbox } : {}),
         recording: settings?.recording,
         display_number: {
           incoming: settings?.display_number?.incoming,
@@ -568,6 +587,8 @@ const NewDepartment = ({
         /* C13: the new field if this group has one, otherwise its existing
            closed-hours destination read as a closed configuration. */
         routing_options: initialRoutingOptions(routing_options, operational_hours),
+        /* C10 / AUDIT D-12: the department's own mailbox. Absent reads as off. */
+        voicemail: readDepartmentMailbox(forward_call_actions),
         settings: {
           operational_hours: {
             ...operational_hours,

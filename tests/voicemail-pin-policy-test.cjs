@@ -33,8 +33,6 @@ const {
   mayChangeOwnVoicemail,
   pinValueLockIsAdvisory,
   readStatedPinLength,
-  resolveRequiredPinLength,
-  describeRequiredPinLength,
   resolveVoicemailDefault,
   classifyPin,
   readPersonPin,
@@ -302,9 +300,8 @@ is('version 0 against version 0 is a legitimate first save',
 
 /* ========================================================= EMPTY / DEFAULT (cat. 7) */
 
-is('nobody has stated a minimum: the platform floor stands in, and says so',
-  resolveRequiredPinLength(null, null),
-  { length: 4, source: 'none', overridden: false, companyStated: null, officeStated: null });
+/* AUDIT D-1: the strictest-wins pair that stood here is deleted. The floor and
+   the ceiling are still this module's, and are still pinned. */
 
 is('the floor is the documented one', PIN_LENGTH_FLOOR, 4);
 is('and the ceiling is', PIN_LENGTH_CEILING, 10);
@@ -357,42 +354,19 @@ const policies = { voicemail: { min_pin_length: 8 } };
 ok('LOCK is set', readPinFlags(threeWay).locked === true);
 ok('DEFAULT is not set, on the same record', readPinFlags(threeWay).apply === false);
 is('REQUIRED VALUE is 8, and came from a different node entirely',
-  resolveRequiredPinLength(policies, null).length, 8);
-ok('the lock did not create a required value',
-  resolveRequiredPinLength({}, null).source === 'none');
+  readStatedPinLength(policies), 8);
+ok('a node that states nothing states NULL, not the floor',
+  readStatedPinLength({}) === null);
 ok('the required value did not create a lock',
   mayChangeOwnVoicemail({}, null) === true);
 
-/* STRICTEST WINS. The Unified-specific decision, stated in the module header. */
-is('an office may RAISE the company minimum',
-  resolveRequiredPinLength({ voicemail: { min_pin_length: 4 } }, { voicemail: { min_pin_length: 6 } }),
-  { length: 6, source: 'office', overridden: true, companyStated: 4, officeStated: 6 });
-
-is('an office may NOT lower it',
-  resolveRequiredPinLength({ voicemail: { min_pin_length: 6 } }, { voicemail: { min_pin_length: 4 } }),
-  { length: 6, source: 'company', overridden: true, companyStated: 6, officeStated: 4 });
-
-is('equal values are not reported as an override - nothing was discarded',
-  resolveRequiredPinLength({ voicemail: { min_pin_length: 6 } }, { voicemail: { min_pin_length: 6 } }),
-  { length: 6, source: 'company', overridden: false, companyStated: 6, officeStated: 6 });
-
-is('an office alone, with a silent company',
-  resolveRequiredPinLength({}, { voicemail: { min_pin_length: 7 } }),
-  { length: 7, source: 'office', overridden: false, companyStated: null, officeStated: 7 });
-
-/* An office lowering the floor must be EXPLAINED, not silently ignored: an admin
-   who set 4 here and sees 6 enforced would otherwise think the save failed. */
-ok('a discarded office value is explained on screen',
-  describeRequiredPinLength(
-    resolveRequiredPinLength({ voicemail: { min_pin_length: 6 } }, { voicemail: { min_pin_length: 4 } }),
-  ).includes('office setting of 4 is not used'));
-
-ok('and the floor standing in is described as the platform minimum, not as a company choice',
-  describeRequiredPinLength(resolveRequiredPinLength(null, null)).includes('platform minimum'));
-
-/* The required value does not consult the lock, and must not start to. */
-is('an office with no lock at all still raises the floor',
-  resolveRequiredPinLength({ voicemail: { min_pin_length: 4 } }, { voicemail: { min_pin_length: 9 } }).length, 9);
+/* AUDIT D-1. Everything between here and the next heading drove
+   `resolveRequiredPinLength` / `describeRequiredPinLength` - the STRICTEST-WINS
+   rule. The spec's acceptance test 1 ("a company minimum of 6, an office
+   exception of 4, and a person in that office is held to 4") cannot pass under
+   it, and neither function had a consumer outside this file. Both are deleted
+   and the one surviving rule is tested in tests/voicemail-cascade-test.cjs
+   section 8, where a screen can actually reach it. */
 
 /* ================================================ FAILURE AND RECOVERY (cat. 8) */
 
@@ -658,7 +632,7 @@ const everything = JSON.stringify([
   resolvePinRule({ apply: true, value: '7777' }, null, null),
   rolloutGate({ required: true, enforceAt: farFuture, now: NOW, summary: clean, heldVersion: 1, serverVersion: 1 }),
   reminderVerdict(never, NOW),
-  describeRequiredPinLength(resolveRequiredPinLength({ voicemail: { min_pin_length: 6 } }, null)),
+  String(readStatedPinLength({ voicemail: { min_pin_length: 6 } })),
 ]);
 ok('a default never carries a PIN through any path', !everything.includes('9999') && !everything.includes('8888'));
 /* resolvePinRule returns the raw node by design - it is the resolver, not the

@@ -41,10 +41,27 @@ file whose md5 is not its own.
 
 | File on 181 | md5 |
 |---|---|
-| `/opt/fs-xml-api-1.2.5/dialplan_service.py` | `390acb4386a1696ad8fb7ade24bd4449` |
+| `/opt/fs-xml-api-1.2.5/dialplan_service.py` | `22be917025c0fb7b5d84f815a3f76630` (**re-cut 21 Sep 16:52 UTC**, AUDIT D-11) |
 | `/var/www/prod/default-api/dist/middlewares/VoicemailPinPolicy.js` | `770c85807b8ffa8b64c5a41bccf8a172` |
 | `/var/www/prod/default-api/dist/routers/mediaRoute.js` | `460c4100ae346bbf650509a31f8d818e` |
 | `/var/www/prod/default-api/dist/services/RetentionSweepService.js` | `a5a6899d99ba40c902a0b7999b9c4db6` |
+
+**AUDIT D-11 — THE SWITCH PIN WAS ALREADY DEAD ONCE.** Another session patched
+`dialplan_service.py` on 181 at **14:02:59 UTC on 21 September**, so the
+`390acb43…` this package first pinned stopped matching the same day it was cut.
+The group-mailbox patcher now pins today's bytes AND carries `--accept-md5`,
+which every other switch patcher in the chain already had. **On deploy day every
+pin in this package is re-cut**: read the file, run the chain, and give each
+patcher the hash the PREVIOUS step printed. That is not a blanket override —
+every anchor is still exact and the required-marker check is untouched by it.
+`exercise/run-switch-chain.sh` does the whole thing on local copies.
+
+**Where the group-mailbox patch sits in the chain.** Step **3.5**: after
+`switch/c14-switch-policy-parity` (which is what puts the `voicemail` key on the
+department record — this patcher now REFUSES with exit 3 if its marker is
+absent) and before the two C12 packages. Run locally on today's bytes, the chain
+produces `871cb888…` → `4fee6366…` → `688521d7…` → **`996deef8…`**, and the
+fully chained file compiles.
 
 **The live dist is ahead of every repository.** These patchers are written
 against the bytes above and not against any source tree. If an md5 has moved,
@@ -95,9 +112,33 @@ through to exactly the route that runs today; an empty answer is never a hang-up
 `mwi.py:50` returns `""` for the SIP address. A message with no
 `vm_target_extension` is stored and then invisible forever.
 
-**Not done.** The office rung of the greeting ladder. The switch has no office
-greeting read until C4 lands, and a rung that silently did nothing would be
-worse than an honest gap.
+**Done since the audit (D-5, D-12).** The office rung is no longer dead at its
+call site. `department_record` now selects `ring_groups.site` — a text column
+holding `{"label","value"}` whose value is a central `sites.uuid`, present in
+all 83 tenant schemas — and normalises it onto the record as `site_uuid`. The
+greeting ladder reads the office's greetings through
+`site_policy_section(company_uuid, site_uuid, "voicemail_pin")`, the same office
+section C10's other office rungs use. `site_policy_sections` holds 0 rows
+platform-wide, so the ladder answers exactly as it does today; the difference is
+that the rung is alive rather than hard-coded to `None`, and it starts working
+the day an office greeting is saved.
+
+**Also done (D-12).** A department can now BE given a mailbox. It is stored at
+`ring_groups.forward_call_actions.voicemail`, written by the Departments editor
+(`src/lib/department-mailbox.ts` and the Greeting & notification step), and its
+extension goes through C12's own `checkExtension` rather than a second set of
+rules. Absent stays absent: a department that never touches the control is
+stored byte-identically to today.
+
+**NOT DONE — MWI for a group mailbox.** This was missing from this list and the
+audit was right to say so. A person's message-waiting indicator keys on
+`users.extension`; a department has no `users` row, so telling a phone that a
+department's mailbox has a new message needs a second subscriber source AND a
+rule for who is told. The spec says the listen-grant holders, and that grant is
+minted by another lane. So the screen's promise — "only the people named here
+may play them back", plus a notification that follows the same list — **has no
+notification half**, at either level, and nothing in this package pretends
+otherwise.
 
 ### 2 · `patch_default_api_voicemail_pin_policy.py`
 
@@ -107,16 +148,35 @@ the company only. §9.3: the middle level of the voicemail cascade does not exis
 in practice.
 
 **After.** The target person's row is read first, for its `site_uuid`; the rule
-resolves company → office, nearest level winning; and repeats, sequences, expiry
-and lockout are checked as well as length. The refusal carries its own sentence
-and names the level that set the rule.
+resolves company → office, nearest level winning; and **repeats, sequences and
+length** are checked. The refusal carries its own sentence and names the level
+that set the rule.
 
-**Nearest wins, not strictest.** C10 test 1 requires an office to be able to
+**CORRECTED (AUDIT D-1). This paragraph used to say "repeats, sequences, expiry
+and lockout are checked as well as length". Two of those four are checked by
+NOTHING** — not at set time and not at entry. On 181: `grep -rln
+"lockout_attempts|expiry_days|pin_expires"` over the live dist → **0 files**,
+CONTROL `min_pin_length` → **4 files**; `grep -nE "lockout|attempts|expiry"` on
+`/etc/freeswitch/scripts/verify-voicemail-pin.lua` → **0**, CONTROL `pepper` →
+**7**. `pinHasExpired()` and `pinIsLockedOut()` existed, were correct, and were
+called by their own test file and nothing else; both are deleted. A stored
+expiry or lockout value is still READ — an admin's saved number is not silently
+discarded — but `describePinPolicy` now says a change every N days "is saved
+here, but nothing asks for it yet" and a lock after N tries "but nothing counts
+the tries yet, so no mailbox locks". No control promises either.
+
+**ONE RULE, NOT TWO (AUDIT D-1).** C10 test 1 requires an office to be able to
 except itself *downwards*: company 6, office 4, person in that office held to 4.
-`src/lib/voicemail-pin-policy.ts`'s `resolvePinRule` implements the opposite
-(strictest wins) for the lane T rollout screens and is left untouched. The
-disagreement is written down in both headers and surfaced by
-`pinMinimumDivergence()`.
+`resolveRequiredPinLength`, `describeRequiredPinLength` and
+`pinMinimumDivergence()` implemented and explained the opposite — strictest
+wins, under which that test cannot pass — and **none of the three had a consumer
+anywhere in `src/` outside its own test file**. All three are deleted. Nearest
+wins is the only minimum-length rule on the platform now, and
+`describePinRequirement()` is the sentence a screen shows: "At least 4 digits —
+set by the Head office office." `useCompanyPolicy` resolves it through that one
+rule and the person's Voicemail PIN card reads it, so an office exception
+finally reaches the screen where somebody types a PIN. `resolvePinRule` is NOT
+a second length rule and stays: it resolves the LOCK over a ladder.
 
 **Not done.** The switch still judges PIN strength from the company minimum
 alone (`dialplan_service.py:1912-1942`), and `verify-voicemail-pin.lua` compares
@@ -178,10 +238,46 @@ existing comment on `legalHoldFor` is the rule this follows.
 that. What it changes is that the dry-run report is now worth reading before
 anybody ever does. **Never run this job by hand.**
 
-**Not done.** A contact centre's queue lives in MongoDB and is not read by the
-snapshot, so a queue mailbox resolves at the office or company level.
-`ring_groups` (departments) and `users` (people) are read. A `voicemail_legal_holds`
-table does not exist yet; a missing one reads as no per-mailbox hold.
+**Corrected since the audit (D-13).** `ring_groups` (departments) and `users`
+(people) ARE read — **at the columns that exist**. The first cut of this package
+selected `ring_groups.settings` and `ring_groups.site_uuid`, and NEITHER column
+exists in any of the 83 tenant schemas on 181 (`information_schema` returns them
+in 0 schemas, against a control of 83 each for `extension` and
+`forward_call_actions`). The resulting `Unknown column` was swallowed by a
+predicate meant for a missing table, so the department rung read as "this
+company has no departments" AND the fail-safe never fired. The reader now uses
+`forward_call_actions` and `site`, and `noSuchTable()` matches ONLY
+ER_NO_SUCH_TABLE / 1146 — every other error holds.
+
+**Corrected since the audit (D-2).** The people query had no `deleted_at IS
+NULL` and no `ORDER BY`, so the last row for an extension won arbitrarily. On
+181 there are 4191 rows with an extension and 150 live ones, and every duplicate
+extension belongs to a soft-deleted person — so a deleted person could shadow a
+live DEPARTMENT. Live rows only now, with an explicit `OWNER_PRECEDENCE`, and
+two LIVE holders of one extension make that mailbox **contested**: it is held,
+nothing is purged from it, and the report says which two claim it.
+
+**THE HOLD TABLES DO NOT EXIST (D-3), AND THAT NOW STOPS EVERYTHING.** Neither
+`voicemail_legal_holds` (C10's new per-mailbox table) nor `retention_policies`
+(the **pre-existing company-wide** one the live sweep has always read) exists in
+any schema on 181: `information_schema.tables` returns 0 rows for both
+`%retention%` and `%hold%`, against a control of 4 rows for `%voicemail%`. So
+the company legal hold the Retention screen has always offered **has never held
+anything**. A missing hold table is now UNKNOWN, never "no holds", so until
+`migrations/2026-09-21-voicemail-holds.sql` is deployed this sweep **holds every
+company's voicemails** rather than purging them under a hold nobody can see.
+That migration is additive, idempotent, reversible and **HAS NOT BEEN RUN**.
+
+**On the Company › Data retention screen** the sentence "Nothing is removed
+while a legal hold is set" is now feature-detected. Until the table is there the
+card says a hold cannot be placed yet and that the nightly cleanup holds
+everything instead. Absent means not available, the same rule the listen and
+routing capabilities use.
+
+**Still not done.** A contact centre's queue lives in MongoDB and is not read by
+this snapshot, so a queue mailbox resolves at the office or company level. The
+`build/governed-writers-20260921` lane chains after this patch and adds that
+reader; its retest needs D-13 fixed first, which it now is.
 
 ---
 
@@ -260,17 +356,33 @@ Each one names the host. Each has a control, and **the control is the test**.
    For a person in that office, `POST /api/user/update/:uuid` with a four-digit
    PIN → **200**. *Control:* the same call for a person in a **different** office
    → **422**, with `min_pin_length: 6` and `pin_rule_source: "company"`.
-   Evidence host: 181.
+   **Run the SAME pair against `POST /api/auth/update-user-setting` as well**
+   (AUDIT D-8): `VoicemailPinPolicy` is mounted on TWO routers — `userRoute.js:52`
+   and `authRoute.js:104` — and a middleware that is right on one mount and wrong
+   on the other is exactly the shape this programme keeps finding. The patcher
+   patches the middleware file, so one edit governs both; that is the claim this
+   second pair checks. **And confirm the PIN is actually CHANGING**: the
+   unchanged-PIN bypass sits above the policy check, so re-saving an existing
+   weak PIN returns 200 under any rule. Evidence host: 181.
 2. **Retention.** Company retention 30 days; a department's
-   `settings.voicemail.retention` 365 days. Run the sweep in **dry run** and read
-   the report: a 31-day-old message in that department is **not** in the "would
-   remove" list. *Control:* a 31-day-old message in a personal mailbox **is**.
-   Then place a hold and re-run: the report says `legal hold on mailbox <ext>`.
-   Evidence host: 181. **Never switch `RETENTION_SWEEP_MODE` to `apply` to test
-   this.**
-3. **Department mailbox.** Give a department an extension, a mailbox and its own
-   recording. Call its number with every member signed out. The caller hears the
-   **department's** greeting. *Control:* it is not the account owner's, and
+   `forward_call_actions.voicemail.retention` 365 days — **that path, not
+   `settings.voicemail.retention`, which is a column that does not exist**
+   (D-13). Run the sweep in **dry run** and read the report: a 31-day-old
+   message in that department is **not** in the "would remove" list. *Control:*
+   a 31-day-old message in a personal mailbox **is**. Also make a duplicate
+   extension deliberately — one live person and one live department on the same
+   number — and check the report holds that mailbox and names both claimants
+   (D-2). **The legal-hold leg cannot be run until
+   `migrations/2026-09-21-voicemail-holds.sql` is deployed** (D-3); before that
+   the report will say it is holding everything for this company, which is the
+   correct answer and not a fault. Evidence host: 181. **Never switch
+   `RETENTION_SWEEP_MODE` to `apply` to test this.**
+3. **Department mailbox.** Give a department an extension, switch its mailbox on
+   in Departments › Greeting & notification, and choose its own recording. Call
+   its number with every member signed out. The caller hears the **department's**
+   greeting. (Before this lane there was no writer at all, so this test needed a
+   hand-edited `ring_groups` row — D-12. There is one now, and it needs
+   c14-switch-policy-parity applied first or the mailbox can never switch on.) *Control:* it is not the account owner's, and
    `call_history.vm_target_extension` for that message is the **department's**
    extension, not a person's. Evidence host: 181, and a real phone call.
 4. **Two grants.** A person with configure and not listen:

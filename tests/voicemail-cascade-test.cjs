@@ -32,9 +32,8 @@ const {
   describePinPolicy,
   normaliseCompanyVoicemail,
   normaliseOfficeVoicemail,
-  pinHasExpired,
-  pinIsLockedOut,
-  pinMinimumDivergence,
+  describePinRequirement,
+  pinPolicyHasUnenforcedParts,
   readPinPolicy,
   resolvePinPolicyFor,
   resolveVoicemailToText,
@@ -183,22 +182,26 @@ const short = { ...strict, minLength: 4 };
 is('4 · a PIN that only starts with a run is fine', checkPin('1245', short).ok, true);
 is('4 · CONTROL: a PIN that IS a run is not', checkPin('1234', short).code, 'sequence');
 
-/* ===================================== 5 · EXPIRY AND LOCKOUT ============ */
+/* ============ 5 · EXPIRY AND LOCKOUT ARE STORED AND ENFORCED BY NOTHING = */
+/* AUDIT D-1. `pinHasExpired()` and `pinIsLockedOut()` were exported, correct,
+   and called by this file and nothing else. On 181 there is no attempt counter
+   and no expiry anywhere: `grep -rln "lockout_attempts|expiry_days|pin_expires"
+   /var/www/prod/default-api/dist` -> 0 files, CONTROL `min_pin_length` -> 4
+   files; `grep -nE "lockout|attempts|expiry"
+   /etc/freeswitch/scripts/verify-voicemail-pin.lua` -> 0, CONTROL `pepper` -> 7.
+   Both functions are deleted. What a stored value may still do is be DESCRIBED
+   honestly, and that is what is asserted here. */
 
-const day = 86400000;
-const now = new Date('2026-09-21T00:00:00Z');
-const daysAgo = (n) => new Date(now.getTime() - n * day).toISOString();
-
-is('5 · a PIN set 91 days ago has expired', pinHasExpired(strict, daysAgo(91), now), true);
-is('5 · CONTROL: one set 89 days ago has not', pinHasExpired(strict, daysAgo(89), now), false);
-is(
-  '5 · CONTROL: with no expiry rule, an old PIN never expires',
-  pinHasExpired(DEFAULT_PIN_POLICY, daysAgo(4000), now),
-  false,
-);
-is('5 · five wrong tries locks the mailbox', pinIsLockedOut(strict, 5), true);
-is('5 · CONTROL: four does not', pinIsLockedOut(strict, 4), false);
-is('5 · CONTROL: with no lockout rule, nothing locks', pinIsLockedOut(DEFAULT_PIN_POLICY, 99), false);
+ok('5 · a rule that states expiry or lockout is flagged as not enforced',
+  pinPolicyHasUnenforcedParts(strict) === true);
+ok('5 · CONTROL: a rule that states neither is not flagged',
+  pinPolicyHasUnenforcedParts(DEFAULT_PIN_POLICY) === false);
+ok('5 · and the sentence says nothing asks for the change yet',
+  describePinPolicy(strict).includes('nothing asks for it yet'));
+ok('5 · and that no mailbox locks',
+  describePinPolicy(strict).includes('no mailbox locks'));
+ok('5 · CONTROL: it never states either flatly, as though the phone system did it',
+  !/It has to be changed every|The mailbox locks after/.test(describePinPolicy(strict)));
 
 /* ================================= 6 · READING AND WRITING THE NODE ===== */
 
@@ -297,9 +300,18 @@ is('8 · the rule reads as a plain sentence',
   describePinPolicy({ minLength: 6, noRepeats: true, noSequences: false, expiryDays: null, lockoutAttempts: null }),
   'A voicemail PIN must be at least 6 numbers, not the same number repeated.');
 
-ok('8 · a lower office minimum is explained rather than hidden',
-  pinMinimumDivergence(6, 4).includes('nearest rule'));
-is('8 · CONTROL: a higher office minimum needs no explanation', pinMinimumDivergence(4, 6), '');
+/* AUDIT D-1. `pinMinimumDivergence()` explained a disagreement between two
+   rules. There is one rule now, so there is no disagreement to explain, and the
+   sentence a screen shows is the requirement itself. */
+is('8 · the requirement names the office that set it',
+  describePinRequirement({ value: { ...DEFAULT_PIN_POLICY, minLength: 4 }, source: 'office' }, 'Head office'),
+  'At least 4 digits \u2014 set by the Head office office.');
+is('8 · or the company',
+  describePinRequirement({ value: { ...DEFAULT_PIN_POLICY, minLength: 6 }, source: 'company' }),
+  'At least 6 digits \u2014 set by your company.');
+ok('8 · CONTROL: with nobody stating one it says so rather than naming a level',
+  describePinRequirement({ value: DEFAULT_PIN_POLICY, source: 'default' })
+    .includes('has not set its own'));
 
 /* =============================== 9 · THE NORMALISERS READ THE LIVE KEYS = */
 

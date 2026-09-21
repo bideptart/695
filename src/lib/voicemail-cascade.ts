@@ -43,8 +43,14 @@
  * the test could not pass. Both rules are defensible and only one can run.
  *
  * `resolvePinRule` is NOT changed — it governs the lane T rollout screens and
- * nothing here reads it. `pinMinimumDivergence()` below names the disagreement
- * so neither side can be read as the whole answer by accident.
+ * nothing here reads it.
+ *
+ * AUDIT D-1. There is now exactly ONE minimum-length rule on this platform.
+ * `resolveRequiredPinLength`, `describeRequiredPinLength` and
+ * `pinMinimumDivergence()` implemented and explained the strictest-wins rule
+ * the spec rejects, and none of the three had a single consumer outside its own
+ * test file. Leaving both was how the next reader would pick the wrong one.
+ * `describePinRequirement()` below is what the screens call.
  *
  * -----------------------------------------------------------------------------
  * THE POLICY IS ALWAYS LOCKED. §6.1: "policy always locked - admin sets the
@@ -224,24 +230,13 @@ export const checkPin = (pin: unknown, policy: PinPolicy = DEFAULT_PIN_POLICY): 
   return { ok: true, code: null, message: '' };
 };
 
-/** Whether a PIN set at `setAt` is past its expiry. No expiry means never. */
-export const pinHasExpired = (
-  policy: PinPolicy,
-  setAt: unknown,
-  now: Date = new Date(),
-): boolean => {
-  if (!policy.expiryDays) return false;
-  const set = new Date(String(setAt ?? ''));
-  if (Number.isNaN(set.getTime())) return false;
-  return now.getTime() - set.getTime() >= policy.expiryDays * 86_400_000;
-};
-
-/** Whether this many wrong entries has locked the mailbox. */
-export const pinIsLockedOut = (policy: PinPolicy, failures: unknown): boolean => {
-  if (!policy.lockoutAttempts) return false;
-  const n = Number(failures);
-  return Number.isFinite(n) && n >= policy.lockoutAttempts;
-};
+/* AUDIT D-1. `pinHasExpired()` and `pinIsLockedOut()` used to live here. Both
+   were correct, both were exported, and NOTHING called either — not a screen,
+   not the API, not the switch. A pair of functions that decide something
+   nothing asks reads as enforcement to the next person who greps for it, so
+   they are gone rather than left as evidence of a feature that does not exist.
+   `describePinPolicy` below says plainly that the two stored settings are not
+   enforced, and that is the only place either is mentioned. */
 
 /* ---- Normalising each level into one shape ------------------------------ */
 
@@ -411,21 +406,50 @@ export const describePinPolicy = (policy: PinPolicy): string => {
   if (policy.noSequences) parts.push('not numbers in a row');
   const rule = parts.join(', ');
   const extra: string[] = [];
-  if (policy.expiryDays) extra.push(`It has to be changed every ${policy.expiryDays} days.`);
+  /* AUDIT D-1. Expiry and lockout are STORED and are enforced by nothing — not
+     when a PIN is set (`checkPin` tests digits, length, repeats and sequences
+     and nothing else) and not when one is entered (there is no attempt counter
+     anywhere in `verify-voicemail-pin.lua`, against a control of 7 uses of
+     `pepper` in the same file). These sentences used to state them flatly, as
+     though the phone system did them. They now say what is true. */
+  if (policy.expiryDays) {
+    extra.push(
+      `A change every ${policy.expiryDays} days is saved here, but nothing asks for it yet — `
+      + 'nobody is prompted and no PIN stops working.',
+    );
+  }
   if (policy.lockoutAttempts) {
-    extra.push(`The mailbox locks after ${policy.lockoutAttempts} wrong tries.`);
+    extra.push(
+      `A lock after ${policy.lockoutAttempts} wrong tries is saved here, but nothing counts `
+      + 'the tries yet, so no mailbox locks.',
+    );
   }
   return [`A voicemail PIN must be ${rule}.`, ...extra].join(' ');
 };
 
+/** True when this rule states something no part of the platform enforces yet. */
+export const pinPolicyHasUnenforcedParts = (policy: PinPolicy): boolean =>
+  Boolean(policy.expiryDays) || Boolean(policy.lockoutAttempts);
+
 /**
- * The disagreement with lane T, written down where both sides can see it.
+ * "at least N digits — set by <office|company>". The one sentence a person
+ * setting their own PIN sees, from the ONE rule that exists.
  *
- * Returned rather than thrown: it is a decision, not a fault, and a screen that
- * shows an office minimum lower than the company's should be able to explain it.
+ * AUDIT D-1. Two rules used to coexist — nearest-wins here, strictest-wins in
+ * `voicemail-pin-policy.ts` — and NEITHER had a consumer outside its own test
+ * file. The strictest-wins pair is deleted (the spec's test 1 cannot pass under
+ * it) and this is what the screens call instead.
  */
-export const pinMinimumDivergence = (companyMin: number, officeMin: number): string =>
-  officeMin < companyMin
-    ? `This office allows a shorter PIN than the company rule (${officeMin} instead of ${companyMin}). ` +
-      'The nearest rule is the one that applies.'
-    : '';
+export const describePinRequirement = (
+  resolved: Pick<ResolvedPinPolicy, 'value' | 'source'>,
+  officeName?: string | null,
+): string => {
+  const digits = resolved.value.minLength;
+  if (resolved.source === 'office') {
+    return `At least ${digits} digits — set by ${officeName ? `the ${officeName} office` : 'this office'}.`;
+  }
+  if (resolved.source === 'company') {
+    return `At least ${digits} digits — set by your company.`;
+  }
+  return `At least ${digits} digits — the standard minimum. Your company has not set its own.`;
+};

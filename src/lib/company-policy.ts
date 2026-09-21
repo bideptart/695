@@ -45,6 +45,7 @@ import {
   type ResolvedSetting,
 } from '@/lib/settings-resolver';
 import type { LockedLocation } from '@/lib/locked-field-guard';
+import { describePinRequirement, resolvePinPolicyFor } from '@/lib/voicemail-cascade';
 
 export { POLICY_FIELDS, type PolicyField } from '@/lib/company-policy-fields';
 import { POLICY_FIELDS as POLICY_FIELDS_MAP, type PolicyField } from '@/lib/company-policy-fields';
@@ -90,10 +91,16 @@ export interface CompanyPolicy {
   applies: (field: PolicyField) => boolean;
   /* Whether the person may change this recording on their own Greetings page. */
   allowsGreeting: (slot: GreetingSlot) => boolean;
-  /* The company-wide minimum for a private voicemail PIN. The backend remains
-     authoritative; exposing it here lets self-service explain the same rule
-     before a person submits. */
+  /* The minimum for a private voicemail PIN, resolved by the ONE rule:
+     nearest level wins, so an office exception of 4 beats a company 6. The
+     backend remains authoritative; exposing it here lets self-service explain
+     the same rule before a person submits. AUDIT D-1. */
   voicemailPinMinimum: number;
+  /* Which level set it, so the screen can say so rather than just show a
+     number that appeared from nowhere. */
+  voicemailPinSource: 'company' | 'office' | 'person' | 'default';
+  /* "At least N digits - set by <office|company>." One sentence, one rule. */
+  voicemailPinRequirement: string;
 
   /* ---- C5: the cascade, per feature, with the source --------------------- */
 
@@ -161,11 +168,18 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
   const officeRows = officePolicies ?? null;
   const hasOfficeRule = !!officeRows && Object.keys(officeRows).length > 0;
   const isActive = enabled && !isLoading && ((!!data?.uuid && !!settings) || hasOfficeRule);
-  const storedPinMinimum = Number(settings?.company_policies?.voicemail?.min_pin_length);
-  const voicemailPinMinimum =
-    Number.isInteger(storedPinMinimum) && storedPinMinimum >= 4 && storedPinMinimum <= 10
-      ? storedPinMinimum
-      : 4;
+  /* AUDIT D-1. This used to read `company_policies.voicemail.min_pin_length`
+     and nothing else, so an office exception could never reach the screen where
+     somebody types a PIN — which is the whole of the spec's test 1. It now goes
+     through the ONE rule, `resolvePinPolicyFor` (nearest level wins), and the
+     office's `voicemail_pin` section is handed to it. */
+  const pinPolicy = resolvePinPolicyFor({
+    company: settings,
+    officeSection: officeRows?.voicemail_pin?.settings ?? null,
+    enabled: true,
+  });
+  const voicemailPinMinimum = pinPolicy.value.minLength;
+  const voicemailPinSource = pinPolicy.source;
 
   /* One resolver for both tiers. `settings-lock` calls `resolvePolicyNode`,
      which mirrors the switch's `resolve_policy_node` line for line, so the
@@ -298,6 +312,8 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
       return !readRuleFlags(data?.greetings, `${slot}.override`).locked;
     },
     voicemailPinMinimum,
+    voicemailPinSource,
+    voicemailPinRequirement: describePinRequirement(pinPolicy, officeName),
 
     resolve: resolveKey,
 

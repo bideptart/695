@@ -58,11 +58,74 @@ def md5_of(path):
         return hashlib.md5(handle.read()).hexdigest()
 
 
+MUTANT = os.environ.get("MCM_C10_MUTANT") == "1"
+
+# AUDIT D-9. This suite used to ignore MCM_C10_MUTANT entirely: 100 assertions
+# passed with it set and 100 passed without, so nothing here was ever shown to
+# be sensitive to anything. The mutant now breaks the ONE property the whole
+# contract rests on — that `--check` is the default and writes nothing — by
+# turning the guard that implements it into a no-op. Every patcher is mutated
+# the same way, and the suite must go red.
+MUTATION = ("if not args.apply:", "if False:  # MCM_C10_MUTANT")
+
+_mutant_copies = {}
+
+
+def patcher_path(patcher):
+    """The real patcher, or a mutated copy of it under MCM_C10_MUTANT=1."""
+    real = os.path.join(PATCHERS, patcher)
+    if not MUTANT:
+        return real
+    if patcher not in _mutant_copies:
+        body = open(real, encoding="utf-8").read()
+        if MUTATION[0] not in body:
+            raise SystemExit("MUTANT: %s has no %r to mutate; the mutant would be "
+                             "silently absent, which is the defect this fixes."
+                             % (patcher, MUTATION[0]))
+        scratch = tempfile.mkdtemp(prefix="c10-mutant-")
+        copy = os.path.join(scratch, patcher)
+        with open(copy, "w", encoding="utf-8") as handle:
+            handle.write(body.replace(MUTATION[0], MUTATION[1], 1))
+        _mutant_copies[patcher] = copy
+    return _mutant_copies[patcher]
+
+
 def run(patcher, root, *flags):
+    extra = list(ACCEPT.get(patcher, []))
     return subprocess.run(
-        [sys.executable, os.path.join(PATCHERS, patcher), "--root", root] + list(flags),
+        [sys.executable, patcher_path(patcher), "--root", root] + extra + list(flags),
         capture_output=True, text=True,
     )
+
+
+# Filled in per case: the md5 a chained patcher must be told to accept, and any
+# sibling patch that has to be applied to the staged copy first. AUDIT D-11/D-12
+# — the group mailbox now sits at step 3.5 of the dialplan chain and REQUIRES
+# c14-switch-policy-parity's marker, so the staged copy is chained the same way
+# a deploy would chain it rather than patched out of order.
+ACCEPT = {}
+
+SWITCH_CHAIN = [
+    ("switch/c4-office-hours-resolved/patch_office_hours_resolved.py", "target"),
+    ("switch/c13-open-closed-routing/patch_routing_options.py", "target"),
+    ("switch/c14-switch-policy-parity/patch_switch_policy_parity.py", "root"),
+]
+BACKEND_PATCHES = os.path.dirname(PACKAGE)
+
+
+def chain_the_switch(root, target):
+    """C4 -> C13 -> C14 on the staged copy, each told the previous one's md5."""
+    for relative, style in SWITCH_CHAIN:
+        before = md5_of(target)
+        where = [target] if style == "target" else ["--root", root]
+        step = subprocess.run(
+            [sys.executable, os.path.join(BACKEND_PATCHES, relative)] + where
+            + ["--apply", "--accept-md5", before],
+            capture_output=True, text=True)
+        if step.returncode != 0:
+            raise SystemExit("the switch chain step %s failed: %s"
+                             % (relative, step.stderr or step.stdout))
+    return md5_of(target)
 
 
 # (patcher, live copy name, path inside the root, marker, a string the patch
@@ -124,6 +187,10 @@ for patcher, live_name, inside, marker, added, survives in CASES:
         target = os.path.join(scratch, inside)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copy2(source, target)
+        if patcher == "patch_fs_xml_api_group_mailbox.py":
+            # It applies at step 3.5, after C14 has put the `voicemail` key on
+            # the department record. Without that marker it exits 3 on purpose.
+            ACCEPT[patcher] = ["--accept-md5", chain_the_switch(scratch, target)]
         original_md5 = md5_of(target)
 
         # 1 · --check is the default and writes nothing, ANYWHERE under the root
@@ -197,7 +264,14 @@ for patcher, live_name, inside, marker, added, survives in CASES:
         # so it is the one `--rollback` picks. Named from the real backup rather
         # than guessed, because each patcher has a prefix of its own.
         directory = os.path.dirname(target)
-        real_backup = [n for n in os.listdir(directory) if ".bak-c10" in n][0]
+        real_backups = [n for n in os.listdir(directory) if ".bak-c10" in n]
+        ok("%s · there is a backup to plant a wrong one beside" % label,
+           len(real_backups) == 1, str(real_backups))
+        if not real_backups:
+            # Under MCM_C10_MUTANT the earlier phases have already gone red and
+            # there is nothing to plant. A red suite must not become a crash.
+            continue
+        real_backup = real_backups[0]
         planted = os.path.join(directory, real_backup[: real_backup.rindex("-") + 1] + "99999999")
         with open(planted, "w", encoding="utf-8") as handle:
             handle.write("not the file this patcher replaced\n")
@@ -228,6 +302,18 @@ for patcher, live_name, inside, marker, added, survives in CASES:
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-print("c10-patcher-contract: %d passed, %d failed" % (passed, failed))
+for copy in _mutant_copies.values():
+    shutil.rmtree(os.path.dirname(copy), ignore_errors=True)
+
+print("c10-patcher-contract%s: %d passed, %d failed"
+      % (" [MUTANT]" if MUTANT else "", passed, failed))
+if MUTANT:
+    if failed == 0:
+        print("MUTANT RUN PASSED — `--check` was made to write and this suite did "
+              "not notice. The contract is decorative.")
+        sys.exit(1)
+    print("MUTANT CAUGHT: %d assertions went red when `--check` was made to write."
+          % failed)
+    sys.exit(0)
 if failed:
     sys.exit(1)

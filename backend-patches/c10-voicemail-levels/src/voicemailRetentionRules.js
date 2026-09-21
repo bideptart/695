@@ -29,20 +29,39 @@
  * That column is the only mailbox key the platform has (`voicemail_inbox.py:40`
  * and `mwi.py:207` both key on it), which is why the patched SELECT adds it.
  *
- * WHERE EACH LEVEL LIVES
+ * WHERE EACH LEVEL LIVES — re-read against the LIVE schema on 181, 21 Sep 2026
  *   company   <tenant>.company_settings, section `company_policies`, at
  *             `data_retention.voicemails` — the LIVE path, unchanged
  *   office    <central>.site_policy_sections, section `voicemail_pin`,
  *             key `retention`
- *   group     <tenant>.ring_groups, `settings.voicemail.retention`
+ *   group     <tenant>.ring_groups, `forward_call_actions.voicemail.retention`
  *   person    <central>.users, `settings.voicemail_pin.retention`
  *   holds     <central>.retention_policies (company-wide, LIVE) and
  *             <central>.voicemail_legal_holds (per mailbox, NEW)
  *
- * A table that is not there yet is read as "nothing set", never as "delete it".
- * A query that FAILS is read as a hold, which is the same fail-closed the
- * existing `legalHoldFor` already has: "Deleting something under a hold is the
- * one mistake this job must not make."
+ * AUDIT D-13. This file used to select `ring_groups.settings` and
+ * `ring_groups.site_uuid`. `SHOW CREATE TABLE ring_groups` on 181 has NEITHER:
+ * the JSON column is `forward_call_actions` and the office column is `site`, a
+ * text column holding `{"label": "<office name>", "value": "<sites.uuid>"}`.
+ * That `value` resolves against central `sites.uuid` in every tenant that has a
+ * department (29 of 29 rows sampled), so a department DOES have an office
+ * identity and its office rung is resolvable. When it has none, this file says
+ * so and resolves the mailbox at company level rather than guessing.
+ *
+ * AUDIT D-13, second half. A table that is not there yet is read as "nothing
+ * set" ONLY when the database says ER_NO_SUCH_TABLE. Every other error — unknown
+ * column, timeout, access denied — is UNKNOWN, and unknown holds. The old
+ * predicate matched "Unknown column" too, so a wrong-column bug read as "this
+ * company has no departments" and the fail-safe never fired.
+ *
+ * AUDIT D-3. The hold tables are read the other way round: a MISSING hold table
+ * is also UNKNOWN, never "no holds". Neither `retention_policies` nor
+ * `voicemail_legal_holds` exists on 181 today (0 rows in
+ * information_schema.tables for either), so until the migration in
+ * `migrations/` is deployed this holds every company's voicemails rather than
+ * purging them under a hold nobody can see.
+ *
+ * "Deleting something under a hold is the one mistake this job must not make."
  *
  * -----------------------------------------------------------------------------
  * THE PURE HALF AND THE LOADING HALF ARE SEPARATE ON PURPOSE. `resolveRetention`
@@ -112,9 +131,20 @@ const resolveRetention = (levels) => {
     if (companyLocked) {
         return { rule: state.company || KEEP, source: state.company ? "company" : "default", locked: true };
     }
-    if (state.office) {
-        if (officeLocked)
+    /* AUDIT D-4. The lock is read OUTSIDE the "did the office state a value"
+       test, which is where `resolve_policy_node` on the switch and its port
+       `resolvePinRule` both read it. An office that locks but states no rule of
+       its own keeps the lock and hands down the nearest value below it as
+       READ-ONLY; the old code consulted `officeLocked` only inside
+       `if (state.office)`, so that lock was discarded and a person won. */
+    if (officeLocked) {
+        if (state.office)
             return { rule: state.office, source: "office", locked: true };
+        if (state.person)
+            return { rule: state.person, source: "person", locked: true };
+        if (state.group)
+            return { rule: state.group, source: "group", locked: true };
+        return { rule: state.company || KEEP, source: state.company ? "company" : "default", locked: true };
     }
     if (state.person)
         return { rule: state.person, source: "person", locked: false };
@@ -239,11 +269,26 @@ const shouldPurge = (message, levels, hold, now) => {
 exports.shouldPurge = shouldPurge;
 
 /**
+ * Who owns an extension, most specific kind first. Written down as a list
+ * rather than left to the order of two `if`s, because AUDIT D-2 is exactly the
+ * bug that order caused: a soft-deleted PERSON holding extension 1001 shadowed
+ * a LIVE DEPARTMENT on the same extension, and the department's 365 days were
+ * replaced by a deleted person's absent rule.
+ *
+ * A person's own extension is their own mailbox, so `person` beats `group`.
+ * That precedence only decides UNCONTESTED cases: when two LIVE holders claim
+ * one extension the mailbox is contested and nothing is purged from it at all.
+ */
+const OWNER_PRECEDENCE = ["person", "group"];
+exports.OWNER_PRECEDENCE = OWNER_PRECEDENCE;
+
+/**
  * The levels that apply to one mailbox, out of a company snapshot.
  *
  * `extension` is `call_history.vm_target_extension`. An empty one cannot be
  * resolved past the company level, which is the honest answer: nothing on this
- * platform can say whose mailbox that message was in.
+ * platform can say whose mailbox that message was in. A CONTESTED one is the
+ * same answer for a different reason, and `holdForMailbox` holds it as well.
  */
 const levelsForMailbox = (snapshot, extension) => {
     const shot = snapshot || {};
@@ -256,34 +301,37 @@ const levelsForMailbox = (snapshot, extension) => {
         group: null,
         person: null,
     };
-    if (!ext)
+    if (!ext || (shot.contested || {})[ext])
         return levels;
 
-    const person = (shot.people || {})[ext];
-    if (person) {
-        levels.person = person.retention || null;
-        const office = (shot.offices || {})[text(person.site_uuid)];
+    const byKind = { person: (shot.people || {})[ext], group: (shot.groups || {})[ext] };
+    for (let index = 0; index < OWNER_PRECEDENCE.length; index += 1) {
+        const kind = OWNER_PRECEDENCE[index];
+        const holder = byKind[kind];
+        if (!holder)
+            continue;
+        levels[kind] = holder.retention || null;
+        /* A department's office comes from `ring_groups.site`, a person's from
+           `users.site_uuid`; both are already normalised to a bare uuid by
+           `officeUuidFrom` when the snapshot was built. A holder with no office
+           identity resolves at company level, which is stated, not silent. */
+        const office = (shot.offices || {})[text(holder.site_uuid)];
         if (office) {
             levels.office = office.retention || null;
             levels.officeLocked = office.locked === true;
         }
         return levels;
-    }
-
-    const group = (shot.groups || {})[ext];
-    if (group) {
-        levels.group = group.retention || null;
-        const office = (shot.offices || {})[text(group.site_uuid)];
-        if (office) {
-            levels.office = office.retention || null;
-            levels.officeLocked = office.locked === true;
-        }
     }
     return levels;
 };
 exports.levelsForMailbox = levelsForMailbox;
 
-/** The hold covering this mailbox, or null. A company hold covers everything. */
+/**
+ * The hold covering this mailbox, or null. A company hold covers everything,
+ * and a CONTESTED extension is held on its own (AUDIT D-2): when two live
+ * holders claim one extension nothing on this platform can say whose messages
+ * these are, and a purge job that cannot say must not delete.
+ */
 const holdForMailbox = (snapshot, extension) => {
     const shot = snapshot || {};
     if (shot.companyHold)
@@ -291,6 +339,9 @@ const holdForMailbox = (snapshot, extension) => {
     const ext = text(extension);
     if (!ext)
         return null;
+    const contested = (shot.contested || {})[ext];
+    if (contested)
+        return { scope: "mailbox", mailbox: ext, reason: contested };
     return (shot.mailboxHolds || {})[ext] || null;
 };
 exports.holdForMailbox = holdForMailbox;
@@ -299,8 +350,100 @@ exports.holdForMailbox = holdForMailbox;
  * The loading half. The ONLY thing in this file that touches a database.
  * ------------------------------------------------------------------------- */
 
-const missingTable = (error) =>
-    /doesn't exist|ER_NO_SUCH_TABLE|no such table|Unknown database|Unknown column/i.test(String((error && error.message) || error));
+/**
+ * ONLY "that table has not been created yet" — MySQL 1146 / ER_NO_SUCH_TABLE.
+ *
+ * AUDIT D-13. The predicate this replaces also matched `Unknown column`,
+ * `Unknown database` and a bare `doesn't exist`, so the `SELECT settings,
+ * site_uuid FROM ring_groups` bug — two columns that exist in none of the 83
+ * tenant schemas — raised `Unknown column 'site_uuid' in 'field list'`, was read
+ * as "no departments", and the fail-safe never fired. Everything that is not
+ * 1146 now propagates into `unreadable`, and unreadable holds.
+ *
+ * Sequelize wraps the driver error, so the code is looked for on the wrapper,
+ * on `.original` and on `.parent` before the message is read at all.
+ */
+const ER_NO_SUCH_TABLE = 1146;
+
+const noSuchTable = (error) => {
+    if (!error)
+        return false;
+    const layers = [error, error.original, error.parent].filter(Boolean);
+    if (layers.some((layer) => String(layer.code || "") === "ER_NO_SUCH_TABLE"))
+        return true;
+    if (layers.some((layer) => Number(layer.errno) === ER_NO_SUCH_TABLE))
+        return true;
+    /* Last resort, for a driver that surfaces neither code. Anchored on the
+       1146 sentence itself, so `Unknown column` and `Unknown database` are not
+       swallowed by a loose "doesn't exist". */
+    return /ER_NO_SUCH_TABLE|Table\s+'[^']*'\s+doesn't exist|no such table/i.test(String(error.message || error));
+};
+exports.noSuchTable = noSuchTable;
+
+/** One printable sentence for the dry-run report when a level could not be read. */
+const unreadableReason = (level, error) =>
+    `${level}: ${String((error && error.message) || error).split("\n")[0].slice(0, 160)}`;
+exports.unreadableReason = unreadableReason;
+
+/**
+ * A department's office uuid out of `ring_groups.site`.
+ *
+ * On 181 that text column holds `{"label": "<office name>", "value": "<uuid>"}`
+ * and the uuid resolves against central `sites.uuid`. A bare uuid string is
+ * accepted too. Anything else means this department states no office, and the
+ * caller resolves it at company level rather than inventing one.
+ */
+const officeUuidFrom = (raw) => {
+    if (raw === null || raw === undefined)
+        return null;
+    if (typeof raw === "string") {
+        const trimmed = raw.trim();
+        if (!trimmed)
+            return null;
+        if (trimmed.charAt(0) !== "{" && trimmed.charAt(0) !== "[")
+            return trimmed;
+    }
+    const node = asObject(raw);
+    return text(node.value || node.uuid || node.site_uuid) || null;
+};
+exports.officeUuidFrom = officeUuidFrom;
+
+/**
+ * The company-wide voicemail legal hold, as THREE answers rather than two.
+ *
+ * AUDIT D-3. The deployed `legalHoldFor` reads `retention_policies` and returns
+ * `false` when the table is missing — "no hold". That table exists in NO schema
+ * on 181 (`information_schema.tables` returns 0 rows for `%retention%` and
+ * `%hold%`, against a control of 4 `%voicemail%` tables), so the company legal
+ * hold the Retention screen has always offered has never held anything, and
+ * nobody could tell from the sweep's output.
+ *
+ * This reader is voicemail-only and lives here so that `legalHoldFor` itself
+ * stays byte-for-byte the decision it is today for CALL RECORDINGS — the
+ * patcher promises that and this keeps the promise.
+ *
+ * Returns { state: "held" | "clear" | "unknown", reason }. "unknown" is not a
+ * hold on its own; the caller turns it into one, because a purge job that
+ * cannot read the holds must not purge.
+ */
+const companyHoldState = (company, central, QueryTypes) => __awaiter(void 0, void 0, void 0, function* () {
+    try {
+        const rows = yield central.query("SELECT COUNT(*) AS n FROM retention_policies WHERE company_uuid = :company_uuid AND legal_hold = 1 AND data_type IN (:types)", { replacements: { company_uuid: (company || {}).uuid, types: ["voicemail"] }, type: QueryTypes.SELECT });
+        const count = Number((rows && rows[0] && rows[0].n) || 0);
+        return count > 0
+            ? { state: "held", reason: "company legal hold" }
+            : { state: "clear", reason: "" };
+    }
+    catch (error) {
+        return {
+            state: "unknown",
+            reason: noSuchTable(error)
+                ? "company legal hold: retention_policies has not been created yet, so no hold can be read"
+                : unreadableReason("company legal hold", error),
+        };
+    }
+});
+exports.companyHoldState = companyHoldState;
 
 /**
  * One company's whole retention picture, read once per sweep.
@@ -317,6 +460,7 @@ const loadCompanyRules = (company, db, central, companyPolicies, QueryTypes) => 
         offices: {},
         groups: {},
         people: {},
+        contested: {},
         companyHold: null,
         mailboxHolds: {},
         unreadable: [],
@@ -324,7 +468,7 @@ const loadCompanyRules = (company, db, central, companyPolicies, QueryTypes) => 
 
     /* Offices: site_policy_sections, section `voicemail_pin`, key `retention`. */
     try {
-        const rows = yield central.query("SELECT site_uuid, settings FROM site_policy_sections WHERE company_uuid = :company_uuid AND section = 'voicemail_pin'", { replacements: { company_uuid: company.uuid }, type: QueryTypes.SELECT });
+        const rows = yield central.query("SELECT site_uuid, settings FROM site_policy_sections WHERE company_uuid = :company_uuid AND section = 'voicemail_pin' ORDER BY site_uuid ASC", { replacements: { company_uuid: company.uuid }, type: QueryTypes.SELECT });
         rows.forEach((row) => {
             const settings = asObject(row.settings);
             snapshot.offices[text(row.site_uuid)] = {
@@ -334,50 +478,79 @@ const loadCompanyRules = (company, db, central, companyPolicies, QueryTypes) => 
         });
     }
     catch (error) {
-        if (!missingTable(error))
-            snapshot.unreadable.push("offices");
+        if (!noSuchTable(error))
+            snapshot.unreadable.push(unreadableReason("offices", error));
     }
 
-    /* Groups: the tenant's own ring_groups. A contact centre's queue lives in
-       MongoDB and is not read here; its mailbox therefore resolves at the office
-       or company level until that reader is added. Said plainly rather than
-       pretended. */
+    /* Groups: the tenant's own ring_groups, read at the columns that EXIST —
+       `forward_call_actions` (json) and `site` (text). AUDIT D-13.
+       A contact centre's queue lives in MongoDB and is not read here; its
+       mailbox therefore resolves at the office or company level until that
+       reader is added. Said plainly rather than pretended. */
     try {
-        const rows = yield db.query("SELECT extension, site_uuid, settings FROM ring_groups WHERE extension IS NOT NULL AND extension <> ''", { type: QueryTypes.SELECT });
+        const rows = yield db.query("SELECT extension, site, forward_call_actions FROM ring_groups WHERE extension IS NOT NULL AND extension <> '' ORDER BY extension ASC, uuid ASC", { type: QueryTypes.SELECT });
         rows.forEach((row) => {
-            const settings = asObject(row.settings);
-            snapshot.groups[text(row.extension)] = {
-                site_uuid: row.site_uuid || null,
-                retention: readRetentionNode(asObject(settings.voicemail).retention),
+            const ext = text(row.extension);
+            if (!ext)
+                return;
+            const actions = asObject(row.forward_call_actions);
+            const holder = {
+                site_uuid: officeUuidFrom(row.site),
+                retention: readRetentionNode(asObject(actions.voicemail).retention),
             };
+            /* Two live departments on one extension is the same contest as two
+               live people, and gets the same answer: hold, do not purge. */
+            if (snapshot.groups[ext])
+                snapshot.contested[ext] = "two live departments claim this extension";
+            snapshot.groups[ext] = holder;
         });
     }
     catch (error) {
-        if (!missingTable(error))
-            snapshot.unreadable.push("groups");
+        if (!noSuchTable(error))
+            snapshot.unreadable.push(unreadableReason("groups", error));
     }
 
-    /* People: only those who hold a rule of their own, or belong to an office.
-       Everybody else resolves at a level above and needs no row here. */
+    /* People: LIVE rows only. AUDIT D-2 — this query had no `deleted_at IS
+       NULL` and no ORDER BY, and its result was written into an object keyed on
+       extension, so the last row for an extension won arbitrarily. On 181 there
+       are 4191 rows with an extension and 150 live ones; every duplicate
+       extension belongs to a soft-deleted person. A deleted person's rule could
+       therefore govern a live person's — or a live DEPARTMENT's — mailbox. */
     try {
-        const rows = yield central.query("SELECT extension, site_uuid, settings FROM users WHERE company_uuid = :company_uuid AND extension IS NOT NULL AND extension <> ''", { replacements: { company_uuid: company.uuid }, type: QueryTypes.SELECT });
+        const rows = yield central.query("SELECT uuid, extension, site_uuid, settings FROM users WHERE company_uuid = :company_uuid AND deleted_at IS NULL AND extension IS NOT NULL AND extension <> '' ORDER BY extension ASC, uuid ASC", { replacements: { company_uuid: company.uuid }, type: QueryTypes.SELECT });
         rows.forEach((row) => {
+            const ext = text(row.extension);
+            if (!ext)
+                return;
             const settings = asObject(row.settings);
-            snapshot.people[text(row.extension)] = {
-                site_uuid: row.site_uuid || null,
+            const holder = {
+                site_uuid: text(row.site_uuid) || null,
                 retention: readRetentionNode(asObject(settings.voicemail_pin).retention),
             };
+            if (snapshot.people[ext])
+                snapshot.contested[ext] = "two live people claim this extension";
+            snapshot.people[ext] = holder;
         });
     }
     catch (error) {
-        if (!missingTable(error))
-            snapshot.unreadable.push("people");
+        if (!noSuchTable(error))
+            snapshot.unreadable.push(unreadableReason("people", error));
     }
 
-    /* Per-mailbox holds. A new table; missing means no hold, exactly as the
-       company hold check already treats its own missing table. */
+    /* A live person and a live department on one extension — the C12 collision
+       case. Neither wins; the mailbox is held and the report says why. */
+    Object.keys(snapshot.people).forEach((ext) => {
+        if (snapshot.groups[ext])
+            snapshot.contested[ext] = "a live person and a live department claim this extension";
+    });
+
+    /* Per-mailbox holds. AUDIT D-3: a MISSING hold table is UNKNOWN, never "no
+       holds". Neither `voicemail_legal_holds` nor the pre-existing
+       `retention_policies` exists on 181 today, so the company-wide hold this
+       raises is the only honest answer until the migration in `migrations/` is
+       deployed. `legalHoldFor` in the sweep itself gets the same treatment. */
     try {
-        const rows = yield central.query("SELECT mailbox_extension, reason FROM voicemail_legal_holds WHERE company_uuid = :company_uuid AND released_at IS NULL", { replacements: { company_uuid: company.uuid }, type: QueryTypes.SELECT });
+        const rows = yield central.query("SELECT mailbox_extension, reason FROM voicemail_legal_holds WHERE company_uuid = :company_uuid AND released_at IS NULL ORDER BY mailbox_extension ASC", { replacements: { company_uuid: company.uuid }, type: QueryTypes.SELECT });
         rows.forEach((row) => {
             const ext = text(row.mailbox_extension);
             if (ext)
@@ -385,8 +558,9 @@ const loadCompanyRules = (company, db, central, companyPolicies, QueryTypes) => 
         });
     }
     catch (error) {
-        if (!missingTable(error))
-            snapshot.unreadable.push("mailbox holds");
+        snapshot.unreadable.push(noSuchTable(error)
+            ? "mailbox holds: voicemail_legal_holds has not been created yet, so no hold can be read"
+            : unreadableReason("mailbox holds", error));
     }
 
     return snapshot;

@@ -3293,6 +3293,112 @@ _recording_cache = {}
 _recording_cache_time = {}
 
 
+VM_EMAIL_SHAPE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+_vm_notify_cache = {}
+_vm_notify_cache_time = {}
+
+
+def company_voicemail_notify(db_name):
+    """The company's voicemail-email settings, or {} when there are none.
+
+    Same reserved record as the opening hours and the ring time. Any failure
+    returns nothing, which reads as "not switched on" - the safe direction for
+    this one, because the cost of a missed notification is an inconvenience and
+    the cost of mailing a voicemail to the wrong inbox is not.
+    """
+    if not db_name:
+        return {}
+    now = time.time()
+    if db_name in _vm_notify_cache and (now - _vm_notify_cache_time.get(db_name, 0)) < CALLING_RULES_CACHE_SECONDS:
+        return _vm_notify_cache[db_name]
+
+    notify = {}
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT settings FROM `%s`.user_template WHERE name = %%s LIMIT 1" % db_name,
+                (COMPANY_DEFAULT_TEMPLATE,),
+            )
+            row = cur.fetchone() or {}
+            notify = _as_object(_as_object(row.get("settings")).get("voicemail_notify"))
+    except Exception as e:
+        log("error", "voicemail notify lookup failed, treating as off: %s" % e)
+        return {}
+
+    _vm_notify_cache[db_name] = notify
+    _vm_notify_cache_time[db_name] = now
+    return notify
+
+
+def user_email(db_name, extension):
+    """The mailbox owner's own email address, or "" if they have none."""
+    if not db_name or not extension:
+        return ""
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT u.email
+                FROM users u
+                JOIN companies c ON c.uuid = u.company_uuid
+                WHERE c.db_name = %s AND u.extension = %s AND u.status = 'ACTIVE'
+                LIMIT 1
+            """, (db_name, extension))
+            row = cur.fetchone() or {}
+    except Exception as e:
+        log("error", "mailbox owner lookup failed, no voicemail email sent: %s" % e)
+        return ""
+    return str(row.get("email") or "").strip()
+
+
+def voicemail_notify_actions(db_name, target_ext):
+    """The channel variables that tell the recording script where to mail this
+    message, or [] when it should not mail anything.
+
+    Everything uncertain returns [] and no mail is sent. A voicemail that
+    silently reaches the wrong inbox cannot be taken back, so this is the one
+    place in the file where doing nothing is the safe answer rather than the
+    conservative one.
+    """
+    notify = company_voicemail_notify(db_name)
+    if not notify or notify.get("enabled") is not True:
+        return []
+
+    send_to = str(notify.get("send_to") or "person").strip().lower()
+    if send_to == "address":
+        address = str(notify.get("address") or "").strip()
+        if not address:
+            log("info", "voicemail email is on but no address is stored", extension=target_ext)
+            return []
+    else:
+        # `person` is the default for anything unrecognised: a target we do not
+        # know must not fall through to a fixed address nobody can see.
+        address = user_email(db_name, target_ext)
+        if not address:
+            log("info", "voicemail email is on but the mailbox owner has no address",
+                extension=target_ext)
+            return []
+
+    # A last shape check, deliberately the SAME pattern the portal validates
+    # with (`EMAIL_SHAPE` in company-voicemail.tsx). Two different opinions about
+    # what an address looks like is how a value saves on one side and is refused
+    # on the other. Not a full RFC 5322 check - no regex does that correctly -
+    # but it catches what people actually mistype, and an earlier "@" in address
+    # test let a bare "@" through.
+    if not VM_EMAIL_SHAPE.match(address):
+        log("warn", "voicemail email address does not look like one, not sending",
+            extension=target_ext)
+        return []
+
+    return [
+        {"application": "set", "data": "vm_notify_email=%s" % address},
+        {"application": "set", "data": "vm_notify_attach=%s"
+            % ("true" if notify.get("attach_audio") is True else "false")},
+    ]
+
+
 def company_recording_policy(db_name):
     """Whether this company records calls, and which direction.
 
@@ -4099,7 +4205,62 @@ def external_transfer_allowed(db_name):
         return True
 
 
-def build_user_dialplan(params, user, domain, transfer=False):
+# An outside caller transferred to a person goes through a loopback into the
+# `extension` transfer context. See patch_xfer_outside_caller_loopback.py.
+XFER_VIA_LOOPBACK = str(os.environ.get("MCM_XFER_VIA_LOOPBACK", "1")).lower() not in ("0", "false", "no")
+XFER_HOP_VARIABLE = "mcm_xfer_hop"
+
+
+def is_outside_leg(params):
+    """True only when the leg is known to be a carrier leg. Unknown -> False,
+    which keeps today's direct bridge."""
+    profile = str(params.get("variable_sofia_profile_name") or "").strip()
+    channel = str(params.get("Channel-Name") or params.get("variable_channel_name") or "").strip()
+    if profile:
+        return profile != "internal"
+    if channel.startswith("sofia/"):
+        return not channel.startswith("sofia/internal/")
+    return False
+
+
+def outside_caller_transfer_hop(params, extension, domain, company_uuid):
+    """Dialplan actions that hand an outside caller to `extension` through a
+    loopback, or None to keep today's direct bridge."""
+    if not XFER_VIA_LOOPBACK or not extension or not domain or not company_uuid:
+        return None
+    if str(params.get("variable_" + XFER_HOP_VARIABLE) or "").strip():
+        return None
+    if not is_outside_leg(params):
+        return None
+    legvars = ":".join([
+        "%s=1" % XFER_HOP_VARIABLE,
+        "sip_h_X-Domain=%s" % domain,
+        "company_uuid=%s" % company_uuid,
+        "origination_caller_id_number=%s" % _onnet_safe(params.get("Caller-Caller-ID-Number", "")),
+        "origination_caller_id_name=%s" % _onnet_safe(params.get("Caller-Caller-ID-Name", "")),
+    ])
+    return [
+        {"application": "set", "data": "hangup_after_bridge=true"},
+        {"application": "set", "data": "continue_on_fail=true"},
+        {"application": "bridge", "data": "[^^:%s]loopback/%s/extension" % (legvars, extension)},
+    ]
+
+
+def dialled_call_external_transfer_allowed(db_name):
+    """Whether this company allows a call IT DIALLED to be handed to an outside
+    number. Stored at company_calling_permissions.transfers.
+    allow_outbound_call_external. Fail-open when unset or unreadable, like
+    external_transfer_allowed - only an explicit false restricts."""
+    try:
+        transfers = _as_object(_as_object(company_section(db_name, "company_calling_permissions")).get("transfers"))
+        if "allow_outbound_call_external" in transfers:
+            return bool(transfers.get("allow_outbound_call_external"))
+        return True
+    except Exception:
+        return True
+
+
+def build_user_dialplan(params, user, domain, transfer=False, transfer_dialled=False):
     """`transfer` says this destination was reached by transferring a live
     call, so the leg being routed is the other party rather than the person
     who dialled. Everything about the routing is the same; what changes is
@@ -4248,6 +4409,16 @@ def build_user_dialplan(params, user, domain, transfer=False):
             log("info", "transfer" if transfer else "internal call",
                 src=caller_ext, dst=dest_clean, domain=domain)
             ring_seconds = company_ring_seconds(domain_to_dbname(domain), company_uuid)
+
+            # An outside caller cannot be bridged straight to a browser phone
+            # (fails at once, NORMAL_UNSPECIFIED); route them the way an inbound
+            # call to this person goes.
+            hop = outside_caller_transfer_hop(params, dest_clean, domain, company_uuid) if transfer else None
+            if hop:
+                log("info", "transfer of an outside caller, via loopback", dst=dest_clean,
+                    domain=domain, profile=params.get("variable_sofia_profile_name", ""))
+                return build_internal_xml(context, f"xfer-hop-{dest_clean}",
+                                          hop + transfer_fallback_actions(company_uuid, domain, dest_clean, ring_seconds))
 
             # A colleague dialling this person direct never consulted their
             # rules: person_call_plan ran on the inbound (DID) path and on
@@ -4450,6 +4621,18 @@ def build_user_dialplan(params, user, domain, transfer=False):
             {"application": "hangup", "data": "CALL_REJECTED"},
         ]
         return build_internal_xml(context, "xfer-blocked-%s" % dest, actions)
+
+    # The third transfer rule: a call WE dialled, handed on to an outside number.
+    # `transfer_dialled` comes from the dispatch, which knows because the moved
+    # leg still carries the agent's own username. Fail-open, like its siblings.
+    if transfer and transfer_dialled and not dialled_call_external_transfer_allowed(domain_to_dbname(domain)):
+        log("warn", "external transfer of a dialled call refused by company policy",
+            src=caller_ext, dst=dest, domain=domain)
+        actions = [
+            {"application": "set", "data": "call_blocked=dialled-call-external-transfer-not-allowed"},
+            {"application": "hangup", "data": "CALL_REJECTED"},
+        ]
+        return build_internal_xml(context, "xfer-blocked-dialled-%s" % dest, actions)
 
     # The international sub-switch: external transfers allowed, but not abroad.
     # "Abroad" is judged by the module's own international_refusal against the
@@ -5734,6 +5917,7 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
             # company's voicemail from another's on disk.
             {"application": "set", "data": f"accountcode={company_uuid}"},
             {"application": "set", "data": f"vm_target_extension={target_ext}"},
+        ] + voicemail_notify_actions(db_name, target_ext) + [
             {"application": "answer", "data": ""},
         # person_rules: the person's own greeting, if they saved one and it
         # can be fetched, played before the beep. Otherwise the beep alone,
@@ -6422,11 +6606,16 @@ class DialplanHandler(BaseHTTPRequestHandler):
             user = lookup_user(xfer_domain, username) if xfer_domain and username else None
             if not user and xfer_domain and username:
                 user = room_phone_user(xfer_domain, username)
+            # The moved leg names one of OUR people, so that person dialled this
+            # call. When it names nobody, the leg is an outside caller and the
+            # Referred-By fallback below finds the agent instead.
+            xfer_leg_is_ours = bool(user)
             if not user and ref_user and ref_domain:
                 xfer_domain = ref_domain
                 user = lookup_user(xfer_domain, ref_user) or room_phone_user(xfer_domain, ref_user)
             if user:
-                response = build_user_dialplan(params, user, xfer_domain, transfer=True)
+                response = build_user_dialplan(params, user, xfer_domain, transfer=True,
+                                               transfer_dialled=xfer_leg_is_ours)
             else:
                 log("warn", "transfer owner not found, the call cannot be routed",
                     user=strip_suffix(username), referred_by=ref_user, domain=xfer_domain)

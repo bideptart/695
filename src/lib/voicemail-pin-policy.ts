@@ -277,7 +277,7 @@ export const PIN_VALUE_LOCK_WORDING =
  * cannot compose tiers without that distinction: an office raising a silent
  * company to 6 is a different situation from an office overriding a deliberate 4,
  * and only the second needs an admin to be told. So this returns null, and the
- * floor is applied once, at the end, by `resolveRequiredPinLength`.
+ * floor is applied once, at the end, by the ONE cascade in voicemail-cascade.ts.
  */
 export const readStatedPinLength = (node: unknown): number | null => {
   const raw = asNode(asNode(node).voicemail).min_pin_length;
@@ -291,77 +291,22 @@ export const readStatedPinLength = (node: unknown): number | null => {
   return Math.max(PIN_LENGTH_FLOOR, Math.min(PIN_LENGTH_CEILING, rounded));
 };
 
-export interface RequiredPinLength {
-  /* The number to enforce. Never null: absent everything, it is the floor. */
-  length: number;
-  /* Which tier produced it, or 'none' when nobody stated anything and the floor
-     is standing in. A screen should say "the platform minimum" for 'none' and
-     "your company requires" / "this office requires" for the others. */
-  source: PolicyScope;
-  /* True when a tier stated a value that was NOT used, because a stricter tier
-     won. The screens show this so an admin who set 4 at the office and sees 6
-     enforced is told why rather than left to think the save failed. */
-  overridden: boolean;
-  companyStated: number | null;
-  officeStated: number | null;
-}
 
-/* STRICTEST WINS. The decision, and why, is in the header. Unified-specific.
+/* AUDIT D-1. `resolveRequiredPinLength` and `describeRequiredPinLength` stood
+ * here and implemented STRICTEST WINS — an office may only raise the company's
+ * floor. The spec's acceptance test 1 is "a company minimum of 6, an office
+ * exception of 4, and a person in that office is held to 4", which that rule
+ * cannot satisfy. Neither function had a consumer anywhere in `src/` outside
+ * its own test file, so the platform had two PIN rules and ran neither.
  *
- * Note what this deliberately does NOT do: it does not consult the lock. A
- * required value and a lock are independent instructions, and an office with no
- * lock may still raise the floor. Conflating them is the exact mistake
- * company-rule-flags.ts was written to undo one axis earlier.
+ * There is now ONE: nearest-wins, in `src/lib/voicemail-cascade.ts`
+ * (`resolvePinPolicyFor`) and its twin `resolvePinPolicy` in
+ * `backend-patches/c10-voicemail-levels/src/voicemailPinRules.js`. The sentence
+ * a screen shows is `describePinRequirement()` beside it.
+ *
+ * `resolvePinRule` above is NOT that rule and is not a second one: it resolves
+ * the LOCK over a ladder and says nothing about length. It stays.
  */
-export const resolveRequiredPinLength = (
-  companyPolicies: unknown,
-  officePolicies?: unknown,
-): RequiredPinLength => {
-  const companyStated = readStatedPinLength(companyPolicies);
-  const officeStated = readStatedPinLength(officePolicies);
-
-  if (companyStated === null && officeStated === null) {
-    return {
-      length: PIN_LENGTH_FLOOR,
-      source: 'none',
-      overridden: false,
-      companyStated,
-      officeStated,
-    };
-  }
-  if (companyStated === null) {
-    return { length: officeStated!, source: 'office', overridden: false, companyStated, officeStated };
-  }
-  if (officeStated === null) {
-    return { length: companyStated, source: 'company', overridden: false, companyStated, officeStated };
-  }
-  if (officeStated > companyStated) {
-    return { length: officeStated, source: 'office', overridden: true, companyStated, officeStated };
-  }
-  /* Equal counts as the company's: no office instruction was discarded, so
-     nothing needs explaining on screen. A LOWER office value is discarded and
-     does need explaining, which is what `overridden` carries. */
-  return {
-    length: companyStated,
-    source: 'company',
-    overridden: officeStated < companyStated,
-    companyStated,
-    officeStated,
-  };
-};
-
-export const describeRequiredPinLength = (required: RequiredPinLength): string => {
-  const base =
-    required.source === 'none'
-      ? `A PIN must be at least ${required.length} digits. That is the platform minimum; your company has not set its own.`
-      : required.source === 'office'
-        ? `This office requires a PIN of at least ${required.length} digits.`
-        : `Your company requires a PIN of at least ${required.length} digits.`;
-  if (!required.overridden) return base;
-  const discarded = required.source === 'office' ? required.companyStated : required.officeStated;
-  const discardedScope = required.source === 'office' ? 'company' : 'office';
-  return `${base} The ${discardedScope} setting of ${discarded} is not used, because the stricter rule applies.`;
-};
 
 /* ------------------------------------------------------------------ the DEFAULT
  *

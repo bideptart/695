@@ -220,6 +220,113 @@ is_("6 · CONTROL: a mailbox with nobody named lists nobody",
 is_("6 · a listener list of the wrong type is nobody, not a crash",
     group_mailbox.mailbox_listeners({"voicemail": {"listeners": "amara"}}), [])
 
+# ===== 7 · SPEC TEST 3, END TO END OVER THE ROW 181 ACTUALLY STORES =======
+#
+# AUDIT D-12. Sections 1-6 drive group_mailbox.py with a fixture, which is why
+# the audit could say "correct, and wired to a record that cannot feed it".
+# This section starts from the REAL forward_call_actions bytes of a live
+# department (tenant mcm_1789455782231, group "testing group", extension 7261,
+# read on 181 on 21 Sep 2026) and builds the record the way the patched
+# department_record builds it, so the writer, the storage and the reader are
+# tested against each other rather than each against its own idea.
+
+import copy as _copy  # noqa: E402
+import json as _json  # noqa: E402
+
+# Exactly as stored on 181 today. Note the failover: "My Voicemail", 1000 —
+# the ACCOUNT OWNER's mailbox. That is where this call lands today, and it is
+# the control the specification names.
+LIVE_ROW_TODAY = _json.loads("""
+{"media": {"hold": {"label": "Hold music - Bach Prelude", "value": "mcm-default-hold-bach-prelude.mp3", "enabled": true}},
+ "call_handling": {"timeout": 15, "failover": {"type": "VOICEMAIL", "label": "My Voicemail", "value": "1000"}, "call_waiting": true},
+ "ring_strategy": "ring_all", "transcription": true}
+""")
+
+ACCOUNT_OWNER_EXTENSION = "1000"
+
+
+def _record_from(forward_call_actions, site, extension="7261"):
+    """What department_record builds, patched. Same keys, same order of reads:
+    `settings` is the whole forward_call_actions blob and `voicemail` is read
+    off it; `site_uuid` is normalised out of the text `site` column."""
+    settings = forward_call_actions or {}
+    handling = settings.get("call_handling") or {}
+    failover = handling.get("failover") or {}
+    if isinstance(site, str) and site[:1] in "{[":
+        site = _json.loads(site)
+    site_uuid = (site or {}).get("value", "") if isinstance(site, dict) else str(site or "")
+    return {
+        "name": "testing group",
+        "extension": extension,
+        "site_uuid": site_uuid,
+        "extensions": [],  # nobody available: the case the test is about
+        "timeout": int(handling.get("timeout") or 0),
+        "failover": {"type": str(failover.get("type") or "").upper(),
+                     "value": str(failover.get("value") or "")},
+        "strategy": settings.get("ring_strategy") or "ring_all",
+        "call_waiting": handling.get("call_waiting") is not False,
+        # c14-switch-policy-parity edit 3, verbatim in behaviour.
+        "voicemail": settings.get("voicemail") or handling.get("voicemail") or {},
+    }
+
+
+# --- 7a · today: the department has no mailbox and the owner's is used ------
+
+today = _record_from(LIVE_ROW_TODAY, '{"label": "Head office", "value": "site-aaaa"}')
+is_("7 · today a live department carries NO voicemail block", today["voicemail"], {})
+is_("7 · so its own mailbox cannot fire",
+    group_mailbox.resolve_group_mailbox(today)["use"], False)
+is_("7 · CONTROL: and the caller goes to the ACCOUNT OWNER's mailbox instead",
+    today["failover"]["value"], ACCOUNT_OWNER_EXTENSION)
+
+# --- 7b · with the writer: ITS mailbox, ITS greeting ------------------------
+#
+# This blob is exactly what departmentMailboxPayload() in
+# src/lib/department-mailbox.ts emits; tests/department-mailbox-test.cjs pins
+# that shape from the other side.
+
+WRITTEN = _copy.deepcopy(LIVE_ROW_TODAY)
+WRITTEN["voicemail"] = {
+    "enabled": True,
+    "extension": "7261",
+    "greeting": {"enabled": True, "value": "testing-group.mp3", "label": "Testing group"},
+}
+
+after = _record_from(WRITTEN, '{"label": "Head office", "value": "site-aaaa"}')
+decision = group_mailbox.resolve_group_mailbox(after, None, {"voicemail": {"enabled": True, "value": "company.mp3"}})
+
+is_("7 · with a mailbox written, the department's own mailbox fires", decision["use"], True)
+is_("7 · the message is filed under the DEPARTMENT's extension", decision["extension"], "7261")
+ok("7 · CONTROL: not the account owner's",
+   decision["extension"] != ACCOUNT_OWNER_EXTENSION)
+is_("7 · and the greeting is the DEPARTMENT's own", decision["greeting"], "testing-group.mp3")
+is_("7 · sourced from the group, not the company", decision["source"], "group")
+ok("7 · CONTROL: the company greeting was available and was NOT chosen",
+   decision["greeting"] != "company.mp3")
+
+# --- 7c · the office rung, now that the record carries an office ------------
+#
+# AUDIT D-5. `site` is a text column holding {"label","value"}; the value is a
+# central sites.uuid. The record carries it, so an office greeting resolves.
+
+no_own_greeting = _copy.deepcopy(WRITTEN)
+no_own_greeting["voicemail"]["greeting"] = {"enabled": False, "value": "", "label": ""}
+office_record = _record_from(no_own_greeting, '{"label": "Head office", "value": "site-aaaa"}')
+is_("7 · the department's office identity reaches the record",
+    office_record["site_uuid"], "site-aaaa")
+office_decision = group_mailbox.resolve_group_mailbox(
+    office_record,
+    {"voicemail": {"enabled": True, "value": "head-office.mp3"}},
+    {"voicemail": {"enabled": True, "value": "company.mp3"}})
+is_("7 · with no greeting of its own it takes its OFFICE's", office_decision["greeting"], "head-office.mp3")
+is_("7 · and says so", office_decision["source"], "office")
+company_decision = group_mailbox.resolve_group_mailbox(
+    office_record, None, {"voicemail": {"enabled": True, "value": "company.mp3"}})
+is_("7 · CONTROL: with no office greeting it falls to the company's",
+    company_decision["greeting"], "company.mp3")
+is_("7 · a department with no office states none",
+    _record_from(WRITTEN, None)["site_uuid"], "")
+
 print("group-mailbox%s: %d passed, %d failed" % (" [MUTANT]" if MUTANT else "", passed, failed))
 if not MUTANT and failed:
     sys.exit(1)

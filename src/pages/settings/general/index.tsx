@@ -362,6 +362,7 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                   <VoicemailPinSettings
                     configured={voicemailPinConfigured}
                     minimumLength={companyPolicy.voicemailPinMinimum}
+                    requirement={companyPolicy.voicemailPinRequirement}
                     saving={savingVoicemailPin}
                     onSave={saveVoicemailPin}
                     blockedReason={loadFailed ? gate.reason : null}

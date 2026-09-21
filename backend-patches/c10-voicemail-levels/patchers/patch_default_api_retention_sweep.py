@@ -34,10 +34,12 @@ changes; the other is byte-for-byte the same decision.
 
 FAIL CLOSED, EVERYWHERE
 
-Anything unreadable becomes a company-wide hold for voicemails: a missing table
-contributes nothing, and a query that fails for any other reason holds. The
-existing comment on `legalHoldFor` is the rule this follows — "Deleting
-something under a hold is the one mistake this job must not make."
+Anything unreadable becomes a company-wide hold for voicemails. Since the audit
+(D-13, D-3) "unreadable" is much wider than it was: ONLY ER_NO_SUCH_TABLE on a
+RULE table is tolerated as "nothing set". An unknown column, a timeout, an
+access-denied, or a missing HOLD table all hold instead, and the reason is
+printed. The existing comment on `legalHoldFor` is the rule this follows —
+"Deleting something under a hold is the one mistake this job must not make."
 
 DRY RUN IS STILL THE DEFAULT, AND IS NOW USEFUL
 
@@ -50,8 +52,18 @@ WHAT THIS DOES NOT DO
 
 A contact centre's queue lives in MongoDB and is not read here, so a queue
 mailbox resolves at the office or company level until that reader is added.
-`ring_groups` (departments) and `users` (people) are read. This is stated in the
-module header too, not only here.
+`ring_groups` (departments) and `users` (people) ARE read — at the columns that
+exist. The first cut of this package selected `ring_groups.settings` and
+`ring_groups.site_uuid`, and NEITHER column exists in any of the 83 tenant
+schemas on 181 (AUDIT D-13). The department rung now reads
+`forward_call_actions` and `site`, both confirmed present in all 83. This is
+stated in the module header too, not only here.
+
+THE HOLD TABLES DO NOT EXIST YET. `retention_policies` and
+`voicemail_legal_holds` are absent from every schema on 181. Until
+`migrations/2026-09-21-voicemail-holds.sql` is deployed, this patch HOLDS every
+company's voicemails rather than purging them under a hold nobody can read. That
+is deliberate and it is what the dry-run report will say.
 
 SAFETY
 
@@ -105,12 +117,21 @@ NEW_POLICIES = '''    const policies = yield (0, exports.readCompanyPolicies)(db
     let c10Snapshot;
     try {
         c10Snapshot = yield voicemailRetentionRules_1.loadCompanyRules(company, db, database_1.sequelize, policies, sequelize_1.QueryTypes);
-        if (yield (0, exports.legalHoldFor)(company.uuid, "voicemails")) {
+        /* AUDIT D-3. The company hold is read through a VOICEMAIL-ONLY reader
+           that answers held / clear / unknown. `legalHoldFor` returns false when
+           retention_policies is missing, and that table exists in no schema on
+           181, so "no hold" there means "nobody could look". Call recordings
+           still take `legalHoldFor` exactly as they do today. */
+        const c10Hold = yield voicemailRetentionRules_1.companyHoldState(company, database_1.sequelize, sequelize_1.QueryTypes);
+        if (c10Hold.state === "unknown") {
+            c10Snapshot.unreadable.push(c10Hold.reason);
+        }
+        if (c10Hold.state === "held") {
             c10Snapshot.companyHold = { scope: "company", mailbox: null, reason: "company legal hold" };
         }
         else if (c10Snapshot.unreadable.length) {
-            console.error(`retentionSweep: [${company.db_name}] could not read ${c10Snapshot.unreadable.join(", ")}; holding voicemails.`);
-            c10Snapshot.companyHold = { scope: "company", mailbox: null, reason: "rules unreadable" };
+            console.error(`retentionSweep: [${company.db_name}] could not read ${c10Snapshot.unreadable.join("; ")}; holding voicemails.`);
+            c10Snapshot.companyHold = { scope: "company", mailbox: null, reason: `not purging, nothing read this in full: ${c10Snapshot.unreadable.join("; ")}` };
         }
     }
     catch (error) {

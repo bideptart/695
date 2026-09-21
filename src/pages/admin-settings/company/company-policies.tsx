@@ -27,6 +27,11 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
+import { legalHoldNote, readLegalHoldCapability } from '@/lib/voicemail-retention';
+import {
+  OFFICE_POLICY_CATALOG_QUERY_KEY,
+  fetchOfficePolicyCatalog,
+} from '@/lib/site-policy-api';
 
 /**
  * Company policies
@@ -362,6 +367,17 @@ const CompanyPolicies = () => {
   const [form, setForm] = useState<PoliciesForm>(DEFAULT_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [makingAudio, setMakingAudio] = useState(false);
+
+  /* AUDIT D-3. Whether a legal hold can be RECORDED at all. False while the
+     catalogue is loading and false if the request fails, because the safe
+     answer is always the one that does not promise a hold nothing can store. */
+  const { data: policyCatalog } = useQuery({
+    queryKey: OFFICE_POLICY_CATALOG_QUERY_KEY,
+    queryFn: fetchOfficePolicyCatalog,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const legalHoldAvailable = readLegalHoldCapability(policyCatalog);
 
   const {
     data: companyDefaultTemplate = null,
@@ -878,7 +894,10 @@ const CompanyPolicies = () => {
             title="Data retention"
             description="How long call recordings and voicemail messages are kept before deletion."
             status="active"
-            note="By default, content is kept indefinitely. If you choose a limit, a nightly cleanup permanently removes audio and transcripts after that period; the call stays in the log. Nothing is removed while a legal hold is set."
+            /* AUDIT D-3: the last sentence used to say a legal hold stops a
+               deletion. No hold table exists on this platform, so it stopped
+               nothing. Feature-detected, absent means not available. */
+            note={`By default, content is kept indefinitely. If you choose a limit, a nightly cleanup permanently removes audio and transcripts after that period; the call stays in the log. ${legalHoldNote(legalHoldAvailable)}`}
           >
             {renderRetention(
               'retention_recordings',
