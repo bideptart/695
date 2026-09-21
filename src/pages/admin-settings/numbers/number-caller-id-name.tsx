@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import {
   CALLER_ID_DISPLAY_CAVEAT,
+  CALLER_ID_NAME_PRECEDENCE,
   CALLER_ID_NAME_MAX,
   callerIdNameOrigin,
   checkCallerIdName,
@@ -147,6 +148,7 @@ const NumberCallerIdName: FC<NumberCallerIdNameProps> = ({ did }) => {
         className="mt-2 rounded-md border border-gray-200 bg-gray-50 p-2.5"
       >
         <p className="text-xs text-gray-700">{CALLER_ID_DISPLAY_CAVEAT}</p>
+          <p className="text-xs text-gray-700">{CALLER_ID_NAME_PRECEDENCE}</p>
       </div>
 
       {hasApi ? (

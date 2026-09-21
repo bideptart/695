@@ -1,7 +1,7 @@
 From 6f81f6c09c8b4ac3220f0f9acd0bbf3e38c8786d Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:18:11 +0000
-Subject: [PATCH 1/9] C12 structure setups: the schema, the two dry-run
+Subject: [PATCH 01/10] C12 structure setups: the schema, the two dry-run
  reports, and a rehearsal
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -751,8 +751,8 @@ index 0000000..6d82513
 From 864262076e6cd7b00909e36d90194ad18668e810 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:31:56 +0000
-Subject: [PATCH 2/9] C12: name the default-office guard column so C13's probe
- cannot find it
+Subject: [PATCH 02/10] C12: name the default-office guard column so C13's
+ probe cannot find it
 
 The hours-and-routing lane's call router looks for a company's default office
 by probing sites for is_default_office, then default_office, then is_default.
@@ -799,8 +799,8 @@ index 9058c75..13b78d7 100644
 From f83bb61a5423f5eed8b6e35e974f36e920a09d14 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:55:25 +0000
-Subject: [PATCH 3/9] C12: the extension index would have failed on 181 - move
- it onto a generated column
+Subject: [PATCH 03/10] C12: the extension index would have failed on 181 -
+ move it onto a generated column
 
 Measured on 104.194.8.181, live, read-only, 21 Sep 2026:
 
@@ -1060,7 +1060,8 @@ index 6d82513..4df890c 100644
 From ab86b7c592145ae5ffe53cc146436e58aba0c220 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:05:11 +0000
-Subject: [PATCH 4/9] C12 service half: the API behind the six structure setups
+Subject: [PATCH 04/10] C12 service half: the API behind the six structure
+ setups
 
 The decisions are not rewritten. src/lib/c12/ holds BYTE-IDENTICAL copies of the
 six modules the previous builder tested in the frontend repository; a twin-drift
@@ -4692,7 +4693,7 @@ index 0000000..7a16656
 From fc67b7dc077ea09e9ce6f1993312f047d2768c2b Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:22:57 +0000
-Subject: [PATCH 5/9] C12: IUser had no manager_uuid, so the release-reports
+Subject: [PATCH 05/10] C12: IUser had no manager_uuid, so the release-reports
  WHERE did not typecheck
 
 npx tsc --noEmit went from 48 errors to 46. The 46 that remain are pre-existing
@@ -4728,7 +4729,7 @@ index 045aff9..2342cb6 100644
 From a58ac02951ff284359d551a56617e07c6a15a196 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:34:26 +0000
-Subject: [PATCH 6/9] C12: one implementation for the repo build and the dist
+Subject: [PATCH 06/10] C12: one implementation for the repo build and the dist
  install
 
 The gates moved out of two live controllers and into middleware of their own,
@@ -5453,7 +5454,7 @@ index 30059bd..7ae513d 100644
 From 5b5aabd08e1c3abb2c3580c1ded064935a132c05 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 11:08:58 +0000
-Subject: [PATCH 7/9] C12: 409 where the world is in the way, 422 where the
+Subject: [PATCH 07/10] C12: 409 where the world is in the way, 422 where the
  value is
 
 BaseController.sendError sends 422 for everything. A screen cannot tell
@@ -5683,7 +5684,7 @@ index 5bbb417..2ea406a 100644
 From 09c150cdfe8f3a71cf2eaffc90ed2edc8086b084 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 14:25:57 +0000
-Subject: [PATCH 8/9] C12 audit fixes: the pre-flight answers the index's
+Subject: [PATCH 08/10] C12 audit fixes: the pre-flight answers the index's
  question, and a restore can refuse cleanly
 
 D2: scripts/c12-extension-collisions.js filtered deleted_at IS NULL and then
@@ -6035,7 +6036,7 @@ index 0000000..a25484b
 From 6e3bd26f39f4eefc807501dc1c194d025e1f9c7f Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 14:42:09 +0000
-Subject: [PATCH 9/9] C12: the extension-pool twin pointed at a package that
+Subject: [PATCH 09/10] C12: the extension-pool twin pointed at a package that
  does not exist, and argued for the plain index
 
 The byte-pinned comment said "0 duplicate pairs live, so the index can be added
@@ -6071,6 +6072,61 @@ index 247954a..874e9ee 100644
   *
   * RESERVED CODES — where the list comes from, honestly
   *
+-- 
+2.43.0
+
+
+From d43ed0ce7f4a20afbe8a94c58349860f66171ba2 Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 14:51:03 +0000
+Subject: [PATCH 10/10] C12: say which caller-ID name wins, once, for every
+ screen that can set one
+
+SPEC:191 calls the company name "always locked, nothing below may set it";
+SPEC:946 and PACK:521 require a number to override it, and the owner's own C12
+acceptance test is the override working. The override stays. CALLER_ID_NAME_PRECEDENCE
+is the one sentence that stops the three screens each describing the order
+differently: the office rule wins, then the number, then the company, then
+nothing. The frontend twin src/lib/caller-id-name.ts carries the identical bytes.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/lib/c12/callerIdName.ts | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/src/lib/c12/callerIdName.ts b/src/lib/c12/callerIdName.ts
+index 6a0e3e3..824ee8e 100644
+--- a/src/lib/c12/callerIdName.ts
++++ b/src/lib/c12/callerIdName.ts
+@@ -171,6 +171,28 @@ export const callerIdNameOrigin = (resolution: CallerIdNameResolution): string =
+   return 'No name is sent. Calls go out exactly as they do today.';
+ };
+ 
++/**
++ * WHICH SETTING WINS, said once, for every screen that can set a name.
++ *
++ * The spec has two answers in it. SPEC:191 calls the company caller-ID name
++ * Global and "always locked, nothing below may set it"; SPEC:946 and PACK:521
++ * require a number to override it, and the owner's own acceptance test for C12
++ * is the override working. The override is what is built, so this is the
++ * sentence that stops three screens each describing the order differently.
++ *
++ * The real order, top down, as the switch resolves it:
++ *   1. the OFFICE (location) caller-ID rule, when it is set to CUSTOM or to
++ *      withhold. C12 adds nothing when that rule has already decided
++ *      (c12_caller_id_name.py returns [] in both cases)
++ *   2. the NUMBER's own name
++ *   3. the COMPANY name
++ *   4. nothing - the call goes out exactly as it does today
++ */
++export const CALLER_ID_NAME_PRECEDENCE =
++  'If the office this call comes from has its own caller-ID rule, that rule wins '
++  + 'and nothing here changes the call. Otherwise the number\'s own name wins over '
++  + 'the company name, and the company name is used when the number has none.';
++
+ /**
+  * The sentence the screen must carry. Kept here so the office, company and
+  * number screens cannot each write a softer version of it.
 -- 
 2.43.0
 
