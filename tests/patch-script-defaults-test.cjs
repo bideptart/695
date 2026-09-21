@@ -67,4 +67,19 @@ for (const file of files) {
 assert.deepStrictEqual(failures, [], `these patch scripts still apply by default:\n  ${failures.join('\n  ')}`);
 
 assert.ok(fs.existsSync(path.join(root, 'backend-patches', 'patch-guard.sh')), 'the shared guard is missing');
+
+// A package copied alone to a host carries its own guard; every copy must equal the shared one.
+const guardBytes = fs.readFileSync(path.join(root, 'backend-patches', 'patch-guard.sh'));
+const copiesOf = (dir, out) => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) copiesOf(full, out);
+    else if (entry.name === 'patch-guard.sh' && dir !== path.join(root, 'backend-patches')) out.push(full);
+  }
+  return out;
+};
+const copies = copiesOf(path.join(root, 'backend-patches'), []);
+assert.ok(copies.some((c) => c.includes('account-people-truth')), 'account-people-truth is shipped alone and must bundle the guard');
+for (const copy of copies) assert.ok(fs.readFileSync(copy).equals(guardBytes), `${path.relative(root, copy)} has drifted from the shared guard`);
+
 console.log(`patch-script defaults: ${files.length} apply scripts dry-run with no flag (control: the known-bad fixture was flagged).`);
