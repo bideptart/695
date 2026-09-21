@@ -10,6 +10,7 @@ export const iconMap: Record<IconType, (typeof Icons)[keyof typeof Icons]> = {
   ChatLine: Icons.ChatLine,
   Cloud: Icons.Cloud,
   VerifiedCheck: Icons.VerifiedCheck,
+  Shield: Icons.Shield,
   CreateNewFolder: Icons.CreateNewFolder,
   PrinterMinimalisticLine: Icons.PrinterMinimalisticLine,
   Unread: Icons.Unread,

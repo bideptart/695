@@ -4510,6 +4510,16 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* ...except where the input sits inside a field wrapper that already shows
+   focus. Both admin search boxes are a bare input inside a pill: the pill
+   lights up on :focus-within (ground, border, ring) and then this outline drew
+   a SECOND indicator around the input itself - a hard-cornered rectangle
+   floating inside the rounded pill. One control, one focus ring, on the thing
+   that looks like the control. */
+.mcm-page .mcm-adminhome-search input:focus-visible,
+.mcm-page .mcm-adminnav-search input:focus-visible {
+  outline: none;
+}
 
 /* Pagination strip at the foot of Admin tables. */
 .mcm-admin .rounded-full {
@@ -4527,7 +4537,26 @@
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface-2);
-  color: var(--ink-3);
+  /* The mark inherits this. --ink-3 made it the darkest of the three search
+     marks on screen; the hub's sits in --ink-4. */
+  color: var(--ink-4);
+}
+/* The mark and the field are flex siblings, and the field takes the free space.
+   Nothing held the mark's size, so in a rail this narrow it was squeezed towards
+   nothing while its SVG carried on painting at 16px - which is the magnifier
+   sitting on top of the "S" of "Search admin". It keeps its size; the field
+   gives way instead, which it can, because it may shrink to nothing. */
+.mcm-admin .mcm-adminnav-search > svg,
+.mcm-page .mcm-adminhome-search > svg {
+  flex: none;
+}
+/* Weight, not size, was what made this mark shout. Its stroke rendered at
+   1.25px while every section mark below it in the same rail sits at 0.68 -
+   nearly double, so the smallest icon on the rail was also the boldest. The
+   path carries stroke-width 1.66667 against a 20-unit viewBox; 0.9 against the
+   same box renders at 0.675px and puts it in line with its neighbours. */
+.mcm-admin .mcm-adminnav-search > svg path {
+  stroke-width: 0.9;
 }
 .mcm-admin .mcm-adminnav-search input {
   flex: 1;
@@ -5288,6 +5317,19 @@
   display: flex;
   align-items: center;
 }
+/* Recently used sits in the grid now rather than behind a tab, so it needs to
+   read as a shortcut rather than as a thirteenth area: its mark is the accent
+   colour, and its Clear sits where the areas carry nothing. */
+.mcm-admincard--recent .mcm-admincard-icon {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.mcm-admincard-h .mcm-adminhome-clear {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
 .mcm-adminhome-clear {
   margin-left: auto;
   padding: 0 10px;
@@ -5506,6 +5548,12 @@
 }
 .mcm-setcard-ht {
   min-width: 0;
+  /* The header is space-between, so with nothing on the right a card threw its
+     icon to one edge and its own title to the other - 600px apart on the
+     Blocked page. `.cs-section` fixed this for the settings panels only; the
+     cause is the header itself, so it belongs here. Anything in the aside is
+     still pushed to the right edge, exactly as before. */
+  flex: 1;
 }
 .mcm-setcard-h h3 {
   margin: 0;
@@ -5883,7 +5931,7 @@
    pagination pinned under it and the page itself frozen. The page scrolls now
    and the table is simply as tall as its rows; the column headings stay put on
    the way down, which is the one thing the inner box was doing for us. */
-.mcm-page:has(.contacts-body) {
+.mcm-page:not(.mcm-leads):has(.contacts-body) {
   height: auto !important;
   min-height: 100%;
   overflow-y: auto !important;
@@ -5892,8 +5940,8 @@
    full-height column, which is what pinned the card to the viewport and left
    the rows to scroll inside it. They size to their content now, so the column
    grows and the page is the thing that scrolls. */
-.mcm-page:has(.contacts-body) > div,
-.mcm-page:has(.contacts-body) > div > div {
+.mcm-page:not(.mcm-leads):has(.contacts-body) > div,
+.mcm-page:not(.mcm-leads):has(.contacts-body) > div > div {
   min-height: 0;
   flex: 0 0 auto;
 }
@@ -5946,7 +5994,11 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--ink-3);
+  /* Both labels read in the page's own ink. The white pill, the shadow and the
+     heavier weight already say which one is on, so colour does not have to -
+     and a grey label next to a blue one read as disabled rather than simply
+     not-selected. */
+  color: var(--ink);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -5959,7 +6011,7 @@
 }
 .mcm-page .contacts-viewtabs button.is-on {
   background: var(--surface);
-  color: var(--primary, #1d4ed8);
+  color: var(--ink);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }

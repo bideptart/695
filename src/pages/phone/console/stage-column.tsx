@@ -9,8 +9,6 @@ import DialpadConferenceMembersList from '@/components/dialpad/components/dialpa
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
 import { useDialpadCallerIdOptions } from '@/hooks/use-dialpad-caller-id-options';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
-import { useTransferPermissions } from '@/hooks/use-transfer-permissions';
-import { useGetDepartment, useGetIVR, useGetQueueList } from '@/hooks/common';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -355,177 +353,38 @@ const EnrichmentTicker = ({
 
 /* --------------------------------------------------------------- transfer ---- */
 
-/* ---------------------------------------------------------------- transfer ----
-   One picker over every place a live call can be sent.
-
-   Until 21 Sep 2026 this offered people with an extension (capped at six) and a
-   typed number, which meant the most ordinary transfer in any phone system -
-   "putting you through to sales" - could not be done at all. Departments, call
-   queues and menus each carry an `extension` of their own, so sending a call to
-   a team is the same REFER that already works for a person; only the picker was
-   missing.
-
-   Permissions: the overlay dialler has always checked the company's transfer
-   rules here and this screen never did, so the same agent was warned on one
-   screen and not on the other. It checks now. Read the header of
-   use-transfer-permissions.ts before trusting it for anything: it runs in the
-   browser, the REFER leaves over SIP whatever it decides, and the gate that
-   actually stops toll fraud has to live in the switch. This stops honest
-   mistakes and makes the admin's setting visible. It is not enforcement. */
-
-type TransferTargetKind = 'person' | 'department' | 'queue' | 'menu';
-
-const TRANSFER_KIND_LABEL: Record<TransferTargetKind, string> = {
-  person: 'Person',
-  department: 'Department',
-  queue: 'Contact centre',
-  menu: 'Menu',
-};
-
-/* People first, because they are the common case. Menus last: dropping a live
-   caller back into a recorded menu is rare and usually a mistake. */
-const TRANSFER_KIND_ORDER: TransferTargetKind[] = ['person', 'department', 'queue', 'menu'];
-
-type TransferTarget = {
-  kind: TransferTargetKind;
-  name: string;
-  extension: string;
-  meta: string;
-};
-
-/* A row is only a usable target if it has an extension to send the call to.
-   Rows without one are dropped rather than shown as something that cannot be
-   pressed - an offered destination that fails is worse than one that is absent. */
-const toTransferTargets = (
-  rows: any[],
-  kind: TransferTargetKind,
-  nameOf: (row: any) => string,
-  metaOf: (row: any) => string,
-): TransferTarget[] =>
-  (Array.isArray(rows) ? rows : [])
-    .map((row: any) => ({
-      kind,
-      name: (nameOf(row) || '').trim(),
-      extension: String(row?.extension ?? '').trim(),
-      meta: metaOf(row) || '',
-    }))
-    .filter((target) => target.extension && target.name);
-
 const TransferPanel = ({
   conference,
-  direction,
   onClose,
   onTransfer,
 }: {
   conference: boolean;
-  /* 'inbound' | 'outbound' - the company can permit transferring a call that
-     came in while refusing to hand on one we dialled out, so the check needs to
-     know which this is. */
-  direction?: string;
   onClose: () => void;
   onTransfer: (target: string, type: 'speak_first' | 'transfer_now') => void;
 }) => {
   const { users } = useUsersDirectory();
-  const transferPermissions = useTransferPermissions();
   const [query, setQuery] = useState('');
 
-  /* Only fetched while this panel is open, and served from the same react-query
-     keys the admin screens use, so an open panel costs no extra request when
-     those pages have already loaded. Teams are never offered in conference mode:
-     dialling a queue into a live conference rings a whole team into it. */
-  const teamsEnabled = !conference;
-  const { data: departments = [] } = useGetDepartment({
-    page: 1,
-    limit: 200,
-    filters: [],
-    search: '',
-    isEnabled: teamsEnabled,
-  });
-  const { data: queues = [] } = useGetQueueList({ filters: [], search: '' });
-  const { data: menus = [] } = useGetIVR();
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = (users || []).map((u: any) => ({
+      name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'User',
+      extension: String(u?.extension || u?.user_info?.extension || '').trim(),
+      role: u?.role || u?.department_name || 'Extension',
+    }));
+    const withExt = list.filter((u: any) => u.extension);
+    if (!q) return withExt.slice(0, 6);
+    return withExt
+      .filter((u: any) => `${u.name} ${u.extension} ${u.role}`.toLowerCase().includes(q))
+      .slice(0, 8);
+  }, [users, query]);
 
-  const allTargets = useMemo<TransferTarget[]>(() => {
-    const people = toTransferTargets(
-      (users || []).map((u: any) => ({
-        ...u,
-        extension: u?.extension || u?.user_info?.extension,
-      })),
-      'person',
-      (u: any) => `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'User',
-      (u: any) => u?.role || u?.department_name || '',
-    );
-    if (!teamsEnabled) return people;
-    return [
-      ...people,
-      ...toTransferTargets(departments, 'department', (d: any) => d?.name, () => ''),
-      ...toTransferTargets(queues, 'queue', (q: any) => q?.name, () => ''),
-      ...toTransferTargets(menus, 'menu', (m: any) => m?.name, () => ''),
-    ];
-  }, [users, departments, queues, menus, teamsEnabled]);
-
-  const trimmedQuery = query.trim();
-
-  /* Grouped rather than one flat list, because "Sales" can be a person, a
-     department and a queue at once and the agent has to be able to tell which
-     one they are about to send a live caller to. */
-  const grouped = useMemo(() => {
-    const q = trimmedQuery.toLowerCase();
-    const matched = q
-      ? allTargets.filter((t) =>
-          `${t.name} ${t.extension} ${t.meta}`.toLowerCase().includes(q),
-        )
-      : allTargets;
-    return TRANSFER_KIND_ORDER.map((kind) => ({
-      kind,
-      /* Capped per group, not overall, so eight people can never push every
-         department off the end of the list. */
-      items: matched.filter((t) => t.kind === kind).slice(0, q ? 8 : 4),
-    })).filter((group) => group.items.length);
-  }, [allTargets, trimmedQuery]);
-
-  const target = trimmedQuery;
+  const target = query.trim();
   const isRawNumber = /^[+0-9*#]{2,}$/.test(target);
-  /* An extension is internal and never leaves the company, so the external
-     transfer rules do not apply to it. Anything longer is treated as external
-     and checked. */
-  const isInternalExtension = /^\d{3,6}$/.test(target);
-  const selectedTarget = useMemo(
-    () => allTargets.find((t) => t.extension === target) || null,
-    [allTargets, target],
-  );
-
-  /* Re-read on every render rather than cached in state: the answer depends on
-     the number currently typed, and a stale "allowed" is the dangerous one. */
-  const permissionCheck =
-    target && !isInternalExtension && isRawNumber
-      ? transferPermissions.canTransferTo(target, { direction })
-      : null;
-  const blockedReason = permissionCheck && !permissionCheck.allowed ? permissionCheck.reason : null;
-  const canSend = Boolean(target) && !blockedReason;
-
-  /* Offered when we know the destination is a person: a department, a queue or a
-     menu has no personal mailbox to leave the caller in - that is the team
-     mailbox this platform does not have yet, so it is not offered rather than
-     silently sending the caller somewhere else. */
-  const canSendToVoicemail =
-    !conference &&
-    Boolean(target) &&
-    isInternalExtension &&
-    (!selectedTarget || selectedTarget.kind === 'person');
-
-  const send = (type: 'speak_first' | 'transfer_now') => {
-    if (!target) return;
-    /* Checked again at the moment of the press, not only when the button
-       rendered - the typed number can change under a rendered button. */
-    if (!isInternalExtension && isRawNumber) {
-      const check = transferPermissions.canTransferTo(target, { direction });
-      if (!check.allowed) {
-        toast.error(check.reason || 'This transfer is not allowed.');
-        return;
-      }
-    }
-    onTransfer(target, type);
-  };
+  /* A plain 3-5 digit extension can be sent straight to that person's mailbox
+     with the *99 feature code, instead of ringing them first. Only offered for
+     an internal extension and never in conference mode. */
+  const isExtension = /^\d{3,5}$/.test(target);
 
   return (
     <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -541,83 +400,43 @@ const TransferPanel = ({
       <div className="search-mini">
         <Ic n="search" size={13} />
         <input
-          placeholder={
-            conference
-              ? 'Search people, or type a number…'
-              : 'Search people, departments, contact centres, or type a number…'
-          }
+          placeholder="Search extensions, or type a number…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
       <div className="dres">
-        {grouped.map((group) => (
-          <div key={group.kind}>
-            <div
-              style={{
-                fontSize: 10,
-                textTransform: 'uppercase',
-                letterSpacing: '.06em',
-                color: 'var(--ink-4)',
-                padding: '6px 10px 2px',
-              }}
-            >
-              {TRANSFER_KIND_LABEL[group.kind]}
-            </div>
-            {group.items.map((item) => (
-              <button
-                type="button"
-                className="dres-row"
-                key={`${item.kind}-${item.extension}`}
-                onClick={() => setQuery(item.extension)}
-              >
-                <span className="dres-av">{initialsOf(item.name)}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span className="dres-n" style={{ display: 'block' }}>
-                    {item.name}
-                  </span>
-                  <span className="dres-m">
-                    {item.meta ? `${item.meta} · ` : ''}
-                    {TRANSFER_KIND_LABEL[item.kind]} ·{' '}
-                    <span className="num">ext {item.extension}</span>
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
+        {results.map((r: any) => (
+          <button
+            type="button"
+            className="dres-row"
+            key={r.extension}
+            onClick={() => setQuery(r.extension)}
+          >
+            <span className="dres-av">{initialsOf(r.name)}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="dres-n" style={{ display: 'block' }}>
+                {r.name}
+              </span>
+              <span className="dres-m">
+                {r.role} · <span className="num">ext {r.extension}</span>
+              </span>
+            </span>
+          </button>
         ))}
-        {!grouped.length && !isRawNumber ? (
+        {!results.length && !isRawNumber ? (
           <div style={{ fontSize: 12, color: 'var(--ink-4)', padding: '6px 10px' }}>
-            Nothing matches. Type a full number to transfer outside the company.
+            No matching extension. Type a full number to transfer externally.
           </div>
         ) : null}
       </div>
-
-      {/* Under the buttons rather than only disabling them: an agent who is not
-          allowed to make this transfer needs to know why, mid-call, without
-          having to ask anyone. */}
-      {blockedReason ? (
-        <div
-          style={{
-            fontSize: 12,
-            color: 'var(--danger, #b42318)',
-            background: 'var(--danger-bg, #fef3f2)',
-            borderRadius: 8,
-            padding: '6px 10px',
-          }}
-        >
-          {blockedReason}
-        </div>
-      ) : null}
-
       <div style={{ display: 'flex', gap: 8 }}>
         <button
           type="button"
           className="btn ghost"
           style={{ flex: 1 }}
-          disabled={!canSend}
-          title={blockedReason || undefined}
-          onClick={() => send('transfer_now')}
+          disabled={!target}
+          onClick={() => onTransfer(target, 'transfer_now')}
         >
           <Ic n="transfer" />
           {conference ? 'Add now' : 'Transfer now'}
@@ -626,15 +445,14 @@ const TransferPanel = ({
           type="button"
           className="btn primary"
           style={{ flex: 1 }}
-          disabled={!canSend}
-          title={blockedReason || undefined}
-          onClick={() => send('speak_first')}
+          disabled={!target}
+          onClick={() => onTransfer(target, 'speak_first')}
         >
           <Ic n="headset" />
           Ask first
         </button>
       </div>
-      {canSendToVoicemail ? (
+      {!conference && isExtension ? (
         <button
           type="button"
           className="btn ghost"
@@ -1410,51 +1228,6 @@ const StageColumn = ({
                 <Ic n="transfer" />
                 Complete transfer
               </button>
-              {/* The third way out of a consult. The reference platforms all
-                  offer exactly three - complete it, put the caller in the
-                  recipient's voicemail, or drop back to the caller - and this
-                  screen offered only the first and the last until 21 Sep 2026.
-
-                  Order matters and is the whole difficulty. handleTransfer acts
-                  on whichever session is ACTIVE, and during a consult that is
-                  the colleague's leg, not the caller's. So the consult is ended
-                  and the caller taken off hold first, and only then is the
-                  caller sent to the mailbox. The wait is for the session states
-                  to settle between those two steps.
-
-                  UNVERIFIED on a real call at the time of writing. It must be
-                  proven on 181 before anyone relies on it: the failure mode of
-                  getting this wrong is a dropped caller, not an error message. */}
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={!/^\d{3,6}$/.test(dialpad.activeSpeakFirstTarget || '')}
-                title={
-                  /^\d{3,6}$/.test(dialpad.activeSpeakFirstTarget || '')
-                    ? "Put the caller into this person's voicemail"
-                    : 'Only an internal extension has a mailbox to leave the caller in'
-                }
-                onClick={() => {
-                  const target = dialpad.activeSpeakFirstTarget || '';
-                  if (!/^\d{3,6}$/.test(target)) return;
-                  const live = Object.values(dialpad.sessions || {}).filter(
-                    (s) => !isTerminalSession(s),
-                  );
-                  const consult = live.find(
-                    (s) => s.remoteNumber === target || (s.extension || '') === target,
-                  );
-                  const held = live.find((s) => s !== consult && s.isOnHold);
-                  if (consult) dialpad.endCall(consult.id);
-                  if (held) dialpad.unholdCall(held.id);
-                  window.setTimeout(() => {
-                    dialpad.handleTransfer('transfer_now', '*99' + target);
-                  }, 600);
-                  toast.info('Sending the caller to voicemail.');
-                }}
-              >
-                <Ic n="transfer" />
-                Caller to voicemail
-              </button>
               <button
                 type="button"
                 className="btn ghost"
@@ -1544,7 +1317,6 @@ const StageColumn = ({
 
         {transfer ? (
           <TransferPanel
-            direction={(session as any)?.direction}
             conference={transfer.conference}
             onClose={() => setTransfer(null)}
             onTransfer={(target, type) => {
