@@ -9,7 +9,14 @@ release and nothing here is deployed.
 | `bundles/metering-main.bundle` | new repo `metering`, branch `main` (full) | PA-4 |
 | `bundles/default-api-admin-gate.bundle` | `security/platform-admin-gate-20260921` on top of default-api `origin/main` | PA-2 |
 | `bundles/call-manager-api-enforcement.bundle` | `build/service-state-enforcement-20260921` on top of `main` | PA-3 |
+| `bundles/dialplan-router-main.bundle` | new repo `dialplan-router`, branch `main` (full): the Python router that actually runs on 181, byte-identical first commit, then emergency-first and admission | PA-3b |
 | `bundles/fs-xml-api-enforcement.bundle` | `build/service-state-enforcement-20260921` on top of its base | PA-3 |
 
 Restore: `git fetch <bundle> <branch>:<branch>` inside a clone of the repo
 (`git clone <bundle>` for `metering`). Verify first with `git bundle verify`.
+
+`pa3-delivery/` holds the deploy order, per-component deploy notes and the outstanding list for the switch lanes.
+
+## Security sightings recorded while backing up
+
+- `dialplan-router` `running/call_waiting.py` and `running/mwi.py` hard-code the FreeSWITCH event-socket password, and it is the factory default. Host is `127.0.0.1` only. Seen in the live copy from `reliablesite` (104.194.8.181), 21 Sep. Change it and move it to the environment as part of S6.
