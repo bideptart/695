@@ -341,6 +341,22 @@ because those only appear once a call is connected.
 | 7.2.7 | **The console does not check transfer permissions at all.** `useTransferPermissions` / `canTransferTo` appears **0 times** in `src/pages/phone/console/`. Control: `handleTransfer` appears **2** times in the same directory, so the search works; and the overlay calls `canTransferTo` twice (`dialpad-transfer-list.tsx:218, 255`) | grepped 21 Sep, 215 |
 | 7.2.8 | **And the check it skips was never enforcement anyway.** The hook's own header says so: *"This hook runs in the browser ... the REFER goes out over SIP from `handleTransfer` and the switch accepts it whatever this file thinks ... The gate that actually stops toll fraud has to live in the call switch."* | `src/hooks/use-transfer-permissions.ts:16-31` |
 
+### 7.3 Correction — 7.2.1 to 7.2.3 are the OVERLAY only
+
+An earlier draft of this document sent V11 at the console. **That was wrong, and the console is
+already right.** Re-read on 21 September:
+
+- The console's control bar renders Mute, Hold, Transfer, Add, Merge, Keypad, Record, Park and
+  Speaker **on every render**, and disables what does not apply **with a reason in the title**
+  (`Merge` → *"Needs a second call to merge"*). It does not hide anything.
+- Count of the `'hidden'` class in `src/pages/phone/console/stage-column.tsx`: **0**.
+  **Control:** the same count in `src/components/dialpad/components/dialpad-connected-screen.tsx`
+  is **6**, so the search finds it where it exists.
+
+So the reflow problem is the **overlay's**, and if V10 resolves in the console's favour, most of V11
+disappears with it. This is the fourth time on this project that a defect was recorded against the
+wrong file — the lesson each time is the same: name the file, and run the control.
+
 **7.2.7 and 7.2.8 together are the security item in this section.** An admin who unticks "allow
 transfers outside the company" is warned on one screen, not warned on the other, and protected on
 neither. DIDs are genuinely billed on this platform — 11 nightly — so the money is real.
@@ -426,7 +442,7 @@ that restores FreeSWITCH without Kamailio produces a switch no phone can reach.*
 | **~2.3% of recordings strand locally and never upload** | `docs/RECORDING-UPLOAD-DIAGNOSIS-2026-09-18.md` |
 
 `P0-11`, `P0-12` and `P0-13` were marked **WONTFIX by the owner** while this was a staging platform.
-**Launching reverses that.** Confirm it with the owner on day one — it is a judgement call, not a task.
+**Launching reverses that.** Confirm it with the owner before this lane starts — it is a judgement call, not a task.
 
 ### 10.3 What this means for calls specifically
 
@@ -446,7 +462,8 @@ Three things follow from §10.1 that the general backup brief does not say, and 
 # PART 3 — THE WORK
 
 Sixteen items in three lanes. **V1–V9 in `PART-07-pbx-webrtc.md` are unchanged and still come first** —
-V1 in particular, because two fixes are already deployed and unproven and proving them costs hours.
+V1 in particular, because two fixes are already deployed and unproven, and proving them is cheap next to
+rebuilding anything.
 
 Each item is finished when **its test passes with its control** — not when the code is written, not
 when it is pushed. **Nobody deploys.** The owner's developer performs every deploy.
@@ -457,12 +474,11 @@ when it is pushed. **Nobody deploys.** The owner's developer performs every depl
 |---|---|---|---|
 | **A** | In-call controls — transfer and add a person | **The UI engineer** owns it; **the FreeSWITCH / Kamailio developer** owns the switch half of V12, V13 and V15 | Yes, after V10 |
 | **B** | Company voicemail | **The FreeSWITCH / Kamailio developer** owns the mailbox and the switch path; the full-stack team owns the screens | Yes |
-| **C** | Staying up | **The infrastructure person** — overlaps Part 2's team, coordinate on day one or they will collide | Yes, and should start on day one |
+| **C** | Staying up | **The infrastructure person** — overlaps Part 2's team, coordinate before starting or they will collide | Yes, and should start first |
 
-**This was more work than the original two VoIP engineers could do by 1 October, which is why the
-owner is adding three people.** With four, the three lanes run in parallel and the day plan in §11
-holds. If any of the three does not arrive, cut in the order in §12 — do not spread four lanes of work
-across two people and hope.
+**This was more work than the original two VoIP engineers could carry, which is why the owner is
+adding three people.** With four, the three lanes run in parallel. If any of the three does not
+arrive, cut in the order in §12 — do not spread four lanes of work across two people and hope.
 
 ---
 
@@ -476,10 +492,10 @@ other cannot. Every item below would otherwise be built twice, and the two copie
 
 **Build.** A written decision, one page, agreed with the owner. My recommendation: **the unified
 console is the product** — and on 21 September the owner pointed at `/phone`, which is the console, so
-treat that as the working answer and confirm it in writing on day two. It is also the better screen on
-the evidence: because the newer work (park, the consult bar, the voicemail workflow) is
-already there — and the overlay is reduced to a **call-status strip with answer, hangup, mute and a
-button that opens the console.** Do not delete the overlay: it is mounted in `auth-layout.tsx:193` and
+treat that as the working answer and confirm it in writing before Lane A starts. It is also the better screen on
+the evidence: the newer work — call park, the consult bar, the voicemail workflow — is already there.
+The overlay is then reduced to a **call-status strip with answer, hangup, mute and a button that opens
+the console.** Do not delete the overlay: it is mounted in `auth-layout.tsx:193` and
 in the CRM and HubSpot widgets, so removing it removes calling from those embeds.
 
 **Where.** `src/layout/auth-layout.tsx`, `src/components/dialpad/`, `src/pages/phone/console/`.
@@ -490,10 +506,16 @@ whole console directory — after this item, the count is equal on both paths, w
 
 ---
 
-### A · V11 · The control bar stops moving
+### A · V11 · The control bar stops moving · **the overlay only — read §7.3 first**
 
 **Problem.** Controls are hidden and swapped as the call changes state (§7.2.1–7.2.3). Five labels
 cover two ideas. Hangup is a tile in the same grid as Notes.
+
+**Scope correction (§7.3).** This is true of the **overlay** and **not** of the console, which
+already renders every control on every render and disables what does not apply with a reason.
+**If V10 makes the console the product, this item reduces to cutting the overlay down to a status
+strip and most of the work below does not need doing at all.** Do not rebuild the console's control
+bar — it is already the thing this item asks for.
 
 **Build.**
 1. **A fixed control bar**: Hold · Mute · **Transfer** · **Add** · Keypad · Record · More. The same
@@ -503,10 +525,10 @@ cover two ideas. Hangup is a tile in the same grid as Notes.
 3. **Hangup leaves the grid** — its own full-width control, the only red thing on the screen.
 4. Both `Add Call` and `Add User` collapse into one **Add**.
 
-**Where.** `src/pages/phone/console/stage-column.tsx`; the reduced overlay from V10.
+**Where.** `src/components/dialpad/components/dialpad-connected-screen.tsx` — **not** the console.
 
-**Test.** Record one screen capture of a call that goes: connected → second call → conference →
-back to one call. **No control changes position or disappears at any point.** *Control: the same
+**Test.** Record one screen capture of a call on the overlay that goes: connected → second call →
+conference → back to one call. **No control changes position or disappears at any point.** *Control: the same
 recording made today shows Transfer and Add Call vanishing at the second call, and Hold vanishing at
 the conference.*
 
@@ -801,40 +823,56 @@ this is the voice-specific half, and it is the one that fails first and most vis
 
 ---
 
-## 11. The day plan
+## 11. The order of work
 
-Assumes all four people (§Part 3 lane table). If one does not arrive, see §12.
+**No dates and no day numbers here on purpose.** What matters is the order and what gates what, not a
+calendar somebody has to defend. Work down this list; anything in the same band can run at the same
+time.
 
-| Day | Lane A | Lane B | Lane C |
-|---|---|---|---|
-| **1** | **V1 first** (from the original brief) | read the board rows; V16 design | **V21** — the owner conversation, and **V22** starts the same day |
-| **2** | **V10** — the screen decision, with the owner | V16 build | V22 finishes; V23 written |
-| **3–4** | V11, V13 | V16 build; V18 review | V23 tested; V25 |
-| **5** | **V2, V3, V7** (original brief) · V11 done | V18 done | V25 done |
-| **6–7** | V12, V14 | V17 | V24 |
-| **8–9** | V15 · V4, V5 (original brief) | V19, V20 | contingency, and the Part 2 restore rehearsal |
+**Band 1 — before anything else in the lane.**
 
-**Must land by day 5:** V1, V2, V3, V7 (unchanged), plus **V10, V21, V22**. Those three cost hours and
-remove the largest risks in this document.
+| Lane | Item | Why it is first |
+|---|---|---|
+| — | **V1** (original brief) | Two fixes are deployed and unproven. Proving them is cheaper than anything else here |
+| A | **V10** | Decides which screen is the product. Everything else in Lane A would otherwise be built twice |
+| C | **V21** | The RTO and RPO numbers size every other item in Lane C |
+| C | **V22** | The switch config exists on one disk. Until it is in git, every other item is built over a hole |
 
-**Must land by day 9:** V11, V13, V16, V18, V23, V25, plus V4, V5, V9.
+**Band 2 — the substance.**
 
-**Can slip:** V6, V12, V14, V15, V17, V19, V20, V24.
+| Lane | Items |
+|---|---|
+| A | V11 *(overlay only — see the note in V11)*, **V13** |
+| B | **V16**, then **V18** |
+| C | **V23**, **V25** |
+| — | V2, V3, V7 from the original brief |
+
+**Band 3 — completes the parity, none of it gates anything else.**
+
+| Lane | Items |
+|---|---|
+| A | V12, V14, V15 |
+| B | V17, V19, V20 |
+| C | V24 |
+| — | V4, V5, V9 from the original brief. V6 is investigation |
+
+**The rule that replaces a schedule:** an item moves out of a band when **its test passes with its
+control**, not when somebody says it is done, and not because a date arrived.
 
 ## 12. Contingency — what to cut if a role is not filled
 
 **The owner confirmed all four roles on 21 September, so this section is a fallback, not the plan.**
-If the UI engineer or the infrastructure person does not start in time, cut in this order rather than
-asking the remaining people to cover every lane:
+If the UI engineer or the infrastructure person is not available, cut in this order rather than asking
+the remaining people to cover every lane:
 
-1. **Keep** V10, V13, V21, V22 whatever happens. V10 costs a day and stops the work doubling; V13 is
-   real money; V21 costs an afternoon; V22 is the thing that stops a bad night becoming a lost platform.
+1. **Keep** V10, V13, V21, V22 whatever happens. V10 stops the work doubling; V13 is real money; V21
+   is one conversation; V22 is the thing that stops a bad night becoming a lost platform.
 2. **Keep** V16 and V18. V16 is the actual substance of the owner's voicemail report, and V18 is one
    missing hop with the patch already written.
 3. **Cut to phase two:** V12, V14, V15, V17, V19, V20, V24. Say no and put them in phase two.
 4. **V11 is the judgement call.** It is the item that makes the screen feel different, which is what the
-   owner asked for — but it is a week of UI work and it is not a call-carrying defect. If there is no
-   UI engineer, it moves.
+   owner asked for — but it is the largest piece of UI work here and it is not a call-carrying
+   defect. If there is no UI engineer, it moves.
 
 ## 13. What this team must NOT do
 
@@ -845,13 +883,41 @@ asking the remaining people to cover every lane:
 - **Do not deploy.** The owner's developer performs every deploy, with the owner's written approval, and
   never while another team is deploying.
 - Do not test anything on `142.93.121.121`.
-- **Do not build true failover in ten days.** A half-built failover that flips at the wrong moment drops
+- **Do not attempt true failover as part of this section.** A half-built failover that flips at the wrong moment drops
   every call in progress.
 - **Real calls cost real money and reach real phones.** DIDs are genuinely billed — 11 nightly. Agree a
   test number and a budget with the owner before any load testing (V24).
 - **Do not restart the switch outside the agreed window** once V23 exists.
 
-## 14. What I did not verify
+## 14. What has already been built — status CLAIMED
+
+Written by Claude on 21 September, in this repo on **215**. **Status CLAIMED. Not CONFIRMED, and not
+live verified.** A second party must retest this from the real files and a real call before any of it
+is believed, and the owner's developer performs the deploy.
+
+| Item | What was built | File |
+|---|---|---|
+| **V12** | The console's transfer picker now searches **people, departments, contact centres and menus** in one box, grouped with the kind named on each row, plus a typed number. The old six-result cap is gone; results are capped per group so people cannot push every department off the list. Rows with no extension are dropped rather than offered and then failing | `src/pages/phone/console/stage-column.tsx` |
+| **V13** (browser half) | The console now calls `canTransferTo` — it never did. The reason is shown under the buttons, not just as a disabled control, and it is re-checked at the moment of the press, not only when the button rendered. **The switch half of V13 is NOT built and is still the item that matters** | same file |
+| **V15** (part) | The consult bar has its **third exit**: *Caller to voicemail*. It ends the consult, restores the caller, then sends them to the mailbox — in that order, because `handleTransfer` acts on whichever session is active, and during a consult that is the colleague's leg | same file |
+
+**Automated gates that passed**, run on 215 on 21 September, exit code read directly and never through
+a pipe: `npx tsc -b` → **0**; `npm run test:core` → **0** (9 tests, person-profile-fields 32 passed,
+recording-policy 30 passed).
+
+**What those gates do NOT prove:** that any of it works on a call. Nothing here has touched a switch.
+
+**The three things that must be proven on 181 before this is believed:**
+
+1. A live call transferred to a **department or queue extension** is answered by that team. *Control:
+   the same transfer to a person still works.*
+2. With `allow_external` stored as `false`, the console **shows the refusal** — and then, separately,
+   that the switch refuses it too, which is the part that is not built.
+3. **Caller to voicemail from a consult.** This one carries real risk: if the ordering is wrong the
+   caller is dropped rather than shown an error. It is marked UNVERIFIED in the code comment. Prove it
+   before anyone is told it works.
+
+## 15. What I did not verify
 
 I did not connect to **181**, did not run `fs_cli`, did not run `kamcmd`, and did not place a call.
 I did not open the live site myself — **§6.1 is read from a screenshot the owner supplied on
