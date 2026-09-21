@@ -13,6 +13,14 @@ landed on 215 and matched.
 | `fcb30b59a55606d42a408736029d4c52` | 2026-09-18 09:56:07 | 3796 | `/var/www/prod/default-api/dist/services/sitePolicyEvent.js` |
 | `489ae519119a16ec3947b4fb0b93e3d1` | 2026-09-18 10:25:39 | 2181 | `/var/www/prod/default-api/dist/services/SettingsHierarchyService.js` |
 | `e06238327f75d76063d294954c2acd57` | 2026-09-18 13:27:35 | 10045 | `/var/www/prod/default-api/dist/controllers/SitePolicyController.js` |
+| `fd86b9fcbca0558aee77ee66f2ad1b00` | 2026-09-14 14:10:45 | 24010 | `/var/www/prod/default-api/dist/helpers/companyRuleFlags.js` |
+
+`companyRuleFlags.js` was added on **21 September 2026** and its md5 re-verified
+against 181 the same day. It is required by `policyRegistry.js` at load time, so
+without it `test-routing-options-contract.cjs` cannot load the real registry at
+all. It is listed again in the section below because it also has TypeScript
+source in `mcm-repos/default-api`; the copy here is the **deployed** file, which
+is what the patcher is tested against.
 
 ## `fs-xml-api/` — Python with NO source repository at all
 
