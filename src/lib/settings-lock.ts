@@ -213,8 +213,9 @@ export interface FieldLock {
   freezesOwnValue: boolean;
 }
 
-/** Said at a company-locked control. Kept identical to the wording already
-    shipped in `company-policy.ts`, so the two never disagree on screen. */
+/** Said at a company-locked control. THE one home for this sentence: it was
+    declared here and again in `company-policy.ts` after the lane merge, and
+    `company-policy.ts` now re-exports this one rather than keeping a twin. */
 export const COMPANY_LOCK_WORDING = 'Set by your company, so you cannot change it here.';
 
 /** The office equivalent. A different sentence on purpose: an office lock is
@@ -225,6 +226,30 @@ export const OFFICE_LOCK_WORDING = 'Set by your office, so you cannot change it 
 export const LOCK_WORDING: Record<LockTier, string> = {
   company: COMPANY_LOCK_WORDING,
   office: OFFICE_LOCK_WORDING,
+};
+
+/**
+ * The sentence for a control this tier has locked — the only place a screen
+ * should get it from.
+ *
+ * Returns '' when no tier locked it, because a control nobody locked has
+ * nothing to say. Reading `LOCK_WORDING[tier]` directly with a tier that can be
+ * null yields `undefined`, and `undefined` rendered beside a greyed-out control
+ * is exactly the journey-04 regression: the lock was visible and the reason was
+ * not.
+ *
+ * An office keeps its own name when we know it. "Set by your office" is true
+ * but sends somebody looking for the wrong administrator in a company with
+ * several offices.
+ */
+export const lockWordingFor = (
+  tier: LockTier | null | undefined,
+  placeName?: string | null,
+): string => {
+  if (!tier) return '';
+  const name = String(placeName ?? '').trim();
+  if (tier === 'office' && name) return `Set by ${name}, so you cannot change it here.`;
+  return LOCK_WORDING[tier];
 };
 
 const UNLOCKED: Omit<FieldLock, 'source' | 'freezesOwnValue'> = {

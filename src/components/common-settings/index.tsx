@@ -4,12 +4,8 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { Button } from '@/components/ui/button';
 import RoleModal from './role-dialog';
 import RegionalModal from './regional-dialog';
-import {
-  COMPANY_LOCK_WORDING,
-  POLICY_FIELDS,
-  useCompanyPolicy,
-  type PolicyField,
-} from '@/lib/company-policy';
+import { POLICY_FIELDS, useCompanyPolicy, type PolicyField } from '@/lib/company-policy';
+import { COMPANY_LOCK_WORDING } from '@/lib/settings-lock';
 import VoiceMailConfigureModal from './voicemail-dialog';
 import AutomaticCallRecordingModal from './automatic-call-recording';
 import DisplayNumberModal from './display-number-dialog';

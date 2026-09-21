@@ -20,6 +20,13 @@ import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import SideDrawer from '@/components/custom/side-drawer';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
@@ -550,12 +557,11 @@ const PeopleScreen: FC = () => {
               <tbody>
                 {isLoading ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>Loading people…</td></tr>
                   : visible.length === 0 ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>{tab === 'pending' ? 'Nobody is waiting on an invite.' : 'Nobody matches these filters.'}</td></tr>
-                  : visible.map((row, rowIndex) => {
+                  : visible.map((row) => {
                     const inv = invites.get(row.uuid);
                     const state = row.state ? PERSON_STATE_LABEL[row.state] : null;
                     const actionable = canActOn(row);
                     const roleChange = canChangeRole(row, invites);
-                    const opensUpward = rowIndex >= visible.length - 2;
                     return (
                       <tr key={row.uuid} className="border-t hover:bg-muted/40">
                         {isAdministrator && <td><input type="checkbox" aria-label={`Select ${row.name}`} disabled={!actionable} checked={selected.has(row.uuid)} onChange={() => toggleRow(row.uuid)} /></td>}
@@ -609,9 +615,24 @@ const PeopleScreen: FC = () => {
                             )}
                             <CustomTooltip text="Edit"><button aria-label={`Edit ${row.name}`} className="p-1 rounded hover:bg-muted" onClick={() => openFor(row, 'updateForwarding')}><Pencil className="w-4 h-4" /></button></CustomTooltip>
                             {actionable && (
-                              <details className="relative">
-                                <summary className="list-none cursor-pointer rounded border px-2 py-0.5 text-xs">More ▾</summary>
-                                <div className={`absolute right-0 z-10 w-56 rounded-md border bg-popover p-1 text-left shadow-md ${opensUpward ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
+                              /* This was a <details> holding an absolutely
+                                 positioned box. The table sits inside
+                                 `overflow-x-auto` (line 473), which clips its
+                                 other axis too, so the box was cut off at the
+                                 container edge and the toolbar above took the
+                                 clicks meant for its top items — Change role
+                                 among them. The menu now portals out of the
+                                 scroll box and picks its own side. */
+                              <DropdownMenu>
+                                {/* "More" on its own is the same name on every
+                                    row. The menu takes its name from here too. */}
+                                <DropdownMenuTrigger
+                                  aria-label={`Actions for ${row.name}`}
+                                  className="list-none cursor-pointer rounded border px-2 py-0.5 text-xs"
+                                >
+                                  More ▾
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56 text-left">
                                   {/* PE-4. A role is written into the account
                                       the invited person is about to create, so
                                       changing it now is a change that vanishes
@@ -621,26 +642,26 @@ const PeopleScreen: FC = () => {
                                       server refuses it too from the next
                                       release (backend-patches/account-people-truth/, step `pending`). */}
                                   {roleChange.allowed ? (
-                                    <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'changeRole')}>Change role</button>
+                                    <DropdownMenuItem onSelect={() => openFor(row, 'changeRole')}>Change role</DropdownMenuItem>
                                   ) : (
                                     <div className="rounded px-2 py-1.5">
                                       <span className="block text-muted-foreground">Change role</span>
                                       <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{roleChange.reason}</span>
                                     </div>
                                   )}
-                                  {virtualNumbersAccess?.assign_number && <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'assignUser')}>Assign a number</button>}
+                                  {virtualNumbersAccess?.assign_number && <DropdownMenuItem onSelect={() => openFor(row, 'assignUser')}>Assign a number</DropdownMenuItem>}
                                   {/* Fax attaches to a person, so it is bought from their row. Same
                                       permission as assigning a number: both hand this person a
                                       number, one of them by buying it first. */}
-                                  {virtualNumbersAccess?.assign_number && <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => setAddingFaxLine(row)}>Add a fax line</button>}
-                                  <div className="my-1 border-t" />
-                                  <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</button>
+                                  {virtualNumbersAccess?.assign_number && <DropdownMenuItem onSelect={() => setAddingFaxLine(row)}>Add a fax line</DropdownMenuItem>}
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onSelect={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</DropdownMenuItem>
                                   {row.state === 'SUSPENDED'
-                                    ? <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => doReactivate(row.uuid)}>Reactivate</button>
-                                    : <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => setConfirm({ kind: 'suspend', row })}>Suspend</button>}
-                                  <button className="block w-full rounded px-2 py-1.5 text-left text-destructive hover:bg-muted" onClick={() => setConfirm({ kind: 'remove', row })}>Remove (restorable 72 h)</button>
-                                </div>
-                              </details>
+                                    ? <DropdownMenuItem onSelect={() => doReactivate(row.uuid)}>Reactivate</DropdownMenuItem>
+                                    : <DropdownMenuItem onSelect={() => setConfirm({ kind: 'suspend', row })}>Suspend</DropdownMenuItem>}
+                                  <DropdownMenuItem className="text-destructive" onSelect={() => setConfirm({ kind: 'remove', row })}>Remove (restorable 72 h)</DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             )}
                           </div>
                         </td>

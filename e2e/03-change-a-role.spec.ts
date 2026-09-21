@@ -9,8 +9,14 @@ const openChangeRole = async (page: import('@playwright/test').Page) => {
   await page.goto('/admin-settings/people');
   const row = page.locator('tr', { hasText: 'Grace Hopper' });
   await expect(row).toBeVisible();
-  await row.getByText('More').click();
-  await row.getByRole('button', { name: 'Change role' }).click();
+  await row.getByRole('button', { name: 'Actions for Grace Hopper' }).click();
+  /* The row menu portals out of the table's horizontal scroll box, which was
+     clipping it and handing its top items' clicks to the toolbar above. So it
+     is no longer inside the <tr>, and its accessible name - not its position in
+     the DOM - is what ties it to the right person. */
+  const menu = page.getByRole('menu', { name: 'Actions for Grace Hopper' });
+  await expect(menu).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Change role' }).click();
   await expect(page.getByRole('heading', { name: 'Change role' })).toBeVisible();
 };
 
