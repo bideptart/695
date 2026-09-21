@@ -13,20 +13,30 @@
  *   ADMIN      -> Account owner   runs the whole account
  *   MANAGER    -> Location admin  runs one location day to day
  *   SUB-ADMIN  -> Group admin     looks after one group of people
- *   SUPERVISOR -> Supervisor      watches and helps the people in their groups
  *   AGENT      -> Agent           the person who answers queue calls
  *
- * The People list, the Roles list, the role-change dialog and the assign-people
- * dialog all import from here. There used to be three vocabularies for the same
- * four rows (raw MANAGER, "Account admin", "Department Admin"), so an admin could
- * not match the role on one screen with the same role on the next.
+ * The People list, the Roles list, the role-change dialog, the assign-people
+ * dialog and the "start from" list in add-new-role all import from here. There
+ * used to be three vocabularies for the same four rows (raw MANAGER, "Account
+ * admin", "Department Admin"), and then a fourth when add-new-role grew its own
+ * set of invented names, so an admin could not match the role on one screen
+ * with the same role on the next. This file is the only set of names now.
  *
- * SUPERVISOR is the fifth system role (added Sep 2026, parent AGENT on the
- * server). Not an administrator: their reach is the groups they belong to
- * (lib/admin-scope.ts), they configure nothing, and they change another
- * person's duty only while Company › Duty policy allows it. A plan whose role
- * table has no SUPERVISOR row never returns the key, and a key that is never
- * returned is simply never looked up.
+ * WHY SUPERVISOR IS BELOW BUT NOT IN ROLE_NAMES (20 Sep 2026)
+ *
+ * SUPERVISOR was written up as a fifth system role, and the screens counted it
+ * as one - the Roles page said "the five built-in roles" over a table showing
+ * four. No plan has a SUPERVISOR row: the platform's roles table holds ADMIN,
+ * MANAGER, SUB-ADMIN and AGENT and nothing else, so the key is never returned
+ * and the fifth role was only ever a label. A "Group supervisor" offered in
+ * add-new-role therefore resolved its parent to MANAGER and quietly created a
+ * location admin, which is more reach than the name promised. Both are gone.
+ *
+ * The map entry below stays. It costs nothing, it is not a promise that the
+ * role exists, and if a future build does add the row then a person holding it
+ * reads as "Supervisor" rather than as raw SUPERVISOR. ROLE_NAMES is the list
+ * that prose and choices are built from, so the role that does not exist is
+ * not in it.
  */
 
 export interface RoleDisplay {
@@ -45,6 +55,8 @@ export const ROLE_DISPLAY: Record<string, RoleDisplay> = {
     name: 'Location admin',
     description: 'Runs a location day to day: its people, numbers and call handling.',
   },
+  /* Not a role this platform can currently hold; see the note above. Kept so a
+     stray value renders as a name instead of as a stored key. */
   SUPERVISOR: {
     name: 'Supervisor',
     description: 'Watches and helps the people in their groups. Configures nothing.',
@@ -101,12 +113,13 @@ export const isBuiltInRole = (stored: string | null | undefined): boolean =>
 export const isOwnerRole = (stored: string | null | undefined): boolean =>
   normalise(stored) === OWNER_ROLE_KEY;
 
-/* The five names, most access first. Anything that lists "the roles" in prose
-   or as choices reads this so the order and spelling cannot drift. */
+/* The four names, most access first. Anything that lists "the roles" in prose
+   or as choices reads this so the order, the spelling and the COUNT cannot
+   drift from what the Roles table actually shows. Supervisor is deliberately
+   absent: see the note at the top. */
 export const ROLE_NAMES = [
   ROLE_DISPLAY.ADMIN.name,
   ROLE_DISPLAY.MANAGER.name,
   ROLE_DISPLAY['SUB-ADMIN'].name,
-  ROLE_DISPLAY.SUPERVISOR.name,
   ROLE_DISPLAY.AGENT.name,
 ] as const;
