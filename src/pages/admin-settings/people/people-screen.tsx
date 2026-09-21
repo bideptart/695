@@ -407,7 +407,11 @@ const PeopleScreen: FC = () => {
           </p>
         )}
 
-        <div className="px-3 pb-6">
+        {/* The Pending tab now carries two buttons in its Actions column where
+            it carried one, and eight columns never fitted a phone anyway. The
+            table scrolls sideways inside this box rather than pushing the whole
+            page wider, which is what would otherwise happen at 375px. */}
+        <div className="px-3 pb-6 overflow-x-auto">
           {tab === 'removed' ? (
             <RemovedPeople canRestore={isAdministrator} />
           ) : tab === 'reserved' ? (
@@ -426,7 +430,7 @@ const PeopleScreen: FC = () => {
               <thead>
                 <tr className="text-left text-xs uppercase text-muted-foreground">
                   {isAdministrator && <th className="py-2 w-8"><input type="checkbox" aria-label="Select everyone shown" checked={visible.length > 0 && visible.every((r) => selected.has(r.uuid))} onChange={(e) => setSelected(e.target.checked ? new Set(visible.map((r) => r.uuid)) : new Set())} /></th>}
-                  <th className="py-2">Person</th><th>Role</th><th>Location</th><th>Ext</th>
+                  <th className="py-2 min-w-[11rem]">Person</th><th>Role</th><th>Location</th><th>Ext</th>
                   {tab === 'pending' ? <th>Invite expires</th> : <th>Last signed in</th>}
                   <th>Status</th><th className="text-right">Actions</th>
                 </tr>
