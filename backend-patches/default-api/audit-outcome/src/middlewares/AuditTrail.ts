@@ -82,6 +82,52 @@ export const redactBody = (body: unknown): Record<string, unknown> => {
     return out;
 };
 
+/*MCM_AUDIT_REASON_REDACT_V1: a validator's message can carry the value it
+  rejected. Joi's pattern rule answers, verbatim:
+
+      "password" with value "hunter2-secret" fails to match the required
+      pattern: /^[A-Z]{12}$/
+
+  and src/middlewares/validator.ts returns error.details[0].message straight
+  through. No audited route has such a rule today -- a search for
+  (password|pin|otp|cvv|card|secret)...\.(pattern|regex)\( over src/validators/
+  finds nothing, against a control of four files that do contain pattern rules
+  -- but `changes` is redacted and `summary` was not, and the hazard is one
+  line of future code away. Three rules, in order:
+
+    1. any `with value "..."` fragment loses its value, always. The rule that
+       failed is the evidence; the value never is.
+    2. a message naming a secret-ish field is reduced to the field and the
+       fact that it was refused, and nothing else.
+    3. a message that contains any value submitted under a secret-ish key is
+       dropped entirely. That is the backstop for a message shaped in a way
+       rules 1 and 2 do not recognise. */
+const WITH_VALUE = /\bwith value\s+(?:"[^"]*"|'[^']*'|“[^”]*”|\S+)/gi;
+
+const redactReason = (message: string, body: unknown): string => {
+    if (!message) return "";
+    let out = message.replace(WITH_VALUE, "with value [hidden]");
+
+    const named = out.match(/"([^"]{1,64})"|'([^']{1,64})'/g) || [];
+    for (const quoted of named) {
+        const field = quoted.slice(1, -1);
+        if (SECRET_KEY.test(field)) {
+            return `"${field}" was refused. The reason is not recorded, because it names a protected field.`;
+        }
+    }
+
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+        for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+            if (!SECRET_KEY.test(key)) continue;
+            const submitted = String(value ?? "");
+            if (submitted.length >= 3 && out.includes(submitted)) {
+                return "Refused. The reason is not recorded, because it repeated a protected value.";
+            }
+        }
+    }
+    return out;
+};
+
 const methodMatches = (rule: AuditRule, method: string): boolean => {
     const wanted = Array.isArray(rule.method) ? rule.method : [rule.method];
     return wanted.map((m) => m.toUpperCase()).includes(method.toUpperCase());
@@ -121,7 +167,7 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
         if (refusalReason !== null || res.statusCode < 400) return;
         if (!body || typeof body !== "object") return;
         const found = (body as any).message ?? (body as any).error?.message;
-        const text = String(found ?? "").trim();
+        const text = redactReason(String(found ?? "").trim(), req.body);
         if (text) refusalReason = text.length > 160 ? `${text.slice(0, 159)}…` : text;
     };
     /* Guarded, because a test double for a response is not Express's. */

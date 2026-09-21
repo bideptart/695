@@ -188,6 +188,103 @@ test('a refusal with no message reads as the attempted action alone', async () =
   assert.equal(recorded[0].event.outcome, 'rejected');
 });
 
+/* ------------------------------------------------- D2: the reason is redacted */
+
+/* The auditor's exact reproduction. Joi's pattern rule answers with the value
+   it rejected, and src/middlewares/validator.ts returns
+   error.details[0].message verbatim. `changes` was redacted and `summary` was
+   not. No audited route carries such a rule today, so this leaked nothing --
+   it was one line of future code away from leaking plaintext into a column
+   every company admin can read and export. */
+const JOI_PATTERN_MESSAGE =
+  '"password" with value "hunter2-secret" fails to match the required pattern: /^[A-Z]{12}$/';
+
+test('D2 CONTROL: the message this is fed really does carry the plaintext', () => {
+  /* If this ever stops being true the four cases below are testing nothing.
+     This is the string Joi produces and validator.ts returns verbatim. */
+  assert.ok(JOI_PATTERN_MESSAGE.includes('hunter2-secret'),
+    'the fixture no longer contains a secret, so the redaction is unproven');
+  assert.ok(JOI_PATTERN_MESSAGE.includes('"password"'),
+    'the fixture no longer names a protected field');
+});
+
+test('D2: a validator message never carries the value it rejected', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {},
+    body: { email: 'sam@example.com', password: 'hunter2-secret' },
+    baseUrl: '/user',
+  }, 422, { success: false, message: JOI_PATTERN_MESSAGE });
+
+  assert.equal(recorded.length, 1, 'the refusal is still recorded');
+  const summary = recorded[0].event.summary;
+  assert.ok(!summary.includes('hunter2-secret'), `the plaintext is in the row: ${summary}`);
+  assert.ok(!JSON.stringify(recorded[0]).includes('hunter2-secret'),
+    'and it is nowhere else in the row either');
+  assert.equal(recorded[0].event.outcome, 'rejected');
+});
+
+test('D2: naming a protected field keeps the field and drops the rest', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {}, body: { email: 'sam@example.com' }, baseUrl: '/user',
+  }, 422, { success: false, message: JOI_PATTERN_MESSAGE });
+
+  const summary = recorded[0].event.summary;
+  assert.match(summary, /"password" was refused/, summary);
+  assert.ok(!summary.includes('hunter2-secret'), summary);
+  assert.ok(!summary.includes('/^[A-Z]{12}$/'), 'and not the rule that would hint at the shape');
+});
+
+test('D2: a message repeating a submitted secret is dropped whole', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {},
+    /* Shaped so neither of the first two rules recognises it. */
+    body: { email: 'sam@example.com', voicemail_pin: '918273' },
+    baseUrl: '/user',
+  }, 422, { success: false, message: 'The value 918273 is not allowed here.' });
+
+  const summary = recorded[0].event.summary;
+  assert.ok(!summary.includes('918273'), summary);
+  assert.match(summary, /repeated a protected value/, summary);
+});
+
+test('D2: an ordinary guard refusal is still recorded in full', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, roleChangeRequest(), 422,
+    { success: false, message: 'Only an administrator can change a person’s role.' });
+  assert.match(recorded[0].event.summary,
+    /refused: Only an administrator can change a person’s role\./,
+    'the redaction must not swallow the reasons this whole change exists to record');
+});
+
+test('D2: a short protected value cannot blank every message by coincidence', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {}, body: { email: 'sam@example.com', pin: '1' }, baseUrl: '/user',
+  }, 422, { success: false, message: 'Extension 1 is already in use.' });
+  assert.match(recorded[0].event.summary, /Extension 1 is already in use\./,
+    'a one-character secret matches everything; the rule needs three or more');
+});
+
 test('the reason is clipped, because summary is VARCHAR(255)', async () => {
   recorded.length = 0;
   const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);

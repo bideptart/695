@@ -18,7 +18,7 @@ compiled `dist`, and from the source on **215** at
 | Where (181, live dist) | Where (215, source) | What it does |
 |---|---|---|
 | `dist/controllers/AuthController.js:145` | `src/controllers/AuthController.ts:454` | `MFA_ADMIN_ROLES = ["ADMIN","SUB-ADMIN","SUPER-ADMIN","SUPERADMIN"]`, matched against `users.role` |
-| `dist/controllers/AuthController.js:146` | `src/controllers/AuthController.ts:458` | `\|\| role.includes("ADMIN")` — any role string containing ADMIN |
+| `dist/controllers/AuthController.js:193` | `src/controllers/AuthController.ts:458` | `\|\| role.includes("ADMIN")` — any role string containing ADMIN |
 | `dist/controllers/AuthController.js:203` | `src/controllers/AuthController.ts:472` | `roles.name` upper-cased, `.includes("ADMIN")` |
 | `dist/controllers/AuthController.js:208` | `src/controllers/AuthController.ts:476` | **`custom_roles.name`** upper-cased, `.includes("ADMIN")` |
 | `dist/constants/workdayPermissions.js:67` | `src/constants/workdayPermissions.ts:80` | `key === "ADMIN" \|\| key === "SUPER-ADMIN"` → the account owner's column |
@@ -212,3 +212,122 @@ refused. Still, do it in a disposable company if you have one.
 - The other name-matching sites listed above are **left as they are**. They are
   defensive, they do not grant anything, and changing `workdayPermissions` or
   `QueueAlertService` is outside this item.
+
+---
+
+# After the audit of 21 September 2026 — V2
+
+C14 was returned to **OPEN**. The sizing, the enforcement point and the patcher
+were all found sound; the reservation itself could be walked around.
+
+## What the audit found
+
+Nineteen spellings through the shipped normaliser, **7 accepted**, and every one
+of them **displays as "Super Admin" on every screen**:
+
+| Spelling | V1 | V2 |
+|---|---|---|
+| `SUPER.ADMIN` | accepted — only `[\s_-]` were stripped | refused |
+| `superadmin2` | accepted | refused |
+| `Super аdmin` (Cyrillic а U+0430) | accepted | refused |
+| `Suрer Admin` (Cyrillic р U+0440) | accepted | refused |
+| `Super`+ZWSP+`Admin` | accepted | refused |
+| `Super`+ZWJ+`Admin` | accepted | refused |
+| `Ｓｕｐｅｒ Admin` (fullwidth) | accepted | refused |
+
+The other twelve were already refused and still are.
+
+**The audit is right that it is not an escalation** — the exact-match vector is
+unreachable, and `.includes("ADMIN")` already catches "Billing Admin" by design.
+It is OPEN because C14's own stated purpose is that the word must not mean two
+things in one product, and a company could create a role that reads as
+"Super Admin" everywhere. There is no state for "mostly".
+
+## V2 — a Unicode skeleton, not upper-cased text
+
+```
+1. Unicode NFKC          fullwidth, ligatures, compatibility forms
+2. drop format chars     zero-width space, joiner, bidi marks, BOM
+3. fold confusables      Cyrillic and Greek look-alikes -> Latin, one small
+                         explicit map, no new dependency
+4. accents off, lower case
+5. keep [a-z0-9]; any OTHER letter becomes "?"
+6. drop trailing digits
+      -> compare for EQUALITY
+```
+
+**Step 5 is the one worth reading twice.** Dropping unknown letters outright
+would reduce a bilingual name — a Devanagari word followed by "Admin" — to the
+skeleton `admin` and refuse it. It becomes `??admin` and is accepted.
+
+**Equality, not "contains".** That is what keeps `Billing Admin`,
+`Administrator` and `Supervisors` accepted.
+
+**Mixed script, separately.** A name is refused when ONE WORD mixes ASCII
+letters with letters of another script — the shape of a homograph and nothing
+else — with a message naming the word. Accented Latin is *not* another script,
+so `Café Admin` is fine, and a word written wholly in Cyrillic, Devanagari or
+Arabic is a real name somebody chose.
+
+**One algorithm, three places.** The website module, the server module, and the
+compiled `lib/reservedRoleNames.js` the patcher now **installs** rather than
+inlining. The test drives the source module and the installed file together and
+requires them to give the same message and the same skeleton.
+
+**No invisible characters in the source.** The first draft wrote the code points
+as numeric escapes and the editor turned them into literal zero-width
+characters and a NUL — git read the file as binary. A module about invisible
+characters is the last place to keep any, so every code point is a number in a
+list.
+
+## New behaviour worth knowing
+
+`Sub Admin`, `AD.MIN`, `admin9` and `Аdmin` with a Cyrillic А are now refused;
+they were accepted. Each is a built-in name under another spelling. **All 16
+custom role names live on 181 are still accepted**, and the test asserts each
+one.
+
+## The patcher, V2
+
+It now installs `dist/lib/reservedRoleNames.js` and the anchored block requires
+it. Therefore it:
+
+- **refuses** (exit 3) when `dist/lib/` does not exist, naming the require that
+  could not resolve;
+- **warns** when an applied patch is found with the decision file missing;
+- installs the decision **before** patching the controller, so the controller
+  never exists for a moment without the file it requires;
+- puts both back if either `node --check` fails;
+- removes the installed file on `--rollback`, but **only** when it is
+  byte-for-byte the one it put there.
+
+Exercised on a byte-identical copy of the real 181 bytes: `--check` writes
+nothing; `--apply` backs up in the same run and both files pass `node --check`;
+a second `--apply` prints `ALREADY APPLIED`; `--rollback` restores
+`009cd40eb17f207677f07795d118f1d3` exactly and removes the decision; a tree
+with no `dist/lib` is refused with exit 3 and nothing written.
+
+## The tests
+
+189 assertions on the backend, 106 on the website. All 19 auditor spellings plus
+a bidi override and a Greek Rho, on **both** the source module and the file the
+patcher installs.
+
+**The controls**: `Billing Admin`, `Administrator`, `Admin Assistant`,
+`Super User`, `Superb Admin`, `Supervisors`, `Super Admin Assistant`,
+`Café Admin`, all 16 live custom role names, and names written wholly in
+Cyrillic, Devanagari and Arabic. Without those the rule would have become a ban
+on the word admin, or a ban on not writing in English.
+
+## The post-deploy test, updated
+
+Add to the steps above: try `SUPER.ADMIN`, `superadmin2`, and "Super Admin"
+typed with a Cyrillic **а** — all three must be refused. Then the control:
+`Billing Admin` and a role name written wholly in your own alphabet must both
+still be **accepted**.
+
+## Correction to this README's own figures
+
+The C14 commit cited `AuthController.js:146` for the `|| role.includes("ADMIN")`
+widening. On 181 that is **`AuthController.js:193`**; the table above is
+corrected. The other citations were re-read and are right.

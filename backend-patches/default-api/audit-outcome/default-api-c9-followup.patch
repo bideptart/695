@@ -880,3 +880,125 @@ index 5f96b3c..04c9b52 100644
 -- 
 2.43.0
 
+From f368b153698f09e543d55edf8806b3fed03c1714 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:49:07 +0000
+Subject: [PATCH] D2: the audit trail's reason column is redacted like the
+ changes column
+
+captureReason read the response body's message on a 4xx or 5xx and wrote it
+into `summary` with no redaction at all, while `changes` beside it went through
+redactBody. The audit proved the mechanism rather than asserting it: Joi's
+pattern rule answers
+
+    "password" with value "hunter2-secret" fails to match the required
+    pattern: /^[A-Z]{12}$/
+
+and src/middlewares/validator.ts returns error.details[0].message verbatim.
+
+It leaks nothing today. A search for
+(password|pin|otp|cvv|card|secret)[^\n]*\.(pattern|regex)\( over src/validators/
+finds nothing, against a control of four files that DO contain pattern rules,
+so the search shape works and the zero is real; the one rule in
+UserValidator.ts:176 is on a money field. But it was one line of future code
+away from plaintext landing in a column every company admin can read and
+export through the Change log CSV.
+
+Three rules, in order:
+
+  1. any `with value "..."` fragment loses its value, always. The rule that
+     failed is the evidence; the value never is.
+  2. a message naming a protected field -- the same SECRET_KEY list redactBody
+     uses -- is reduced to that field and the fact of the refusal, so not even
+     the pattern that would hint at the shape survives.
+  3. a message repeating any value submitted under a protected key is dropped
+     whole. That is the backstop for a message shaped in a way rules 1 and 2
+     do not recognise. Three characters minimum, so a one-character PIN cannot
+     blank every message by coincidence.
+
+The refusals this change exists to record are untouched: "Only an administrator
+can change a person's role." still goes into the row in full.
+
+Tests: the auditor's exact reproduction, plus the three rules, plus that
+one-character guard, plus a CONTROL asserting the fixture message really does
+carry the plaintext -- without which the four cases below it prove nothing.
+18 assertions, 18 passed.
+
+tsc --noEmit: identical to the previous run.
+
+Status: CLAIMED. Nothing is deployed and nothing is CONFIRMED.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/middlewares/AuditTrail.ts | 48 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
+index 04c9b52..ece5f5f 100644
+--- a/src/middlewares/AuditTrail.ts
++++ b/src/middlewares/AuditTrail.ts
+@@ -82,6 +82,52 @@ export const redactBody = (body: unknown): Record<string, unknown> => {
+     return out;
+ };
+ 
++/*MCM_AUDIT_REASON_REDACT_V1: a validator's message can carry the value it
++  rejected. Joi's pattern rule answers, verbatim:
++
++      "password" with value "hunter2-secret" fails to match the required
++      pattern: /^[A-Z]{12}$/
++
++  and src/middlewares/validator.ts returns error.details[0].message straight
++  through. No audited route has such a rule today -- a search for
++  (password|pin|otp|cvv|card|secret)...\.(pattern|regex)\( over src/validators/
++  finds nothing, against a control of four files that do contain pattern rules
++  -- but `changes` is redacted and `summary` was not, and the hazard is one
++  line of future code away. Three rules, in order:
++
++    1. any `with value "..."` fragment loses its value, always. The rule that
++       failed is the evidence; the value never is.
++    2. a message naming a secret-ish field is reduced to the field and the
++       fact that it was refused, and nothing else.
++    3. a message that contains any value submitted under a secret-ish key is
++       dropped entirely. That is the backstop for a message shaped in a way
++       rules 1 and 2 do not recognise. */
++const WITH_VALUE = /\bwith value\s+(?:"[^"]*"|'[^']*'|“[^”]*”|\S+)/gi;
++
++const redactReason = (message: string, body: unknown): string => {
++    if (!message) return "";
++    let out = message.replace(WITH_VALUE, "with value [hidden]");
++
++    const named = out.match(/"([^"]{1,64})"|'([^']{1,64})'/g) || [];
++    for (const quoted of named) {
++        const field = quoted.slice(1, -1);
++        if (SECRET_KEY.test(field)) {
++            return `"${field}" was refused. The reason is not recorded, because it names a protected field.`;
++        }
++    }
++
++    if (body && typeof body === "object" && !Array.isArray(body)) {
++        for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
++            if (!SECRET_KEY.test(key)) continue;
++            const submitted = String(value ?? "");
++            if (submitted.length >= 3 && out.includes(submitted)) {
++                return "Refused. The reason is not recorded, because it repeated a protected value.";
++            }
++        }
++    }
++    return out;
++};
++
+ const methodMatches = (rule: AuditRule, method: string): boolean => {
+     const wanted = Array.isArray(rule.method) ? rule.method : [rule.method];
+     return wanted.map((m) => m.toUpperCase()).includes(method.toUpperCase());
+@@ -121,7 +167,7 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+         if (refusalReason !== null || res.statusCode < 400) return;
+         if (!body || typeof body !== "object") return;
+         const found = (body as any).message ?? (body as any).error?.message;
+-        const text = String(found ?? "").trim();
++        const text = redactReason(String(found ?? "").trim(), req.body);
+         if (text) refusalReason = text.length > 160 ? `${text.slice(0, 159)}…` : text;
+     };
+     /* Guarded, because a test double for a response is not Express's. */
+-- 
+2.43.0
+

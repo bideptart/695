@@ -269,3 +269,72 @@ All of them are in `npm run test:core`.
    must appear **nowhere** — and a successful change made in the same minute
    must appear. If the successful one is missing too, the trail is not running
    and the zero proves nothing.
+
+---
+
+# D2, from the audit of 21 September 2026 — the reason column is now redacted
+
+C9 was **CONFIRMED** by the independent audit, with **D2** filed separately.
+
+`captureReason` read the response body's message on a 4xx or 5xx and wrote it
+into `summary` with **no redaction at all**, while `changes` beside it went
+through `redactBody`. The audit proved the mechanism rather than asserting it:
+
+```
+"password" with value "hunter2-secret" fails to match the required
+pattern: /^[A-Z]{12}$/
+```
+
+is what Joi's `.pattern()` rule answers, and `src/middlewares/validator.ts:12`
+returns `error.details[0].message` verbatim.
+
+**It leaks nothing today**, and that was measured, not assumed: a search for
+`(password|pin|otp|cvv|card|secret)[^\n]*\.(pattern|regex)\(` over
+`src/validators/` finds **nothing**, against a control of **four** files that do
+contain pattern rules — so the search shape works and the zero is real. The one
+rule in `UserValidator.ts:176` is on a money field. But it was one line of
+future code away from plaintext landing in a column every company admin can read
+and export through the Change log CSV.
+
+**Three rules, in order.**
+
+1. Any `with value "…"` fragment loses its value, always. The rule that failed
+   is the evidence; the value never is.
+2. A message naming a **protected field** — the same `SECRET_KEY` list
+   `redactBody` uses — is reduced to that field and the fact of the refusal, so
+   not even the pattern that would hint at the shape survives.
+3. A message repeating any value submitted under a protected key is dropped
+   whole. That is the backstop for a message shaped in a way rules 1 and 2 do
+   not recognise. Three characters minimum, so a one-character PIN cannot blank
+   every message by coincidence.
+
+**The refusals this whole change exists to record are untouched.** *"Only an
+administrator can change a person's role."* still goes into the row in full, and
+a test asserts it, because a redaction that swallowed the real reasons would be
+worse than the leak it prevents.
+
+## The tests, and the control
+
+`tests/audit-reason-dist.test.cjs` — 18 assertions, driving the real patched
+dist bytes in a throwaway directory.
+
+**The control is the first D2 case**: it asserts the fixture message really does
+carry the plaintext and really does name a protected field. Without it the four
+cases below would pass against a fixture with nothing to redact and prove
+nothing.
+
+## Corrections to this README's own figures
+
+- The C9 commit claimed **"476 passing assertions across the gate"**. **The
+  audit is right and that figure is withdrawn.** At the commit the audit read
+  (`15d873a1`) the gate produced **211**. The 476 was a miscount of the gate's
+  output, not a different counting rule. Every one of them passed; the total was
+  simply wrong.
+
+  Counted the same way at `a98a6ec3`, after these fixes added cases, the gate
+  reports **851** across **17** suites: 55, 43, 59, 35, 81, 46, 36, 9, 32, 99,
+  55, 14, 12, 13, 18, 55, 189. Any future figure quoted here should be the sum
+  of the per-suite totals the gate prints, which is what that list is.
+- The C9 commit cited `AuthController.js:146` for the
+  `|| role.includes("ADMIN")` widening. On 181 that is
+  **`AuthController.js:193`**.
