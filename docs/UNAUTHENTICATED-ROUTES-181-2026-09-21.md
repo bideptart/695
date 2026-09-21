@@ -131,25 +131,49 @@ They appear in the sweep — which is itself a positive control that the method
 finds routes other people have already proved are open — and are not touched
 here.
 
+## tenant-api — the same sweep, and it found two nobody has named
+
+`/var/www/prod/tenant-api/dist/routers/api.js`, same live-bytes copy, same
+method (the router variable is `this.router` and the guard is
+`TenantAuthMiddleware`): **4 of 106** route registrations have no guard, and all
+four are writes.
+
+| Route | Named by `patch_tenant_internal_auth.py`? |
+|---|---|
+| `POST /api/v1/webhook/send-voicemail` | yes — "no middleware at all … they send email" |
+| `POST /api/v1/webhook/voicemail/send-email` | yes |
+| `POST /api/v1/ai/agent-data` | **no** |
+| `POST /api/v1/tenant/company-list` | **no** |
+
+The first two are owned by that package. **The last two are unowned and need a
+board row.** They are not reachable from the internet today (tenant-api's port
+is not proxied by any nginx `location` — see the table below), so they are a
+lower severity than class C above, but "only reachable from inside the box" is
+exactly the assumption `patch_tenant_internal_auth.py` exists because we do not
+want to keep making.
+
 ## The other HTTP listeners on 181
 
-`ss -ltnp` on 181, 21 Sep 2026. Only listeners are shown, deduplicated.
+`ss -ltnp` and every `proxy_pass` under `/etc/nginx/conf.d/` and
+`/etc/nginx/sites-enabled/`, read on 181, 21 Sep 2026.
 
 | Listener | Bind | Reachable from the internet? |
 |---|---|---|
-| `default-api` (node) | `*:3000` | **Yes**, through nginx `location /` on `api2.mycountrymobile.com`. The port itself is firewalled. |
-| `tenant-api`, `socket-api`, the other node services on 3001-3022 | `*` | Port firewalled by `MCM-APP-PORTS`. Not proxied by any `location` in `ucaas-lb.conf` except the ones named below, so **not** internet-reachable at the time of reading. |
-| node on `127.0.0.1:3035` | loopback | No |
-| `/opt/status-monitor` node on `127.0.0.1:4610` | loopback | No |
-| python3 on `127.0.0.1:9000/9001/9002/9006/9081/9100` (recording-control, fs helpers) | loopback | `9100` **is** proxied: `ucaas-lb.conf` `location /api/internal/recording-control/` → `127.0.0.1:9100`. Its own auth was **NOT AUDITED** here. |
-| `fs-configuration-manager` on `127.0.0.1:9012` | loopback | No |
+| `default-api` (node) | `*:3000` | **Yes** — `ucaas-lb.conf:306` `location /` on `api2.mycountrymobile.com`. Also lines 208, 240, 283. The port itself is firewalled; the edge is not. |
+| `socket-api` on `3003` | `*` | **Yes** — `ucaas-lb.conf:134`, `server_name socket2.mycountrymobile.com`. Its route-level sweep is **NOT RUN**: socket-api's dist is not in the live-bytes copy this document was built from, and it was not read. It needs the same sweep and its own row. |
+| service on `39001` and `4502` | `*` | **Yes** — `ucaas-lb.conf:60` and `:76`, `server_name ucaas2.mycountrymobile.com`. **NOT IDENTIFIED** here. |
+| recording-control python3 on `127.0.0.1:9100` | loopback | **Yes** — `ucaas-lb.conf:187`, `location /api/internal/recording-control/`. Its own auth was **NOT AUDITED**. |
+| `/opt/status-monitor` node on `127.0.0.1:4610` | loopback | **Yes** — `conf.d/status-monitor.conf:27`. |
+| AI service on `127.0.0.1:8095`, LiveKit on `7880` | loopback | **Yes** — `conf.d/mcm-ai.conf:12,24,38,52,64`. |
+| prosody / jicofo (meet) | loopback | **Yes** — `sites-enabled/meet2.mycountrymobile.com.conf:112,138,148,182`. |
+| `tenant-api` and the other node services on 3001-3022 (except 3003) | `*` | **No** — firewalled by `MCM-APP-PORTS` and proxied by no `location` found in either nginx directory. |
+| node on `127.0.0.1:3035`, `fs-configuration-manager` on `9012`, python3 on `9000/9001/9002/9006/9081`, `nats-server` on `8222` | loopback | No |
 | `turnserver` on `104.194.8.181:3478/5349` | public | Yes, by design (TURN). Not HTTP. |
-| `nats-server` on `127.0.0.1:8222` | loopback | No |
 
-**tenant-api's own unguarded routes are not re-listed here.** They are the
-subject of `backend-patches/tenant-api/patch_tenant_internal_auth.py`, whose
-notes already name the two `/webhook/*` routes that have no middleware at all.
-That package is on the release branch and owns them.
+An earlier draft of this table said socket-api, status-monitor and the AI
+service were not internet-reachable. That was wrong — it had been written from
+`ucaas-lb.conf` alone, without reading the other two nginx directories. The
+correction is recorded here rather than quietly edited out.
 
 ## What is verified and what is assumed
 
@@ -158,7 +182,11 @@ That package is on the release branch and owns them.
   configuration; `iptables -S MCM-APP-PORTS`; `ss -ltnp`; the access-log counts.
 - **Assumed, NOT RUN:** that each provider webhook in class B verifies its
   provider's signature inside the handler. Nobody has read those handlers.
-- **Assumed, NOT RUN:** the auth of the recording-control service on 9100.
+- **NOT RUN:** the route-level sweep of **socket-api** (port 3003), which *is*
+  internet-reachable through `socket2.mycountrymobile.com`. Its dist was not
+  read. This is the largest remaining gap in this document.
+- **NOT RUN:** the auth of the recording-control service on 9100, of the
+  services on 39001 and 4502, and of the AI service on 8095 — all reachable.
 - **Not done on purpose:** no request of any kind was sent to
   `api2.mycountrymobile.com` to confirm reachability. The reachability claim is
   read from the running configuration, and from log lines showing that an
