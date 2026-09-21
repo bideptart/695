@@ -253,7 +253,67 @@ c12 services (real code): 33 passed, 0 failed, 33 checks
 
 ---
 
-## 7 · Deploy order
+## 7 · There is NO dist patcher in this package, and that is deliberate
+
+Earlier lanes shipped a Python patcher for the hand-patched live `dist` tree.
+This one does not, because it cannot be written honestly yet.
+
+**The default-api repository at this base does not compile.** `npx tsc --noEmit`
+in the worktree returns **46 errors**, and they are almost all `TS2307` for
+modules the *running* service depends on and the *repository* has not got:
+
+```
+src/middlewares/AuditTrail.ts       @/services/AuditLogService
+src/middlewares/PermissionGuard.ts  @/services/PermissionTreeService
+src/middlewares/PermissionGuard.ts  @/services/AdminScopeService
+src/middlewares/PermissionGuard.ts  @/helpers/permissionTree
+src/models/User.ts                  @/services/PersonRemovalHooks
+src/routers/rolesRoute.ts           @/middlewares/RoleGuard
+src/routers/sipDeviceRoute.ts       @/middlewares/RoleGuard
+src/routers/callQueueRoute.ts       @/middlewares/WorkdayPermissionGuard
+src/routers/didRoute.ts             ../middlewares/SignupTokenAuth
+src/routers/contactRoute.ts         @/lib/blockReach
+src/controllers/SipDeviceController.ts  ../lib/companySection
+```
+
+These are pre-existing and are not this lane's. They were committed on
+`security/c1-c2-c3-role-scope-20260921` as *"Rescue: the guard code production
+depends on, committed by file name"* — so the files exist, on another branch,
+and this base predates it.
+
+**Of the 46, none are in C12 files** except `c12Route.ts`'s `RoleGuard` import,
+which is the same missing module three production routers already import. The
+count was 48 before one genuine error of this lane's was fixed
+(`IUser` had no `manager_uuid`, so `releaseReports`' `WHERE` did not typecheck).
+
+So there is no compiled output to patch *with*. The alternative — hand-writing
+compiled JavaScript for six new modules, four services, a controller, a router
+and edits to nine existing files, none of it produced by a compiler and none of
+it runnable here — is exactly the kind of change that should never be written
+blind and shipped as if it had been verified.
+
+**What a deployer does instead**, and what the live md5s to write a patcher
+against are (read from `/var/www/prod/default-api/dist` on 181, 21 Sep 2026):
+
+| File | md5 | C12 anchor, occurrences |
+|---|---|---|
+| `app.js` | `7d4da60a1866599cf12648bddf215aa6` | mount, beside `/api/site` |
+| `controllers/CallQueue/CallQueueControllerNew.js` | `b167051111bf02d3da9a78328516b755` | `queue/upsert` × 1 |
+| `controllers/Tenant/TenantDepartmentController.js` | `6e7c1a4bcca0d04609f722c5f2619c53` | `department/upsert` × 1 |
+| `routers/userRoute.js` | `ac41dd7ede656e708d5925be91fea952` | the manager verb |
+| `middlewares/AuditTrail.js` | `3fec0fc696f721ec319a2ce3bcb9ed72` | `C12_RULES` |
+
+Both anchor counts are exactly 1, which is what a patcher requires.
+
+**The route that does not need a patcher at all:** restore the eleven rescued
+modules onto this branch (they are on
+`security/c1-c2-c3-role-scope-20260921`), build normally, and deploy the build.
+That is the smaller and safer piece of work, and it fixes a problem larger than
+C12 — the repository currently cannot reproduce what is running.
+
+---
+
+## 8 · Deploy order
 
 **Nothing below has been done. Deploy is not approved.**
 
@@ -264,8 +324,8 @@ c12 services (real code): 33 passed, 0 failed, 33 checks
 2. **The C12 migrations** (`c12-structure-setups` package, unchanged except the
    extension index). Without them every column here is missing and every read
    returns nothing — which is safe and completely inert.
-3. **This package's source**, as a repo commit, then a build; or the dist
-   patchers for the hand-patched live tree.
+3. **This package's source**, as a repo commit, then a build. There is no dist
+   patcher - see section 7 for why, and for what to do instead.
 4. **Restart default-api.** *A patch on disk is not a patch in the running
    process:* compare the file's mtime to the process start time, and the
    process must be newer.
@@ -286,7 +346,7 @@ roll the service back first and leave the columns.
 
 ---
 
-## 8 · The live pairs an auditor should run after deploy
+## 9 · The live pairs an auditor should run after deploy
 
 Each one names its control. **A refusal on its own proves nothing.**
 
