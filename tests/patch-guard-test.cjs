@@ -95,5 +95,40 @@ r = run(undeclared, ['--apply']);
 assert.strictEqual(r.status, 2, 'an undeclared script must refuse, exit 2');
 assert.ok(!/BODY RAN/.test(r.out));
 
+/* 5. Every BUNDLED copy is byte-identical to the shared one.
+ *
+ * A package a README tells you to copy alone to a host cannot reach
+ * backend-patches/patch-guard.sh by walking up from BASH_SOURCE, so it has to
+ * carry its own. Two copies of a guard are two guards, and the one that drifts
+ * is the one nobody reads. `audit-outcome/apply-audit-outcome-columns.sh` is
+ * the case that already bit: piped over ssh it has no BASH_SOURCE at all.
+ */
+const crypto = require('crypto');
+const md5 = (p) => crypto.createHash('md5').update(fs.readFileSync(p)).digest('hex');
+const bp = path.join(root, 'backend-patches');
+const bundled = [];
+(function walk(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === '.git') continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p);
+    else if (e.name === 'patch-guard.sh' && p !== guard) bundled.push(p);
+  }
+})(bp);
+const sharedMd5 = md5(guard);
+let guardChecks = 0;
+for (const copy of bundled) {
+  assert.strictEqual(md5(copy), sharedMd5,
+    `${path.relative(root, copy)} is not byte-identical to backend-patches/patch-guard.sh`);
+  guardChecks += 1;
+}
+console.log(`  bundled patch-guard.sh copies checked: ${guardChecks} (shared md5 ${sharedMd5})`);
+/* THE CONTROL. A zero here would otherwise mean either "they all match" or
+   "the walker found nothing", and those are not the same answer. */
+assert.ok(bundled.length > 0, 'the walker found no bundled copy at all - it cannot fail');
+const planted = path.join(scratch, 'planted-patch-guard.sh');
+fs.writeFileSync(planted, fs.readFileSync(guard, 'utf8') + '\n# drifted\n');
+assert.notStrictEqual(md5(planted), sharedMd5, 'the control: a drifted copy must be seen');
+
 fs.rmSync(scratch, { recursive: true, force: true });
-console.log('patch-guard: 11 assertions passed (refusal and its control).');
+console.log('patch-guard: 11 assertions passed (refusal and its control), plus the bundled-copy sweep.');
