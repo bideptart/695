@@ -47,8 +47,10 @@ function RecordingScopeGuard(action) {
     var wanted = str(action).toLowerCase() || "play";
     return function (request, response, next) {
         var params = (request && request.params) || {};
-        var type = str(params.type).toLowerCase();
-        var fileName = str(params.file_name || params.fileName);
+        var body = (request && request.body) || {};
+        /* The play route names the file in the path, the delete route in the body. */
+        var type = str(params.type || body.type).toLowerCase();
+        var fileName = str(params.file_name || params.fileName || body.file_name);
         if (GUARDED_TYPES.indexOf(type) === -1) return next();
         if (!fileName) return next();
 
