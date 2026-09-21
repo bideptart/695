@@ -143,6 +143,7 @@ export const useJoinCalls = ({
       });
 
       if (payload) {
+        dialpad.expectConference?.([anchor.id, target.id]);
         socketEventsManager.emit('add-call-conf', { data: payload });
         toast.success(
           job.kind === 'add' ? `${job.name} is joining the call.` : 'Joining your calls.',
@@ -163,7 +164,7 @@ export const useJoinCalls = ({
 
     const id = window.setInterval(tick, POLL_MS);
     return () => window.clearInterval(id);
-  }, [job, socketEventsManager, conferenceOwner, finish]);
+  }, [job, socketEventsManager, conferenceOwner, finish, dialpad]);
 
   /* Dial somebody and join them when they answer. */
   const startAdd = useCallback(

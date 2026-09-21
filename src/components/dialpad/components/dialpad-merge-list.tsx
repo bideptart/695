@@ -32,7 +32,7 @@ const getConnectedConferenceMembersCount = (targetSession?: DialpadSession | nul
 };
 
 const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
-  const { sessions, activeSessionId } = useDialpad();
+  const { sessions, activeSessionId, expectConference } = useDialpad();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const [isMerging, setIsMerging] = useState(false);
@@ -131,6 +131,7 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
     }));
 
     mergeTimeoutRef.current = setTimeout(() => {
+      expectConference?.([(session || currentSession)?.id || '', targetSession.id]);
       socketEventsManager?.emit('add-call-conf', {
         data: payload,
       });

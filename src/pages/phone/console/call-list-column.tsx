@@ -43,6 +43,8 @@ export type ConsoleCallRow = {
   callCount: number;
   /** matched against the users directory (an extension), not the contact book */
   isDirectoryMatch?: boolean;
+  /** replaces the number under the title for rows that are not a person, e.g. a merged call */
+  detail?: string;
   hasRecording: boolean;
   /** whether the LATEST call has a transcript, same rule the record panel uses */
   hasTranscript: boolean;
@@ -156,6 +158,20 @@ const getEntryLogs = (main: any = {}) => {
 const getEntryRawNumber = (main: any = {}) => pickCounterpartNumber(main);
 
 const getEntryNumber = (main: any = {}) => getEntryRawNumber(main).replace(/ /g, '');
+
+// A merge's own leg is logged against the conference name "<uuid>_<uuid>"; *99<ext> sends a caller to voicemail.
+const CONFERENCE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_[0-9a-f-]{36})?$/i;
+const VOICEMAIL_CODE = /^\*99(\d{2,5})$/;
+
+const specialDestination = (number: string, resolveName?: (n: string) => string) => {
+  if (CONFERENCE_NAME.test(number)) return { name: 'Conference call', detail: 'Merged call', number: '' };
+  const vm = VOICEMAIL_CODE.exec(number);
+  if (vm) {
+    const who = resolveName?.(vm[1]) || '';
+    return { name: `Voicemail · ${who && who !== vm[1] ? who : `Ext ${vm[1]}`}`, detail: `Ext ${vm[1]}`, number: vm[1] };
+  }
+  return null;
+};
 
 const optimisticStatus = (session: DialpadSession) => {
   if (session.hasAnswered) {
@@ -315,8 +331,10 @@ export const toCallRow = (
   const direction: ConsoleCallRow['direction'] =
     outcome.key === 'missed' ? 'miss' : outcome.direction === 'Outbound' ? 'out' : 'in';
 
-  const number = getEntryNumber(raw);
-  const contact = findContact(contactsByNumber, getEntryRawNumber(raw)) || {};
+  const rawNumber = getEntryNumber(raw);
+  const special = specialDestination(rawNumber, resolveName);
+  const number = special ? special.number : rawNumber;
+  const contact = special ? {} : findContact(contactsByNumber, getEntryRawNumber(raw)) || {};
   const savedName = contact?.first_name
     ? `${contact.first_name}${contact.last_name ? ` ${contact.last_name}` : ''}`.trim()
     : String(contact?.name || '').trim();
@@ -349,7 +367,7 @@ export const toCallRow = (
     outcomeLabel: outcome.label,
     outcomeDetail: outcome.detail,
     outcomeTone: outcome.tone,
-    name: contactName || 'Unknown Contact',
+    name: special?.name || contactName || 'Unknown Contact',
     number,
     time: timeLabel(latest?.start_stamp || raw?.start_stamp, timeZone),
     timeShort: shortStamp(latest?.start_stamp || raw?.start_stamp, timeZone),
@@ -362,7 +380,8 @@ export const toCallRow = (
     callCount: Math.max(Number(raw?.count) || accLogs.length || 1, 1),
     /* A directory match is a real identity even though it has no contact
        record, so the row must not offer to "add" it as one. */
-    isDirectoryMatch: Boolean(directoryName || apiName),
+    isDirectoryMatch: Boolean(special || directoryName || apiName),
+    detail: special?.detail,
     /* Whether THIS row's call was recorded — the latest one. Asking "did any of
        the 92 have a recording" put a Recorded badge on a row whose own call had
        none, which sent people to a player that had nothing to play. */
@@ -516,7 +535,10 @@ const CallListColumn = ({
     const fetched = data?.pages.flatMap((page: any) => page?.data?.data?.result?.rows || []) || [];
     const numbers = fetched
       .map((raw: any) => getEntryRawNumber(raw).replace(/ /g, ''))
-      .filter((n: string) => digitsOf(n).length > 6 && !findContact(contactsByNumber || {}, n));
+      .filter(
+        (n: string) =>
+          !specialDestination(n) && digitsOf(n).length > 6 && !findContact(contactsByNumber || {}, n),
+      );
     return Array.from(new Set(numbers));
   }, [data, contactsByNumber]);
 
@@ -806,7 +828,9 @@ const CallListColumn = ({
                         - which is never shortened - ran straight over it. */}
                     <div className="cr-num">
                       <span className="cr-who">
-                        {row.contactId || row.isDirectoryMatch ? (
+                        {row.detail ? (
+                          <span className="num">{row.detail}</span>
+                        ) : row.contactId || row.isDirectoryMatch ? (
                           <NumberWithFlag number={row.number} className="num" />
                         ) : (
                           <span style={{ color: 'var(--ink-4)' }}>Not in contacts</span>
