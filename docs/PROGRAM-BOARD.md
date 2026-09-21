@@ -740,3 +740,46 @@ that disproved them. Rows carrying no Evidence cell are still stated at their
 *reported* state and remain untested. Every row above is therefore stated at its
 *reported* state, and Phase 0 row P0-6 exists precisely to fix that for the
 inherited rows. Treat anything without an Evidence cell as OPEN.
+
+
+### Auditor pass THREE — 21 September 2026, 11:25–14:00 UTC
+
+**Cutoff: 21 Sep 2026 14:00 UTC.** Two jobs: verify the deploy that happened, and
+audit the on-live website branch (`2b48611f`) and phase two (`d0cc8fd0`). Both
+branch heads confirmed against the remote before anything was trusted.
+
+## JOB 1 — the 11:04 deploy is GOOD. No rollback needed.
+
+| Check | Result |
+|---|---|
+| campaign-api process newer than the bundle | file 11:04:30, pid 458912 started **11:04:35** — newer by 5 s |
+| the deployed bytes are the AUDITED bytes | I rebuilt them: my round-two copy (`27bb810a…`) + the three patches = **`f4b2d5e79689a2d38728d8179edb0386`**, byte-identical to what is running. Nothing else was slipped in |
+| marks | LRU 2, CROSS_CAMPAIGN 2, DISPOSITION 3, **COMPANY_LINE_CEILING 0** (control — not deployed), invented mark 0 |
+| gateway | mark 1/1 in both files; file mtime and process start are the **same second**, so timestamps cannot settle it — the behaviour does: `notes-disposition/summary` **401** (was 404), siblings 401, controls `call-script/unicorn` and an invented route **404** |
+| dialler healthy | since the restart: 7 pacing decisions, 2 "claimed lead" lines; and in the DATA, **2 leads with `dialerClaimedAt` after 11:04:35** (control: 228 before). 12 campaigns PROCESSING |
+| no new runtime errors | TypeError, ReferenceError, "Cannot read properties", "is not a function", callerIdLastUsed, callerIdTick, cross-campaign, contact_attempts, "Time zone name must be", "outcome not applied", "tick failed" — **all 0**, in the post-boot stdout slice and across the whole stderr file. **Positive controls fire**: 633 `Error` lines and 72 stack frames in the same file, so the scan can match real errors |
+| `contact_attempts` | **exists, 0 rows, indexes `company_uuid_1_phone_1_window_key_1` and `expires_at_1`** — exactly the round-two prediction: the collection and its indexes appear even though **0** companies have a cap (control: 9 settings rows). Harmless; the handover sentence "nothing is written" is still wrong |
+
+**A correction to my own round-one method, recorded because it nearly misled me:**
+my first log scan filtered on an ISO timestamp prefix and returned 0 for everything
+— pm2's logs carry no timestamps. The control (2,968 pacing lines whole-file)
+exposed it. Anchoring on the last boot banner, and proving the new pid appears in
+that slice and not before it, is what made the zeros mean something.
+
+## JOB 2 — the website branch and phase two
+
+| Item | Verdict | Evidence + control |
+|---|---|---|
+| Website branch `2b48611f` | **CONFIRMED — SAFE TO PUBLISH** | `git diff a1c42fa HEAD -- src` touches 16 files, all Section 8. I read **every deleted line outside the three retired files** — 26 of them, each one a Section 8 replacement I recognise from rounds one and two. **Nothing of Section 7 is reverted and no route is lost.** Compliance conflict: the live lineage's sticky header survives (3 occurrences on `a1c42fa`, 3 on HEAD, **2** on the old phase-one branch — so the live version really was the base), and the basis feature came across (`abandonRateBasis` 5, `basisText` 8, `setBasis` 2; all 0 on `a1c42fa`). Router: **0 declared-but-unused consts** (control: `<Campaign />` 1). Core gate exit **0**; typecheck **0 errors in both projects** |
+| Round-two fix: the silent rewrite to 20 | **CONFIRMED** | stored 0 → loads **0** → edit saves → payload `max_lines` = **0**. Stored 5 preserved. NEW with 0 REFUSED; EDIT with 0 saves; **blank REFUSED in both modes**; NEW with 20 saves |
+| `patch_company_line_ceiling.py` | **SAFE TO APPLY** | Not "only 50→200" as described — it gained a **third anchor** and writes `state.effectiveMaxLines`. All three anchors match **exactly once against the bundle now running on 181**, idempotent, 124 modules re-parse. Default 200; override wins; capped 500; fails open at 0. Both boards render ` of N lines` only when `> 0`, never "of 0" |
+| `patch_company_total_lines.py` | **SAFE TO APPLY** | `this.states` is the real registry (14 uses); `linesInUse()` is on `CampaignLiveState`; `perTickCap` has **2 occurrences, both in pacing**, so setting it to 0 has exactly one effect — `computeLinesToOpen` returns 0 — and no side effect. Applies cleanly with the ceiling patch in **either order**. Off until a company sets a number |
+| `patch_predictive_needs_message.py` | **SAFE TO APPLY** | Anchor once against the live bundle, applies, idempotent |
+| `patch_company_campaign_limits.py` | **SAFE TO APPLY** | Both anchors once against the live bundle, applies, idempotent |
+| `patch_disposition_outcome_b.py` | **SAFE TO APPLY** | All five anchors — including the long single-line `SET_ANCHOR` written by patch A — occur **exactly once** in the live bundle (control: invented anchor 0). It **refuses a bundle without patch A** (exit 2 on the pre-deploy bundle, exit 0 on the live one). `main()` checks the prerequisite and all five counts **before** any write and writes the file **once**, so a partially-applied state is impossible |
+| `patch_upload_header_aliases.py` | **NOT SAFE** | Scoping is proven: after applying, **only `LeadRepository.ts` differs**; `DncRepository.ts` is byte-identical; 124 modules before and after. (The docstring says the csv-parser call appears in "four modules" — it is **two**.) `mapHeaders` **does** reach the `headers` event in csv-parser **3.2.1**, the version on 181. **But the alias table loses data.** Executed against the real library: `Phone,Name,First Name` → row `{phone, firstName:"Jane"}` — **"Jane Doe" is gone**; `Phone,Mobile` → `{phone:"+15550000002"}` — **the Phone column is lost and the second column wins**. The XLSX path (`canonicalUploadRow`) keeps the loser under its own header and picks the **first**, so the same spreadsheet saved as .csv and as .xlsx **imports different phone numbers** |
+| `patch_outbound_channel_limit.py` | **NOT SAFE — cannot be verified from here** | Its dialplan anchor `onnet = onnet_leg(dest, caller_id, caller_name, params)` appears in **no `dialplan_service.py` anywhere on this machine**, including the `running/` fixture shipped beside it (0 occurrences; control `fraud_guard = []` → 1 in that same file). The string exists only inside two other patch scripts. `patch_onnet_routing.py` is what introduces it — so that patch is an **undeclared prerequisite**, and unlike `patch_disposition_outcome_b.py` (which carries a `REQUIRES` guard) this one declares **none**. The switch is a host I have no access to, so nobody here can show the anchor will match the deployed file |
+
+**Scope note:** the Auditor changed no application source, no patch and no config.
+Nothing was written on 181 outside `/tmp`, and that was removed. The only file
+written in this pass is this board.

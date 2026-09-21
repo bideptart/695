@@ -42,9 +42,9 @@ anchors landing in the right place.
 | `behaviour_test.py` | 18 | D14/D18/D10 logic against the real area-code module and real moment-timezone |
 | `behaviour_test_total_lines.py` | 7 | D20 against fake campaign states |
 | `behaviour_test_predictive_message.py` | 5 | the **patched validation module**, real joi |
-| `behaviour_test_upload_aliases.py` | 7 | the **patched upload function**, real csv-parser and xlsx, real CSV and XLSX files |
+| `behaviour_test_upload_aliases.py` | 14 | the **patched upload function**, and the patch's own `mapHeaders` through the **real csv-parser** — including the collision cases audit round three found |
 | `behaviour_test_disposition_b.py` | 7 | the **patched validation module** + the inserted save block |
-| `test_outbound_channel_limit.py` | 8 | D21 on patched copies of the switch files — **and the control: the same eight FAIL on the unpatched files** |
+| `test_outbound_channel_limit.py` | 8 | D21 on patched copies of **the file live on the switch right now** (`a1f0821d…`, re-copied after it changed at 12:59) — **and the control: the same eight FAIL on the unpatched copy**. It proves the patched result, not that an operator pointed it at the right file; `--check` on a copy of the deployed file is what proves that |
 
 Website: forced typecheck green, core regression gate green.
 
@@ -70,6 +70,63 @@ website from `feat/section8-phase2-settings`.
 `DIALER_DEFAULT_COMPANY_LINES` in 181's `.env` first, or accept the built-in
 default of 200. A tenant was measured at 48 concurrent campaign legs, which is
 why the first draft's 50 was wrong.
+
+## Audit round three — what it found, and what changed
+
+The auditor **confirmed the deploy of 21 Sep is good and needs no rollback**: it
+rebuilt the deployed bytes from its own round-two copy plus the three patches and
+got a byte-identical match, so nothing was slipped in; the process is 5 seconds
+newer than the file; two leads were claimed after the restart; and every
+error-pattern scan returned zero **against positive controls that fire**.
+
+It confirmed the website branch and five of the seven patches, and **refuted
+two**. Both are fixed:
+
+| Finding | What was wrong | What changed |
+|---|---|---|
+| **`patch_upload_header_aliases.py`** | `Phone,Mobile` lost the Phone column's value; `Phone,Name,First Name` lost "Jane Doe". Worse, CSV let the LAST column win and XLSX the FIRST, so **the same spreadsheet imported different phone numbers depending on the format it was saved in** | One first-wins rule (`claimUploadHeader`) now serves both readers: the first column to claim a name keeps it, a later one keeps its own header and becomes an ordinary field. **Nothing is overwritten.** Three new checks run the patch's own inserted `mapHeaders` through the **real csv-parser**, including the exact case that failed |
+| **`patch_outbound_channel_limit.py`** | No declared prerequisite, and it patched `channel_limit.py` before checking `dialplan_service.py` — so a wrong target could leave the pair **half-patched**, which on a switch means a dialplan importing a function that does not exist | Both files are now checked **before either is written**; `--check` added; the failure names `patch_onnet_routing.py` as the prerequisite and warns that the repo's `running/` fixture is stale. Control: pointed at that fixture it refuses and writes nothing |
+
+**On the auditor's "the anchor exists in no `dialplan_service.py` on this
+machine" — that is true of this repository and not true of the switch.** Read on
+181 today: the anchor occurs **once**, against a positive control of 1 and an
+invented control of 0. The auditor searched the repo's `running/` fixture, which
+is a stale 16 Sep snapshot. The patch applies cleanly to the deployed file and
+all tests pass against it.
+
+**And a real hazard that search uncovered:** the live `dialplan_service.py`
+**changed under me at 12:59 today** (`390acb43…` → `a1f0821d…`) — another agent
+deployed an unrelated patch and restarted the switch. Everything here has been
+re-verified against the file that is live now. **The switch is a shared deploy
+target with someone else actively working on it; the human lock matters.**
+
+### Corrections to earlier notes in this pack
+
+- The router conflict involved **eleven** unused constants, not four, and they
+  are knowledge-base and playground pages as well as AI ones. None is referenced
+  on the live lineage; nothing was dropped.
+- `patch_company_line_ceiling.py` changed by more than its default: it gained a
+  **third anchor** and writes `state.effectiveMaxLines`, which is what feeds the
+  board figure. The auditor re-audited it from scratch rather than trusting my
+  description of it — the right call, and the reason it is CONFIRMED.
+- **`patch_cross_campaign_cap.py` is deployed, so it has not been touched**, but
+  one sentence about it is wrong and should not be repeated: it does **not**
+  write nothing when the cap is off. `createIndex` runs before the early return,
+  so `contact_attempts` now exists on 181 with two indexes and **0 rows**, for
+  **0 companies using it**. Harmless, confirmed by the auditor, and worth one
+  line in a future patch rather than churning a deployed one.
+
+### Two things for the owner to know, not bugs
+
+- **D20 has no fairness rule.** Lines are taken by whichever campaign ticks
+  first, so a busy campaign can keep a quiet sibling at zero for long stretches.
+  Its board says why. Calls end, so nobody is starved for ever — but a
+  low-volume campaign can be crowded out.
+- **D21's allowance is a policy, not a detail.** Two carrier legs per licence
+  plus two means a company with no licences gets 2 and a one-licence company
+  gets 4 continuous legs on a stolen password. That is "stop a runaway, not
+  police ordinary work" — it should be your decision, not a line in a docstring.
+  Note also that the inbound limit exempts transfers and this one counts them.
 
 ## What is still not done
 

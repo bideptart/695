@@ -22,9 +22,15 @@ dialplan_service.py adds its actions in front of the outbound bridge. Campaign
 traffic goes through build_campaign_dialplan and is still not counted here - the
 dialler has its own ceilings.
 
-Usage: patch_outbound_channel_limit.py <dir holding both files>
-Every anchor must match exactly once; refuses an already-patched file; writes a
-.bak beside each file; py_compiles the results.
+Usage: patch_outbound_channel_limit.py [--check] <dir holding COPIES of the two deployed files>
+
+REQUIRES patch_onnet_routing.py, which writes the dialplan anchor this one needs.
+The `running/` fixture in this repository is a stale snapshot and does NOT carry
+it; the file deployed on the switch does. Always point this at a copy of the
+deployed file - never at the fixture.
+Every anchor must match exactly once. BOTH files are checked before EITHER is
+written, so the pair can never be left half-patched. Writes a .bak beside each
+file and py_compiles the results.
 """
 import os, py_compile, shutil, sys
 
@@ -92,26 +98,46 @@ DIALPLAN_INSERT = '''    # Every outbound call from a handset is counted against
 '''
 
 
-def edit(path, pairs, mark):
+def plan(path, pairs, mark):
+    """Read and check one file. Returns the new text, or raises. Writes nothing."""
     text = open(path, encoding="utf-8").read()
     if mark in text:
         raise SystemExit("%s: already patched" % path)
     for anchor, replacement in pairs:
-        if text.count(anchor) != 1:
-            raise SystemExit("%s: anchor found %d times, expected 1:\\n%s" % (path, text.count(anchor), anchor[:80]))
+        n = text.count(anchor)
+        if n != 1:
+            hint = ""
+            if "onnet = onnet_leg" in anchor and n == 0:
+                hint = ("\n\nThat anchor is written by patch_onnet_routing.py. This patch REQUIRES it,\n"
+                        "and it is not in every copy of dialplan_service.py - the `running/` fixture in\n"
+                        "this repository is a stale snapshot and does NOT have it. Point this at a copy\n"
+                        "of the file that is actually deployed on the switch.")
+            raise SystemExit("%s: anchor found %d times, expected 1:\n%s%s" % (path, n, anchor[:80], hint))
         text = text.replace(anchor, replacement)
-    shutil.copy2(path, path + ".bak-outbound-channel-limit")
-    open(path, "w", encoding="utf-8").write(text)
-    py_compile.compile(path, doraise=True)
-    print("patched", path)
+    return text
 
 
-def main(d):
-    edit(os.path.join(d, "channel_limit.py"), [(LIMIT_ANCHOR, LIMIT_INSERT + LIMIT_ANCHOR)], "OUTBOUND_REALM")
-    edit(os.path.join(d, "dialplan_service.py"),
+def main(d, apply=True):
+    """Both files are checked BEFORE either is written, so the pair can never be
+    left half-patched - a dialplan_service.py that imports a function its
+    channel_limit.py does not have would stop the switch routing calls."""
+    jobs = [
+        (os.path.join(d, "channel_limit.py"), [(LIMIT_ANCHOR, LIMIT_INSERT + LIMIT_ANCHOR)], "OUTBOUND_REALM"),
+        (os.path.join(d, "dialplan_service.py"),
          [(IMPORT_ANCHOR, IMPORT_REPLACEMENT), (DIALPLAN_ANCHOR, DIALPLAN_INSERT + DIALPLAN_ANCHOR)],
-         "outbound_limit_actions")
+         "outbound_limit_actions"),
+    ]
+    planned = [(path, plan(path, pairs, mark)) for path, pairs, mark in jobs]
+    if not apply:
+        print("check ok: every anchor in both files found once; nothing written")
+        return
+    for path, text in planned:
+        shutil.copy2(path, path + ".bak-outbound-channel-limit")
+        open(path, "w", encoding="utf-8").write(text)
+        py_compile.compile(path, doraise=True)
+        print("patched", path)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else ".")
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(args[0] if args else ".", apply="--check" not in sys.argv)

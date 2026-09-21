@@ -52,7 +52,38 @@ const upload = async (name, buffer) => { try { await LeadRepository.addLeadCsvXl
   console.log("ok   header aliases: Mobile/First Name/SURNAME/e-mail/cell_phone/BOM+Phone map; 'Account No' is left alone");
   assert.deepStrictEqual(LeadRepository.canonicalUploadRow({ Mobile: "1", "Work Phone": "2", Surname: "S", "Account No": "A9" }), { phone: "1", "Work Phone": "2", lastName: "S", "Account No": "A9" });
   console.log("ok   two phone-like columns: the first wins, the second is kept as its own field");
-  let r = await upload("customer.csv", Buffer.from("Mobile,Surname,Given name,Account No\\n+15551230001,Khan,Ada,A9\\n"));
+  // ---- the collision cases audit round three found: no value may be lost, and CSV must agree with XLSX ----
+  const xl = real("xlsx");
+  const asXlsx = (rows) => { const wb = xl.utils.book_new(); xl.utils.book_append_sheet(wb, xl.utils.json_to_sheet(rows), "S"); return xl.write(wb, { type: "buffer", bookType: "xlsx" }); };
+  const readRow = (obj) => { const taken = new Set(); const out = {}; for (const [k, v] of Object.entries(obj)) out[LeadRepository.claimUploadHeader(k, taken)] = v; return out; };
+  assert.deepStrictEqual(readRow({ Phone: "+15550000001", Mobile: "+15550000002" }), { phone: "+15550000001", Mobile: "+15550000002" });
+  console.log("ok   Phone + Mobile: the FIRST keeps 'phone'; the second keeps its own header. Neither value is lost");
+  assert.deepStrictEqual(readRow({ Phone: "+1", Name: "Jane Doe", "First Name": "Jane" }), { phone: "+1", firstName: "Jane Doe", "First Name": "Jane" });
+  console.log("ok   Name + First Name: 'Jane Doe' survives instead of being overwritten");
+  assert.deepStrictEqual(LeadRepository.canonicalUploadRow({ Phone: "+15550000001", Mobile: "+15550000002" }), readRow({ Phone: "+15550000001", Mobile: "+15550000002" }));
+  console.log("ok   the XLSX reader uses the same rule, so one file imports the same either way");
+  /* The mapHeaders expression the patch actually inserts, lifted OUT OF THE PATCHED
+     MODULE and run through the real csv-parser. The defect audit round three found
+     lived here, in the wiring - the rule beside it was already right. */
+  const PATCHED = MODS[Object.keys(MODS).find((k) => k.endsWith("src/repositories/LeadRepository.ts"))];
+  const factory = PATCHED.match(/mapHeaders: (\(\(\) => \{ const taken = new Set\(\);[\s\S]*?\}\)\(\))/);
+  assert.ok(factory, "could not find the inserted mapHeaders in the patched module");
+  const csvRow = (text) => new Promise((res, rej) => { const rows = [];
+    real("stream").Readable.from(Buffer.from(text))
+      .pipe(real("csv-parser")({ mapHeaders: new Function("LeadRepository", "return " + factory[1])(LeadRepository) }))
+      .on("data", (d) => rows.push(d)).on("end", () => res(rows[0])).on("error", rej); });
+  assert.deepStrictEqual(await csvRow("Phone,Mobile\\n+15550000001,+15550000002\\n"), { phone: "+15550000001", Mobile: "+15550000002" });
+  console.log("ok   THE REAL csv-parser, with the patch's own mapHeaders: Phone keeps 'phone', Mobile keeps its header");
+  assert.deepStrictEqual(await csvRow("Phone,Name,First Name\\n+1,Jane Doe,Jane\\n"), { phone: "+1", firstName: "Jane Doe", "First Name": "Jane" });
+  console.log("ok   THE REAL csv-parser: 'Jane Doe' survives - the exact case that failed in round three");
+  assert.deepStrictEqual(await csvRow("Mobile,Surname\\n+1,Khan\\n"), { phone: "+1", lastName: "Khan" });
+  console.log("ok   control: with no collision the real parser still renames every column");
+  let r = await upload("collide.csv", Buffer.from("Phone,Mobile\\n+15550000001,+15550000002\\n"));
+  assert.strictEqual(r, "accepted");
+  r = await upload("collide.xlsx", asXlsx([{ Phone: "+15550000001", Mobile: "+15550000002" }]));
+  assert.strictEqual(r, "accepted");
+  console.log("ok   control: a colliding file is still accepted in both formats, not refused");
+  r = await upload("customer.csv", Buffer.from("Mobile,Surname,Given name,Account No\\n+15551230001,Khan,Ada,A9\\n"));
   assert.strictEqual(r, "accepted"); console.log("ok   a customer's CSV (Mobile, Surname, Given name, Account No - any order) is ACCEPTED");
   r = await upload("ours.csv", Buffer.from("firstName,lastName,email,phone\\nAda,Khan,a@b.co,+15551230001\\n"));
   assert.strictEqual(r, "accepted"); console.log("ok   control: our own sample file is still accepted");
@@ -66,7 +97,7 @@ const upload = async (name, buffer) => { try { await LeadRepository.addLeadCsvXl
   r = await upload("nophone.xlsx", xlsx.write(wb2, { type: "buffer", bookType: "xlsx" }));
   assert.ok(/^REFUSED/.test(r)); console.log("ok   control: an XLSX with no phone column is refused");
   for (const f of seen) { try { fs.unlinkSync(f); } catch (_) {} }
-  console.log("7 behaviour checks passed (the patched upload function itself, real csv-parser and xlsx)");
+  console.log("14 behaviour checks passed (the patched upload function itself, real csv-parser and xlsx)");
 })().catch((e) => { console.error("FAILED:", e.message); process.exit(1); });
 """ % (json.dumps(nm), json.dumps(mods), json.dumps(work), json.dumps(key))
 f = os.path.join(work, "t.js"); open(f, "w").write(js)

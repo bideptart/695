@@ -15,8 +15,15 @@ Organisation / Company Name -> company. Any order. The only thing a file MUST
 have is a phone column. Every other column is still kept on the lead as a
 field (that was already true once a file got past the header check).
 
+Two columns that mean the same thing: the FIRST keeps the name, the second keeps
+its own header and becomes an ordinary field. Nothing is overwritten, and a file
+resolves identically whether it arrives as CSV or as XLSX. (The first draft let
+the LAST column win in CSV and the FIRST in XLSX, so the same spreadsheet saved
+both ways imported different phone numbers - found in audit round three.)
+
 Anchors are matched INSIDE the LeadRepository module only: the same csv-parser
-call appears in four modules, and do-not-call uploads must not inherit this.
+call appears in this module and in DncRepository, and do-not-call uploads must
+not inherit this.
 
     python3 patch_upload_header_aliases.py --check <bundle>
     python3 patch_upload_header_aliases.py --apply <bundle>
@@ -49,15 +56,23 @@ HELPERS_INSERT = '''    /* MCM_UPLOAD_HEADER_ALIASES: the customer's column name
         }
         return raw;
     }
-    /** A row keyed by our names. The FIRST column that maps to a name wins; a second one keeps its own header as a field. */
+    /** The name this column will be read as. The FIRST column to claim a name
+        keeps it; a later one that would collide keeps its own header instead and
+        becomes an ordinary field, so no value is ever overwritten and lost.
+        `taken` is one Set per file, so CSV and XLSX resolve a file identically. */
+    static claimUploadHeader(header, taken) {
+        const raw = String(header ?? "").replace(/^\uFEFF/, "").trim();
+        const canonical = LeadRepository.canonicalUploadHeader(header);
+        const name = taken.has(canonical) ? raw : canonical;
+        taken.add(name);
+        return name;
+    }
+    /** A row keyed by our names, by the same first-wins rule. */
     static canonicalUploadRow(row) {
         const out = {};
+        const taken = new Set();
         for (const [k, v] of Object.entries(row || {})) {
-            const canonical = LeadRepository.canonicalUploadHeader(k);
-            if (canonical in out)
-                out[String(k).trim()] = v;
-            else
-                out[canonical] = v;
+            out[LeadRepository.claimUploadHeader(k, taken)] = v;
         }
         return out;
     }
@@ -76,7 +91,7 @@ CSV_VALIDATE_ANCHOR = '''                    .pipe((0, csv_parser_1.default)())
                         return reject(new HttpException_1.HttpException(422, `Invalid headers. Allowed: ${allowedColumns.join(", ")}, optionally followed by ${SkillRouting_1.SKILL_COLUMN}`));
                     }
 '''
-CSV_VALIDATE_REPLACEMENT = '''                    .pipe((0, csv_parser_1.default)({ mapHeaders: ({ header }) => LeadRepository.canonicalUploadHeader(header) }))
+CSV_VALIDATE_REPLACEMENT = '''                    .pipe((0, csv_parser_1.default)({ mapHeaders: (() => { const taken = new Set(); return ({ header }) => LeadRepository.claimUploadHeader(header, taken); })() }))
                     .on("headers", (headers) => {
                     const isValid = LeadRepository.uploadHeadersUsable(headers);
                     if (!isValid) {
@@ -100,7 +115,7 @@ CSV_PROCESS_ANCHOR = '''                    .pipe((0, csv_parser_1.default)())
                     .on("headers", () => {
                     headersValidated = true;
 '''
-CSV_PROCESS_REPLACEMENT = '''                    .pipe((0, csv_parser_1.default)({ mapHeaders: ({ header }) => LeadRepository.canonicalUploadHeader(header) }))
+CSV_PROCESS_REPLACEMENT = '''                    .pipe((0, csv_parser_1.default)({ mapHeaders: (() => { const taken = new Set(); return ({ header }) => LeadRepository.claimUploadHeader(header, taken); })() }))
                     .on("headers", () => {
                     headersValidated = true;
 '''
