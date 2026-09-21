@@ -202,6 +202,20 @@ one "$PKG/apply-esl-hangup-tenant.sh" "$L/esl-manager/lib" "index.js" \
     'static async hangupUuid(e){' 'static async hangupUuidRenamed(e){' \
     "apply-esl-monitor-reach.sh"
 
+# --------------------------------------------------------------------------
+# The call-control pair. The same stack again, one link further on: e16 chains
+# on e14 and e17 chains on e15, so the lifecycle exercises the four-deep stack
+# the ORDER actually deploys. The foreign-tree alteration has to break an
+# anchor THIS edit reads, not one its predecessor reads.
+
+one "$PKG/apply-socket-callctl-identity.sh" "$L/socket-api/dist" "src/index.js" \
+    'delete data.bLegUuid;' 'delete data.bLegUuidRenamed;' \
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh"
+
+one "$PKG/apply-esl-callctl-tenant.sh" "$L/esl-manager/lib" "index.js" \
+    'static async seperateCall(e){' 'static async seperateCallRenamed(e){' \
+    "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh"
+
 note ""
 note "==========================================================================="
 note "  the chain pin: a well-anchored file on an UNTESTED base must REFUSE"
@@ -209,13 +223,13 @@ note "==========================================================================
 # A bare bundle - no e09/e10 - is already caught by the anchors. The pin exists
 # for the harder case: every anchor matches, but a third patch nobody tested is
 # also on the file. A trailing comment breaks no anchor and moves the md5.
-chainpin() { # chainpin <script> <live-subdir> <target-rel> <prereq>
-    local script="$1" svc="$2" target="$3" prereq="$4"
+chainpin() { # chainpin <script> <live-subdir> <target-rel> <prereq...>
+    local script="$1" svc="$2" target="$3" prereq="$4" p
     local name; name="$(basename "$script" .sh)"
     local croot="$WORK/$name/chainpin"
     mkdir -p "$croot"
     cp -a "$LIVE/$svc/." "$croot/"
-    bash "$PKG/$prereq" --apply --root "$croot" > "$LOGS/$name.6-prereq.log" 2>&1
+    for p in $prereq; do bash "$PKG/$p" --apply --root "$croot" > "$LOGS/$name.6-prereq-$p.log" 2>&1; done
     printf '/*a third patch nobody tested*/' >> "$croot/$target"
     local before; before="$(md5 "$croot/$target")"
     bash "$script" --apply --root "$croot" > "$LOGS/$name.6-chainpin.log" 2>&1
@@ -229,12 +243,16 @@ chainpin() { # chainpin <script> <live-subdir> <target-rel> <prereq>
     local kroot="$WORK/$name/chainpin-control"
     mkdir -p "$kroot"
     cp -a "$LIVE/$svc/." "$kroot/"
-    bash "$PKG/$prereq" --apply --root "$kroot" > "$LOGS/$name.6-control-prereq.log" 2>&1
+    for p in $prereq; do bash "$PKG/$p" --apply --root "$kroot" > "$LOGS/$name.6-control-prereq-$p.log" 2>&1; done
     bash "$script" --apply --root "$kroot" > "$LOGS/$name.6-control.log" 2>&1
     check "  CONTROL: the same tree on the pinned base is accepted" "0" "$?"
 }
 chainpin "$PKG/apply-socket-hangup-identity.sh" "$L/socket-api/dist" "src/index.js" "apply-socket-monitor-scope.sh"
 chainpin "$PKG/apply-esl-hangup-tenant.sh" "$L/esl-manager/lib" "index.js" "apply-esl-monitor-reach.sh"
+chainpin "$PKG/apply-socket-callctl-identity.sh" "$L/socket-api/dist" "src/index.js" \
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh"
+chainpin "$PKG/apply-esl-callctl-tenant.sh" "$L/esl-manager/lib" "index.js" \
+    "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh"
 
 note ""
 note "==========================================================================="
@@ -289,6 +307,17 @@ node "$HERE/verify-hangup-tenant.cjs" "$WORK" > "$LOGS/hangup.log" 2>&1
 HRC=$?
 sed 's/^/  /' "$LOGS/hangup.log"
 check "hang-up authorization checks all passed" "0" "$HRC"
+
+note ""
+note "==========================================================================="
+note "  call control: who may transfer, separate, merge, park or conference whose"
+note "  call - asserted on the COMMANDS ISSUED, with a generative sweep and six"
+note "  mutants that must be caught"
+note "==========================================================================="
+node "$HERE/verify-callctl-tenant.cjs" "$WORK" > "$LOGS/callctl.log" 2>&1
+CRC=$?
+sed 's/^/  /' "$LOGS/callctl.log"
+check "call-control authorization checks all passed" "0" "$CRC"
 
 note ""
 note "==========================================================================="
