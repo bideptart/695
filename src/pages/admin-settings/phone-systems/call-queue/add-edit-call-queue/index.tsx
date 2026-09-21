@@ -882,7 +882,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
               <BasicInformation {...{ queueDetails }} />
             </TabsContent>
             <TabsContent value={TAB_CONSTANT.ADD_MEMBERS} className="mt-0 min-h-0 flex-1">
-              <AddMembers />
+              <AddMembers groupId={queueDetails?._id || ''} />
             </TabsContent>
             <TabsContent value={TAB_CONSTANT.SETTINGS} className="mt-0 min-h-0 flex-1">
               <div className="h-full min-h-0 overflow-y-auto pr-1">
@@ -901,7 +901,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
               <RingStrategy />
             </TabsContent>
             <TabsContent value={TAB_CONSTANT.QUEUE_SETTINGS} className="mt-0 min-h-0 flex-1">
-              <QueueSettings {...{ scriptList, setModalState }} />
+              <QueueSettings {...{ scriptList, setModalState, queueUuid: queueDetails?._id || '' }} />
             </TabsContent>
           </Tabs>
 

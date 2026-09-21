@@ -5,6 +5,13 @@
  * moves to: an admin flag on the person, and an explicit office list beside it,
  * written to settings.admin_scope.admin_office_ids.
  *
+ * THE ADMIN FLAG IS SHOWN HERE, NEVER SET HERE. Being an administrator is a
+ * grant, and grants come from the person's role through the role guard. The
+ * server refuses an `is_admin` field in the body of a scope write for exactly
+ * that reason, so this screen does not send one: it reads the flag off the
+ * role it already resolves, says what that means, and points at the screen
+ * where a role is actually changed. A scope only ever NARROWS an administrator.
+ *
  * IT IS READ-ONLY TODAY, AND SAYS SO. The server half is built and not
  * deployed, so the probe in use-role-model-capability answers "absent" and
  * nothing here can be changed. The moment the probe answers "present" the same
@@ -19,6 +26,7 @@
 
 import { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Building2 } from 'lucide-react';
 
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
@@ -37,9 +45,15 @@ import { describeError, UNAVAILABLE_LABEL, WHO_CAN } from '@/lib/role-model-capa
 export interface OfficeScopePerson {
   uuid: string;
   name: string;
+  /** Derived from their ROLE. Read here, changed on the Roles screen. */
   isAdmin: boolean;
+  /** The role as a person reads it, for the sentence explaining the flag. */
+  roleLabel?: string;
   scope: OfficeScope;
 }
+
+/** Where somebody is actually made an administrator. */
+export const ROLE_CHANGE_PATH = '/admin-settings/people';
 
 export interface OfficeScopeCardProps {
   people: OfficeScopePerson[];
@@ -54,7 +68,9 @@ export interface OfficeScopeCardProps {
   onRetry?: () => void;
 }
 
-type Draft = { isAdmin: boolean; scope: OfficeScope };
+/** Only the office list is editable. The admin flag is not a draft because it
+    is not this screen's to change. */
+type Draft = { scope: OfficeScope };
 
 const sameScope = (a: OfficeScope, b: OfficeScope): boolean =>
   a === ALL_OFFICES || b === ALL_OFFICES
@@ -86,8 +102,9 @@ const OfficeScopeCard = ({
   );
 
   const { mutate: save, isPending } = useMutation({
+    /* The office list, and nothing else. No admin flag travels with it. */
     mutationFn: ({ uuid, next }: { uuid: string; next: Draft }) =>
-      setPersonOfficeScope(uuid, { is_admin: next.isAdmin, admin_office_ids: next.scope }),
+      setPersonOfficeScope(uuid, { admin_office_ids: next.scope }),
     onError: (failure: unknown, variables) => {
       /* Roll back to whatever the server last told us, not to the draft. */
       setOptimistic((current) => {
@@ -112,7 +129,9 @@ const OfficeScopeCard = ({
   };
 
   const describe = (person: OfficeScopePerson): string => {
-    if (!person.isAdmin) return 'Administers nobody.';
+    if (!person.isAdmin) {
+      return `Not an administrator${person.roleLabel ? ` — their role is ${person.roleLabel}` : ''}, so an office list would narrow nothing.`;
+    }
     if (person.scope === ALL_OFFICES) return 'Every office, now and in future.';
     if (person.scope.length === 0) return 'Covers nobody — no office is ticked.';
     const names = person.scope
@@ -125,7 +144,7 @@ const OfficeScopeCard = ({
     <SettingCard
       title="Which offices each administrator covers"
       icon={<Building2 className="h-4 w-4" />}
-      description="An admin flag on the person, and the offices it reaches. An empty list covers nobody, and “All offices” is a choice somebody makes rather than something that happens by leaving the list blank."
+      description="Which offices an administrator covers. An empty list covers nobody, and “All offices” is a choice somebody makes rather than something that happens by leaving the list blank."
       status={enforced ? undefined : 'coming-soon'}
       note={
         enforced ? undefined : (
@@ -161,9 +180,11 @@ const OfficeScopeCard = ({
         shown.map((person) => {
           const grant = decideAdminFlagGrant({
             caller: me,
-            wants: { is_admin: person.isAdmin, admin_office_ids: person.scope },
+            wants: { admin_office_ids: person.scope },
           });
-          const mayChange = enforced && grant.ok;
+          /* A scope narrows an administrator. There is nothing to narrow on
+             somebody who is not one, and this screen cannot make them one. */
+          const mayChange = enforced && grant.ok && person.isAdmin;
           const reason = !enforced
             ? `${UNAVAILABLE_LABEL}.`
             : grant.ok
@@ -189,7 +210,7 @@ const OfficeScopeCard = ({
                   aria-label={`Change which offices ${person.name} covers`}
                   onClick={() => {
                     setOpen(person.uuid);
-                    setDraft({ isAdmin: person.isAdmin, scope: person.scope });
+                    setDraft({ scope: person.scope });
                   }}
                 >
                   {open === person.uuid ? 'Editing' : 'Change'}
@@ -198,22 +219,37 @@ const OfficeScopeCard = ({
             >
               {open === person.uuid && draft ? (
                 <div className="flex w-full flex-col gap-3 pt-2">
+                  {/* The flag is fixed here and shown as a fact, because the
+                      picker's own tick box would be a grant this screen may
+                      not make. */}
                   <OfficeScopePicker
-                    isAdmin={draft.isAdmin}
-                    onIsAdminChange={(isAdmin) => setDraft((current) => (current ? { ...current, isAdmin } : current))}
+                    isAdmin={person.isAdmin}
+                    onIsAdminChange={() => {}}
                     value={draft.scope}
-                    onChange={(scope) => setDraft((current) => (current ? { ...current, scope } : current))}
+                    onChange={(scope) => setDraft({ scope })}
                     offices={offices}
                     peopleWithNoOffice={peopleWithNoOffice}
                     enforced={enforced}
+                    adminFlagReadOnly
+                    adminFlagNote={
+                      <>
+                        Set by their role{person.roleLabel ? ` (${person.roleLabel})` : ''}. A scope only
+                        narrows an administrator &mdash; to make somebody an administrator, or stop them
+                        being one, change their role under{' '}
+                        <Link className="underline" to={ROLE_CHANGE_PATH}>
+                          People
+                        </Link>
+                        .
+                      </>
+                    }
                   />
 
                   {(() => {
                     const asked = decideAdminFlagGrant({
                       caller: me,
-                      wants: { is_admin: draft.isAdmin, admin_office_ids: draft.scope },
+                      wants: { admin_office_ids: draft.scope },
                     });
-                    const unchanged = draft.isAdmin === person.isAdmin && sameScope(draft.scope, person.scope);
+                    const unchanged = sameScope(draft.scope, person.scope);
                     return (
                       <>
                         {asked.ok ? null : (

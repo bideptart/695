@@ -479,7 +479,10 @@ const SourceTabs = ({
   );
 };
 
-const AddMembers: FC = () => {
+/* `groupId` is this contact centre's 24-hex ObjectId while editing one, and
+   empty while a new one is being created — a role cannot be written against a
+   group the server does not have yet. */
+const AddMembers: FC<{ groupId?: string }> = ({ groupId = '' }) => {
   const {
     watch,
     formState: { errors },
@@ -544,7 +547,9 @@ const AddMembers: FC = () => {
         cell: ({ row }: any) => (
           <MembershipRoleCell
             groupType="contact_centre"
+            groupId={groupId}
             memberValue={row?.original?.extension || row?.original?.value || ''}
+            userUuid={row?.original?.uuid || ''}
             personName={`${row?.original?.first_name || ''} ${row?.original?.last_name || ''}`.trim()}
           />
         ),
@@ -562,7 +567,7 @@ const AddMembers: FC = () => {
         ),
       },
     ],
-    [currentMembers, peopleSkills, routing],
+    [currentMembers, peopleSkills, routing, groupId],
   );
 
   return (

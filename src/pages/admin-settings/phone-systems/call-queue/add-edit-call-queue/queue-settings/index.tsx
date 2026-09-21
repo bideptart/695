@@ -23,7 +23,7 @@ import SupervisorDutyCard from './supervisor-duty-card';
  * honest badge - and they do not all reach equally far.
  */
 
-const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
+const QueueSettings: FC<any> = ({ scriptList, setModalState, queueUuid = '' }) => {
   const {
     formState: { errors },
     setValue,
@@ -260,7 +260,7 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
         )}
       </SettingCard>
 
-      <SupervisorDutyCard />
+      <SupervisorDutyCard queueUuid={queueUuid} />
     </div>
   );
 };

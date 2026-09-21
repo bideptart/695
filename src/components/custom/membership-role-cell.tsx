@@ -6,38 +6,72 @@
  * cell of its own rather than restructuring the row around it. Adding a column
  * that renders this is the whole of the change each editor needs.
  *
- * It reads and writes ONE field on the member — `membership_role` — and leaves
- * every other field on that member alone, so two people can edit the same list
- * for different reasons without standing on each other.
+ * THE CONTRACT IT WRITES AGAINST. `POST /api/membership/role`, body
+ * `{ group_id, group_type, user_uuid, role }`, built by the server lane on
+ * security/c1-c2-c3-audit-fixes-20260921 and NOT DEPLOYED. Two things that
+ * endpoint refuses are decided here first, so the refusal lands where the
+ * choice was made rather than after a round trip:
  *
- * SUPERVISOR IS NOT OFFERED ON A DEPARTMENT. That comes from the pure model
- * (rolesOfferedFor), not from a copy of the rule here, so the picker cannot
- * offer a combination the server refuses.
+ *   - Supervisor on a department or an office (422, naming the rule).
+ *   - An id of the wrong shape: a 24-hex ObjectId identifies a contact centre
+ *     or coaching team, a uuid an office or department, and a mismatch is a
+ *     422 rather than a guess.
  *
- * HONEST BY DEFAULT: the server does not store a role on a membership yet, so
- * the picker is disabled and says "Available after the next release" until the
- * capability probe says otherwise.
+ * Both checks come from the pure model, which the server's own contract test
+ * loads, so the two halves cannot drift apart.
+ *
+ * SUPERVISOR IS NOT OFFERED ON A DEPARTMENT, and a room may only be an
+ * operator or nothing. The room rule is OURS ALONE: the server has no room
+ * concept and no `room` group type, so nothing refuses it but this screen.
+ *
+ * HONEST BY DEFAULT: the capability probe reports `membership_roles` false
+ * today — the server says so itself, because nothing installs a role field on
+ * membership rows — so the picker is disabled and says why.
  */
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
+import { useMutation } from '@tanstack/react-query';
 
 import MembershipRolePicker from '@/components/custom/membership-role-picker';
 import { useRoleModelCapability } from '@/hooks/use-role-model-capability';
-import { type GroupType, type MembershipRole } from '@/lib/account-role-model';
-import { UNAVAILABLE_LABEL } from '@/lib/role-model-capability';
+import { setMembershipRole } from '@/services/api';
+import {
+  checkRoleFitsGroup,
+  isGroupIdLike,
+  isOfficeIdLike,
+  SUPERVISABLE_GROUP_TYPES,
+  type GroupType,
+  type MembershipRole,
+} from '@/lib/account-role-model';
+import { describeError, UNAVAILABLE_LABEL, WHO_CAN } from '@/lib/role-model-capability';
 import { wordsFor } from '@/lib/group-words';
 
 /** The one field this cell owns on a member row. */
 export const MEMBERSHIP_ROLE_FIELD = 'membership_role';
+
+/* The server reads contact centres and coaching teams out of MongoDB and
+   offices and departments out of tenant-api, so the id shape is part of the
+   contract rather than a detail. */
+const MONGO_GROUP_TYPES: ReadonlyArray<GroupType> = SUPERVISABLE_GROUP_TYPES;
+
+/** Does this id match the store this group type lives in? */
+export const groupIdFitsType = (groupType: GroupType, groupId: unknown): boolean =>
+  MONGO_GROUP_TYPES.includes(groupType)
+    ? /^[0-9a-f]{24}$/i.test(String(groupId ?? '').trim())
+    : isOfficeIdLike(groupId);
 
 const readRole = (value: unknown): MembershipRole =>
   value === 'admin' || value === 'operator' || value === 'supervisor' ? value : null;
 
 export interface MembershipRoleCellProps {
   groupType: GroupType;
+  /** The group this membership is in. Empty while the group is being created. */
+  groupId?: string;
   /** The member's extension — the key the members array is built on. */
   memberValue: string;
+  /** The person's uuid — what the endpoint identifies them by. */
+  userUuid?: string;
   personName: string;
   /** A room handset rings with the team and runs nothing. */
   isRoom?: boolean;
@@ -45,7 +79,9 @@ export interface MembershipRoleCellProps {
 
 export const MembershipRoleCell = ({
   groupType,
+  groupId = '',
   memberValue,
+  userUuid = '',
   personName,
   isRoom = false,
 }: MembershipRoleCellProps) => {
@@ -55,14 +91,22 @@ export const MembershipRoleCell = ({
   const enforced = capability.membership_roles;
   const words = wordsFor(groupType);
 
+  const [problem, setProblem] = useState('');
+
   const key = String(memberValue || '');
   const row = Array.isArray(members) ? members.find((item: any) => String(item?.value || '') === key) : undefined;
   const onTheGroup = !!row;
+  const stored = readRole(row?.[MEMBERSHIP_ROLE_FIELD]);
 
-  const change = useCallback(
+  /* A role is written against a group that exists. While a group is being
+     created there is nothing to write to, and saying so beats a control that
+     appears to work and is discarded on the way out. */
+  const savedGroup = groupIdFitsType(groupType, groupId);
+  const identified = isGroupIdLike(userUuid) || isOfficeIdLike(userUuid);
+
+  /** Put the value on the member row, so the table redraws either way. */
+  const put = useCallback(
     (role: MembershipRole) => {
-      /* Read at click time, not from a render-time snapshot: the member list is
-         edited by tick boxes in the same table. */
       const list: any[] = getValues('members') || [];
       setValue(
         'members',
@@ -75,25 +119,63 @@ export const MembershipRoleCell = ({
     [getValues, setValue, key],
   );
 
+  const { mutate: save, isPending } = useMutation({
+    mutationFn: (role: MembershipRole) =>
+      setMembershipRole({ group_id: groupId, group_type: groupType, user_uuid: userUuid, role }),
+    /* Rolled back to what the server last accepted, not to the click. */
+    onError: (failure: unknown) => {
+      put(stored);
+      setProblem(describeError(failure, WHO_CAN.membership_roles).message);
+    },
+    onSuccess: () => setProblem(''),
+  });
+
+  const change = useCallback(
+    (role: MembershipRole) => {
+      /* The rule the server answers with a 422, asked here first so it lands
+         beside the picker. */
+      const misfit = checkRoleFitsGroup(groupType, role);
+      if (misfit) {
+        setProblem(misfit.message);
+        return;
+      }
+      setProblem('');
+      put(role);
+      if (enforced && savedGroup && identified) save(role);
+    },
+    [groupType, put, enforced, savedGroup, identified, save],
+  );
+
   const note = !enforced
     ? `${UNAVAILABLE_LABEL}. The server does not store a role on a ${words.lower} membership yet.`
     : !onTheGroup
       ? `Put them on this ${words.lower} first.`
-      : isRoom
-        ? 'A room handset can only answer calls.'
-        : undefined;
+      : !savedGroup
+        ? `Save this ${words.lower} first, then set roles.`
+        : !identified
+          ? 'This person has no id yet, so a role cannot be saved against them.'
+          : isRoom
+            ? 'A room handset can only answer calls.'
+            : undefined;
 
   return (
-    <MembershipRolePicker
-      groupType={groupType}
-      value={readRole(row?.[MEMBERSHIP_ROLE_FIELD])}
-      onChange={change}
-      personName={personName}
-      disabled={!enforced || probing || !onTheGroup}
-      enforced={enforced}
-      restrictTo={isRoom ? ['operator'] : undefined}
-      note={note}
-    />
+    <div className="flex flex-col gap-1">
+      <MembershipRolePicker
+        groupType={groupType}
+        value={stored}
+        onChange={change}
+        personName={personName}
+        disabled={!enforced || probing || isPending || !onTheGroup || !savedGroup || !identified}
+        enforced={enforced}
+        restrictTo={isRoom ? ['operator'] : undefined}
+        note={note}
+      />
+      {problem ? (
+        <span role="alert" className="text-[11px] text-amber-700">
+          {problem}
+        </span>
+      ) : null}
+    </div>
   );
 };
 

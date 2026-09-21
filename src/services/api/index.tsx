@@ -1715,19 +1715,49 @@ export const getPersonScopes = () => {
   });
 };
 
-/* C3's second axis on the same record: is_admin and a list of offices, written
-   to settings.admin_scope.admin_office_ids (see the C1 migration). The extra
-   fields go to the SAME endpoint rather than a new one, so nothing has to be
-   routed twice; a server that does not understand them refuses, and the office
-   card only calls this once the capability probe says the server does. */
+/* C3's second axis on the same record: the offices an administrator covers,
+   written to settings.admin_scope.admin_office_ids (see the C1 migration).
+
+   `is_admin` IS DELIBERATELY NOT SENT. An admin flag beside a scope is a grant,
+   and grants come from the person's role through the role guard, never from a
+   field in the body of a scope write — the server refuses it for exactly that
+   reason. Scope only narrows somebody who is already an administrator; making
+   someone an administrator is a role change on the Roles and People screens. */
 export const setPersonOfficeScope = (
   id: string,
-  axes: { is_admin: boolean; admin_office_ids: string[] | 'ALL' },
+  axes: { admin_office_ids: string[] | 'ALL' },
 ) => {
   return apiClient({
     method: routes.PERSON_SCOPE_SET.METHOD,
     url: `${routes.PERSON_SCOPE_SET.URL}/${id}`,
     data: axes,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* C1 axis 2: the role somebody holds inside one group. The caller answers the
+   422 itself, inline beside the picker, so the rule lands where the choice was
+   made rather than in a toast at the corner of the screen. */
+export const setMembershipRole = (body: {
+  group_id: string;
+  group_type: string;
+  user_uuid: string;
+  role: string | null;
+}) => {
+  return apiClient({
+    method: routes.MEMBERSHIP_ROLE_SET.METHOD,
+    url: routes.MEMBERSHIP_ROLE_SET.URL,
+    data: body,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* PE-5: may supervisors change duty in THIS contact centre? */
+export const setSupervisorDutySwitch = (body: { queue_uuid: string; enabled: boolean }) => {
+  return apiClient({
+    method: routes.MEMBERSHIP_DUTY_SWITCH.METHOD,
+    url: routes.MEMBERSHIP_DUTY_SWITCH.URL,
+    data: body,
     hideToastOnError: true,
   } as CustomAxiosRequestConfig);
 };

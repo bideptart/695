@@ -983,13 +983,31 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/person/scope',
   },
-  /* C1's feature probe. THIS ROUTE DOES NOT EXIST ON THE LIVE SERVER — the role
-     model's server half is built and not deployed, so today it 404s and every
-     control that depends on it renders read-only. Called with
-     hideToastOnError so the 404 never reaches the person. */
+  /* C1's feature probe. Built by the server lane on
+     security/c1-c2-c3-audit-fixes-20260921 and NOT DEPLOYED, so today it 404s
+     and every control that depends on it renders read-only. Called with
+     hideToastOnError so the 404 never reaches the person.
+     Answers {data:{data:{result:{capabilities:{role_model:{…}}}}}}. */
   ROLE_MODEL_CAPABILITY: {
     METHOD: 'GET',
     URL: '/api/meta/role-model',
+  },
+  /* C1 axis 2. Body: { group_id, group_type, user_uuid, role }. The id shape
+     must match the store the server reads — a 24-hex ObjectId for a contact
+     centre or coaching team, a uuid for an office or department — and a
+     mismatch is a 422, not a guess. `role` null/""/"none" all clear it.
+     Supervisor on a department or an office is refused with a 422 naming the
+     rule. NOT DEPLOYED. */
+  MEMBERSHIP_ROLE_SET: {
+    METHOD: 'POST',
+    URL: '/api/membership/role',
+  },
+  /* PE-5, per contact centre. Body: { queue_uuid, enabled }. `enabled` must be
+     a real boolean; false is stored rather than removed, because the narrower
+     answer has to survive. NOT DEPLOYED. */
+  MEMBERSHIP_DUTY_SWITCH: {
+    METHOD: 'POST',
+    URL: '/api/membership/duty-switch',
   },
   LIST_DELETED_MEMBERS: {
     METHOD: 'POST',
