@@ -1,10 +1,4 @@
-/* Reads the real route table out of src/router/index.tsx with the TypeScript
- * parser, so the two regression tests below check the shipped file rather than
- * a copy of it that can drift.
- *
- * Nothing here executes the router: it imports React pages, and a test that has
- * to render the whole app is a test nobody runs.
- */
+/* Shared parser: reads the route table out of src/router/index.tsx, without executing it. */
 
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -53,9 +47,7 @@ const findJsxTag = (node, tagName) => {
   return hit;
 };
 
-/* True when the tag carries `guard={{ ... }}` with at least one key in it. An
-   empty or absent guard is exactly the defect these tests exist for:
-   ProtectedRoute returns its element unchanged when guard is undefined. */
+/* True only for `guard={{ ... }}` with a key in it: an empty or absent guard gates nothing. */
 const hasRealGuard = (tag) => {
   const attr = tag.attributes.properties.find(
     (a) => ts.isJsxAttribute(a) && a.name.getText() === 'guard',
@@ -91,8 +83,7 @@ const walkRoute = (source, obj, parentPath, parentGuarded, out) => {
       if (ts.isObjectLiteralExpression(child)) {
         walkRoute(source, child, path, guarded, out);
       } else if (ts.isSpreadElement(child)) {
-        /* `...BILLING_SECTIONS.map(...)` and friends: the routes are generated,
-           so the guard is read out of the generator's text instead. */
+        /* Generated routes: the guard is read out of the generator's own text. */
         const text = child.getText(source);
         out.push({
           path: `${path}/<generated>`,
@@ -138,8 +129,7 @@ const adminSettingsRoutes = () => {
   return out;
 };
 
-/* The company settings sections the router actually mounts, taken from the
-   children of the CompanyLayout route. */
+/* The company sections the router mounts, from the CompanyLayout route's children. */
 const routedCompanySections = () => {
   const { source } = parse('src/router/index.tsx');
   let layoutNode;

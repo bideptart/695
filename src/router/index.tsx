@@ -1502,8 +1502,7 @@ export const router = createBrowserRouter([
             id: 'billing',
             children: [
               {
-                /* Admin-only like every section below it: the summary is the
-                   company's money. It carried no guard at all. */
+                /* Admin-only like every section below: it is the company's money. */
                 index: true,
                 element: <ProtectedRoute element={<BillingSummary />} guard={{ adminOnly: true }} />,
               },

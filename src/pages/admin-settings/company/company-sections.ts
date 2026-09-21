@@ -16,13 +16,11 @@ export interface CompanySection {
 export const COMPANY_SECTIONS: CompanySection[] = [
   { path: 'phone-rules', label: 'Phone rules' },
   { path: 'greetings', label: 'Greetings' },
-  /* Back in the menu 21 Sep 2026 by owner decision: the switch reads the ring
-     time and this is the only screen that sets it. */
+  /* Back by owner decision 21 Sep 2026: the only screen that sets company ring time. */
   { path: 'voicemail', label: 'Ringing & voicemail' },
   { path: 'emergency-address', label: 'Emergency address' },
   { path: 'holidays', label: 'Holidays' },
-  /* Back in the menu 21 Sep 2026 by owner decision: the only screen that writes
-     `company_calling_permissions.international_calling`, read on every outbound call. */
+  /* Back by owner decision 21 Sep 2026: the only writer of international_calling. */
   { path: 'calling', label: 'Calling' },
   { path: 'messaging', label: 'Messaging' },
   { path: 'policies', label: 'Policies' },
