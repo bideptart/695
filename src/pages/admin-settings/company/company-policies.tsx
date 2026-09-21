@@ -89,7 +89,7 @@ const LANGUAGE_OPTIONS = [
 ];
 
 const RETENTION_MODE_OPTIONS = [
-  { label: 'Keep indefinitely (Dialpad default)', value: 'indefinite' },
+  { label: 'Keep indefinitely (default)', value: 'indefinite' },
   { label: 'Keep for a set number of days', value: 'days' },
   { label: 'Delete on the next nightly sweep', value: 'immediate' },
 ];
@@ -878,7 +878,7 @@ const CompanyPolicies = () => {
             title="Data retention"
             description="How long call recordings and voicemail messages are kept before deletion."
             status="active"
-            note="Like Dialpad, content is kept indefinitely by default. If you choose a limit, a nightly cleanup permanently removes audio and transcripts after that period; the call stays in the log. Nothing is removed while a legal hold is set."
+            note="By default, content is kept indefinitely. If you choose a limit, a nightly cleanup permanently removes audio and transcripts after that period; the call stays in the log. Nothing is removed while a legal hold is set."
           >
             {renderRetention(
               'retention_recordings',

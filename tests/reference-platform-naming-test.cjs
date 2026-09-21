@@ -105,12 +105,9 @@ check('NEGATIVE CONTROL: the sanctioned phrase is not an offence', () => {
  *   tell that apart from the company by reading one line, and this is the
  *   honest limit of a static check.
  *
- *   genuine company references in comments, and TWO CUSTOMER-VISIBLE UI
- *   STRINGS in company-policies.tsx ("Keep indefinitely (Dialpad default)" and
- *   "Like Dialpad, content is kept indefinitely by default"). Those are worse
- *   than anything D-4 found. They are reported to the coordinator rather than
- *   edited here: this lane did not write them, they are in main, and one
- *   builder owns a file.
+ *   genuine company references in comments. The two customer-visible strings
+ *   once in company-policies.tsx were reworded in the release candidate, so
+ *   that file is off this list.
  *
  * The list may only shrink. */
 const INHERITED_FROM_MAIN = new Set([
@@ -131,7 +128,6 @@ const INHERITED_FROM_MAIN = new Set([
   'src/lib/plan-compare.ts',
   'src/lib/product-plans.ts',
   'src/lib/workday-permissions.ts',
-  'src/pages/admin-settings/company/company-policies.tsx',
   'tests/addons.build.cjs',
   'tests/plan-compare-test.cjs',
   'tests/product-plans-live.build.cjs',
