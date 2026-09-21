@@ -55,8 +55,60 @@ export type LevelOwner =
   | 'authorization'
   | null;
 
-/** The person's record columns `POST /api/update-user-setting` accepts. */
-export type PersonColumn = 'settings' | 'call_forwarding' | 'greetings' | 'notification_settings';
+/** A person's record column a governed value can land in.
+ *
+ * The first four are what `POST /api/update-user-setting` accepts
+ * (AuthValidator.js:206-216). `caller_id` is a DEDICATED COLUMN, not one of
+ * them: `POST /api/user/update/:uuid?` takes it as a plain body field and
+ * `AuthController.js:4080-4095` writes it out of the same save that writes
+ * `call_forwarding.outgoing_calls.default_caller_id`. Leaving it off this list
+ * is exactly the omission the audit named — a governed value with a second home
+ * the table does not list.
+ */
+export type PersonColumn =
+  | 'settings'
+  | 'call_forwarding'
+  | 'greetings'
+  | 'notification_settings'
+  | 'caller_id';
+
+/**
+ * How the lock decision compares one home of a governed value.
+ *
+ *   material  project it into the SETTINGS shape at `settingsPath` and let
+ *             `lockedFieldViolations` compare it, which is the only comparison
+ *             that understands a rule's material value.
+ *   leaf      compare the raw value at this path, because the settings material
+ *             reader does not read it. `display_number`'s caller id is the case:
+ *             `materialDisplayNumber` reads masking, incoming and
+ *             show_number_if_blocked and nothing else, so a projected caller id
+ *             would be invisible to it.
+ *   slot      a greeting recording, compared by `greetingSlotViolations` against
+ *             the company's own greetings record. Projecting it would be worse
+ *             than useless: the voicemail slot's `value` would land on
+ *             `settings.voicemail_pin.value` and read as a changed PIN.
+ */
+export type PersonPathCompare = 'material' | 'leaf' | 'slot';
+
+/** One home of one governed value on a person's record. */
+export interface PersonPath {
+  /** The column it lands in. */
+  column: PersonColumn;
+  /** Dotted path inside that column. '' means the whole column. */
+  path: string;
+  /**
+   * Where this value belongs in the SETTINGS shape, for the lock comparison.
+   * Null when `compare` is not 'material'.
+   *
+   * This is the D-1 fix. The table used to hang every non-settings location at
+   * the feature's settings ROOT, so a closed-hours destination arrived where
+   * the week schedule belongs and only a change of destination TYPE was ever
+   * seen as a change.
+   */
+  settingsPath: string | null;
+  /** Which comparison decides whether this home changed. */
+  compare: PersonPathCompare;
+}
 
 export interface SettingFeature {
   /** The key every layer names this feature by. */
@@ -71,8 +123,8 @@ export interface SettingFeature {
   owners: Record<SettingLevel, LevelOwner>;
   /** The office policy row this feature is stored in, or null. */
   officeSection: string | null;
-  /** Where a value for it sits on the PERSON's record, per column. */
-  personPaths: { column: PersonColumn; path: string }[];
+  /** EVERY place a value for it sits on the PERSON's record. */
+  personPaths: PersonPath[];
   /** Whether a parent value is inherited downwards at all. */
   inheritValue: boolean;
   /**
@@ -95,13 +147,21 @@ export interface SettingFeature {
   homes?: { level: SettingLevel; store: string; path: string; writer: string }[];
 }
 
+/* A settings-column home: it already IS the shape, so it projects to itself. */
+const inSettings = (path: string): PersonPath => ({
+  column: 'settings',
+  path,
+  settingsPath: path,
+  compare: 'material',
+});
+
 /* `definition` mirrors the live registry's own helper so the two read alike. */
 const definition = (
   key: string,
   noun: string,
   levels: SettingLevel[],
   officeSection: string | null,
-  personPaths: { column: PersonColumn; path: string }[],
+  personPaths: PersonPath[],
   {
     lockable = true,
     inheritValue = true,
@@ -141,34 +201,56 @@ const definition = (
  * writes the second one. */
 export const SETTING_FEATURES: Record<string, SettingFeature> = {
   voicemail: definition('voicemail', 'the voicemail rule', ['company', 'office', 'person'], 'voicemail_pin', [
-    { column: 'settings', path: 'voicemail_pin' },
-    { column: 'greetings', path: 'voicemail' },
+    inSettings('voicemail_pin'),
+    /* The recording, not the PIN. Compared as a SLOT against the company's
+       greetings record, the way the switch reads it (greeting_file_for). */
+    { column: 'greetings', path: 'voicemail', settingsPath: null, compare: 'slot' },
   ]),
   recording: definition('recording', 'call recording', ['company', 'office', 'person'], 'recording', [
-    { column: 'settings', path: 'recording' },
+    inSettings('recording'),
   ]),
   transcription: definition('transcription', 'automatic transcription', ['company', 'office', 'person'], 'transcription', [
-    { column: 'settings', path: 'transcription' },
+    inSettings('transcription'),
   ]),
   ai_call_monitoring: definition('ai_call_monitoring', 'AI call monitoring', ['company', 'office', 'person'], 'ai_call_monitoring', [
-    { column: 'settings', path: 'ai_call_monitoring' },
+    inSettings('ai_call_monitoring'),
   ]),
+  /* THREE homes, and the audit found the table listing one. My Phone and the
+     People drawer both save the Default Caller ID, and that one save writes
+     `call_forwarding.outgoing_calls.default_caller_id` AND `users.caller_id`
+     (AuthController.js:4080-4095 on 181). Both are leaf comparisons because
+     `materialDisplayNumber` reads neither. */
   display_number: definition('display_number', 'the number people show', ['company', 'office', 'person'], 'display_number', [
-    { column: 'settings', path: 'display_number' },
+    inSettings('display_number'),
+    {
+      column: 'call_forwarding',
+      path: 'outgoing_calls.default_caller_id',
+      settingsPath: null,
+      compare: 'leaf',
+    },
+    { column: 'caller_id', path: '', settingsPath: null, compare: 'leaf' },
   ]),
   business_hours: definition('business_hours', 'opening hours', ['company', 'office', 'person'], 'operational_hours', [
-    { column: 'settings', path: 'operational_hours' },
-    { column: 'call_forwarding', path: 'incoming_calls.closed_hour_action' },
+    inSettings('operational_hours'),
+    /* The second door, hung at its FULL settings path. `materialBusinessHours`
+       reads `node.closed_hour_action`, so a node hung at `operational_hours`
+       was read as the hours type and the week schedule instead. */
+    {
+      column: 'call_forwarding',
+      path: 'incoming_calls.closed_hour_action',
+      settingsPath: 'operational_hours.closed_hour_action',
+      compare: 'material',
+    },
   ]),
   /* An office schedule belongs to `site_policy_sections`, but the office clock
      belongs to `sites.timezone`, so the registry gives `regional` no office
      section. Transcribed, not decided here. */
   regional: definition('regional', 'country and time zone', ['company', 'person'], null, [
-    { column: 'settings', path: 'operational_hours.regional' },
+    inSettings('operational_hours.regional'),
   ]),
   /* A company may lock the EDITING of a role and never assign one, which is why
      `inherit_value` is false in the deployed registry too. */
-  role: definition('role', 'the role', ['company', 'person'], null, [{ column: 'settings', path: 'role' }], {
+  role: definition('role', 'the role', ['company', 'person'], null, [inSettings('role')], {
     inheritValue: false,
     personOwner: 'authorization',
   }),
@@ -188,7 +270,7 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     'international dialling',
     ['person'],
     null,
-    [{ column: 'settings', path: 'international_calling' }],
+    [inSettings('international_calling')],
     { lockable: false, inheritValue: false },
   ),
 
@@ -409,6 +491,255 @@ export const featuresInColumn = (column: PersonColumn): SettingFeature[] =>
   FEATURE_KEYS.map((key) => SETTING_FEATURES[key]).filter((feature) =>
     feature.personPaths.some((p) => p.column === column),
   );
+
+/** Every governed home in one column, with the feature it belongs to. */
+export const pathsInColumn = (column: PersonColumn): (PersonPath & { key: string })[] =>
+  FEATURE_KEYS.flatMap((key) =>
+    SETTING_FEATURES[key].personPaths
+      .filter((p) => p.column === column)
+      .map((p) => ({ ...p, key })),
+  );
+
+/* ---- Who writes a person's record, and what stands between them and a lock -- */
+
+/**
+ * WHAT A GUARD MEANS HERE.
+ *
+ *   lock-middleware  the request passes `CompanyPolicyLock`, which refuses a
+ *                    locked change with 403 before the controller runs.
+ *   policy-read      no middleware; the writer reads the policy itself and
+ *                    records what it did. Used by admin actions that are
+ *                    ALLOWED to overwrite a locked value but must not do it
+ *                    silently.
+ *   not-governed     the writer cannot reach a governed path at all, and
+ *                    `confinedTo` says which paths it does write so that claim
+ *                    is checkable rather than asserted.
+ *   unaudited        it CAN reach a governed home and has neither. This is the
+ *                    defect category and it is named rather than hidden: the
+ *                    C5 audit found one caller-id writer outside the guard, the
+ *                    sweep in `live/user-record-writers.json` found ten, and
+ *                    writing "guarded" beside nine of them would be the same
+ *                    kind of false mitigation the audit caught in the README.
+ */
+export type WriterGuard = 'lock-middleware' | 'policy-read' | 'not-governed' | 'unaudited';
+
+export interface SettingWriter {
+  /** How the code names it, for a test failure that points somewhere. */
+  id: string;
+  /** The route or call site, as read on 181. */
+  where: string;
+  /** Which of the person's columns this writer can replace. */
+  columns: PersonColumn[];
+  /** What stands between it and a locked value. */
+  guard: WriterGuard;
+  /**
+   * For a `not-governed` writer only: the exact `column:path` pairs it writes.
+   * This is what makes "not governed" checkable instead of asserted — every one
+   * of them must fail to match any feature's home.
+   */
+  confinedTo?: string[];
+  /** Why, in one line. */
+  note: string;
+}
+
+/**
+ * EVERY writer of a person's record that this platform has, as read out of
+ * `/var/www/prod/default-api/dist` on 181 on 21 September 2026.
+ *
+ * This list is the other half of "the table is the single source of truth". A
+ * table of homes with no table of writers still lets a value in through a door
+ * nobody listed — which is the shape of every defect in the C5 audit.
+ * `backend-patches/default-api/c5-settings-resolver/tests/governed-writers.test.cjs`
+ * checks this list against the writer inventory grepped off 181 and fails when
+ * a writer can reach a governed column with `guard: 'not-governed'`.
+ */
+export const SETTING_WRITERS: SettingWriter[] = [
+  {
+    id: 'update-user-setting',
+    where: 'POST /api/update-user-setting (authRoute.js:104)',
+    columns: ['settings', 'call_forwarding', 'greetings', 'notification_settings'],
+    guard: 'lock-middleware',
+    note: 'One {key,value} column per call. All four keys judged since C5.',
+  },
+  {
+    id: 'user-update',
+    where: 'POST /api/user/update/:uuid? (userRoute.js:52, UserController.js:1470)',
+    columns: ['settings', 'call_forwarding', 'greetings', 'caller_id'],
+    guard: 'lock-middleware',
+    note: 'Plain body fields, not {key,value}. Every governed column in the body is judged.',
+  },
+  {
+    id: 'profile-self',
+    where: 'POST /api/user/update (no uuid) — the same route, editing yourself',
+    columns: ['settings', 'call_forwarding', 'greetings', 'caller_id'],
+    guard: 'lock-middleware',
+    note: 'userRoute.js:51 — "No uuid means myself". Same middleware, same judgement.',
+  },
+  {
+    id: 'number-assignment',
+    where: 'DidController.js:258 assignPoolNumberToPerson',
+    columns: ['call_forwarding', 'caller_id'],
+    guard: 'policy-read',
+    note: 'Admin action. Allowed to set the caller id, and must say so when a lock was in force.',
+  },
+  /* The nine below all write `users.caller_id`, which this table now declares a
+     home of `display_number`. None of them passes the middleware and none reads
+     the policy. They are listed so the number is visible and so a TENTH one
+     cannot appear unnoticed; they are NOT fixed by this change. Six of them
+     clear the caller id because the number or the person has gone, which is a
+     different question from a person editing a locked value, and three set it
+     from a number that has just been bought or assigned. */
+  {
+    id: 'did-create-caller-id',
+    where: 'DidController.js:663',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'A newly bought number becomes the person’s caller id.',
+  },
+  {
+    id: 'did-assign-caller-id',
+    where: 'DidController.js:805',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'A number assigned to a person becomes their caller id.',
+  },
+  {
+    id: 'did-release-caller-id',
+    where: 'DidController.js:883',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'The number went away; the caller id is cleared.',
+  },
+  {
+    id: 'did-release-caller-id-2',
+    where: 'DidController.js:1091',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'The same, on the second release path.',
+  },
+  {
+    id: 'didww-own-create-caller-id',
+    where: 'DidwwControllerOwn.js:1236',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Own-number import sets the caller id.',
+  },
+  {
+    id: 'didww-own-release-caller-id',
+    where: 'DidwwControllerOwn.js:1454',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Own-number release clears it.',
+  },
+  {
+    id: 'didww-release-caller-id',
+    where: 'DidwwController.js:506',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Provider release clears it.',
+  },
+  {
+    id: 'crm-delete-caller-id',
+    where: 'CRMController.js:259',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Cleared immediately before User.destroy. The person is being deleted.',
+  },
+  {
+    id: 'person-removal',
+    where: 'DeletedUserService.js:67',
+    columns: ['caller_id'],
+    guard: 'unaudited',
+    note: 'Anonymises a removed person’s row. The person is gone.',
+  },
+  {
+    id: 'role-starter-template',
+    where: 'Add person / role change — withStarterSettings, client side',
+    columns: ['settings'],
+    guard: 'lock-middleware',
+    note: 'Saves through user-update, so the same refusal applies.',
+  },
+  {
+    id: 'bulk-import',
+    where: 'Add people in bulk — the same POST per row',
+    columns: ['settings', 'call_forwarding', 'caller_id'],
+    guard: 'lock-middleware',
+    note: 'No separate endpoint; each row is one user-update.',
+  },
+  {
+    id: 'scim',
+    where: 'ScimService.js:110',
+    columns: ['settings'],
+    guard: 'not-governed',
+    confinedTo: ['settings:scim_external_id'],
+    note: 'Writes one key, which no feature row claims.',
+  },
+  {
+    id: 'admin-scope',
+    where: 'AdminScopeService.js:347',
+    columns: ['settings'],
+    guard: 'not-governed',
+    confinedTo: ['settings:admin_scope'],
+    note: 'Writes one key, which no feature row claims.',
+  },
+  {
+    id: 'notification-settings',
+    where: 'PUT /api/user/update-settings/ (UserController.js:1608)',
+    columns: ['notification_settings'],
+    guard: 'not-governed',
+    confinedTo: ['notification_settings:'],
+    note: 'No feature row lists notification_settings, so nothing governed can arrive here.',
+  },
+  {
+    id: 'tenant-api-greeting',
+    where: 'tenant-api /greeting/* endpoints',
+    columns: [],
+    guard: 'not-governed',
+    confinedTo: [],
+    note: 'IVR and queue media files. Never touches users.greetings.',
+  },
+];
+
+/**
+ * Writers that can reach a governed value with nothing deciding the lock.
+ *
+ * Two kinds end up here: anything declared `unaudited`, and anything declared
+ * `not-governed` whose own `confinedTo` paths contradict that. The second kind
+ * is what makes this a check rather than a restatement of the `guard` field —
+ * adding a `caller_id` home to the table, as D-4 did, would have moved the
+ * number-assignment writer into this list by itself.
+ *
+ * The list is expected to be non-empty and its exact contents are pinned by
+ * `tests/settings-features-test.cjs`, so a new unguarded door fails a test.
+ */
+export const unguardedWriters = (writers: SettingWriter[] = SETTING_WRITERS): string[] => {
+  const homes = new Set<string>();
+  FEATURE_KEYS.forEach((key) =>
+    SETTING_FEATURES[key].personPaths.forEach((p) => homes.add(`${p.column}:${p.path}`)),
+  );
+  /* A governed home is reached by a path that IS it, or that contains it, or
+     that sits inside it. `settings:` (the whole column) reaches every settings
+     home; `call_forwarding:outgoing_calls` reaches the caller id under it. */
+  const reachesAHome = (claim: string): boolean => {
+    const [column, path = ''] = [claim.slice(0, claim.indexOf(':')), claim.slice(claim.indexOf(':') + 1)];
+    return Array.from(homes).some((home) => {
+      const [homeColumn, homePath = ''] = [home.slice(0, home.indexOf(':')), home.slice(home.indexOf(':') + 1)];
+      if (homeColumn !== column) return false;
+      if (path === '' || homePath === '') return true;
+      return path === homePath || path.startsWith(`${homePath}.`) || homePath.startsWith(`${path}.`);
+    });
+  };
+
+  return writers
+    .filter((writer) => writer.guard === 'unaudited' || writer.guard === 'not-governed')
+    .filter((writer) => {
+      /* No `confinedTo` means nobody has checked what it writes. That is not a
+         clearance, so the whole column counts as reachable. */
+      const claims = writer.confinedTo ?? writer.columns.map((column) => `${column}:`);
+      return claims.some(reachesAHome);
+    })
+    .map((writer) => writer.id);
+};
 
 /* ---- Pinned to the two lists that already existed ------------------------ */
 

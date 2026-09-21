@@ -330,6 +330,229 @@ const run = async () => {
     assert.strictEqual(out.nexted, true);
   });
 
+  /* ===== PAIR 4 · D-1 · the closed-hours DESTINATION, not only its TYPE ===
+   *
+   * The fixture in PAIR 1 changes the destination type (VOICEMAIL -> EXTENSION),
+   * which is the one change the old projection happened to see. These change
+   * only the extension, and only the enabled flag, which are the two the audit
+   * proved a locked rule was still letting through. */
+
+  const hoursDestination = (action) => ({
+    incoming_calls: { type: "sequential", closed_hour_action: action },
+  });
+  const storedDestination = { enabled: true, type: "EXTENSION", value: "100", personal: true };
+
+  await check("D-1 DENIED: locked hours, the EXTENSION changes and the type does not", async () => {
+    const out = await call(
+      { key: "call_forwarding", value: hoursDestination({ ...storedDestination, value: "999" }) },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: hoursDestination(storedDestination), greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, `a changed closed-hours extension was allowed (got ${out.status})`);
+    assert.deepStrictEqual(out.body.locked_fields, ["business_hours"]);
+  });
+
+  await check("D-1 DENIED: locked hours, the diversion is switched OFF", async () => {
+    const out = await call(
+      { key: "call_forwarding", value: hoursDestination({ ...storedDestination, enabled: false }) },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: hoursDestination(storedDestination), greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, "switching the closed-hours diversion off was allowed");
+  });
+
+  await check("D-1 CONTROL: the same extension change is ALLOWED when the rule is unlocked", async () => {
+    const out = await call(
+      { key: "call_forwarding", value: hoursDestination({ ...storedDestination, value: "999" }) },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: hoursDestination(storedDestination), greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(false), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.nexted, true, "an unlocked extension change was refused");
+  });
+
+  await check("D-1 CONTROL: the destination TYPE change is still refused", async () => {
+    const out = await call(
+      { key: "call_forwarding", value: hoursDestination({ ...storedDestination, type: "VOICEMAIL" }) },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: hoursDestination(storedDestination), greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, "the case that always worked stopped working");
+  });
+
+  await check("D-1 CONTROL: the same change nested in the SETTINGS column is refused too", async () => {
+    const out = await call(
+      { key: "settings", value: { operational_hours: { ...lockedHours(true).operational_hours, closed_hour_action: { ...storedDestination, value: "999" } } } },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: { operational_hours: { ...lockedHours(true).operational_hours, closed_hour_action: storedDestination } }, call_forwarding: {}, greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, "the settings column stopped seeing it");
+  });
+
+  /* ===== PAIR 5 · D-2 · the second write path, with no `key` at all ======
+   *
+   * `POST /api/user/update/:uuid?` destructures `settings`, `greetings`,
+   * `call_forwarding` and `caller_id` straight off the body
+   * (UserController.js:1470). No `key`, no `value`. */
+
+  const bodyRoute = (body) => body;
+
+  await check("D-2 DENIED: /user/update with call_forwarding as a plain body field", async () => {
+    const out = await call(
+      bodyRoute({ first_name: "Sam", call_forwarding: changedForwarding }),
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: storedForwarding, greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, `the second write path is still open (got ${out.status})`);
+    assert.deepStrictEqual(out.body.locked_fields, ["business_hours"]);
+  });
+
+  await check("D-2 DENIED: /user/update with greetings as a plain body field", async () => {
+    const out = await call(
+      bodyRoute({ first_name: "Sam", greetings: { voicemail: { enabled: true, value: "mine.wav" } } }),
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: {}, greetings: { voicemail: { enabled: true, value: "old.wav" } } },
+        company: { source: "company_settings", settings: {}, greetings: lockedGreetings(true) },
+      },
+    );
+    assert.strictEqual(out.status, 403, "a locked greeting slot went through the body route");
+  });
+
+  await check("D-2 DENIED: a body with an honest settings half AND a locked call_forwarding half", async () => {
+    const out = await call(
+      bodyRoute({ settings: { transcription: true }, call_forwarding: changedForwarding }),
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: storedForwarding, greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, "the body was judged on `settings` alone and the other half was never looked at");
+  });
+
+  await check("D-2 CONTROL: the same body with the rule unlocked goes through whole", async () => {
+    const out = await call(
+      bodyRoute({ settings: { transcription: true }, call_forwarding: changedForwarding }),
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: storedForwarding, greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(false), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.nexted, true, "an honest two-column save was refused");
+  });
+
+  await check("D-2 CONTROL: a body route carrying nothing governed is untouched", async () => {
+    const out = await call(
+      bodyRoute({ first_name: "Sam", job_title: "Support" }),
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: storedForwarding, greetings: {} },
+        company: { source: "company_settings", settings: lockedHours(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.nexted, true, "a name change was refused by an opening-hours lock");
+  });
+
+  /* ===== PAIR 6 · D-4 · the Default Caller ID, on both its columns =======
+   *
+   * One save writes `call_forwarding.outgoing_calls.default_caller_id` AND
+   * `users.caller_id` (AuthController.js:4080-4095). `materialDisplayNumber`
+   * reads neither, so neither was ever compared. */
+
+  const lockedDisplayNumber = (locked) => ({
+    display_number: {
+      apply: false,
+      locked,
+      override: !locked,
+      masking: { type: "N", label: "None", value: "" },
+      incoming: { label: "Yes", value: true },
+    },
+  });
+  const forwardingWithCallerId = (number) => ({
+    incoming_calls: storedForwarding.incoming_calls,
+    outgoing_calls: { default_caller_id: number },
+  });
+
+  await check("D-4 DENIED: locked display number, the person changes the Default Caller ID", async () => {
+    const out = await call(
+      { key: "call_forwarding", value: forwardingWithCallerId("+15559999999") },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: forwardingWithCallerId("+15550000001"), greetings: {}, caller_id: "+15550000001" },
+        company: { source: "company_settings", settings: lockedDisplayNumber(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, `a locked Default Caller ID was saved (got ${out.status})`);
+    assert.deepStrictEqual(out.body.locked_fields, ["display_number"]);
+  });
+
+  await check("D-4 CONTROL: the identical save is ALLOWED when display number is unlocked", async () => {
+    const out = await call(
+      { key: "call_forwarding", value: forwardingWithCallerId("+15559999999") },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: forwardingWithCallerId("+15550000001"), greetings: {}, caller_id: "+15550000001" },
+        company: { source: "company_settings", settings: lockedDisplayNumber(false), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.nexted, true, "an unlocked caller id change was refused");
+  });
+
+  await check("D-4 ALLOWED: the same number spelled differently is not a change", async () => {
+    const out = await call(
+      { key: "call_forwarding", value: forwardingWithCallerId("+1 (555) 000-0001") },
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: forwardingWithCallerId("+15550000001"), greetings: {}, caller_id: "+15550000001" },
+        company: { source: "company_settings", settings: lockedDisplayNumber(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.nexted, true, "re-sending the stored number in another spelling was refused");
+  });
+
+  await check("D-4 DENIED: the users.caller_id column on the body route", async () => {
+    const out = await call(
+      bodyRoute({ first_name: "Sam", caller_id: "+15559999999" }),
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: {}, greetings: {}, caller_id: "+15550000001" },
+        company: { source: "company_settings", settings: lockedDisplayNumber(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.status, 403, "the dedicated caller_id column is still unguarded");
+    assert.deepStrictEqual(out.body.locked_fields, ["display_number"]);
+  });
+
+  await check("D-4 CONTROL: the caller_id column echoed back unchanged is not a change", async () => {
+    const out = await call(
+      bodyRoute({ first_name: "Sam", caller_id: "+15550000001" }),
+      {
+        stored: { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: {}, greetings: {}, caller_id: "+15550000001" },
+        company: { source: "company_settings", settings: lockedDisplayNumber(true), greetings: {} },
+      },
+    );
+    assert.strictEqual(out.nexted, true, "a form echoing the stored caller id back was refused");
+  });
+
+  await check("D-4 CONTROL: an ADMIN may still change the locked caller id", async () => {
+    global.__C5_STORED = person({ uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: {}, greetings: {}, caller_id: "+15550000001" });
+    global.__C5_COMPANY = { source: "company_settings", settings: lockedDisplayNumber(true), greetings: {} };
+    let nexted = false;
+    await CompanyPolicyLock(
+      { auth: { ...AUTH, role: "ADMIN" }, body: { caller_id: "+15559999999" }, params: {} },
+      { status: () => ({ json: () => {} }) },
+      () => {
+        nexted = true;
+      },
+    );
+    assert.strictEqual(nexted, true, "an admin was refused — the admin screens would break");
+  });
+
   /* ===== THE LEAK ITSELF, DEMONSTRATED ON THE UNPATCHED LIVE BYTES ======= */
 
   /* The whole claim of this package is that the code running on 181 today lets
@@ -364,6 +587,55 @@ const run = async () => {
 
     assert.strictEqual(status, null, "the unpatched handler refused — then there is no leak to close");
     assert.strictEqual(nexted, true, "the unpatched handler did not let the locked change through");
+  });
+
+  /* And the three the AUDIT found, on the same unpatched bytes. Each one is a
+     save this package now refuses; if the live code already refused it, the
+     defect was imaginary and the fix above is unexplained. */
+  await check("THE AUDIT'S DEFECTS: the unpatched handler allows all three", async () => {
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), "c5-unpatched-2-"));
+    ["middlewares", "services", "models", "helpers"].forEach((dir) =>
+      fs.mkdirSync(path.join(bare, dir), { recursive: true }),
+    );
+    fs.copyFileSync(path.join(LIVE, "CompanyPolicyLock.live.js"), path.join(bare, "middlewares", "CompanyPolicyLock.js"));
+    fs.copyFileSync(path.join(LIVE, "companyRuleFlags.live.js"), path.join(bare, "helpers", "companyRuleFlags.js"));
+    fs.writeFileSync(path.join(bare, "models", "User.js"), stubUser);
+    fs.writeFileSync(path.join(bare, "services", "CompanyPolicyService.js"), stubCompany);
+    fs.writeFileSync(path.join(bare, "services", "SitePolicyService.js"), stubSite);
+    const unpatched = require(path.join(bare, "middlewares", "CompanyPolicyLock.js"));
+
+    const drive = async (body, stored, company) => {
+      global.__C5_STORED = person(stored);
+      global.__C5_COMPANY = company;
+      let status = null;
+      await unpatched.CompanyPolicyLock(
+        { auth: AUTH, body, params: {} },
+        { status: (code) => { status = code; return { json: () => {} }; } },
+        () => {},
+      );
+      return status;
+    };
+
+    const d1 = await drive(
+      { key: "call_forwarding", value: hoursDestination({ ...storedDestination, value: "999" }) },
+      { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: hoursDestination(storedDestination), greetings: {} },
+      { source: "company_settings", settings: lockedHours(true), greetings: {} },
+    );
+    const d2 = await drive(
+      { first_name: "Sam", call_forwarding: changedForwarding },
+      { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: storedForwarding, greetings: {} },
+      { source: "company_settings", settings: lockedHours(true), greetings: {} },
+    );
+    const d4 = await drive(
+      { key: "call_forwarding", value: forwardingWithCallerId("+15559999999") },
+      { uuid: "user-1", site_uuid: null, settings: {}, call_forwarding: forwardingWithCallerId("+15550000001"), greetings: {}, caller_id: "+15550000001" },
+      { source: "company_settings", settings: lockedDisplayNumber(true), greetings: {} },
+    );
+    fs.rmSync(bare, { recursive: true, force: true });
+
+    assert.strictEqual(d1, null, "D-1 was never a defect: the live code already refused a changed extension");
+    assert.strictEqual(d2, null, "D-2 was never a defect: the live code already judged the body route");
+    assert.strictEqual(d4, null, "D-4 was never a defect: the live code already refused the caller id");
   });
 
   /* ===== The comparison under it is the real one ========================= */

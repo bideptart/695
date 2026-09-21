@@ -606,9 +606,12 @@ const IncomingCalls = () => {
 
               Locked rows stay VISIBLE and say who locked it and when. The
               editable control for Default Caller ID lives inside the shared
-              Call Rules editor below, which the People lane owns, so this
-              screen states the lock here and enforces it in the payload rather
-              than greying somebody else's select. */}
+              Call Rules editor below; since the audit it is handed the same
+              resolved lock and greys its own select, so the lock is drawn where
+              the control is as well as being stated here and enforced in the
+              payload. It used to be stated here and nowhere else, which made
+              the screen say a value was locked while the select that changed it
+              stayed live. */}
           {companyPolicy.isActive ? (
             <section className="mcm-fsec">
               <div className="mcm-fsec-h">
@@ -681,7 +684,14 @@ const IncomingCalls = () => {
               flow as plain content here, so it is part of the one scroll the
               rest of the page and the Save button are already in, not a
               second scrollbar of its own. */}
-          <CallRules customClass="!h-auto !overflow-visible" />
+          {/* C5 D-4: the Default Caller ID lives inside this shared editor, so
+              the lock is handed down to it rather than restated here. The admin
+              drawer renders the same editor with no lock and is unchanged. */}
+          <CallRules
+            customClass="!h-auto !overflow-visible"
+            displayNumberLock={companyPolicy.resolve('display_number')}
+            officeName={companyPolicy.officeName}
+          />
           {/* Plain flow, not `mcm-stickyfoot` - the button sits at the true
               bottom of the form instead of floating over it while scrolling,
               same fix as Preferences and Profile. The border/spacing

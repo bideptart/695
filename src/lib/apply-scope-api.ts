@@ -1,0 +1,125 @@
+/* The network half of the apply chooser: is the endpoint there, and run it.
+ *
+ * FEATURE DETECTION, not optimism. `POST /api/company/apply-scope` is shipped in
+ * `backend-patches/default-api/c5-apply-scope/` and is NOT deployed. Until it
+ * is, the dialog must offer only the answer the platform can already deliver —
+ * "only people who never chose", which is what the resolver does at read time —
+ * and say why, rather than showing two buttons that would do nothing.
+ *
+ * The probe is a DRY RUN of the real endpoint, not a separate capability route.
+ * A capability route can be deployed while the thing it describes is not; a dry
+ * run of the endpoint itself cannot.
+ *
+ * The detection is cached for the session, the same way
+ * `company-defaults.ts` caches which settings store a company is on. A 404 or a
+ * 405 means absent. Anything else — a 500, a timeout, a refused login — is NOT
+ * "absent": it is unknown, and unknown is treated as absent for what is offered
+ * but is not cached, so the next attempt asks again.
+ */
+
+import { apiClient, type CustomAxiosRequestConfig } from '@/services/api/axios';
+import type { ApplyScopeRequest } from '@/lib/company-apply-scope';
+
+export const APPLY_SCOPE_PATH = '/company/apply-scope';
+
+export type ApplyScopeAvailability = 'unknown' | 'present' | 'absent';
+
+let detected: ApplyScopeAvailability = 'unknown';
+
+/** For tests and for a sign-out: forget what was detected. */
+export const resetApplyScopeDetection = () => {
+  detected = 'unknown';
+};
+
+export const applyScopeAvailability = (): ApplyScopeAvailability => detected;
+
+/** True only when the endpoint answered a dry run. */
+export const probeApplyScope = async (): Promise<boolean> => {
+  if (detected !== 'unknown') return detected === 'present';
+  try {
+    await apiClient({
+      method: 'POST',
+      url: APPLY_SCOPE_PATH,
+      data: {
+        scope: 'never_chose',
+        level: 'company',
+        fields: [],
+        dry_run: true,
+        run_id: 'probe',
+        people: [],
+      },
+      /* A probe must never put a red toast in front of somebody. */
+      hideToastOnError: true,
+    } as CustomAxiosRequestConfig);
+    detected = 'present';
+    return true;
+  } catch (error: any) {
+    const status = error?.response?.status;
+    /* Only these two mean "this endpoint does not exist". A 500 is a broken
+       endpoint that exists, and a 401 is a signed-out browser; neither is
+       cached, so a later attempt asks again. */
+    if (status === 404 || status === 405) {
+      detected = 'absent';
+      return false;
+    }
+    return false;
+  }
+};
+
+export interface ApplyScopeResult {
+  ok: boolean;
+  /** How many people the server actually wrote. */
+  changed: number;
+  /** How many it skipped because they already matched. */
+  unchanged: number;
+  /** True when the server recognised the run id and did nothing. */
+  alreadyRun: boolean;
+  /** What to tell the admin. Never a bare "failed". */
+  message: string;
+}
+
+const readResult = (payload: any, fallback: string): ApplyScopeResult => ({
+  ok: payload?.success !== false,
+  changed: Number(payload?.data?.changed ?? payload?.changed ?? 0),
+  unchanged: Number(payload?.data?.unchanged ?? payload?.unchanged ?? 0),
+  alreadyRun: payload?.data?.already_run === true || payload?.already_run === true,
+  message: String(payload?.message || fallback),
+});
+
+/**
+ * Run a plan. Safe to call twice with the same `run_id`: the server records it
+ * and the second call changes nothing and says so.
+ */
+export const runApplyScope = async (request: ApplyScopeRequest): Promise<ApplyScopeResult> => {
+  try {
+    const response = await apiClient({
+      method: 'POST',
+      url: APPLY_SCOPE_PATH,
+      data: request,
+      hideToastOnError: true,
+    } as CustomAxiosRequestConfig);
+    return readResult(response?.data, 'The change was applied.');
+  } catch (error: any) {
+    const status = error?.response?.status;
+    if (status === 404 || status === 405) {
+      detected = 'absent';
+      return {
+        ok: false,
+        changed: 0,
+        unchanged: 0,
+        alreadyRun: false,
+        message:
+          'The phone system cannot do this yet. Your rule was saved and applies to everyone who has not chosen for themselves. Nobody else was changed.',
+      };
+    }
+    return {
+      ok: false,
+      changed: 0,
+      unchanged: 0,
+      alreadyRun: false,
+      message:
+        error?.response?.data?.message ||
+        'Nobody was changed. Your rule was saved; you can run this again safely.',
+    };
+  }
+};
