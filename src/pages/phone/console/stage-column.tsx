@@ -27,6 +27,7 @@ import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
 import CallRecord from './call-record';
 import ParkedCallsStrip from './parked-calls-strip';
+import ConferenceParticipants from './conference-participants';
 import { isTerminalSession, mmss, type ConsoleCallState } from './use-console-call';
 import {
   buildEnrichment,
@@ -1287,6 +1288,11 @@ const StageColumn = ({
               else toast.error(error || 'That call could not be taken.');
             }}
           />
+          {/* Who is on this call. Only appears for a conference, and it sits
+              ABOVE the controls rather than behind More > Members, because
+              during a merged call "who is on this" is the main question. */}
+          <ConferenceParticipants session={session} />
+
           {/* ------------------------------------------------------- controls ----
               The in-call bar. Rebuilt 21 Sep 2026 because it was eleven
               equal-weight tiles in a four-column grid, so it wrapped to three

@@ -86,3 +86,120 @@
   color: var(--ink-4);
   line-height: 1.35;
 }
+
+/* ---------------------------------------------------- conference roster ----
+   Who is on a merged call, shown on the stage rather than behind a menu. Rows,
+   because each person carries a name, a number, how long they have been on and
+   their own actions - none of which fits a tile. */
+.mcm-console .console-participants {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcm-console .console-participants-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.mcm-console .console-participants-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border-top: 1px solid var(--line);
+}
+.mcm-console .console-participant:first-of-type {
+  border-top: 0;
+}
+.mcm-console .console-participant-av {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.mcm-console .console-participant-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.mcm-console .console-participant-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console .console-participant-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant-meta {
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mcm-console .console-participant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 700;
+  transition: all 0.12s;
+}
+.mcm-console .console-participant-btn:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+}
+.mcm-console .console-participant-btn.danger:hover:not(:disabled) {
+  border-color: var(--crit);
+  background: var(--crit);
+  color: #fff;
+}
+.mcm-console .console-participant-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-participants-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.4;
+}
