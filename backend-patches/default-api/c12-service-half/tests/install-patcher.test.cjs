@@ -198,19 +198,42 @@ ok("apply: the two gates sit after auth and before the handler", () => {
     assert.ok(dept.includes('tenantDepartmentRoute.post("/department/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(list));'));
 });
 
-ok("apply: the restore guard runs BEFORE the row is restored, and the route carries the opt-in", () => {
+ok("apply: the restore DECIDES at the top and WRITES only after every refusal, in the transaction", () => {
     const service = fs.readFileSync(path.join(applied, "services/DeletedUserService.js"), "utf8");
-    const guardAt = service.indexOf('require("./C12RestoreService").guardRestore');
+    const planAt = service.indexOf('require("./C12RestoreService").planRestore');
+    const moveAt = service.indexOf('require("./C12RestoreService").applyMove');
     const restoreAt = service.indexOf("yield row.restore({ transaction });");
     const purgeAt = service.indexOf("yield this.purgeExpired(company_uuid);");
-    assert.ok(guardAt > 0, "the restore guard was not inserted");
+    const notFoundAt = service.indexOf('return { ok: false, status: 404,');
+    const windowAt = service.indexOf("can no longer be restored.");
+    const licenceAt = service.indexOf("No free licence:");
+    const txAt = service.indexOf("const transaction = yield database_1.sequelize.transaction();");
+
+    assert.ok(planAt > 0, "the plan was not inserted");
+    assert.ok(moveAt > 0, "the move was not inserted");
     assert.ok(restoreAt > 0, "row.restore moved - the anchor no longer means what it meant");
-    assert.ok(guardAt > purgeAt, "the guard runs before the purge");
-    assert.ok(guardAt < restoreAt, "the guard runs AFTER the write it exists to prevent");
-    assert.ok(service.includes("static restore(company_uuid, uuid, c12Options)"), "the opt-in never reaches the guard");
+    assert.ok(notFoundAt > 0 && windowAt > 0 && licenceAt > 0 && txAt > 0,
+        "the live handler's own refusals moved; re-read it before trusting the order below");
+
+    /* The plan is read-only, so it may sit anywhere above; it sits at the top. */
+    assert.ok(planAt > purgeAt, "the plan runs before the purge");
+    assert.ok(planAt < notFoundAt, "the plan is not at the top of the method");
+
+    /* THE WHOLE POINT: the one write is after all three refusals and inside
+       the transaction, beside the un-delete. A refused restore changes
+       nothing, and a failure after the move rolls the move back. */
+    assert.ok(moveAt > notFoundAt, "the move can happen before the 404");
+    assert.ok(moveAt > windowAt, "the move can happen before the 72-hour refusal");
+    assert.ok(moveAt > licenceAt, "the move can happen before the licence refusal - a refused restore would change the person");
+    assert.ok(moveAt > txAt, "the move is outside the transaction, so a later failure would not take it back");
+    assert.ok(moveAt < restoreAt, "the move is after the un-delete, so the index would still refuse");
+
+    assert.ok(service.includes("static restore(company_uuid, uuid, c12Options)"), "the opt-in never reaches the plan");
+    assert.ok(service.includes("applyMove(company_uuid, uuid, c12Restore.move, transaction)"),
+        "the move was not given the caller's transaction");
     assert.strictEqual(
-        (service.match(/C12RestoreService/g) || []).length, 1,
-        "the guard was inserted more than once",
+        (service.match(/C12RestoreService/g) || []).length, 2,
+        "the restore hooks were not inserted exactly twice",
     );
 
     const controller = fs.readFileSync(path.join(applied, "controllers/UserController.js"), "utf8");

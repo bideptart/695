@@ -54,12 +54,16 @@ that caught it runs in `npm run test:core`.
 | `app.js` | `require("./lib/c12/mount").mountC12(app);` beside `/api/site` | `7d4da60a1866599cf12648bddf215aa6` |
 | `routers/callQueueRoute.js` | the licence gate on `POST /save` | `e409dee03a3ed6bf5bbe3fd772c090f4` |
 | `routers/TenantRouter/tenantDepartment.js` | the room gate on `POST /department/upsert/:uuid?` | `81c9edd3df649c1a48c857757d2348d4` |
-| `services/DeletedUserService.js` | the restore guard, before the row is restored | `5aa482d1d0080c5485ca901a376c6af1` |
+| `services/DeletedUserService.js` | **two** changes: decide at the top (read-only), write inside the transaction | `5aa482d1d0080c5485ca901a376c6af1` |
 | `controllers/UserController.js` | the restore route passes the opt-in, and the refusal's data | `b346ec0601c72e79bf94fdd17a98aa4d` |
 
 The last two are §3.1 — the 72-hour restore, which this migration can otherwise
 break. They are still **anchored, md5-pinned, marker-guarded and reversible**;
-neither rewrites a controller, both insert terms into one call.
+neither rewrites a controller, both insert terms into existing calls.
+`DeletedUserService.js` takes **two** anchored operations rather than one,
+because deciding and writing have to happen at different points in that method;
+they are one entry in `EDITS` with an `ops` list, so the file is still read once
+and written once, and its md5 is still pinned once.
 
 The first package would have edited two whole **controllers**. The gates moved
 into `middlewares/C12MembershipGuards.ts` and the rules into
@@ -176,19 +180,41 @@ CONTROL: move them to 2000 first, then the same UPDATE  -> both rows live
 | message | names **who holds the number now** and offers the next free one |
 | `data.next_free_extension` | the number to offer, or `null` |
 | `data.retry` | `{ use_next_free_extension: true }` — what to send back to take the offer |
-| taking the offer | moves the soft-deleted row to the next free extension, then the restore proceeds |
+| taking the offer | moves the soft-deleted row to the next free extension, in the same transaction as the un-delete |
 | nothing free to offer | `NO_FREE_EXTENSION` (409), `retry` is `null` |
 
-A refusal writes nothing, which is asserted. The move happens **before**
-`DeletedUserService`'s own licence check, so a restore then refused for want of
-a licence leaves the removed person holding the new number; retrying after a
-licence is bought restores them on it, and nothing else reads a removed
-person's extension.
+**A refused restore changes nothing, and that is the shape of the code rather
+than a promise about it.** The service is deliberately two functions:
 
-Seven pairs in `drive-c12-services.test.cjs` drive the real compiled service,
-each with a control: a free extension is allowed, another company's holder does
-not block, a person who was never removed is not this guard's business, and the
-opt-in is only an opt-in in the shapes a form really sends.
+| | |
+|---|---|
+| `planRestore` | **read-only.** It decides and writes nothing — not on the refusal path and not on the accepted one. It runs at the very top of `DeletedUserService.restore`, where it *cannot* write |
+| `applyMove` | the single `UPDATE`, taking the **caller's transaction**. It is called inside the same transaction as `row.restore()`, after the 404, the 410 and the licence check have each had their chance to refuse |
+
+So every refusable check runs before the move, and a failure after it — the
+unique index, a licence row, the un-delete itself — rolls the move back with
+the un-delete. The first version of this did the move inside the guard, before
+the licence check, and a restore then refused for want of a licence left the
+removed person sitting on the new number. That was a refused action that changed
+something, and it is gone.
+
+The admin sees the new number in the restore's own response: `result.user` is
+re-read after the commit and carries `extension`.
+
+Ten pairs in `drive-c12-services.test.cjs` drive the real compiled service, each
+with a control: a free extension is allowed, another company's holder does not
+block, a person who was never removed is not this guard's business, and the
+opt-in is only an opt-in in the shapes a form really sends. Three of them are
+the all-or-nothing pair — **no licence free + offer taken → nothing is written
+and the stored row is byte-identical to before**; *control*, with a licence
+free the move writes exactly once inside the transaction; and a failure after
+the move leaves no write behind. All three **fail** against a build whose
+`planRestore` does the move itself, which is how the old behaviour behaved.
+
+`install-patcher.test.cjs` is the other half of that proof: against the **real
+live bytes** it asserts the inserted `applyMove` sits after the live handler's
+own `No free licence:` return, inside the transaction, and before
+`row.restore()`.
 
 ---
 
@@ -315,7 +341,7 @@ All in `npm run test:core`.
 |---|---|---|
 | `tests/twin-drift.test.cjs` | the six decision modules exist in both repos; a mutant proves the comparison can fail | 7 |
 | `tests/permission-keys.test.cjs` | C12's keys against the shapes of the 24 real trees from 181 | 16 |
-| `tests/drive-c12-services.test.cjs` | the C12 services compiled from their real TypeScript, with fake models; includes the restore pairs of §3.1 | 40 |
+| `tests/drive-c12-services.test.cjs` | the C12 services compiled from their real TypeScript, with fake models; includes the all-or-nothing restore pairs of §3.1 | 42 |
 | `tests/install-resolves.test.cjs` | every installed file loaded inside a replica of 181's live dist, **nothing stubbed**; every require path and every symbol; two mutants | 54 |
 | `tests/install-patcher.test.cjs` | `install_c12.py` through every mode against a throwaway copy of that tree | 21 |
 | `../../../tests/c12-migration-index-test.cjs` | one copy of each migration, and the index rehearsed over 181's data shape with the old one as the mutant | 17 |

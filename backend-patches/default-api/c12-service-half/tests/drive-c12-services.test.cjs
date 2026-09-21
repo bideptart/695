@@ -176,13 +176,17 @@ for (const [name, mod, fn] of [
     ["C12MembershipService", Membership, "checkRoster"],
     ["C12ManagerService", Manager, "setManager"],
     ["C12ExtensionService", Extension, "allocateExtension"],
-    ["C12RestoreService", Restore, "guardRestore"],
+    ["C12RestoreService", Restore, "planRestore"],
 ]) {
     if (typeof (mod.default?.[fn] ?? mod[fn]) !== "function") {
         console.error(`REFUSED: compiled ${name}, but ${fn} is not there. Nothing was driven.`);
         process.exit(2);
     }
 }
+
+/* The same stubbed sequelize the compiled services were built against, so a
+   transaction here is the transaction they would be given. */
+const database = require(path.join(stubs, "database.js"));
 
 const membership = Membership.default ?? Membership;
 const manager = Manager.default ?? Manager;
@@ -550,7 +554,7 @@ const run = async () => {
 
     await check("DENIED: restoring somebody whose extension was given away names who has it now", async () => {
         reset(officeWorld([removed("gone", "2001"), person("asha", "2001", { site_uuid: "s1" })]));
-        const verdict = await restore.guardRestore(CO, "gone", null);
+        const verdict = await restore.planRestore(CO, "gone", null);
         assert.ok(verdict.refusal, "the restore was allowed onto a number somebody else holds");
         assert.strictEqual(verdict.refusal.status, 409);
         assert.strictEqual(verdict.refusal.code, "EXTENSION_TAKEN_SINCE_REMOVAL");
@@ -563,7 +567,7 @@ const run = async () => {
 
     await check("CONTROL: the same restore, with nobody holding the number, is allowed", async () => {
         reset(officeWorld([removed("gone", "2001"), person("asha", "2002", { site_uuid: "s1" })]));
-        const verdict = await restore.guardRestore(CO, "gone", null);
+        const verdict = await restore.planRestore(CO, "gone", null);
         assert.deepStrictEqual(verdict, {}, "a free extension was refused");
         assert.deepStrictEqual(writes(), [], "the clear path wrote something");
     });
@@ -573,35 +577,92 @@ const run = async () => {
             removed("gone", "2001"),
             { ...person("asha", "2001", { site_uuid: "s1" }), company_uuid: "co-2" },
         ]));
-        const verdict = await restore.guardRestore(CO, "gone", null);
+        const verdict = await restore.planRestore(CO, "gone", null);
         assert.deepStrictEqual(verdict, {}, "another company's extension blocked the restore");
     });
 
-    await check("ALLOWED: taking the offer moves them to the next free extension", async () => {
+    /* THE ALL-OR-NOTHING PAIR.
+     *
+     * The live DeletedUserService.restore refuses on four things in order: the
+     * person not being removed (404), the window having closed (410), no free
+     * licence (409), and then the unique index itself inside the transaction.
+     * The move must survive none of those. So planRestore only DECIDES - it
+     * writes nothing even when the offer is taken - and applyMove does the one
+     * UPDATE inside the caller's transaction, beside the un-delete.
+     *
+     * install-patcher.test.cjs is the other half of this proof: it asserts,
+     * against the REAL live bytes, that the inserted applyMove sits after the
+     * "No free licence" return and inside the try, before row.restore. */
+
+    await check("DENIED: no licence free, offer taken - planning writes NOTHING, "
+        + "and the stored extension is byte-identical to before", async () => {
+        const world = officeWorld([removed("gone", "2001"), person("asha", "2001", { site_uuid: "s1" })]);
+        /* Every licence is taken, which is what DeletedUserService refuses on
+           AFTER this plan is made and BEFORE anything is written. */
+        world.companies = [{ uuid: CO, licenses: 1, db_name: "mcm_co1", extension_pool_start: "2000", extension_pool_end: "2099" }];
+        reset(world);
+        const before = JSON.stringify(global.__C12.users.find((u) => u.uuid === "gone"));
+
+        const plan = await restore.planRestore(CO, "gone", { use_next_free_extension: true });
+        assert.ok(!plan.refusal, "the plan itself refused; this pair is about what it WRITES");
+        assert.deepStrictEqual(plan.move, { from: "2001", to: "2000" }, "no move was planned");
+
+        /* The licence check then refuses and the transaction is never opened. */
+        assert.deepStrictEqual(writes(), [], "planning wrote something; a refused restore changed the person");
+        assert.strictEqual(
+            JSON.stringify(global.__C12.users.find((u) => u.uuid === "gone")), before,
+            "the removed person's stored row is not byte-identical to what it was",
+        );
+    });
+
+    await check("ALLOWED: with a licence free, the move is written once, inside the transaction", async () => {
         reset(officeWorld([removed("gone", "2001"), person("asha", "2001", { site_uuid: "s1" })]));
-        const verdict = await restore.guardRestore(CO, "gone", { use_next_free_extension: true });
-        assert.ok(!verdict.refusal, `the offer was refused: ${verdict.refusal && verdict.refusal.message}`);
-        assert.deepStrictEqual(verdict.moved, { from: "2001", to: "2000" });
+        const plan = await restore.planRestore(CO, "gone", { use_next_free_extension: true });
+        assert.deepStrictEqual(plan.move, { from: "2001", to: "2000" });
+        assert.deepStrictEqual(writes(), [], "the plan wrote before the transaction was open");
+
+        await database.sequelize.transaction(async (transaction) => {
+            await restore.applyMove(CO, "gone", plan.move, transaction);
+        });
         const updates = writes().filter((w) => w.model === "User" && w.op === "update");
         assert.strictEqual(updates.length, 1, "the move did not write exactly once");
         assert.strictEqual(updates[0].values.extension, "2000");
         assert.strictEqual(updates[0].where.uuid, "gone", "the wrong person's extension was moved");
     });
 
-    await check("DENIED: taking the offer with no free extension left refuses, and writes nothing", async () => {
+    await check("and a failure AFTER the move takes the move back with it", async () => {
+        reset(officeWorld([removed("gone", "2001"), person("asha", "2001", { site_uuid: "s1" })]));
+        const plan = await restore.planRestore(CO, "gone", { use_next_free_extension: true });
+        let threw = false;
+        try {
+            await database.sequelize.transaction(async (transaction) => {
+                await restore.applyMove(CO, "gone", plan.move, transaction);
+                /* Whatever fails next - the unique index, a licence row, the
+                   un-delete itself. The move must not outlive it. */
+                throw new Error("the un-delete failed");
+            });
+        } catch (error) {
+            threw = true;
+        }
+        assert.ok(threw, "the transaction swallowed the failure");
+        assert.deepStrictEqual(writes(), [], "the move survived a rolled-back transaction");
+    });
+
+    await check("DENIED: taking the offer with no free extension left refuses, and plans nothing", async () => {
         const full = [removed("gone", "2001")];
         for (let n = 2000; n <= 2099; n += 1) full.push(person(`u${n}`, String(n), { site_uuid: "s1" }));
         reset(officeWorld(full));
-        const verdict = await restore.guardRestore(CO, "gone", { use_next_free_extension: true });
+        const verdict = await restore.planRestore(CO, "gone", { use_next_free_extension: true });
         assert.ok(verdict.refusal, "a full office still handed out a number");
         assert.strictEqual(verdict.refusal.code, "NO_FREE_EXTENSION");
         assert.strictEqual(verdict.refusal.data.retry, null, "it offered a retry it cannot honour");
+        assert.ok(!verdict.move, "it planned a move it cannot make");
         assert.deepStrictEqual(writes(), [], "a refusal wrote something");
     });
 
     await check("CONTROL: a person who is not removed at all is not this guard's business", async () => {
         reset(officeWorld([person("here", "2001", { site_uuid: "s1" }), person("asha", "2001", { site_uuid: "s1" })]));
-        assert.deepStrictEqual(await restore.guardRestore(CO, "here", null), {},
+        assert.deepStrictEqual(await restore.planRestore(CO, "here", null), {},
             "the guard pre-empted the 404 the service gives for somebody who was never removed");
     });
 
@@ -650,7 +711,7 @@ const run = async () => {
         );
     });
 
-    if (checks < 35) {
+    if (checks < 37) {
         console.error(`REFUSED: only ${checks} checks ran; this suite cannot have proved anything.`);
         fs.rmSync(scratch, { recursive: true, force: true });
         process.exit(2);

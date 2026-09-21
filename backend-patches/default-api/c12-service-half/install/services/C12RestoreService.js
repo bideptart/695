@@ -29,8 +29,9 @@ var C12RestoreService_exports = {};
 __export(C12RestoreService_exports, {
   EXTENSION_TAKEN_SINCE_REMOVAL: () => EXTENSION_TAKEN_SINCE_REMOVAL,
   NO_FREE_EXTENSION: () => NO_FREE_EXTENSION,
+  applyMove: () => applyMove,
   default: () => C12RestoreService_default,
-  guardRestore: () => guardRestore,
+  planRestore: () => planRestore,
   restoreOptions: () => restoreOptions
 });
 module.exports = __toCommonJS(C12RestoreService_exports);
@@ -54,7 +55,7 @@ const holderWord = (kind) => {
   return "";
 };
 const fullName = (row) => `${row?.first_name ?? ""} ${row?.last_name ?? ""}`.trim() || String(row?.uuid ?? "");
-async function guardRestore(company_uuid, uuid, options) {
+async function planRestore(company_uuid, uuid, options) {
   const row = await import_User.default.findOne({
     where: { uuid, company_uuid },
     attributes: ["uuid", "first_name", "last_name", "extension", "site_uuid", "deleted_at"],
@@ -87,11 +88,7 @@ async function guardRestore(company_uuid, uuid, options) {
         }
       };
     }
-    await import_User.default.update(
-      { extension: next },
-      { where: { uuid, company_uuid, deleted_at: { [import_sequelize.Op.ne]: null } }, paranoid: false }
-    );
-    return { moved: { from: extension, to: next } };
+    return { move: { from: extension, to: next } };
   }
   return {
     refusal: {
@@ -109,11 +106,22 @@ async function guardRestore(company_uuid, uuid, options) {
     }
   };
 }
-var C12RestoreService_default = { guardRestore, restoreOptions, EXTENSION_TAKEN_SINCE_REMOVAL, NO_FREE_EXTENSION };
+async function applyMove(company_uuid, uuid, move, transaction) {
+  await import_User.default.update(
+    { extension: move.to },
+    {
+      where: { uuid, company_uuid, deleted_at: { [import_sequelize.Op.ne]: null } },
+      paranoid: false,
+      transaction
+    }
+  );
+}
+var C12RestoreService_default = { planRestore, applyMove, restoreOptions, EXTENSION_TAKEN_SINCE_REMOVAL, NO_FREE_EXTENSION };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   EXTENSION_TAKEN_SINCE_REMOVAL,
   NO_FREE_EXTENSION,
-  guardRestore,
+  applyMove,
+  planRestore,
   restoreOptions
 });

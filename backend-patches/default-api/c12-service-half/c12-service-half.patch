@@ -1,7 +1,7 @@
 From 6f81f6c09c8b4ac3220f0f9acd0bbf3e38c8786d Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:18:11 +0000
-Subject: [PATCH 01/10] C12 structure setups: the schema, the two dry-run
+Subject: [PATCH 01/11] C12 structure setups: the schema, the two dry-run
  reports, and a rehearsal
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -751,7 +751,7 @@ index 0000000..6d82513
 From 864262076e6cd7b00909e36d90194ad18668e810 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:31:56 +0000
-Subject: [PATCH 02/10] C12: name the default-office guard column so C13's
+Subject: [PATCH 02/11] C12: name the default-office guard column so C13's
  probe cannot find it
 
 The hours-and-routing lane's call router looks for a company's default office
@@ -799,7 +799,7 @@ index 9058c75..13b78d7 100644
 From f83bb61a5423f5eed8b6e35e974f36e920a09d14 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:55:25 +0000
-Subject: [PATCH 03/10] C12: the extension index would have failed on 181 -
+Subject: [PATCH 03/11] C12: the extension index would have failed on 181 -
  move it onto a generated column
 
 Measured on 104.194.8.181, live, read-only, 21 Sep 2026:
@@ -1060,7 +1060,7 @@ index 6d82513..4df890c 100644
 From ab86b7c592145ae5ffe53cc146436e58aba0c220 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:05:11 +0000
-Subject: [PATCH 04/10] C12 service half: the API behind the six structure
+Subject: [PATCH 04/11] C12 service half: the API behind the six structure
  setups
 
 The decisions are not rewritten. src/lib/c12/ holds BYTE-IDENTICAL copies of the
@@ -4693,7 +4693,7 @@ index 0000000..7a16656
 From fc67b7dc077ea09e9ce6f1993312f047d2768c2b Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:22:57 +0000
-Subject: [PATCH 05/10] C12: IUser had no manager_uuid, so the release-reports
+Subject: [PATCH 05/11] C12: IUser had no manager_uuid, so the release-reports
  WHERE did not typecheck
 
 npx tsc --noEmit went from 48 errors to 46. The 46 that remain are pre-existing
@@ -4729,7 +4729,7 @@ index 045aff9..2342cb6 100644
 From a58ac02951ff284359d551a56617e07c6a15a196 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 10:34:26 +0000
-Subject: [PATCH 06/10] C12: one implementation for the repo build and the dist
+Subject: [PATCH 06/11] C12: one implementation for the repo build and the dist
  install
 
 The gates moved out of two live controllers and into middleware of their own,
@@ -5454,7 +5454,7 @@ index 30059bd..7ae513d 100644
 From 5b5aabd08e1c3abb2c3580c1ded064935a132c05 Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 11:08:58 +0000
-Subject: [PATCH 07/10] C12: 409 where the world is in the way, 422 where the
+Subject: [PATCH 07/11] C12: 409 where the world is in the way, 422 where the
  value is
 
 BaseController.sendError sends 422 for everything. A screen cannot tell
@@ -5684,7 +5684,7 @@ index 5bbb417..2ea406a 100644
 From 09c150cdfe8f3a71cf2eaffc90ed2edc8086b084 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 14:25:57 +0000
-Subject: [PATCH 08/10] C12 audit fixes: the pre-flight answers the index's
+Subject: [PATCH 08/11] C12 audit fixes: the pre-flight answers the index's
  question, and a restore can refuse cleanly
 
 D2: scripts/c12-extension-collisions.js filtered deleted_at IS NULL and then
@@ -6036,7 +6036,7 @@ index 0000000..a25484b
 From 6e3bd26f39f4eefc807501dc1c194d025e1f9c7f Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 14:42:09 +0000
-Subject: [PATCH 09/10] C12: the extension-pool twin pointed at a package that
+Subject: [PATCH 09/11] C12: the extension-pool twin pointed at a package that
  does not exist, and argued for the plain index
 
 The byte-pinned comment said "0 duplicate pairs live, so the index can be added
@@ -6079,7 +6079,7 @@ index 247954a..874e9ee 100644
 From d43ed0ce7f4a20afbe8a94c58349860f66171ba2 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 14:51:03 +0000
-Subject: [PATCH 10/10] C12: say which caller-ID name wins, once, for every
+Subject: [PATCH 10/11] C12: say which caller-ID name wins, once, for every
  screen that can set one
 
 SPEC:191 calls the company name "always locked, nothing below may set it";
@@ -6127,6 +6127,162 @@ index 6a0e3e3..824ee8e 100644
  /**
   * The sentence the screen must carry. Kept here so the office, company and
   * number screens cannot each write a softer version of it.
+-- 
+2.43.0
+
+
+From c6624ffbe6bc83d3a07c6c9863a6c87e3d6cb3dc Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 15:12:38 +0000
+Subject: [PATCH 11/11] C12 restore: a refused restore must change nothing
+
+The first version moved the extension inside the guard, at the top of
+DeletedUserService.restore - before that method's own licence check. A restore
+then refused for want of a licence left the removed person sitting on the new
+number, which is a refused action that changed something.
+
+Split in two. planRestore is READ-ONLY and only decides; it still runs at the
+top, where it cannot write. applyMove does the single UPDATE and takes the
+CALLER'S transaction, so it runs inside the same one as row.restore(), after
+the 404, the 410 and the licence check have each had their chance to refuse -
+and a failure after it rolls the move back with the un-delete.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/services/C12RestoreService.ts | 87 +++++++++++++++++++++++--------
+ 1 file changed, 65 insertions(+), 22 deletions(-)
+
+diff --git a/src/services/C12RestoreService.ts b/src/services/C12RestoreService.ts
+index a25484b..3037ee6 100644
+--- a/src/services/C12RestoreService.ts
++++ b/src/services/C12RestoreService.ts
+@@ -22,17 +22,30 @@
+  *
+  * Refuses before the write, with a code the screens already know how to read,
+  * a message that NAMES who holds the number now, and the next free extension
+- * offered as a second way through. Nothing is written by a refusal.
++ * offered as a second way through.
+  *
+- * WHEN THE ADMIN TAKES THE OFFER (use_next_free_extension) the soft-deleted
+- * row's extension is moved to that free number before the restore proceeds.
+- * That write happens BEFORE DeletedUserService's licence check, so a restore
+- * that is then refused for want of a licence leaves the removed person holding
+- * the new number. Retrying after a licence is bought restores them on it, which
+- * is what was asked for; nothing else sees a removed person's extension.
++ * -----------------------------------------------------------------------------
++ * ALL OR NOTHING, AND WHY IT IS SPLIT IN TWO
++ *
++ * A refused action must change nothing. So this is two functions, not one.
++ *
++ *   planRestore   READ-ONLY. It decides, and it writes nothing at all - no
++ *                 write on the refusal path and none on the accepted path
++ *                 either. It runs at the TOP of DeletedUserService.restore,
++ *                 before that method's own 404, its 410 and its licence check,
++ *                 so a refusal from any of them still finds the person exactly
++ *                 as they were.
++ *   applyMove     the one UPDATE, and it takes the CALLER'S transaction. It is
++ *                 called INSIDE the same transaction as row.restore(), after
++ *                 every refusable check has already passed, so a failure later
++ *                 in that transaction rolls the move back with the un-delete.
++ *
++ * The first version did the move inside the guard, before the licence check.
++ * A restore then refused for want of a licence left the removed person sitting
++ * on the new number, which is a refused action that changed something.
+  */
+ 
+-import { Op } from "sequelize";
++import { Op, Transaction } from "sequelize";
+ import User from "@/models/User";
+ import {
+     ExtensionHolder,
+@@ -67,10 +80,16 @@ export interface RestoreRefusal {
+     };
+ }
+ 
+-export interface RestoreGuardResult {
++/** The move this restore needs, decided but NOT done. */
++export interface RestoreMove {
++    from: string;
++    to: string;
++}
++
++export interface RestorePlan {
+     refusal?: RestoreRefusal;
+-    /** Set when the offer was taken and the number really moved. */
+-    moved?: { from: string; to: string };
++    /** Set when the offer was taken. Nothing has been written yet. */
++    move?: RestoreMove;
+ }
+ 
+ const TRUE_SHAPES = ["1", "true", "yes", "y", "on", "next-free", "next_free"];
+@@ -96,15 +115,16 @@ const fullName = (row: any): string =>
+ /**
+  * May this removed person be restored on the extension they still carry?
+  *
+- * Returns {} when there is nothing in the way - including when the person does
+- * not exist or is outside the window, because DeletedUserService's own 404 and
+- * 410 are the better answers to those and this must not pre-empt them.
++ * READ-ONLY. Returns {} when there is nothing in the way - including when the
++ * person does not exist or is outside the window, because DeletedUserService's
++ * own 404 and 410 are the better answers to those and this must not pre-empt
++ * them.
+  */
+-export async function guardRestore(
++export async function planRestore(
+     company_uuid: string,
+     uuid: string,
+     options?: RestoreOptions | null,
+-): Promise<RestoreGuardResult> {
++): Promise<RestorePlan> {
+     const row: any = await User.findOne({
+         where: { uuid, company_uuid },
+         attributes: ["uuid", "first_name", "last_name", "extension", "site_uuid", "deleted_at"],
+@@ -142,11 +162,9 @@ export async function guardRestore(
+                 },
+             };
+         }
+-        await User.update(
+-            { extension: next } as any,
+-            { where: { uuid, company_uuid, deleted_at: { [Op.ne]: null } }, paranoid: false } as any,
+-        );
+-        return { moved: { from: extension, to: next } };
++        /* Decided, not done. applyMove writes it, inside the caller's
++           transaction, once every refusable check has passed. */
++        return { move: { from: extension, to: next } };
+     }
+ 
+     return {
+@@ -169,4 +187,29 @@ export async function guardRestore(
+     };
+ }
+ 
+-export default { guardRestore, restoreOptions, EXTENSION_TAKEN_SINCE_REMOVAL, NO_FREE_EXTENSION };
++/**
++ * Move the removed person onto the free extension the plan chose.
++ *
++ * The `transaction` is NOT optional in practice: this must run inside the same
++ * one as `row.restore()`, so that a failure after it - the unique index, a
++ * licence row, anything - takes the move back with the un-delete. Passing no
++ * transaction would make the move survive a failed restore, which is the defect
++ * this split exists to remove.
++ */
++export async function applyMove(
++    company_uuid: string,
++    uuid: string,
++    move: RestoreMove,
++    transaction?: Transaction,
++): Promise<void> {
++    await User.update(
++        { extension: move.to } as any,
++        {
++            where: { uuid, company_uuid, deleted_at: { [Op.ne]: null } },
++            paranoid: false,
++            transaction,
++        } as any,
++    );
++}
++
++export default { planRestore, applyMove, restoreOptions, EXTENSION_TAKEN_SINCE_REMOVAL, NO_FREE_EXTENSION };
 -- 
 2.43.0
 
