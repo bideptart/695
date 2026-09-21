@@ -21,18 +21,18 @@
 # c12-service-half is the base and the dated copy is laid OVER it. Where both
 # have a path they must agree, and this checks that rather than assuming it.
 #
-# WHAT IT DOES NOT COVER, and why. Corrected in RC2 phase 5, when e14/e15 V2
-# and e16-e25 were merged:
-#   esl-manager  IS replayed as a byte ladder now (§1c): e10 -> e15 V2 -> e17
-#                -> e19, rolled back in exact reverse.
-#   socket-api   is NOT, and cannot be here: every committed replica of its
-#                bundle is REDACTED (§0c) because the live internal service
-#                secret was compiled into it, so the replica's md5 is not the
-#                live md5 the edits pin. §1b proves the pins were not relaxed —
-#                each rung REFUSES that replica, exit 3, writing nothing — and
-#                the ladder itself is exercised end to end by
-#                `backend-patches/c1-guard-dist/exercise/run-lifecycle.sh`,
-#                which is in the core gate with every pin enforced.
+# WHAT IT NOW COVERS. Until RC2 phase 5 this script left the socket-api and
+# esl-manager chains out, because e14/e15 were being revised. They are V2 now
+# and e16-e25 are merged, so both ladders are replayed here:
+#   §1b  socket-api   e09 -> e14 V2 -> e16 -> e18 -> e21 -> e22 -> e23
+#   §1c  esl-manager  e10 -> e15 V2 -> e17 -> e19
+# both rolled back in exact reverse with the rest. §1b's md5s are REDACTED
+# md5s: the live internal service secret was compiled into socket-api's bundle,
+# so every committed replica carries a same-length placeholder instead (§0c).
+# Each edit names BOTH generations in `require_md5` — the live bytes the
+# patcher must accept on the host and the redacted replica the harness patches
+# — so nothing here is a relaxed pin. The LIVE ladder is in
+# docs/DEPLOY-CHAINS-RC2-2026-09-21.md.
 # The switch chain has its own replica and its own runner (section 5 below).
 
 set -euo pipefail
@@ -555,43 +555,62 @@ hop "person-office-transfer" "default-api/dist/routers/userRoute.js" \
 roll bash "$BP/default-api/person-office-transfer/rollback-person-office-transfer.sh" "$DA" --apply
 
 # ---------------------------------------------------------------------------
-# AUDIT NOTE, and an honest one. The socket-api ladder CANNOT be replayed
-# byte-for-byte here, and the reason is the incident, not an oversight: every
-# committed replica of socket-api's bundle is REDACTED (§0c), so its md5 is not
-# the live md5 the edits pin. Replaying the ladder against it would mean
-# relaxing those pins, and a pin relaxed to make a harness green is a pin that
-# no longer protects deploy day.
+# The socket-api and esl-manager ladders, replayed against the DATED live
+# copies. Until RC2 phase 5 this script left both out and its header said
+# e14/e15 were "being revised"; they are V2 now, e16-e25 are merged, and both
+# ladders belong in the byte proof like everything else.
 #
-# So what is proved here is the OTHER half, which is worth more: that the pins
-# were NOT relaxed. Each rung is run against the redacted replica and must
-# refuse with exit 3, naming the md5s it does accept. The socket ladder itself
-# is exercised end to end by backend-patches/c1-guard-dist/exercise/
-# run-lifecycle.sh, which is in the core gate and works from the package's own
-# replicas with every base and chain pin enforced.
-head2 "1b. socket-api: every rung refuses a replica it was not pinned to"
+# ONE THING TO UNDERSTAND BEFORE READING THE MD5s. Every committed replica of
+# socket-api's bundle is REDACTED: the live internal service secret was
+# compiled into it as an env fallback, so the copy here has a 259-byte,
+# same-length placeholder in its place (§0c). The replica therefore starts on
+# 22228aaa..., not on the live 93518945..., and every md5 below is a REDACTED
+# md5. The edits name BOTH generations outright in `require_md5` - the live
+# bytes the patcher must accept on the host, and the redacted replica the
+# harness patches - so nothing here is a relaxed pin. The live ladder is the
+# one in docs/DEPLOY-CHAINS-RC2-2026-09-21.md.
+head2 "1b. the socket-api ladder, on the dated live copy (redacted replica)"
 SAPI="$BPC1"
-pinned_refusal() { # pinned_refusal <label> <apply-script> <root> <target-rel>
-  local label="$1" script="$2" root="$3" rel="$4"
-  local tag; tag="$(printf '%s' "$label" | tr ' /()' '____')"
-  local before; before="$(md5 "$root/$rel")"
-  bash "$script" --apply --root "$root" > "$LOGS/pin_$tag.log" 2>&1
-  check "$label: refuses an unpinned base" "3" "$?"
-  # e09's refusal names the md5s it accepts. The rungs above it refuse one step
-  # earlier, on the prerequisite that is not on the bundle — also a refusal, and
-  # also exit 3. Either message is a refusal; a silent apply would not be.
-  grep -q "expects the target to be on one of these md5s\|REFUSED" "$LOGS/pin_$tag.log"
-  check "  and says REFUSED, naming the pin or the missing predecessor" "0" "$?"
-  check "  and wrote nothing" "$before" "$(md5 "$root/$rel")"
-}
-pinned_refusal "e09 socket monitor scope" "$SAPI/apply-socket-monitor-scope.sh" "$R/socket-api/dist" "src/index.js"
-pinned_refusal "e14 socket hangup identity V2" "$SAPI/apply-socket-hangup-identity.sh" "$R/socket-api/dist" "src/index.js"
-pinned_refusal "e16 socket callctl identity" "$SAPI/apply-socket-callctl-identity.sh" "$R/socket-api/dist" "src/index.js"
-pinned_refusal "e18 socket transcript identity" "$SAPI/apply-socket-transcript-identity.sh" "$R/socket-api/dist" "src/index.js"
-pinned_refusal "e21 socket internal call auth" "$SAPI/apply-socket-internal-call-auth.sh" "$R/socket-api/dist" "src/index.js"
+SOCK="$R/socket-api/dist"
+check "the replica starts on the redacted 14:03 bytes" "22228aaa304a379d0c84e226ac0d05fa" \
+  "$(md5 "$SOCK/src/index.js")"
+hop "e09 socket monitor scope" "socket-api/dist/src/index.js" "22228aaa304a379d0c84e226ac0d05fa" \
+  bash "$SAPI/apply-socket-monitor-scope.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-monitor-scope.sh" --rollback --root "$SOCK"
+hop "e14 socket hangup identity V2" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-hangup-identity.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-hangup-identity.sh" --rollback --root "$SOCK"
+hop "e16 socket callctl identity" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-callctl-identity.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-callctl-identity.sh" --rollback --root "$SOCK"
+hop "e18 socket transcript identity" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-transcript-identity.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-transcript-identity.sh" --rollback --root "$SOCK"
+hop "e21 socket internal call auth" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-internal-call-auth.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-internal-call-auth.sh" --rollback --root "$SOCK"
+hop "e22 socket internal secret source" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-internal-secret-source.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-internal-secret-source.sh" --rollback --root "$SOCK"
+hop "e23 socket transcribe login" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-transcribe-login.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-transcribe-login.sh" --rollback --root "$SOCK"
+note ""
+note "  ORDER REFUSAL, the control for the ladder above: run a later rung"
+note "  against the UNPATCHED replica and it must refuse, exit 3, writing"
+note "  nothing. A ladder that applies in any order proves nothing about order."
+SOCKX="$WORK/socket-order-control"
+under_work "$SOCKX"
+mkdir -p "$SOCKX/src"
+cp -a "$LIVE/var/www/prod/socket-api/dist/." "$SOCKX/"
+sockx_before="$(md5 "$SOCKX/src/index.js")"
+bash "$SAPI/apply-socket-internal-call-auth.sh" --apply --root "$SOCKX" > "$LOGS/socket-order-control.log" 2>&1
+check "e21 on an unpatched replica: exit 3" "3" "$?"
+check "e21 on an unpatched replica: wrote nothing" "$sockx_before" "$(md5 "$SOCKX/src/index.js")"
 
-head2 "1c. the esl-manager ladder, replayed on the dated live copy"
-note "  esl-manager's replica carries no secret and is NOT redacted, so this one"
-note "  is a real byte ladder: e10 -> e15 V2 -> e17 -> e19, rolled back in reverse."
+head2 "1c. the esl-manager ladder, on the dated live copy"
+note "  esl-manager's replica carries no secret and is not redacted, so these"
+note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> e19."
 hop "e10 esl monitor reach" "esl-manager/lib/index.js" "1d1c58dc0c1da978fae1f559970d5753" \
   bash "$SAPI/apply-esl-monitor-reach.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-monitor-reach.sh" --rollback --root "$R/esl-manager/lib"
