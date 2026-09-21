@@ -65,6 +65,20 @@ RELATIVE = os.path.join("controllers", "Tenant", "TenantController.js")
 
 MARKER = "MCM_QUEUE_SERIES_SCOPE_V1"
 
+# THE PIN - RC2 phase 4. This patcher carried no EXPECTED_MD5, so it would have
+# edited whatever bytes it found. Measured on host 215 by replaying RC2's
+# consolidated deploy order against a replica of 181's 21 Sep bytes; nothing
+# before this hop touches TenantController.js, so the set has one member today.
+# An md5 in no set is REFUSED with exit code 3.
+EXPECTED_MD5 = {
+    "11feac22cf68cb5936042a59c4bfab0f":
+        "live on 181; nothing in the order patches this file before this hop",
+}
+
+# A marker left by a package that comes AFTER this one. Finding one means the
+# order was run out of sequence, which is not the same mistake as drift.
+SUCCESSOR_MARKERS_READ_ONLY = []
+
 ANCHOR = "            const wanted = new Set((body.queue_uuids || []).map((uuid) => String(uuid || \"\").trim()).filter(Boolean));"
 
 INSERT = """            /* MCM_QUEUE_SERIES_SCOPE_V1: which contact centres may this caller
@@ -153,6 +167,29 @@ def main():
     if MARKER in original:
         say("  ALREADY APPLIED (md5 {0})".format(md5(path)))
         return 0
+
+    # PHASE ONE: the pin, before anything is read for editing.
+    digest = md5(path)
+    if digest not in EXPECTED_MD5:
+        later = [(m, owner) for m, owner in SUCCESSOR_MARKERS_READ_ONLY if m in original]
+        say("  REFUSED: md5 {0} is in none of the positions this patcher".format(digest))
+        if later:
+            say("           knows, and the file already carries:")
+            for marker, owner in later:
+                say("             {0}  written by {1}".format(marker, owner))
+            say("           This is an ORDERING mistake, not a stale patcher. Roll")
+            say("           that package back, run this, then run it again. Do NOT")
+            say("           regenerate this patcher.")
+        else:
+            say("           knows, and no later package's marker is on it:")
+            for known, why in EXPECTED_MD5.items():
+                say("             {0}  {1}".format(known, why))
+            say("           This is DRIFT. Re-read the live bytes, re-cut the anchor,")
+            say("           and add the new position BY NAME. Never add an md5 you")
+            say("           cannot account for.")
+        say("  Nothing was written.")
+        return 3
+    say("  md5 {0}  [{1}]".format(digest[:8], EXPECTED_MD5[digest]))
 
     count = original.count(ANCHOR)
     control = original.count("callQueueSeries")

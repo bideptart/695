@@ -66,8 +66,15 @@ const uniq = (a) => [...new Set(a)];
    declaration is dropped before the scrape, or "writes exactly one marker"
    would fail on a patcher that writes exactly one marker. Nothing else is
    exempt: a marker mentioned anywhere else still counts as written. */
-const READ_ONLY_DECL = /^[A-Z0-9_]*_MARKERS_READ_ONLY=.*$/gm;
-const markersIn = (text) => uniq(text.replace(READ_ONLY_DECL, '').match(MARKER) || []);
+const READ_ONLY_DECL = /^[A-Z0-9_]*_MARKERS_READ_ONLY\s*=.*$/gm;
+/* RC2 phase 4. The same declaration, as a Python dict or list spanning lines -
+   contact-center-authz names a successor's marker beside the package that
+   writes it, so its refusal can say ORDERING rather than DRIFT. Blocks are
+   dropped before single lines, or the first line of a block would be stripped
+   and its body left behind. */
+const READ_ONLY_BLOCK = /^[A-Z0-9_]*_MARKERS_READ_ONLY\s*=\s*[[{][\s\S]*?^[\]}]$/gm;
+const markersIn = (text) =>
+  uniq(text.replace(READ_ONLY_BLOCK, '').replace(READ_ONLY_DECL, '').match(MARKER) || []);
 const filesIn = (text) => uniq([...text.matchAll(JS_PATH)].map((m) => m[1]));
 /* A patcher's module docstring explains the change, and several of them name a
    file in order to say it is NOT touched ("`DidController.js` is not touched by
@@ -198,6 +205,26 @@ writeFileSync(join(scratch, 'prose/patch_thing.py'),
 writeFileSync(join(scratch, 'prose/rollback-thing.sh'), 'grep -q "MCM_THING_V2" "$f"\nFILES=("$ROOT/middlewares/Thing.js")\n');
 const prose = auditPair(pairsIn(join(scratch, 'prose'))[0]);
 ok('0.9  a file named only in the docstring is not a write target', prose.missingFromRollback, []);
+
+/* RC2 phase 4. A multi-line `_MARKERS_READ_ONLY` block must be dropped, and
+   0.11 is what keeps that from blinding the test: a marker in an ORDINARY
+   multi-line table still counts as written. */
+mkdirSync(join(scratch, 'readonly'), { recursive: true });
+writeFileSync(join(scratch, 'readonly/patch_thing.py'),
+  'MARKER = "MCM_THING_V2"\nTARGET = "middlewares/Thing.js"\n' +
+  'SUCCESSOR_MARKERS_READ_ONLY = {\n    "a.js": [("MCM_LATER_V1", "some other package")],\n}\n');
+writeFileSync(join(scratch, 'readonly/rollback-thing.sh'), 'grep -q "MCM_THING_V2" "$f"\nFILES=("$ROOT/middlewares/Thing.js")\n');
+const readOnly = auditPair(pairsIn(join(scratch, 'readonly'))[0]);
+ok('0.12  a marker in a multi-line _MARKERS_READ_ONLY block is not "written"',
+   readOnly.written, ['MCM_THING_V2']);
+mkdirSync(join(scratch, 'notreadonly'), { recursive: true });
+writeFileSync(join(scratch, 'notreadonly/patch_thing.py'),
+  'MARKER = "MCM_THING_V2"\nTARGET = "middlewares/Thing.js"\n' +
+  'SOME_OTHER_TABLE = {\n    "a.js": [("MCM_LATER_V1", "some other package")],\n}\n');
+writeFileSync(join(scratch, 'notreadonly/rollback-thing.sh'), 'grep -q "MCM_THING_V2" "$f"\nFILES=("$ROOT/middlewares/Thing.js")\n');
+const notReadOnly = auditPair(pairsIn(join(scratch, 'notreadonly'))[0]);
+ok('0.13  CONTROL: the same table under any other name still counts as written',
+   notReadOnly.written, ['MCM_THING_V2', 'MCM_LATER_V1']);
 
 mkdirSync(join(scratch, 'prose-real'), { recursive: true });
 writeFileSync(join(scratch, 'prose-real/patch_thing.py'),

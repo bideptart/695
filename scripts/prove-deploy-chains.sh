@@ -317,6 +317,14 @@ hop "e12 admin-scope-route-rules" "default-api/dist/services/AdminScopeService.j
 roll bash "$BPC1/apply-admin-scope-route-rules.sh" --rollback --root "$D"
 
 # tenantRoute.js: contact-center-authz first, then e13, then c10 access.
+note ""
+note "  the six files contact-center-authz pins, as the deploy order leaves them:"
+for f in constants/workdayPermissions.js middlewares/WorkdayPermissionGuard.js \
+         routers/callQueueRoute.js routers/tenantRoute.js \
+         routers/TenantRouter/tenantQueueAlerts.js routers/campaignRoute.js \
+         controllers/Tenant/TenantController.js; do
+  printf '    %-52s %s\n' "$f" "$(md5 "$D/$f")"
+done
 hop "cc-authz queue-scope guard" "default-api/dist/routers/tenantRoute.js" \
   "37524bfa48a28e9d5a3dd9634c81bb16" \
   python3 "$BP/contact-center-authz/patch_queue_scope_guard.py" --root "$D" --apply

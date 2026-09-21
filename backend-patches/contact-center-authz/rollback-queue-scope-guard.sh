@@ -14,6 +14,12 @@
 #
 # If there is no backup, that is reported as a FAILURE and nothing is touched.
 # A rollback that silently does nothing is worse than one that refuses.
+#
+# TWO PHASES - RC2 phase 4. This restored file by file, so a missing backup on
+# the SEVENTH target was found after six had already been overwritten, and the
+# tree was left half-rolled-back with an exit 1 beside it. Phase one now checks
+# every target - present, marked, with a readable backup - and phase two moves
+# nothing unless all of them pass.
 
 set -euo pipefail
 
@@ -84,6 +90,14 @@ if [ "$APPLY" -eq 1 ]; then echo "Mode: APPLY"; else echo "Mode: CHECK (nothing 
 echo "======================================================================"
 
 failures=0
+PLAN_TARGET=()
+PLAN_BACKUP=()
+# Never under the target: a parse probe is not a file anybody asked for there.
+SCRATCH="$(mktemp -d)"
+trap 'rm -rf "$SCRATCH"' EXIT
+
+echo
+echo "PHASE ONE: every target checked, and nothing restored yet"
 
 for target in "${FILES[@]}"; do
   echo
@@ -107,6 +121,12 @@ for target in "${FILES[@]}"; do
     continue
   fi
 
+  if [ ! -r "$backup" ]; then
+    echo "    BACKUP IS UNREADABLE: $backup"
+    failures=$((failures + 1))
+    continue
+  fi
+
   echo "    backup:  $backup"
   echo "    current: $(md5sum "$target" | cut -d' ' -f1)"
   echo "    backup:  $(md5sum "$backup" | cut -d' ' -f1)"
@@ -121,18 +141,49 @@ for target in "${FILES[@]}"; do
   fi
   echo "    marker:  $(grep -ohE "$want" "$target" | head -1)"
 
-  if [ "$APPLY" -eq 0 ]; then
-    echo "    CHECK ONLY: would restore. Pass --apply."
+  # A backup that does not parse is not a way back. Found here, before any
+  # sibling has been overwritten. `node --check` reads the EXTENSION, and a
+  # `.bak-queuescope-<stamp>` name is not one it knows, so the candidate is
+  # copied to a `.js` name in a scratch directory first.
+  probe="$SCRATCH/$(basename "$target")"
+  cp -p "$backup" "$probe"
+  if ! node --check -- "$probe" >/dev/null 2>&1; then
+    echo "    THE BACKUP DOES NOT PARSE. It is not a file to restore."
+    failures=$((failures + 1))
+    rm -f "$probe"
     continue
   fi
+  rm -f "$probe"
 
+  PLAN_TARGET+=("$target")
+  PLAN_BACKUP+=("$backup")
+  echo "    verified: it can be restored"
+done
+
+echo
+if [ "$failures" -gt 0 ]; then
+  echo "$failures file(s) could not be rolled back. Read the lines above."
+  echo "PHASE TWO WAS NOT REACHED, so NOTHING under $ROOT was restored."
+  exit 1
+fi
+
+if [ "$APPLY" -eq 0 ]; then
+  echo "CHECK ONLY: all ${#PLAN_TARGET[@]} files would be restored. Pass --apply."
+  echo "Nothing was written."
+  exit 0
+fi
+
+echo "PHASE TWO: every target verified, so restore all ${#PLAN_TARGET[@]}"
+for index in "${!PLAN_TARGET[@]}"; do
+  target="${PLAN_TARGET[$index]}"
+  backup="${PLAN_BACKUP[$index]}"
   cp -p "$backup" "$target"
   restored="$(md5sum "$target" | cut -d' ' -f1)"
   expected="$(md5sum "$backup" | cut -d' ' -f1)"
   if [ "$restored" = "$expected" ]; then
-    echo "    RESTORED, byte-identical to the backup ($restored)"
+    echo "    RESTORED $target, byte-identical to the backup ($restored)"
   else
-    echo "    RESTORE DID NOT MATCH. $restored != $expected"
+    echo "    RESTORE DID NOT MATCH for $target. $restored != $expected"
     failures=$((failures + 1))
   fi
 done

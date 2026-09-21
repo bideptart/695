@@ -246,6 +246,14 @@ try {
     //                accepted replica beside it is the control, and one
     //                destroyed backup must refuse the whole rollback.
     'backend-patches/c10-voicemail-access/tests/lifecycle.test.cjs',
+    //   cc-authz     the two default-api patchers and their shared rollback,
+    //                against a replica of the dated read of 181. This package
+    //                carried NO EXPECTED_MD5 at all, so the two refusals are
+    //                the point: a later package's marker reads as ORDERING and
+    //                a file that simply moved reads as DRIFT, with the
+    //                untampered replica accepted beside them. One destroyed
+    //                backup must refuse the WHOLE rollback.
+    'backend-patches/contact-center-authz/tests/lifecycle.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }

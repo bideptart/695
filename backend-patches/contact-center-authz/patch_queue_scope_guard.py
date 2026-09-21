@@ -85,6 +85,58 @@ MARKER = "MCM_QUEUE_SCOPE_V2"
 SUPERSEDED_MARKER = "MCM_QUEUE_SCOPE_V1"
 
 # --------------------------------------------------------------------------
+# THE PIN - RC2 phase 4. This package carried no EXPECTED_MD5 anywhere, so it
+# would have patched whatever bytes it found, in whatever order it found them.
+#
+# Every md5 below was MEASURED on host 215 by replaying RC2's consolidated
+# deploy order against a replica of the bytes read read-only from 181 on
+# 21 September 2026 - `bash scripts/prove-deploy-chains.sh`, which prints this
+# table on every run. None of them is guessed. An md5 in no set is REFUSED with
+# exit code 3.
+#
+# A file already carrying this package's own marker is idempotent and is not
+# md5-checked: it is the bytes this patcher itself produced.
+# --------------------------------------------------------------------------
+EXPECTED_MD5 = {
+    "constants/workdayPermissions.js": {
+        "20fd43c75401a8d029c4a5ac20489132": "live on 181, nothing applied",
+        "67a1f95d834bd0007d4f8f8ce10bd53a": "after c1-guard-dist e01 workday-permission-keys",
+    },
+    "middlewares/WorkdayPermissionGuard.js": {
+        "0eb09c61fb9004fa7c607b3429a58760": "live on 181, nothing applied",
+        "a6153afc1e64590350c1655944015e96": "after c1-guard-dist e03 workday-permission-guard",
+    },
+    "routers/callQueueRoute.js": {
+        "e409dee03a3ed6bf5bbe3fd772c090f4": "live on 181, nothing applied",
+        "178cbcf11f3b91f28704e8ab7768d183": "after c1-guard-dist e04 call-queue-duty-route",
+    },
+    "routers/tenantRoute.js": {
+        "37524bfa48a28e9d5a3dd9634c81bb16":
+            "live on 181; this package is FIRST on this file in the order",
+    },
+    "routers/TenantRouter/tenantQueueAlerts.js": {
+        "b5327ef17d7b2c20e2b63a9b10959c45": "live on 181; no other package patches this file",
+    },
+    "routers/campaignRoute.js": {
+        "f3cf7e797ca65c9f4fb43af2f0edc07a": "live on 181; no other package patches this file",
+    },
+}
+
+# A marker a package that comes AFTER this one in the deploy order leaves
+# behind. Finding one means the operator ran the order out of sequence, which
+# is a different mistake from the file having drifted, and it gets a different
+# message: rolling the successor back fixes it, re-cutting the pin does not.
+SUCCESSOR_MARKERS_READ_ONLY = {
+    "routers/tenantRoute.js": [
+        ("MCM_REPORT_PERMISSION_V1", "c1-guard-dist e13 tenant-report-permission"),
+        ("MCM_VOICEMAIL_SCOPE_V1", "c10-voicemail-access"),
+    ],
+    "routers/callQueueRoute.js": [
+        ("MCM_C12_V1", "c12-service-half"),
+    ],
+}
+
+# --------------------------------------------------------------------------
 # The middleware extension.
 #
 # Inserted as a self-contained block ABOVE the existing RequireWorkdayPermission
@@ -365,6 +417,55 @@ def backup(path: str) -> str:
     target = "{0}.bak-queuescope-{1}".format(path, stamp)
     shutil.copy2(path, target)
     return target
+
+
+def verify_pins(root: str, wanted: dict) -> int:
+    """PHASE ONE. Every target is checked BEFORE any of them is written.
+
+    Returns 0 if every file may be patched, 3 if any is refused. A file already
+    carrying this package's marker is skipped: those are its own bytes.
+    """
+    refused = 0
+    for relative, accepted in wanted.items():
+        path = os.path.join(root, *relative.split("/"))
+        if not os.path.exists(path):
+            say("  REFUSED {0}: not present under {1}.".format(relative, root))
+            say("           A target this package edits is missing, so this is not")
+            say("           a tree it was written for. Nothing has been written.")
+            refused += 1
+            continue
+        with open(path, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        if MARKER in text or SUPERSEDED_MARKER in text or KEYS_MARKER in text:
+            say("  {0}: already carries this package's marker (idempotent)".format(relative))
+            continue
+        digest = md5(path)
+        if digest in accepted:
+            say("  {0}: {1}  [{2}]".format(relative, digest[:8], accepted[digest]))
+            continue
+
+        later = [(marker, owner)
+                 for marker, owner in SUCCESSOR_MARKERS_READ_ONLY.get(relative, [])
+                 if marker in text]
+        refused += 1
+        if later:
+            say("  REFUSED {0}: md5 {1} is in none of the positions this".format(relative, digest))
+            say("           patcher knows, and the file already carries:")
+            for marker, owner in later:
+                say("             {0}  written by {1}".format(marker, owner))
+            say("           This is an ORDERING mistake, not a stale patcher. That")
+            say("           package goes AFTER this one. Roll it back, run this, then")
+            say("           run it again. Do NOT regenerate this patcher.")
+        else:
+            say("  REFUSED {0}: md5 {1} is in none of the positions this".format(relative, digest))
+            say("           patcher knows, and no later package's marker is on it:")
+            for known, why in accepted.items():
+                say("             {0}  {1}".format(known, why))
+            say("           This is DRIFT. The file moved for a reason nobody here")
+            say("           recorded. Re-read the live bytes, re-cut the anchors, and")
+            say("           add the new position BY NAME. Never add an md5 you cannot")
+            say("           account for.")
+    return 3 if refused else 0
 
 
 def patch_guard(source: str) -> str:
@@ -802,6 +903,19 @@ def main() -> int:
         say("Nothing was done.")
         report_remaining()
         return 2
+
+    say("")
+    say("PHASE ONE: every target's md5, before any of them is written")
+    wanted = dict(EXPECTED_MD5)
+    if args.only_guard:
+        wanted = {k: v for k, v in EXPECTED_MD5.items()
+                  if k in ("constants/workdayPermissions.js",
+                           "middlewares/WorkdayPermissionGuard.js")}
+    refusal = verify_pins(prod, wanted)
+    if refusal:
+        say("")
+        say("REFUSED. Nothing under {0} has been written.".format(prod))
+        return refusal
 
     say("")
     say("0. The keys - WITHOUT THIS, EVERYTHING BELOW STOPS default-api STARTING")
