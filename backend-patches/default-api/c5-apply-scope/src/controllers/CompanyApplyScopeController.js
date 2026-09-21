@@ -1,4 +1,51 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.CompanyApplyScopeController = void 0;
 /* POST /api/company/apply-scope — run the "who does this apply to?" answer.
  *
  * -----------------------------------------------------------------------------
@@ -42,42 +89,26 @@
  * -----------------------------------------------------------------------------
  * NOTHING HERE HAS BEEN RUN ANYWHERE. Deploy is not approved.
  */
-var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
-    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
-    return new (P || (P = Promise))(function (resolve, reject) {
-        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
-        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
-        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
-        step((generator = generator.apply(thisArg, _arguments || [])).next());
-    });
-};
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
-Object.defineProperty(exports, "__esModule", { value: true });
 const User_1 = __importDefault(require("../models/User"));
 const database_1 = require("../config/database");
-const settingsResolver_1 = require("../services/settingsResolver");
+const settingsResolver = __importStar(require("../services/settingsResolver"));
 const CompanyPolicyService_1 = __importDefault(require("../services/CompanyPolicyService"));
 const SitePolicyService_1 = __importDefault(require("../services/SitePolicyService"));
 const AuditLogService_1 = __importDefault(require("../services/AuditLogService"));
-
 const SCOPES = ["everyone", "never_chose", "new_people"];
 const LEVELS = ["company", "office"];
-
 /* Features a push may never claim, whatever the caller asked for. Read off the
    shipped feature table rather than listed here, so adding a row in one place
    cannot leave this out of step. */
 const pushableField = (field) => {
-    const locations = settingsResolver_1.PERSON_PATHS[field];
-    if (!locations) return false;
+    const locations = settingsResolver.PERSON_PATHS[field];
+    if (!locations)
+        return false;
     /* `international_calling` has no row in PERSON_PATHS at all on the server
        side, so it is already excluded; this is the general rule, not a name. */
     return locations.some((location) => location.column === "settings");
 };
-
 const isPlainObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
-
 const parse = (value) => {
     if (typeof value === "string") {
         try {
@@ -90,11 +121,9 @@ const parse = (value) => {
     }
     return isPlainObject(value) ? value : {};
 };
-
 /* Key order is not a change, so two blobs a browser and a server built in
    different orders are equal. The same trick the lock comparison uses. */
-const canonical = (value) => settingsResolver_1.canonical(value);
-
+const canonical = (value) => settingsResolver.canonical(value);
 class CompanyApplyScopeController {
     /**
      * `POST /api/company/apply-scope`
@@ -105,7 +134,6 @@ class CompanyApplyScopeController {
         return __awaiter(this, void 0, void 0, function* () {
             const auth = req.auth || {};
             const body = req.body || {};
-
             const scope = String(body.scope || "").trim();
             const level = String(body.level || "company").trim();
             if (SCOPES.indexOf(scope) === -1) {
@@ -117,11 +145,9 @@ class CompanyApplyScopeController {
             if (!auth.company_uuid) {
                 return res.status(401).json({ success: false, message: "Not signed in." });
             }
-
             const dryRun = body.dry_run === true;
             const runId = String(body.run_id || "").trim();
             const requested = Array.isArray(body.fields) ? body.fields.map(String) : [];
-
             /* The middle answer is the cascade's own behaviour. It writes
                nothing, and saying so is the honest answer rather than inventing
                work to look busy. */
@@ -132,11 +158,9 @@ class CompanyApplyScopeController {
                     data: { changed: 0, unchanged: 0, skipped: 0, already_run: false, fields: [] },
                 });
             }
-
             /* The fields, re-decided here. The browser's list is a request, not
                an instruction. */
             const fields = requested.filter(pushableField);
-
             const rows = Array.isArray(body.people) ? body.people : [];
             if (fields.length === 0 || rows.length === 0) {
                 return res.status(200).json({
@@ -145,7 +169,6 @@ class CompanyApplyScopeController {
                     data: { changed: 0, unchanged: 0, skipped: 0, already_run: rows.length > 0, fields },
                 });
             }
-
             let companyPolicy = null;
             try {
                 companyPolicy = yield CompanyPolicyService_1.default.readPolicy(auth);
@@ -157,13 +180,11 @@ class CompanyApplyScopeController {
                 });
             }
             const companySettings = companyPolicy && companyPolicy.source !== "none" ? companyPolicy.settings : null;
-            const companyLocked = settingsResolver_1.lockedFieldsIn(companySettings);
-
+            const companyLocked = settingsResolver.lockedFieldsIn(companySettings);
             let changed = 0;
             let unchanged = 0;
             let skipped = 0;
             const written = [];
-
             const transaction = dryRun ? null : yield database_1.sequelize.transaction();
             try {
                 for (const row of rows) {
@@ -173,19 +194,13 @@ class CompanyApplyScopeController {
                         continue;
                     }
                     const wanted = parse(row && row.settings);
-
                     /* Scoped to the caller's own company. A uuid from another
                        tenant simply is not found. */
-                    const stored = yield User_1.default.findOne({
-                        where: { uuid, company_uuid: auth.company_uuid },
-                        attributes: ["uuid", "site_uuid", "settings"],
-                        ...(transaction ? { transaction } : {}),
-                    });
+                    const stored = yield User_1.default.findOne(Object.assign({ where: { uuid, company_uuid: auth.company_uuid }, attributes: ["uuid", "site_uuid", "settings"] }, (transaction ? { transaction } : {})));
                     if (!stored) {
                         skipped += 1;
                         continue;
                     }
-
                     /* A lock at a level OTHER than the one running this puts the
                        person out of reach. An office that has locked call
                        recording has said its people may not change it, and a
@@ -195,7 +210,7 @@ class CompanyApplyScopeController {
                     try {
                         const office = yield SitePolicyService_1.default.effective(auth.company_uuid, stored.site_uuid);
                         officeLocked = office && office.source !== "none"
-                            ? settingsResolver_1.lockedFieldsIn(office.settings)
+                            ? settingsResolver.lockedFieldsIn(office.settings)
                             : [];
                     }
                     catch (officeError) {
@@ -204,30 +219,30 @@ class CompanyApplyScopeController {
                         skipped += 1;
                         continue;
                     }
-
                     const outOfReach = (level === "company" ? officeLocked : companyLocked);
                     const reachable = fields.filter((field) => outOfReach.indexOf(field) === -1);
                     if (reachable.length === 0) {
                         skipped += 1;
                         continue;
                     }
-
                     const current = parse(stored.settings);
                     const next = Object.assign({}, current);
                     let moved = false;
                     reachable.forEach((field) => {
-                        const path = (settingsResolver_1.PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
-                        if (!path) return;
-                        const value = settingsResolver_1.readPath(wanted, path);
-                        if (value === undefined) return;
+                        const path = (settingsResolver.PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
+                        if (!path)
+                            return;
+                        const value = settingsResolver.readPath(wanted, path);
+                        if (value === undefined)
+                            return;
                         /* Rule flags describe the company's instruction and never
                            a person. */
-                        const clean = settingsResolver_1.stripRuleFlags(value);
-                        if (canonical(settingsResolver_1.readPath(current, path)) === canonical(clean)) return;
+                        const clean = settingsResolver.stripRuleFlags(value);
+                        if (canonical(settingsResolver.readPath(current, path)) === canonical(clean))
+                            return;
                         writePath(next, path, clean);
                         moved = true;
                     });
-
                     /* IDEMPOTENCE. Nothing moved means this person already holds
                        what the run would write, which is exactly the state a
                        second run of the same plan finds. */
@@ -235,26 +250,27 @@ class CompanyApplyScopeController {
                         unchanged += 1;
                         continue;
                     }
-
                     if (!dryRun) {
                         yield User_1.default.update({ settings: next }, { where: { uuid: stored.uuid }, transaction });
                     }
                     changed += 1;
                     written.push(stored.uuid);
                 }
-
-                if (transaction) yield transaction.commit();
+                if (transaction)
+                    yield transaction.commit();
             }
             catch (error) {
                 if (transaction) {
-                    try { yield transaction.rollback(); } catch (rollbackError) { /* already closed */ }
+                    try {
+                        yield transaction.rollback();
+                    }
+                    catch (rollbackError) { /* already closed */ }
                 }
                 return res.status(500).json({
                     success: false,
                     message: "Nobody was changed. Nothing was half done — you can run this again safely.",
                 });
             }
-
             /* ONE entry per run, with the counts and the answer. Written after
                the commit so it records what happened rather than what was
                attempted. Never throws. */
@@ -282,7 +298,6 @@ class CompanyApplyScopeController {
                     },
                 });
             }
-
             return res.status(200).json({
                 success: true,
                 message: dryRun
@@ -303,7 +318,7 @@ class CompanyApplyScopeController {
         });
     }
 }
-
+exports.CompanyApplyScopeController = CompanyApplyScopeController;
 /* Clones only the nodes along the path, so nothing off it is touched. */
 function writePath(target, path, value) {
     const parts = String(path).split(".");
@@ -315,6 +330,4 @@ function writePath(target, path, value) {
     }
     node[parts[parts.length - 1]] = value;
 }
-
 exports.default = CompanyApplyScopeController;
-exports.CompanyApplyScopeController = CompanyApplyScopeController;
