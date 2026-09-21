@@ -36,11 +36,119 @@ belongs in the owner's "needs retest" bucket, not in the ready column.
 
 ## Prior defects D-A1..D-A8
 
+All driven against the REAL fully-chained patched esl-manager bytes
+`backend-patches/c1-guard-dist/exercise/.work/apply-esl-transcript-tenant/chainpin-control/index.js`
+(249,201 B, all four markers `MCM_HANGUP_TENANT_ESL_V2`, `MCM_CALLCTL_TENANT_ESL_V1`,
+`MCM_TRANSCRIPT_TENANT_ESL_V1`, `MCM_C2_ESL_MONITOR_REACH_V1` present), with my own
+harness `attack.cjs` that lifts the guard slabs into a `vm` and asserts on the
+**kill list returned**, not on a verdict. Host 215. Exit 1 (two attacks land).
+
 | ID | Prior severity | Verdict now | Evidence |
 |---|---|---|---|
-| (pending) | | | |
+| D-A1 | CRITICAL | **FIXED-CONFIRMED** | `hangupUuid` now builds `targets:[{uuid:t,source:"browser"},{uuid:a,source:"derived",from:t},{uuid:i,source:(rawPartner&&i===rawPartner)?"browser":"derived"}]` and the kill loop iterates `mcmKill`, not `s`. Attack 1: `{uuid:A(mine), b_leg_uuid:B(company B)}` → B **not** in the kill list. **Control: A IS in the kill list** (the guard is not refuse-everything). Attack 2 control: B in the `uuid` field → kill list length 0 |
+| D-A2 | LOW (withdrawn) | still hardening only | e18's `mcmStampTenant` now does `delete data.allowed_queue_uuids` before writing it. Closed as hardening |
+| D-A3 | MEDIUM | **FIXED-CONFIRMED** | `{requested_extension:"", supervisor_extension:"", extension:"3640"}` → kill list length **0**. The `data.extension` fallback is gone from the guard's identity derivation |
+| D-A4 | HIGH | **FIXED-CONFIRMED (mechanically)** — but see D-R3 | `__mcmHangup.identity()` now reads `String(data.tenant_proof)==="socket-api"` and only then trusts `data.domain`/`requested_extension`. `__mcmCallCtl` inherits it via `who()`→`__mcmHangup.identity`. **I set out to show `__mcmCallCtl` had been missed (0 hits for `tenant_proof` in its slab, against a control of 22 `domain` reads) and that hypothesis was WRONG — it delegates.** Naming my own failed hypothesis rather than dropping it. `__mcmTrans` and `__mcmQueueCtl` each read the stamp directly (1 hit each) |
+| D-A5 | HIGH | **FIXED-CONFIRMED** | `removeCallToConf` in the patched bytes now begins `const mcmOk=await __mcmHangup.decideConfRemoval({data:e,members:Le(...)}); if(!mcmOk.allow)return;` **before** the `uuid_kill` |
+| D-A6 | MEDIUM | **STILL OPEN, correctly declared** | e14 adds `mcmRefuseHangup` which emits `call-hangup-refused` / `call-control-refused` when no ack callback is passed — a server-side improvement. The **website still does not handle `call-control-refused`**, so `HANGUP_IDENTITY_ENFORCE=enforce` remains blocked. Correctly stated as blocked in the RC2 doc and README |
+| D-A7 | LOW/MEDIUM | **FIXED-CONFIRMED** | The unreadable-channel branch now requires `mine && tDom && tDom===who.domain && tExt && tExt===who.ext` — a bare extension match with an empty tracked domain no longer allows. The `!trackedDomain ||` short-circuit is gone |
+| D-A8 | HIGH (rollout) | **STILL OPEN** | e13 still ships in report; the `role_features` backfill has not happened. Correctly carried as a rollout precondition |
 
 ## New defects
+
+### D-R3 · `tenant_proof` is a bearer claim, and two socket-api HTTP routes pass it straight through — CRITICAL
+
+**The whole of e15/e17/e19 rests on one string.** `__mcmHangup.identity`:
+
+```js
+const identity=function(data,nd,ne){const stamped=String((data&&data.tenant_proof)||"")===STAMP;
+  return{stamped:stamped,domain:stamped?nd(data&&data.domain):"", ext:stamped?ne(data&&data.requested_extension):"", ...};};
+```
+
+There is no signature, no nonce, no channel binding. Anything that can put
+`tenant_proof:"socket-api"` into the payload **is** the verified tenant.
+
+**Driven, in full enforce** (`HANGUP_TENANT_ENFORCE=enforce MONITOR_QUEUE_ENFORCE=enforce`),
+`attack.cjs` §3 and §7, host 215:
+
+| | payload | result |
+|---|---|---|
+| **attack** | `{tenant_proof:"socket-api", domain:<company B's domain>, requested_extension:"9999", allowed_queue_uuids:null, uuid:<B's live call>}` | **the victim's uuid IS in the kill list** |
+| **control** | the same payload with `tenant_proof` removed | kill list length **0** (`no-tenant-on-request`) |
+| **attack** | the same forged identity through `__mcmCallCtl.gateTransfer` | `allow: true` — a foreign call is transferred |
+| **control** | the same transfer of my OWN call, honestly stamped | `allow: true` — so the guard is not refuse-everything |
+
+The browser cannot do this: e14 does `delete data.tenant_proof` on all nine
+call-control events and e18's `mcmStampTenant` deletes it on the transcript and
+cache loops. **But two HTTP routes on socket-api do not:**
+
+- `socket-api dist/src/index.js`, patched, `router.post("/api/v1/transfer-call", InternalServerCall, …)` —
+  `const data = req.body?.data || req.body; data.type = "call-transfer";
+  NatsController.eslPublishConfernceEvents(data);` — **the whole body, `tenant_proof` included.**
+  Measured: `"tenant_proof" in <that route's source>` = **false**.
+- `router.post("/api/v1/monitor-call", InternalServerCall, …)` —
+  `Object.assign({}, req.body.data || req.body, {type:"call-monitor"})`. Same: **false**.
+
+**And `InternalServerCall` fails OPEN without the credential.** e21's
+`mcmSecretOk`: `const want=String(process.env.PRIVATE_CALL_SECRET||"").trim();
+if(!want) return {ok:true, why:"secret-not-configured"};`. README §8.1 records that
+socket-api has `PRIVATE_CALL_SECRET` **absent from its `.env` and absent from
+`/proc/715836/environ`** — it runs on the compiled literal, which e22 removes.
+So after e22, unless the environment is set first, the only remaining test is
+`mcmPeerOk`, which accepts `127.*`, `::1`, `10.0.20.*`, `10.0.10.*` **and `172.17.*`
+— the Docker bridge**. Six containers run on this box (`mcm-freeswitch`,
+`mcm-livekit-sip`, `mcm-livekit-server`, `mcm-livekit-redis`, `floatchat-git-redis-1`,
+`floatchat-git-postgres-1`), measured on 181.
+
+`INTERNAL_CALL_ENFORCE` also ships **unset**, so today the gate refuses nothing at all.
+
+**Chain, end to end:** any local account on 181 reads the credential out of a
+mode-644 pm2 log (D-R2) → POSTs to socket-api `/api/v1/transfer-call` from loopback
+→ forges `tenant_proof` + any `domain` → ends or redirects any call on the platform,
+**in full enforce**. The credential is not even needed while the env is unset.
+
+**Fix is cheap and is not mine to make:** `delete data.tenant_proof` (and
+`domain`, `requested_extension`, `supervisor_extension`, `allowed_queue_uuids`,
+`requested_by`) at the top of both HTTP relay routes, exactly as e14 does for the
+socket loop; and make the missing-secret case fail CLOSED once the ORDER has been
+followed.
+
+Severity CRITICAL. It does not make the RC worse than today — today there is no
+guard at all — but it means **the guard must not be described as closing
+cross-tenant call control.** It closes the browser. It does not close the wire.
+
+### D-R4 · one socket event accepted by the patched bundle never has `tenant_proof` stripped — MEDIUM
+
+Enumerated every acceptance point in the patched socket-api bundle (decoded from
+the webpack eval bundle; **control: `call-hangup` found in the accepted set,
+`zzz-fake` not found**): **43 direct `socket.on(` sites + 6 loop registrations =
+74 distinct accepted events.**
+
+Of the eight NATS subjects esl-manager subscribes to (`cacheevents`,
+`callcenter.held.calls`, `callcenter.live.snapshot`, `callcenter.monitor`,
+`callcenter.park.lots`, `callfsevents`, `campaign-system-events-response`,
+`transcript.request` — **control: `callcenter.monitor` in the set, `zzz.not.a.subject` not**),
+the browser-reachable publishers are:
+
+| event | subject | strips `tenant_proof`? |
+|---|---|---|
+| the nine-event loop (`add-call-conf`, `remove-call-conf`, `conf-member-control`, `call-seperate`, `merge-call`, `presence`, `call-hangup`, `park-call`, `call-transfer`) | `callfsevents` | **yes** (e14) |
+| `transcript`, `transcript-stop`, `transcript-restart`, `transcript-prerecorded` | `transcript.request` | **yes** (e18) |
+| `update-group`, `update-ivr`, `update-profile`, `update-number`, `update-queue` | `cacheevents` | **yes** (e18) |
+| `held-calls` | `callcenter.held.calls` | yes (e18) |
+| `park-lots` | `callcenter.park.lots` | yes (e18) |
+| **`call-monitor`** | `callcenter.monitor` | **NO** |
+
+`call-monitor` does `const data = Object.assign({}, (_event && _event.data) || _event || {})`
+and then overwrites `domain`, `supervisor_extension`, `requested_by`,
+`allowed_queue_uuids` and deletes `endpoint_override` — but a browser-supplied
+`tenant_proof` survives into the payload that reaches esl-manager.
+
+Inert **today**, because `__mcmMonitor` never reads `tenant_proof` (0 hits in its
+13,165-byte slab, against a control of 44 `domain` reads). It is a loaded gun
+pointed at the next person who adds a stamp check to the monitor path — and it
+breaks the rule the RC2 doc states, that the stamp is deleted on every accepting
+event. One line: `delete data.tenant_proof;` beside the existing `delete data.endpoint_override;`.
 
 ### D-R1 · the rotation checklist misses at least 13 holder files — HIGH (rotation completeness)
 
