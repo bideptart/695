@@ -3,11 +3,10 @@
  * -----------------------------------------------------------------------------
  * WHAT IS REAL HERE
  *
- * `voicemailRetentionRules.js` is not a stand-in: it is loaded from the
- * c10-voicemail-levels branch exactly as C10's own patcher installs it, md5
- * checked on the way in. If C10's module changes, this suite loads the changed
- * one and the precedence order below is re-proved against it rather than
- * against a copy that has quietly drifted.
+ * `voicemailRetentionRules.js` is not a stand-in: it is the file C10's own
+ * patcher installs, found by reading RULES_SOURCE out of that patcher rather
+ * than by a second hard-coded path, and md5 checked on the way in. Nothing
+ * here reads another branch: a fresh single-branch clone has every byte.
  *
  * The RetentionSweepService bytes are real too: the suite runs C10's patcher
  * and then this package's over a copy of the live file off 181, and asserts the
@@ -37,11 +36,11 @@ const Module = require('module');
 const PKG = path.join(__dirname, '..');
 const REPO = path.join(PKG, '..', '..', '..');
 
-const C10_BRANCH = 'origin/build/c10-voicemail-levels-20260921';
-const C10_DIR = 'backend-patches/c10-voicemail-levels';
-const C10_RULES_MD5 = '442e9d254a46e93aef2866670e42dc49';
+const C10_DIR = path.join(REPO, 'backend-patches', 'c10-voicemail-levels');
+const C10_PATCHER = path.join(C10_DIR, 'patchers', 'patch_default_api_retention_sweep.py');
+const C10_RULES_MD5 = '7987759224da77813ec04901128988f5';
 const C10_SWEEP_MD5 = 'a5a6899d99ba40c902a0b7999b9c4db6';
-const POST_C10_SWEEP_MD5 = 'f23492674a7a32f2294b4db78d8e8cc1';
+const POST_C10_SWEEP_MD5 = 'f0ab7a38c5f7c4330a054e0b45ddf961';
 
 let passed = 0;
 let failed = 0;
@@ -64,15 +63,23 @@ const is = (name, actual, expected) => {
 
 const md5 = (buffer) => crypto.createHash('md5').update(buffer).digest('hex');
 
-/** A file out of the C10 branch, without checking that branch out. */
-const fromC10 = (rel) =>
-  execFileSync('git', ['-C', REPO, 'show', `${C10_BRANCH}:${C10_DIR}/${rel}`], {
-    maxBuffer: 32 * 1024 * 1024,
-  });
+/** A file out of the C10 package in THIS tree. No other branch is read. */
+const fromC10 = (rel) => fs.readFileSync(path.join(C10_DIR, rel));
+
+/* The rules module is found by reading the patcher's own RULES_SOURCE, so the
+   file proved here is by construction the file the patcher installs. */
+const rulesSourcePath = (() => {
+  const text = fs.readFileSync(C10_PATCHER, 'utf8');
+  const line = /^RULES_SOURCE\s*=\s*os\.path\.join\(\s*HERE\s*,\s*([^)]+)\)/m.exec(text);
+  if (!line) throw new Error(`no RULES_SOURCE in ${C10_PATCHER}`);
+  const parts = [...line[1].matchAll(/"([^"]+)"|'([^']+)'/g)].map((m) => m[1] ?? m[2]);
+  return path.resolve(path.dirname(C10_PATCHER), ...parts);
+})();
 
 /* ---- 1. C10's module, loaded as C10 installs it ------------------------- */
 
-const c10Source = fromC10('src/voicemailRetentionRules.js');
+const c10Source = fs.readFileSync(rulesSourcePath);
+ok('the rules module is read from the path C10’s patcher installs from', rulesSourcePath.startsWith(C10_DIR + path.sep));
 is('C10’s rules module is the one this package was written against', md5(c10Source), C10_RULES_MD5);
 
 /* Both modules are CommonJS written for default-api's dist, and THIS repository
