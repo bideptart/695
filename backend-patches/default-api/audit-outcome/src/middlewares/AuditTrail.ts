@@ -101,8 +101,41 @@ export const redactBody = (body: unknown): Record<string, unknown> => {
        fact that it was refused, and nothing else.
     3. a message that contains any value submitted under a secret-ish key is
        dropped entirely. That is the backstop for a message shaped in a way
-       rules 1 and 2 do not recognise. */
+       rules 1 and 2 do not recognise.
+
+  N7 (21 Sep 2026 re-audit): rule 3 walked only the TOP level of the body, so
+  `{ user: { pin: "4821" } }` with the message "Code 4821 is not valid for this
+  account" - which neither quotes the field nor says "with value" - came
+  through verbatim. It now walks nested objects and arrays, depth- and
+  node-bounded so a large body cannot turn one audit row into a long scan. */
 const WITH_VALUE = /\bwith value\s+(?:"[^"]*"|'[^']*'|“[^”]*”|\S+)/gi;
+
+const MAX_BODY_DEPTH = 6;
+const MAX_BODY_NODES = 500;
+
+/* Every value submitted under a secret-ish key, at any depth. A key that is
+   itself secret-ish hides everything beneath it, not only its own scalars. */
+export const submittedSecrets = (body: unknown): string[] => {
+    const found: string[] = [];
+    let budget = MAX_BODY_NODES;
+    const walk = (value: unknown, depth: number, underSecret: boolean): void => {
+        if (budget <= 0 || depth > MAX_BODY_DEPTH || value === undefined || value === null) return;
+        budget -= 1;
+        if (typeof value !== "object") {
+            if (underSecret) found.push(String(value));
+            return;
+        }
+        if (Array.isArray(value)) {
+            for (const item of value) walk(item, depth + 1, underSecret);
+            return;
+        }
+        for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+            walk(inner, depth + 1, underSecret || SECRET_KEY.test(key));
+        }
+    };
+    walk(body, 0, false);
+    return found;
+};
 
 const redactReason = (message: string, body: unknown): string => {
     if (!message) return "";
@@ -116,13 +149,9 @@ const redactReason = (message: string, body: unknown): string => {
         }
     }
 
-    if (body && typeof body === "object" && !Array.isArray(body)) {
-        for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-            if (!SECRET_KEY.test(key)) continue;
-            const submitted = String(value ?? "");
-            if (submitted.length >= 3 && out.includes(submitted)) {
-                return "Refused. The reason is not recorded, because it repeated a protected value.";
-            }
+    for (const submitted of submittedSecrets(body)) {
+        if (submitted.length >= 3 && out.includes(submitted)) {
+            return "Refused. The reason is not recorded, because it repeated a protected value.";
         }
     }
     return out;
