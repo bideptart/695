@@ -1,0 +1,974 @@
+diff --git a/src/constants/workdayPermissions.ts b/src/constants/workdayPermissions.ts
+index 53b194e..a19515a 100644
+--- a/src/constants/workdayPermissions.ts
++++ b/src/constants/workdayPermissions.ts
+@@ -170,3 +170,38 @@ export const readDutyLock = (policySettings: unknown): boolean => readDutyPolicy
+    people's duty. Ships off: a company that never touched it has it off. */
+ export const readSupervisorDutySwitch = (policySettings: unknown): boolean =>
+     readDutyPolicyFlag(policySettings, SUPERVISOR_DUTY_SWITCH_KEY);
++
++/* ------------------------------------------------------------------ */
++/* PE-5 · the same switch, per contact centre                          */
++/* ------------------------------------------------------------------ */
++
++/* The owner's decision, 21 Sep: supervisors changing an agent's duty is OFF by
++   default and switchable PER CONTACT CENTRE, not once for the whole company. A
++   company running one busy sales queue and one compliance queue should not have
++   to make the same choice for both.
++
++   The company setting stays, and becomes the default for a contact centre that
++   has never chosen. A contact centre that HAS chosen wins - including when it
++   chooses `false` while the company says true, because the narrower answer is
++   the safe one and a local "no" must not be overridden from above. */
++
++export const QUEUE_DUTY_SWITCH_KEY = "supervisors_may_change_duty";
++
++/** One contact centre's own answer, or undefined when it has not chosen.
++    Undefined and false are deliberately different here. */
++export const readQueueDutySwitch = (queueSettings: unknown): boolean | undefined => {
++    const source = queueSettings && typeof queueSettings === "object" ? (queueSettings as Record<string, any>) : null;
++    if (!source) return undefined;
++    const nested = source.advanced_settings && typeof source.advanced_settings === "object" ? source.advanced_settings : null;
++    const value = source[QUEUE_DUTY_SWITCH_KEY] !== undefined ? source[QUEUE_DUTY_SWITCH_KEY] : nested ? nested[QUEUE_DUTY_SWITCH_KEY] : undefined;
++    if (value === undefined || value === null || value === "") return undefined;
++    return value === true || value === 1 || value === "1" || value === "true";
++};
++
++/** The switch that actually decides: the contact centre's own answer, else the
++    company's, else OFF. Nothing anywhere = off, which is how this ships. */
++export const resolveSupervisorDutySwitch = (policySettings: unknown, queueSettings?: unknown): boolean => {
++    const queue = readQueueDutySwitch(queueSettings);
++    if (queue !== undefined) return queue;
++    return readSupervisorDutySwitch(policySettings);
++};
+diff --git a/src/controllers/AuthController.ts b/src/controllers/AuthController.ts
+index 3f07b45..b20278d 100644
+--- a/src/controllers/AuthController.ts
++++ b/src/controllers/AuthController.ts
+@@ -1398,7 +1398,30 @@ export default class AuthController extends BaseController {
+             const { type, user_uuid } = req.body;
+             const request = req as IRequest;
+             const authUser = request?.auth as IAuth;
+-            const normalizedUserUuid = String(user_uuid ?? authUser?.uuid ?? "").trim();
++
++            /* MA-4. This route ends YOUR sessions. The uuid in the body used to
++               decide whose, and was never compared to the caller, so any signed-in
++               person could end a colleague's sessions on every device they own.
++
++               Signing somebody else out is a real administrative need, and it has
++               its own route: POST /api/person/sign-out/:uuid, which is admin-only,
++               admin-scope checked and audited. This one is self only, and a
++               mismatched body is refused rather than quietly ignored, so a caller
++               is never told "signed out" about sessions that are still alive.
++
++               A gate of this shape is live on 181 today as a patch to the compiled
++               bytes only (marker MCM_LOGOUT_PRIVILEGE_GATE_V1, read 21 Sep). It was
++               never in this source, so the next rebuild from source would have
++               removed it. That is why it is here. */
++            const callerUuid = String(authUser?.uuid ?? "").trim();
++            const requestedUuid = String(user_uuid ?? "").trim();
++            if (requestedUuid && callerUuid && requestedUuid !== callerUuid) {
++                return super.sendError(res, "You can only sign out your own sessions.", null, 403);
++            }
++            if (!callerUuid) {
++                return super.sendError(res, "Un-authenticate or deleted User", null, 401);
++            }
++            const normalizedUserUuid = callerUuid;
+ 
+             let payload: any = {
+                 ...req.body,
+diff --git a/src/controllers/MissedCallProcess/index.ts b/src/controllers/MissedCallProcess/index.ts
+new file mode 100644
+index 0000000..032353b
+--- /dev/null
++++ b/src/controllers/MissedCallProcess/index.ts
+@@ -0,0 +1,139 @@
++/* MCM_PERSON_NOTIFY_V1 - missed-call alerts.
++ *
++ * POST /api/internal/missed-call   (PrivateCallAuth, switch/ingest only)
++ *   { company_uuid, call_uuid, extension, from, from_name?, did?, time?, hangup_cause? }
++ *
++ * The CDR ingester on the switch (/opt/cdr-ingest.py, patched by
++ * backend-patches/cdr-ingest/patch_missed_call_alert.py) posts here once it has
++ * written a call_history row that says: an INBOUND call, routed to ONE PERSON's
++ * extension (X-ForwardType EXTENSION), that nobody answered (is_missed = 1, not
++ * a hidden ring-group child leg). Queue, department, menu and campaign legs
++ * never get here.
++ *
++ * This side reads the person's My Account > Notifications choices for "Missed
++ * calls" (helpers/personNotify) and delivers: e-mail, in-app, a text to the
++ * number on the page, a mobile push when a device is registered.
++ *
++ * ONE ALERT PER CALL: the ingester only posts on the transition INTO "inbound
++ * missed to a person"; this side refuses a call uuid it has seen in six hours
++ * (per process - default-api runs two pm2 instances, so the ingester's
++ * transition test is the rule and this is the belt).
++ *
++ * TypeScript mirror of dist/controllers/MissedCallProcess/index.js
++ * (backend-patches/default-api/MissedCallProcess.js), which is what runs.
++ */
++import { Request, Response } from "express";
++import { sequelize } from "@/config/database";
++import Company from "@/models/Company";
++import * as notify from "@/helpers/personNotify";
++
++const PORTAL_URL = String(process.env.PORTAL_URL || "https://unified.mycountrymobile.com").replace(/\/+$/, "");
++export const DEDUPE_WINDOW_MS = 6 * 60 * 60 * 1000;
++const DEDUPE_MAX = 5000;
++
++/** A small in-memory "seen" set with a window. `now` is injectable for tests. */
++export const dedupe = (windowMs: number, maxSize: number) => {
++    const seen = new Map<string, number>();
++    return {
++        /** true when this uuid is new (and is now remembered); false inside the window. */
++        first(uuid: string, now?: number): boolean {
++            const t = typeof now === "number" ? now : Date.now();
++            const key = String(uuid || "").trim();
++            if (!key) return false;
++            for (const [k, ts] of seen) {
++                if (t - ts > windowMs) seen.delete(k); else break;
++            }
++            if (seen.has(key) && t - (seen.get(key) as number) <= windowMs) return false;
++            seen.delete(key);
++            seen.set(key, t);
++            if (seen.size > maxSize) seen.delete(seen.keys().next().value as string);
++            return true;
++        },
++        size() { return seen.size; },
++    };
++};
++const seenCalls = dedupe(DEDUPE_WINDOW_MS, DEDUPE_MAX);
++
++export default class MissedCallProcessController {
++    static async process(req: Request, res: Response) {
++        const body: any = req.body || {};
++        const companyUuid = String(body.company_uuid || "").trim();
++        const callUuid = String(body.call_uuid || "").trim();
++        const extension = String(body.extension || "").trim();
++        const from = String(body.from || "").trim();
++        const fromName = String(body.from_name || "").trim();
++        const did = String(body.did || "").trim();
++        const when = body.time ? new Date(body.time) : new Date();
++        const whenIso = isNaN(when.getTime()) ? new Date().toISOString() : when.toISOString();
++        if (!companyUuid || !callUuid || !extension) {
++            return res.status(422).json({ success: false, message: "company_uuid, call_uuid and extension are required." });
++        }
++        if (!seenCalls.first(callUuid)) {
++            console.log(`missed-call ${callUuid}: duplicate, already alerted`);
++            return res.status(200).json({ success: true, data: { call_uuid: callUuid, duplicate: true } });
++        }
++        const result: { call_uuid: string; extension: string; sent: string; notes: string[] } = { call_uuid: callUuid, extension, sent: "", notes: [] };
++        try {
++            const company: any = await Company.findOne({ where: { uuid: companyUuid }, attributes: ["uuid", "db_name", "name"] });
++            if (!company || !company.db_name) {
++                result.notes.push("company not found");
++                console.log(`missed-call ${callUuid}: ext=${extension} from=${from || "unknown"} skipped: company ${companyUuid} not found`);
++                return res.status(200).json({ success: true, data: result });
++            }
++            const [users]: any = await sequelize.query(
++                `SELECT uuid, email, phone, first_name, last_name, notification_settings
++                   FROM users WHERE company_uuid = :companyUuid AND extension = :ext AND deleted_at IS NULL LIMIT 1`,
++                { replacements: { companyUuid, ext: extension } });
++            const person = Array.isArray(users) && users.length ? users[0] : null;
++            if (!person) {
++                result.notes.push(`no person on extension ${extension}`);
++                console.log(`missed-call ${callUuid}: ext=${extension} from=${from || "unknown"} skipped: no person on that extension`);
++                return res.status(200).json({ success: true, data: result });
++            }
++            let devices: any[] = [];
++            try {
++                const [rows]: any = await sequelize.query(
++                    `SELECT device_token, device_type FROM devices_securities
++                      WHERE user_uuid = :uuid AND device_token IS NOT NULL AND device_token <> '' ORDER BY created_at DESC LIMIT 5`,
++                    { replacements: { uuid: person.uuid } });
++                devices = Array.isArray(rows) ? rows : [];
++            } catch (e: any) { result.notes.push(`device lookup failed: ${e.message}`); }
++
++            const choice = notify.personChoice(person.notification_settings, "missed");
++            const plan = notify.deliveryPlan(choice, { email: person.email, extension, accountPhone: person.phone, hasDevice: devices.length > 0 });
++            const who = fromName ? `${fromName} (${from || "unknown number"})` : (from || "an unknown number");
++            const name = `${person.first_name || ""} ${person.last_name || ""}`.trim() || "there";
++            const whenText = new Date(whenIso).toUTCString();
++            const html = [
++                `<div style="font-family:system-ui,sans-serif;font-size:15px;color:#1B2430">`,
++                `<p>Hi ${notify.escapeHtml(name)}, you missed a call.</p>`,
++                `<table style="border-collapse:collapse"><tr><td style="padding:2px 12px 2px 0"><b>From</b></td><td>${notify.escapeHtml(who)}</td></tr>`,
++                `<tr><td style="padding:2px 12px 2px 0"><b>When</b></td><td>${notify.escapeHtml(whenText)}</td></tr>`,
++                did ? `<tr><td style="padding:2px 12px 2px 0"><b>Number called</b></td><td>${notify.escapeHtml(did)}</td></tr>` : "",
++                `<tr><td style="padding:2px 12px 2px 0"><b>Extension</b></td><td>${notify.escapeHtml(extension)}</td></tr></table>`,
++                `<p><a href="${PORTAL_URL}/phone">Call back from the portal</a> (Phone &rsaquo; Recents).</p>`,
++                `<p style="color:#5A6572;font-size:13px">${notify.escapeHtml(String(company.name || ""))} &middot; My Country Mobile</p>`,
++                `</div>`,
++            ].join("");
++            result.sent = await notify.sendPersonNotification({
++                type: "missed",
++                plan,
++                to: String(person.email || "").trim(),
++                companyUuid,
++                email: { subject: `Missed call from ${who}`, html },
++                socket: notify.socketData({
++                    type: "missedcall", domain: notify.tenantDomain(company.db_name), extension,
++                    from: from || "unknown", name: fromName, did, time: whenIso,
++                    userUuid: person.uuid, companyUuid, callId: callUuid,
++                }),
++                sms: { body: `Missed call from ${who} on ${did || "your line"} at ${whenText}. - ${String(company.name || "My Country Mobile")}` },
++                push: { title: "Missed call", body: `From ${who}`, user: { uuid: person.uuid, devices } },
++            });
++            if (plan.why.length) result.notes.push(...plan.why);
++        } catch (e: any) {
++            result.notes.push(`failed: ${String(e?.message || e).slice(0, 200)}`);
++        }
++        console.log(`missed-call ${callUuid}: ext=${extension} from=${from || "unknown"} ${result.sent || "nothing sent"}${result.notes.length ? " (" + result.notes.join("; ") + ")" : ""}`);
++        return res.status(200).json({ success: true, data: result });
++    }
++}
+diff --git a/src/controllers/VoicemailProcess/index.ts b/src/controllers/VoicemailProcess/index.ts
+new file mode 100644
+index 0000000..60ca3f9
+--- /dev/null
++++ b/src/controllers/VoicemailProcess/index.ts
+@@ -0,0 +1,306 @@
++/* Voicemail transcription and voicemail-to-email (5 Sep 2026; switches honoured 10 Sep 2026).
++ *
++ * POST /api/internal/voicemail-process   (PrivateCallAuth, switch only)
++ *   { company_uuid, call_uuid, file_name, audio_base64, mime? }
++ *
++ * The uploader on the switch (/opt/voicemail-process.py) calls this once a
++ * voicemail is stored and linked. This side has what the switch does not: the
++ * company's own AI key (CommonHelper.getAiDetails decrypts it), the tenant
++ * database, the mailbox owner's address and the mail service. It
++ *   1. decides whether this mailbox gets voicemail-to-text (see
++ *      voicemailToTextDecision: the company rule when locked, else the
++ *      person's own switch, else the company's, else on),
++ *   2. transcribes the audio with the company's Gemini key when it is on,
++ *   3. mails the mailbox owner (or the company's chosen address) when
++ *      Company > Ringing & voicemail has "Email a copy of new voicemail" on,
++ *   4. returns the transcript and a ready-made transcript document in the
++ *      shape the portal's transcript viewer reads, so the uploader can store
++ *      it next to the recording as <call_uuid>_transcript.json.
++ * Nothing here can fail the voicemail: it was saved before this ran.
++ *
++ * Source port of the dist file that has run on api2 since 5 Sep 2026
++ * (backend-patches/voicemail-transcription/VoicemailProcess.js is the same
++ * logic in plain JS, with its rule test beside it).
++ */
++import axios from "axios";
++import { Request, Response } from "express";
++import { sequelize } from "@/config/database";
++import Company from "@/models/Company";
++import CommonHelper from "@/helpers/CommonHelper";
++/* MCM_PERSON_NOTIFY_V1: the mailbox owner's own Notifications choices. */
++import * as personNotify_1 from "@/helpers/personNotify";
++
++/* notification-api: /api/v1/send-email goes through SendGrid, whose key is
++   rejected ("Unauthorized"); the Gmail SMTP path sits behind the generic
++   /api/v1/notification/send route with service_type SMTP. */
++const MAIL_URL = `http://127.0.0.1:${process.env.NOTIFICATION_PORT || 3002}/api/v1/notification/send`;
++const sendMail = (to: string, subject: string, html: string) => axios.post(MAIL_URL, {
++    notification_payload: {
++        type: "voicemail",
++        email_notification: { service_type: "SMTP", data: { to, subject, body: html } },
++    },
++    notification_settings: { voicemail: { email: true, socket: false, sms: false, push: false } },
++}, { timeout: 30000 });
++
++const PORTAL_URL = String(process.env.PORTAL_URL || "https://unified.mycountrymobile.com").replace(/\/+$/, "");
++const GEMINI_TIMEOUT_MS = 60000;
++const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // Gemini inline limit is ~20 MB of request
++
++const escapeHtml = (value: unknown) => String(value || "")
++    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
++
++/* A settings column arrives as a JSON string or an object depending on the
++   driver path; anything else reads as "nothing set". */
++const asObject = (raw: unknown): Record<string, any> => {
++    if (raw && typeof raw === "object") return raw as Record<string, any>;
++    if (typeof raw === "string" && raw.trim()) {
++        try { const parsed = JSON.parse(raw); return parsed && typeof parsed === "object" ? parsed : {}; } catch { return {}; }
++    }
++    return {};
++};
++
++export interface IVoicemailToTextDecision { on: boolean; source: string }
++
++/* Whether a mailbox gets its messages written out as text.
++ *
++ * Both screens store the same key: the person's voicemail dialog writes
++ * users.settings.voicemail_pin.voicemail_to_text and Company > Ringing &
++ * voicemail writes the "Company Default" template's settings.voicemail_pin
++ * .voicemail_to_text, as the strings 'YES' / 'NO'. The company block also has
++ * `override`, which every other company rule reads as "locked: the company
++ * value applies to everyone" (tenant-api companyRuleFlags, website
++ * company-policy.ts). So:
++ *   locked          -> the company's value
++ *   person has said -> the person's value
++ *   otherwise       -> the company's value
++ * and a company that has never said anything means ON: transcription has been
++ * included with every message since 5 Sep, and the reference includes it too.
++ */
++export const voicemailToTextDecision = (personSettings: unknown, companySettings: unknown): IVoicemailToTextDecision => {
++    const block = (settings: unknown): Record<string, any> => {
++        const v = asObject(settings).voicemail_pin;
++        return v && typeof v === "object" ? v : {};
++    };
++    const norm = (v: unknown) => (v === "YES" || v === true) ? "YES" : (v === "NO" || v === false) ? "NO" : "";
++    const company = block(companySettings);
++    const person = block(personSettings);
++    const c = norm(company.voicemail_to_text);
++    const p = norm(person.voicemail_to_text);
++    if (company.override === true) return { on: c !== "NO", source: "company rule (locked)" };
++    if (p) return { on: p === "YES", source: "the person's own switch" };
++    return { on: c !== "NO", source: c ? "company rule" : "default (nothing set)" };
++};
++
++const transcribe = async (ai: any, audioBase64: string, mime: string): Promise<{ text: string; reason: string }> => {
++    const model = String(ai.chat_model || "gemini-1.5-flash").trim();
++    const key = String(ai.llm_gemini_key || "").trim();
++    if (!key) return { text: "", reason: "no Gemini key on this company" };
++    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
++    const prompt = [
++        "This is a voicemail left for a business phone line.",
++        "Transcribe it word for word in the language spoken.",
++        "Reply with ONLY the transcript. If there is no speech, reply with exactly: (no speech)",
++    ].join("\n");
++    const response = await axios.post(url, {
++        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: audioBase64 } }] }],
++    }, { timeout: GEMINI_TIMEOUT_MS });
++    const parts = response?.data?.candidates?.[0]?.content?.parts;
++    const text = Array.isArray(parts) ? String(parts.map((p: any) => p?.text || "").join("")).trim() : "";
++    return { text, reason: text ? "" : "empty answer from the model" };
++};
++
++const formatDuration = (seconds: unknown) => {
++    const s = Math.max(0, Math.round(Number(seconds) || 0));
++    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
++};
++
++interface IProcessResult {
++    call_uuid: string;
++    transcript: string;
++    transcript_document: Record<string, any> | null;
++    emailed_to: string;
++    sent: string;
++    to_text: IVoicemailToTextDecision | null;
++    notes: string[];
++}
++
++export default class VoicemailProcessController {
++    public static async process(req: Request, res: Response): Promise<Response> {
++        const body: any = req.body || {};
++        const companyUuid = String(body.company_uuid || "").trim();
++        const callUuid = String(body.call_uuid || "").trim();
++        const audioBase64 = String(body.audio_base64 || "");
++        const mime = String(body.mime || "audio/wav").trim();
++        if (!companyUuid || !callUuid || !audioBase64) {
++            return res.status(422).json({ success: false, message: "company_uuid, call_uuid and audio_base64 are required." });
++        }
++        if (audioBase64.length * 0.75 > MAX_AUDIO_BYTES) {
++            return res.status(413).json({ success: false, message: "Audio too large to transcribe inline." });
++        }
++        const company: any = await Company.findOne({ where: { uuid: companyUuid }, attributes: ["uuid", "db_name", "name"] });
++        if (!company || !company.db_name || !/^[A-Za-z0-9_]+$/.test(String(company.db_name))) {
++            return res.status(404).json({ success: false, message: "Company not found." });
++        }
++        const dbName = String(company.db_name);
++        const result: IProcessResult = { call_uuid: callUuid, transcript: "", transcript_document: null, emailed_to: "", sent: "", to_text: null, notes: [] };
++
++        // 1. The call row: who called, when, how long, and whose mailbox.
++        let row: any = null;
++        try {
++            const [rows] = await sequelize.query(
++                `SELECT caller_id_number, display_caller_number, contact_name, start_stamp, recording_duration,
++                        destination_number, extension, forward_type, forward_value, forward_name
++                   FROM ${dbName}.call_history
++                  WHERE xml_cdr_uuid = :callUuid OR b_leg_uuid = :callUuid
++                  ORDER BY id DESC LIMIT 1`, { replacements: { callUuid } });
++            row = Array.isArray(rows) && rows.length ? rows[0] : null;
++        } catch (e: any) { result.notes.push(`call row lookup failed: ${e.message}`); }
++        const caller = String(row?.display_caller_number || row?.caller_id_number || "unknown number");
++        const callerName = String(row?.contact_name || "").trim();
++        const mailboxExt = String(
++            (["EXTENSION", "VOICEMAIL"].includes(String(row?.forward_type || "").toUpperCase()) && row?.forward_value) ||
++            row?.destination_number || row?.extension || "").trim(); // the mailbox is the dialled extension; `extension` is the caller's
++
++        // 2. The company rule and the mailbox owner (address + own switch).
++        let companySettings: Record<string, any> | null = null;
++        try {
++            const [tpl] = await sequelize.query(
++                `SELECT settings FROM ${dbName}.user_template WHERE name = 'Company Default' LIMIT 1`);
++            companySettings = Array.isArray(tpl) && tpl.length ? asObject((tpl[0] as any).settings) : null;
++        } catch (e: any) { result.notes.push(`company rule lookup failed: ${e.message}`); }
++        let owner: any = null;
++        if (mailboxExt) {
++            try {
++                const [users] = await sequelize.query(
++                    `SELECT uuid, email, phone, first_name, last_name, settings, notification_settings FROM users WHERE company_uuid = :companyUuid AND extension = :ext AND deleted_at IS NULL LIMIT 1`,
++                    { replacements: { companyUuid, ext: mailboxExt } });
++                owner = Array.isArray(users) && users.length ? users[0] : null;
++            } catch (e: any) { result.notes.push(`mailbox owner lookup failed: ${e.message}`); }
++        }
++        const decision = voicemailToTextDecision(owner ? owner.settings : null, companySettings);
++        result.to_text = decision;
++
++        // 3. Transcribe with the company's own key, when the switch says so.
++        if (!decision.on) {
++            result.notes.push(`voicemail to text is off for mailbox ${mailboxExt || "unknown"} (${decision.source})`);
++        } else {
++            try {
++                const ai = await CommonHelper.getAiDetails(companyUuid);
++                if (!ai) {
++                    result.notes.push("no AI settings on this company");
++                } else {
++                    const out = await transcribe(ai, audioBase64, mime);
++                    result.transcript = out.text;
++                    if (!out.text) result.notes.push(`transcription empty: ${out.reason}`);
++                }
++            } catch (e: any) {
++                result.notes.push(`transcription failed: ${e?.response?.status || ""} ${String(e?.response?.data?.error?.message || e.message).slice(0, 200)}`);
++            }
++        }
++        if (result.transcript) {
++            result.transcript_document = {
++                type: "voicemail",
++                source: "gemini",
++                call_uuid: callUuid,
++                speaker: [{
++                    id: 1,
++                    start_time: "00:00:00",
++                    end_time: formatDuration(row?.recording_duration),
++                    text: result.transcript,
++                    speaker: "Caller",
++                    speakerDetails: { role: "caller", userName: callerName || caller },
++                }],
++            };
++        }
++
++        // 4. Deliver. MCM_PERSON_NOTIFY_V1: the mailbox OWNER's own My Account >
++        //    Notifications choices decide e-mail / in-app / text / mobile (a
++        //    person who never saved = e-mail + in-app). The company's "Email a
++        //    copy of new voicemail" rule is kept as an EXTRA recipient when it
++        //    names an address; when it is off, the person's toggles alone decide.
++        try {
++            const notifyRule = companySettings ? companySettings.voicemail_notify : null;
++            const companyOn = !!(notifyRule && notifyRule.enabled);
++            const extraAddress = companyOn && String(notifyRule.send_to || "person") === "address"
++                ? String(notifyRule.address || "").trim() : "";
++            const when = row?.start_stamp ? new Date(row.start_stamp).toUTCString() : "just now";
++            const who = callerName ? `${callerName} (${caller})` : caller;
++            const subject = `New voicemail from ${who}${mailboxExt ? ` for extension ${mailboxExt}` : ""}`;
++            const transcriptHtml = result.transcript
++                ? `<p style="white-space:pre-wrap;border-left:3px solid #1F3A5F;padding:8px 12px;margin:12px 0">${escapeHtml(result.transcript)}</p>`
++                : decision.on
++                    ? `<p><i>No transcript was produced for this message.</i></p>`
++                    : `<p><i>Voicemail to text is switched off for this mailbox.</i></p>`;
++            const html = [
++                `<div style="font-family:system-ui,sans-serif;font-size:15px;color:#1B2430">`,
++                `<p>You have a new voicemail.</p>`,
++                `<table style="border-collapse:collapse"><tr><td style="padding:2px 12px 2px 0"><b>From</b></td><td>${escapeHtml(who)}</td></tr>`,
++                `<tr><td style="padding:2px 12px 2px 0"><b>Received</b></td><td>${escapeHtml(when)}</td></tr>`,
++                `<tr><td style="padding:2px 12px 2px 0"><b>Length</b></td><td>${formatDuration(row?.recording_duration)}</td></tr>`,
++                mailboxExt ? `<tr><td style="padding:2px 12px 2px 0"><b>Mailbox</b></td><td>${escapeHtml(mailboxExt)}</td></tr>` : "",
++                `</table>`,
++                `<p><b>Transcript</b></p>`, transcriptHtml,
++                `<p><a href="${PORTAL_URL}/phone">Listen in the portal</a> (Phone &rsaquo; Voicemails).</p>`,
++                `<p style="color:#5A6572;font-size:13px">${escapeHtml(String(company.name || ""))} &middot; My Country Mobile</p>`,
++                `</div>`,
++            ].join("");
++            const sentTo: string[] = [];
++            if (!owner) {
++                result.notes.push(`no mailbox owner for extension ${mailboxExt || "unknown"}`);
++            } else {
++                let devices = [];
++                try {
++                    const [drows]: any = await sequelize.query(
++                        `SELECT device_token, device_type FROM devices_securities
++                          WHERE user_uuid = :uuid AND device_token IS NOT NULL AND device_token <> '' ORDER BY created_at DESC LIMIT 5`,
++                        { replacements: { uuid: owner.uuid } });
++                    devices = Array.isArray(drows) ? drows : [];
++                } catch (e: any) { result.notes.push(`device lookup failed: ${e.message}`); }
++                const choice = personNotify_1.personChoice(owner.notification_settings, "voicemail");
++                const plan = personNotify_1.deliveryPlan(choice, { email: owner.email, extension: mailboxExt, accountPhone: owner.phone, hasDevice: devices.length > 0 });
++                const length = formatDuration(row?.recording_duration);
++                result.sent = await personNotify_1.sendPersonNotification({
++                    type: "voicemail",
++                    plan,
++                    to: String(owner.email || "").trim(),
++                    companyUuid,
++                    email: { subject, html },
++                    socket: personNotify_1.socketData({
++                        type: "voicemail", domain: personNotify_1.tenantDomain(dbName), extension: mailboxExt,
++                        from: caller, name: callerName, did: row?.destination_number, time: row?.start_stamp,
++                        duration: row?.recording_duration, vmFile: fileName,
++                        userUuid: owner.uuid, companyUuid, callId: callUuid,
++                    }),
++                    sms: { body: `New voicemail from ${who} for extension ${mailboxExt || "?"} (${length}). Listen: ${PORTAL_URL}/phone` },
++                    push: { title: "New voicemail", body: `From ${who} (${length})`, user: { uuid: owner.uuid, devices } },
++                });
++                result.notes.push(`person's choice: ${choice.saved ? "saved" : "default"}`);
++                if (plan.why.length) result.notes.push(...plan.why);
++                if (plan.email && !/FAILED|email leg reported failure/.test(result.sent)) sentTo.push(String(owner.email || "").trim());
++            }
++            if (extraAddress && !sentTo.some((a) => a.toLowerCase() === extraAddress.toLowerCase())) {
++                /* The company's copy goes the same proven way (the website's
++                   mail provider), not the plain SMTP call sendMail makes, which
++                   Gmail has been refusing. */
++                const copy = await personNotify_1.sendPersonNotification({
++                    type: "voicemail",
++                    plan: { email: true, socket: false, sms: false, push: false, phone: "", why: [] },
++                    to: extraAddress, companyUuid,
++                    email: { subject, html },
++                });
++                if (/FAILED|email leg reported failure/.test(copy)) {
++                    result.notes.push(`company copy address not mailed: ${copy}`);
++                } else {
++                    sentTo.push(extraAddress);
++                    result.notes.push("company copy address mailed");
++                }
++            } else if (!companyOn) {
++                result.notes.push("company copy is off");
++            }
++            result.emailed_to = sentTo.join(",");
++        } catch (e: any) { result.notes.push(`email failed: ${String(e?.response?.data?.message || e.message).slice(0, 200)}`); }
++
++        console.log(`voicemail-process ${callUuid}: to_text=${decision.on ? "on" : "off"} (${decision.source}) transcript=${result.transcript ? result.transcript.length + " chars" : "none"} emailed=${result.emailed_to || "no"} sent=${result.sent || "none"} ${result.notes.join("; ")}`);
++        return res.status(200).json({ success: true, data: result });
++    }
++}
+diff --git a/src/helpers/adminScope.ts b/src/helpers/adminScope.ts
+index 965739f..206c812 100644
+--- a/src/helpers/adminScope.ts
++++ b/src/helpers/adminScope.ts
+@@ -92,6 +92,15 @@ export const GROUP_IDENTITY_KEYS: ReadonlyArray<string> = [
+     "account_setting.access.USER.action.restore",
+     "person.suspend",
+     "person.reactivate",
++    /* PE-6, added 21 Sep. Ending somebody's sessions is an identity verb: it
++       signs them out of every device they own. A licence costs the company
++       money and is not a group admin's to spend. Moving somebody to another
++       office moves them out of the group admin's own reach, which is the
++       escalation the whole scope exists to stop. */
++    "person.signout",
++    "licence.assign",
++    "licence.remove",
++    "office.assign",
+ ];
+ 
+ /** Keys whose body decides: an edit is a membership verb (duty, group
+@@ -113,6 +122,16 @@ export const GROUP_IDENTITY_FIELDS: ReadonlyArray<string> = [
+     "role_uuid",
+     "custom_role_uuid",
+     "caller_id",
++    /* PE-6, added 21 Sep: the office-axis fields and the licence. An edit that
++       sets is_admin or widens admin_office_ids is a grant, not a membership
++       change, and a group admin makes no grants. */
++    "office_id",
++    "admin_office_ids",
++    "is_admin",
++    "is_account_owner",
++    "licence",
++    "license",
++    "plan_uuid",
+ ];
+ 
+ /** The action being scope-checked: the permission key and the request body. */
+@@ -157,6 +176,11 @@ export function isSupervisorConfigureAction(action: ScopeAction | null | undefin
+ 
+ export const SCOPE_LEVELS: ReadonlyArray<ScopeLevel> = ["company", "location", "group"];
+ 
++/* C1's explicit "every office" choice, stored in admin_office_ids. It is a
++   token rather than an absence on purpose: reading a missing list as "all" is
++   exactly how an administrator ends up editing somebody in another city. */
++export const ALL_OFFICES_TOKEN = "ALL";
++
+ export interface AdminScope {
+     level: ScopeLevel;
+     location_uuids: string[];
+@@ -242,6 +266,33 @@ export const isScopeLevel = (value: unknown): value is ScopeLevel =>
+ export function normaliseAdminScope(raw: unknown): AdminScope | null {
+     const source = asObject(raw);
+     if (!source) return null;
++
++    /* C1's office axis, when the row has been migrated. admin_office_ids is
++       authoritative over the older level/location_uuids pair, because it is
++       the one that can say ALL out loud.
++
++         "ALL"  the explicit "every office" choice  -> company
++         []     a real, empty list                  -> location, covering NOBODY
++         [ids]  those offices                       -> location
++
++       An ABSENT admin_office_ids falls through to the older reading below, so
++       an unmigrated row behaves exactly as it does today. */
++    if (source.admin_office_ids !== undefined && source.admin_office_ids !== null) {
++        const offices = source.admin_office_ids;
++        if (String(offices).trim().toUpperCase() === ALL_OFFICES_TOKEN) {
++            return { level: "company", location_uuids: [], group_uuids: [] };
++        }
++        if (Array.isArray(offices)) {
++            if (offices.some((item) => String(item ?? "").trim().toUpperCase() === ALL_OFFICES_TOKEN)) {
++                return { level: "company", location_uuids: [], group_uuids: [] };
++            }
++            return { level: "location", location_uuids: cleanUuidList(offices), group_uuids: [] };
++        }
++        /* Neither the token nor a list: unreadable. Fall through rather than
++           guess, and if nothing else is readable the caller gets null, which
++           effectiveScope answers from the role. */
++    }
++
+     const level = String(source.level ?? "").trim().toLowerCase();
+     if (!isScopeLevel(level)) return null;
+     return {
+diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
+index 5f96b3c..878a787 100644
+--- a/src/middlewares/AuditTrail.ts
++++ b/src/middlewares/AuditTrail.ts
+@@ -185,7 +185,14 @@ export const AuditTrail = (rules: AuditRule[]) => (req: IRequest, res: Response,
+ 
+ const P = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+ 
+-export const PEOPLE_RULES: AuditRule[] = [
++/* C9 gave every rule a `record_rejections` switch and no rule turned it on, so
++   a refused action was still invisible. These are the surfaces the office and
++   contact-centre scope guards refuse on, and a refusal on them is exactly what
++   somebody investigating an over-reach needs to see. Wrapping the list keeps
++   the switch off the 40 individual rows, where it would be easy to forget. */
++const withRefusals = (rules: AuditRule[]): AuditRule[] => rules.map((rule) => ({ ...rule, record_rejections: true }));
++
++export const PEOPLE_RULES: AuditRule[] = withRefusals([
+     { method: "POST", path: P("/add-member"), action: "people.add", entity_type: "person", entity: (r) => (r.body as any)?.email, summary: (r) => `Added ${(r.body as any)?.email || "a person"}` },
+     { method: "POST", path: P("/update/:uuid?"), action: "people.update", entity_type: "person", entity: (r) => (r.params as any)?.uuid || (r.auth as any)?.uuid, summary: "Edited a person" },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "people.remove", entity_type: "person", summary: "Removed a person (restorable 72 h)" },
+@@ -195,16 +202,16 @@ export const PEOPLE_RULES: AuditRule[] = [
+     { method: "POST", path: P("/update-caller-id"), action: "people.caller-id", entity_type: "person", summary: "Changed a caller ID" },
+     { method: "POST", path: P("/revoke-license"), action: "people.license.revoke", entity_type: "license", summary: "Revoked a licence" },
+     { method: "POST", path: P("/buy-license"), action: "people.license.buy", entity_type: "license", summary: "Bought licences" },
+-];
++]);
+ 
+-export const ROLE_RULES: AuditRule[] = [
++export const ROLE_RULES: AuditRule[] = withRefusals([
+     { method: "POST", path: P("/upsert/:uuid?"), action: "roles.upsert", entity_type: "role", summary: (r) => `Saved role ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "roles.delete", entity_type: "role", summary: "Deleted a role" },
+     { method: "POST", path: P("/custom/upsert"), action: "roles.custom.upsert", entity_type: "role", summary: (r) => `Saved custom role ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/custom/remove/:uuid"), action: "roles.custom.delete", entity_type: "role", summary: "Deleted a custom role" },
+-];
++]);
+ 
+-export const NUMBER_RULES: AuditRule[] = [
++export const NUMBER_RULES: AuditRule[] = withRefusals([
+     { method: "POST", path: P("/create-order"), action: "numbers.buy", entity_type: "number", summary: "Bought numbers" },
+     { method: "POST", path: P("/buy-virtual-did"), action: "numbers.buy", entity_type: "number", summary: "Bought a number" },
+     { method: "POST", path: P("/buy-trial"), action: "numbers.buy.trial", entity_type: "number", summary: "Took a trial number" },
+@@ -220,16 +227,16 @@ export const NUMBER_RULES: AuditRule[] = [
+     { method: "GET", path: P("/release-forwarding/:did_number"), action: "numbers.forwarding.release", entity_type: "number", entity: "did_number", summary: "Released a number's forwarding" },
+     { method: "POST", path: P("/undo-release/:uuid"), action: "numbers.release.undo", entity_type: "number", summary: "Brought a released number back" },
+     { method: "PATCH", path: P("/:uuid"), action: "numbers.label", entity_type: "number", summary: (r) => `Labelled a number "${(r.body as any)?.did_name || ""}"` },
+-];
++]);
+ 
+-export const NUMBER_RELEASE_RULES: AuditRule[] = [
++export const NUMBER_RELEASE_RULES: AuditRule[] = withRefusals([
+     { method: "GET", path: P("/release/:uuid"), action: "numbers.release", entity_type: "number", summary: "Released a number to the pool" },
+-];
++]);
+ 
+-export const SITE_RULES: AuditRule[] = [
++export const SITE_RULES: AuditRule[] = withRefusals([
+     { method: "POST", path: P("/upsert/:uuid?"), action: "sites.upsert", entity_type: "site", summary: (r) => `Saved location ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "sites.delete", entity_type: "site", summary: "Deleted a location" },
+-];
++]);
+ 
+ export const DESK_PHONE_RULES: AuditRule[] = [
+     { method: "POST", path: P("/add"), action: "desk-phones.add", entity_type: "desk_phone", entity: "mac_address", summary: "Added a desk phone" },
+diff --git a/src/middlewares/WorkdayPermissionGuard.ts b/src/middlewares/WorkdayPermissionGuard.ts
+index be8a6b9..1ab6a54 100644
+--- a/src/middlewares/WorkdayPermissionGuard.ts
++++ b/src/middlewares/WorkdayPermissionGuard.ts
+@@ -55,17 +55,23 @@ import {
+     isSupervisorRole,
+     isWorkdayKey,
+     readDutyLock,
+-    readSupervisorDutySwitch,
++    resolveSupervisorDutySwitch,
+     resolveWorkdayPermission,
+     workdayTreePath,
+     WorkdayKey,
+ } from "@/constants/workdayPermissions";
++import QueueDutyScopeService from "@/services/QueueDutyScopeService";
+ 
+ export interface RequireWorkdayPermissionOptions {
+     /** For routes that act on one person: the target's uuid. */
+     target?: (req: IRequest) => unknown;
+     /** The key asked instead of `key` when the target is somebody else. */
+     othersKey?: WorkdayKey;
++    /** PE-5: which contact centre this duty call is about. When a route names
++        one, the switch is read from THAT contact centre and the caller must
++        reach it; without one, a duty call on somebody else is refused rather
++        than falling back to a company-wide answer. */
++    queue?: (req: IRequest) => unknown;
+ }
+ 
+ const routeOf = (req: IRequest): string => `${req.method} ${(req.originalUrl || "").split("?")[0]}`;
+@@ -122,11 +128,50 @@ export const RequireWorkdayPermission = (key: WorkdayKey | string, options: Requ
+            no policy read, as before. */
+         let lockOwnStatus = false;
+         let supervisorMayChangeDuty = false;
+-        if (asked === "duty.own" || (asked === "duty.others" && isSupervisorRole(role))) {
++        const supervisorAskingForSomebodyElse = asked === "duty.others" && isSupervisorRole(role);
++        if (asked === "duty.own" || supervisorAskingForSomebodyElse) {
+             const policy = await CompanyPolicyService.readPolicy(auth);
+-            if (policy.source !== "none") {
++
++            /* PE-5. The switch is per CONTACT CENTRE, not per company, and the
++               contact centre named by the route is the one that decides. The
++               company setting is only the default for a contact centre that has
++               never chosen. Both readings ship OFF.
++
++               A supervisor calling duty.others on a route that names NO contact
++               centre is refused outright: the old behaviour resolved that to one
++               company-wide answer, which is the very thing this item exists to
++               stop. Admins never reach this branch. */
++            let queueSettings: unknown;
++            if (supervisorAskingForSomebodyElse) {
++                const queueId = options.queue ? String(options.queue(req) ?? "").trim() : "";
++                if (!queueId) {
++                    return res.status(422).json({
++                        success: false,
++                        message: "Say which contact centre this is about.",
++                        permission: asked,
++                    });
++                }
++                try {
++                    const reach = await QueueDutyScopeService.reachFor(auth, queueId, target);
++                    if (!reach.ok) {
++                        return res.status(reach.status).json({ success: false, message: reach.message, permission: asked });
++                    }
++                    queueSettings = reach.queueSettings;
++                } catch (error: any) {
++                    /* Fail closed. A supervisor whose reach we cannot read is a
++                       supervisor we cannot place, and duty is a write. */
++                    console.error("workdayPermission: contact-centre reach not resolved, refusing:", error?.message || error);
++                    return res.status(403).json({
++                        success: false,
++                        message: "We could not work out which contact centres are yours, so nothing was changed. Try again in a moment.",
++                        permission: asked,
++                    });
++                }
++            }
++
++            if (policy.source !== "none" || queueSettings !== undefined) {
+                 lockOwnStatus = readDutyLock(policy.settings);
+-                supervisorMayChangeDuty = readSupervisorDutySwitch(policy.settings);
++                supervisorMayChangeDuty = resolveSupervisorDutySwitch(policy.settings, queueSettings);
+             }
+         }
+ 
+diff --git a/src/repositories/QueueAlertEventRepository.ts b/src/repositories/QueueAlertEventRepository.ts
+new file mode 100644
+index 0000000..727ba7a
+--- /dev/null
++++ b/src/repositories/QueueAlertEventRepository.ts
+@@ -0,0 +1,56 @@
++/* Reads and writes of queue_alert_events. Every read is scoped by company. */
++import QueueAlertEventModel, { IQueueAlertEvent } from "@/models/QueueAlertEventModel";
++
++export interface QueueAlertEventInput {
++    company_uuid: string;
++    rule_id: string;
++    rule_name: string;
++    metric: string;
++    operator: string;
++    threshold: number;
++    window_minutes: number;
++    queue_uuids: string[];
++    queue_names: string[];
++    status: "breached" | "recovered";
++    value: number | null;
++    value_text: string;
++    offered: number;
++    window_from: Date | null;
++    window_to: Date | null;
++    evaluated_at: Date;
++    recipients: string[];
++    channel: { email: boolean; sms: boolean };
++    email_sent: number;
++    sms_sent: number;
++    delivery_error: string | null;
++    message: string;
++}
++
++export class QueueAlertEventRepository {
++    /* The newest row per rule for one company: one query, not one per rule. */
++    public static async latestByRule(companyUuid: string): Promise<Record<string, { status: "breached" | "recovered"; evaluated_at: Date }>> {
++        const rows: any[] = await QueueAlertEventModel.aggregate([
++            { $match: { company_uuid: String(companyUuid) } },
++            { $sort: { evaluated_at: -1 } },
++            { $group: { _id: "$rule_id", status: { $first: "$status" }, evaluated_at: { $first: "$evaluated_at" } } },
++        ]);
++        const out: Record<string, { status: "breached" | "recovered"; evaluated_at: Date }> = {};
++        for (const row of rows || []) {
++            out[String(row._id)] = { status: row.status, evaluated_at: row.evaluated_at };
++        }
++        return out;
++    }
++
++    public static async record(input: QueueAlertEventInput): Promise<IQueueAlertEvent> {
++        return QueueAlertEventModel.create(input as any);
++    }
++
++    public static async recent(companyUuid: string, limit = 50, ruleId?: string | null): Promise<any[]> {
++        const where: Record<string, any> = { company_uuid: String(companyUuid) };
++        if (ruleId) where.rule_id = String(ruleId);
++        return QueueAlertEventModel.find(where)
++            .sort({ evaluated_at: -1 })
++            .limit(Math.max(1, Math.min(200, Number(limit) || 50)))
++            .lean();
++    }
++}
+diff --git a/src/routers/callQueueRoute.ts b/src/routers/callQueueRoute.ts
+index 6355aad..920fb4e 100644
+--- a/src/routers/callQueueRoute.ts
++++ b/src/routers/callQueueRoute.ts
+@@ -38,7 +38,13 @@ callQueueRoute.post("/agent/status", auth, catchErrors(callQueue.setAgentQueueSt
+ callQueueRoute.post(
+     "/agent/duty",
+     auth,
+-    RequireWorkdayPermission("duty.own", { target: (req) => req.body?.user_uuid, othersKey: "duty.others" }),
++    /* PE-5: queue_uuid names the contact centre whose switch decides, and whose
++       membership the caller and the target must both be in. */
++    RequireWorkdayPermission("duty.own", {
++        target: (req) => req.body?.user_uuid,
++        othersKey: "duty.others",
++        queue: (req) => req.body?.queue_uuid,
++    }),
+     catchErrors(callQueue.setAgentDuty),
+ );
+ callQueueRoute.post(
+diff --git a/src/services/QueueDutyScopeService.ts b/src/services/QueueDutyScopeService.ts
+new file mode 100644
+index 0000000..466dab2
+--- /dev/null
++++ b/src/services/QueueDutyScopeService.ts
+@@ -0,0 +1,122 @@
++/* PE-5 · which contact centres does this caller actually supervise, and may
++ * they change THIS person's duty inside THIS one?
++ *
++ * WHY THIS IS A SERVICE AND NOT A FIELD ON req.auth. A supervisor's reach is
++ * not on the request and never was. AuthMiddleware builds req.auth from the
++ * MySQL users row plus the company, and a person's contact centres live in
++ * MongoDB. An earlier attempt read `auth.queue_uuids` and
++ * `settings.admin_scope` - the first does not exist, the second was set on 0
++ * of 4,189 users (measured on 181, 21 Sep; control: 4,170 non-empty settings
++ * blobs, negative control 'zzqqnothing' 0). Both read as "reaches nothing",
++ * which refuses the attack and the control alike and looks like a working
++ * guard. The reach is therefore resolved here, from the membership rows.
++ *
++ * NEVER FROM THE BROWSER. Nothing in this file reads a queue list out of the
++ * request body. The route says which ONE contact centre the call is about; this
++ * service decides whether the caller reaches it.
++ *
++ * ID SHAPE. A contact centre's identity is its MongoDB `_id` - 24 hex
++ * characters. QueueModel declares no `uuid` field, and a dashed uuid is not a
++ * queue id. Checking the shape first means a caller cannot send a value that
++ * turns the lookup into something else.
++ *
++ * TWO STORED SHAPES. `members` and `manager` are Schema.Types.Mixed and exist
++ * in the wild both as objects and as JSON strings. The same $or that
++ * CommonHelper already uses when a person is removed is used here, so a
++ * supervisor stored the legacy way is not silently unreachable.
++ */
++
++import QueueModel from "@/models/QueueModel";
++import { IAuth } from "@/interfaces/IRequest";
++
++const QUEUE_ID_LIKE = /^[0-9a-f]{24}$/i;
++
++export const isQueueIdLike = (value: unknown): boolean => QUEUE_ID_LIKE.test(String(value ?? "").trim());
++
++const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
++
++export type QueueReach =
++    | { ok: true; queueSettings: unknown }
++    | { ok: false; status: number; message: string; reason: string };
++
++export const QUEUE_DUTY_MESSAGES = {
++    bad_id: "That is not a contact centre we recognise.",
++    not_found: "That contact centre is not one of yours.",
++    not_a_member: "That contact centre is not one of yours.",
++    target_not_in_group: "You can change duty only for people in the contact centres you supervise.",
++} as const;
++
++/** The membership clause, matching both the object and the legacy JSON-string
++    shapes. Kept in one place so the two call sites cannot drift. */
++const memberClause = (userUuid: string): Record<string, unknown>[] => {
++    const clauses: Record<string, unknown>[] = [{ "members.user_uuid": userUuid }, { "manager.user_uuid": userUuid }];
++    /* Only build a regex from a uuid that cannot carry regex syntax. */
++    if (/^[A-Za-z0-9_-]+$/.test(userUuid)) {
++        const loose = new RegExp(escapeRegex(userUuid));
++        clauses.push({ members: { $type: "string", $regex: loose } });
++        clauses.push({ manager: { $type: "string", $regex: loose } });
++    }
++    return clauses;
++};
++
++export default class QueueDutyScopeService {
++    /** Every contact centre this person belongs to, by id. Never null: a person
++        who belongs to nothing reaches nothing, and empty is not everything. */
++    public static async queuesOf(companyUuid: string, userUuid: string): Promise<string[]> {
++        const company = String(companyUuid ?? "").trim();
++        const user = String(userUuid ?? "").trim();
++        if (!company || !user) return [];
++        const rows: any[] = await (QueueModel as any)
++            .find({ company_uuid: company, type: "QUEUE", $or: memberClause(user) })
++            .select("_id")
++            .lean();
++        return (rows || []).map((row) => String(row?._id ?? "").trim()).filter(Boolean);
++    }
++
++    /**
++     * May `auth` change `targetUuid`'s duty inside contact centre `queueId`?
++     *
++     * Three questions, all of them:
++     *   1. is the id even a contact-centre id, and does it belong to this company
++     *   2. is the CALLER in it
++     *   3. is the TARGET in it
++     *
++     * On success the contact centre's own settings come back, so the guard can
++     * read that one queue's supervisor switch rather than a company-wide one.
++     * A lookup failure is thrown, not swallowed - the caller fails closed.
++     */
++    public static async reachFor(auth: IAuth, queueId: string, targetUuid: string): Promise<QueueReach> {
++        const id = String(queueId ?? "").trim();
++        if (!isQueueIdLike(id)) {
++            return { ok: false, status: 422, message: QUEUE_DUTY_MESSAGES.bad_id, reason: "bad_queue_id" };
++        }
++        const company = String(auth?.company_uuid ?? "").trim();
++        const caller = String(auth?.uuid ?? "").trim();
++        const target = String(targetUuid ?? "").trim();
++
++        const queue: any = await (QueueModel as any)
++            .findOne({ _id: id, company_uuid: company, type: "QUEUE" })
++            .select("_id members manager settings")
++            .lean();
++
++        /* A contact centre in another company reads exactly like one that does
++           not exist. Saying which it was would confirm the id to an outsider. */
++        if (!queue) {
++            return { ok: false, status: 403, message: QUEUE_DUTY_MESSAGES.not_found, reason: "not_found" };
++        }
++
++        const mine = await QueueDutyScopeService.queuesOf(company, caller);
++        if (!mine.includes(id)) {
++            return { ok: false, status: 403, message: QUEUE_DUTY_MESSAGES.not_a_member, reason: "not_a_member" };
++        }
++
++        if (target && target !== caller) {
++            const theirs = await QueueDutyScopeService.queuesOf(company, target);
++            if (!theirs.includes(id)) {
++                return { ok: false, status: 403, message: QUEUE_DUTY_MESSAGES.target_not_in_group, reason: "target_not_in_group" };
++            }
++        }
++
++        return { ok: true, queueSettings: queue.settings ?? null };
++    }
++}
