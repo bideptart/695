@@ -370,6 +370,279 @@ export const reachesEveryGroup = (caller: PersonAxes): boolean =>
     caller.is_account_owner || (caller.is_admin && caller.admin_office_ids === ALL_OFFICES);
 
 /* ------------------------------------------------------------------ */
+/* Recordings and voicemail — the reach, and how a call names its queue */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A CORRECTION, measured on 181 on 21 September 2026.
+ *
+ * The brief for this work said "the call row carries both `queue_uuid` and
+ * `recording`, so it is expressible". **The first half is not true.** Across
+ * ALL 83 tenant schemas that have a `call_history` table:
+ *
+ *   columns named `queue_uuid`     0
+ *   columns named `user_uuid`      0
+ *   columns named `recording_file` 83   <- positive control
+ *   columns named `zzqqnothere`    0    <- negative control
+ *   columns in the sample table    65   <- the query reads something
+ *
+ * A call names its contact centre through a PAIR of columns instead:
+ * `forward_type = 'QUEUE'` and `forward_value = <the queue's uuid>`. Queue
+ * scope on recordings therefore cannot be a single `WHERE queue_uuid IN (...)`;
+ * it is the pair below, OR-ed with whatever person-scope is kept.
+ *
+ * And the queue list itself is not in that database at all: membership lives in
+ * MongoDB (`QueueModel.members` / `.manager`) inside default-api, while the
+ * call rows live in a per-company MySQL schema behind tenant-api. Anything that
+ * narrows recordings by queue has to carry the list across that boundary.
+ */
+export const CALL_ROW_HAS_NO_QUEUE_UUID_COLUMN = true;
+
+export const QUEUE_CALL_FORWARD_TYPE = "QUEUE";
+
+/** The where-clause a queue-scoped recording list needs, as data rather than
+    as a sentence in a README. `null` means "no narrowing" and is only ever
+    correct for company-wide reach; `[]` must narrow to NOTHING. */
+export function recordingQueueFilter(queueIds: string[] | null): { forward_type: string; forward_value: string[] } | null | "none" {
+    if (queueIds === null) return null;
+    const clean = cleanIdList(queueIds, isGroupIdLike);
+    if (clean.length === 0) return "none";
+    return { forward_type: QUEUE_CALL_FORWARD_TYPE, forward_value: clean };
+}
+
+export type RecordingAction = "list" | "play" | "download" | "delete";
+
+export const RECORDING_ACTIONS: ReadonlyArray<RecordingAction> = ["list", "play", "download", "delete"];
+
+export type RecordingDenyReason = "not_your_queue" | "not_your_call" | "role_may_not" | "queue_unresolved";
+
+export const RECORDING_DENY_MESSAGES: Record<RecordingDenyReason, string> = {
+    not_your_queue: "That call is not in a contact centre you look after.",
+    not_your_call: "You can only open recordings of your own calls.",
+    role_may_not: "Your role does not allow this.",
+    queue_unresolved: "We could not tell which contact centre that call is in, so it was not opened.",
+};
+
+export type RecordingDecision =
+    | { ok: true; reason: GroupAllowReason | "own_call" }
+    | { ok: false; reason: RecordingDenyReason; message: string };
+
+export interface RecordingAccessInput {
+    caller: PersonAxes;
+    action: RecordingAction;
+    /** From the call row: forward_type and forward_value. */
+    callForwardType?: string | null;
+    callForwardValue?: string | null;
+    /** Was this the caller's own call? Their extension on the row. */
+    isOwnCall?: boolean;
+    queueUnresolved?: boolean;
+}
+
+/**
+ * May this person open this recording?
+ *
+ * An ordinary agent reaches their OWN calls and nothing else — which is what
+ * the capability matrix says and what the platform does not do today. A
+ * supervisor or contact-centre admin reaches their queues' calls. The owner and
+ * a company-wide admin reach everything. Deleting is not separated from
+ * playing here on purpose: a person who may not hear a call may certainly not
+ * destroy it.
+ */
+export function decideRecordingAccess(input: RecordingAccessInput): RecordingDecision {
+    const { caller } = input;
+
+    if (reachesEveryGroup(caller)) {
+        return { ok: true, reason: caller.is_account_owner ? "account_owner" : "company_admin" };
+    }
+    /* Your own call is yours to hear, whatever your role. Deleting it is not:
+       a call record is the company's, not the caller's. */
+    if (input.isOwnCall && input.action !== "delete") return { ok: true, reason: "own_call" };
+
+    const mine = groupsReachedFor(caller, "listen", "contact_centre");
+    if (mine.length === 0) {
+        return input.isOwnCall
+            ? { ok: false, reason: "role_may_not", message: RECORDING_DENY_MESSAGES.role_may_not }
+            : { ok: false, reason: "not_your_call", message: RECORDING_DENY_MESSAGES.not_your_call };
+    }
+    if (input.queueUnresolved) {
+        return { ok: false, reason: "queue_unresolved", message: RECORDING_DENY_MESSAGES.queue_unresolved };
+    }
+    const type = String(input.callForwardType ?? "").trim().toUpperCase();
+    const value = String(input.callForwardValue ?? "").trim();
+    if (type !== QUEUE_CALL_FORWARD_TYPE || !value || !mine.includes(value)) {
+        return { ok: false, reason: "not_your_queue", message: RECORDING_DENY_MESSAGES.not_your_queue };
+    }
+    return { ok: true, reason: "membership" };
+}
+
+/* ------------------------------------------------------------------ */
+/* C10 — the mailbox split: configure and listen are two grants        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * MEASURED ON 181: voicemail LISTENING has no permission key at all.
+ *
+ * Configuration carries real keys (`account_setting.access.USER.action.edit`,
+ * `account_setting.access.SITE.action.edit`). Playback goes through the same
+ * media route as a call recording, whose guard fires only for
+ * `type === "recording"`:
+ *
+ *   when: (req) => String(req.params?.type ?? "").trim().toLowerCase() === "recording"
+ *
+ * so `type=voicemail` carries auth and nothing else. Controls, across all of
+ * `default-api/dist`: `voicemail_listen` 0 files, `RequirePermission` 24 files
+ * (positive), `zzqqnothere` 0 (negative).
+ *
+ * These are the two keys C10 needs. They are separate on purpose: giving
+ * somebody the right to set a mailbox's greeting and hours must not hand them
+ * every message ever left in it.
+ */
+export const VOICEMAIL_KEYS = {
+    configure: MAILBOX_CONFIGURE_KEY,
+    listen: MAILBOX_LISTEN_KEY,
+} as const;
+
+export type MailboxAction = "configure" | "listen";
+
+export interface MailboxGrant {
+    /** Set the greeting, the hours, the PIN policy, who is notified. */
+    configure?: boolean;
+    /** Hear the messages. */
+    listen?: boolean;
+}
+
+export type MailboxDecision = { ok: true } | { ok: false; reason: "no_grant"; message: string };
+
+export const MAILBOX_DENY_MESSAGE =
+    "Setting up a mailbox and listening to its messages are two different permissions. You have one of them, not the other.";
+
+/**
+ * The whole point in one function: holding `configure` never implies `listen`,
+ * and holding `listen` never implies `configure`.
+ */
+export function decideMailboxAccess(grant: MailboxGrant | null | undefined, action: MailboxAction): MailboxDecision {
+    const held = !!(grant && grant[action] === true);
+    return held ? { ok: true } : { ok: false, reason: "no_grant", message: MAILBOX_DENY_MESSAGE };
+}
+
+/* ------------------------------------------------------------------ */
+/* Live monitoring — the role gate the socket path does not have       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * MEASURED ON 181, 21 SEPTEMBER 2026: nothing on the live monitoring path
+ * checks a role or a queue.
+ *
+ * socket-api's `call-monitor` handler verifies the token, forces `domain` and
+ * `supervisor_extension` to the caller's own, and publishes to NATS
+ * `callcenter.monitor`. esl-manager's `monitorCall` checks the mode is one of
+ * listen/whisper/barge/takeover, finds the target channel among live channels
+ * filtered by that domain, proves the tenant from the channel's own
+ * `sip_h_X-Domain`, and refuses you monitoring your own call. That is the whole
+ * access model.
+ *
+ *   plan_features.monitoring        socket-api 0 · esl-manager 0 · default-api 0
+ *   monitoring.action.barge         0 · 0 · 0
+ *   monitoring.action.listen        0 · 0 · 0
+ *   monitoring.access.ALL_CALLS     0 · 0 · 0
+ *   controls, same files            call-monitor 3 · uuid_getvar 6 · plan_features 55
+ *   negative control                0 · 0 · 0
+ *
+ * So **any signed-in person can listen to, whisper into or barge any live call
+ * in their own company**, the name `supervisor_extension` notwithstanding — it
+ * is just the caller's own extension.
+ *
+ * AND THE ROLE TREE CANNOT FIX IT ON ITS OWN. The stored tree spells the module
+ * `plan_features.monitoring` (present on all four role rows; control
+ * `plan_features.chat` present, negative control `plan_features.zzqq` absent),
+ * while `permissionTree.js` reads `plan_features.monitoring_features`, which no
+ * role row has. The stored grant is therefore read by NOTHING. Removing it —
+ * which the C1 migration does — is hygiene so a future reader does not inherit
+ * an over-grant. It is NOT the fix. The fix is this decision, asked on the
+ * server, in the socket path, before anything is published to NATS.
+ */
+export const MONITORING_HAS_NO_SERVER_CHECK_TODAY = true;
+
+export type MonitorMode = "listen" | "whisper" | "barge" | "takeover";
+
+export const MONITOR_MODES: ReadonlyArray<MonitorMode> = ["listen", "whisper", "barge", "takeover"];
+
+export type MonitorDenyReason =
+    | "bad_mode"
+    | "role_may_not" /* an ordinary agent monitors nobody */
+    | "not_your_queue" /* the call is in a contact centre they do not reach */
+    | "queue_unresolved" /* the channel's queue could not be read - fail closed */
+    | "own_call";
+
+export const MONITOR_DENY_MESSAGES: Record<MonitorDenyReason, string> = {
+    bad_mode: "Choose listen, whisper, barge or take over.",
+    role_may_not: "Listening in on calls is for supervisors and contact-centre admins.",
+    not_your_queue: "That call is not in a contact centre you look after.",
+    queue_unresolved: "We could not tell which contact centre that call is in, so it was not opened.",
+    own_call: "You cannot monitor your own call.",
+};
+
+export type MonitorDecision =
+    | { ok: true; reason: GroupAllowReason }
+    | { ok: false; reason: MonitorDenyReason; message: string };
+
+export interface MonitorAccessInput {
+    caller: PersonAxes;
+    mode: unknown;
+    /** The contact centre the TARGET CHANNEL is in, resolved on the switch from
+        `uuid_getvar <target> cc_queue_id`. Never anything the browser sent. */
+    channelQueueId?: string | null;
+    /** True when the queue lookup failed, as opposed to the call not being a
+        queue call. Fails closed. */
+    queueUnresolved?: boolean;
+    /** The caller's own extension matched the target's. */
+    isOwnCall?: boolean;
+}
+
+/**
+ * May this person monitor this call?
+ *
+ * Deliberately ordered so the answer says the most useful thing: a bad mode is
+ * a bad request, an agent is refused on their ROLE before any queue is read
+ * (so the refusal does not confirm which queue a call is in), and only then is
+ * the queue compared.
+ */
+export function decideMonitorAccess(input: MonitorAccessInput): MonitorDecision {
+    const mode = String(input.mode ?? "").trim().toLowerCase();
+    if (!MONITOR_MODES.includes(mode as MonitorMode)) {
+        return { ok: false, reason: "bad_mode", message: MONITOR_DENY_MESSAGES.bad_mode };
+    }
+    if (input.isOwnCall) return { ok: false, reason: "own_call", message: MONITOR_DENY_MESSAGES.own_call };
+
+    if (reachesEveryGroup(input.caller)) {
+        return { ok: true, reason: input.caller.is_account_owner ? "account_owner" : "company_admin" };
+    }
+
+    /* The role half first. Somebody who listens nowhere is refused without the
+       queue being read at all. */
+    const mine = groupsReachedFor(input.caller, "listen", "contact_centre");
+    if (mine.length === 0) return { ok: false, reason: "role_may_not", message: MONITOR_DENY_MESSAGES.role_may_not };
+
+    if (input.queueUnresolved) {
+        return { ok: false, reason: "queue_unresolved", message: MONITOR_DENY_MESSAGES.queue_unresolved };
+    }
+    const queue = String(input.channelQueueId ?? "").trim();
+    /* A direct call is in no contact centre, so nobody but a company-wide admin
+       reaches it. Empty is not everything. */
+    if (!queue || !mine.includes(queue)) {
+        return { ok: false, reason: "not_your_queue", message: MONITOR_DENY_MESSAGES.not_your_queue };
+    }
+    return { ok: true, reason: "membership" };
+}
+
+/** The queues to mint into the socket token's monitor block. `null` means every
+    queue and is only ever returned for company-wide reach; `[]` means none. */
+export function monitorScopeFor(caller: PersonAxes): string[] | null {
+    if (reachesEveryGroup(caller)) return null;
+    return groupsReachedFor(caller, "listen", "contact_centre");
+}
+
+/* ------------------------------------------------------------------ */
 /* PE-5 — the per-contact-centre duty switch                           */
 /* ------------------------------------------------------------------ */
 

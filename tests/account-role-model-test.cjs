@@ -207,6 +207,94 @@ isFalse('5.25 a supervisor does not reach every group', M.reachesEveryGroup(sale
 isTrue('5.26 CONTROL an owner does', M.reachesEveryGroup(owner));
 
 /* ================================================================== */
+console.log('§5a Recordings — queue-scoped, and the column that does not exist');
+/* ================================================================== */
+
+isTrue('5a.0 RECORDED: call_history has no queue_uuid column on any of 83 schemas', M.CALL_ROW_HAS_NO_QUEUE_UUID_COLUMN);
+ok('5a.1 so the filter is the forward_type/forward_value PAIR',
+  M.recordingQueueFilter([SALES]), { forward_type: 'QUEUE', forward_value: [SALES] });
+ok('5a.2 CONTROL company-wide reach means no narrowing at all', M.recordingQueueFilter(null), null);
+ok('5a.3 ATTACK  an EMPTY list narrows to NOTHING, never to everything', M.recordingQueueFilter([]), 'none');
+ok('5a.4 ... and a list of junk ids is also nothing', M.recordingQueueFilter(['Sales']), 'none');
+
+const rec = (caller, over = {}) => M.decideRecordingAccess({
+  caller, action: 'play', callForwardType: 'QUEUE', callForwardValue: SALES, ...over,
+});
+
+for (const action of ['list', 'play', 'download']) {
+  isTrue(`5a.5 CONTROL supervisor of SALES opens a SALES recording: ${action}`, rec(salesSupervisor, { action }).ok);
+  ok(`5a.6 ATTACK  ... and is refused on SUPPORT's: ${action}`, rec(salesSupervisor, { action, callForwardValue: SUPPORT }).reason, 'not_your_queue');
+}
+isTrue('5a.7 CONTROL a contact-centre admin gets both queues it runs', rec(salesCcAdmin).ok);
+ok('5a.8 ATTACK  ... and not a queue it does not', rec(salesCcAdmin, { callForwardValue: SUPPORT }).reason, 'not_your_queue');
+
+ok('5a.9 ATTACK  an agent is refused somebody else\'s call', rec(salesAgent).reason, 'not_your_call');
+isTrue('5a.10 CONTROL ... and allowed their OWN call', rec(salesAgent, { isOwnCall: true }).ok);
+ok('5a.11 ATTACK  ... but may not DELETE even their own call', rec(salesAgent, { isOwnCall: true, action: 'delete' }).reason, 'role_may_not');
+isTrue('5a.12 CONTROL a supervisor may delete in their own queue', rec(salesSupervisor, { action: 'delete' }).ok);
+
+isTrue('5a.13 CONTROL the owner opens anything', rec(owner, { callForwardValue: SUPPORT }).ok);
+isTrue('5a.14 CONTROL a company-wide admin too', rec(companyAdmin, { callForwardValue: SUPPORT }).ok);
+ok('5a.15 ATTACK  an office admin is not company-wide here', rec(delhiAdmin).reason, 'not_your_call');
+
+ok('5a.16 a direct call belongs to no queue, so a supervisor is refused',
+  rec(salesSupervisor, { callForwardType: 'EXTENSION', callForwardValue: '1001' }).reason, 'not_your_queue');
+isTrue('5a.17 CONTROL ... unless it was their own call', rec(salesSupervisor, { callForwardType: 'EXTENSION', isOwnCall: true }).ok);
+ok('5a.18 a failed queue lookup FAILS CLOSED', rec(salesSupervisor, { queueUnresolved: true }).reason, 'queue_unresolved');
+isTrue('5a.19 CONTROL the same failure does not lock out an owner', rec(owner, { queueUnresolved: true }).ok);
+
+/* ================================================================== */
+console.log('§5c C10 — a mailbox: configure and listen are two grants');
+/* ================================================================== */
+
+ok('5c.1 the two keys are different strings', M.VOICEMAIL_KEYS.configure === M.VOICEMAIL_KEYS.listen, false);
+ok('5c.2 ATTACK  configure-only is REFUSED on listen', M.decideMailboxAccess({ configure: true }, 'listen').reason, 'no_grant');
+isTrue('5c.3 CONTROL configure-only is allowed on configure', M.decideMailboxAccess({ configure: true }, 'configure').ok);
+isTrue('5c.4 CONTROL listen grant is allowed on listen', M.decideMailboxAccess({ listen: true }, 'listen').ok);
+ok('5c.5 ATTACK  listen-only is REFUSED on configure', M.decideMailboxAccess({ listen: true }, 'configure').reason, 'no_grant');
+isTrue('5c.6 CONTROL holding both works for both',
+  M.decideMailboxAccess({ configure: true, listen: true }, 'listen').ok && M.decideMailboxAccess({ configure: true, listen: true }, 'configure').ok);
+ok('5c.7 ATTACK  no grant at all is refused', M.decideMailboxAccess(null, 'listen').reason, 'no_grant');
+ok('5c.8 ... and the sentence explains that they are two permissions', M.decideMailboxAccess({}, 'listen').message, M.MAILBOX_DENY_MESSAGE);
+
+/* ================================================================== */
+console.log('§5b Live monitoring — the hole measured on 181, and its gate');
+/* ================================================================== */
+
+isTrue('5b.0 the live path has NO server check today, recorded as a fact', M.MONITORING_HAS_NO_SERVER_CHECK_TODAY);
+
+const mon = (caller, over = {}) => M.decideMonitorAccess({ caller, mode: 'listen', channelQueueId: SALES, ...over });
+
+ok('5b.1 ATTACK  an ordinary AGENT is refused, on their ROLE', mon(salesAgent).reason, 'role_may_not');
+ok('5b.2 ... even for a call in their OWN queue', mon(salesAgent, { channelQueueId: SALES }).reason, 'role_may_not');
+ok('5b.3 ATTACK  somebody in no contact centre at all is refused', mon(attachedToNothing).reason, 'role_may_not');
+ok('5b.4 ATTACK  an office admin is not a supervisor', mon(delhiAdmin).reason, 'role_may_not');
+isTrue('5b.5 CONTROL a supervisor of SALES may listen to a SALES call', mon(salesSupervisor).ok);
+isTrue('5b.6 CONTROL a contact-centre admin may too', mon(salesCcAdmin).ok);
+ok('5b.7 ATTACK  the supervisor is refused on a SUPPORT call', mon(salesSupervisor, { channelQueueId: SUPPORT }).reason, 'not_your_queue');
+ok('5b.8 ATTACK  ... and on a direct call, which is in no queue', mon(salesSupervisor, { channelQueueId: null }).reason, 'not_your_queue');
+isTrue('5b.9 CONTROL an owner reaches a direct call', mon(owner, { channelQueueId: null }).ok);
+isTrue('5b.10 CONTROL a company-wide admin too', mon(companyAdmin, { channelQueueId: null }).ok);
+
+ok('5b.11 the role half fires BEFORE the queue is read', mon(salesAgent, { channelQueueId: SUPPORT }).reason, 'role_may_not');
+ok('5b.12 ... so a refusal never confirms which queue a call is in',
+  mon(salesAgent, { channelQueueId: SUPPORT }).message, M.MONITOR_DENY_MESSAGES.role_may_not);
+
+ok('5b.13 a failed queue lookup FAILS CLOSED', mon(salesSupervisor, { queueUnresolved: true }).reason, 'queue_unresolved');
+isTrue('5b.14 CONTROL the same failure does not lock out an owner', mon(owner, { queueUnresolved: true }).ok);
+ok('5b.15 your own call is refused', mon(salesSupervisor, { isOwnCall: true }).reason, 'own_call');
+ok('5b.16 a nonsense mode is a bad request, not a 403', mon(salesSupervisor, { mode: 'record' }).reason, 'bad_mode');
+for (const mode of ['listen', 'whisper', 'barge', 'takeover']) {
+  isTrue(`5b.17 CONTROL every real mode is allowed for a supervisor of that queue: ${mode}`, mon(salesSupervisor, { mode }).ok);
+  ok(`5b.18 ATTACK  ... and refused for an agent: ${mode}`, mon(salesAgent, { mode }).reason, 'role_may_not');
+}
+
+ok('5b.19 the minted scope for a supervisor is their queues', M.monitorScopeFor(salesSupervisor), [SALES]);
+ok('5b.20 CONTROL ... for an agent it is EMPTY, not everything', M.monitorScopeFor(salesAgent), []);
+ok('5b.21 CONTROL ... and for an owner it is null, meaning every queue', M.monitorScopeFor(owner), null);
+ok('5b.22 empty and null are genuinely different', M.monitorScopeFor(salesAgent) === null, false);
+
+/* ================================================================== */
 console.log('§6  PE-5 — duty is scoped AND switched, off by default');
 /* ================================================================== */
 

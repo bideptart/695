@@ -42,10 +42,18 @@ index 53b194e..a19515a 100644
 +    return readSupervisorDutySwitch(policySettings);
 +};
 diff --git a/src/controllers/AuthController.ts b/src/controllers/AuthController.ts
-index 3f07b45..b20278d 100644
+index 3f07b45..a0b446b 100644
 --- a/src/controllers/AuthController.ts
 +++ b/src/controllers/AuthController.ts
-@@ -1398,7 +1398,30 @@ export default class AuthController extends BaseController {
+@@ -62,6 +62,7 @@ import QueueAgentModel from "@/models/QueueAgentModel";
+ import { NotificationApiService } from "@/services/NotificationApiService";
+ import { CaptchaService } from "@/services/CaptchaService";
+ import { AlertService } from "@/services/alerts/AlertService";
++import QueueDutyScopeService from "@/services/QueueDutyScopeService";
+ 
+ const DEFAULT_MAX_CONCURRENT_LOGINS = 3;
+ const MAX_CONCURRENT_LOGINS = Math.max(1, Number.parseInt(String(process.env.MAX_CONCURRENT_LOGINS ?? DEFAULT_MAX_CONCURRENT_LOGINS), 10) || DEFAULT_MAX_CONCURRENT_LOGINS);
+@@ -1398,7 +1399,30 @@ export default class AuthController extends BaseController {
              const { type, user_uuid } = req.body;
              const request = req as IRequest;
              const authUser = request?.auth as IAuth;
@@ -77,6 +85,90 @@ index 3f07b45..b20278d 100644
  
              let payload: any = {
                  ...req.body,
+@@ -3877,9 +3901,33 @@ export default class AuthController extends BaseController {
+         try {
+             const req = request as IRequest;
+             const user = req.auth;
++
++            /* Live monitoring: mint what this person may WATCH, here, once.
++             *
++             * Measured on 181 on 21 Sep 2026: nothing on the monitoring path
++             * checks a role or a queue. socket-api forces the domain to the
++             * caller's own and publishes; esl-manager proves the tenant off the
++             * channel and refuses you your own call. That is the whole model,
++             * so any signed-in person can listen to, whisper into or barge any
++             * live call in their company. Controls beside every zero are in
++             * src/lib/account-role-model.ts.
++             *
++             * The role tree cannot close it: the stored tree spells the module
++             * `plan_features.monitoring` while permissionTree.js reads
++             * `plan_features.monitoring_features`, so the stored grant is read
++             * by nothing at all.
++             *
++             * This is the only hop that can see the company's data, so the
++             * answer is decided here and travels on the verified token.
++             * socket-api refuses on it and forwards the queue list;
++             * esl-manager intersects it with the queue it reads off the
++             * channel. The browser is never asked and never believed. */
++            const monitor = await AuthController.monitorScopeForSocket(user);
++
+             return super.sendSuccess(response, "Success", {
+                 message: "User.",
+                 user: user,
++                monitor,
+             });
+         } catch (error: any) {
+             if (!error?.HttpStatusCode) {
+@@ -3890,6 +3938,49 @@ export default class AuthController extends BaseController {
+         }
+     }
+ 
++    /**
++     * What may this person watch, and in which contact centres?
++     *
++     *   { may_monitor: false, queue_uuids: [] }    an ordinary agent: nothing
++     *   { may_monitor: true,  queue_uuids: null }  owner / company-wide admin
++     *   { may_monitor: true,  queue_uuids: [ids] } supervisor / contact-centre admin
++     *
++     * `null` and `[]` are deliberately different and must stay so downstream:
++     * null is every queue, [] is none, and reading [] as "no filter" is the
++     * shape of bug that turns a narrowing into a widening.
++     *
++     * Fails CLOSED. A lookup that throws mints "nothing", because the worst
++     * outcome of a false refusal is a supervisor retrying, and the worst
++     * outcome of a false allow is somebody listening to a call they should not.
++     */
++    private static async monitorScopeForSocket(auth: any): Promise<{ may_monitor: boolean; queue_uuids: string[] | null }> {
++        const role = String(auth?.role ?? "").trim().toUpperCase();
++        try {
++            /* The owner and a company-wide admin watch everything. The role
++               resolver is not consulted for them: ADMIN is the stored string. */
++            if (role === "ADMIN" || role === "SUPER-ADMIN" || role === "GLOBAL") {
++                return { may_monitor: true, queue_uuids: null };
++            }
++            const queues = await QueueDutyScopeService.queuesOf(
++                String(auth?.company_uuid ?? "").trim(),
++                String(auth?.uuid ?? "").trim(),
++            );
++            /* Membership alone is not the grant: an AGENT is in a contact
++               centre too. Only the roles that carry `listen` may watch, and on
++               this platform that is the manager of the queue plus anyone the
++               contact-centre role model marks as supervisor. */
++            const watchable = await QueueDutyScopeService.watchableQueuesOf(
++                String(auth?.company_uuid ?? "").trim(),
++                String(auth?.uuid ?? "").trim(),
++                queues,
++            );
++            return { may_monitor: watchable.length > 0, queue_uuids: watchable };
++        } catch (error: any) {
++            console.error("monitorScopeForSocket: refusing, reach not resolved:", error?.message || error);
++            return { may_monitor: false, queue_uuids: [] };
++        }
++    }
++
+     public static async getInboundSmsData(decodedData: any): Promise<any> {
+         const jsonResponse = JSON.stringify(decodedData);
+         Webhook.create({
 diff --git a/src/controllers/MissedCallProcess/index.ts b/src/controllers/MissedCallProcess/index.ts
 new file mode 100644
 index 0000000..032353b
@@ -846,10 +938,10 @@ index 6355aad..920fb4e 100644
  callQueueRoute.post(
 diff --git a/src/services/QueueDutyScopeService.ts b/src/services/QueueDutyScopeService.ts
 new file mode 100644
-index 0000000..466dab2
+index 0000000..787af68
 --- /dev/null
 +++ b/src/services/QueueDutyScopeService.ts
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,172 @@
 +/* PE-5 · which contact centres does this caller actually supervise, and may
 + * they change THIS person's duty inside THIS one?
 + *
@@ -923,6 +1015,56 @@ index 0000000..466dab2
 +            .select("_id")
 +            .lean();
 +        return (rows || []).map((row) => String(row?._id ?? "").trim()).filter(Boolean);
++    }
++
++    /**
++     * Of the contact centres this person belongs to, the ones they may WATCH.
++     *
++     * Membership is not the grant: an agent belongs to their queue too, and an
++     * agent watches nothing. On today's data the person who runs a queue is its
++     * `manager`, so that is the line drawn here; when C1's `role` field lands on
++     * the membership row this reads it instead and the answer does not move for
++     * anybody who is already a manager.
++     *
++     * Returns a subset of `candidates`, never more, so a bug here can only ever
++     * narrow what somebody may watch.
++     */
++    public static async watchableQueuesOf(companyUuid: string, userUuid: string, candidates: string[]): Promise<string[]> {
++        const company = String(companyUuid ?? "").trim();
++        const user = String(userUuid ?? "").trim();
++        if (!company || !user || !candidates.length) return [];
++        const rows: any[] = await (QueueModel as any)
++            .find({ company_uuid: company, type: "QUEUE", _id: { $in: candidates } })
++            .select("_id manager members")
++            .lean();
++        const out: string[] = [];
++        for (const row of rows || []) {
++            const id = String(row?._id ?? "").trim();
++            if (!id || !candidates.includes(id)) continue;
++            if (QueueDutyScopeService.isWatcher(row, user)) out.push(id);
++        }
++        return out;
++    }
++
++    /** Does this person run, or supervise, that queue? Both stored shapes. */
++    private static isWatcher(row: any, userUuid: string): boolean {
++        const readRole = (value: any): { uuid: string; role: string } | null => {
++            let v = value;
++            if (typeof v === "string") { try { v = JSON.parse(v); } catch { return null; } }
++            if (!v || typeof v !== "object") return null;
++            return { uuid: String(v.user_uuid ?? v.uuid ?? "").trim(), role: String(v.role ?? "").trim().toLowerCase() };
++        };
++        const manager = readRole(row?.manager);
++        if (manager && manager.uuid === userUuid) return true;
++        let members = row?.members;
++        if (typeof members === "string") { try { members = JSON.parse(members); } catch { members = []; } }
++        if (!Array.isArray(members)) return false;
++        /* C1's membership role, when it is there. Absent today, so this adds
++           nobody until the migration lands - and never widens past manager. */
++        return members.some((m: any) => {
++            const row2 = readRole(m);
++            return !!row2 && row2.uuid === userUuid && (row2.role === "supervisor" || row2.role === "admin");
++        });
 +    }
 +
 +    /**
