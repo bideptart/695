@@ -180,6 +180,35 @@ t('holidays_follow open keeps the open configuration on a holiday', (() => {
 t('the preview is pure: the same instant always gives the same answer',
   resolve({ at: at('2026-06-15T03:00:00Z') }).state === resolve({ at: at('2026-06-15T03:00:00Z') }).state);
 
+/* ---- the old closed_hour_action, read as a closed configuration ---- */
+const { routingFromLegacyHours, initialRoutingOptions } = require('./routing-options.build.cjs');
+t('a disabled closed-hours action is nothing',
+  routingFromLegacyHours({ closed_hour_action: { enabled: false, type: 'VOICEMAIL', value: '900' } }) === null);
+t('an enabled one becomes the closed fallback, in the saved flat spelling', (() => {
+  const r = routingFromLegacyHours({ closed_hour_action: { enabled: true, type: 'VOICEMAIL', value: '900', value_label: 'Night mailbox' } });
+  return r.closed.fallback.type === 'VOICEMAIL' && r.closed.fallback.value === '900' && r.closed.fallback.label === 'Night mailbox' && r.open === null;
+})());
+t('and in the form spelling the editors hold it in', (() => {
+  const r = routingFromLegacyHours({ closed_hour_action: { enabled: true, type: { value: 'IVR', label: 'Menu' }, value: { value: 'ivr-uuid', label: 'Out of hours' } } });
+  return r.closed.fallback.type === 'IVR' && r.closed.fallback.value === 'ivr-uuid' && r.closed.fallback.label === 'Out of hours';
+})());
+t('an enabled action with nothing chosen is still nothing',
+  routingFromLegacyHours({ closed_hour_action: { enabled: true, type: '', value: '' } }) === null);
+t('the new field wins when both exist', (() => {
+  const r = initialRoutingOptions(routing, { closed_hour_action: { enabled: true, type: 'VOICEMAIL', value: '900' } });
+  return r.closed.operators.join() === '101,102';
+})());
+t('the old field is used when the new one is absent', (() => {
+  const r = initialRoutingOptions(null, { closed_hour_action: { enabled: true, type: 'VOICEMAIL', value: '900' } });
+  return r.closed.fallback.value === '900';
+})());
+t('neither present is null', initialRoutingOptions(null, {}) === null);
+t('an object opened with only the old field still resolves closed to it', (() => {
+  const r = resolveRouting({ objectType: 'contact_centre', objectId: 'q9', at: at('2026-06-15T03:00:00Z'),
+    hours: nineToFive(NY), routing: initialRoutingOptions(null, { closed_hour_action: { enabled: true, type: 'VOICEMAIL', value: '900' } }) });
+  return r.state === 'closed' && r.configuration.fallback.value === '900';
+})());
+
 /* ---- plain English ---- */
 t('nothing set says so in words', describeClosed(null).indexOf('exactly as they are now') > 0);
 t('ring operators is described with a count', describeClosed({ closed: ops }).indexOf('2 people are rung') === 0);

@@ -57,6 +57,8 @@ import {
   type OfficePolicySection,
 } from '@/lib/site-policy-api';
 import { siteList } from '@/services/api';
+import OpenClosedRouting from '@/components/custom/open-closed-routing';
+import { useGetIVR } from '@/hooks/common';
 
 const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   voicemail_pin: 'voicemail',
@@ -200,6 +202,15 @@ const OfficePolicy = () => {
     queryFn: () => listOfficePolicies(locationId),
     enabled: Boolean(locationId),
   });
+
+  /* C13: an office has no member list of its own, so both halves of its routing
+     point at menus and the company's shared destinations. */
+  const { data: officeIvrMenus = [] } = useGetIVR();
+  const officeMenuOptions = (officeIvrMenus as any[]).map((menu: any) => ({
+    label: menu?.name || menu?.extension || menu?.uuid,
+    value: String(menu?.uuid || ''),
+    type: 'IVR',
+  }));
 
   /* What the admin was shown when the screen loaded. Save compares against it
      so it can tell an edit that is being withheld from one that was never made. */
@@ -486,6 +497,45 @@ const OfficePolicy = () => {
               }
             />
             {ruleRows('operational_hours', 'opening-hours schedule')}
+          </SettingCard>
+
+          {/* C13: the office's own Open and Closed routing. Confined to this one
+              card so it does not collide with the identity and default-office
+              work happening on the locations screens. */}
+          <SettingCard
+            title="Open and Closed routing"
+            description="Two complete configurations. The schedule above, and every holiday on it, decide which one is in force."
+            icon={<Clock className="h-4 w-4" />}
+            note="Saved with the opening-hours rule, so it needs the same “Apply the office value” switch to take effect."
+          >
+            <div className="mx-4 mb-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700">
+              <span className="font-semibold text-gray-900">Not accepted by the server yet.</span> The
+              office API still refuses this field, so saving it returns an error until the office
+              routing update is installed. The Open and Closed editors for a department and a contact
+              centre already save.
+            </div>
+            <div className="px-4 pb-4">
+              <OpenClosedRouting
+                objectType="office"
+                objectId={locationId}
+                hours={settings?.operational_hours}
+                timezone={site?.timezone}
+                value={settings?.operational_hours?.routing_options}
+                onChange={(next) =>
+                  setValue(
+                    'settings',
+                    {
+                      ...settings,
+                      operational_hours: { ...(settings?.operational_hours || {}), routing_options: next },
+                    },
+                    { shouldDirty: true },
+                  )
+                }
+                destinationOptions={officeMenuOptions}
+                menuOptions={officeMenuOptions}
+                disabled={companyLocked('operational_hours') || saving}
+              />
+            </div>
           </SettingCard>
 
           <SettingCard

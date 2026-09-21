@@ -406,6 +406,44 @@ export const resolveRouting = (input: ResolveRoutingInput): RoutingResolution =>
   };
 };
 
+/* The one closed-hours destination three editors already save, read as a closed
+   configuration. This is what stops C13 becoming a second, competing system:
+   an object that has only the old field opens with that field already filled in
+   on the Closed side, and the eight live queues that use it keep their answer. */
+export const routingFromLegacyHours = (hours: any): RoutingOptions | null => {
+  const node = isObject(hours) ? hours : {};
+  const action = isObject(node.closed_hour_action) ? node.closed_hour_action : null;
+  if (!action || action.enabled !== true) return null;
+
+  /* Both spellings are in the database: the form keeps {label,value} objects,
+     the saved record keeps flat strings beside a *_label. */
+  const pick = (value: any, label: any): string =>
+    String(isObject(value) ? (value.value ?? '') : (value ?? label ?? '')).trim();
+  const type = pick(action.type, action.type_label).toUpperCase();
+  const target = pick(action.value, action.value_label);
+  const label = String(
+    (isObject(action.value) ? action.value.label : null) ?? action.value_label ?? action.label ?? '',
+  ).trim();
+  if (!type || !target) return null;
+
+  return {
+    open: null,
+    closed: {
+      first_action: 'RING_OPERATORS',
+      menu: null,
+      operators: [],
+      ring_strategy: DEFAULT_RING_STRATEGY,
+      fallback: { type, value: target, ...(label ? { label } : {}) },
+    },
+    holidays_follow: 'closed',
+  };
+};
+
+/* What an editor should open with: the new field when it exists, otherwise the
+   old one read as a closed configuration, otherwise nothing at all. */
+export const initialRoutingOptions = (stored: any, hours: any): RoutingOptions | null =>
+  readRoutingOptions(stored) ?? routingFromLegacyHours(hours);
+
 /* Plain English for the screen, so an admin can read what they have set without
    having to reason about an absence. */
 export const describeClosed = (routing: any): string => {
