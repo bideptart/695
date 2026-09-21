@@ -1,0 +1,232 @@
+/* Every rollback must look for a marker its own patcher actually writes.
+ *
+ * THE DEFECT THIS EXISTS FOR. `patch_queue_scope_guard.py` writes
+ * `MCM_QUEUE_SCOPE_V2`; `rollback-queue-scope-guard.sh` tested for
+ * `MCM_QUEUE_SCOPE_V1`. A box patched with the current patcher would fail the
+ * marker test on every file, report failures, and roll NOTHING back. A
+ * rollback that refuses when it should work is as dangerous as one that works
+ * when it should refuse -- it is discovered with the API already down.
+ *
+ * The same directory also held `patch_tenant_queue_series_scope.py`, whose
+ * target file no rollback named at all, so that file had no way back.
+ *
+ * WHAT IS AND IS NOT CHECKED. The unit is a PAIR: a rollback and the patchers
+ * whose name it shares (`rollback-queue-scope-guard.sh` <-> `patch_queue_scope_guard.py`,
+ * `rollback-leads.sh` <-> `patch_leads.py`). `backend-patches/default-api/` is a
+ * shared drawer holding 60-odd unrelated patchers from many lanes and one
+ * rollback belonging to one of them; treating that directory as a package
+ * reports 60 false alarms and teaches everyone to ignore this test. Pairs only.
+ *
+ * Three questions per pair:
+ *   A  every marker the ROLLBACK looks for is one its patcher writes -- allowing
+ *      an OLDER version of the same marker, since accepting V1 as well as V2 is
+ *      correct and is exactly the fix
+ *   B  every file the ROLLBACK restores is one its patcher writes
+ *   C  every file its patcher writes is named by the rollback
+ *
+ * IT MUST BE ABLE TO FAIL. Section 0 builds fake packages carrying the exact
+ * V1/V2 mismatch and the exact missing-file defect, and requires both to be
+ * reported. Without that, a green run would only mean the walker found nothing.
+ *
+ * Run: node tests/patch-marker-rollback-test.cjs   (0 = pass, 2 = could not run)
+ */
+
+const assert = require('node:assert');
+const { readFileSync, readdirSync, existsSync, statSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
+const { join, resolve, basename } = require('node:path');
+const { tmpdir } = require('node:os');
+
+/* The core gate copies this file into a scratch fixture and runs it with the
+   repository as the working directory, so `__dirname/..` is not the repo there.
+   Try the working directory first, then the file's own neighbourhood, and
+   REFUSE rather than report a pass over nothing. */
+const ROOT = [
+  resolve(process.cwd(), 'backend-patches'),
+  resolve(__dirname, '..', 'backend-patches'),
+  resolve(__dirname, '..', '..', 'backend-patches'),
+].find((p) => existsSync(p));
+if (!ROOT) { console.error('REFUSED: no backend-patches directory found from the cwd or beside this file.'); process.exit(2); }
+
+let checks = 0, failed = 0;
+const ok = (label, actual, expected) => {
+  checks += 1;
+  try { assert.deepStrictEqual(actual, expected); console.log(`  ok    ${label}`); }
+  catch { failed += 1; console.log(`  FAIL  ${label}\n          got ${JSON.stringify(actual)}, wanted ${JSON.stringify(expected)}`); }
+};
+
+const MARKER = /MCM_[A-Z0-9_]+_V\d+/g;
+/* A dist path a patcher writes, or a file a rollback restores. */
+const JS_PATH = /["'`]((?:[A-Za-z][A-Za-z0-9_]*\/)*[A-Za-z][A-Za-z0-9_]*\.js)["'`]/g;
+
+const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
+const uniq = (a) => [...new Set(a)];
+const markersIn = (text) => uniq(text.match(MARKER) || []);
+const filesIn = (text) => uniq([...text.matchAll(JS_PATH)].map((m) => m[1]));
+/* A patcher's module docstring explains the change, and several of them name a
+   file in order to say it is NOT touched ("`DidController.js` is not touched by
+   this file"). Scraping prose for write targets asks five rollbacks to restore
+   files their patcher never writes, so write targets are read from the code. */
+const withoutDocstring = (text) => text.replace(/^(#![^\n]*\n)?(\s*#[^\n]*\n)*\s*("""|''')[\s\S]*?\3/, '');
+/* MCM_QUEUE_SCOPE_V2 -> MCM_QUEUE_SCOPE. Accepting an older version of the same
+   marker is correct: a box patched by either generation must roll back. */
+const stem = (marker) => marker.replace(/_V\d+$/, '');
+
+/** Every file in a package directory, two levels deep. */
+function filesUnder(dir, depth = 0, out = []) {
+  if (depth > 2) return out;
+  let names; try { names = readdirSync(dir); } catch { return out; }
+  for (const name of names) {
+    const p = join(dir, name);
+    let st; try { st = statSync(p); } catch { continue; }
+    if (st.isDirectory()) { if (name !== 'node_modules') filesUnder(p, depth + 1, out); continue; }
+    out.push(p);
+  }
+  return out;
+}
+
+/** The pairs in one package: a rollback, and the patchers it covers.
+ *
+ * A rollback may name its patchers outright with a `# COVERS:` line, which is
+ * how one rollback legitimately owns several patchers (the queue-scope one owns
+ * two). Otherwise the name is matched, and a lone rollback beside a lone
+ * patcher pairs with it. */
+function pairsIn(dir) {
+  const all = filesUnder(dir);
+  const patchers = all.filter((p) => /^patch_.*\.py$/.test(basename(p)));
+  const rollbacks = all.filter((p) => /^rollback.*\.sh$/.test(basename(p)));
+  if (!patchers.length || !rollbacks.length) return [];
+
+  const pairs = [];
+  for (const rb of rollbacks) {
+    const declared = (read(rb).match(/^#\s*COVERS:\s*(.+)$/m) || [])[1];
+    let mine = [];
+    if (declared) {
+      const wanted = declared.split(/[\s,]+/).filter(Boolean);
+      mine = patchers.filter((p) => wanted.includes(basename(p)));
+      const absent = wanted.filter((w) => !patchers.some((p) => basename(p) === w));
+      if (absent.length) pairs.push({ rollback: rb, patchers: mine, absent });
+      else pairs.push({ rollback: rb, patchers: mine, absent: [] });
+      continue;
+    }
+    /* rollback-queue-scope-guard.sh -> "queue_scope_guard" */
+    const tail = basename(rb).replace(/^rollback[-_]?/, '').replace(/\.sh$/, '').replace(/-/g, '_');
+    mine = tail ? patchers.filter((p) => basename(p).replace(/^patch_/, '').replace(/\.py$/, '') === tail) : [];
+    if (!mine.length && rollbacks.length === 1 && patchers.length === 1) mine = patchers;
+    if (mine.length) pairs.push({ rollback: rb, patchers: mine, absent: [] });
+  }
+  return pairs;
+}
+
+function auditPair(pair) {
+  const rbText = read(pair.rollback);
+  const pText = pair.patchers.map((f) => read(f)).join('\n');
+
+  const written = markersIn(pText);
+  const sought = markersIn(rbText);
+  const writtenStems = new Set(written.map(stem));
+
+  /* A: a marker the rollback looks for that no patcher writes, not even as
+     another version of the same marker. This is the V1/V2 defect. */
+  const orphanSought = sought.filter((m) => !writtenStems.has(stem(m)));
+  /* The tighter half: the CURRENT marker must be accepted, exactly. */
+  const notAccepted = written.filter((m) => !sought.includes(m));
+
+  const pCode = pair.patchers.map((f) => withoutDocstring(read(f))).join('\n');
+  const pFiles = filesIn(pCode).map((f) => basename(f));
+  const rbFiles = filesIn(rbText).map((f) => basename(f));
+  const missingFromRollback = uniq(pFiles.filter((f) => !rbText.includes(f)));
+  const restoresUnpatched = uniq(rbFiles.filter((f) => !pText.includes(f)));
+
+  /* A rollback that checks NO marker at all is a different, weaker design: it
+     restores whatever backup it finds and never refuses. That is worth saying
+     out loud, but it is not the V1/V2 defect and it is not this test's job to
+     redesign another lane's rollback. Reported, not failed. */
+  const checksNoMarkers = sought.length === 0 && written.length > 0;
+
+  return {
+    name: `${basename(pair.rollback)} <- ${pair.patchers.map((f) => basename(f)).join(', ')}`,
+    written, sought, orphanSought,
+    notAccepted: checksNoMarkers ? [] : notAccepted,
+    checksNoMarkers,
+    missingFromRollback, restoresUnpatched,
+    absent: pair.absent || [],
+  };
+}
+
+/* ================================================================== */
+console.log('\n§0  the checker can fail — fake packages with the exact defects');
+/* ================================================================== */
+const scratch = mkdtempSync(join(tmpdir(), 'mcm-marker-'));
+
+mkdirSync(join(scratch, 'broken'), { recursive: true });
+writeFileSync(join(scratch, 'broken/patch_thing.py'), 'MARKER = "MCM_THING_V2"\nTARGET = "middlewares/Thing.js"\nOTHER = "routers/Other.js"\n');
+writeFileSync(join(scratch, 'broken/rollback-thing.sh'), 'grep -q "MCM_THING_V1" "$f"\nFILES=("$ROOT/middlewares/Thing.js")\n');
+const broken = auditPair(pairsIn(join(scratch, 'broken'))[0]);
+ok('0.1  THE DEFECT: a V1-only rollback does not accept the V2 the patcher writes', broken.notAccepted, ['MCM_THING_V2']);
+ok('0.2  THE OTHER DEFECT: a file the patcher writes is missing from the rollback', broken.missingFromRollback, ['Other.js']);
+ok('0.3  ... and V1 is not called an orphan, because V2 of the same marker exists', broken.orphanSought, []);
+
+mkdirSync(join(scratch, 'orphan'), { recursive: true });
+writeFileSync(join(scratch, 'orphan/patch_thing.py'), 'MARKER = "MCM_THING_V2"\nTARGET = "middlewares/Thing.js"\n');
+writeFileSync(join(scratch, 'orphan/rollback-thing.sh'), 'grep -qE "MCM_THING_V2|MCM_SOMETHING_ELSE_V1" "$f"\nFILES=("$ROOT/middlewares/Thing.js")\n');
+const orphan = auditPair(pairsIn(join(scratch, 'orphan'))[0]);
+ok('0.4  a marker no patcher here writes at all IS an orphan', orphan.orphanSought, ['MCM_SOMETHING_ELSE_V1']);
+
+mkdirSync(join(scratch, 'fixed'), { recursive: true });
+writeFileSync(join(scratch, 'fixed/patch_thing.py'), 'MARKER = "MCM_THING_V2"\nTARGET = "middlewares/Thing.js"\nOTHER = "routers/Other.js"\n');
+writeFileSync(join(scratch, 'fixed/rollback-thing.sh'), 'grep -qE "MCM_THING_V2|MCM_THING_V1" "$f"\nFILES=("$ROOT/middlewares/Thing.js" "$ROOT/routers/Other.js")\n');
+const fixed = auditPair(pairsIn(join(scratch, 'fixed'))[0]);
+ok('0.5  CONTROL: accepting both versions clears it', fixed.notAccepted, []);
+ok('0.6  CONTROL: naming both files clears it', fixed.missingFromRollback, []);
+ok('0.7  CONTROL: keeping V1 alongside V2 is not an orphan', fixed.orphanSought, []);
+
+/* 21 Sep 2026, assembling the release candidate. Reading write targets out of
+   the docstring flagged five rollbacks for files their patcher says in prose it
+   does NOT touch. These two hold the fix honest: prose is ignored, and a real
+   uncovered target in the CODE of the same docstring-carrying patcher is still
+   caught. Without the second one, ignoring the docstring could blind the test. */
+mkdirSync(join(scratch, 'prose'), { recursive: true });
+writeFileSync(join(scratch, 'prose/patch_thing.py'),
+  '#!/usr/bin/env python3\n"""Explains itself, and mentions `controllers/NotTouched.js`\nonly to say this patch does not touch it."""\nMARKER = "MCM_THING_V2"\nTARGET = "middlewares/Thing.js"\n');
+writeFileSync(join(scratch, 'prose/rollback-thing.sh'), 'grep -q "MCM_THING_V2" "$f"\nFILES=("$ROOT/middlewares/Thing.js")\n');
+const prose = auditPair(pairsIn(join(scratch, 'prose'))[0]);
+ok('0.9  a file named only in the docstring is not a write target', prose.missingFromRollback, []);
+
+mkdirSync(join(scratch, 'prose-real'), { recursive: true });
+writeFileSync(join(scratch, 'prose-real/patch_thing.py'),
+  '#!/usr/bin/env python3\n"""Explains itself, and mentions `controllers/NotTouched.js`\nonly to say this patch does not touch it."""\nMARKER = "MCM_THING_V2"\nTARGET = "middlewares/Thing.js"\nOTHER = "routers/Other.js"\n');
+writeFileSync(join(scratch, 'prose-real/rollback-thing.sh'), 'grep -q "MCM_THING_V2" "$f"\nFILES=("$ROOT/middlewares/Thing.js")\n');
+const proseReal = auditPair(pairsIn(join(scratch, 'prose-real'))[0]);
+ok('0.10 CONTROL: a real uncovered target in the code is still caught', proseReal.missingFromRollback, ['Other.js']);
+ok('0.8  CONTROL: it restores nothing its patcher does not write', fixed.restoresUnpatched, []);
+rmSync(scratch, { recursive: true, force: true });
+
+/* ================================================================== */
+console.log('\n§1  every real patcher/rollback pair this branch carries');
+/* ================================================================== */
+const pairs = readdirSync(ROOT)
+  .map((name) => join(ROOT, name))
+  .filter((p) => { try { return statSync(p).isDirectory(); } catch { return false; } })
+  .flatMap(pairsIn)
+  .map(auditPair);
+
+ok('1.0  pairs found (positive control — a zero here would prove nothing)', pairs.length > 0, true);
+console.log(`  ...   ${pairs.length} pair(s)`);
+
+for (const p of pairs) {
+  console.log(`  ...   ${p.name}`);
+  console.log(`          writes [${p.written.join(' ') || '-'}]  looks for [${p.sought.join(' ') || '-'}]`);
+  if (p.checksNoMarkers) {
+    console.log(`          NOTE: this rollback checks no marker at all. It restores whatever backup`);
+    console.log(`                it finds and never refuses. Weaker than the others, not a mismatch.`);
+  }
+  ok(`1.a  ${p.name}: the rollback accepts the marker the patcher writes`, p.notAccepted, []);
+  ok(`1.d  ${p.name}: every patcher it says it covers exists`, p.absent, []);
+  ok(`1.b  ${p.name}: it looks for no marker nothing here writes`, p.orphanSought, []);
+  ok(`1.c  ${p.name}: every file the patcher writes has a way back`, p.missingFromRollback, []);
+}
+
+console.log(`\n-------------------------------------------------------------`);
+if (checks < 10) { console.log(`REFUSED: only ${checks} checks ran.`); process.exit(2); }
+if (failed === 0) { console.log(`PATCH MARKERS OK. ${checks} checks, 0 failed.`); process.exit(0); }
+console.log(`PATCH MARKERS FAILED. ${checks} checks, ${failed} failed.`); process.exit(1);
