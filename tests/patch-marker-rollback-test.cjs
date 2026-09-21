@@ -201,6 +201,37 @@ for (const p of pairs) {
   ok(`1.c  ${p.name}: every file the patcher writes has a way back`, p.missingFromRollback, []);
 }
 
+/* ================================================================== */
+console.log('\n§2  self-rollback patchers — one script that both applies and reverses');
+/* ================================================================== */
+/* A newer shape: `apply-*.sh` carrying its own `--rollback` mode instead of a
+   separate rollback- file. The same rule still has to hold - the marker it
+   writes must be the marker its own rollback path recognises. */
+const selfRollback = readdirSync(ROOT)
+  .map((name) => join(ROOT, name))
+  .filter((p) => { try { return statSync(p).isDirectory(); } catch { return false; } })
+  .flatMap((dir) => filesUnder(dir))
+  .filter((p) => /^apply-.*\.sh$/.test(basename(p)))
+  .filter((p) => /--rollback/.test(read(p)));
+
+ok('2.0  self-rollback patchers found (positive control)', selfRollback.length > 0, true);
+for (const p of selfRollback) {
+  const text = read(p);
+  const written = markersIn(text);
+  console.log(`  ...   ${basename(p)} writes [${written.join(' ') || '-'}]`);
+  ok(`2.a  ${basename(p)}: writes exactly one marker`, written.length, 1);
+  /* The rollback branch must name the same marker, not a different generation.
+     One shared shell variable is the strongest form of that: the two cannot drift. */
+  const rbBranch = text.slice(text.indexOf('MODE" = "rollback'));
+  const viaVariable = /^MARKER="([A-Z0-9_]+)"/m.test(text) && /\$MARKER|\$\{MARKER\}/.test(rbBranch);
+  ok(`2.b  ${basename(p)}: its rollback path names that marker`, viaVariable || written.every((m) => rbBranch.includes(m)), true);
+  ok(`2.c  ${basename(p)}: --check is the default (nothing written without --apply)`, /MODE="check"/.test(text), true);
+  ok(`2.d  ${basename(p)}: it verifies an md5 before writing`, /md5/i.test(text), true);
+  ok(`2.e  ${basename(p)}: it refuses a file it was not written for`, /REFUSED|fail /.test(text), true);
+  ok(`2.f  ${basename(p)}: it takes a backup`, /\.bak-/.test(text), true);
+  ok(`2.g  ${basename(p)}: it is idempotent (says so when already applied)`, /ALREADY APPLIED/.test(text), true);
+}
+
 console.log(`\n-------------------------------------------------------------`);
 if (checks < 10) { console.log(`REFUSED: only ${checks} checks ran.`); process.exit(2); }
 if (failed === 0) { console.log(`PATCH MARKERS OK. ${checks} checks, 0 failed.`); process.exit(0); }
