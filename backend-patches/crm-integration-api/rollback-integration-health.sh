@@ -42,10 +42,31 @@ echo "backup    $BACKUP"
 echo "md5now    $(md5sum "$TARGET" | cut -d' ' -f1)"
 echo "md5backup $(md5sum "$BACKUP" | cut -d' ' -f1)"
 
+# PHASE ONE - RC2 phase 4. Everything that could refuse is checked HERE, before
+# a single byte is restored. This used to copy first and prove afterwards, so a
+# backup that did not parse was discovered with it already installed.
 if grep -q "token_expired" "$BACKUP"; then
   echo "REFUSED   the backup itself carries the health marker; it is not a pre-patch copy" >&2
   exit 4
 fi
+
+if ! grep -q 'is_connected: { \$literal: true }' "$BACKUP"; then
+  echo "REFUSED   the backup does not carry the original \$literal projection, so it" >&2
+  echo "          is not the file this patch was taken from. Nothing was touched." >&2
+  exit 4
+fi
+
+# `node --check` reads the EXTENSION, and `.bak-integration-health-<stamp>` is
+# not one it knows, so the candidate is probed under a `.js` name in a scratch
+# directory - never beside the target.
+SCRATCH="$(mktemp -d)"
+trap 'rm -rf "$SCRATCH"' EXIT
+cp -p "$BACKUP" "$SCRATCH/probe.js"
+if ! node --check "$SCRATCH/probe.js" 2>/dev/null; then
+  echo "REFUSED   the backup does not parse. Nothing was touched." >&2
+  exit 5
+fi
+echo "phase one  the backup exists, is pre-patch, and parses"
 
 if [ "$APPLY" -ne 1 ]; then
   echo "WOULD RESTORE  re-run with --apply to write"

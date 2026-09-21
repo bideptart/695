@@ -254,6 +254,13 @@ try {
     //                untampered replica accepted beside them. One destroyed
     //                backup must refuse the WHOLE rollback.
     'backend-patches/contact-center-authz/tests/lifecycle.test.cjs',
+    //   crm          both crm-integration-api patchers and both rollbacks
+    //                against copies of the dated live bundle. Neither carried
+    //                an md5 pin, so the DRIFT refusal and its control are the
+    //                point; and the two are documented order-independent, which
+    //                §4 turns into a measurement by running BOTH orders and
+    //                requiring the same final md5.
+    'backend-patches/crm-integration-api/tests/lifecycle.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }

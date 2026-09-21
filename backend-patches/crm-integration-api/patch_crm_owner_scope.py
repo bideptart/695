@@ -85,6 +85,22 @@ TARGET = "/var/www/prod/crm-integration-api/dist/src/index.js"
 
 MARKER = "MCM_CRM_OWNER_SCOPE_V1"
 
+# THE PIN - RC2 phase 4. This patcher carried no md5 pin at all, so it would
+# have edited whatever bundle it was pointed at, as long as the control string
+# was in it.
+#
+# Both md5s were MEASURED on host 215, by running the real patchers against a
+# copy of the bytes read read-only from 181 on 21 September 2026. This package
+# and `patch_integration_health.py` are order-independent, and that is not a
+# claim here: BOTH orders were run and both land on the same final md5
+# (7100483292c41b67ca66a020a664300d), so both starting positions are named.
+# There is no successor that could put this file somewhere else, so an md5 in
+# neither set can only be DRIFT. It is REFUSED with exit code 3.
+EXPECTED_MD5 = {
+    "7039913a66eff03573243950c20b8c16": "live on 181, nothing applied",
+    "e3fcad32bbc81fc2a04d3fc0c1de2402": "after patch_integration_health.py",
+}
+
 # The scope keys, written as they must appear INSIDE the eval-string: the bundle
 # stores newlines as the two characters backslash + n, so the replacement does
 # too. Getting this wrong produces a file that parses but whose source map and
@@ -166,6 +182,20 @@ def main():
         print("ALREADY APPLIED (marker %s present)" % MARKER)
         print("md5 unchanged: %s" % md5(target))
         return 0
+
+    # THE PIN, before the anchors are even looked at.
+    if before_md5 not in EXPECTED_MD5:
+        print("REFUSING: md5 %s is in neither position this patcher knows:" % before_md5)
+        for known, why in EXPECTED_MD5.items():
+            print("            %s  %s" % (known, why))
+        print("          This is DRIFT, not an ORDERING mistake: this package and")
+        print("          patch_integration_health.py are order-independent and BOTH")
+        print("          of their starting positions are named above.")
+        print("          Re-read the live bundle, re-cut the anchors, and add the new")
+        print("          position BY NAME. Never add an md5 you cannot account for.")
+        print("          Nothing was changed.")
+        return 3
+    print("position: %s" % EXPECTED_MD5[before_md5])
 
     find_one_hits = len(FIND_ONE.findall(source))
     update_hits = len(FIND_AND_UPDATE.findall(source))

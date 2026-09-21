@@ -75,6 +75,20 @@ DEFAULT_DIST = "/var/www/prod/crm-integration-api/dist/src/index.js"
 
 MARKER = "token_expired"
 
+# THE PIN - RC2 phase 4. This patcher carried no md5 pin, so it would have
+# edited whatever bundle it was pointed at. Both md5s were MEASURED on host 215
+# by running the real patchers against a copy of the bytes read read-only from
+# 181 on 21 September 2026. This package and `patch_crm_owner_scope.py` are
+# order-independent, and that is measured rather than claimed: both orders were
+# run and both land on 7100483292c41b67ca66a020a664300d.
+#
+# It applies to the compiled BUNDLE only. The same patcher also edits the `.ts`
+# source twin, which has no live md5 to pin and is recognised by its extension.
+EXPECTED_MD5 = {
+    "7039913a66eff03573243950c20b8c16": "live on 181, nothing applied",
+    "19220599d969393feb522ba5621e6c12": "after patch_crm_owner_scope.py",
+}
+
 # ---------------------------------------------------------------------------
 # The two anchors. Both are live bytes, copied out of the running artefacts on
 # 181 and out of the source on 215 - not retyped from memory.
@@ -183,6 +197,20 @@ def main():
         return 0
 
     is_ts = path.endswith(".ts")
+    # THE PIN, before the anchor is even looked at. The source twin has no live
+    # md5 to pin, so only the compiled bundle is checked.
+    if not is_ts and before_md5 not in EXPECTED_MD5:
+        print("REFUSED   md5 %s is in neither position this patcher knows:" % before_md5)
+        for known, why in EXPECTED_MD5.items():
+            print("            %s  %s" % (known, why))
+        print("          This is DRIFT, not an ORDERING mistake: this package and")
+        print("          patch_crm_owner_scope.py are order-independent and BOTH of")
+        print("          their starting positions are named above.")
+        print("          Re-read the live bundle, re-cut the anchor, and add the new")
+        print("          position BY NAME. Nothing was changed.")
+        return 3
+    if not is_ts:
+        print("position  %s" % EXPECTED_MD5[before_md5])
     old, new, flavour = (SRC_OLD, SRC_NEW, "source") if is_ts else (DIST_OLD, DIST_NEW, "bundle")
     hits = text.count(old)
     print("anchor    %s flavour, %d occurrence(s) (1 required)" % (flavour, hits))

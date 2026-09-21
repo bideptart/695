@@ -52,17 +52,25 @@ if [ "$(grep -c "$CONTROL" "$BACKUP")" -lt 1 ]; then
   exit 4
 fi
 
-if ! node --check "$BACKUP" 2>/dev/null; then
-  # node --check needs a .js name; the backup does not have one.
-  cp "$BACKUP" "${BACKUP}.checkme.js"
-  if ! node --check "${BACKUP}.checkme.js"; then
-    rm -f "${BACKUP}.checkme.js"
-    echo "REFUSING: the backup does not parse. The live file has NOT been touched."
-    exit 5
-  fi
-  rm -f "${BACKUP}.checkme.js"
+# PHASE ONE - RC2 phase 4. The parse probe is copied to a `.js` name in a
+# SCRATCH directory: `node --check` reads the extension, and a probe written
+# beside the live bundle is a file appearing under the target that nobody asked
+# for. It also used to be left behind whenever node was absent from PATH.
+SCRATCH="$(mktemp -d)"
+trap 'rm -rf "$SCRATCH"' EXIT
+cp -p "$BACKUP" "$SCRATCH/probe.js"
+if ! node --check "$SCRATCH/probe.js" 2>/dev/null; then
+  echo "REFUSING: the backup does not parse. The live file has NOT been touched."
+  exit 5
 fi
 echo "node --check on backup: OK"
+
+if [ "$(grep -c "$MARKER" "$BACKUP")" -ne 0 ]; then
+  echo "REFUSING: the backup itself carries $MARKER, so it is not a pre-patch"
+  echo "copy. The live file has NOT been touched."
+  exit 5
+fi
+echo "phase one: the backup exists, is pre-patch, holds the control and parses"
 
 if [ "$APPLY" != "yes" ]; then
   echo ""
