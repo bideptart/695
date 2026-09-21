@@ -7,7 +7,7 @@
     },
     {
       "path": "controllers/C12StructureController.js",
-      "md5": "32dcc76fddd72727a35747abe17107b7"
+      "md5": "e052a5da831122acf16715f3438b9541"
     },
     {
       "path": "lib/c12/auditRules.js",
@@ -40,6 +40,10 @@
     {
       "path": "lib/c12/mount.js",
       "md5": "8fbe12b96fd5bd7ae640f77ff0ced88f"
+    },
+    {
+      "path": "lib/c12/refusalStatus.js",
+      "md5": "386af632c37d80325a8dd2158249a83c"
     },
     {
       "path": "lib/c12/roomOperators.js",

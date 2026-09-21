@@ -86,12 +86,29 @@ try {
   //              a refusal must write nothing, and a mutant build with the
   //              licence ceiling removed must let through what the real one
   //              refuses.
+  //   install-resolves  every file the C12 dist package installs, loaded inside
+  //              a replica of 181's live dist made from the real bytes, with
+  //              every require path and every symbol checked against what the
+  //              live module really exports. Two mutants prove the checker can
+  //              fail.
+  //   install-patcher  install_c12.py through every mode against a throwaway
+  //              copy of that tree: the dry run writes nothing, apply is
+  //              idempotent, rollback returns every md5, and each refusal has
+  //              an acceptance beside it.
+  //   install-http  the installed routes over a real socket through the real
+  //              RoleGuard, PermissionGuard and AuditTrail, driving the ten
+  //              allowed/denied pairs. A refusal must leave the write log empty
+  //              and campaign-api uncalled; a mutant with the licence gate
+  //              removed must let the refused roster through.
   for (const script of [
     'backend-patches/default-api/person-office-transfer/tests/parity.test.cjs',
     'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/install-resolves.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/install-patcher.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/install-http.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }

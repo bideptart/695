@@ -76,6 +76,7 @@ const MODULES = [
     "lib/c12/extensionPool",
     "lib/c12/managerLine",
     "lib/c12/mount",
+    "lib/c12/refusalStatus",
     "lib/c12/roomOperators",
     "constants/c12Permissions",
     "controllers/C12StructureController",

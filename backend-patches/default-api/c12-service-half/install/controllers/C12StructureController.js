@@ -38,6 +38,7 @@ var import_C12CompanyService = __toESM(require("../services/C12CompanyService"))
 var import_C12MembershipService = __toESM(require("../services/C12MembershipService"));
 var import_auditSeam = require("../lib/c12/auditSeam");
 var import_callerIdName = require("../lib/c12/callerIdName");
+var import_refusalStatus = require("../lib/c12/refusalStatus");
 class C12StructureController extends import_BaseController.default {
   async actor(req) {
     const auth = req.auth;
@@ -50,14 +51,14 @@ class C12StructureController extends import_BaseController.default {
     return (0, import_auditSeam.c12Actor)(auth, client_ip);
   }
   /** One place so a refusal is never recorded with a different shape. */
-  async refused(req, action, entity_type, entity_uuid, summary) {
+  async refused(req, action, entity_type, entity_uuid, summary, status_code = 422) {
     await (0, import_auditSeam.recordC12)(await this.actor(req), {
       action,
       entity_type,
       entity_uuid,
       summary,
       outcome: "denied",
-      status_code: 422
+      status_code
     });
   }
   /* ---- Extensions ------------------------------------------------------ */
@@ -99,11 +100,12 @@ class C12StructureController extends import_BaseController.default {
       ignore_uuid: user_uuid
     });
     if (!result.ok) {
-      await this.refused(req, "c12.extension.set", "user", user_uuid, String(result.message ?? "").slice(0, 200));
+      const status = (0, import_refusalStatus.statusForC12Refusal)(result.code);
+      await this.refused(req, "c12.extension.set", "user", user_uuid, String(result.message ?? "").slice(0, 200), status);
       return super.sendError(res, result.message || "That extension cannot be used.", {
         code: result.code,
         holder: result.holder ?? null
-      });
+      }, status);
     }
     return super.sendSuccess(res, "Extension saved", { extension: result.extension });
   };
@@ -122,8 +124,8 @@ class C12StructureController extends import_BaseController.default {
     const overlaps = await import_C12ExtensionService.default.prefixOverlapsFor(company_uuid, proposed);
     if (overlaps.length) {
       const message = overlaps.map((overlap) => overlap.message).join(" ");
-      await this.refused(req, "c12.office.range", "site", site_uuid, message.slice(0, 200));
-      return super.sendError(res, message, { code: "OVERLAP", overlaps });
+      await this.refused(req, "c12.office.range", "site", site_uuid, message.slice(0, 200), 409);
+      return super.sendError(res, message, { code: "OVERLAP", overlaps }, 409);
     }
     const Site = require("../models/Site").default;
     await Site.update(
@@ -169,8 +171,9 @@ class C12StructureController extends import_BaseController.default {
     const manager_uuid = raw === null || raw === void 0 || String(raw).trim() === "" ? null : String(raw).trim();
     const result = await import_C12ManagerService.default.setManager(company_uuid, person_uuid, manager_uuid);
     if (!result.ok) {
-      await this.refused(req, "c12.manager.set", "user", person_uuid, String(result.message ?? "").slice(0, 200));
-      return super.sendError(res, result.message || "That manager cannot be set.", { code: result.code });
+      const status = (0, import_refusalStatus.statusForC12Refusal)(result.code);
+      await this.refused(req, "c12.manager.set", "user", person_uuid, String(result.message ?? "").slice(0, 200), status);
+      return super.sendError(res, result.message || "That manager cannot be set.", { code: result.code }, status);
     }
     return super.sendSuccess(res, manager_uuid ? "Manager saved" : "Manager cleared", {
       manager_uuid: result.manager_uuid ?? null,
@@ -215,8 +218,9 @@ class C12StructureController extends import_BaseController.default {
     const { company_uuid } = req.auth;
     const result = await import_C12CompanyService.default.setCompanyCallerIdName(company_uuid, req.body?.name);
     if (!result.ok) {
-      await this.refused(req, "c12.caller_id_name.company", "company", company_uuid, String(result.message ?? "").slice(0, 200));
-      return super.sendError(res, result.message || "That name cannot be used.", { code: result.code });
+      const status = (0, import_refusalStatus.statusForC12Refusal)(result.code);
+      await this.refused(req, "c12.caller_id_name.company", "company", company_uuid, String(result.message ?? "").slice(0, 200), status);
+      return super.sendError(res, result.message || "That name cannot be used.", { code: result.code }, status);
     }
     return super.sendSuccess(res, "Caller ID name saved", { name: result.name, caveat: import_callerIdName.CALLER_ID_DISPLAY_CAVEAT });
   };
@@ -226,8 +230,9 @@ class C12StructureController extends import_BaseController.default {
     const number_uuid = String(req.params?.uuid ?? "").trim();
     const result = await import_C12CompanyService.default.setNumberCallerIdName(company_uuid, number_uuid, req.body?.name);
     if (!result.ok) {
-      await this.refused(req, "c12.caller_id_name.number", "did_number", number_uuid, String(result.message ?? "").slice(0, 200));
-      return super.sendError(res, result.message || "That name cannot be used.", { code: result.code });
+      const status = (0, import_refusalStatus.statusForC12Refusal)(result.code);
+      await this.refused(req, "c12.caller_id_name.number", "did_number", number_uuid, String(result.message ?? "").slice(0, 200), status);
+      return super.sendError(res, result.message || "That name cannot be used.", { code: result.code }, status);
     }
     const resolution = await import_C12CompanyService.default.resolveForNumber(company_uuid, number_uuid);
     return super.sendSuccess(res, "Caller ID name saved", {
@@ -243,8 +248,9 @@ class C12StructureController extends import_BaseController.default {
     const site_uuid = String(req.params?.site_uuid ?? "").trim();
     const result = await import_C12CompanyService.default.makeDefault(company_uuid, site_uuid);
     if (!result.ok) {
-      await this.refused(req, "c12.office.default", "site", site_uuid, String(result.message ?? "").slice(0, 200));
-      return super.sendError(res, result.message || "That location cannot become the default.", { code: result.code });
+      const status = (0, import_refusalStatus.statusForC12Refusal)(result.code);
+      await this.refused(req, "c12.office.default", "site", site_uuid, String(result.message ?? "").slice(0, 200), status);
+      return super.sendError(res, result.message || "That location cannot become the default.", { code: result.code }, status);
     }
     return super.sendSuccess(res, "Default location saved", { default_uuid: result.default_uuid });
   };
@@ -255,8 +261,9 @@ class C12StructureController extends import_BaseController.default {
     const successor = String(req.query?.successor ?? req.body?.successor_uuid ?? "").trim() || null;
     const result = await import_C12CompanyService.default.deleteOffice(company_uuid, site_uuid, successor);
     if (!result.ok) {
-      await this.refused(req, "c12.office.delete", "site", site_uuid, String(result.message ?? "").slice(0, 200));
-      return super.sendError(res, result.message || "That location cannot be deleted.", { code: result.code });
+      const status = (0, import_refusalStatus.statusForC12Refusal)(result.code);
+      await this.refused(req, "c12.office.delete", "site", site_uuid, String(result.message ?? "").slice(0, 200), status);
+      return super.sendError(res, result.message || "That location cannot be deleted.", { code: result.code }, status);
     }
     return super.sendSuccess(res, "Location deleted", { new_default_uuid: result.new_default_uuid ?? null });
   };
@@ -276,8 +283,8 @@ class C12StructureController extends import_BaseController.default {
       Array.isArray(body.user_uuids) ? body.user_uuids : []
     );
     if (!plan.ok) {
-      await this.refused(req, "c12.licence.join", "queue", body.queue_uuid ?? null, String(plan.message ?? "").slice(0, 200));
-      return super.sendError(res, plan.message || "No contact-centre licences left.", plan);
+      await this.refused(req, "c12.licence.join", "queue", body.queue_uuid ?? null, String(plan.message ?? "").slice(0, 200), 409);
+      return super.sendError(res, plan.message || "No contact-centre licences left.", plan, 409);
     }
     return super.sendSuccess(res, "Licences available", plan);
   };
