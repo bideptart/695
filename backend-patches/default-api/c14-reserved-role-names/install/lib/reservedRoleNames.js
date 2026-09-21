@@ -1,4 +1,3 @@
-"use strict";
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -17,7 +16,7 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// ../../../../../../tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/wt/default-api/src/lib/reservedRoleNames.ts
+// backend-patches/default-api/c14-reserved-role-names/src/lib/reservedRoleNames.ts
 var reservedRoleNames_exports = {};
 __export(reservedRoleNames_exports, {
   BUILT_IN_ROLE_NAMES: () => BUILT_IN_ROLE_NAMES,
@@ -121,7 +120,34 @@ var CONFUSABLE = {
   \u0251: "a",
   \u0261: "g",
   \u01C3: "i",
-  \u017F: "s"
+  \u017F: "s",
+  /* Latin small capitals. NFKC leaves them alone, so "Sᴜᴘᴇʀ Aᴅᴍɪɴ" read as
+     a name in an unknown alphabet and was accepted until 21 September 2026. */
+  "\u1D00": "a",
+  \u0299: "b",
+  "\u1D04": "c",
+  "\u1D05": "d",
+  "\u1D07": "e",
+  "\uA730": "f",
+  \u0262: "g",
+  \u029C: "h",
+  \u026A: "i",
+  "\u1D0A": "j",
+  "\u1D0B": "k",
+  \u029F: "l",
+  "\u1D0D": "m",
+  \u0274: "n",
+  "\u1D0F": "o",
+  "\u1D18": "p",
+  "\uA7AF": "q",
+  \u0280: "r",
+  "\uA731": "s",
+  "\u1D1B": "t",
+  "\u1D1C": "u",
+  "\u1D20": "v",
+  "\u1D21": "w",
+  \u028F: "y",
+  "\u1D22": "z"
 };
 var ZERO_WIDTH = [8203, 8204, 8205, 8288, 65279];
 var FORMAT_CHAR = new RegExp("\\p{Cf}", "u");

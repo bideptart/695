@@ -71,6 +71,12 @@ const CONFUSABLE: Record<string, string> = {
   ϲ: 'c', Ϲ: 'C', ｍ: 'm',
   /* Latin look-alikes that case folding leaves alone */
   ı: 'i', İ: 'i', ɑ: 'a', ɡ: 'g', ǃ: 'i', ſ: 's',
+  /* Latin small capitals. NFKC leaves them alone, so "Sᴜᴘᴇʀ Aᴅᴍɪɴ" read as
+     a name in an unknown alphabet and was accepted until 21 September 2026. */
+  ᴀ: 'a', ʙ: 'b', ᴄ: 'c', ᴅ: 'd', ᴇ: 'e', ꜰ: 'f', ɢ: 'g', ʜ: 'h',
+  ɪ: 'i', ᴊ: 'j', ᴋ: 'k', ʟ: 'l', ᴍ: 'm', ɴ: 'n', ᴏ: 'o', ᴘ: 'p',
+  ꞯ: 'q', ʀ: 'r', ꜱ: 's', ᴛ: 't', ᴜ: 'u', ᴠ: 'v', ᴡ: 'w', ʏ: 'y',
+  ᴢ: 'z',
 };
 
 /* Zero-width and bidi control characters, by code point rather than by escape

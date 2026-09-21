@@ -29,23 +29,44 @@ one destroyed too little.
 
 ## Where a queue id can be stored
 
-All verified on **104.194.8.181** (`ssh mcm-api-new`), `SELECT` / `find` only,
-21 September 2026. Every count has a positive control of the same shape.
+**Read the counts below as a measurement with a date on it, not as a fact
+about today.** Numbers are bought, menus are edited and contact centres are
+deleted every day, so every figure in this README moved between two runs eight
+hours apart on the day it was written. Re-derive before quoting any of them:
+
+```bash
+ssh mcm-api-new 'bash -s' < backend-patches/default-api/d7-queue-delete-cleanup/repair-report.sh
+```
+
+That script is read-only, has no `--apply`, writes no file on the host and
+prints a positive control of the same shape beside every count.
+
+**As measured on 104.194.8.181 (`ssh mcm-api-new`), `SELECT` / `find` only,
+21 September 2026 — first by the builder at 10:56 UTC, then re-derived
+independently by the auditor at 12:17 UTC.** Where the two disagree, both are
+shown: that disagreement IS the point of this section.
 
 | # | Store | Path | Live rows naming a QUEUE | Control (same query, EXTENSION) |
 |---|---|---|---|---|
-| 1 | MySQL `mycountrymobile_db.did_numbers` | `forward_call_actions.call_handling.business_hours` | **4** of 48 live | **36** |
-| 2 | MySQL `<tenant>.ivrs` | `ivr_option[].value` | **6** of 40 menus | **19** |
-| 3 | MySQL `<tenant>.ivrs` | `generic_keys.timeout_action` / `.failure_action` | **1** of 40 | — |
+| 1 | MySQL `mycountrymobile_db.did_numbers` | `forward_call_actions.call_handling.business_hours` | **4** at 10:56, **5** at 12:17, of 48 live | **36** at 10:56, **37** at 12:17 |
+| 2 | MySQL `<tenant>.ivrs` | `ivr_option[].value` | **6** of 40 menus, both runs | **19** |
+| 3 | MySQL `<tenant>.ivrs` | `generic_keys.timeout_action` / `.failure_action` | **0** of 40 — the builder's **1** did not survive re-derivation | `ivr_option` on the same 83 schemas: **6** |
 | 4 | MySQL `<tenant>.ivrs` | `settings.operational_hours.*` | 0 of 40 | (9 DIDs carry the analogous key, so the path is real) |
-| 5 | MySQL `<tenant>.ring_groups` | `forward_call_actions.call_handling.failover`, `.operational_hours.*` | 0 of 44 | **2** |
+| 5 | MySQL `<tenant>.ring_groups` | `forward_call_actions.call_handling.failover`, `.operational_hours.*` | 0 of 44, both runs | **2** |
 | 6 | Mongo `queues` | `settings.operational_hours.*`, `settings.ring_strategy.max_wait_time.after_max_wait_time` | **1** of 193 | `ring_strategy` present on 190 |
 | 7 | *(future)* any of the above | `routing_options.{open,closed}.{menu,fallback}` — the C13 shape | 0 | C13 is **not deployed** |
 
-`JSON_SEARCH` over the whole `forward_call_actions` blob also returns **4**, so
-there is no fifth path on a number hiding somewhere not named above.
-`call_handling.closed_hours` and `call_handling.failover` do not exist on a
-single live number row.
+Row 3 is worth reading twice. `JSON_SEARCH` for `QUEUE` over `generic_keys` in
+all 83 tenants returned 0; so did a raw `LOWER(generic_keys) LIKE '%queue%'`
+and `generic_keys REGEXP '[0-9a-f]{24}'`. The same three searches over
+`ivr_option` returned **6**, so the searches work and the zero is real. The
+clean-up still empties that slot, because the path exists and nothing says it
+will stay empty — but no live row used it on 21 September.
+
+`JSON_SEARCH` over the whole `forward_call_actions` blob returned the same
+count as row 1 in each run, so there is no fifth path on a number hiding
+somewhere not named above. `call_handling.closed_hours` and
+`call_handling.failover` do not exist on a single live number row.
 
 **Two of the six live menu keys use the `"<queue id>~<skill id>"` form.** The
 switch splits on the first `~` (`split_menu_skill`,
@@ -57,27 +78,34 @@ uuids.** Nothing here writes one matcher for both.
 
 ## The damage is already done
 
-From `repair-report.sh`, run on 104.194.8.181 on 21 Sep 2026 at 10:56 UTC:
+**As measured by `repair-report.sh` on 104.194.8.181 on 21 September 2026 at
+10:56 UTC, and re-derived independently at 12:17 UTC the same day.** Run it
+again before quoting any of this; the seat counts in particular move every day.
+
+```bash
+ssh mcm-api-new 'bash -s' < backend-patches/default-api/d7-queue-delete-cleanup/repair-report.sh
+```
 
 | | dangling | resolving (the control) |
 |---|---|---|
-| Numbers → person | 0 | 36 |
+| Numbers → person | 0 | 36 at 10:56, 37 at 12:17 |
 | Numbers → menu | 0 | 4 |
 | Numbers → group | 0 | 1 |
-| Numbers → contact centre | 0 | 4 |
-| **Menu keys → contact centre** | **3** | **3** |
-| Group fallbacks → contact centre | 0 | 0 |
+| Numbers → contact centre | 0 | 4 at 10:56, 5 at 12:17 |
+| **Menu keys → contact centre** | **3** at both runs | **3** |
+| Group fallbacks → contact centre | 0 | 0 (see the control below) |
 | Contact centre → contact centre | 0 | 1 |
-| **Agent seats → contact centre** | **95** | 194 live queues |
+| **Agent seats → contact centre** | **95** at 10:56, **104** at 12:17 | 630 seats at 10:56, 644 at 12:17; 194 live queues at 10:56, 197 at 12:17 |
 
 Every zero above has a non-zero control beside it, so every zero is a real
 zero. The two that are not zero are this defect on live data:
 
 - **3 menu keys**, in `mcm_1785312032037` (1) and `mcm_1789463620315` (2), send
-  callers to contact centres that were deleted and never cleaned up.
-- **95 of 630 agent rows** carry a `queue_uuid` that is gone. That is
-  **membership, not routing**, and this fix deliberately does not touch it —
-  see *What is NOT done*.
+  callers to contact centres that were deleted and never cleaned up. The same
+  three, in the same two tenants, at both runs.
+- **Roughly one agent seat in six** carries a `queue_uuid` that is gone — 95 of
+  630 at 10:56, 104 of 644 at 12:17. That is **membership, not routing**, and
+  this fix deliberately does not touch it — see *What is NOT done*.
 
 The group-fallback row is 0 dangling and 0 resolving, which on its own proves
 nothing, so the report prints a control of the same shape on a kind that **is**
@@ -293,7 +321,8 @@ each because a builder should not answer them.
   any host. `SELECT` and `find` are the only things that touched 181.
 - **Not live-verified.** No queue has been deleted anywhere and no call has been
   placed.
-- **Queue MEMBERSHIP is not cleaned up.** Mongo `agents` (95 of 630 rows already
+- **Queue MEMBERSHIP is not cleaned up.** Mongo `agents` (95 of 630 rows at 10:56 UTC
+  on 21 September 2026, 104 of 644 at 12:17 — re-derive, do not quote; already
   orphaned), `tiers` and `members` (keyed on `extension@domain`, **not** the id,
   so a cascade keyed on `_id` would silently miss all 615) and
   `queue_last_agents` (145 rows). Those are seats, not routing. The repair

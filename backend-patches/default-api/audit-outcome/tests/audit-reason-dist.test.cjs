@@ -262,6 +262,75 @@ test('D2: a message repeating a submitted secret is dropped whole', async () => 
   assert.match(summary, /repeated a protected value/, summary);
 });
 
+/* N7, the 21 September re-audit's exact reproduction: the backstop walked only
+   the top level of the body, so a secret one level down survived a message that
+   neither quoted the field nor said "with value". */
+test('N7: a secret nested one level down is caught too', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {},
+    body: { email: 'sam@example.com', user: { pin: '4821' } },
+    baseUrl: '/user',
+  }, 422, { success: false, message: 'Code 4821 is not valid for this account.' });
+
+  const summary = recorded[0].event.summary;
+  assert.ok(!summary.includes('4821'), summary);
+  assert.match(summary, /repeated a protected value/, summary);
+});
+
+test('N7: a secret inside an array of objects is caught', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {},
+    body: { members: [{ extension: '701' }, { voicemail_pin: '553311' }] },
+    baseUrl: '/user',
+  }, 422, { success: false, message: 'The value 553311 is already taken.' });
+
+  const summary = recorded[0].event.summary;
+  assert.ok(!summary.includes('553311'), summary);
+  assert.match(summary, /repeated a protected value/, summary);
+});
+
+test('N7: everything under a protected key is protected, however deep', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {},
+    body: { credentials: { primary: { secret_word: 'orangutan' } } },
+    baseUrl: '/user',
+  }, 422, { success: false, message: 'orangutan cannot be used here.' });
+
+  const summary = recorded[0].event.summary;
+  assert.ok(!summary.includes('orangutan'), summary);
+});
+
+test('N7 CONTROL: a non-secret nested value is still recorded', async () => {
+  recorded.length = 0;
+  const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);
+  await finishWith(middleware, {
+    method: 'POST',
+    auth: { company_uuid: 'company-1', uuid: 'actor-1', role: 'ADMIN' },
+    route: { path: '/add-member' },
+    params: {},
+    body: { user: { extension: '4821' } },
+    baseUrl: '/user',
+  }, 422, { success: false, message: 'Extension 4821 is not valid for this account.' });
+
+  assert.match(recorded[0].event.summary, /Extension 4821 is not valid for this account\./,
+    'the walk must not treat every nested value as a secret');
+});
+
 test('D2: an ordinary guard refusal is still recorded in full', async () => {
   recorded.length = 0;
   const middleware = AuditTrail.AuditTrail(AuditTrail.PEOPLE_RULES);

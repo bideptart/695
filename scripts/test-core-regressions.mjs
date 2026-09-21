@@ -252,6 +252,10 @@ try {
      loss to happen, C14 requires "Billing Admin" to stay accepted. */
   run(process.execPath, [join(root, 'backend-patches/default-api/c7-delete-keeps-routing/tests/c7-delete-keeps-routing-test.cjs')]);
   run(process.execPath, [join(root, 'backend-patches/default-api/c14-reserved-role-names/tests/c14-reserved-role-names-test.cjs')]);
+  /* N4. The website module, the server source and the file the dist patcher
+     installs, driven from ONE shared vector file. Two hand-copied lists could
+     not see each other drift; this one loads all three sides at once. */
+  run(process.execPath, [join(root, 'tests/reserved-role-names-parity-test.cjs')]);
   run(process.execPath, [join(root, 'backend-patches/default-api/d6-menu-delete-keeps-routing/tests/d6-menu-delete-keeps-routing-test.cjs')]);
   /* D7 is the opposite defect: a delete that cleaned up nothing. Its control
      runs the pre-fix method and requires the dangling reference to survive. */
