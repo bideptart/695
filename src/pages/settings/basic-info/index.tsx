@@ -8,8 +8,9 @@ import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-di
 import { basicInitialState } from '@/pages/admin-settings/constants';
 import ProfileForm, { JOB_TITLE_MAX } from './profile-form';
 import '@/components/mcm/mcm-page.css';
-import { userProfileUpdate } from '@/services/api';
+import { getUserDetails, userProfileUpdate } from '@/services/api';
 import { accountLoadState, accountSaveGate } from '@/lib/account-record-save';
+import { STALE_UNCHECKED_REASON } from '@/lib/account-section-isolation';
 import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -220,12 +221,31 @@ const BasicInfoSettings = () => {
     const uploadedProfile = watch('profile');
     const photoChanged = !!uploadedProfile || isImageRemoved;
 
-    const legacyPayload = buildProfileUpdatePayload({
-      userInfoData,
-      basic,
-      uploadedProfile,
-      isImageRemoved,
-    });
+    /* MA-5. buildProfileUpdatePayload reads call_forwarding, greetings and
+       settings off the record and writes them straight back — correct, and
+       correct only if that record is CURRENT. `/api/user/update` replaces the
+       whole row, so a copy loaded ten minutes ago puts ten minutes of somebody
+       else's changes back: a voicemail PIN set on a phone, an admin's
+       international-calling switch, a greeting recorded in another tab. None of
+       it is deleted, so no erasure check fires.
+
+       The five-field endpoint below does not have this problem — it writes five
+       named columns — so only the legacy whole-record path is re-read, and only
+       when it is about to be used. A screen that cannot re-read does not send:
+       sending the stale copy anyway is exactly the fault. */
+    const freshRecord = async (): Promise<any> => {
+      const raw: any = await getUserDetails();
+      const record = raw?.data?.data?.result;
+      if (!record) throw new Error(STALE_UNCHECKED_REASON);
+      return record;
+    };
+    const buildLegacyPayload = async () =>
+      buildProfileUpdatePayload({
+        userInfoData: await freshRecord(),
+        basic,
+        uploadedProfile,
+        isImageRemoved,
+      });
 
     try {
       const outcome =
@@ -240,7 +260,7 @@ const BasicInfoSettings = () => {
       if (outcome.kind === 'saved') {
         if (photoChanged) {
           try {
-            await mutateProfileUpdate(legacyPayload);
+            await mutateProfileUpdate(await buildLegacyPayload());
           } catch {
             /* The five fields are already on the record; say what did and did
                not happen rather than reporting the whole save as failed. The
@@ -256,7 +276,7 @@ const BasicInfoSettings = () => {
         return;
       }
 
-      const legacy: any = await mutateProfileUpdate(legacyPayload);
+      const legacy: any = await mutateProfileUpdate(await buildLegacyPayload());
       /* sendSuccess puts the text at data.data.message; the older shape had it
          one level up. Read both so the toast is the server's own words. */
       afterSave(

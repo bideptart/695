@@ -1,0 +1,1429 @@
+{
+ "_source": "/var/www/prod/default-api/dist/routers/**/*.js on 181 (104.194.8.181, reliablesite), read-only, 21 September 2026. Argument-level parse: the mode is read from the SECOND argument of the RequirePermission call, never from the line. Comments stripped; siteRoute.candidate.js excluded (app.js does not require it). routers/TenantRouter/** included, resolved through tenantRoute's .use().",
+ "_unit": "One row per ROUTE x GUARD pair, not per RequirePermission call. A guard assigned to a const and reused (tenantReportSchedules' canReport, used on all 8 report-schedule routes) contributes one row per route it guards. Counting call sites instead would give a smaller number for the same facts.",
+ "_counts": {
+  "rows": 117,
+  "report": 90,
+  "enforce": 27,
+  "files": 21
+ },
+ "_line_grep_traps": [
+  "userRoute.js:38 mode:\"report\" is on the LINE but NOT inside the RequirePermission call"
+ ],
+ "rows": [
+  {
+   "file": "auditRoute.js",
+   "prefix": "/api/audit",
+   "method": "GET",
+   "path": "/timeline",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "phone_system_action.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "auditRoute.js",
+   "prefix": "/api/audit",
+   "method": "GET",
+   "path": "/log",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "phone_system_action.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "callQueueRoute.js",
+   "prefix": "/api/call-queue",
+   "method": "POST",
+   "path": "/save",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.access.QUEUE.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "callQueueRoute.js",
+   "prefix": "/api/call-queue",
+   "method": "DELETE",
+   "path": "/remove",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.access.QUEUE.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/list",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.view"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "DELETE",
+   "path": "/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/detail",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.view"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/change-state",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.pause"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/analytics",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.summary"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/call-script/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "DELETE",
+   "path": "/call-script/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/disposition/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/disposition/general-summary",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.summary"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/disposition/general-single-summary",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.summary"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/call-script/answers-report",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.summary"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "DELETE",
+   "path": "/disposition/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/template/campaign/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "DELETE",
+   "path": "/template/campaign/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/compliance/report",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.summary"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "campaignRoute.js",
+   "prefix": "/api/campaign",
+   "method": "POST",
+   "path": "/live/snapshot",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "campaign.action.summary"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "contactRoute.js",
+   "prefix": "/api/contact",
+   "method": "POST",
+   "path": "/group/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "contact.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "contactRoute.js",
+   "prefix": "/api/contact",
+   "method": "POST",
+   "path": "/group/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "contact.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "contactRoute.js",
+   "prefix": "/api/contact",
+   "method": "POST",
+   "path": "/bulk/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "contact.action.add"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "contactRoute.js",
+   "prefix": "/api/contact",
+   "method": "POST",
+   "path": "/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "contact.action.edit",
+    "contact.action.add"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "contactRoute.js",
+   "prefix": "/api/contact",
+   "method": "DELETE",
+   "path": "/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "contact.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/get-token",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/disconnect",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/espocrm/connect",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/odoo/connect",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/msteams/connect",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/msteams/disconnect",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/zoho/get-token",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/pipedrive/get-token",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "GET",
+   "path": "/monday/get-token",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "crmRoute.js",
+   "prefix": "/api/crm",
+   "method": "POST",
+   "path": "/settings",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "integration.action.action_performed"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/create-order",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.buy"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "DELETE",
+   "path": "/delete-did/:did_number",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.release"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/assign-number",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/assign-did/:uuid",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/remove-assign-did",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/remove-forward-call-actions",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/assign-to-ivr",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "GET",
+   "path": "/release-forwarding/:did_number",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/undo-release/:uuid",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.release"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "POST",
+   "path": "/call-forwarding",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "didRoute.js",
+   "prefix": "/api/did",
+   "method": "PATCH",
+   "path": "/:uuid",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.access.VIRTUAL_NUMBER.action.update_forwarding"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "faxRoute.js",
+   "prefix": "/api/fax",
+   "method": "POST",
+   "path": "/send",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "messages.action.send_fax"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "faxRoute.js",
+   "prefix": "/api/fax",
+   "method": "POST",
+   "path": "/reserve-did-number",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.action.buy"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "faxRoute.js",
+   "prefix": "/api/fax",
+   "method": "POST",
+   "path": "/buy-did-numbers",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "virtual_numbers.action.buy"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "mediaRoute.js",
+   "prefix": "/api/media",
+   "method": "GET",
+   "path": "/:uuid/:type/:file_name",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call_recording_listen"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "omniRoute.js",
+   "prefix": "/api/omni",
+   "method": "POST",
+   "path": "/connect",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.add_team"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "omniRoute.js",
+   "prefix": "/api/omni",
+   "method": "POST",
+   "path": "/instagram/messages",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.send"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "omniRoute.js",
+   "prefix": "/api/omni",
+   "method": "POST",
+   "path": "/system-token/generate",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.add_team"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "omniRoute.js",
+   "prefix": "/api/omni",
+   "method": "POST",
+   "path": "/system-token/refresh",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.add_team"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "omniRoute.js",
+   "prefix": "/api/omni",
+   "method": "POST",
+   "path": "/change-status",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "omniRoute.js",
+   "prefix": "/api/omni",
+   "method": "DELETE",
+   "path": "/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "paymentRoute.js",
+   "prefix": "/api/payment",
+   "method": "?",
+   "path": "?",
+   "auth": false,
+   "admin": false,
+   "keys": [
+    "billing.action.renew_plan"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "paymentRoute.js",
+   "prefix": "/api/payment",
+   "method": "POST",
+   "path": "/upgrade-trial-plan",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "billing.action.change_plan"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "planRoute.js",
+   "prefix": "/api/plan",
+   "method": "POST",
+   "path": "/change/request",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "billing.action.change_plan"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "planRoute.js",
+   "prefix": "/api/plan",
+   "method": "GET",
+   "path": "/cancel/request/:uuid",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "billing.action.cancel_plan"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "planRoute.js",
+   "prefix": "/api/plan",
+   "method": "POST",
+   "path": "/buy-extra-storage",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "billing.action.change_plan"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/list",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "account_setting.access.USER.action.view"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/credentials",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.view"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/add",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.add"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/bulk-add",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.add"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/update",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/rotate-secret",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/resync",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "sipDeviceRoute.js",
+   "prefix": "/api/desk-phones",
+   "method": "POST",
+   "path": "/remove",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.delete"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/upsert/:uuid?",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "account_setting.access.SITE.action.edit",
+    "account_setting.access.SITE.action.add"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "DELETE",
+   "path": "/delete/:uuid",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "account_setting.access.SITE.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/catalog",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.SITE.action.view"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/effective/user/:uuid",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.view"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/company",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.SITE.action.view"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/propagation",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.SITE.action.view"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/save/:site_uuid",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.SITE.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/bulk/preview",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.SITE.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/bulk",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.SITE.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/voicemail-pin/adoption",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.view"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/voicemail-pin/save",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.SITE.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "siteRoute.js",
+   "prefix": "/api/site",
+   "method": "POST",
+   "path": "/policy/voicemail-pin/remind",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "POST",
+   "path": "/sms/send",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "messages.action.send_message"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "POST",
+   "path": "/sms/send-omni",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.send"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "DELETE",
+   "path": "/sms/delete-history",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "messages.action.send_message"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "POST",
+   "path": "/meeting/save",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "video.action.create"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "POST",
+   "path": "/meeting/send-invite",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "video.action.invite"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "DELETE",
+   "path": "/meeting/:meetingId",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "video.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "POST",
+   "path": "/meeting/record",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "video.access.RECORDING"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "smsV1Route.js",
+   "prefix": "/api/v1",
+   "method": "POST",
+   "path": "/omni/setting/save",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "omni_channel.action.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "tenantRoute.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/greeting/create",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "settings.action.greeting.add"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "tenantRoute.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/greeting/update",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "settings.action.greeting.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "tenantRoute.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/greeting/upload-v2",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "settings.action.greeting.add"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "tenantRoute.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/greeting/voice-upload-base64",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "settings.action.greeting.add"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "tenantRoute.js",
+   "prefix": "/api/tenant",
+   "method": "DELETE",
+   "path": "/greeting/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "settings.action.greeting.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "tenantRoute.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/ivr/upsert",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "tenantRoute.js",
+   "prefix": "/api/tenant",
+   "method": "DELETE",
+   "path": "/ivr/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "userRoute.js",
+   "prefix": "/api/user",
+   "method": "POST",
+   "path": "/list",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "account_setting.access.USER.action.view"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "userRoute.js",
+   "prefix": "/api/user",
+   "method": "DELETE",
+   "path": "/delete/:uuid",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.delete"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "userRoute.js",
+   "prefix": "/api/user",
+   "method": "POST",
+   "path": "/add-member",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.add"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "userRoute.js",
+   "prefix": "/api/user",
+   "method": "POST",
+   "path": "/update/:uuid?",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "account_setting.access.USER.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "userRoute.js",
+   "prefix": "/api/user",
+   "method": "POST",
+   "path": "/assign-role-bulk-users",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "account_setting.access.USER.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "TenantRouter/tenantCallHandling.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/call-handling/template/upsert/:uuid?",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "TenantRouter/tenantCallHandling.js",
+   "prefix": "/api/tenant",
+   "method": "DELETE",
+   "path": "/call-handling/template/delete/:uuid",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "TenantRouter/tenantCompanySettings.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/user/company-settings/save",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "TenantRouter/tenantDepartment.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/department/upsert/:uuid?",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.action.add/.edit"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "TenantRouter/tenantDepartment.js",
+   "prefix": "/api/tenant",
+   "method": "DELETE",
+   "path": "/department/delete/:uuid",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "phone_system_action.action.delete"
+   ],
+   "mode": "report"
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/types",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/list",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/get",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/create",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/update",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/toggle",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/delete",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantReportSchedules.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/report/schedules/run-now",
+   "auth": true,
+   "admin": false,
+   "keys": [
+    "reports.action.call"
+   ],
+   "mode": "enforce",
+   "shared_guard": true
+  },
+  {
+   "file": "TenantRouter/tenantUserTemplate.js",
+   "prefix": "/api/tenant",
+   "method": "POST",
+   "path": "/user/template/upsert/:uuid?",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "phone_system_action.action.edit"
+   ],
+   "mode": "enforce"
+  },
+  {
+   "file": "TenantRouter/tenantUserTemplate.js",
+   "prefix": "/api/tenant",
+   "method": "DELETE",
+   "path": "/user/template/delete/:uuid",
+   "auth": true,
+   "admin": true,
+   "keys": [
+    "phone_system_action.action.edit"
+   ],
+   "mode": "enforce"
+  }
+ ]
+}

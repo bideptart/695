@@ -7,6 +7,8 @@ import {
 import { JitsiContextProvider } from '@/context/jitsi-context';
 import { lazy, type ReactElement } from 'react';
 import ProtectedRoute from './protected-route';
+import LegacyRedirect from './legacy-redirect';
+import { ACCOUNT_TREE_FALLBACK, ACCOUNT_URL_TWINS } from './account-url-tree';
 import { SocketEventsProvider } from '@/context/socket-events-context';
 import { QUEUE_TYPE } from '@/pages/monitoring/constants';
 import VideoSection from '@/pages/meetings/video-section';
@@ -1800,55 +1802,26 @@ export const router = createBrowserRouter([
 
       {
         path: 'settings',
-        /* These screens are the same components rendered under
-           `/admin-settings/account`, which is where the navigation points and
-           where they sit inside the Admin shell. Two live URLs for one screen
-           meant Video existed only here and so had no navigation at all, and a
-           person following an old link landed outside the shell they had just
-           been in. Redirected rather than deleted: these paths are bookmarked
-           and are linked from support articles. */
+        /* The old tree. Every path here is the same screen as one under
+           `/admin-settings/account`, which is the tree the navigation, the
+           prefetcher, the global search and `ACCOUNT_PAGES` all point at, and
+           the one that renders inside the Admin shell. The table and the
+           reasoning are in `router/account-url-tree.ts`; this loop is only the
+           wiring, so a screen cannot be added to one tree and forgotten in the
+           other.
+
+           `LegacyRedirect` rather than `Navigate`: a plain Navigate to a fixed
+           string drops `?tab=…` and `#…`, and old links are exactly the ones
+           that carry them. */
         children: [
-          { index: true, element: <Navigate to="/admin-settings/account/profile" replace /> },
-          {
-            path: 'basic-info',
-            element: <Navigate to="/admin-settings/account/profile" replace />,
-          },
-          {
-            path: 'general',
-            element: <Navigate to="/admin-settings/account/preferences" replace />,
-          },
-          { path: 'video', element: <Navigate to="/admin-settings/account/video" replace /> },
-          { path: 'phone', element: <Navigate to="/admin-settings/account/phone" replace /> },
-          {
-            path: 'notification',
-            element: <Navigate to="/admin-settings/account/notifications" replace />,
-          },
-          {
-            path: 'greetings',
-            element: <Navigate to="/admin-settings/account/greetings" replace />,
-          },
-          {
-            path: 'media',
-            children: [
-              { index: true, element: <Navigate to="/admin-settings/account/media" replace /> },
-              {
-                path: 'type-greeting',
-                element: <Navigate to="/admin-settings/account/media/greetings" replace />,
-              },
-              {
-                path: 'type-prompt',
-                element: <Navigate to="/admin-settings/account/media/prompts" replace />,
-              },
-              {
-                path: 'type-voicemail',
-                element: <Navigate to="/admin-settings/account/media/voicemail" replace />,
-              },
-            ],
-          },
-          {
-            path: 'security',
-            element: <Navigate to="/admin-settings/account/security" replace />,
-          },
+          { index: true, element: <LegacyRedirect to={ACCOUNT_TREE_FALLBACK} /> },
+          ...ACCOUNT_URL_TWINS.map(({ legacy, target }) => ({
+            path: legacy,
+            element: <LegacyRedirect to={target} />,
+          })),
+          /* Anything under /settings nobody listed. It used to fall through to
+             "not found", outside the shell, with no navigation to leave by. */
+          { path: '*', element: <LegacyRedirect to={ACCOUNT_TREE_FALLBACK} /> },
         ],
       },
       {

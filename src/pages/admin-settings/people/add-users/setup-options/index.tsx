@@ -5,6 +5,7 @@ import { useFormContext } from 'react-hook-form';
 import OrderSummary from '../order-summary';
 import PaymentScreen from '@/components/payment';
 import { KeyRound, Mail, Users } from 'lucide-react';
+import { INVITE_RESEND_WHERE } from '@/lib/server-enforcement-truth';
 
 /* The three ways somebody can end up with a password, as cards rather than a
    bare radio list. Each one is a decision about what the new person receives,
@@ -20,11 +21,19 @@ const PASSWORD_OPTIONS = [
     blurb:
       /* "3 days" is not a guess: default-api's helpers/inviteToken.ts has
          INVITE_TTL_HOURS = 72, in source and in the deployed build. If that
-         constant ever changes, this sentence has to change with it. */
-      /* PE-7: this used to promise "You can send it again from the People list."
-         There is no such button anywhere, so the sentence sent people looking
-         for one. It says what actually happens instead. */
-      'They get an e-mail with a link to choose their own password. The link works for 3 days. There is no button to send it again yet — if the link runs out, add them again or set a password for them here.',
+         constant ever changes, this sentence has to change with it.
+
+         PE-7. "from the People list" pointed at a screen with no such button
+         on it. There is one now, and this names the tab it is on rather than
+         the screen, so nobody searches the Active list for it. The words come
+         from lib/server-enforcement-truth.ts so the promise and the place
+         cannot drift apart.
+
+         Revoke is deliberately NOT promised here. The button exists on the
+         Pending tab and says for itself that it needs the next release; a
+         promise made on this screen would be read before anybody got as far as
+         seeing that. */
+      `They get an e-mail with a link to choose their own password, and stay Invited rather than Active until they follow it. The link works for 3 days. You can send it again from ${INVITE_RESEND_WHERE}`,
     tag: 'Recommended',
   },
   {

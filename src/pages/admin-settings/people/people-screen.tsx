@@ -58,6 +58,8 @@ import AssignCallerIdModal from './add-users/assign-caller-id-modal';
 import MultipleAssignNumber from './add-users/multiple-assign-number';
 import AddFaxLineDialog from '@/pages/directory/add-fax-line-dialog';
 import {
+  canChangeRole,
+  inviteBadgeText,
   LAST_SEEN_FILTERS,
   LastSeenFilter,
   lastSeenText,
@@ -66,6 +68,7 @@ import {
   personTab,
   PersonTab,
 } from '@/lib/people-screen';
+import { INVITE_REVOKE_LIVE, REVOKE_NOT_LIVE_NOTE, revokeInvite } from '@/lib/invite-revoke';
 
 type BulkAction = 'role' | 'suspend' | 'remove' | 'signout';
 
@@ -103,7 +106,7 @@ const PeopleScreen: FC = () => {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [multipleAssignUsers, setMultipleAssignUsers] = useState<any[]>([]);
   const [showMultipleAssignModal, setShowMultipleAssignModal] = useState(false);
-  const [confirm, setConfirm] = useState<{ kind: 'remove' | 'signout' | 'suspend'; row: PersonRow } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'remove' | 'signout' | 'suspend' | 'revoke'; row: PersonRow } | null>(null);
   const [addingFaxLine, setAddingFaxLine] = useState<any>(null);
   /* The Add people form (add-users/index.tsx) reports up whether it has
      anything typed - its own Cancel button already asks before discarding,
@@ -189,6 +192,15 @@ const PeopleScreen: FC = () => {
     onSuccess: () => { handleAlert({ type: 'success', text: 'Invite sent again.' }); invalidateAll(); },
     onError: (e: any) => handleAlert({ type: 'error', text: e?.response?.data?.message || 'Could not resend the invite.' }),
   });
+  /* Written now so that turning it on is one constant rather than a second
+     round of UI work. `revokeInvite` refuses while INVITE_REVOKE_LIVE is false,
+     and the button that would call it is disabled, so this never fires today.
+     See lib/invite-revoke.ts for what must be true of the live host first. */
+  const { mutate: doRevoke, isPending: isRevoking } = useMutation({
+    mutationFn: revokeInvite,
+    onSuccess: () => { handleAlert({ type: 'success', text: 'Invite taken back. That link no longer works.' }); setConfirm(null); invalidateAll(); },
+    onError: (e: any) => handleAlert({ type: 'error', text: e?.response?.data?.message || e?.message || 'Could not take that invite back.' }),
+  });
   const { mutate: doRemove, isPending: isRemoving } = useMutation({
     mutationFn: deleteMember,
     onSuccess: () => { handleAlert({ type: 'success', text: 'Removed. They can be restored for 72 hours.' }); setConfirm(null); invalidateAll(); invalidateNumberLists(queryClient); },
@@ -255,8 +267,16 @@ const PeopleScreen: FC = () => {
     setBulkBusy(true);
     let done = 0; const failed: string[] = [];
     if (bulkAction === 'role') {
-      try { await assignRoleBulkUsers({ role_uuid: bulkRole, users: selectedRows.map((r) => r.uuid) }); done = selectedRows.length; }
-      catch { failed.push(...selectedRows.map((r) => r.name)); }
+      /* The same rule as the row menu, applied before the request rather than
+         after it: a bulk call carrying one invited person used to take the
+         whole batch down with it, and the toast named everybody. */
+      const eligible = selectedRows.filter((r) => canChangeRole(r, invites).allowed);
+      const invited = selectedRows.filter((r) => !canChangeRole(r, invites).allowed);
+      failed.push(...invited.map((r) => `${r.name} (still invited)`));
+      if (eligible.length) {
+        try { await assignRoleBulkUsers({ role_uuid: bulkRole, users: eligible.map((r) => r.uuid) }); done = eligible.length; }
+        catch { failed.push(...eligible.map((r) => r.name)); }
+      }
     } else {
       for (const row of selectedRows) {
         try {
@@ -375,7 +395,23 @@ const PeopleScreen: FC = () => {
           </div>
         )}
 
-        <div className="px-3 pb-6">
+        {/* On screen, not only in the Revoke button's tooltip. A tooltip is not
+            a label: it needs a pointer, it is gone on a phone, and somebody
+            reading down the page never meets it. */}
+        {tab === 'pending' && !INVITE_REVOKE_LIVE && isAdministrator && (
+          <p
+            id="revoke-not-live"
+            className="mx-3 mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900"
+          >
+            {REVOKE_NOT_LIVE_NOTE}
+          </p>
+        )}
+
+        {/* The Pending tab now carries two buttons in its Actions column where
+            it carried one, and eight columns never fitted a phone anyway. The
+            table scrolls sideways inside this box rather than pushing the whole
+            page wider, which is what would otherwise happen at 375px. */}
+        <div className="px-3 pb-6 overflow-x-auto">
           {tab === 'removed' ? (
             <RemovedPeople canRestore={isAdministrator} />
           ) : tab === 'reserved' ? (
@@ -394,7 +430,7 @@ const PeopleScreen: FC = () => {
               <thead>
                 <tr className="text-left text-xs uppercase text-muted-foreground">
                   {isAdministrator && <th className="py-2 w-8"><input type="checkbox" aria-label="Select everyone shown" checked={visible.length > 0 && visible.every((r) => selected.has(r.uuid))} onChange={(e) => setSelected(e.target.checked ? new Set(visible.map((r) => r.uuid)) : new Set())} /></th>}
-                  <th className="py-2">Person</th><th>Role</th><th>Location</th><th>Ext</th>
+                  <th className="py-2 min-w-[11rem]">Person</th><th>Role</th><th>Location</th><th>Ext</th>
                   {tab === 'pending' ? <th>Invite expires</th> : <th>Last signed in</th>}
                   <th>Status</th><th className="text-right">Actions</th>
                 </tr>
@@ -406,6 +442,7 @@ const PeopleScreen: FC = () => {
                     const inv = invites.get(row.uuid);
                     const state = row.state ? PERSON_STATE_LABEL[row.state] : null;
                     const actionable = canActOn(row);
+                    const roleChange = canChangeRole(row, invites);
                     const opensUpward = rowIndex >= visible.length - 2;
                     return (
                       <tr key={row.uuid} className="border-t hover:bg-muted/40">
@@ -423,19 +460,62 @@ const PeopleScreen: FC = () => {
                           ? <td className="tabular-nums">{inv?.expired ? <span className="rounded-full bg-destructive/10 text-destructive px-2 py-0.5 text-xs">Expired {inv.expiresText}</span> : <span>{inv?.expiresText || '—'}</span>}</td>
                           : <td className="tabular-nums">{row.raw?.last_login_at ? lastSeenText(row.raw.last_login_at) : <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs">Never</span>}</td>}
                         <td>{tab === 'pending'
-                          ? <span className={`rounded-full px-2 py-0.5 text-xs ${inv?.expired ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{inv?.expired ? 'Expired' : 'Pending'}</span>
+                          /* PE-4. This said "Pending", which describes our
+                             database rather than what happened to the person.
+                             "Invited 3 Sep" says what was done and when, so an
+                             administrator can see at a glance who needs
+                             chasing. Wraps rather than truncates at 375px. */
+                          ? <span className={`inline-block rounded-full px-2 py-0.5 text-xs ${inv?.expired ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{inviteBadgeText(inv)}</span>
                           : state ? <span className={`rounded-full px-2 py-0.5 text-xs ${row.state === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : row.state === 'SUSPENDED' ? 'bg-red-100 text-red-800' : 'bg-muted'}`}>{state.label}</span> : '—'}</td>
                         <td className="text-right">
-                          <div className="inline-flex items-center gap-1">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1">
                             {tab === 'pending' && actionable && (
-                              <Button size="sm" variant="outline" disabled={isResending} onClick={() => doResend({ user_uuid: row.uuid })}>{inv?.expired ? 'Re-invite' : 'Resend'}</Button>
+                              <>
+                                <Button size="sm" variant="outline" disabled={isResending} onClick={() => doResend({ user_uuid: row.uuid })}>{inv?.expired ? 'Re-invite' : 'Resend'}</Button>
+                                {/* Drawn and disabled, with the reason on it.
+                                    The endpoint is built and not installed;
+                                    hiding the button would leave an
+                                    administrator who invited the wrong person
+                                    hunting for something that is not there,
+                                    and a live-looking button that does nothing
+                                    is worse than either. */}
+                                <CustomTooltip text={INVITE_REVOKE_LIVE ? 'Cancel this invite' : REVOKE_NOT_LIVE_NOTE}>
+                                  <span>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="text-destructive"
+                                      disabled={!INVITE_REVOKE_LIVE || isRevoking}
+                                      aria-describedby={INVITE_REVOKE_LIVE ? undefined : 'revoke-not-live'}
+                                      onClick={() => setConfirm({ kind: 'revoke', row })}
+                                    >
+                                      Revoke
+                                    </Button>
+                                  </span>
+                                </CustomTooltip>
+                              </>
                             )}
                             <CustomTooltip text="Edit"><button aria-label={`Edit ${row.name}`} className="p-1 rounded hover:bg-muted" onClick={() => openFor(row, 'updateForwarding')}><Pencil className="w-4 h-4" /></button></CustomTooltip>
                             {actionable && (
                               <details className="relative">
                                 <summary className="list-none cursor-pointer rounded border px-2 py-0.5 text-xs">More ▾</summary>
                                 <div className={`absolute right-0 z-10 w-56 rounded-md border bg-popover p-1 text-left shadow-md ${opensUpward ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
-                                  <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'changeRole')}>Change role</button>
+                                  {/* PE-4. A role is written into the account
+                                      the invited person is about to create, so
+                                      changing it now is a change that vanishes
+                                      when they accept. Disabled with the reason
+                                      under it rather than hidden — an absent
+                                      menu item teaches nobody anything. The
+                                      server refuses it too from the next
+                                      release (backend-patches/account-people-truth/, step `pending`). */}
+                                  {roleChange.allowed ? (
+                                    <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'changeRole')}>Change role</button>
+                                  ) : (
+                                    <div className="rounded px-2 py-1.5">
+                                      <span className="block text-muted-foreground">Change role</span>
+                                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{roleChange.reason}</span>
+                                    </div>
+                                  )}
                                   {virtualNumbersAccess?.assign_number && <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'assignUser')}>Assign a number</button>}
                                   {/* Fax attaches to a person, so it is bought from their row. Same
                                       permission as assigning a number: both hand this person a
@@ -509,16 +589,24 @@ const PeopleScreen: FC = () => {
         onClose={() => setAddingFaxLine(null)}
       />
       <AlertConfirm
-        apiLoading={isRemoving || isSuspending || isSigningOut}
-        onConfirm={() => { if (!confirm) return; if (confirm.kind === 'remove') doRemove(confirm.row.uuid); else if (confirm.kind === 'suspend') doSuspend(confirm.row.uuid); else doSignOut(confirm.row.uuid); }}
+        apiLoading={isRemoving || isSuspending || isSigningOut || isRevoking}
+        onConfirm={() => {
+          if (!confirm) return;
+          if (confirm.kind === 'remove') doRemove(confirm.row.uuid);
+          else if (confirm.kind === 'suspend') doSuspend(confirm.row.uuid);
+          else if (confirm.kind === 'revoke') doRevoke({ user_uuid: confirm.row.uuid });
+          else doSignOut(confirm.row.uuid);
+        }}
         open={Boolean(confirm)}
         setOpen={(v: boolean) => { if (!v) setConfirm(null); }}
-        headerText={confirm?.kind === 'remove' ? 'Remove this person' : confirm?.kind === 'suspend' ? 'Suspend this person' : 'Sign out everywhere'}
+        headerText={confirm?.kind === 'remove' ? 'Remove this person' : confirm?.kind === 'suspend' ? 'Suspend this person' : confirm?.kind === 'revoke' ? 'Take this invite back' : 'Sign out everywhere'}
         descriptionTextComp={confirm?.kind === 'remove'
           ? `${confirm.row.name} will be removed now and can be restored for 72 hours. Their number is freed and their extension leaves every routing rule.`
           : confirm?.kind === 'suspend'
             ? `${confirm.row.name} will be signed out on every device, logged out of every queue, and unable to sign in until reactivated.`
-            : `${confirm?.row.name} will be signed out on every device and app. They can sign in again straight away.`}
+            : confirm?.kind === 'revoke'
+              ? `${confirm.row.name}'s invite link will stop working. They stay on this list until you remove them, and you can invite them again at any time.`
+              : `${confirm?.row.name} will be signed out on every device and app. They can sign in again straight away.`}
       />
     </>
   );

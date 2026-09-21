@@ -15,6 +15,8 @@ import {
   buildAccountColumnSave,
 } from '@/lib/account-record-save';
 import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
+import { ChangedElsewhereNote } from '@/components/mcm/changed-elsewhere-note';
+import { useRebasedSave } from '@/hooks/use-rebased-save';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -87,44 +89,82 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
     currentVoicemailPin.length >= companyPolicy.voicemailPinMinimum &&
     currentVoicemailPin.length <= 10;
 
-  const { mutate: mutateGeneralSettings, isPending: PendingGeneralSettings } = useMutation({
-    mutationFn: updateUserSettings,
-    onSuccess: () => {
-      handleAlert({
-        text: 'General Settings updated successfully!',
-        type: 'success',
-      });
-      invalidateUserDetails(queryClient);
+  const [dismissedNote, setDismissedNote] = useState(false);
+
+  /* MA-5. This screen's eight keys share the `settings` column with six more,
+     including `international_calling` — the one per-person key the switch
+     reads — and this page's own voicemail PIN, which the button below writes
+     separately. Both of those moved under an open Preferences tab and were put
+     back by the next Save. The record is re-read here, and only the keys the
+     person actually EDITED are taken from the form; owning a key is not the
+     same as having changed it. See lib/account-concurrency.ts. */
+  const {
+    save: saveSettings,
+    saving: PendingGeneralSettings,
+    changedElsewhere,
+  } = useRebasedSave({
+    page: 'preferences',
+    loaded: userInfoData,
+    send: updateUserSettings,
+    buildBody: (value, version) => ({
+      key: 'settings',
+      value,
+      ...(version ? { if_updated_at: version } : {}),
+    }),
+    onSaved: () => {
+      setDismissedNote(false);
+      invalidateGlobalUsersDirectory(queryClient);
+      handleAlert({ text: 'Preferences saved.', type: 'success' });
+    },
+    onRefused: (reason) => handleAlert({ text: reason, type: 'error' }),
+    queryClient,
+  });
+
+  /* The PIN writes the same column and needs the same re-read. No `onRefused`:
+     this control shows its refusal inside its own form and the component awaits
+     it, so the hook rejects rather than raising a toast — swallowing it here
+     would leave the field looking as though the PIN had been taken. */
+  const { save: savePinColumn } = useRebasedSave({
+    page: 'preferences',
+    loaded: userInfoData,
+    send: updateUserSettings,
+    buildBody: (value, version) => ({
+      key: 'settings',
+      value,
+      ...(version ? { if_updated_at: version } : {}),
+    }),
+    onSaved: () => {
       invalidateGlobalUsersDirectory(queryClient);
     },
+    queryClient,
   });
 
   const { mutateAsync: saveVoicemailPin, isPending: savingVoicemailPin } = useMutation({
-    mutationFn: (pin: string) => {
-      /* Setting a PIN also rewrites the whole `settings` column, so it is gated
+    mutationFn: async (pin: string) => {
+      /* Setting a PIN rewrites the whole `settings` column, so it is gated
          exactly like the main save. Without this, the one action on the page a
          person takes when something is wrong would be the one that wipes the
          rest of their settings. */
       const storedSettings = parseSettings(userInfoData?.settings);
+      const proposed = {
+        ...storedSettings,
+        voicemail_pin: {
+          ...parseSettings(storedSettings?.voicemail_pin),
+          value: pin,
+        },
+      };
       const built = buildAccountColumnSave({
         loaded: userInfoData,
         loadFailed,
         column: 'settings',
-        value: {
-          ...storedSettings,
-          voicemail_pin: {
-            ...parseSettings(storedSettings?.voicemail_pin),
-            value: pin,
-          },
-        },
+        value: proposed,
       });
-      if (!built.ok) return Promise.reject(new Error(built.reason));
-      return updateUserSettings(built.payload);
+      if (!built.ok) throw new Error(built.reason);
+      await savePinColumn(proposed);
     },
     onSuccess: () => {
-      handleAlert({ text: 'Voicemail PIN updated successfully.', type: 'success' });
+      handleAlert({ text: 'Voicemail PIN updated.', type: 'success' });
       invalidateUserDetails(queryClient);
-      invalidateGlobalUsersDirectory(queryClient);
     },
   });
 
@@ -140,17 +180,24 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
        at all when that stored record really arrived: laying the form over an
        empty record is how a person's voicemail PIN and international-calling
        rule get written away. */
+    const proposed = buildPreferencesPayload(
+      parseSettings(userInfoData?.settings),
+      watch('settings'),
+    );
     const built = buildAccountColumnSave({
       loaded: userInfoData,
       loadFailed,
       column: 'settings',
-      value: buildPreferencesPayload(parseSettings(userInfoData?.settings), watch('settings')),
+      value: proposed,
     });
     if (!built.ok) {
       handleAlert({ text: built.reason, type: 'error' });
       return;
     }
-    mutateGeneralSettings(built.payload);
+    /* The payload builder still runs, unchanged and still tested — it knows
+       this form's eight keys and how to shape them. What changed is where the
+       OTHER six come from: the fresh record, not the one this tab loaded. */
+    void saveSettings(proposed);
   };
 
   useEffect(() => {
@@ -268,6 +315,10 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     personal copies remain deferred. */}
                 <div className="mb-3 flex flex-col gap-2">
                   <SaveBlockedNote reason={gate.reason} show={loadFailed} />
+                  <ChangedElsewhereNote
+                    keys={dismissedNote ? [] : changedElsewhere}
+                    onDismiss={() => setDismissedNote(true)}
+                  />
                   <LiveNote title="Business Hours and Display Number: Active">
                     Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
                     display number you pick here is shown on calls you make, unless your company has

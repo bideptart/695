@@ -18,10 +18,13 @@
  * group's members instead.
  *
  * The scope is saved on the person's own record through POST /api/person/scope/:uuid
- * and the server enforces the EFFECTIVE scope on every request that acts on a
- * person (remove, edit, change role, restore, suspend, reactivate): a request
- * outside the caller's scope is refused. Lists and reports do not filter by
- * scope yet, so an administrator still sees everybody. The card says exactly that.
+ * and the server reads the EFFECTIVE scope on every request that acts on a
+ * person (remove, edit, change role, restore, suspend, reactivate). What it
+ * does with the answer is a second, separate switch, and on 181 that switch is
+ * set to record rather than to stop anybody — so this page used to overstate
+ * its own guard. The card's sentence is `ADMIN_SCOPE_RECORDED_NOTE` in
+ * `lib/server-enforcement-truth.ts`, which carries the measurement, the date
+ * and why a flat claim in either direction would go stale silently.
  *
  * The rules — who may set a scope, what a valid one is — are in
  * `lib/admin-scope.ts`, the same rules the server applies. This file is only the
@@ -40,6 +43,7 @@ import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { handleAlert } from '@/lib/utils';
+import { ADMIN_SCOPE_RECORDED_NOTE } from '@/lib/server-enforcement-truth';
 import { useUser } from '@/hooks/use-user';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { getDepartmentList, getPersonScopes, getUserList, setPersonScope, siteList } from '@/services/api';
@@ -349,19 +353,12 @@ const AdminScopePage = () => {
                   ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
                   : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
               }
+              /* PE-7. This card said "a request outside somebody's scope is
+                 refused". On 181 the refusal switch is set to record, so it
+                 was not. The measurement, and why every sentence about it
+                 carries its date, are in lib/server-enforcement-truth.ts. */
               status="coming-soon"
-              note={
-                <>
-                  <strong>Set here, and not yet enforced on the live server.</strong> The check is
-                  installed and it runs, but it is switched to watch-only: when somebody acts
-                  outside their scope the server writes down that it would have refused, and lets
-                  the request through. Measured on the live API server on 21 September 2026 — the
-                  setting is <code>ADMIN_SCOPE_ENFORCE=report</code>, and in the whole log the check
-                  has decided to refuse exactly once, and did not. Scopes you save now are stored,
-                  and start being obeyed the moment that switch is turned on. Lists and reports do
-                  not narrow by scope either way. The account owner always covers every office.
-                </>
-              }
+              note={ADMIN_SCOPE_RECORDED_NOTE}
             >
               {!me.role || (me.role !== 'ADMIN' && me.role !== 'MANAGER') ? (
                 <SettingRow

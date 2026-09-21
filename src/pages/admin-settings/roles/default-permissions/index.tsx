@@ -18,9 +18,14 @@
  * Two things it is careful to be honest about, because an administrator who
  * believes otherwise would find out the wrong way:
  *
- *   Permissions decide what the app puts on screen. The platform does not check
- *   them when it answers a request, so a tighter role is a tidier product, not a
- *   locked one. The card says so.
+ *   How far a permission really reaches. This page used to deny the server
+ *   check outright — the exact wording is kept as `WITHDRAWN_APP_ONLY_CLAIM` in
+ *   `lib/server-enforcement-truth.ts`, in one place so a search for it finds
+ *   the correction rather than a copy. The server does check, for fifty-one
+ *   keys, and saying otherwise made a tighter role look like decoration. The
+ *   card's sentence now comes from that same module, measured on the live host
+ *   and dated, because both of these are server settings that can move without
+ *   a website release.
  *
  *   A permission applies to the whole company. There is no column saying which
  *   office or team somebody looks after, so "manager" here means the routing of
@@ -35,6 +40,7 @@ import { KeyRound, LayoutTemplate, ShieldCheck, UserPlus } from 'lucide-react';
 import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
+import { PERMISSIONS_ARE_CHECKED_NOTE } from '@/lib/server-enforcement-truth';
 import { Button } from '@/components/ui/button';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
@@ -373,12 +379,13 @@ const DefaultPermissionsPage = () => {
               title="What each kind of person should get"
               icon={<ShieldCheck className="h-4 w-4" />}
               description="Six kinds of person, worked out from your plan. Each one lists what it is given and what is deliberately held back, with the reason."
-              status="app-only"
+              status="active"
               note={
                 <>
-                  There is no setting yet for which office or team somebody looks after, so a
+                  {PERMISSIONS_ARE_CHECKED_NOTE} A permission still applies to the whole company:
+                  there is no column here for which office or team somebody looks after, so a
                   manager&rsquo;s permissions reach every team. Admin scope, next door, is where
-                  that will live.
+                  that half lives.
                 </>
               }
             >
