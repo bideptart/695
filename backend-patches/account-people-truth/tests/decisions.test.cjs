@@ -32,6 +32,11 @@ const throwingModel = new Proxy({}, {
   },
 });
 
+/* Everything the audit recorder was handed, so its SHAPE can be asserted
+   without a database. PE-4-b: a typo in an action name or an entity is
+   invisible until somebody reads the log a year later. */
+const AUDIT_CALLS = [];
+
 const loadDistFile = (relative) => {
   const path = join(__dirname, '..', 'default-api', 'dist', relative);
   const source = readFileSync(path, 'utf8');
@@ -44,6 +49,12 @@ const loadDistFile = (relative) => {
       }
       return { default: { ensureTable: () => { throw new Error('no database here'); } }, UserInviteError };
     }
+    if (name.endsWith('/AuditLogService')) {
+      return { default: { record: (actor, event) => { AUDIT_CALLS.push({ actor, event }); return Promise.resolve(); } } };
+    }
+    if (name.endsWith('/CommonHelper')) {
+      return { default: { getClientIp: () => Promise.resolve('203.0.113.9') } };
+    }
     throw new Error(`unexpected require in ${relative}: ${name}`);
   };
   const module = { exports: {} };
@@ -54,7 +65,7 @@ const loadDistFile = (relative) => {
   return module.exports;
 };
 
-const { decideRevoke } = loadDistFile('services/inviteRevoke.js');
+const { decideRevoke, auditEventFor } = loadDistFile('services/inviteRevoke.js');
 const { wouldChangeRole, targetsOf, REFUSAL } = loadDistFile('middlewares/PendingRoleGuard.js');
 const { sameVersion, versionSent, STALE_MESSAGE } = loadDistFile('middlewares/IfUpdatedAt.js');
 
@@ -188,6 +199,35 @@ const ok = (name, condition) => {
 
   ok('V.14 the refusal tells the person nothing was altered', STALE_MESSAGE.includes('Nothing was altered'));
   ok('V.15 and that the current version comes back with it', STALE_MESSAGE.includes('current version is included'));
+}
+
+/* ---- A · The audit line for a revoke (PE-4-b) ---------------------------- *
+ *
+ * Revoking takes somebody's access away before they ever had it, which is
+ * exactly the kind of thing an administrator is asked about later. The event is
+ * built by a pure function so its shape can be checked here rather than being
+ * discovered wrong when somebody reads the log.
+ */
+{
+  const took = auditEventFor({ uuid: 'p-1', email: 'sam@example.com', revoked: 2 });
+  is('A.1 the action sits in the people family, beside people.restore', took.action, 'people.invite.revoke');
+  is('A.2 the entity is the person', took.entity_type, 'person');
+  is('A.3 and it is their uuid, not their e-mail', took.entity_uuid, 'p-1');
+  ok('A.4 the summary says what happened in plain words', took.summary.includes('Took back the invite for sam@example.com'));
+  is('A.5 and how many links stopped working', took.changes.invite_links_expired.to, 2);
+
+  /* A revoke that found nothing is still worth a line: "I tried" and "it was
+     already gone" are different facts from "it never happened". */
+  const nothing = auditEventFor({ uuid: 'p-2', email: 'kim@example.com', revoked: 0 });
+  is('A.6 a no-op revoke is still recorded', nothing.action, 'people.invite.revoke');
+  ok('A.7 and says there was no live link', nothing.summary.includes('there was no live link'));
+  is('A.8 with a count of zero rather than a missing count', nothing.changes.invite_links_expired.to, 0);
+
+  /* CONTROL: the two summaries must actually differ, or A.7 is passed by a
+     constant string. */
+  ok('A.9 CONTROL the two outcomes read differently', took.summary !== nothing.summary);
+  /* CONTROL: the action name is one a log reader can filter on. */
+  ok('A.10 CONTROL the action is prefixed people. so the audit filter finds it', took.action.startsWith('people.'));
 }
 
 console.log(`account-people-truth backend decisions: ${passed} passed, ${failed} failed`);

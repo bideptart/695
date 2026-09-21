@@ -23,6 +23,28 @@
  *   It does NOT:  work across companies. The person is looked up scoped to the
  *                 caller's company_uuid, exactly as resend does.
  *
+ * WHO MAY DO IT, AND WHERE IT IS WRITTEN DOWN (PE-4-b)
+ *
+ * The route carries `RequireInScope` as well as `RequireAdminRole`, exactly as
+ * `/api/user/restore/:uuid` does. Without it a Location admin could revoke an
+ * invite for somebody outside their offices — every other people verb is scoped
+ * and this one was not. The target uuid comes from the BODY here rather than
+ * the path, because that is where this route takes it; `RequireInScope` is
+ * given a reader for it and reads nothing else.
+ *
+ * Scope is on ADMIN_SCOPE_ENFORCE, which on 181 was `report` on 21 Sep 2026 —
+ * so today it writes down what it would have refused and lets it through, the
+ * same as every other scoped verb. The guard being absent and the guard being
+ * in report mode look identical from outside, which is why it is worth mounting
+ * now: when the switch moves, this route moves with the others instead of being
+ * found later.
+ *
+ * Every revoke is recorded through `AuditLogService` as `people.invite.revoke`,
+ * beside `people.restore` and `people.remove`. Taking somebody's access away
+ * before they ever had it is exactly the kind of thing an administrator is
+ * later asked about. `AuditLogService.record` never throws, so a logging
+ * failure cannot fail the revoke.
+ *
  * WHY EXPIRE RATHER THAN DELETE THE ROW
  *
  * The row is the audit trail: who invited whom, when, and whether they ever
@@ -47,12 +69,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeHandler = exports.revokeInvite = exports.decideRevoke = void 0;
+exports.revokeHandler = exports.recordRevoke = exports.auditEventFor = exports.revokeInvite = exports.decideRevoke = void 0;
 
 const sequelize_1 = require("sequelize");
 const User_1 = __importDefault(require("../models/User"));
 const UserInvite_1 = __importDefault(require("../models/UserInvite"));
 const UserInviteService_1 = require("./UserInviteService");
+const AuditLogService_1 = __importDefault(require("./AuditLogService"));
+const CommonHelper_1 = __importDefault(require("../helpers/CommonHelper"));
 
 /**
  * The decision, with no database in it.
@@ -117,9 +141,47 @@ const revokeInvite = (userUuid, caller) => __awaiter(void 0, void 0, void 0, fun
         },
     });
 
-    return { email: user.email, revoked: Number(changed) || 0 };
+    return { email: user.email, revoked: Number(changed) || 0, uuid: user.uuid };
 });
 exports.revokeInvite = revokeInvite;
+
+/**
+ * The audit line for a revoke.
+ *
+ * Separated from the handler so `tests/decisions.test.cjs` can assert the shape
+ * of what gets written without a database: the action name, the entity and the
+ * summary are the three things somebody reading the log a year later needs, and
+ * a typo in any of them is invisible until then.
+ */
+const auditEventFor = (result) => ({
+    action: "people.invite.revoke",
+    entity_type: "person",
+    entity_uuid: result.uuid,
+    summary: result.revoked > 0
+        ? `Took back the invite for ${result.email}`
+        : `Tried to take back the invite for ${result.email}; there was no live link`,
+    changes: { invite_links_expired: { from: null, to: result.revoked } },
+});
+exports.auditEventFor = auditEventFor;
+
+const recordRevoke = (req, auth, result) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b;
+    let clientIp = null;
+    try {
+        clientIp = yield CommonHelper_1.default.getClientIp(req);
+    }
+    catch (_c) {
+        clientIp = null;
+    }
+    yield AuditLogService_1.default.record({
+        company_uuid: auth.company_uuid,
+        actor_uuid: (_a = auth.uuid) !== null && _a !== void 0 ? _a : null,
+        actor_role: (_b = auth.role) !== null && _b !== void 0 ? _b : null,
+        acting_for_uuid: null,
+        client_ip: clientIp,
+    }, (0, exports.auditEventFor)(result));
+});
+exports.recordRevoke = recordRevoke;
 
 /**
  * The route handler.
@@ -151,6 +213,10 @@ const revokeHandler = (req, res) => __awaiter(void 0, void 0, void 0, function* 
             uuid: auth.uuid,
             company_uuid: auth.company_uuid,
         });
+        /* Written down beside people.restore and people.remove. Never throws,
+           and deliberately not awaited into the reply: an audit table that is
+           slow must not make revoke look broken. */
+        void (0, exports.recordRevoke)(req, auth, result);
         return res.status(200).json({
             success: 1,
             data: {

@@ -47,6 +47,8 @@ const src = (relative) => readFileSync(join(__dirname, '..', 'src', relative), '
 
 const router = src('router/index.tsx');
 const sidebar = src('pages/admin-settings/sidebar/index.tsx');
+/* The shared gate the row and the route both use. MA-3-a. */
+const gateSource = src('lib/feature-gate.ts');
 const legacyRedirect = src('router/legacy-redirect.tsx');
 const prefetch = src('router/route-prefetch.ts');
 
@@ -157,9 +159,18 @@ const ok = (name, condition) => {
   }
 
   /* Video's row must carry the same two gates its route carries, or the menu
-     offers a door that answers "no". */
-  ok('4.2 the Video row is gated on the plan feature', sidebar.includes('video?.IS_SHOW'));
-  ok('4.3 and on the person\'s permission', sidebar.includes('video?.action?.view'));
+     offers a door that answers "no" - or, as in MA-3-a, hides a door that
+     opens. It used to assert the two gate STRINGS were in the sidebar source,
+     which they were, read off the wrong object. The row now calls the shared
+     gate with the shared guard, so what is asserted is that it delegates and
+     that the guard carries both keys. tests/feature-gate-test.cjs drives the
+     real menu builder with an admin and a non-admin fixture. */
+  ok('4.2 the Video row delegates to the shared gate', sidebar.includes('passesFeatureGate'));
+  ok('4.3 with the guard the route shares', sidebar.includes("ACCOUNT_SCREEN_GUARDS['/admin-settings/account/video']"));
+  ok('4.2b the row no longer reads the plan gate off the role tree',
+    !sidebar.includes('features?.plan_features?.video?.IS_SHOW'));
+  ok('4.3b and the shared guard names both keys',
+    gateSource.includes("feature: 'video.IS_SHOW'") && gateSource.includes("permission: 'video.action.view'"));
   ok('4.4 the Video route carries the same plan gate', router.includes("feature: 'video.IS_SHOW'"));
   ok('4.5 and the same permission', router.includes("permission: 'video.action.view'"));
 

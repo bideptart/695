@@ -48,8 +48,11 @@ const {
 
 const {
   ADMIN_SCOPE_RECORDED_NOTE,
-  ENFORCED_PERMISSION_KEYS,
-  ENFORCED_PERMISSION_ROUTERS,
+  GUARD_ROWS_ENFORCE,
+  GUARD_ROWS_REPORT,
+  GUARD_ROWS_TOTAL,
+  WITHDRAWN_OVERSTATED_ENFORCEMENT_CLAIM,
+  permissionAreaRows,
   ENFORCEMENT_READ_ON,
   INVITE_RESEND_WHERE,
   PERMISSIONS_ARE_CHECKED_NOTE,
@@ -205,8 +208,27 @@ const invites = pendingInviteMap(PENDING_ROWS, NOW);
 
   ok('PE-7.6 both carry the measured sentence', capabilityMatrix.includes('PERMISSIONS_ARE_CHECKED_NOTE') && defaultPermissions.includes('PERMISSIONS_ARE_CHECKED_NOTE'));
   ok('PE-7.7 which says the server reads the same tree', PERMISSIONS_ARE_CHECKED_NOTE.includes('The server reads the same tree'));
-  ok('PE-7.8 names how many were being checked', PERMISSIONS_ARE_CHECKED_NOTE.includes(String(ENFORCED_PERMISSION_KEYS)));
-  ok('PE-7.9 and across how many areas', PERMISSIONS_ARE_CHECKED_NOTE.includes(String(ENFORCED_PERMISSION_ROUTERS)));
+
+  /* PE-7-a. The first correction overshot: it named seven areas as "being
+     checked" and five of them refuse nobody. The note is now BUILT from the
+     measured census rather than written, so what is asserted here is that it
+     leads with the limit and carries the real split. The per-area labels are
+     re-derived from the fixture in tests/server-enforcement-truth-test.cjs. */
+  ok('PE-7.8 it carries the measured split of guarded routes',
+    PERMISSIONS_ARE_CHECKED_NOTE.includes(String(GUARD_ROWS_TOTAL))
+    && PERMISSIONS_ARE_CHECKED_NOTE.includes(String(GUARD_ROWS_REPORT))
+    && PERMISSIONS_ARE_CHECKED_NOTE.includes(String(GUARD_ROWS_ENFORCE)));
+  ok('PE-7.8b and says most of it RECORDS rather than refuses',
+    PERMISSIONS_ARE_CHECKED_NOTE.includes('WRITE DOWN a refusal rather than make one'));
+  ok('PE-7.9 the withdrawn overstated claim is recorded, not rendered',
+    WITHDRAWN_OVERSTATED_ENFORCEMENT_CLAIM.includes('51 permissions across 22 areas')
+    && !PERMISSIONS_ARE_CHECKED_NOTE.includes('51 permissions across 22 areas'));
+  ok('PE-7.9b the five areas PE-7-a was raised over are not called refused', (() => {
+    const refused = permissionAreaRows().filter((r) => r.status === 'refused').map((r) => r.label);
+    return !['Numbers', 'Campaigns', 'Messaging and fax', 'Video', 'Billing'].some((a) => refused.includes(a));
+  })());
+  ok('PE-7.9c CONTROL something IS still refused, so 9b is not vacuous',
+    permissionAreaRows().some((r) => r.status === 'refused'));
 
   /* Admin scope said the opposite fault: it claimed a refusal that does not
      happen. ADMIN_SCOPE_ENFORCE=report on 181. */

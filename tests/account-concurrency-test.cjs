@@ -38,19 +38,29 @@
  */
 
 const {
+  BOOLEAN_KEYS,
   CONFLICT_GAVE_UP_MESSAGE,
   CONFLICT_RETRY_LIMIT,
   CHANGED_ELSEWHERE_MESSAGE,
   FIELD_LABELS,
+  OVERWROTE_MESSAGE,
   RECORD_VERSION_KEYS,
+  SET_PATHS,
+  VERSION_CAPABILITY_KEY,
   conflictVersionFrom,
   decideRetry,
   editedOwnedKeys,
+  isUnsupportedVersionField,
   isVersionConflict,
   labelForKey,
   listInWords,
+  meaningEqual,
+  mergeSet,
+  normaliseForCompare,
   planColumnSave,
   readRecordVersion,
+  sendableRecordVersion,
+  serverSupportsVersions,
 } = require('./account-concurrency.build.cjs');
 
 const {
@@ -185,8 +195,10 @@ const preferencesPayloadTheOldWay = (storedAtLoadTime, edit) => ({
 
 {
   is('5.1 one retry, and only one', CONFLICT_RETRY_LIMIT, 1);
-  is('5.2 first refusal retries', decideRetry({ response: { status: 409 } }, 1), { retry: true, message: null });
-  is('5.3 second refusal gives up with a sentence', decideRetry({ response: { status: 409 } }, 2), { retry: false, message: CONFLICT_GAVE_UP_MESSAGE });
+  /* The whole decision, not just `retry`: MA-5-c added dropVersion and reread,
+     and a 409 must keep its version and DO re-read. */
+  is('5.2 first refusal retries, keeps the version, re-reads', decideRetry({ response: { status: 409 } }, 1), { retry: true, message: null, dropVersion: false, reread: true });
+  is('5.3 second refusal gives up with a sentence', decideRetry({ response: { status: 409 } }, 2), { retry: false, message: CONFLICT_GAVE_UP_MESSAGE, dropVersion: false, reread: false });
   is('5.4 a key the screen owns and did not send is left as the server has it', planColumnSave({ loadedValue: { a: 1 }, freshValue: { a: 9 }, proposedValue: {}, owns: ['a'] }).value, { a: 9 });
 }
 
@@ -288,7 +300,7 @@ const preferencesPayloadTheOldWay = (storedAtLoadTime, edit) => ({
   is('8.3 400 is not', isVersionConflict({ response: { status: 400 } }), false);
   is('8.4 500 is not', isVersionConflict({ response: { status: 500 } }), false);
   is('8.5 a network error with no status is not', isVersionConflict(new Error('network')), false);
-  is('8.6 a non-conflict is handed back untouched', decideRetry({ response: { status: 500 } }, 1), { retry: false, message: null });
+  is('8.6 a non-conflict is handed back untouched', decideRetry({ response: { status: 500 } }, 1), { retry: false, message: null, dropVersion: false, reread: false });
 
   is('8.7 the server\'s version rides back on its 409', conflictVersionFrom({ response: { status: 409, data: { data: { result: { updated_at: '2026-09-21T10:00:00Z' } } } } }), '2026-09-21T10:00:00Z');
   is('8.8 a flatter envelope is read too', conflictVersionFrom({ response: { status: 409, data: { profile_version: 12 } } }), '12');
@@ -357,6 +369,277 @@ const preferencesPayloadTheOldWay = (storedAtLoadTime, edit) => ({
 
   /* The sentence with no fields still says the useful half. */
   ok('9.18 an empty field list still names the fault', CHANGED_ELSEWHERE_MESSAGE([]).includes('changed elsewhere'));
+}
+
+/* ---- 10 · The audit's adversarial cases (MA-5-a, MA-5-b, MA-5-c) --------- *
+ *
+ * Every case below FAILED against the code the auditor read. They are written
+ * as the audit wrote them, plus the three the brief added: a deliberate clear,
+ * two saves inside one second, and the two server states for `if_updated_at`.
+ */
+
+/* ---- 10.a MA-5-a: an array-valued key reordered ------------------------- */
+{
+  /* The audit's reproduction, exactly: an array-valued key this tab only
+     reordered. NOTE the live shape of international_calling is NOT a bare
+     array - on 181 it is an object whose `countries` is the array (§10.b).
+     This case is kept in the shape the audit used, against a key declared as a
+     bare-array set, because the MECHANISM is what is being tested. */
+  const OWNS = ['group_uuids'];
+  const loaded = { group_uuids: ['GB', 'US'] };
+  const fresh = { group_uuids: ['GB', 'US', 'IN'] };   // the other tab added IN
+  const proposed = { group_uuids: ['US', 'GB'] };      // this tab only reordered
+
+  const plan = planColumnSave({ loadedValue: loaded, freshValue: fresh, proposedValue: proposed, owns: OWNS });
+
+  ok('10.a1 a pure reorder is not counted as an edit', !plan.edited.includes('group_uuids'));
+  ok("10.a2 THE DEFECT: the other tab's added element survives", plan.value.group_uuids.includes('IN'));
+  is('10.a3 and both original members survive', plan.value.group_uuids.slice().sort(), ['GB', 'IN', 'US']);
+
+  /* Control: a REAL removal by this tab must still be honoured, or 10.a2 could
+     be passed by a function that ignores the proposal entirely. */
+  const removing = planColumnSave({
+    loadedValue: { group_uuids: ['GB', 'US'] },
+    freshValue: { group_uuids: ['GB', 'US', 'IN'] },
+    proposedValue: { group_uuids: ['GB'] },
+    owns: OWNS,
+  });
+  ok('10.a4 CONTROL this tab removing US still removes it', !removing.value.group_uuids.includes('US'));
+  ok("10.a5 CONTROL and the other tab's IN is still kept", removing.value.group_uuids.includes('IN'));
+
+  const bothAdd = planColumnSave({
+    loadedValue: { group_uuids: ['GB'] },
+    freshValue: { group_uuids: ['GB', 'IN'] },
+    proposedValue: { group_uuids: ['GB', 'FR'] },
+    owns: OWNS,
+  });
+  is('10.a6 two tabs each adding one keeps both', bothAdd.value.group_uuids.slice().sort(), ['FR', 'GB', 'IN']);
+  is('10.a7 a merged set is not reported as overwritten', bothAdd.overwritten, []);
+}
+
+/* ---- 10.b the LIVE shape: the set is one level down --------------------- */
+{
+  /* Measured on 181, 21 Sep 2026: international_calling is an OBJECT,
+     { allowed, countries: [], updated_at }, on 11 rows, and `countries` is the
+     ARRAY. A JSON_TABLE walk of every top-level key of settings,
+     notification_settings, call_forwarding and greetings looking for
+     JSON_TYPE='ARRAY' returned nothing at all; the same walk for 'OBJECT'
+     returned six keys at 4,169 rows each, so that zero is a real zero. */
+  const OWNS = ['international_calling'];
+  const loaded = { international_calling: { allowed: true, countries: ['GB', 'US'], updated_at: '2026-09-16' } };
+  const fresh = { international_calling: { allowed: true, countries: ['GB', 'US', 'IN'], updated_at: '2026-09-20' } };
+  const proposed = { international_calling: { allowed: true, countries: ['US', 'GB'], updated_at: '2026-09-16' } };
+
+  const plan = planColumnSave({ loadedValue: loaded, freshValue: fresh, proposedValue: proposed, owns: OWNS });
+  ok("10.b1 the nested set keeps the other tab's addition", plan.value.international_calling.countries.includes('IN'));
+  ok('10.b2 SET_PATHS declares the live path', SET_PATHS.has('international_calling.countries'));
+}
+
+/* ---- 10.c MA-5-b: a normalised, untouched key must not clobber ---------- */
+{
+  /* The audit's reproduction, exactly. */
+  const OWNS = ['transcription', 'dnd'];
+  const loaded = { transcription: 'true', dnd: false };   // stored as text on the row
+  const fresh = { transcription: 'false', dnd: false };   // the other tab turned it off
+  const proposed = { transcription: true, dnd: false };   // this tab never touched it
+
+  const plan = planColumnSave({ loadedValue: loaded, freshValue: fresh, proposedValue: proposed, owns: OWNS });
+
+  is('10.c1 THE DEFECT: a rehydrated "true" -> true is not an edit', plan.edited, []);
+  is("10.c2 and the other tab's real change survives", plan.value.transcription, 'false');
+  is('10.c3 nothing is claimed to have been overwritten', plan.overwritten, []);
+
+  /* Control: a REAL change to the same key must still be an edit and still win,
+     or 10.c1 could be passed by a function that never edits anything. */
+  const real = planColumnSave({
+    loadedValue: { transcription: 'true', dnd: false },
+    freshValue: { transcription: 'true', dnd: false },
+    proposedValue: { transcription: false, dnd: false },
+    owns: OWNS,
+  });
+  is('10.c4 CONTROL genuinely turning it off IS an edit', real.edited, ['transcription']);
+  is('10.c5 CONTROL and it is what gets sent', real.value.transcription, false);
+
+  ok('10.c6 "true" and true mean the same for a declared boolean key', meaningEqual('true', true, 'transcription'));
+  ok('10.c7 a PIN keeps its leading zero and is NOT numerically normalised', !meaningEqual('0123', 123, 'voicemail_pin'));
+  ok('10.c8 an undeclared key is compared exactly as before', !meaningEqual('true', true, 'some_other_key'));
+  ok('10.c9 CONTROL the declared boolean list is not empty', BOOLEAN_KEYS.size >= 2);
+}
+
+/* ---- 10.d WHEN BOTH CANNOT BE KEPT, SAY SO ------------------------------ */
+{
+  /* The case the old code could not report at all: two tabs, the SAME owned
+     scalar, different values. One has to lose. The person must be told which. */
+  const OWNS = ['voicemail_pin', 'transcription'];
+  const loaded = { voicemail_pin: { value: '1111' }, transcription: true };
+  const fresh = { voicemail_pin: { value: '2222' }, transcription: true };    // other tab
+  const proposed = { voicemail_pin: { value: '3333' }, transcription: true }; // this tab
+
+  const plan = planColumnSave({ loadedValue: loaded, freshValue: fresh, proposedValue: proposed, owns: OWNS });
+
+  is('10.d1 this tab still wins, as last writer', plan.value.voicemail_pin.value, '3333');
+  is('10.d2 THE DEFECT: the clobbered owned key is now reported', plan.overwritten, ['voicemail_pin']);
+  ok('10.d3 and it reaches changedElsewhere, which drives the sentence', plan.changedElsewhere.includes('voicemail_pin'));
+  ok('10.d4 the sentence names the field in plain words', OVERWROTE_MESSAGE(plan.overwritten).includes('your voicemail PIN'));
+  ok('10.d5 the sentence does NOT claim both were kept', !OVERWROTE_MESSAGE(plan.overwritten).includes('kept both'));
+
+  const quiet = planColumnSave({
+    loadedValue: { voicemail_pin: { value: '1111' }, transcription: true },
+    freshValue: { voicemail_pin: { value: '1111' }, transcription: true },
+    proposedValue: { voicemail_pin: { value: '3333' }, transcription: true },
+    owns: OWNS,
+  });
+  is('10.d6 CONTROL an uncontested edit reports nothing overwritten', quiet.overwritten, []);
+  is('10.d7 CONTROL and it is still sent', quiet.value.voicemail_pin.value, '3333');
+}
+
+/* ---- 10.e a deliberate clear: null is not absent ------------------------ */
+{
+  const OWNS = ['away', 'ringtone'];
+
+  const cleared = planColumnSave({
+    loadedValue: { away: { value: 'on' }, ringtone: 'classic' },
+    freshValue: { away: { value: 'on' }, ringtone: 'classic' },
+    proposedValue: { away: null, ringtone: 'classic' },
+    owns: OWNS,
+  });
+  is('10.e1 a null the person sent IS an edit', cleared.edited, ['away']);
+  is('10.e2 and it is sent as null, not dropped', cleared.value.away, null);
+
+  const silent = planColumnSave({
+    loadedValue: { away: { value: 'on' }, ringtone: 'classic' },
+    freshValue: { away: { value: 'on' }, ringtone: 'classic' },
+    proposedValue: { ringtone: 'classic' },
+    owns: OWNS,
+  });
+  is('10.e3 an absent key is NOT an edit', silent.edited, []);
+  is('10.e4 and the stored value is carried through untouched', silent.value.away, { value: 'on' });
+
+  const otherCleared = planColumnSave({
+    loadedValue: { away: { value: 'on' }, ringtone: 'classic' },
+    freshValue: { away: null, ringtone: 'classic' },
+    proposedValue: { ringtone: 'classic' },
+    owns: OWNS,
+  });
+  is('10.e5 a null the other tab wrote stays null', otherCleared.value.away, null);
+  is('10.e6 CONTROL a cleared key is still reported as edited', cleared.edited.length, 1);
+}
+
+/* ---- 10.f two saves inside one second ----------------------------------- */
+{
+  /* MEASURED on 181, 21 Sep 2026:
+   *   SHOW COLUMNS FROM users LIKE 'updated_at'      -> datetime, no fraction
+   *   SHOW COLUMNS FROM users LIKE 'profile_version' -> bigint unsigned, DEFAULT 1
+   *
+   * WHICH ONE THIS LANE USES, AND WHY. `updated_at`, compared to the second -
+   * and that genuinely cannot tell two writes inside one second apart. The
+   * honest consequence is that the SERVER check is not a lock and must never be
+   * called one. What actually protects a same-second race is the browser-side
+   * rebase, which needs no server at all, and that is what 10.f4-6 prove.
+   *
+   * `profile_version` is the RIGHT column - a monotonic counter beats a
+   * timestamp - and RECORD_VERSION_KEYS already PREFERS it, so the day anything
+   * bumps it on this path nothing here has to change. It is deliberately NOT
+   * returned by the patch today: nothing writes it on this path, so it would
+   * sit at 1 for ever, mask `updated_at` because it is preferred, and turn a
+   * weak check into no check at all while looking stronger. */
+  const OWNS = ['voicemail_pin', 'transcription'];
+  const SAME_SECOND = '2026-09-21T10:00:00.000Z';
+
+  ok('10.f1 profile_version is preferred when a build returns one', RECORD_VERSION_KEYS[0] === 'profile_version');
+  is('10.f2 a record carrying only updated_at still yields a version',
+    readRecordVersion({ updated_at: SAME_SECOND }), SAME_SECOND);
+  is('10.f3 a counter wins over a timestamp when both are there',
+    readRecordVersion({ updated_at: SAME_SECOND, profile_version: '7' }), '7');
+
+  const loaded = { voicemail_pin: { value: '1111' }, transcription: true };
+  const fresh = { voicemail_pin: { value: '9999' }, transcription: true };     // tab B, same second
+  const proposed = { voicemail_pin: { value: '1111' }, transcription: false }; // tab A
+
+  const plan = planColumnSave({ loadedValue: loaded, freshValue: fresh, proposedValue: proposed, owns: OWNS });
+  is("10.f4 tab B's PIN survives a same-second race", plan.value.voicemail_pin.value, '9999');
+  is("10.f5 and tab A's transcription change survives too", plan.value.transcription, false);
+  is('10.f6 nothing had to be overwritten, so nothing is claimed', plan.overwritten, []);
+}
+
+/* ---- 10.g MA-5-c: BOTH server states ------------------------------------ */
+{
+  /* STATE 1 - today's live build on 181. No capability flag. */
+  const TODAY = { uuid: 'u-1', user_info: { uuid: 'u-1' } };
+  ok("10.g1 today's build does not advertise versions", !serverSupportsVersions(TODAY));
+  is('10.g2 so nothing is sent, and the body is the one origin/main sends',
+    sendableRecordVersion(TODAY), null);
+
+  /* THE TRAP. A build with the attribute but NOT the capability - exactly what
+     applying the info edit alone would produce - must still send nothing. This
+     is the assertion that closes MA-5-c on the browser side. */
+  const HALF_PATCHED = { uuid: 'u-1', updated_at: '2026-09-21T10:00:00.000Z' };
+  is('10.g3 THE DEFECT: a version present without the capability is NOT sent',
+    sendableRecordVersion(HALF_PATCHED), null);
+  is('10.g4 CONTROL the version really is readable there, so g3 is not a false pass',
+    readRecordVersion(HALF_PATCHED), '2026-09-21T10:00:00.000Z');
+
+  /* STATE 2 - the fully patched build. */
+  const PATCHED = { uuid: 'u-1', updated_at: '2026-09-21T10:00:00.000Z', [VERSION_CAPABILITY_KEY]: true };
+  ok('10.g5 a patched build advertises versions', serverSupportsVersions(PATCHED));
+  is('10.g6 and the version is sent', sendableRecordVersion(PATCHED), '2026-09-21T10:00:00.000Z');
+
+  ok('10.g7 the flag is found inside user_info too',
+    serverSupportsVersions({ user_info: { [VERSION_CAPABILITY_KEY]: true }, updated_at: '2026-09-21T10:00:00.000Z' }));
+  ok('10.g8 a string "true" counts', serverSupportsVersions({ [VERSION_CAPABILITY_KEY]: 'true' }));
+  ok('10.g9 an explicit false does not', !serverSupportsVersions({ [VERSION_CAPABILITY_KEY]: false }));
+}
+
+/* ---- 10.h MA-5-c: the 422 the browser did not recognise ----------------- */
+{
+  /* middlewares/validator.js on 181 answers 422, not 400, and isVersionConflict
+     only ever knew 409 - so a missed validator edit surfaced as a generic error
+     toast and the save was silently lost. */
+  const the422 = { response: { status: 422, data: { message: '"if_updated_at" is not allowed' } } };
+  const other422 = { response: { status: 422, data: { message: '"key" must be one of: settings' } } };
+  const the409 = { response: { status: 409, data: { message: 'changed while you had it open' } } };
+  const the500 = { response: { status: 500, data: { message: 'boom' } } };
+
+  ok('10.h1 a 422 naming the field is recognised', isUnsupportedVersionField(the422));
+  ok('10.h2 CONTROL a 422 about something else is NOT', !isUnsupportedVersionField(other422));
+  ok('10.h3 CONTROL a 409 is not mistaken for it', !isUnsupportedVersionField(the409));
+  ok('10.h4 and a 409 is still a conflict', isVersionConflict(the409));
+  ok('10.h5 a 422 is NOT treated as a conflict', !isVersionConflict(the422));
+
+  const first = decideRetry(the422, 1);
+  ok('10.h6 the first 422 retries', first.retry);
+  ok('10.h7 and it drops the version', first.dropVersion);
+  ok('10.h8 and it does not re-read: nothing was written', !first.reread);
+  ok('10.h9 a second 422 gives up rather than looping', !decideRetry(the422, 2).retry);
+
+  const real = decideRetry(other422, 1);
+  ok('10.h10 CONTROL a real 422 is not retried', !real.retry);
+  is('10.h11 CONTROL and it is handed back with no message of ours', real.message, null);
+
+  const conflict = decideRetry(the409, 1);
+  ok('10.h12 a 409 still retries', conflict.retry);
+  ok('10.h13 and it DOES re-read', conflict.reread);
+  ok('10.h14 and it keeps the version', !conflict.dropVersion);
+  is('10.h15 a second 409 gives up and says so', decideRetry(the409, 2).message, CONFLICT_GAVE_UP_MESSAGE);
+  ok("10.h16 a 500 is somebody else's problem", !decideRetry(the500, 1).retry);
+  is('10.h17 CONTROL the retry limit is still one', CONFLICT_RETRY_LIMIT, 1);
+}
+
+/* ---- 10.i the set merge on its own -------------------------------------- */
+{
+  is('10.i1 nobody moved', mergeSet(['a'], ['a'], ['a']), ['a']);
+  is('10.i2 only I added', mergeSet(['a'], ['a'], ['a', 'b']), ['a', 'b']);
+  is('10.i3 only they added', mergeSet(['a'], ['a', 'c'], ['a']), ['a', 'c']);
+  is('10.i4 both added', mergeSet(['a'], ['a', 'c'], ['a', 'b']), ['a', 'c', 'b']);
+  is('10.i5 I removed, they added', mergeSet(['a', 'b'], ['a', 'b', 'c'], ['a']), ['a', 'c']);
+  is('10.i6 I reordered only', mergeSet(['a', 'b'], ['a', 'b', 'c'], ['b', 'a']), ['a', 'b', 'c']);
+  is('10.i7 both removed the same one', mergeSet(['a', 'b'], ['a'], ['a']), ['a']);
+  is('10.i8 a non-array is treated as empty rather than throwing', mergeSet(null, undefined, 'x'), []);
+  ok('10.i9 CONTROL the merge is not just "return fresh"',
+    JSON.stringify(mergeSet(['a'], ['a'], ['a', 'b'])) !== JSON.stringify(['a']));
+
+  is('10.i10 comparing a set ignores order', normaliseForCompare(['b', 'a'], 'group_uuids'), ['a', 'b']);
+  is('10.i11 but an undeclared array keeps its order', normaliseForCompare(['b', 'a'], 'not_a_set'), ['b', 'a']);
 }
 
 console.log(`account-concurrency: ${passed} passed, ${failed} failed`);

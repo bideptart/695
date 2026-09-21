@@ -17,7 +17,7 @@ Run a single step with `--only <name>`:
 
 | step | what | item |
 |---|---|---|
-| `revoke` | `POST /api/invite/revoke` | PE-4 |
+| `revoke` | `POST /api/invite/revoke`, scoped and audited | PE-4 |
 | `pending` | no role change while an invite is outstanding | PE-4 |
 | `version` | optional `if_updated_at` on the saving routes | MA-5 |
 | `pronouns` | `users.pronouns` in the people list | MA-6 |
@@ -53,7 +53,7 @@ MA-4 and belongs to another lane.) **No backend change was needed for MA-1.**
 
 | file | what it is |
 |---|---|
-| `dist/services/inviteRevoke.js` | the revoke decision, the write, and the route handler |
+| `dist/services/inviteRevoke.js` | the revoke decision, the write, the audit line and the route handler |
 | `dist/middlewares/PendingRoleGuard.js` | refuses a role change while an invite is outstanding |
 | `dist/middlewares/IfUpdatedAt.js` | the optional version check |
 
@@ -86,21 +86,59 @@ Two limits, stated rather than discovered later:
   anything writes it monotonically; the browser already prefers it.
 * The check reads the person from the **token or the path**, never the body.
 
-## Three things the patcher deliberately does NOT do
+## There is ONE thing left by hand, and it is the restart (MA-5-c)
 
-Each needs a judgement a script should not make on its own, and each is printed
-at the end of an `--apply` run:
+The first version of this package left the joi key and three route lines to a
+person. The audit was right that this was the most dangerous thing in the lane,
+and worse than the README admitted:
 
-1. **`validators/AuthValidator.js`.** `updateUserSettingValidation` is a joi
-   object with no `allowUnknown`, so it will **reject `if_updated_at` as an
-   unknown key**. Add
-   `if_updated_at: joi_1.default.string().allow(null, "").optional(),`
-   beside `value:`. Without this, the `version` step turns every opted-in save
-   into a 400 — worse than not applying it at all.
-2. **The three route lines.** `/update/:uuid?`, `/assign-role-bulk-users` and
-   `/update-user-setting` are long lines carrying live permission guards; an
-   anchored edit inside one of them should be read by a person first.
-3. **`pm2 restart default-api`.**
+* `middlewares/validator.js` on 181 answers **422**, not 400.
+* `src/lib/account-concurrency.ts` recognised only **409** as a conflict, so a
+  422 surfaced as a generic error toast and the save was lost.
+* The validator runs **first** on the live route —
+  `authRoute.post("/update-user-setting", validate(updateUserSettingValidation), AuthMiddleware, …)`
+  — so it fires ahead of anything the patcher mounts.
+* Therefore applying the `version` step **alone** was enough to break every
+  preferences and notifications save for **every user**: `/api/user/info` starts
+  returning a version, the browser starts sending `if_updated_at`, and the
+  validator rejects it before any of it is read.
+
+All of it is automated now, in ONE atomic step:
+
+| file | what `version` does to it |
+|---|---|
+| `validators/AuthValidator.js` | `if_updated_at` accepted as an optional key |
+| `routers/authRoute.js` | `IfUpdatedAt` on `/update-user-setting` |
+| `routers/userRoute.js` | `IfUpdatedAt` on `/update/:uuid?` |
+| `controllers/UserController.js` | `"updated_at"` in `info`, **and** the capability flag |
+
+and the patcher **refuses** to run `version` at all unless the validator will
+accept the key — before it writes anything. `tests/patcher.test.cjs` §8b drives
+that refusal and asserts nothing was written.
+
+`pending` mounts `PendingRoleGuard` on `/update/:uuid?` and
+`/assign-role-bulk-users` the same way.
+
+### The browser half: feature detection, not inference
+
+`version` adds `response["supports_if_updated_at"] = true` to `/api/user/info`.
+The website sends `if_updated_at` **only** when it sees that flag
+(`sendableRecordVersion`), so on an unpatched host the request body is
+byte-identical to the one on `origin/main`.
+
+The obvious test — "did the record come back with `updated_at`?" — is the trap:
+the attribute appears the moment the info edit lands, whether or not anything can
+accept it back. The flag is added by the same atomic step as the validator key
+and the guard, so it cannot be present unless all of them are.
+
+As a second line, a **422 mentioning `if_updated_at`** is treated as "this
+server does not do versions": the same body is sent once more without the field.
+Both server states are tested in `tests/account-concurrency-test.cjs` §10.g–h.
+
+### The only hand step
+
+3. **`pm2 restart default-api`.** A patch on disk is not a patch in the running
+   process — compare the file mtime to the process start time.
 
 ## Apply, and roll back
 
@@ -111,11 +149,29 @@ bash apply-dist.sh /var/www/prod/default-api --only pronouns --apply
 bash apply-dist.sh /var/www/prod/default-api --rollback
 ```
 
-`--check` writes nothing and takes no backup. `--apply` backs every file up
-**before** touching it, records each backup's md5 in a `MANIFEST`, runs
-`node --check` after every edit, and refuses if a marker it just inserted is
-not there afterwards. `--rollback` verifies each backup's md5 against that
-manifest before restoring it and refuses to restore blind.
+`--check` writes nothing and takes no backup.
+
+`--apply` is **two-phase**. Every edit is made to a private copy of the tree,
+every copy is `node --check`ed and marker-verified, and only when all of them
+pass is anything moved into `dist`. A run that refuses half way leaves the live
+tree untouched and takes no backup at all, rather than leaving it half patched.
+`tests/patcher.test.cjs` §11 breaks the last edit's anchor and asserts all five
+files are byte-identical afterwards.
+
+`--rollback` is two-phase for the same reason, and this was **PATCH-a**: the old
+version checked each backup's md5 *as it restored it*, so a tampered backup part
+way down the manifest left the tree with some files original and the rest
+patched — and rollback is exactly what runs when something is already wrong.
+Now every manifest entry is verified **before the first file is touched**, and a
+single bad one means nothing is restored. §9 tampers with the **last** entry (the
+one the old code would have reached last) and asserts every file is still in its
+patched state, with a control that an untampered rollback restores completely.
+
+Each edit is also **md5-pinned to the line it changes**. Block scoping picks the
+right line; the pin proves its contents are the bytes this patch was written
+for, so a line somebody else has edited since is refused rather than edited
+again. Both guards are needed: two `"job_title",` lines in `UserController.js`
+share an md5, and only the block scope tells them apart.
 
 Every step is idempotent: a second `--apply` says "nothing to do".
 
@@ -144,6 +200,25 @@ Both are in `npm run test:core`.
 `MD5SUMS`. §1 asserts those sums before anything else runs: a patcher tested
 against bytes that have drifted proves nothing about the box.
 
+## Who may revoke, and where it is written down (PE-4-b)
+
+The revoke route carries `RequireInScope` as well as `RequireAdminRole`, exactly
+as `/api/user/restore/:uuid` does. Without it an office-scoped admin could take
+back an invite for somebody outside their offices — every other people verb is
+scoped and this one was not. The target uuid comes from the **body** here rather
+than the path, so the guard is given a reader for it and reads nothing else.
+
+Scope runs on `ADMIN_SCOPE_ENFORCE`, which on 181 was `report` on 21 Sep 2026.
+So today it **writes down** what it would have refused and lets it through, the
+same as every other scoped verb. Mounting it now means that when the switch
+moves, this route moves with the others instead of being found later.
+
+Every revoke is recorded through `AuditLogService` as `people.invite.revoke`,
+beside `people.restore` and `people.remove`. `AuditLogService.record` never
+throws, so a slow audit table cannot make revoke look broken. The event is built
+by a pure `auditEventFor`, so `tests/decisions.test.cjs` §A checks its shape —
+action, entity and summary — without a database.
+
 ## What an auditor should run after a deploy
 
 Against the live host, with the control beside each:
@@ -159,6 +234,20 @@ Against the live host, with the control beside each:
    the one most likely to have been broken by the guard.
 5. `POST /api/update-user-setting` with no `if_updated_at` → saves, exactly as
    before. *Control: the same body with a deliberately old `if_updated_at` → 409.*
+5b. `GET /api/user/info` → the body carries `supports_if_updated_at: true`.
+   *Control: before the restart it does not, and the website sends no version.*
+   A 422 here instead of a 200 means the validator edit did not land — but the
+   patcher refuses to apply `version` without it, so this should be impossible.
+7. Revoke as an office-scoped admin for somebody in ANOTHER office. Today, with
+   `ADMIN_SCOPE_ENFORCE=report`, it SUCCEEDS and writes
+   `permissionGuard: report mode, would have refused` with `reason: "scope"`.
+   *Control: the same admin revoking inside their own office logs nothing.*
+   That log line is the whole evidence that the guard is mounted; without it the
+   guard being absent and the guard being in report mode look identical.
+8. `SELECT action, entity_uuid, summary FROM company_audit_logs WHERE action =
+   'people.invite.revoke' ORDER BY created_at DESC LIMIT 1` → the revoke just
+   made. *Control: the same query for `people.restore` returns older rows, so an
+   empty result is a real empty result.*
 6. A person with pronouns set appears with them on the directory card.
    *Control: a person with none shows no brackets, not an empty pair.*
 

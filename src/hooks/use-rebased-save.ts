@@ -26,10 +26,11 @@ import {
 } from '@/lib/account-section-isolation';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
+  OVERWROTE_MESSAGE,
   conflictVersionFrom,
   decideRetry,
   planColumnSave,
-  readRecordVersion,
+  sendableRecordVersion,
 } from '@/lib/account-concurrency';
 import { USER_DETAILS_QUERY_KEY } from '@/hooks/use-user-details';
 import { STALE_UNCHECKED_REASON } from '@/lib/account-section-isolation';
@@ -71,6 +72,8 @@ export interface RebasedSave {
   saving: boolean;
   /** What moved under the screen on the last save, for an inline note. */
   changedElsewhere: string[];
+  /** Of those, the ones this save could not keep both of. MA-5-a/b. */
+  overwritten: string[];
 }
 
 export const useRebasedSave = ({
@@ -84,6 +87,7 @@ export const useRebasedSave = ({
 }: RebasedSaveOptions): RebasedSave => {
   const [saving, setSaving] = useState(false);
   const [changedElsewhere, setChangedElsewhere] = useState<string[]>([]);
+  const [overwritten, setOverwritten] = useState<string[]>([]);
 
   const contract = ACCOUNT_PAGES[page];
   const column = contract.column;
@@ -93,6 +97,7 @@ export const useRebasedSave = ({
     async (proposed: Record<string, any>) => {
       setSaving(true);
       setChangedElsewhere([]);
+      setOverwritten([]);
       /* One refusal path, two shapes. See `onRefused` above for why. */
       const refuse = (reason: string) => {
         if (onRefused) {
@@ -143,7 +148,14 @@ export const useRebasedSave = ({
           return;
         }
 
-        let version = readRecordVersion(fresh);
+        /* MA-5-c. The version is sent ONLY when the server said it takes one.
+           `sendableRecordVersion` returns null on today's live build even
+           though the record may carry a timestamp, so the body built below is
+           byte-identical to the one this screen sent before any of this
+           existed. Inferring capability from the presence of `updated_at`
+           instead is the 422 trap: the patcher's attribute edit makes a version
+           appear whether or not the validator will accept it back. */
+        let version = sendableRecordVersion(fresh);
         let attempts = 0;
 
         for (;;) {
@@ -162,16 +174,27 @@ export const useRebasedSave = ({
             await send(body);
             break;
           } catch (error: any) {
-            const { retry, message } = decideRetry(error, attempts);
+            const { retry, message, dropVersion, reread } = decideRetry(error, attempts);
             if (!retry) {
               if (message) refuse(message);
               else throw error;
               return;
             }
+            if (dropVersion) {
+              /* MA-5-c. The server does not take `if_updated_at` — a half
+                 applied patch, a stale cached /api/user/info, or a second API
+                 host behind the same name. Nothing was written, so there is
+                 nothing new to read: send the same plan again with no version,
+                 which is exactly the body this screen sent before versions
+                 existed. */
+              version = null;
+              continue;
+            }
             /* Refused as stale. Read again, re-base on what is there now, and
                send once. The second attempt uses the version the server handed
                back with its refusal where it gave one, so the retry cannot be
                refused for carrying the same stale version twice. */
+            if (!reread) continue;
             let again: any;
             try {
               again = unwrap(await getUserDetails());
@@ -195,12 +218,18 @@ export const useRebasedSave = ({
               changedElsewhere: Array.from(
                 new Set([...plan.changedElsewhere, ...retryPlan.changedElsewhere]),
               ).sort(),
+              overwritten: Array.from(
+                new Set([...plan.overwritten, ...retryPlan.overwritten]),
+              ).sort(),
             };
-            version = conflictVersionFrom(error) ?? readRecordVersion(again);
+            /* The refusal's own version, or the re-read's - but only if this
+               server takes versions at all. */
+            version = conflictVersionFrom(error) ?? sendableRecordVersion(again);
           }
         }
 
         setChangedElsewhere(plan.changedElsewhere);
+        setOverwritten(plan.overwritten);
         if (queryClient) {
           queryClient.invalidateQueries({ queryKey: USER_DETAILS_QUERY_KEY });
           queryClient.invalidateQueries({ queryKey: ['getUsersDetails'] });
@@ -213,7 +242,7 @@ export const useRebasedSave = ({
     [buildBody, column, loaded, onRefused, onSaved, owns, queryClient, send],
   );
 
-  return { save, saving, changedElsewhere };
+  return { save, saving, changedElsewhere, overwritten };
 };
 
-export { CHANGED_ELSEWHERE_MESSAGE };
+export { CHANGED_ELSEWHERE_MESSAGE, OVERWROTE_MESSAGE };
