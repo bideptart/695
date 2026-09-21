@@ -49,6 +49,10 @@ export interface RoleTreeEditorProps {
   readOnly?: boolean;
   /** True only once the server reads per-company rows. Ships false. */
   enforced?: boolean;
+  /** The rename box validates a name; it does not save one. Off by default so
+      no screen mounts a field that looks like it saves and does not — the real
+      rename is the role form, which refuses the same reserved names. */
+  showRename?: boolean;
 }
 
 export function RoleTreeEditor({
@@ -61,8 +65,11 @@ export function RoleTreeEditor({
   existingNames = [],
   readOnly = false,
   enforced = false,
+  showRename = false,
 }: RoleTreeEditorProps) {
   const [renaming, setRenaming] = useState('');
+  /* One editor per role on a page, so the label and its input must not collide. */
+  const renameId = `role-rename-${String(roleName).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
 
   const { row, source } = useMemo(() => treeInForce(rows, companyUuid, roleName), [rows, companyUuid, roleName]);
   const shared = useMemo(() => treeInForce(rows, 'PREDEFINED', roleName).row, [rows, roleName]);
@@ -137,22 +144,22 @@ export function RoleTreeEditor({
         </button>
       ) : null}
 
-      {!readOnly ? (
+      {showRename && !readOnly ? (
         <div className="flex flex-col gap-1">
-          <label className="text-[12px] text-[var(--ink-3)]" htmlFor="role-rename">
+          <label className="text-[12px] text-[var(--ink-3)]" htmlFor={renameId}>
             Rename this role
           </label>
           <input
-            id="role-rename"
+            id={renameId}
             className="min-h-[44px] rounded-md border border-[var(--line-2)] px-3 text-[14px]"
             value={renaming}
             maxLength={40}
             aria-invalid={!!nameProblem}
-            aria-describedby={nameProblem ? 'role-rename-problem' : undefined}
+            aria-describedby={nameProblem ? `${renameId}-problem` : undefined}
             onChange={(event) => setRenaming(event.target.value)}
           />
           {nameProblem ? (
-            <span id="role-rename-problem" role="alert" className="text-[12px]">
+            <span id={`${renameId}-problem`} role="alert" className="text-[12px]">
               {nameProblem.message}
             </span>
           ) : null}
