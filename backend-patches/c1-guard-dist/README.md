@@ -321,6 +321,50 @@ the live-calls board. **S** supervises SALES only.
 | E | **CONTROL** as **O** (owner, reach `null`): **T**'s SUPPORT call | Audio connects. Proves `null` still means every contact centre |
 | F | **CONTROL**: a direct extension-to-extension call between two colleagues, as **O** | Audio connects. As **S**, the same call: refused, reason `not-a-queue-call` |
 | G | **CONTROL** as **G** (an agent, reach `[]`): **G** tries to listen to a colleague | Refused, reason `reach-empty` |
+
+### The call-control pairs for steps 21-26 — TWO disposable companies, two handsets
+
+**NOT FIRED HERE.** Nothing in this package has touched a live call. These need
+the owner's approval and **two disposable companies**, because the thing being
+proved is a boundary between companies and one company cannot demonstrate it.
+
+Set up: company **ALPHA** (domain `A`) with agents **G** (extension `EA1`) and
+**H** (`EA2`), and supervisor **S** who supervises ALPHA's SALES only. Company
+**BETA** (domain `B`) with agent **X** (`EB1`). Two real handsets in ALPHA, one
+in BETA. Put a live call up in each company and note both uuids and both SIP
+Call-IDs from the live-calls board.
+
+**Run every CONTROL first, BEFORE flipping anything.** A guard that refuses
+everybody looks identical to a guard that works, and that failure mode has
+already cost this project one deploy.
+
+| # | Do this | Expect |
+|---|---|---|
+| **P0** | **CONTROL, before step 21 is even applied.** As **G**, take a call to your phone from the work list; park it; merge two of your own calls; add **H** to that conference | All four work. This is the "before" picture. If any of them is already broken, it is not this lane |
+| **P1** | Apply steps 21 and 22. Restart socket-api, then `systemctl restart esl-manager`. Leave both switches unset | Nothing refuses. Repeat **P0** in full: all four still work |
+| **P2** | Watch `journalctl -u esl-manager \| grep -E 'call-control\|hangup-tenant'` for a full working day | **Zero** `would-refuse` lines from real staff. A `no-tenant-on-request` on a transfer means step 21 is not live, or the transfer came over `POST /api/v1/transfer-call` |
+| **P3** | **CONTROL FIRST.** Set `HANGUP_TENANT_ENFORCE=enforce`, `systemctl restart esl-manager`. As **G**, repeat **P0** in full | All four STILL work. Do not go on to P4 until this passes |
+| **P4** | As **S** in ALPHA, using **BETA's** call uuid: press take-call on the work list (or POST the socket event) | The call in BETA does **not** move. One `{"kind":"call-control","decision":"refused","reason":"target-not-yours"}` line, with a `{"kind":"hangup-tenant",…,"reason":"tenant-mismatch"}` line beside it naming BETA's domain |
+| **P5** | **CONTROL** for P4: as **S**, the same button on **H's** call in ALPHA's SALES | The call moves. Proves P4 refused the tenant, not the button |
+| **P6** | As **S** in ALPHA, park **BETA's** call by its SIP Call-ID | Nothing is parked. No `valet_park` in the journal, and no `park-<BETA's domain>` lot anywhere |
+| **P7** | **CONTROL** for P6: as **G**, park your own call | It parks, and the lot is `park-<ALPHA's domain>`. Pick it up from another ALPHA handset to prove the slot really works |
+| **P8** | As **S** in ALPHA, add BETA's leg to an ALPHA conference by naming BETA's uuid | Nothing joins. `target-not-yours` |
+| **P9** | As **S** in ALPHA, name a conference id built from **BETA's** two uuids and try to add somebody to it | Nothing joins. `conference-other-tenant` if BETA's conference has members, `target-not-yours` if it does not |
+| **P10** | **CONTROL** for P8 and P9: **G** and **H** in ALPHA merge, then **G** adds a third ALPHA colleague to that conference | Both work, and all three can hear each other. **This is the outage control.** Warm transfer and conference merge are the two things a mistake here would break |
+| **P11** | As **S**, transfer with a name containing a newline or a `%0A` (curl the socket, or POST the HTTP route) | No command at all. `unsafe-argument` |
+| **P12** | Step 26: `MONITOR_QUEUE_ENFORCE=enforce`, restart. As **S** (SALES only), take a call in ALPHA's **SUPPORT** queue | Refused, `queue-not-in-reach` |
+| **P13** | **CONTROL** for P12: as **S**, the same on a SALES call; and as the ALPHA **owner** (reach `null`) on the SUPPORT call | Both work |
+| **P14** | **CONTROL, the one that is not this guard at all:** as **G**, end your own call with the red button on the web phone | It ends. The web phone uses a SIP BYE (`src/context/dialpad-context.tsx`, JsSIP `session.terminate`) and never comes through here. If this breaks, something else did it |
+| **P15** | Before step 24, check the AI receptionist's hand-off: `grep -c "transfer-call ~ req.body" /root/.pm2/logs/socket-api-out-*.log` | It was **0** on 21 Sep. If it is no longer 0, an AI hand-off is in real use and **step 24 will break it** until that route carries a stamp. See RESCUE-HANGUP-EVIDENCE.md §2.7.3 |
+
+**The negative control for the whole exercise.** Run **P4** while both switches
+are still unset. It must **succeed** and write one `would-refuse` line. If it
+already refuses in report mode, something other than this guard is refusing and
+the rest of these results mean nothing.
+
+**Clean up:** delete both disposable companies and every account in them. Never
+change a real customer's role, PIN, policy value or credentials to run a proof.
+
 | H | Both queue ids must be real **24-hex ObjectIds** | A dashed uuid is dropped by the id check and **both** halves refuse, which reads as a working guard and proves nothing. Check the ids first |
 
 **CDR:** rows must be written for the calls in B and C alike — the refusal in C
