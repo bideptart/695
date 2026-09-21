@@ -7,6 +7,7 @@ release and nothing here is deployed.
 | Bundle | Restores | Lane |
 |---|---|---|
 | `bundles/platform-api-main.bundle` | new repo `platform-api`, branch `main` (full) | PA-1 |
+| `bundles/admin-portal-platform-console.bundle` | `build/platform-console-20260921` on top of admin-portal `81a413a`; includes the snapshot commit of the deployed tree | PA-9 |
 | `bundles/metering-main.bundle` | new repo `metering`, branch `main` (full) | PA-4 |
 | `bundles/default-api-admin-gate.bundle` | `security/platform-admin-gate-20260921` on top of default-api `origin/main` | PA-2 |
 | `bundles/call-manager-api-enforcement.bundle` | `build/service-state-enforcement-20260921` on top of `main` | PA-3 |
