@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useCompanyPolicy, type GreetingSlot } from '@/lib/company-policy';
+import { GREETING_SLOTS, useCompanyPolicy, type GreetingSlot } from '@/lib/company-policy';
+import { describeRestored, guardLockedFields } from '@/lib/locked-field-guard';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import {
@@ -57,8 +58,11 @@ const Greetings = () => {
      (which plays the company's choice whenever the row is locked). The query is
      shared with the Preferences page, so this costs no extra request. */
   const companyPolicy = useCompanyPolicy({ enabled: true });
-  const isSlotLocked = (slot: GreetingSlot) =>
-    companyPolicy.isActive && !companyPolicy.allowsGreeting(slot);
+  /* C5: the same lock, now answered by the one resolver, so the row can say
+     WHICH LEVEL decided it and WHO locked it rather than only that somebody
+     did. `resolveGreeting` returns the same shape as every other governed
+     setting, which is what lets one component draw both. */
+  const slotPolicy = (slot: GreetingSlot) => companyPolicy.resolveGreeting(slot);
 
   /* The whole query. This page replaces the person's `greetings` column
      outright, and the hydration below is guarded by `userInfoData` - so a read
@@ -84,6 +88,24 @@ const Greetings = () => {
 
   const gate = accountSaveGate(userDetailsQuery, { saving: PendingGreetingSetting });
 
+  /* Where a locked slot lands in the greetings column. Each one is written
+     under BOTH the name the router reads and the short name 4,162 records
+     already carry (see buildPersonalGreetingsPayload), so both have to be put
+     back or the save changes half of it. */
+  const SLOT_NOUNS: Record<string, string> = {
+    welcome_greeting: 'your welcome message',
+    on_hold_music: 'your hold music',
+    voicemail: 'your voicemail greeting',
+    ring_tone: 'your ring tone',
+  };
+
+  const SLOT_PATHS: Record<GreetingSlot, string[]> = {
+    welcome_greeting: ['welcome_greeting', 'welcome'],
+    on_hold_music: ['on_hold_music', 'hold'],
+    voicemail: ['voicemail'],
+    ring_tone: ['ring_tone'],
+  };
+
   const onSubmit = () => {
     const greetings: any = watch('greetings');
     /* Each slot written under BOTH the name the router reads
@@ -94,16 +116,31 @@ const Greetings = () => {
        The reasoning and the measured counts are in the module's own header. */
     const greetingsRequest = buildPersonalGreetingsPayload(userInfoData?.greetings, greetings);
 
+    /* C5: a locked slot must not leave the browser. This endpoint REPLACES the
+       whole greetings column, so a picker that is greyed out still contributes
+       its hydrated value to the body — and the server, once the C5 patch is on,
+       refuses the entire save rather than the one slot. Sending the stored
+       value for every locked slot means the rest of the save goes through and
+       nothing locked can move. */
+    const locked = GREETING_SLOTS.flatMap((slot) =>
+      companyPolicy.resolveGreeting(slot).locked
+        ? SLOT_PATHS[slot].map((path) => ({ key: slot, path }))
+        : [],
+    );
+    const guarded = guardLockedFields(userInfoData?.greetings, greetingsRequest, locked);
+
     const built = buildAccountColumnSave({
       loaded: userInfoData,
       loadFailed,
       column: 'greetings',
-      value: greetingsRequest,
+      value: guarded.value,
     });
     if (!built.ok) {
       handleAlert({ text: built.reason, type: 'error' });
       return;
     }
+    const heldBack = describeRestored(guarded.restored, SLOT_NOUNS);
+    if (heldBack) handleAlert({ text: heldBack, type: 'info' });
     mutateGreetingSettings(built.payload);
   };
 
@@ -225,7 +262,8 @@ const Greetings = () => {
               <SaveBlockedNote reason={gate.reason} show={loadFailed} />
               <PersonalGreetings
                 customClass="!h-auto !overflow-visible"
-                isSlotLocked={isSlotLocked}
+                slotPolicy={slotPolicy}
+                officeName={companyPolicy.officeName}
               />
               {/* Plain flow, not `mcm-stickyfoot`: the button sat on top of the
                   card behind it. Now the last thing on the page. */}

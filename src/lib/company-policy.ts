@@ -31,11 +31,18 @@ import {
 import { readRuleFlags } from '@/lib/company-rule-flags';
 import { useUser } from '@/hooks/use-user';
 import { listOfficePolicies, type OfficePolicyRows } from '@/lib/site-policy-api';
-import { LOCK_WORDING, resolveFieldLock, type LockTier } from '@/lib/settings-lock';
+import { LOCK_WORDING, officeNodeFor, resolveFieldLock, type LockTier } from '@/lib/settings-lock';
 import { describeFieldLock } from '@/lib/effective-policy';
+import { featureFor, type PersonColumn } from '@/lib/settings-features';
+import {
+  resolveSetting,
+  type LockAuthor,
+  type ResolvedSetting,
+} from '@/lib/settings-resolver';
+import type { LockedLocation } from '@/lib/locked-field-guard';
 
 export { POLICY_FIELDS, type PolicyField } from '@/lib/company-policy-fields';
-import type { PolicyField } from '@/lib/company-policy-fields';
+import { POLICY_FIELDS as POLICY_FIELDS_MAP, type PolicyField } from '@/lib/company-policy-fields';
 
 /* The four recordings on the company's greetings record. Their lock flags sit
    on the greeting's own node (`greetings.voicemail.override` and friends), not
@@ -83,6 +90,24 @@ export interface CompanyPolicy {
      authoritative; exposing it here lets self-service explain the same rule
      before a person submits. */
   voicemailPinMinimum: number;
+
+  /* ---- C5: the cascade, per feature, with the source --------------------- */
+
+  /* One feature resolved across company, office and person: the value, WHICH
+     LEVEL supplied it, whether it is locked, and by whom and when. The three
+     answers a settings screen needs and the four older accessors could only
+     give one at a time. */
+  resolve: (key: string) => ResolvedSetting;
+  /* The same answer for one of the four greeting slots, whose flags live on the
+     greetings record rather than in the settings blob. */
+  resolveGreeting: (slot: GreetingSlot) => ResolvedSetting;
+  /* The person's office, named, so a locked control can send them to the right
+     administrator instead of "ask an admin". Null when they have none. */
+  officeName: string | null;
+  /* Every place in one of the person's record columns that a lock covers, for
+     `guardLockedFields`. A screen saving that column sends the stored value
+     for each, so a locked field cannot leave the browser. */
+  lockedLocations: (column: PersonColumn, keys?: string[]) => LockedLocation[];
 }
 
 export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPolicy => {
@@ -164,6 +189,48 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
       enabled: isActive,
     });
 
+  /* WHO LOCKED IT, AND WHEN.
+   *
+   * The two stores record different amounts and neither is padded out here.
+   * `site_policy_sections` carries `updated_by_name` and `updated_at` (columns
+   * read off SitePolicyService.js on 181, 21 Sep 2026); the company record the
+   * browser receives carries `updated_at` and no name at all. So a company lock
+   * says when and not who, an office lock says both, and `describeLock` drops
+   * the clause it has nothing for rather than writing "an administrator". */
+  const companyAuthor: LockAuthor = { name: null, when: data?.updated_at ?? null };
+  const officeAuthorFor = (key: string): LockAuthor => {
+    const section = featureFor(key)?.officeSection;
+    const row = section ? officeRows?.[section as keyof typeof officeRows] : undefined;
+    return { name: row?.updated_by_name ?? null, when: row?.updated_at ?? null };
+  };
+
+  const officeName =
+    String((user as any)?.user_info?.site_detail?.name || '').trim() || null;
+
+  /* The company and office blobs a feature is resolved from. The office rows
+     are stored one per SECTION and the resolver wants a settings-shaped blob,
+     so the row's settings are re-hung under the feature's own node path — the
+     same translation `officeNodeFor` does, borrowed rather than repeated. */
+  const officeBlobFor = (key: string): any => {
+    const feature = featureFor(key);
+    if (!feature?.officeSection) return null;
+    const node = officeNodeFor(officeRows, key as PolicyField);
+    if (node === undefined || node === null) return null;
+    const path = feature.personPaths.find((p) => p.column === 'settings')?.path;
+    return path ? { [path]: node } : null;
+  };
+
+  const resolveKey = (key: string): ResolvedSetting =>
+    resolveSetting({
+      key,
+      company: settings ?? null,
+      office: officeBlobFor(key),
+      person: userSettings,
+      companyLockAuthor: companyAuthor,
+      officeLockAuthor: officeAuthorFor(key),
+      enabled: isActive,
+    });
+
   return {
     isActive,
     isLoading: enabled && (isLoading || officeLoading),
@@ -206,5 +273,72 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
       return !readRuleFlags(data?.greetings, `${slot}.override`).locked;
     },
     voicemailPinMinimum,
+
+    resolve: resolveKey,
+
+    /* A greeting slot is not a POLICY_FIELDS rule and has no office tier: the
+       flags sit on the company's own greetings record and the switch reads
+       `locked` off that block directly (greeting_file_for,
+       dialplan_service.py:3634). So it is resolved here rather than sent
+       through the settings cascade, in the same output shape, so one component
+       can draw both. */
+    resolveGreeting: (slot: GreetingSlot): ResolvedSetting => {
+      const locked = isActive && readRuleFlags(data?.greetings, `${slot}.override`).locked;
+      const companyBlock = (data?.greetings as any)?.[slot];
+      /* Both shapes, for the same reason `userSettings` above reads both: the
+         record arrives folded differently depending on which query answered. */
+      const personGreetings =
+        (user as any)?.greetings ?? (user as any)?.user_info?.greetings ?? null;
+      const personBlock = (personGreetings as any)?.[slot];
+      const personHasOwn = !!personBlock && !!(personBlock.value || personBlock.uuid);
+      const companyHasOwn = !!companyBlock && !!(companyBlock.value || companyBlock.uuid);
+
+      /* The same precedence the switch applies: the person's own recording wins
+         unless the company locked the slot, and the company's plays where the
+         person has none. */
+      const source = locked
+        ? companyHasOwn
+          ? 'company'
+          : personHasOwn
+            ? 'person'
+            : 'default'
+        : personHasOwn
+          ? 'person'
+          : companyHasOwn
+            ? 'company'
+            : 'default';
+
+      return {
+        key: slot,
+        value: source === 'company' ? companyBlock : source === 'person' ? personBlock : null,
+        source,
+        locked,
+        lockedAt: locked ? 'company' : null,
+        lockedBy: locked ? companyAuthor : null,
+        editable: !locked,
+        freezesOwnValue: locked && source === 'person',
+        lockable: true,
+      };
+    },
+
+    officeName,
+
+    lockedLocations: (column: PersonColumn, keys?: string[]): LockedLocation[] => {
+      if (!isActive) return [];
+      const wanted =
+        keys && keys.length
+          ? keys
+          : (Object.keys(POLICY_FIELDS_MAP) as string[]);
+      const out: LockedLocation[] = [];
+      wanted.forEach((key) => {
+        const feature = featureFor(key);
+        if (!feature) return;
+        if (!resolveKey(key).locked) return;
+        feature.personPaths
+          .filter((p) => p.column === column)
+          .forEach((p) => out.push({ key, path: p.path }));
+      });
+      return out;
+    },
   };
 };

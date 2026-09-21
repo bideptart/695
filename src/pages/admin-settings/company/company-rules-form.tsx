@@ -52,6 +52,11 @@ import { UPSERT_TEMPLATE_SCHEMA } from '@/pages/admin-settings/templates/user-se
    same shape the rest of the area has. */
 const SECTION_COLUMN = 'user-settings-template-settings cs-section flex w-full flex-col gap-4';
 
+import ApplyScopeDialog from '@/components/mcm/apply-scope-dialog';
+import { buildApplyScopeRequest, runIdFor, scopableFields, type ApplyScope, type ScopePlan } from '@/lib/company-apply-scope';
+import { probeApplyScope, runApplyScope } from '@/lib/apply-scope-api';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
+
 const CompanyRulesForm = ({ tab }: { tab: string }) => {
   const queryClient: any = useQueryClient();
   const { user } = useUser();
@@ -83,6 +88,23 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
      separately so the "not set up yet" panel cannot flash before the answer
      arrives and tell the admin something untrue. */
   const hasCompanyDefaults = !!companyDefaults?.uuid;
+
+  /* WHO DOES THIS APPLY TO. The pack says this is already built; the audit
+     proved it is not live and not in main. Asked here, on every save that
+     changes a rule, with a live count and only the answers the server can
+     actually run. */
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [endpointPresent, setEndpointPresent] = useState(false);
+  const { users: directoryUsers = [], ensureUsersDirectory } = useUsersDirectory();
+  useEffect(() => {
+    let live = true;
+    probeApplyScope().then((present) => {
+      if (live) setEndpointPresent(present);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!companyDefaults) return;
@@ -148,11 +170,24 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
           'The recordings a caller hears: the welcome message, hold music, the voicemail greeting and the ringback tone.',
       };
 
+  /* The rules this save actually changes, from the feature table. An empty
+     list means nothing governed moved, so there is nobody to ask about. */
+  const changingFields = () => scopableFields(watch()?.settings, 'company');
+
   const onSubmit = () => {
     if (!gate.canSave) {
       handleAlert({ text: gate.reason as string, type: 'error' });
       return;
     }
+    if (isRules && changingFields().length > 0) {
+      ensureUsersDirectory?.();
+      setScopeOpen(true);
+      return;
+    }
+    saveRules();
+  };
+
+  const saveRules = (afterSave?: () => void) => {
     const { settings = {}, greetings = {} } = watch();
     const payload = buildTemplatePayload({
       name: COMPANY_DEFAULT_TEMPLATE_NAME,
@@ -176,7 +211,23 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
          neither reaches company_policies, company_calling_permissions or any
          other company screen's keys. */
       only: phoneRuleSaveScope(isRules ? 'rules' : 'greetings'),
+    }, afterSave ? { onSuccess: () => afterSave() } : undefined);
+  };
+
+  /* Saved FIRST, then the plan is run. The plan for "only new people" was built
+     from the settings as they were BEFORE this save, which is what pinning
+     somebody where they are means, so the order is safe either way — but a run
+     that wrote to people and then failed to save the rule would be the worst of
+     the three outcomes. */
+  const onScopeConfirm = (scope: ApplyScope, plan: ScopePlan) => {
+    setScopeOpen(false);
+    saveRules(() => {
+      if (plan.nothingToWrite || !endpointPresent) return;
+      void runApplyScope(buildApplyScopeRequest(plan, runIdFor(plan))).then((result) => {
+        handleAlert({ text: result.message, type: result.ok ? 'success' : 'error' });
+      });
     });
+    void scope;
   };
 
   /* Handed to the screen below rather than rendered here, so it sits inside that
@@ -342,6 +393,22 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
           )}
         </form>
       </FormProvider>
+
+      {/* Asked on every save that moves a governed rule, at both levels. The
+          counts and the plan are computed in `company-apply-scope.ts`, which is
+          pure and tested; nothing is decided here. */}
+      <ApplyScopeDialog
+        open={scopeOpen}
+        setOpen={setScopeOpen}
+        level="company"
+        companySettings={watch()?.settings}
+        previousCompanySettings={companyDefaults?.settings}
+        people={directoryUsers}
+        fields={changingFields()}
+        endpointPresent={endpointPresent}
+        saving={isPending}
+        onConfirm={onScopeConfirm}
+      />
     </div>
   );
 };

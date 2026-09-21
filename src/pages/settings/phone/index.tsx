@@ -27,10 +27,32 @@ import { useUser } from '@/hooks/use-user';
 import { useQuery } from '@tanstack/react-query';
 import { listMyDeskPhones, MY_DESK_PHONES_QUERY_KEY } from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
 import { deskRowPayload, isDeskRowKey, mergeDeskPhoneRows, outsideNumberDigits, storedRowKey } from '@/lib/desk-phone-device-rows';
+import { useCompanyPolicy } from '@/lib/company-policy';
+import { describeRestored, guardLockedFields } from '@/lib/locked-field-guard';
+import { FIELD_NOUN } from '@/lib/policy-instruction';
+import { GovernedField } from '@/components/mcm/setting-source';
+
+/* C5 / §10.4: the two rules that reach a person through THIS screen's column.
+ *
+ * `business_hours` is the one that was leaking. The switch reads a person's
+ * closed-hours destination from `settings.operational_hours.closed_hour_action`
+ * and falls back to `call_forwarding.incoming_calls.closed_hour_action`
+ * (dialplan_service.py:2891-2892, read on 181 on 21 Sep 2026). Preferences
+ * writes the first and has honoured the lock since it was built; this page
+ * writes the second and never checked. `display_number` is the Default Caller
+ * ID under Outgoing Calls, inside the shared Call Rules editor.
+ *
+ * Both are read off the feature table rather than listed by hand where they
+ * are used — see src/lib/settings-features.ts. */
+const PHONE_GOVERNED = ['business_hours', 'display_number'] as const;
 
 const IncomingCalls = () => {
   const { user: me } = useUser();
   const isAdmin = me?.user_info?.role === 'ADMIN';
+  /* Only ever on the signed-in person's own phone. The admin drawer that edits
+     a colleague is a different screen and passes `enabled: false`, exactly as
+     Preferences and Greetings already do. */
+  const companyPolicy = useCompanyPolicy({ enabled: true });
   const [schemaContext, setSchemaContext] = useState(null);
   const queryClient: any = useQueryClient();
   /* The whole query. This page's protection against deleting what it does not
@@ -187,17 +209,31 @@ const IncomingCalls = () => {
     /* Only the keys above belong to this screen. Everything else already on the
        record — the person's presence (`status`) among them — is carried through,
        so saving here does not delete what another screen owns. */
+    const merged = mergeCallForwarding(userDetails?.call_forwarding, callRuleRequest);
+
+    /* C5: and a locked rule is put back exactly as stored before it is sent.
+       This endpoint replaces the whole column, so the merge above still carries
+       a locked value out of the browser; once the C5 patch is on the server
+       that would refuse the ENTIRE save, losing the ring order as well. */
+    const guarded = guardLockedFields(
+      userDetails?.call_forwarding,
+      merged,
+      companyPolicy.lockedLocations('call_forwarding', [...PHONE_GOVERNED]),
+    );
+
     const built = buildAccountColumnSave({
       loaded: userDetails,
       loadFailed,
       column: 'call_forwarding',
-      value: mergeCallForwarding(userDetails?.call_forwarding, callRuleRequest),
+      value: guarded.value,
     });
     if (!built.ok) {
       handleAlert({ text: built.reason, type: 'error' });
       return;
     }
 
+    const heldBack = describeRestored(guarded.restored, FIELD_NOUN);
+    if (heldBack) handleAlert({ text: heldBack, type: 'info' });
     mutateUpdateMember(built.payload);
   };
 
@@ -562,6 +598,47 @@ const IncomingCalls = () => {
               extension, an outside number, a queue, a menu, or hang up.
             </p>
           </div>
+          {/* WHICH LEVEL DECIDED THIS, for the two rules that reach a person
+              through this page. Shown whether or not they are locked: "your
+              opening hours come from your company" is worth knowing even when
+              you may change them, and it is the question §3.3 says no platform
+              in this market answers.
+
+              Locked rows stay VISIBLE and say who locked it and when. The
+              editable control for Default Caller ID lives inside the shared
+              Call Rules editor below; since the audit it is handed the same
+              resolved lock and greys its own select, so the lock is drawn where
+              the control is as well as being stated here and enforced in the
+              payload. It used to be stated here and nowhere else, which made
+              the screen say a value was locked while the select that changed it
+              stayed live. */}
+          {companyPolicy.isActive ? (
+            <section className="mcm-fsec">
+              <div className="mcm-fsec-h">
+                <div className="mcm-fsec-t">Set by your company</div>
+                <div className="mcm-fsec-d">
+                  Where these two rules come from, and whether you may change them here.
+                </div>
+              </div>
+              <div className="px-4 pb-3">
+                {PHONE_GOVERNED.map((key) => {
+                  const resolved = companyPolicy.resolve(key);
+                  return (
+                    <GovernedField
+                      key={key}
+                      label={key === 'business_hours' ? 'Opening hours' : 'Default Caller ID'}
+                      resolved={resolved}
+                      officeName={companyPolicy.officeName}
+                    >
+                      {key === 'business_hours'
+                        ? 'Where calls go when you are closed.'
+                        : 'The number people see when you call them.'}
+                    </GovernedField>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
           <MyDeskPhones isAdmin={isAdmin} role={me?.user_info?.role} />
           {/* Do Not Disturb. The person's own switch for `call_forwarding.dnd`,
               saved immediately and confirmed by reading it back -
@@ -607,17 +684,27 @@ const IncomingCalls = () => {
               flow as plain content here, so it is part of the one scroll the
               rest of the page and the Save button are already in, not a
               second scrollbar of its own. */}
-          <CallRules customClass="!h-auto !overflow-visible" />
+          {/* C5 D-4: the Default Caller ID lives inside this shared editor, so
+              the lock is handed down to it rather than restated here. The admin
+              drawer renders the same editor with no lock and is unchanged. */}
+          <CallRules
+            customClass="!h-auto !overflow-visible"
+            displayNumberLock={companyPolicy.resolve('display_number')}
+            officeName={companyPolicy.officeName}
+          />
           {/* Plain flow, not `mcm-stickyfoot` - the button sits at the true
               bottom of the form instead of floating over it while scrolling,
               same fix as Preferences and Profile. The border/spacing
               `mcm-stickyfoot` used to supply is kept here directly so the
               button does not lose its separation from the content above. */}
           <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
+            {/* As on Preferences and Greetings: saving before the company rule
+                has arrived could write a value the company does not allow, so
+                the button waits for it. One request long either way. */}
             <Button
               variant={'primary'}
               type="submit"
-              disabled={gate.disabled || isSavingDnd}
+              disabled={gate.disabled || isSavingDnd || companyPolicy.isLoading}
               title={gate.reason || undefined}
             >
               {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}

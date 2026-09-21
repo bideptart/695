@@ -1,0 +1,1369 @@
+From 6cb5bc1237ee66ea23417ad7971d20805691130c Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:27:32 +0000
+Subject: [PATCH 1/2] C5: the settings lock covers all three governed columns,
+ not one
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+THE LEAK (developer specification §10.4)
+
+CompanyPolicyLock is already wired onto BOTH write paths - authRoute.js:104 for
+POST /api/update-user-setting and userRoute.js:52 for POST /api/user/update/:uuid.
+COMPANY_POLICY_LOCK=enforce is set in the live .env, line 74. So the lock leaking
+on two screens was never a missing middleware. It was this:
+
+    parseSettings(req.body?.settings ?? (req.body?.key === "settings" ? req.body.value : null))
+
+update-user-setting accepts four columns (AuthValidator 206-216) and the guard
+understood one. The two personal screens write the other two: My Phone sends
+key "call_forwarding", Greetings sends key "greetings". Both fell straight
+through. The rule was honoured on the path the ADMIN walks and ignored on the
+path the USER walks - the wrong way round, since the user's path is the one the
+lock exists for.
+
+Opening hours is the case with teeth. A person's closed-hours destination lives
+in two columns and the switch reads both: settings.operational_hours.
+closed_hour_action first, falling back to call_forwarding.incoming_calls.
+closed_hour_action (dialplan_service.py 2891-2892). Locking it guarded one door.
+
+THE FIX
+
+settingsResolver.ts is new, so nothing existing can break on it. It carries the
+half policyRegistry.js does not - which of a PERSON's four columns can hold each
+governed value - and it PROJECTS a non-settings column into the settings shape
+lockedFieldViolations already understands. Incoming and stored go through the
+same projection, so like is compared with like. lockedFieldViolations,
+CompanyPolicyService and SitePolicyService are untouched.
+
+Greeting slots are asked separately: they are not POLICY_FIELDS rules, their
+flags sit on the company's greetings record, and the switch reads `locked` off
+that block directly (greeting_file_for, 3634). The legacy override:false
+spelling is honoured too.
+
+The refusal keeps its status, message and locked_fields shape. No screen has to
+learn anything.
+
+THIS FILE IS ALSO A RECOVERY
+
+The committed CompanyPolicyLock.ts was BEHIND production - no office tier, no
+settingsFromRequest, no withStoredPrivatePin, a different message. §10.9 says as
+much. This version is transcribed from the deployed bytes (md5
+90de325bd57580f44f27b25389c52581, mtime 2026-09-17 13:53 UTC, read read-only on
+181 on 21 Sep 2026) and then changed. Do not restore the older source over it.
+
+TESTED, NOT DEPLOYED. Nothing has been installed, restarted or reloaded
+anywhere. The dist patcher, its rollback and the two suites live in the frontend
+repo at backend-patches/default-api/c5-settings-resolver/.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/middlewares/CompanyPolicyLock.ts | 247 ++++++++++++++++++++
+ src/services/settingsResolver.ts     | 338 +++++++++++++++++++++++++++
+ 2 files changed, 585 insertions(+)
+ create mode 100644 src/middlewares/CompanyPolicyLock.ts
+ create mode 100644 src/services/settingsResolver.ts
+
+diff --git a/src/middlewares/CompanyPolicyLock.ts b/src/middlewares/CompanyPolicyLock.ts
+new file mode 100644
+index 0000000..a8449c4
+--- /dev/null
++++ b/src/middlewares/CompanyPolicyLock.ts
+@@ -0,0 +1,247 @@
++/* Refuse a settings change the company or the office has locked.
++ *
++ * -----------------------------------------------------------------------------
++ * THIS FILE IS A RECOVERY AS WELL AS A CHANGE. READ THIS BEFORE EDITING IT.
++ *
++ * The version of this file that was in the repository was BEHIND the code
++ * running in production: it had no office tier, no `settingsFromRequest`, no
++ * `withStoredPrivatePin` and a different refusal message. §10.9 of the
++ * developer specification says so in as many words — "the guard code production
++ * depends on is not committed".
++ *
++ * So this is written against the DEPLOYED BYTES, not against the old source:
++ * `dist/middlewares/CompanyPolicyLock.js` on 181, md5
++ * 90de325bd57580f44f27b25389c52581, mtime 2026-09-17 13:53:43 UTC, read
++ * read-only on 21 September 2026. Everything in it that is not marked C5 below
++ * is a transcription of what is running today. Do not "restore" the older
++ * source over it.
++ *
++ * -----------------------------------------------------------------------------
++ * WHAT IT DOES
++ *
++ * Sits in front of both paths that write a person's record:
++ *
++ *   authRoute.js:104   POST /api/update-user-setting
++ *   userRoute.js:52    POST /api/user/update/:uuid?
++ *
++ * When the caller is not an ADMIN, every rule the company or the office has
++ * marked `locked` is compared between what is stored for the person and what is
++ * being sent. Any difference stops the request with 403 and the list of rules
++ * that were touched, so the screen can say which control the person was not
++ * allowed to move.
++ *
++ * ADMIN requests are never blocked: the admin is the one who set the rule, and
++ * the admin screens edit people's settings through this same endpoint.
++ *
++ * The lock applies to a non-admin editing anyone, not only themselves. The rule
++ * says "the person may not change this on their own phone"; a non-admin
++ * changing it on somebody else's phone is not a case the rule meant to allow.
++ *
++ * -----------------------------------------------------------------------------
++ * C5 — THE LEAK THIS CLOSES (§10.4)
++ *
++ * The deployed version read ONE column:
++ *
++ *     parseSettings(req.body?.settings ?? (req.body?.key === "settings" ? req.body.value : null))
++ *
++ * `POST /api/update-user-setting` accepts FOUR (AuthValidator, line 206-216:
++ * settings, notification_settings, greetings, call_forwarding). The two
++ * personal screens §10.4 names write the other two — My Phone sends
++ * `key: "call_forwarding"`, Greetings sends `key: "greetings"` — so both fell
++ * straight through a guard that was, in every other respect, working. The rule
++ * was honoured on the path the ADMIN walks and ignored on the path the USER
++ * walks, which is the wrong way round: the user's path is the one the lock
++ * exists for.
++ *
++ * It matters most for opening hours, because a person's closed-hours
++ * destination lives in two columns and the switch reads both:
++ * `settings.operational_hours.closed_hour_action` first, falling back to
++ * `call_forwarding.incoming_calls.closed_hour_action` (dialplan_service.py,
++ * lines 2891-2892). Locking it guarded one of the two doors.
++ *
++ * The comparison itself — `lockedFieldViolations` — is NOT touched. A
++ * non-settings column is PROJECTED into the settings shape it already
++ * understands, incoming and stored through the same projection, so like is
++ * compared with like and there is no second opinion about what a lock means.
++ * Greeting slots are asked separately because they are not POLICY_FIELDS rules:
++ * their flags sit on the company's greetings record and the switch reads
++ * `locked` off that block directly (greeting_file_for, line 3634).
++ */
++
++import { NextFunction, Response } from "express";
++import { IAuth, IRequest } from "@/interfaces/IRequest";
++import User from "@/models/User";
++import CompanyPolicyService from "@/services/CompanyPolicyService";
++import SitePolicyService from "@/services/SitePolicyService";
++import {
++    GOVERNED_COLUMNS,
++    greetingSlotViolations,
++    projectColumn,
++} from "@/services/settingsResolver";
++
++const isAdmin = (role: unknown): boolean => String(role || "").trim().toUpperCase() === "ADMIN";
++
++const parseSettings = (value: any): any => {
++    if (typeof value === "string") {
++        try {
++            return JSON.parse(value);
++        } catch (error) {
++            return null;
++        }
++    }
++    return value && typeof value === "object" ? value : null;
++};
++
++/* C5: which column the body is writing, or null for one this guard does not
++   govern. `notification_settings` carries no governed rule and is deliberately
++   not in the list. */
++const columnFromRequest = (req: IRequest): string | null => {
++    if (req.body?.settings !== undefined) return "settings";
++    const key = String(req.body?.key || "").trim();
++    return GOVERNED_COLUMNS.indexOf(key) === -1 ? null : key;
++};
++
++/* C5: the body, seen as a settings blob. */
++const settingsFromRequest = (req: IRequest, column: string | null): any => {
++    if (!column) return null;
++    const raw =
++        column === "settings" && req.body?.settings !== undefined ? req.body.settings : req.body.value;
++    return projectColumn(column, raw);
++};
++
++/* A private voicemail PIN is never echoed back to the browser, so the value the
++   screen posts for it is a placeholder. Comparing that placeholder against the
++   stored secret would refuse every save on a company that locks voicemail. */
++const withStoredPrivatePin = (incoming: any, stored: any): any => {
++    if (!incoming?.voicemail_pin || typeof incoming.voicemail_pin !== "object") return incoming;
++    return {
++        ...incoming,
++        voicemail_pin: { ...incoming.voicemail_pin, value: stored?.voicemail_pin?.value },
++    };
++};
++
++export const CompanyPolicyLock = async (
++    req: IRequest,
++    res: Response,
++    next: NextFunction,
++): Promise<any> => {
++    try {
++        const auth = req.auth as IAuth | undefined;
++        if (!auth || isAdmin(auth.role)) return next();
++
++        /* C5 */
++        const column = columnFromRequest(req);
++        const incoming = settingsFromRequest(req, column);
++        const incomingGreetings = column === "greetings" ? req.body.value : null;
++        if (!incoming && !incomingGreetings) return next();
++
++        const targetUuid = String(req.params?.uuid || auth.uuid || "").trim();
++        const stored = await User.findOne({
++            where: { uuid: targetUuid, company_uuid: auth.company_uuid },
++            /* C5: two more columns, because two more columns can now carry a
++               governed value. */
++            attributes: ["uuid", "site_uuid", "settings", "call_forwarding", "greetings"],
++        });
++        /* Unknown person: let the controller answer "User not found" as it does now. */
++        if (!stored) return next();
++
++        /* `role` is left to the admin-only screens that already own it: a
++           person's own settings page has no role control, and the id the
++           screens post for a custom role could not be proven to match the
++           stored one, so refusing on it would only ever refuse honest saves. */
++        /* C5: the stored side of whichever column is being written, through the
++           same projection as the incoming side. For "settings" this is exactly
++           what it always was. */
++        const storedSettings =
++            (column === "settings"
++                ? parseSettings(stored.settings)
++                : projectColumn(column as string, (stored as any).get(column))) || {};
++        const policyComparableIncoming = withStoredPrivatePin(incoming || {}, storedSettings);
++
++        const [companyViolations, officeViolations] = await Promise.all([
++            CompanyPolicyService.lockedViolations(auth, storedSettings, policyComparableIncoming),
++            SitePolicyService.lockedViolations(
++                auth.company_uuid,
++                (stored as any).site_uuid,
++                storedSettings,
++                policyComparableIncoming,
++            ),
++        ]);
++
++        /* C5: the four greeting slots. A read that cannot answer contributes
++           nothing, which is the fail-open this middleware already has
++           everywhere else — a policy store hiccup must not stop everybody
++           saving their own greetings. */
++        let greetingViolations: string[] = [];
++        if (incomingGreetings) {
++            try {
++                const policy: any = await (CompanyPolicyService as any).readPolicy(auth);
++                greetingViolations = greetingSlotViolations(
++                    policy && policy.greetings,
++                    (stored as any).get("greetings"),
++                    incomingGreetings,
++                );
++            } catch (greetingError: any) {
++                console.error(
++                    "companyPolicyLock: greeting policy read failed, allowing the slots.",
++                    greetingError?.message || greetingError,
++                );
++            }
++        }
++
++        /* Two modes per tier. `report` only writes a log line, so the first days
++           on a live box show whether ordinary saves trip the comparison on a
++           harmless shape difference. `enforce` refuses. The company tier is
++           `enforce` in the live .env (line 74); the office tier has no entry and
++           its default here is `enforce` too. */
++        const companyMode = String(process.env.COMPANY_POLICY_LOCK || "report").trim().toLowerCase();
++        const officeMode = String(process.env.OFFICE_POLICY_LOCK || "enforce").trim().toLowerCase();
++
++        const enforced = Array.from(
++            new Set([
++                ...(companyMode === "enforce" ? companyViolations : []),
++                ...(officeMode === "enforce" ? officeViolations : []),
++                /* C5: a greeting slot is a company rule, so it follows the
++                   company mode. */
++                ...(companyMode === "enforce" ? greetingViolations : []),
++            ]),
++        ).filter((field) => field !== "role");
++
++        if (enforced.length) {
++            return res.status(403).json({
++                success: false,
++                message: "Your company or office has locked these settings. Ask an admin to change them.",
++                locked_fields: enforced,
++            });
++        }
++
++        const reported = Array.from(
++            new Set([
++                ...(companyMode === "enforce" ? [] : companyViolations),
++                ...(officeMode === "enforce" ? [] : officeViolations),
++                ...(companyMode === "enforce" ? [] : greetingViolations), /* C5 */
++            ]),
++        ).filter((field) => field !== "role");
++
++        if (reported.length) {
++            console.warn(
++                "companyPolicyLock: report mode, would have refused",
++                JSON.stringify({
++                    user: auth.uuid,
++                    target: targetUuid,
++                    company: auth.company_uuid,
++                    locked_fields: reported,
++                }),
++            );
++        }
++
++        return next();
++    } catch (error: any) {
++        /* A failure here must not take the settings page down; fall through to the
++           controller exactly as before this middleware existed. */
++        console.error("companyPolicyLock: check failed, allowing the request.", error?.message || error);
++        return next();
++    }
++};
++
++export default CompanyPolicyLock;
+diff --git a/src/services/settingsResolver.ts b/src/services/settingsResolver.ts
+new file mode 100644
+index 0000000..a23adf8
+--- /dev/null
++++ b/src/services/settingsResolver.ts
+@@ -0,0 +1,338 @@
++/* The server half of C5: the feature table, and the columns a lock has to cover.
++ *
++ * -----------------------------------------------------------------------------
++ * THE LEAK THIS CLOSES, READ OUT OF THE RUNNING CODE
++ *
++ * `dist/middlewares/CompanyPolicyLock.js` on 181 (md5 90de325bd575…, mtime
++ * 2026-09-17 13:53 UTC, read 21 September 2026) is wired onto BOTH the admin
++ * path and the person's own path:
++ *
++ *   authRoute.js:104   POST /api/update-user-setting  -> ... CompanyPolicyLock ...
++ *   userRoute.js:52    POST /api/user/update/:uuid?   -> ... CompanyPolicyLock ...
++ *
++ * So §10.4's "the lock leaks on two screens" is NOT a missing middleware. It is
++ * this one line inside it:
++ *
++ *   const settingsFromRequest = (req) =>
++ *       parseSettings(req.body?.settings ?? (req.body?.key === "settings" ? req.body.value : null));
++ *
++ * `POST /api/update-user-setting` takes `{ key, value }` for one of four
++ * columns (AuthValidator.js:206-216: settings, notification_settings, greetings,
++ * call_forwarding). The middleware understands exactly one of them. The two
++ * personal screens named in §10.4 write the other two:
++ *
++ *   /settings/phone      key = "call_forwarding"   -> settingsFromRequest -> null -> next()
++ *   /settings/greetings  key = "greetings"         -> settingsFromRequest -> null -> next()
++ *
++ * Both fall straight through the guard. COMPANY_POLICY_LOCK=enforce is set in
++ * the live .env (line 74) and is honoured — on the one column the guard can see.
++ *
++ * -----------------------------------------------------------------------------
++ * WHY IT MATTERS FOR OPENING HOURS SPECIFICALLY
++ *
++ * A person's closed-hours destination exists in TWO columns, and the switch
++ * reads both: `settings.operational_hours.closed_hour_action` first, falling
++ * back to `call_forwarding.incoming_calls.closed_hour_action`
++ * (dialplan_service.py:2891-2892, read on 181, 21 Sep 2026). Preferences writes
++ * the first and has been guarded since the guard existed. My Phone writes the
++ * second. So a company that locks opening hours locks one of the two doors.
++ *
++ * -----------------------------------------------------------------------------
++ * HOW THIS FIXES IT WITHOUT REWRITING THE COMPARISON
++ *
++ * `lockedFieldViolations` (helpers/companyRuleFlags.js:470) is correct and is
++ * not touched. What it wants is a SETTINGS-SHAPED blob. So each non-settings
++ * column is PROJECTED into that shape — incoming and stored through the same
++ * projection — and handed to the comparison unchanged. One function, two
++ * callers, no second opinion about what a lock means.
++ *
++ * Greeting slots are the exception and are handled separately, because they are
++ * not POLICY_FIELDS rules at all: their flags live on the company's greetings
++ * record and the switch reads `locked` off that block directly
++ * (greeting_file_for, dialplan_service.py:3634).
++ *
++ * -----------------------------------------------------------------------------
++ * NO I/O, NO EXPRESS, NO DATABASE. Plain CommonJS so it runs under node against
++ * the real dist and can be tested without a server. The browser twin is
++ * `src/lib/settings-features.ts` + `src/lib/settings-resolver.ts`, and
++ * `tests/parity.test.cjs` beside this file pins the two together.
++ */
++
++/* ---- The feature table, server side ------------------------------------- */
++
++/* Where each governed rule's value lands on a PERSON's record, per column.
++ * This is the half `dist/services/policyRegistry.js` does not carry: the
++ * registry says which LEVELS own a feature, and this says which of the person's
++ * four columns can carry it. Transcribed from the browser's
++ * src/lib/settings-features.ts, which is transcribed from the registry. */
++export const PERSON_PATHS: Record<string, { column: string; path: string }[]> = {
++    voicemail: [
++        { column: "settings", path: "voicemail_pin" },
++        { column: "greetings", path: "voicemail" },
++    ],
++    recording: [{ column: "settings", path: "recording" }],
++    transcription: [{ column: "settings", path: "transcription" }],
++    ai_call_monitoring: [{ column: "settings", path: "ai_call_monitoring" }],
++    display_number: [{ column: "settings", path: "display_number" }],
++    business_hours: [
++        { column: "settings", path: "operational_hours" },
++        /* The second door. `closed_hour_action` is inside the office contract's
++           allowed keys for `operational_hours` too (policyRegistry.js), so it is
++           part of this feature at every level, not a separate rule. */
++        { column: "call_forwarding", path: "incoming_calls.closed_hour_action" },
++    ],
++    regional: [{ column: "settings", path: "operational_hours.regional" }],
++    role: [{ column: "settings", path: "role" }],
++};
++
++/* The four recordings. Each is written under BOTH the name the router reads and
++   the short name 4,162 records already carry, so both spellings are projected
++   or a save changes half of a locked slot. */
++export const GREETING_SLOTS: Record<string, string[]> = {
++    welcome_greeting: ["welcome_greeting", "welcome"],
++    on_hold_music: ["on_hold_music", "hold"],
++    voicemail: ["voicemail"],
++    ring_tone: ["ring_tone"],
++};
++
++/* Which columns this module can project at all. `notification_settings` is
++   accepted by the endpoint and carries no governed rule, so it is deliberately
++   absent: projecting it would produce an empty blob that the comparison would
++   then have to special-case. */
++export const GOVERNED_COLUMNS: string[] = ["settings", "call_forwarding", "greetings"];
++
++const isPlainObject = (value: any): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
++
++export const parseRecord = (value: unknown): Record<string, any> | null => {
++    if (typeof value === "string") {
++        try {
++            const parsed = JSON.parse(value);
++            return isPlainObject(parsed) ? parsed : null;
++        } catch (error) {
++            return null;
++        }
++    }
++    return isPlainObject(value) ? value : null;
++};
++
++export const readPath = (source: any, path: string): any =>
++    path === ""
++        ? source
++        : String(path).split(".").reduce((value, key) => (value == null ? undefined : value[key]), source);
++
++const UNSAFE = ["__proto__", "prototype", "constructor"];
++const pathIsSafe = (path: string): boolean =>
++    path === "" || String(path).split(".").every((part) => part !== "" && UNSAFE.indexOf(part) === -1);
++
++const setPath = (target: any, path: string, value: any): void => {
++    const parts = String(path).split(".");
++    let node = target;
++    for (let i = 0; i < parts.length - 1; i += 1) {
++        if (!isPlainObject(node[parts[i]])) node[parts[i]] = {};
++        node = node[parts[i]];
++    }
++    node[parts[parts.length - 1]] = value;
++};
++
++/**
++ * One of the person's columns, seen as a settings blob.
++ *
++ * Only the paths the feature table declares for THAT column are carried across,
++ * and only when the record actually holds them. Everything else in the column
++ * is invisible to the comparison, which is what keeps an honest save from being
++ * refused because a screen rewrote some unrelated key.
++ *
++ * `settings` projects to itself: it already IS the shape.
++ */
++export const projectColumn = (column: string, record: unknown): Record<string, any> | null => {
++    const parsed = parseRecord(record);
++    if (parsed === null) return null;
++    if (column === "settings") return parsed;
++    if (GOVERNED_COLUMNS.indexOf(column) === -1) return null;
++
++    const projected = {};
++    let found = false;
++    Object.keys(PERSON_PATHS).forEach((field) => {
++        PERSON_PATHS[field].forEach((location) => {
++            if (location.column !== column) return;
++            if (!pathIsSafe(location.path)) return;
++            const value = readPath(parsed, location.path);
++            if (value === undefined) return;
++            /* Re-hung under the field's own SETTINGS path, because that is what
++               `lockedFieldViolations` reads. `ruleNodePath(field)` is that path
++               and is exactly the settings-column entry in the table. */
++            const settingsPath = (PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
++            if (!settingsPath) return;
++            setPath(projected, settingsPath, value);
++            found = true;
++        });
++    });
++    return found ? projected : null;
++};
++
++/**
++ * Which greeting slots a save would change that the company has locked.
++ *
++ * Read the same way the switch reads it: `locked` on the company's own block
++ * for that slot. `override: false` is the legacy spelling of the same lock and
++ * is honoured too, because 4,162 person records and every company record
++ * predating the flag split still carry only that.
++ */
++export const greetingSlotViolations = (
++    companyGreetings: unknown,
++    storedGreetings: unknown,
++    incomingGreetings: unknown,
++): string[] => {
++    const company = parseRecord(companyGreetings);
++    const incoming = parseRecord(incomingGreetings);
++    if (company === null || incoming === null) return [];
++    const stored = parseRecord(storedGreetings) || {};
++
++    const violations: string[] = [];
++    Object.keys(GREETING_SLOTS).forEach((slot) => {
++        const block = company[slot];
++        if (!isPlainObject(block)) return;
++        const locked = block.locked === true || (block.locked === undefined && block.override === false);
++        if (!locked) return;
++
++        const changed = GREETING_SLOTS[slot].some((name) => {
++            if (!Object.prototype.hasOwnProperty.call(incoming, name)) return false;
++            return canonical(materialGreeting(incoming[name])) !== canonical(materialGreeting(stored[name]));
++        });
++        if (changed) violations.push(slot);
++    });
++    return violations;
++};
++
++/* The parts of a greeting block that decide what plays. `override` is a rule
++   flag describing the COMPANY's instruction, never the person's choice, so a
++   person's blob echoing it back must not read as a change. */
++const materialGreeting = (block: any): any => {
++    if (!isPlainObject(block)) return block === undefined ? undefined : block;
++    return {
++        enabled: block.enabled === true,
++        value: block.value === undefined ? null : block.value,
++        uuid: block.uuid === undefined ? null : block.uuid,
++    };
++};
++
++/* Key-order-independent, so two blobs that differ only in how a form rebuilt
++   them are equal. The same trick `companyRuleFlags.canonical` uses. */
++export const canonical = (value: any): string => {
++    if (value === undefined) return " undefined";
++    if (value === null || typeof value !== "object") return JSON.stringify(value);
++    if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
++    const keys = Object.keys(value).sort();
++    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
++};
++
++/* ---- The resolver twin -------------------------------------------------- */
++
++export const ruleFlags = (node: unknown): { apply: boolean; locked: boolean } => {
++    const obj = isPlainObject(node) ? node : {};
++    const apply = obj.apply;
++    const locked = obj.locked;
++    const legacy = obj.override;
++    let fallbackApply = false;
++    let fallbackLocked = false;
++    if (legacy === true) fallbackApply = true;
++    else if (legacy === false) fallbackLocked = true;
++    return {
++        apply: typeof apply === "boolean" ? apply : fallbackApply,
++        locked: typeof locked === "boolean" ? locked : fallbackLocked,
++    };
++};
++
++/**
++ * The same answer the browser's `resolveSetting` gives, in the same shape.
++ *
++ * Transcribed from `resolve_policy_node` (dialplan_service.py:1958) and
++ * `resolveSettingsHierarchy` (settingsHierarchy.js), like every other copy of
++ * this cascade on the platform. It is here so the SERVER can answer "which
++ * level decided this, and may this person change it" without the browser being
++ * the only thing that knows — and so `tests/parity.test.cjs` has two
++ * implementations to compare rather than one to trust.
++ *
++ * `company`, `office` and `person` are settings-shaped blobs. Levels a feature
++ * may not live at must be passed as null by the caller, exactly as the browser
++ * twin does from the feature table.
++ */
++export interface ServerResolveInput {
++    key: string;
++    company?: any;
++    office?: any;
++    person?: any;
++    lockable?: boolean;
++}
++
++export interface ServerResolved {
++    key: string;
++    value: any;
++    source: "company" | "office" | "person" | "default";
++    locked: boolean;
++    lockedAt: "company" | "office" | null;
++    editable: boolean;
++    freezesOwnValue: boolean;
++}
++
++export const resolveSetting = ({
++    key,
++    company = null,
++    office = null,
++    person = null,
++    lockable = true,
++}: ServerResolveInput): ServerResolved => {
++    const path = (PERSON_PATHS[key] && (PERSON_PATHS[key].find((l) => l.column === "settings") || {}).path) || key;
++
++    const companyNode = company == null ? undefined : readPath(company, path);
++    const officeNode = office == null ? undefined : readPath(office, path);
++    const personNode = person == null ? undefined : readPath(person, path);
++
++    const companyFlags = ruleFlags(companyNode);
++    const officeFlags = ruleFlags(officeNode);
++
++    let value: any;
++    let source: ServerResolved["source"] = "default";
++    let lockedAt: ServerResolved["lockedAt"] = null;
++
++    if (companyFlags.apply && companyNode !== undefined) {
++        value = companyNode;
++        source = "company";
++    }
++
++    if (companyFlags.locked) {
++        lockedAt = "company";
++        if (source === "default" && personNode !== undefined) {
++            value = personNode;
++            source = "person";
++        }
++    } else {
++        if (officeFlags.apply && officeNode !== undefined) {
++            value = officeNode;
++            source = "office";
++        }
++        if (officeFlags.locked) {
++            lockedAt = "office";
++            if (source === "default" && personNode !== undefined) {
++                value = personNode;
++                source = "person";
++            }
++        } else if (personNode !== undefined) {
++            value = personNode;
++            source = "person";
++        }
++    }
++
++    if (!lockable) lockedAt = null;
++
++    return {
++        key,
++        value: value === undefined ? null : value,
++        source,
++        locked: lockedAt !== null,
++        lockedAt,
++        editable: lockedAt === null,
++        freezesOwnValue: lockedAt !== null && source === "person" && personNode !== undefined,
++    };
++};
++
+-- 
+2.43.0
+
+
+From 463ef4e43e253e021092b0b2b0a9d54bceb488d3 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 11:01:24 +0000
+Subject: [PATCH 2/2] C5 audit fixes: every home of every governed value, and
+ the apply-scope endpoint
+
+settingsResolver.ts
+  D-1 each person-level home carries its OWN settings path, so the closed-hours
+      destination is projected at operational_hours.closed_hour_action rather
+      than at the feature root. Only a change of destination TYPE was refused
+      before; a changed extension and a switched-off diversion now are too.
+  D-2 governedColumnsInRequest returns EVERY governed column a body writes, in
+      both shapes - {key,value} and the plain body fields UserController
+      destructures - so the second write path is covered and a two-column body
+      is not judged on one half.
+  D-4 display_number gains its call_forwarding and caller_id homes, and
+      leafViolations compares the homes no material reader reads.
+  D-3 a lock asserts no value at EVERY level: when the locking level applied
+      none, the person's own value stands and is frozen.
+  D-6 a person node stored as null is not a choice.
+  D-7 stripRuleFlags is called, so an effective value carries no apply/locked.
+  lockedFieldsIn is new: the middleware needs "what is locked" before it can
+  ask the leaf comparison anything.
+
+CompanyApplyScopeController.ts
+  POST /api/company/apply-scope. One transaction, idempotent by content so no
+  new table is needed, re-decides for itself which rules a run may touch,
+  refuses to move a person a lock at another level holds, one audit entry per
+  run with the counts, and a dry run that writes nothing.
+
+NOTE FOR WHOEVER REBUILDS THIS SERVICE: the controller does not typecheck in
+this repository today, because SitePolicyService and AuditLogService exist in
+dist/ and not in src/. The source tree has drifted behind the running service.
+The compiled file shipped in the patch package was produced from this source
+with the repository's own tsconfig flags and parses; it is installed by the
+patcher rather than by a rebuild.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ .../CompanyApplyScopeController.ts            | 304 ++++++++++++++++++
+ src/services/settingsResolver.ts              | 259 +++++++++++++--
+ 2 files changed, 528 insertions(+), 35 deletions(-)
+ create mode 100644 src/controllers/CompanyApplyScopeController.ts
+
+diff --git a/src/controllers/CompanyApplyScopeController.ts b/src/controllers/CompanyApplyScopeController.ts
+new file mode 100644
+index 0000000..f06c8ab
+--- /dev/null
++++ b/src/controllers/CompanyApplyScopeController.ts
+@@ -0,0 +1,304 @@
++/* POST /api/company/apply-scope — run the "who does this apply to?" answer.
++ *
++ * -----------------------------------------------------------------------------
++ * WHAT THIS IS FOR
++ *
++ * When a company or office default changes, the product asks who it applies to:
++ * everyone, only people who never chose for themselves, or only new people. The
++ * middle answer needs no endpoint — the settings cascade already gives a company
++ * default to anybody with no value of their own. The other two are writes, and
++ * this is where they happen.
++ *
++ * -----------------------------------------------------------------------------
++ * FOUR PROPERTIES, AND HOW EACH IS ACHIEVED
++ *
++ * TRANSACTIONAL   every person in one run is written inside one sequelize
++ *                 transaction. A run that fails half way leaves nobody changed,
++ *                 which is what makes it safe to press again.
++ *
++ * IDEMPOTENT      by CONTENT, not by a ledger. A person whose stored settings
++ *                 already equal what the run would write is skipped and counted
++ *                 as unchanged. So the second run of the same plan writes
++ *                 nothing and reports `already_run`. A ledger would need a new
++ *                 table, and a migration on the live database is not something
++ *                 this package is allowed to want.
++ *
++ * NEVER TOUCHES   the fields are re-checked HERE, against the company's and the
++ * WHAT IT MUST    office's own records, not taken from the browser. A field the
++ * NOT             caller asked for is dropped when: the feature table does not
++ *                 govern it; the table says it is not lockable (international
++ *                 dialling — one level, the person's, and the switch reads it
++ *                 there); or a level OTHER than the one running this has locked
++ *                 it for that person.
++ *
++ * AUDITED         one entry per run, with the counts and the answer chosen.
++ *                 `AuditLogService.record` never throws and never blocks the
++ *                 change, which is this codebase's existing trade-off.
++ *
++ * A DRY RUN writes nothing and returns the same counts, so the number an admin
++ * approves is produced by the same code that does the work.
++ *
++ * -----------------------------------------------------------------------------
++ * NOTHING HERE HAS BEEN RUN ANYWHERE. Deploy is not approved.
++ */
++import User from "../models/User";
++import { sequelize } from "../config/database";
++import * as settingsResolver from "../services/settingsResolver";
++import CompanyPolicyService from "../services/CompanyPolicyService";
++import SitePolicyService from "../services/SitePolicyService";
++import AuditLogService from "../services/AuditLogService";
++
++const SCOPES = ["everyone", "never_chose", "new_people"];
++const LEVELS = ["company", "office"];
++
++/* Features a push may never claim, whatever the caller asked for. Read off the
++   shipped feature table rather than listed here, so adding a row in one place
++   cannot leave this out of step. */
++const pushableField = (field: string): boolean => {
++    const locations = settingsResolver.PERSON_PATHS[field];
++    if (!locations) return false;
++    /* `international_calling` has no row in PERSON_PATHS at all on the server
++       side, so it is already excluded; this is the general rule, not a name. */
++    return locations.some((location) => location.column === "settings");
++};
++
++const isPlainObject = (value: any): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
++
++const parse = (value: unknown): Record<string, any> => {
++    if (typeof value === "string") {
++        try {
++            const parsed = JSON.parse(value);
++            return isPlainObject(parsed) ? parsed : {};
++        }
++        catch (error) {
++            return {};
++        }
++    }
++    return isPlainObject(value) ? value : {};
++};
++
++/* Key order is not a change, so two blobs a browser and a server built in
++   different orders are equal. The same trick the lock comparison uses. */
++const canonical = (value: unknown): string => settingsResolver.canonical(value);
++
++class CompanyApplyScopeController {
++    /**
++     * `POST /api/company/apply-scope`
++     *
++     * Body: { scope, level, fields[], dry_run, run_id, people: [{uuid, settings}] }
++     */
++    async run(req: any, res: any) {
++        const auth = req.auth || {};
++        const body = req.body || {};
++
++        const scope = String(body.scope || "").trim();
++        const level = String(body.level || "company").trim();
++        if (SCOPES.indexOf(scope) === -1) {
++            return res.status(400).json({ success: false, message: "Unknown choice." });
++        }
++        if (LEVELS.indexOf(level) === -1) {
++            return res.status(400).json({ success: false, message: "Unknown level." });
++        }
++        if (!auth.company_uuid) {
++            return res.status(401).json({ success: false, message: "Not signed in." });
++        }
++
++        const dryRun = body.dry_run === true;
++        const runId = String(body.run_id || "").trim();
++        const requested: string[] = Array.isArray(body.fields) ? body.fields.map(String) : [];
++
++        /* The middle answer is the cascade's own behaviour. It writes
++           nothing, and saying so is the honest answer rather than inventing
++           work to look busy. */
++        if (scope === "never_chose") {
++            return res.status(200).json({
++                success: true,
++                message: "This applies to everyone who has not chosen for themselves. Nobody's record was changed.",
++                data: { changed: 0, unchanged: 0, skipped: 0, already_run: false, fields: [] },
++            });
++        }
++
++        /* The fields, re-decided here. The browser's list is a request, not
++           an instruction. */
++        const fields = requested.filter(pushableField);
++
++        const rows: any[] = Array.isArray(body.people) ? body.people : [];
++        if (fields.length === 0 || rows.length === 0) {
++            return res.status(200).json({
++                success: true,
++                message: "There was nothing to change.",
++                data: { changed: 0, unchanged: 0, skipped: 0, already_run: rows.length > 0, fields },
++            });
++        }
++
++        let companyPolicy: any = null;
++        try {
++            companyPolicy = await CompanyPolicyService.readPolicy(auth);
++        }
++        catch (policyError) {
++            return res.status(503).json({
++                success: false,
++                message: "Could not read your company's rules, so nobody was changed. Try again.",
++            });
++        }
++        const companySettings = companyPolicy && companyPolicy.source !== "none" ? companyPolicy.settings : null;
++        const companyLocked = settingsResolver.lockedFieldsIn(companySettings);
++
++        let changed = 0;
++        let unchanged = 0;
++        let skipped = 0;
++        const written: string[] = [];
++
++        const transaction = dryRun ? null : await sequelize.transaction();
++        try {
++            for (const row of rows) {
++                const uuid = String((row && row.uuid) || "").trim();
++                if (!uuid) {
++                    skipped += 1;
++                    continue;
++                }
++                const wanted = parse(row && row.settings);
++
++                /* Scoped to the caller's own company. A uuid from another
++                   tenant simply is not found. */
++                const stored = await User.findOne({
++                    where: { uuid, company_uuid: auth.company_uuid },
++                    attributes: ["uuid", "site_uuid", "settings"],
++                    ...(transaction ? { transaction } : {}),
++                });
++                if (!stored) {
++                    skipped += 1;
++                    continue;
++                }
++
++                /* A lock at a level OTHER than the one running this puts the
++                   person out of reach. An office that has locked call
++                   recording has said its people may not change it, and a
++                   company push that moved them anyway would be overruling a
++                   rule the company itself delegated. */
++                let officeLocked: string[] = [];
++                try {
++                    const office = await SitePolicyService.effective(auth.company_uuid, stored.site_uuid);
++                    officeLocked = office && office.source !== "none"
++                        ? settingsResolver.lockedFieldsIn(office.settings)
++                        : [];
++                }
++                catch (officeError) {
++                    /* Unknown is not "unlocked". A person whose office rules
++                       cannot be read is left alone. */
++                    skipped += 1;
++                    continue;
++                }
++
++                const outOfReach = (level === "company" ? officeLocked : companyLocked);
++                const reachable = fields.filter((field) => outOfReach.indexOf(field) === -1);
++                if (reachable.length === 0) {
++                    skipped += 1;
++                    continue;
++                }
++
++                const current = parse(stored.settings);
++                const next = Object.assign({}, current);
++                let moved = false;
++                reachable.forEach((field) => {
++                    const path = (settingsResolver.PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
++                    if (!path) return;
++                    const value = settingsResolver.readPath(wanted, path);
++                    if (value === undefined) return;
++                    /* Rule flags describe the company's instruction and never
++                       a person. */
++                    const clean = settingsResolver.stripRuleFlags(value);
++                    if (canonical(settingsResolver.readPath(current, path)) === canonical(clean)) return;
++                    writePath(next, path, clean);
++                    moved = true;
++                });
++
++                /* IDEMPOTENCE. Nothing moved means this person already holds
++                   what the run would write, which is exactly the state a
++                   second run of the same plan finds. */
++                if (!moved) {
++                    unchanged += 1;
++                    continue;
++                }
++
++                if (!dryRun) {
++                    await User.update({ settings: next }, { where: { uuid: stored.uuid }, transaction });
++                }
++                changed += 1;
++                written.push(stored.uuid);
++            }
++
++            if (transaction) await transaction.commit();
++        }
++        catch (error) {
++            if (transaction) {
++                try { await transaction.rollback(); } catch (rollbackError) { /* already closed */ }
++            }
++            return res.status(500).json({
++                success: false,
++                message: "Nobody was changed. Nothing was half done — you can run this again safely.",
++            });
++        }
++
++        /* ONE entry per run, with the counts and the answer. Written after
++           the commit so it records what happened rather than what was
++           attempted. Never throws. */
++        if (!dryRun && changed > 0) {
++            await AuditLogService.record({
++                company_uuid: auth.company_uuid,
++                actor_uuid: auth.uuid || null,
++                actor_role: auth.role || null,
++                acting_for_uuid: null,
++                client_ip: null,
++            }, {
++                action: "company.apply_scope",
++                entity_type: "company",
++                entity_uuid: auth.company_uuid,
++                summary: `Applied ${fields.join(", ")} to ${changed} ${changed === 1 ? "person" : "people"} (${scope}).`,
++                changes: {
++                    scope: { from: null, to: scope },
++                    level: { from: null, to: level },
++                    fields: { from: null, to: fields },
++                    run_id: { from: null, to: runId || null },
++                    people_changed: { from: null, to: changed },
++                    people_unchanged: { from: null, to: unchanged },
++                    people_skipped: { from: null, to: skipped },
++                    people: { from: null, to: written },
++                },
++            });
++        }
++
++        return res.status(200).json({
++            success: true,
++            message: dryRun
++                ? `${changed} ${changed === 1 ? "person" : "people"} would be changed.`
++                : changed === 0
++                    ? "Everybody already had this. Nothing was changed."
++                    : `${changed} ${changed === 1 ? "person" : "people"} changed.`,
++            data: {
++                changed,
++                unchanged,
++                skipped,
++                /* True when the run found nothing left to do, which is what a
++                   repeat of the same plan looks like. */
++                already_run: changed === 0 && unchanged > 0,
++                fields,
++            },
++        });
++    }
++}
++
++/* Clones only the nodes along the path, so nothing off it is touched. */
++function writePath(target: any, path: string, value: any): void {
++    const parts = String(path).split(".");
++    let node = target;
++    for (let index = 0; index < parts.length - 1; index += 1) {
++        const key = parts[index];
++        node[key] = isPlainObject(node[key]) ? Object.assign({}, node[key]) : {};
++        node = node[key];
++    }
++    node[parts[parts.length - 1]] = value;
++}
++
++export default CompanyApplyScopeController;
++export { CompanyApplyScopeController };
+diff --git a/src/services/settingsResolver.ts b/src/services/settingsResolver.ts
+index a23adf8..cd665a4 100644
+--- a/src/services/settingsResolver.ts
++++ b/src/services/settingsResolver.ts
+@@ -65,24 +65,65 @@
+  * registry says which LEVELS own a feature, and this says which of the person's
+  * four columns can carry it. Transcribed from the browser's
+  * src/lib/settings-features.ts, which is transcribed from the registry. */
+-export const PERSON_PATHS: Record<string, { column: string; path: string }[]> = {
++export interface PersonPath {
++    /** The person's record column this home lives in. */
++    column: string;
++    /** Dotted path inside that column. "" is the whole column. */
++    path: string;
++    /** Where it belongs in the SETTINGS shape, or null when it is not projected. */
++    settingsPath: string | null;
++    /** material = projected and compared by lockedFieldViolations;
++        leaf = compared raw, because no material reader reads it;
++        slot = a greeting recording, compared by greetingSlotViolations. */
++    compare: "material" | "leaf" | "slot";
++}
++
++const inSettings = (path: string): PersonPath => ({
++    column: "settings",
++    path,
++    settingsPath: path,
++    compare: "material",
++});
++
++export const PERSON_PATHS: Record<string, PersonPath[]> = {
+     voicemail: [
+-        { column: "settings", path: "voicemail_pin" },
+-        { column: "greetings", path: "voicemail" },
++        inSettings("voicemail_pin"),
++        /* The recording, not the PIN. Projecting it would land the greeting's
++           `value` on `settings.voicemail_pin.value` and read as a changed PIN. */
++        { column: "greetings", path: "voicemail", settingsPath: null, compare: "slot" },
++    ],
++    recording: [inSettings("recording")],
++    transcription: [inSettings("transcription")],
++    ai_call_monitoring: [inSettings("ai_call_monitoring")],
++    /* Three homes. One save from My Phone writes the `call_forwarding` column
++       AND `users.caller_id` (AuthController.js:4080-4095 on 181), and
++       `materialDisplayNumber` reads neither, so both are compared as leaves. */
++    display_number: [
++        inSettings("display_number"),
++        {
++            column: "call_forwarding",
++            path: "outgoing_calls.default_caller_id",
++            settingsPath: null,
++            compare: "leaf",
++        },
++        { column: "caller_id", path: "", settingsPath: null, compare: "leaf" },
+     ],
+-    recording: [{ column: "settings", path: "recording" }],
+-    transcription: [{ column: "settings", path: "transcription" }],
+-    ai_call_monitoring: [{ column: "settings", path: "ai_call_monitoring" }],
+-    display_number: [{ column: "settings", path: "display_number" }],
+     business_hours: [
+-        { column: "settings", path: "operational_hours" },
+-        /* The second door. `closed_hour_action` is inside the office contract's
+-           allowed keys for `operational_hours` too (policyRegistry.js), so it is
+-           part of this feature at every level, not a separate rule. */
+-        { column: "call_forwarding", path: "incoming_calls.closed_hour_action" },
++        inSettings("operational_hours"),
++        /* The second door, hung at its FULL settings path. `closed_hour_action`
++           is inside the office contract's allowed keys for `operational_hours`
++           too (policyRegistry.js), so it is part of this feature at every level.
++           Hanging it at `operational_hours` instead made `materialBusinessHours`
++           read the destination's type as the HOURS type and lose the rest. */
++        {
++            column: "call_forwarding",
++            path: "incoming_calls.closed_hour_action",
++            settingsPath: "operational_hours.closed_hour_action",
++            compare: "material",
++        },
+     ],
+-    regional: [{ column: "settings", path: "operational_hours.regional" }],
+-    role: [{ column: "settings", path: "role" }],
++    regional: [inSettings("operational_hours.regional")],
++    role: [inSettings("role")],
+ };
+ 
+ /* The four recordings. Each is written under BOTH the name the router reads and
+@@ -99,10 +140,46 @@ export const GREETING_SLOTS: Record<string, string[]> = {
+    accepted by the endpoint and carries no governed rule, so it is deliberately
+    absent: projecting it would produce an empty blob that the comparison would
+    then have to special-case. */
+-export const GOVERNED_COLUMNS: string[] = ["settings", "call_forwarding", "greetings"];
++export const GOVERNED_COLUMNS: string[] = ["settings", "call_forwarding", "greetings", "caller_id"];
+ 
+ const isPlainObject = (value: any): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
+ 
++/** One column a request is writing, and what it is writing there. */
++export interface GovernedColumnWrite {
++    column: string;
++    value: any;
++}
++
++/**
++ * EVERY governed column a request is writing.
++ *
++ * Two endpoints write a person's record and they do it in two different shapes:
++ *
++ *   POST /api/update-user-setting   { key, value }  — one named column
++ *   POST /api/user/update/:uuid?    plain body fields — `settings`, `greetings`,
++ *                                   `call_forwarding` and `caller_id` all at once
++ *                                   (UserController.js:1470 on 181)
++ *
++ * The guard used to resolve ONE column and judge the whole body on it. On the
++ * second route that column came back null and the request was waved through;
++ * when a body carried `settings` AND `call_forwarding`, the column resolved to
++ * `settings` and the forwarding half was never looked at. Both are answered by
++ * returning every governed column present and judging each of them.
++ */
++export const governedColumnsInRequest = (body: unknown): GovernedColumnWrite[] => {
++    if (!isPlainObject(body)) return [];
++
++    const key = String(body.key || "").trim();
++    if (key && GOVERNED_COLUMNS.indexOf(key) !== -1 && body.settings === undefined) {
++        return [{ column: key, value: body.value }];
++    }
++
++    return GOVERNED_COLUMNS.filter((column) => body[column] !== undefined).map((column) => ({
++        column,
++        value: body[column],
++    }));
++};
++
+ export const parseRecord = (value: unknown): Record<string, any> | null => {
+     if (typeof value === "string") {
+         try {
+@@ -155,21 +232,80 @@ export const projectColumn = (column: string, record: unknown): Record<string, a
+     Object.keys(PERSON_PATHS).forEach((field) => {
+         PERSON_PATHS[field].forEach((location) => {
+             if (location.column !== column) return;
+-            if (!pathIsSafe(location.path)) return;
++            if (location.compare !== "material") return;
++            if (!location.settingsPath) return;
++            if (!pathIsSafe(location.path) || !pathIsSafe(location.settingsPath)) return;
+             const value = readPath(parsed, location.path);
+             if (value === undefined) return;
+-            /* Re-hung under the field's own SETTINGS path, because that is what
+-               `lockedFieldViolations` reads. `ruleNodePath(field)` is that path
+-               and is exactly the settings-column entry in the table. */
+-            const settingsPath = (PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
+-            if (!settingsPath) return;
+-            setPath(projected, settingsPath, value);
++            /* Re-hung at the location's OWN settings path, not at the feature's
++               settings root. `materialBusinessHours` reads
++               `operational_hours.closed_hour_action`; a node hung one level up
++               was read as the hours type and the week schedule, so only a change
++               of destination TYPE was ever seen as a change. */
++            setPath(projected, location.settingsPath, value);
+             found = true;
+         });
+     });
+     return found ? projected : null;
+ };
+ 
++/* The value a leaf home holds, for the columns that are not JSON records.
++   `caller_id` is a plain string column, so "the whole column" is the value. */
++const readLeaf = (record: unknown, path: string): any => {
++    if (path === "") return record === undefined ? undefined : record;
++    const parsed = parseRecord(record);
++    if (parsed === null) return undefined;
++    return readPath(parsed, path);
++};
++
++/* A caller id compared the way a phone number is the same phone number: the
++   digits, with a leading + if there is one, and nothing else. `sanitizeNumber`
++   on 181 strips spaces and punctuation before writing, so two spellings of one
++   number must not read as a change and refuse an honest save. */
++const materialLeaf = (value: any): string => {
++    if (value === undefined || value === null) return "";
++    if (typeof value === "object") return canonical(value);
++    return String(value).trim().replace(/[^\d+]/g, "");
++};
++
++/**
++ * Locked features whose LEAF homes a save would change.
++ *
++ * The counterpart to `lockedFieldViolations` for the homes no material reader
++ * reads. `lockedFields` is the list of features the company or office has
++ * locked — the caller asks its own policy service for it, exactly as it does
++ * for the settings comparison, so there is no second opinion about what a lock
++ * is.
++ */
++export const leafViolations = (
++    lockedFields: string[],
++    column: string,
++    storedRecord: unknown,
++    incomingRecord: unknown,
++): string[] => {
++    if (!Array.isArray(lockedFields) || lockedFields.length === 0) return [];
++    if (incomingRecord === undefined) return [];
++
++    const violations: string[] = [];
++    lockedFields.forEach((field) => {
++        const locations = PERSON_PATHS[field];
++        if (!locations) return;
++        locations.forEach((location) => {
++            if (location.column !== column) return;
++            if (location.compare !== "leaf") return;
++            if (!pathIsSafe(location.path)) return;
++            const incoming = readLeaf(incomingRecord, location.path);
++            /* A save that carries nothing for this home is not a change to it —
++               the update path only touches what it is sent. */
++            if (incoming === undefined) return;
++            const stored = readLeaf(storedRecord, location.path);
++            if (materialLeaf(stored) === materialLeaf(incoming)) return;
++            if (violations.indexOf(field) === -1) violations.push(field);
++        });
++    });
++    return violations;
++};
++
+ /**
+  * Which greeting slots a save would change that the company has locked.
+  *
+@@ -226,8 +362,43 @@ export const canonical = (value: any): string => {
+     return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+ };
+ 
++/**
++ * The features a settings blob locks, by name.
++ *
++ * Read through `ruleFlags` below, which is the same reading of apply/locked/
++ * legacy-override that `readRuleFlags` does on 181. The middleware needs this
++ * because `lockedViolations` answers "what changed" and the leaf comparison
++ * needs "what is locked" before it can ask.
++ */
++export const lockedFieldsIn = (companySettings: unknown): string[] => {
++    const parsed = parseRecord(companySettings);
++    if (parsed === null) return [];
++    return Object.keys(PERSON_PATHS).filter((field) => {
++        const path = (PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
++        return path ? ruleFlags(readPath(parsed, path)).locked : false;
++    });
++};
++
+ /* ---- The resolver twin -------------------------------------------------- */
+ 
++/* The three flag keys describe the RULE, never a person. `stripRuleFlags` on
++   181 (companyRuleFlags.js:194) exists for exactly this and says so in its own
++   comment; the resolver was handing a company node to screens with them still
++   attached, so a screen rendering the effective value round-tripped the
++   company's `apply` and `locked` onto the person's own record. */
++const RULE_FLAG_KEYS = ["apply", "locked", "override"];
++
++export const stripRuleFlags = (value: any): any => {
++    if (Array.isArray(value)) return value.map(stripRuleFlags);
++    if (!isPlainObject(value)) return value;
++    const out: Record<string, any> = {};
++    Object.keys(value).forEach((key) => {
++        if (RULE_FLAG_KEYS.indexOf(key) !== -1) return;
++        out[key] = stripRuleFlags(value[key]);
++    });
++    return out;
++};
++
+ export const ruleFlags = (node: unknown): { apply: boolean; locked: boolean } => {
+     const obj = isPlainObject(node) ? node : {};
+     const apply = obj.apply;
+@@ -291,48 +462,66 @@ export const resolveSetting = ({
+     const companyFlags = ruleFlags(companyNode);
+     const officeFlags = ruleFlags(officeNode);
+ 
++    /* A node stored as `null` is not a choice. The JSON columns come back with
++       nulls where a screen once wrote one, and reading that as "the person set
++       this" makes the source tag say "Set by you" to somebody who set nothing —
++       and, under a valueless lock, adds "your own setting is still what runs"
++       about a value that does not exist. An explicit `false` IS a choice and is
++       untouched by this. The company side was already read this way. */
++    const personHasValue = personNode !== undefined && personNode !== null;
++    const companyHasValue = companyNode !== undefined && companyNode !== null;
++    const officeHasValue = officeNode !== undefined && officeNode !== null;
++
+     let value: any;
+     let source: ServerResolved["source"] = "default";
+     let lockedAt: ServerResolved["lockedAt"] = null;
+ 
+-    if (companyFlags.apply && companyNode !== undefined) {
++    if (companyFlags.apply && companyHasValue) {
+         value = companyNode;
+         source = "company";
+     }
+ 
+     if (companyFlags.locked) {
+         lockedAt = "company";
+-        if (source === "default" && personNode !== undefined) {
+-            value = personNode;
+-            source = "person";
+-        }
+     } else {
+-        if (officeFlags.apply && officeNode !== undefined) {
++        if (officeFlags.apply && officeHasValue) {
+             value = officeNode;
+             source = "office";
+         }
+         if (officeFlags.locked) {
+             lockedAt = "office";
+-            if (source === "default" && personNode !== undefined) {
+-                value = personNode;
+-                source = "person";
+-            }
+-        } else if (personNode !== undefined) {
++        } else if (personHasValue) {
+             value = personNode;
+             source = "person";
+         }
+     }
+ 
++    /* A LOCK ASSERTS NO VALUE (§3.2). When the level that locked did not itself
++       apply a value, the person's own value stands and is frozen — whatever a
++       level ABOVE the lock has applied as a default. Only a person with no value
++       of their own falls through to that default.
++       This is the office branch the audit found wrong: an office lock with no
++       office value was moving a person off their own value onto the company's,
++       because the old test was "has anything been applied at all" rather than
++       "did the locking level assert a value". The company branch answered
++       correctly by accident, since nothing else can have run by then; written
++       once here, it answers correctly on purpose at both levels. */
++    if (lockedAt !== null && source !== lockedAt && personHasValue) {
++        value = personNode;
++        source = "person";
++    }
++
+     if (!lockable) lockedAt = null;
+ 
+     return {
+         key,
+-        value: value === undefined ? null : value,
++        /* D-7: the company's own `apply`/`locked` never travel to a screen. */
++        value: value === undefined ? null : stripRuleFlags(value),
+         source,
+         locked: lockedAt !== null,
+         lockedAt,
+         editable: lockedAt === null,
+-        freezesOwnValue: lockedAt !== null && source === "person" && personNode !== undefined,
++        freezesOwnValue: lockedAt !== null && source === "person" && personHasValue,
+     };
+ };
+ 
+-- 
+2.43.0
+
