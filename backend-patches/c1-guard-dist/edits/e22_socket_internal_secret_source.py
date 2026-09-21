@@ -28,8 +28,11 @@ running process's own /proc/715836/environ, which carries 61 variables.
 And the same literal is committed into this repository inside two byte-identical
 replicas of that bundle, on about twenty pushed branches including the release
 candidate. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md. The
-replicas in this package are redacted with a 259-byte placeholder; the md5 pins
-below still name the REAL live bytes, which is what this patcher runs against.
+replicas in this package are redacted with a 259-byte placeholder. The chain pin
+below therefore names TWO md5s and enforces both: the REAL live bytes, which is
+what this patcher runs against on 181, and the redacted replica, which is what
+the harness runs against here. Anything else is still refused, exit 3. After
+this edit the two trees CONVERGE, because the literal is gone from both.
 
 ================================================================================
 WHAT THIS EDIT DOES
@@ -167,10 +170,14 @@ SPEC = {
     # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18 + e21.
     "require_md5": [
         "f3ec02e36b86ea034653b38fb227475f",
+        "9d2f6b7f349f9de1bff61915fa44aa1a",
     ],
     "require_md5_notes": {
         "f3ec02e36b86ea034653b38fb227475f":
             "the 21 Sep 14:03 live bytes with e09, e14, e16, e18 and e21 applied",
+        "9d2f6b7f349f9de1bff61915fa44aa1a":
+            "the SAME bytes with the 259-byte secret redacted - the replica in this"
+            " repository. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",
     },
     "anchors": [
         (OLD_HEAD, 1),

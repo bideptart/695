@@ -179,10 +179,13 @@ SPEC = {
     # A file already carrying V1 has a different md5 and is refused: roll V1 back first.
     "require_md5": [
         "0e459ea4ae44475f49eb96a4097a865e",
+        "e6dcc4523dacedfab6aab3063d1230c7",
         "847ff134946f722dd0fe654d6c74775f",
     ],
     "require_md5_notes": {
         "0e459ea4ae44475f49eb96a4097a865e": "the 21 Sep 14:03 live bytes with e09 applied",
+        "e6dcc4523dacedfab6aab3063d1230c7":
+            "the SAME bytes with the 259-byte secret redacted - the replica in this repository. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",
         "847ff134946f722dd0fe654d6c74775f": "the 15 Sep pinned replica with e09 applied",
     },
     "anchors": [

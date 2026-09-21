@@ -214,9 +214,12 @@ SPEC = {
     # bundle), so no 15 Sep chain carrying e16 can exist to pin.
     "require_md5": [
         "39b897ab3dc21a226755fdecec80594b",
+        "9355ece3a312e4564e9ab7a837df6981",
     ],
     "require_md5_notes": {
         "39b897ab3dc21a226755fdecec80594b": "the 21 Sep 14:03 live bytes with e09, e14 and e16 applied",
+        "9355ece3a312e4564e9ab7a837df6981":
+            "the SAME bytes with the 259-byte secret redacted - the replica in this repository. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",
     },
     "anchors": [
         (OLD_HELPER, 1),

@@ -240,6 +240,41 @@ one "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js
     'req === null || req === void 0 ? void 0 : req.hostnameRenamed;' \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
 
+# --------------------------------------------------------------------------
+# The internal-secret pair, two links further on again: e22 deletes the secret
+# literal compiled into socket-api's own bundle and e23 stops that same string
+# being a bare socket login. The foreign-tree alteration has to break an anchor
+# THIS edit reads, not one its predecessor reads.
+#
+# NOTE on the md5 pins. The replicas under live-bytes carry a 259-byte
+# PLACEHOLDER where the live secret was - see
+# docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md - so their md5s are not
+# the live ones. The pins still name the REAL live bytes, which is what these
+# patchers run against on 181; mcmsplice.py recognises a redacted replica and
+# reports the pin instead of enforcing it. From e22 onwards the two trees
+# CONVERGE, because the literal is gone from both, so e23's pin is enforced
+# here exactly as it will be on 181.
+
+SOCKET_CHAIN="apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-internal-call-auth.sh"
+
+one "$PKG/apply-socket-internal-secret-source.sh" "$L/socket-api/dist" "src/index.js" \
+    'dotenv_1.default.config();' 'dotenv_1.default.configRenamed();' \
+    "$SOCKET_CHAIN"
+
+one "$PKG/apply-socket-transcribe-login.sh" "$L/socket-api/dist" "src/index.js" \
+    'mcmSameInternalSecret: mcmSameInternalSecret,' 'mcmSameInternalSecretGone: mcmSameInternalSecret,' \
+    "$SOCKET_CHAIN apply-socket-internal-secret-source.sh"
+
+# The two ACCEPTERS of that same credential, read off 181 at 21:00 on 21 Sep.
+# Neither chains on anything: they are separate services and separate files.
+A="20260921-2100"
+
+one "$PKG/apply-default-private-call-dual-secret.sh" "$A/default-api/dist" "middlewares/PrivateCallAuth.js" \
+    'const sameSecret = (expected, given) => {' 'const sameSecretGone = (expected, given) => {' ''
+
+one "$PKG/apply-tenant-private-call-dual-secret.sh" "$A/tenant-api/dist" "middlewares/PrivateCallAuth.js" \
+    'exports.PrivateCallAuth = void 0;' 'exports.PrivateCallAuthGone = void 0;' ''
+
 note ""
 note "==========================================================================="
 note "  the chain pin: a well-anchored file on an UNTESTED base must REFUSE"
@@ -283,6 +318,14 @@ chainpin "$PKG/apply-esl-transcript-tenant.sh" "$L/esl-manager/lib" "index.js" \
     "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh apply-esl-callctl-tenant.sh"
 chainpin "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
+# e23's pin is enforced on the replica because the trees converge at e22. e22's
+# own pin names the live bytes and is REPORTED here, not enforced, so it is not
+# chainpin-tested against the redacted replica - that would be testing the
+# relaxation, not the pin.
+chainpin "$PKG/apply-socket-transcribe-login.sh" "$L/socket-api/dist" "src/index.js" \
+    "$SOCKET_CHAIN apply-socket-internal-secret-source.sh"
+chainpin "$PKG/apply-default-private-call-dual-secret.sh" "$A/default-api/dist" "middlewares/PrivateCallAuth.js" ""
+chainpin "$PKG/apply-tenant-private-call-dual-secret.sh" "$A/tenant-api/dist" "middlewares/PrivateCallAuth.js" ""
 
 note ""
 note "==========================================================================="
@@ -359,6 +402,17 @@ node "$HERE/verify-transcript-tenant.cjs" "$WORK" > "$LOGS/transcript.log" 2>&1
 TRC=$?
 sed 's/^/  /' "$LOGS/transcript.log"
 check "transcript / queue / internal-route checks all passed" "0" "$TRC"
+
+note ""
+note "==========================================================================="
+note "  the internal service secret: the compiled-in literal is gone, the"
+note "  credential is no longer a bare socket login, and two values are accepted"
+note "  so it can be rotated one holder at a time. A DUMMY secret throughout."
+note "==========================================================================="
+node "$HERE/verify-internal-secret.cjs" "$WORK" > "$LOGS/internal-secret.log" 2>&1
+SRC=$?
+sed 's/^/  /' "$LOGS/internal-secret.log"
+check "internal-secret checks all passed" "0" "$SRC"
 
 note ""
 note "==========================================================================="

@@ -291,9 +291,12 @@ SPEC = {
     # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18.
     "require_md5": [
         "b9d62ca4000f4bf0dd131eef1501f4c3",
+        "e2df35f7829118380afbdc9d8f4e1a4e",
     ],
     "require_md5_notes": {
         "b9d62ca4000f4bf0dd131eef1501f4c3": "the 21 Sep 14:03 live bytes with e09, e14, e16 and e18 applied",
+        "e2df35f7829118380afbdc9d8f4e1a4e":
+            "the SAME bytes with the 259-byte secret redacted - the replica in this repository. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",
     },
     "anchors": [
         (OLD_BODY, 1),

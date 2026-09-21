@@ -50,9 +50,10 @@ EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_FAILED = 0, 2, 3, 4
 
 # The live internal secret was committed inside two socket-api replicas. It is
 # redacted in this repository, which moves those replicas' md5 away from the
-# live bytes. The pins still name the LIVE md5; a file carrying this token is a
-# redacted replica and its pin is reported, not enforced. It can never appear
-# on a deployment tree - docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md.
+# live bytes. The pin is STILL ENFORCED: a spec that has to work on both trees
+# names both md5s outright, so a third patch nobody tested is still refused.
+# This token only makes the messages say which tree is in front of you.
+# See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md.
 REDACTION_TOKEN = "MCM_REDACTED_INTERNAL_SECRET"
 
 
@@ -151,18 +152,15 @@ def chain_md5_ok(path, spec):
     if not want:
         return True
     now = md5_of(path)
-    if is_redacted_replica(path):
-        say("CHAIN", "REDACTED REPLICA: %s is %s, and the pin below names the REAL live bytes." % (spec["target"], now))
-        for w in want:
-            say("CHAIN", "  pinned live md5 %s  %s" % (w, spec.get("require_md5_notes", {}).get(w, "")))
-        say("CHAIN", "the only difference is the 259-byte placeholder; on 181 the pin is enforced normally.")
-        return True
     if now in want:
         say("CHAIN", "%s is on %s, a base this edit was written for" % (spec["target"], now))
         return True
     say("REFUSED", "%s expects the target to be on one of these md5s first:" % spec["marker"])
     for w in want:
         say("REFUSED", "  %s  %s" % (w, spec.get("require_md5_notes", {}).get(w, "")))
+    if is_redacted_replica(path):
+        say("REFUSED", "this tree is the REDACTED replica, not the live bytes - its md5s are the")
+        say("REFUSED", "ones marked 'redacted replica' above, never the live ones.")
     say("REFUSED", "it is on %s. Apply the earlier step in the ORDER first, or re-pin." % now)
     return False
 

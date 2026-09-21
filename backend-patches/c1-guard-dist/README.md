@@ -162,6 +162,14 @@ Two rules decide this order.
 | **33** | Watch `grep '"kind":"internal-call"'` in socket-api's log for a full working day | 181 | Every line carries `peer_ip` and `host_claim` side by side, so the day shows plainly how many callers were passing on nothing but a header. **`INTERNAL_WEBHOOK_ENFORCE` must NOT be flipped until a report line names the machine caller of those two routes** — it is not established, and the pm2 log cannot show it because neither handler logs anything |
 | **34** | `INTERNAL_CALL_ENFORCE=enforce`, restart socket-api | 181 | **Check first** that step 30 is live, that step 31 has run AND the secret has been rotated, and that report mode showed zero would-refuse lines for real callers. Touches no file, and is undone by unsetting it |
 
+| **35** | **OPERATOR STEP, AND IT IS NOT OPTIONAL.** Put `PRIVATE_CALL_SECRET` into socket-api's environment holding the value default-api uses **today**, and restart socket-api | 181, **socket-api** | This is step 31 done properly, and step 36 is unsafe without it. socket-api is RUNNING on a literal compiled into its own bundle and also SENDS that literal; step 36 deletes it. Set the variable the way every other service on this box gets one — a line in `/var/www/prod/socket-api/.env` — then `pm2 restart socket-api`. **Verify by hash, never by printing the value:** `tr '\0' '\n' < /proc/$(pgrep -f 'socket-api/dist/src/index.js' \| head -1)/environ \| sed -n 's/^PRIVATE_CALL_SECRET=//p' \| tr -d '\n' \| md5sum` must print `4ba642f1fd8a9066e8650db4b23436e9`. `d41d8cd98f00b204e9800998ecf8427e` means the variable is EMPTY and this step has not been done. **Nothing changes here:** the variable now shadows a literal that is the same string |
+| **36** | `apply-socket-internal-secret-source.sh` | 181, **socket-api** | **The literal comes out.** It CHAINS ON step 32 and refuses any other base by md5, exit 3. `PRIVATE_CALL_SECRET` is read from the environment and nowhere else, `PRIVATE_CALL_SECRET_NEXT` is accepted beside it, and the comparison becomes constant time. **Still no behaviour change if step 35 has run** — the value it reads is the value it was already using. Restart socket-api and read the one `[MCM_INTERNAL_SECRET]` line it prints: it says whether the variable is set, and never what it is |
+| **37** | `apply-socket-transcribe-login.sh` | 181, **socket-api** | **The bypass closes.** It CHAINS ON step 36. The internal credential stops being a bare socket login: it now needs the socket's real peer address as well, `ensureVerifiedUser` stops returning early, and both comparisons are constant time. Ships in **report** under `INTERNAL_SOCKET_ENFORCE`, unset. Restart socket-api |
+| **38** | Watch `grep '"kind":"internal-socket"'` in socket-api's log for a full working day | 181 | **No client of this login could be found.** `transcribe-con` appears only in socket-api's own bundle across all of /opt, /var/www/prod and /etc/freeswitch on 181 (control `socket.io`, 17 files) and only in the committed replica in this repository (control `socket.io`, three files under `src/`). So either nothing uses it — in which case a working day is silent and the flip is free — or the consumer is off-host and this is where it names itself. A `would-refuse` line carries the peer address. **Do not flip anything until the day is over** |
+| **39** | `apply-default-private-call-dual-secret.sh` and `apply-tenant-private-call-dual-secret.sh` | 181, default-api and tenant-api | **ACCEPTERS FIRST, and this is the step that makes rotation possible without an outage.** Both learn `PRIVATE_CALL_SECRET_NEXT`; tenant-api's `===` on the secret also becomes the same constant-time comparison default-api already uses. On its own this changes nothing: no second value is set yet. Restart both |
+| **40** | **THE ROTATION ITSELF — section 8 below, two phases.** | 181, every holder | Not a single step and not a single command. Section 8 lists every holder measured on 181 and the order they move in |
+| **41** | `INTERNAL_SOCKET_ENFORCE=enforce`, restart socket-api | 181 | The step that makes the transcribe login actually refuse a foreign peer. **Check first** that step 38's working day named a caller or was silent, and that `grep -rln 3003 /etc/nginx/sites-enabled/` still prints nothing — if anything ever proxies this port, every browser becomes a loopback peer and the peer test is worthless. Touches no file, undone by unsetting it |
+
 ### Hard preconditions — two steps that must NOT be flipped yet
 
 **1 · `HANGUP_IDENTITY_ENFORCE=enforce` is blocked until the website handles a
@@ -492,6 +500,27 @@ tested and must not be.
 logs `secret-not-configured`; while it is set to the value published in the
 bundle, anyone who can read that file can pass it.
 
+### The internal-secret pairs — steps 35-41
+
+These are the ones that prove the rotation is real. **Run every CONTROL first.**
+No disposable company is needed; these are service-level, not tenant-level.
+Host for every row: 104.194.8.181.
+
+| # | What to do | Expect BEFORE step 36 | Expect AFTER steps 36-37 |
+|---|---|---|---|
+| S1 | **CONTROL, and run it first.** Sign in on the real website and make one ordinary call through the web phone | works | **works — unchanged.** If this breaks, the credential change has broken user sockets, which it must never do |
+| S2 | **CONTROL.** `pm2 logs socket-api` across a restart | no `[MCM_INTERNAL_SECRET]` line | exactly ONE `[MCM_INTERNAL_SECRET]` line, saying the variable IS set, naming no value |
+| S3 | Search the running bundle for the old credential, on 181, read-only: `md5sum` the 259 bytes the settings module used to carry — or simply `grep -c` the value you are rotating away from, in a shell where you already hold it | **1** — the literal is in the file | **0** — and `grep -c PRIVATE_CALL_SECRET dist/src/index.js` is still positive, which is the control proving the search works |
+| S4 | Unset `PRIVATE_CALL_SECRET` on socket-api, restart, and watch S1 again. **Then put it back.** | n/a | the ordinary call **still works**, and the log carries the loud not-set line. This is the proof that a missing variable disables the credential, not the product |
+| S5 | Open a socket to socket-api from another machine, presenting the credential as the handshake token | accepted as `{type:"transcribe"}` | **report mode:** still accepted, and one `"kind":"internal-socket"` line appears carrying that machine's address. **After step 41:** refused |
+| S6 | **CONTROL for S5.** The same socket from 127.0.0.1 on the box itself, with the credential | accepted | accepted, in both modes. Without this, an S5 refusal only means the login is broken |
+| S7 | During phase 1 of the rotation, call one internal route with the OLD value and then with the NEW one | only the old works | **both work.** That is the whole point of the second value, and it is what makes a one-at-a-time switch-over safe |
+| S8 | After phase 3, call the same route with the OLD value | works | **401.** And S7's new value still works — that pair together is the proof the rotation finished |
+
+**S3, S5 and S8 are the three that matter.** S3 proves the credential is out of
+the file. S5 proves it is no longer a login from anywhere. S8 proves the
+published value is dead.
+
 ### The hang-up pairs — TWO disposable companies, two handsets
 
 The cross-company half cannot be proved inside one company. Use **two**
@@ -782,3 +811,134 @@ A green run that cannot go red proves nothing.
   than parsing it.
 - Rolling step 6 back while step 7 was still on the file exited **3** and moved
   no bytes.
+
+---
+
+## 8 · The internal service secret: every holder, and how to rotate it
+
+`PRIVATE_CALL_SECRET` is the platform's ONE internal service credential. It is
+the Bearer token `PrivateCallAuth` accepts on default-api and tenant-api, the
+key FreeSWITCH's lua sends to `/api/internal`, and — until step 36 — a string
+literal compiled into socket-api's own bundle and a bare socket login.
+
+**It is published.** It is committed, inside two byte-identical replicas of
+socket-api's bundle, on about twenty pushed branches of this repository
+including the release candidate. The repository is private, not public. The
+full incident record, including which commits and which branches, is
+`docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md`. **Rotation is the fix.**
+
+The value is never printed anywhere in this package. Everything below compares
+by hash. Its current md5 is `4ba642f1fd8a9066e8650db4b23436e9`, 259 bytes.
+
+### 8.1 · The checklist — every holder measured on 181, 21 Sep 2026
+
+Read by a script over ssh that held the secret in memory and printed only paths
+and counts. 10,985 files searched; control needle `JWT_SECRET`, 66 files.
+Host for every row: 104.194.8.181 (`mcm-api-new`).
+
+| # | Holder | Role | Where the value lives | Verified how |
+|---|---|---|---|---|
+| 1 | **default-api** | accepter **and** sender | `.env` | value found |
+| 2 | **tenant-api** | accepter | `.env` | value found |
+| 3 | **socket-api** | accepter (HTTP + socket) **and** sender | **NOWHERE — it runs on a literal compiled into `dist/src/index.js`** | value found in the bundle; `PRIVATE_CALL_SECRET` is 0 in its `.env` (seven keys, none of them this) and 0 in `/proc/715836/environ` (61 variables) |
+| 4 | **chat-api** | sender (`Bearer` to default-api) | `.env` | value found |
+| 5 | **campaign-api** | holder | `.env` | value found |
+| 6 | **security-api** | holder | `.env` | value found |
+| 7 | **esl-manager** | sender (campaign outcome, `Bearer`) | `/opt/esl-manager/.env` | value found; it already logs a plain-English error when the variable is missing |
+| 8 | **fs-configuration-manager** | holder, and it is RUNNING with it in its environment | `/opt/fs-configuration-manager/.env` | value found in the file AND in pid 284451's `/proc/<pid>/environ` |
+| 9 | **FreeSWITCH lua** | sender to `http://127.0.0.1:3000/api/internal` | `/etc/freeswitch/scripts/config.lua`, as `fs_internal_key` | value found |
+| 10 | **mcm-livekit chat-agent** | sender | `/opt/mcm-livekit/secrets/.env` and `services/chat-agent` env | value found; reads `MCM_PRIVATE_CALL_SECRET` first, then `PRIVATE_CALL_SECRET` |
+| 11 | **mcm-livekit call-agent** | sender | `/opt/mcm-livekit/services/call-agent/.env.local` | value found; reads `AGENT_API_SECRET`, then `MCM_PRIVATE_CALL_SECRET`, then `PRIVATE_CALL_SECRET`, then `INTERNAL_API_SECRET`, then falls back to the string `dev-only-change-this-secret` |
+
+**And 38 `.bak` / `.do-version` / `.localdb-version` copies of those `.env`
+files, plus four `config.lua.bak-*`, also carry the value.** They are not
+holders — nothing reads them — but they are copies of the credential sitting on
+the disk, and rotating the live files leaves every one of them behind. Delete
+them, or accept that the old value is still readable on the box.
+
+**Nothing found in:** notification-api, sms-api, media-api, video-api,
+calendar-api, contact-api, recorder-portal, the connectors, `/opt/status-monitor`,
+any crontab or any systemd unit. Those services name the variable in their
+compiled config but hold no value.
+
+### 8.2 · Who ACCEPTS it, and on what
+
+| Service | File | Routes / events | Comparison today |
+|---|---|---|---|
+| default-api | `dist/middlewares/PrivateCallAuth.js` | every `/internal` route, including the ones Captain calls | `sha256` + `timingSafeEqual`, Bearer required — **correct already** |
+| tenant-api | `dist/middlewares/PrivateCallAuth.js` | its internal routes | `===`, no scheme check — **e25 fixes the comparison** |
+| socket-api | `dist/src/index.js`, `InternalServerCall` | the 19 internal routes, plus the two bare ones — e21 | hand-written constant time — e21 |
+| socket-api | `dist/src/index.js`, `ensureVerifiedUser` | **every socket, before any call-control stamp** | `===`, and it **returns early** — **e23 fixes it** |
+| socket-api | `dist/src/index.js`, the connection middleware | logs the socket in as `{type:"transcribe"}` | `===` — **e23 fixes it** |
+
+### 8.3 · Is it ever written to a log?
+
+Measured on 181, counts only, never printing the matching line:
+
+| File | `console.log` | `authorization` | `Bearer` |
+|---|---|---|---|
+| `/opt/esl-manager/lib/index.js` | 187 | 13 | 11 |
+| `/var/www/prod/socket-api/dist/src/index.js` | 74 | 3 | 4 |
+| `default-api` PrivateCallAuth | 0 | 4 | 1 |
+| `tenant-api` PrivateCallAuth | 0 | 1 | 0 |
+| `/etc/freeswitch/scripts/config.lua` | 0 | 0 | 0 |
+
+Neither accepter logs anything at all, and nothing e21, e22, e23, e24 or e25
+adds writes a token or a header value to a log.
+
+**The FreeSWITCH log finding from the earlier audit is NOT resolved here, and
+must not be reported as if it were.** A bearer token written thousands of times
+into a FreeSWITCH log was found by another lane. This lane did not read that
+log and did not hash what is in it, so **whether it is this credential or a
+different one is UNKNOWN**. It is one `md5sum` away from an answer, on 181,
+read-only, and until somebody runs it the honest status is OPEN. If it turns
+out to be this string, every copy of that log is another published copy.
+
+### 8.4 · The two-phase rotation — no outage, one holder at a time
+
+This is what `PRIVATE_CALL_SECRET_NEXT` exists for. **Accepters learn the new
+value first. Senders move afterwards. The old value is removed last.**
+
+> **Phase 1 — teach every ACCEPTER the new value.**
+> Set `PRIVATE_CALL_SECRET_NEXT` to the NEW value on default-api, tenant-api and
+> socket-api, leaving `PRIVATE_CALL_SECRET` exactly as it is. Restart the three.
+> Both values now work, so nothing can break. Steps 36 and 39 of the ORDER must
+> already be applied or this phase does nothing.
+>
+> **Phase 2 — move every SENDER, one at a time, in any order.**
+> chat-api, campaign-api, security-api, esl-manager, fs-configuration-manager,
+> FreeSWITCH's `config.lua`, and both /opt/mcm-livekit agents. Change one, restart
+> it, watch it work, then the next. A sender that has not moved yet is still using
+> the old value, which is still accepted.
+>
+> **Phase 3 — promote.**
+> On the three accepters, set `PRIVATE_CALL_SECRET` to the NEW value and
+> **remove** `PRIVATE_CALL_SECRET_NEXT`. Restart. The old value now opens nothing.
+>
+> **Phase 4 — clean up.**
+> Delete the 38 `.env` backups and the four `config.lua` backups that carry the
+> old value. Only then is the old credential dead on this box.
+
+**Verify every phase by hash, never by printing a value.** For any running
+process:
+
+```
+tr '\0' '\n' < /proc/<pid>/environ | sed -n 's/^PRIVATE_CALL_SECRET=//p' | tr -d '\n' | md5sum
+```
+
+`d41d8cd98f00b204e9800998ecf8427e` is the md5 of the empty string and means the
+variable is not set.
+
+### 8.5 · What this does NOT close
+
+- **The published copies in git history remain published.** Rotation makes them
+  worthless; it does not remove them. Rewriting the history is secondary,
+  optional, and dangerous while other sessions share this repository.
+- **tenant-api still does not check the `Bearer` scheme.** e25 deliberately keeps
+  today's acceptance set. **OPEN.**
+- **The call-agent's last fallback is the string `dev-only-change-this-secret`.**
+  If every one of its four variables is unset it authenticates with that.
+  Not touched here. **OPEN.**
+- **Who legitimately opens a `transcribe` socket is not established.** See ORDER
+  step 38. **OPEN, and it is why step 37 ships in report mode.**
+- **The FreeSWITCH log question in 8.3. OPEN.**
