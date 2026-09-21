@@ -54,6 +54,14 @@ const INTERNATIONAL_OPTIONS: { label: string; value: InternationalChoice }[] = [
   { label: 'Not allowed to call other countries', value: 'block' },
 ];
 
+/** What the Display Number row says, when every part of it is really there. */
+const maskingSummary = (masking: any): string => {
+  const type = String(masking?.type?.label ?? '').trim();
+  const value = String(masking?.value ?? '').trim();
+  if (masking?.type?.value === 'N' || !type || !value) return 'Display number is not configured';
+  return `Masking is ${type.toLowerCase()} with ${value}`;
+};
+
 const toInternationalChoice = (allowed: boolean | null): InternationalChoice =>
   allowed === true ? 'allow' : allowed === false ? 'block' : 'inherit';
 
@@ -434,7 +442,8 @@ const CommonSettingPermission: FC<any> = ({
                 {isOwnSettingsPage &&
                   personalClock.fallsBackToUtc && (
                     <p className="text-xs text-amber-700">
-                      {describePersonClock(personalClock)}
+                      {/* This branch only ever renders on your own page. */}
+                      {describePersonClock(personalClock, 'first')}
                     </p>
                   )}
               </div>
@@ -652,10 +661,12 @@ const CommonSettingPermission: FC<any> = ({
                     )}
                   </div>
 
+                  {/* Read "Masking is with undefined" on a record with no
+                      display number saved: the N test only catches the case
+                      where a type was explicitly chosen and set to none. A
+                      missing label or value means nothing is configured. */}
                   <p className="text-gray-800 truncate text-sm">
-                    {display_number?.masking?.type?.value === 'N'
-                      ? 'Display number is not configured'
-                      : `Masking is ${display_number?.masking?.type?.label?.toLowerCase()} with ${display_number?.masking?.value} `}
+                    {maskingSummary(display_number?.masking)}
                   </p>
                   <CompanyLockNote show={isCompanyLocked('display_number')} wording={companyPolicy.lockWording('display_number')} />
                 <FrozenOwnValueNote

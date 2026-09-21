@@ -20,6 +20,22 @@ import AgentDetailsModal from '@/pages/auto-dialer/campaign/modal/agent-details-
 import { ModalState } from '@/pages/auto-dialer/campaign';
 import { useLocation } from 'react-router-dom';
 
+/* Manager and Location arrive as a JSON string on some rows and as an object on
+   others. The old reader called .trim() on whatever it was given, so one object
+   under /admin-settings/phone/shared-line took the whole page down to "Error
+   Occurred" - a table cell is not worth a screen. Pre-existing on origin/main. */
+const labelOf = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object') return String((value as any).label ?? '');
+  const text = String(value).trim();
+  if (!text.startsWith('{') || !text.endsWith('}')) return text;
+  try {
+    return String(JSON.parse(text)?.label ?? '');
+  } catch {
+    return text;
+  }
+};
+
 const UserDepartment = () => {
   const queryClient = useQueryClient();
   const [showInfo, setShowInfo] = useState(false);
@@ -105,26 +121,12 @@ const UserDepartment = () => {
     {
       header: 'Manager',
       accessorKey: 'manager',
-      cell: ({ getValue }: any) => {
-        const Name =
-          typeof getValue() === 'string'
-            ? JSON.parse(getValue() || '{}')?.label
-            : getValue()?.label;
-
-        return <div className="text-gray-600 cursor-pointer capitalize">{Name || ''}</div>;
-      },
+      cell: ({ getValue }: any) => <div className="text-gray-600 cursor-pointer capitalize">{labelOf(getValue())}</div>,
     },
     {
       header: 'Location',
       accessorKey: 'site',
-      cell: ({ getValue }: any) => {
-        const isJsonString = (str: string): boolean => {
-          return str.trim().startsWith('{') && str.trim().endsWith('}');
-        };
-
-        const Name = isJsonString(getValue()) ? JSON.parse(getValue())?.label || '' : getValue();
-        return <span>{Name || '---'}</span>;
-      },
+      cell: ({ getValue }: any) => <span>{labelOf(getValue()) || '---'}</span>,
     },
     {
       header: 'People',
@@ -220,16 +222,19 @@ const UserDepartment = () => {
         return (
           <div className="flex items-center gap-2">
             {actions?.map((action, index) => (
-              <CustomTooltip text={action.tooltipText} side="top">
-                <div
-                  key={index}
+              /* Was a div with an onClick: no tab stop, no Enter, and an icon
+                 is not a name. The tooltip is a hover, not an accessible name. */
+              <CustomTooltip key={index} text={action.tooltipText} side="top">
+                <button
+                  type="button"
+                  aria-label={`${action.tooltipText} ${data?.name || 'this department'}`}
                   className={`cursor-pointer flex items-center justify-center rounded-full w-8 h-8 ${action.className}`}
                   onClick={() => {
                     action.onClick();
                   }}
                 >
                   <Icon name={action.icon as IconName} className="w-5 h-5" />
-                </div>
+                </button>
               </CustomTooltip>
             ))}
           </div>

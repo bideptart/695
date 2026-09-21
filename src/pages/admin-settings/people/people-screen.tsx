@@ -599,13 +599,23 @@ const PeopleScreen: FC = () => {
                                     is worse than either. */}
                                 <CustomTooltip text={INVITE_REVOKE_LIVE ? 'Cancel this invite' : REVOKE_NOT_LIVE_NOTE}>
                                   <span>
+                                    {/* `disabled` takes a button out of the tab
+                                        order, so a keyboard user never reached
+                                        this one and never heard the note saying
+                                        why it cannot act. aria-disabled keeps
+                                        it focusable and announced; the handler
+                                        below is what actually refuses, so it
+                                        still cannot revoke anything. */}
                                     <Button
                                       size="sm"
                                       variant="outline"
-                                      className="text-destructive"
-                                      disabled={!INVITE_REVOKE_LIVE || isRevoking}
+                                      className="text-destructive aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                                      aria-disabled={!INVITE_REVOKE_LIVE || isRevoking || undefined}
                                       aria-describedby={INVITE_REVOKE_LIVE ? undefined : 'revoke-not-live'}
-                                      onClick={() => setConfirm({ kind: 'revoke', row })}
+                                      onClick={() => {
+                                        if (!INVITE_REVOKE_LIVE || isRevoking) return;
+                                        setConfirm({ kind: 'revoke', row });
+                                      }}
                                     >
                                       Revoke
                                     </Button>
