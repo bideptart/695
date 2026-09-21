@@ -87,6 +87,17 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* The two C12 switch packages, run as the switch would import them. They are
+     Python, so they cannot be bundled into the fixture above; they are spawned
+     from the repository root and import nothing but their own module. Both
+     exist because a TypeScript module agreeing with itself proves nothing
+     about what fs-xml-api does with the same inputs. */
+  for (const script of [
+    'backend-patches/fs-xml-api/c12-caller-id-name/tests/test_resolver.py',
+    'backend-patches/fs-xml-api/c12-room-operators/tests/test_room_members.py',
+  ]) {
+    run('python3', [join(root, script)]);
+  }
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

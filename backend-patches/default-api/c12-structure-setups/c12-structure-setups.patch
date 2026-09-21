@@ -1,0 +1,749 @@
+From 6f81f6c09c8b4ac3220f0f9acd0bbf3e38c8786d Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:18:11 +0000
+Subject: [PATCH] C12 structure setups: the schema, the two dry-run reports,
+ and a rehearsal
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Three additive, idempotent, reversible migrations and two SELECT-only reports.
+Nothing has been run on 181.
+
+  20260921100000-c12-extension-pool
+    companies.extension_pool_start / _end, sites.extension_prefix and an
+    optional explicit range, and the unique index on (company_uuid, extension)
+    that src/models/User.ts has declared all along and the live table has
+    never had. SHOW INDEX FROM users on 181 returns PRIMARY, uuid and a
+    NON-unique company_uuid, so nothing has been enforcing it.
+
+  20260921100100-c12-manager-and-caller-id-name
+    users.manager_uuid (nullable, no foreign key on purpose — a manager who
+    leaves must orphan their reports, never delete them), companies.
+    caller_id_name and did_numbers.caller_id_name, both VARCHAR(15) to match
+    sites.caller_id_name, which already exists and which the switch reads.
+
+  20260921100200-c12-default-office-guard
+    NO new column. sites.is_default already exists and every company on 181
+    has exactly one today. What it adds is the guard: MySQL has no partial
+    index, so a virtual generated column that is the company_uuid only when
+    the row is a live default, with a unique index over it. NULLs do not
+    collide, so any number of non-defaults are fine and a second default is
+    refused.
+
+  scripts/c12-extension-collisions.js   people, room phones and departments in
+    one namespace. Reports duplicates, reserved codes in use and office range
+    overlaps. It says in its output that contact-centre queues are in MongoDB
+    and are NOT covered, so a zero is not read as a clean sweep.
+
+  scripts/c12-default-office-report.js  companies with none, and companies with
+    more than one. For none it proposes the oldest office; for more than one it
+    proposes nothing at all.
+
+Neither report has a write path and neither takes a --fix.
+
+Rehearsed against a throwaway MySQL 8 on 21 Sep 2026 — up, up again, the
+refusals with a control of the same shape beside each, a handover of the
+default inside one transaction, then down. REHEARSAL PASSED.
+scripts/c12-rehearsal/rehearse-migrations.js repeats it.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ .../20260921100000-c12-extension-pool.js      |  95 +++++++++
+ ...21100100-c12-manager-and-caller-id-name.js |  59 ++++++
+ ...20260921100200-c12-default-office-guard.js |  58 +++++
+ scripts/c12-default-office-report.js          |  90 ++++++++
+ scripts/c12-extension-collisions.js           | 200 ++++++++++++++++++
+ scripts/c12-rehearsal/rehearse-migrations.js  | 143 +++++++++++++
+ 6 files changed, 645 insertions(+)
+ create mode 100644 migrations/20260921100000-c12-extension-pool.js
+ create mode 100644 migrations/20260921100100-c12-manager-and-caller-id-name.js
+ create mode 100644 migrations/20260921100200-c12-default-office-guard.js
+ create mode 100644 scripts/c12-default-office-report.js
+ create mode 100644 scripts/c12-extension-collisions.js
+ create mode 100644 scripts/c12-rehearsal/rehearse-migrations.js
+
+diff --git a/migrations/20260921100000-c12-extension-pool.js b/migrations/20260921100000-c12-extension-pool.js
+new file mode 100644
+index 0000000..51be302
+--- /dev/null
++++ b/migrations/20260921100000-c12-extension-pool.js
+@@ -0,0 +1,95 @@
++"use strict";
++
++/* c12-extension-pool: the company's extension range, and each office's slice
++ * of it.
++ *
++ * WHAT READS THESE COLUMNS
++ *   src/lib/c12/extensionPool.ts (default-api) — the allocator and the checks
++ *   src/lib/extension-pool.ts (frontend) — the same decisions, for the screen
++ *
++ * WHY THE UNIQUE INDEX IS IN THIS MIGRATION AND NOT ALREADY THERE
++ *
++ * src/models/User.ts:269 declares a composite unique index on
++ * (company_uuid, extension). The LIVE table on 181 does not have it — a
++ * SHOW INDEX FROM users on 21 Sep 2026 returned only PRIMARY, uuid and a
++ * NON-unique company_uuid. So for as long as anybody has believed extensions
++ * were unique, nothing has been enforcing it.
++ *
++ * It is safe to add: the same read found 0 duplicate (company_uuid, extension)
++ * pairs among live, non-deleted people. Run
++ * scripts/c12-extension-collisions.js FIRST anyway — that number is from
++ * 21 Sep and the index will be added on some later day.
++ *
++ * THE INDEX IS NOT THE WHOLE GUARD. It covers people only. Room phones live in
++ * sip_devices.sip_username and groups live in other databases entirely, so the
++ * allocator still has to look at all four. The index is the backstop for the
++ * one race a transaction cannot see: two requests inserting the same extension
++ * at the same instant.
++ *
++ * NULL EXTENSIONS: MySQL treats every NULL as distinct in a unique index, so
++ * any number of people may have none. That is what we want — the index refuses
++ * a duplicate, never an absence.
++ *
++ * Additive and idempotent. Running it twice does nothing the second time.
++ */
++module.exports = {
++  async up(queryInterface, Sequelize) {
++    const companies = await queryInterface.describeTable("companies");
++    if (!companies.extension_pool_start) {
++      await queryInterface.addColumn("companies", "extension_pool_start", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "licenses",
++      });
++    }
++    if (!companies.extension_pool_end) {
++      await queryInterface.addColumn("companies", "extension_pool_end", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "extension_pool_start",
++      });
++    }
++
++    const sites = await queryInterface.describeTable("sites");
++    if (!sites.extension_prefix) {
++      await queryInterface.addColumn("sites", "extension_prefix", {
++        type: Sequelize.STRING(4), allowNull: true, defaultValue: null, after: "timezone",
++      });
++    }
++    /* An explicit range wins over the prefix, for the office that needs
++       2000-2049 rather than the whole of 20xx. */
++    if (!sites.extension_range_start) {
++      await queryInterface.addColumn("sites", "extension_range_start", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "extension_prefix",
++      });
++    }
++    if (!sites.extension_range_end) {
++      await queryInterface.addColumn("sites", "extension_range_end", {
++        type: Sequelize.STRING(6), allowNull: true, defaultValue: null, after: "extension_range_start",
++      });
++    }
++
++    const existing = await queryInterface.showIndex("users").catch(() => []);
++    const named = (existing || []).map((index) => String(index.name));
++    if (!named.includes("users_company_extension_unique")) {
++      const already = (existing || []).some(
++        (index) =>
++          index.unique
++          && (index.fields || []).length === 2
++          && String((index.fields[0] || {}).attribute) === "company_uuid"
++          && String((index.fields[1] || {}).attribute) === "extension",
++      );
++      if (!already) {
++        await queryInterface.addIndex("users", ["company_uuid", "extension"], {
++          name: "users_company_extension_unique", unique: true,
++        });
++      }
++    }
++  },
++
++  async down(queryInterface) {
++    await queryInterface.removeIndex("users", "users_company_extension_unique").catch(() => {});
++    for (const column of ["extension_range_end", "extension_range_start", "extension_prefix"]) {
++      await queryInterface.removeColumn("sites", column).catch(() => {});
++    }
++    for (const column of ["extension_pool_end", "extension_pool_start"]) {
++      await queryInterface.removeColumn("companies", column).catch(() => {});
++    }
++  },
++};
+diff --git a/migrations/20260921100100-c12-manager-and-caller-id-name.js b/migrations/20260921100100-c12-manager-and-caller-id-name.js
+new file mode 100644
+index 0000000..6b229a7
+--- /dev/null
++++ b/migrations/20260921100100-c12-manager-and-caller-id-name.js
+@@ -0,0 +1,59 @@
++"use strict";
++
++/* c12-manager-and-caller-id-name: two nullable columns that had to be added
++ * now rather than later.
++ *
++ * users.manager_uuid — the reporting line. One nullable self-reference. Read
++ * and written by src/lib/c12/managerLine.ts and the People screens; grouped on
++ * by the "By manager" report. It is added now because adding it later means
++ * asking an admin to set it by hand on every person they already have.
++ *
++ * NO FOREIGN KEY, deliberately. `users` is paranoid (soft delete) and the rest
++ * of this schema uses uuid strings without constraints throughout; a real FK
++ * here would be the only one on the table and would turn "the manager left"
++ * into a failed delete. The reports become Unassigned instead — cleared by
++ * the service, never cascaded. See managerLine.orphanedReports.
++ *
++ * companies.caller_id_name — the business name sent on outbound calls, the
++ * default beneath every number. VARCHAR(15) to match sites.caller_id_name,
++ * which already exists and which the switch already reads
++ * (dialplan_service.py, site_caller_id_rule, verified on 181 21 Sep 2026).
++ *
++ * did_numbers.caller_id_name — the per-number override, same width.
++ *
++ * Additive and idempotent. A second run does nothing.
++ */
++module.exports = {
++  async up(queryInterface, Sequelize) {
++    const users = await queryInterface.describeTable("users");
++    if (!users.manager_uuid) {
++      await queryInterface.addColumn("users", "manager_uuid", {
++        type: Sequelize.STRING(36), allowNull: true, defaultValue: null, after: "site_uuid",
++      });
++      await queryInterface.addIndex("users", ["company_uuid", "manager_uuid"], {
++        name: "users_company_manager",
++      }).catch(() => {});
++    }
++
++    const companies = await queryInterface.describeTable("companies");
++    if (!companies.caller_id_name) {
++      await queryInterface.addColumn("companies", "caller_id_name", {
++        type: Sequelize.STRING(15), allowNull: true, defaultValue: null, after: "name",
++      });
++    }
++
++    const dids = await queryInterface.describeTable("did_numbers");
++    if (!dids.caller_id_name) {
++      await queryInterface.addColumn("did_numbers", "caller_id_name", {
++        type: Sequelize.STRING(15), allowNull: true, defaultValue: null, after: "did_name",
++      });
++    }
++  },
++
++  async down(queryInterface) {
++    await queryInterface.removeColumn("did_numbers", "caller_id_name").catch(() => {});
++    await queryInterface.removeColumn("companies", "caller_id_name").catch(() => {});
++    await queryInterface.removeIndex("users", "users_company_manager").catch(() => {});
++    await queryInterface.removeColumn("users", "manager_uuid").catch(() => {});
++  },
++};
+diff --git a/migrations/20260921100200-c12-default-office-guard.js b/migrations/20260921100200-c12-default-office-guard.js
+new file mode 100644
+index 0000000..9058c75
+--- /dev/null
++++ b/migrations/20260921100200-c12-default-office-guard.js
+@@ -0,0 +1,58 @@
++"use strict";
++
++/* c12-default-office-guard: make "exactly one default office per company" a
++ * fact the database enforces, not a promise the API makes.
++ *
++ * THE COLUMN ALREADY EXISTS. `sites.is_default` is declared in
++ * src/models/Site.ts and is live on 181: varchar(50), 83 sites flagged, 28 not,
++ * and every company with sites has exactly one today (read 21 Sep 2026,
++ * read-only). So this migration adds NO column and backfills NOTHING. What it
++ * adds is the guard nobody has.
++ *
++ * WHY A GENERATED COLUMN
++ *
++ * MySQL has no partial index, so a plain UNIQUE (company_uuid, is_default)
++ * would also forbid a company having two NON-default offices, which is the
++ * ordinary case. The standard answer on MySQL 8 (181 runs 8.4.11) is a virtual
++ * generated column that is the company_uuid when the row IS the default and
++ * NULL otherwise, with a unique index over it: NULLs do not collide, so any
++ * number of non-defaults are fine and a second default is refused.
++ *
++ * `is_default` is a varchar in the live table rather than the model's BOOLEAN,
++ * so the expression accepts the four shapes that turn up — 1, '1', 'true', 'y'
++ * — exactly as isDefaultOffice() does on both sides of the API. A soft-deleted
++ * office is excluded, because a deleted default must not block a live one.
++ *
++ * A COMPANY WITH TWO DEFAULTS WOULD FAIL THIS MIGRATION. That is on purpose.
++ * scripts/c12-default-office-report.js reports them first and proposes nothing;
++ * deciding which of two offices is a company's home is not a script's decision.
++ *
++ * Idempotent: it looks for the column and the index before adding either.
++ */
++const COLUMN = "default_office_key";
++const INDEX = "sites_default_office_unique";
++
++module.exports = {
++  async up(queryInterface) {
++    const sites = await queryInterface.describeTable("sites");
++    if (!sites[COLUMN]) {
++      await queryInterface.sequelize.query(
++        "ALTER TABLE `sites` ADD COLUMN `" + COLUMN + "` VARCHAR(36) "
++        + "GENERATED ALWAYS AS ("
++        + "  CASE WHEN `deleted_at` IS NULL "
++        + "         AND LOWER(COALESCE(`is_default`, '')) IN ('1','true','y','yes') "
++        + "       THEN `company_uuid` ELSE NULL END"
++        + ") VIRTUAL",
++      );
++    }
++    const existing = await queryInterface.showIndex("sites").catch(() => []);
++    if (!(existing || []).some((index) => String(index.name) === INDEX)) {
++      await queryInterface.addIndex("sites", [COLUMN], { name: INDEX, unique: true });
++    }
++  },
++
++  async down(queryInterface) {
++    await queryInterface.removeIndex("sites", INDEX).catch(() => {});
++    await queryInterface.removeColumn("sites", COLUMN).catch(() => {});
++  },
++};
+diff --git a/scripts/c12-default-office-report.js b/scripts/c12-default-office-report.js
+new file mode 100644
+index 0000000..870394d
+--- /dev/null
++++ b/scripts/c12-default-office-report.js
+@@ -0,0 +1,90 @@
++"use strict";
++
++/* Which companies have no default office, and which have more than one.
++ *
++ * SELECT ONLY. It proposes; it never writes. The proposal is always the OLDEST
++ * live office, because that is the one a company started with and the one its
++ * numbers and people are most likely already pointed at. Where a company has
++ * TWO defaults the script proposes nothing at all — choosing between two
++ * offices somebody deliberately flagged is not a script's decision.
++ *
++ * Run it before migrations/20260921100200-c12-default-office-guard.js. That
++ * migration adds a unique index that a company with two defaults will fail.
++ *
++ * Measured on 181 on 21 Sep 2026 (read-only): 83 companies, every one with
++ * exactly one default, so this report was empty. It is still the right thing to
++ * run on the day, because that number is not today's.
++ *
++ *   node scripts/c12-default-office-report.js
++ */
++
++const mysql = require("mysql2/promise");
++
++const isDefault = (value) => ["1", "true", "y", "yes"].includes(String(value ?? "").trim().toLowerCase());
++
++const main = async () => {
++    const db = await mysql.createConnection({
++        host: process.env.DB_HOST || "127.0.0.1",
++        port: Number(process.env.DB_PORT || 3306),
++        user: process.env.DB_USER,
++        password: process.env.DB_PASSWORD,
++        database: process.env.DB_NAME || "mycountrymobile_db",
++    });
++
++    const [companies] = await db.execute(
++        "SELECT uuid, name FROM companies WHERE deleted_at IS NULL ORDER BY id",
++    );
++
++    let none = 0;
++    let many = 0;
++    let fine = 0;
++    let empty = 0;
++
++    for (const company of companies) {
++        const [offices] = await db.execute(
++            "SELECT uuid, name, is_default, created_at FROM sites "
++            + "WHERE company_uuid = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC",
++            [company.uuid],
++        );
++        if (!offices.length) {
++            empty += 1;
++            continue;
++        }
++        const defaults = offices.filter((office) => isDefault(office.is_default));
++
++        if (defaults.length === 1) {
++            fine += 1;
++            continue;
++        }
++
++        if (defaults.length === 0) {
++            none += 1;
++            const oldest = offices[0];
++            console.log(`\nNO DEFAULT  ${company.name}  ${company.uuid}`);
++            console.log(`  ${offices.length} locations. A repair WOULD choose the oldest:`);
++            console.log(`      ${oldest.name}  ${oldest.uuid}  created ${oldest.created_at}`);
++            continue;
++        }
++
++        many += 1;
++        console.log(`\nTWO OR MORE ${company.name}  ${company.uuid}`);
++        console.log("  This script proposes nothing here. Somebody must choose:");
++        defaults.forEach((office) => {
++            console.log(`      ${office.name}  ${office.uuid}  created ${office.created_at}`);
++        });
++    }
++
++    console.log(`\n${companies.length} companies examined.`);
++    console.log(`  exactly one default : ${fine}`);
++    console.log(`  no default          : ${none}`);
++    console.log(`  more than one       : ${many}`);
++    console.log(`  no locations at all : ${empty}`);
++    console.log("\nNothing was changed. This script has no write path.");
++
++    await db.end();
++};
++
++main().catch((error) => {
++    console.error(error.message);
++    process.exitCode = 1;
++});
+diff --git a/scripts/c12-extension-collisions.js b/scripts/c12-extension-collisions.js
+new file mode 100644
+index 0000000..080b786
+--- /dev/null
++++ b/scripts/c12-extension-collisions.js
+@@ -0,0 +1,200 @@
++"use strict";
++
++/* Extension collisions across a whole company, reported and never repaired.
++ *
++ * SELECT ONLY. There is no write in this file, no --fix flag, and none is
++ * coming. Deciding which of two people keeps 2001 changes whose phone rings,
++ * and that is the business's decision, not a script's.
++ *
++ * WHAT IT LOOKS AT — one namespace, four homes
++ *   users.extension                       people          central MySQL
++ *   sip_devices.sip_username <ext>_p<n>   room phones     central MySQL
++ *   <tenant>.ring_groups.extension        departments     each company's own DB
++ * Contact-centre queues live in MongoDB and are NOT read here; that is stated
++ * in the output rather than left for somebody to assume. A report that silently
++ * covers three of four sources is a report that produces a false all-clear.
++ *
++ * It also lists anybody sitting on an emergency or feature code, and any two
++ * offices whose extension ranges overlap.
++ *
++ * Run it BEFORE migrations/20260921100000-c12-extension-pool.js, because that
++ * migration adds a unique index on (company_uuid, extension) and will fail on a
++ * company that has a duplicate.
++ *
++ *   node scripts/c12-extension-collisions.js            all companies
++ *   node scripts/c12-extension-collisions.js <uuid>     one company
++ */
++
++const mysql = require("mysql2/promise");
++
++const EMERGENCY_CODES = ["911", "112", "999", "988", "000", "0"];
++const FEATURE_CODES = ["*97"];
++
++const isReserved = (value) => {
++    const text = String(value || "").trim();
++    if (!text) return false;
++    if (FEATURE_CODES.includes(text)) return true;
++    return EMERGENCY_CODES.some((code) => text === code || text.startsWith(code));
++};
++
++const extensionOfLogin = (login) => {
++    const text = String(login || "").trim();
++    const cut = text.indexOf("_p");
++    return cut > 0 ? text.slice(0, cut) : text;
++};
++
++const officeRange = (office, pool) => {
++    const start = String(office.extension_range_start || "").trim();
++    const end = String(office.extension_range_end || "").trim();
++    if (/^\d{3,6}$/.test(start) && /^\d{3,6}$/.test(end) && Number(start) <= Number(end)) {
++        return { start, end };
++    }
++    const prefix = String(office.extension_prefix || "").trim();
++    if (!/^\d+$/.test(prefix)) return null;
++    const width = /^\d{3,6}$/.test(String(pool.start || "")) ? String(pool.start).length : 4;
++    const tail = width - prefix.length;
++    if (tail <= 0) return null;
++    return { start: prefix + "0".repeat(tail), end: prefix + "9".repeat(tail) };
++};
++
++const connection = async () => mysql.createConnection({
++    host: process.env.DB_HOST || "127.0.0.1",
++    port: Number(process.env.DB_PORT || 3306),
++    user: process.env.DB_USER,
++    password: process.env.DB_PASSWORD,
++    database: process.env.DB_NAME || "mycountrymobile_db",
++});
++
++const main = async () => {
++    const only = process.argv[2] || null;
++    const db = await connection();
++
++    const [companies] = await db.execute(
++        "SELECT uuid, name, db_name, extension_pool_start, extension_pool_end "
++        + "FROM companies WHERE deleted_at IS NULL"
++        + (only ? " AND uuid = ?" : ""),
++        only ? [only] : [],
++    );
++
++    let duplicateCount = 0;
++    let reservedCount = 0;
++    let overlapCount = 0;
++
++    for (const company of companies) {
++        const holders = [];
++
++        const [people] = await db.execute(
++            "SELECT uuid, first_name, last_name, extension, site_uuid FROM users "
++            + "WHERE company_uuid = ? AND deleted_at IS NULL AND extension IS NOT NULL AND extension <> ''",
++            [company.uuid],
++        );
++        people.forEach((row) => holders.push({
++            kind: "person",
++            uuid: row.uuid,
++            name: `${row.first_name || ""} ${row.last_name || ""}`.trim() || row.uuid,
++            extension: String(row.extension),
++            site_uuid: row.site_uuid,
++        }));
++
++        const [devices] = await db.execute(
++            "SELECT uuid, label, sip_username, site_uuid FROM sip_devices "
++            + "WHERE company_uuid = ? AND deleted_at IS NULL AND user_uuid IS NULL",
++            [company.uuid],
++        );
++        devices.forEach((row) => {
++            const extension = extensionOfLogin(row.sip_username);
++            if (extension) {
++                holders.push({
++                    kind: "room", uuid: row.uuid, name: row.label || `Room ${extension}`,
++                    extension, site_uuid: row.site_uuid,
++                });
++            }
++        });
++
++        /* The tenant database is a separate schema per company. A company whose
++           schema is missing or unreadable is REPORTED, never skipped silently —
++           a silent skip is how a clean report gets produced for a company that
++           was never examined. */
++        if (company.db_name) {
++            try {
++                const [groups] = await db.query(
++                    "SELECT uuid, name, extension FROM `" + company.db_name.replace(/[^A-Za-z0-9_]/g, "") + "`.ring_groups "
++                    + "WHERE extension IS NOT NULL AND extension <> ''",
++                );
++                groups.forEach((row) => holders.push({
++                    kind: "department", uuid: row.uuid, name: row.name || row.uuid,
++                    extension: String(row.extension),
++                }));
++            } catch (error) {
++                console.log(`  ! ${company.name}: departments not read — ${error.code || error.message}`);
++            }
++        }
++
++        const byExtension = new Map();
++        holders.forEach((holder) => {
++            const list = byExtension.get(holder.extension) || [];
++            list.push(holder);
++            byExtension.set(holder.extension, list);
++        });
++
++        const duplicates = Array.from(byExtension.entries()).filter(([, list]) => list.length > 1);
++        const reserved = holders.filter((holder) => isReserved(holder.extension));
++
++        const [offices] = await db.execute(
++            "SELECT uuid, name, extension_prefix, extension_range_start, extension_range_end "
++            + "FROM sites WHERE company_uuid = ? AND deleted_at IS NULL",
++            [company.uuid],
++        );
++        const pool = { start: company.extension_pool_start, end: company.extension_pool_end };
++        const ranged = offices
++            .map((office) => ({ office, range: officeRange(office, pool) }))
++            .filter((entry) => entry.range);
++        const overlaps = [];
++        for (let i = 0; i < ranged.length; i += 1) {
++            for (let j = i + 1; j < ranged.length; j += 1) {
++                const a = ranged[i];
++                const b = ranged[j];
++                if (Number(a.range.start) > Number(b.range.end)) continue;
++                if (Number(b.range.start) > Number(a.range.end)) continue;
++                overlaps.push(`${a.office.name} (${a.range.start}-${a.range.end}) overlaps `
++                    + `${b.office.name} (${b.range.start}-${b.range.end})`);
++            }
++        }
++
++        if (!duplicates.length && !reserved.length && !overlaps.length) continue;
++
++        console.log(`\n${company.name}  ${company.uuid}`);
++        duplicates.forEach(([extension, list]) => {
++            duplicateCount += 1;
++            console.log(`  DUPLICATE ${extension}`);
++            list.forEach((holder) => {
++                console.log(`      ${holder.kind.padEnd(11)} ${holder.name}  (${holder.uuid})`
++                    + (holder.site_uuid ? `  office ${holder.site_uuid}` : ""));
++            });
++        });
++        reserved.forEach((holder) => {
++            reservedCount += 1;
++            console.log(`  RESERVED  ${holder.extension}  ${holder.kind} ${holder.name} (${holder.uuid})`);
++        });
++        overlaps.forEach((line) => {
++            overlapCount += 1;
++            console.log(`  OVERLAP   ${line}`);
++        });
++    }
++
++    console.log(`\n${companies.length} companies examined.`);
++    console.log(`  duplicate extensions : ${duplicateCount}`);
++    console.log(`  reserved codes in use: ${reservedCount}`);
++    console.log(`  office range overlaps: ${overlapCount}`);
++    console.log("\nCONTACT-CENTRE QUEUES ARE NOT IN THIS REPORT. They live in MongoDB,");
++    console.log("not in MySQL. A zero above is a zero for people, room phones and");
++    console.log("departments only.");
++    console.log("\nNothing was changed. This script has no write path.");
++
++    await db.end();
++};
++
++main().catch((error) => {
++    console.error(error.message);
++    process.exitCode = 1;
++});
+diff --git a/scripts/c12-rehearsal/rehearse-migrations.js b/scripts/c12-rehearsal/rehearse-migrations.js
+new file mode 100644
+index 0000000..6d82513
+--- /dev/null
++++ b/scripts/c12-rehearsal/rehearse-migrations.js
+@@ -0,0 +1,143 @@
++/* Rehearsal of the three C12 migrations against a THROWAWAY MySQL 8.
++ *
++ * NOT part of npm run test:core, because it needs a database. It is here so
++ * anybody can repeat what was proved on 21 Sep 2026 before these migrations go
++ * anywhere near a real server.
++ *
++ *   docker run --rm -d --name c12-rehearsal -e MYSQL_ALLOW_EMPTY_PASSWORD=yes \
++ *     -e MYSQL_DATABASE=c12 -p 33061:3306 mysql:8.0
++ *   node scripts/c12-rehearsal/rehearse-migrations.js
++ *   docker stop c12-rehearsal
++ *
++ * It builds a minimal copy of the four tables the migrations touch, with the
++ * column shapes read off 181 (note is_default is varchar(50) live, not the
++ * model's BOOLEAN), then:
++ *   up, up again          -> the shape must be identical (idempotent)
++ *   a duplicate extension -> must be REFUSED, with a free one ACCEPTED beside it
++ *   a second default      -> must be REFUSED, with a non-default, another
++ *                            company's default, and a soft-deleted default all
++ *                            ACCEPTED beside it
++ *   a handover in one transaction -> must succeed
++ *   down                  -> the shape must return to what it was
++ *
++ * Every refusal has a control of the same shape. A migration that refuses
++ * everything would pass a test that only checked the refusals.
++ *
++ * It exits non-zero if any of that is untrue. On 21 Sep 2026, against
++ * mysql:8.0 (181 runs 8.4.11), it printed REHEARSAL PASSED.
++ */
++const mysql = require('mysql2/promise');
++const { Sequelize } = require('sequelize');
++
++const DDL = [
++  `CREATE TABLE companies (
++     id INT AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     name VARCHAR(60), db_name VARCHAR(100), licenses INT,
++     created_at DATETIME NULL, updated_at DATETIME NULL, deleted_at DATETIME NULL)
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++  `CREATE TABLE sites (
++     id INT AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     company_uuid VARCHAR(36), name VARCHAR(60), timezone VARCHAR(100),
++     caller_id_type ENUM('CUSTOM','MAIN','BLANK') NULL, caller_id_name VARCHAR(15) NULL,
++     is_default VARCHAR(50) NULL,
++     created_at DATETIME NULL, updated_at DATETIME NULL, deleted_at DATETIME NULL)
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++  `CREATE TABLE users (
++     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     company_uuid VARCHAR(36), site_uuid VARCHAR(36), first_name VARCHAR(50),
++     last_name VARCHAR(50), email VARCHAR(60), extension VARCHAR(6) NULL,
++     created_at DATETIME NULL, updated_at DATETIME NULL, deleted_at DATETIME NULL,
++     KEY company_uuid (company_uuid))
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++  `CREATE TABLE did_numbers (
++     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36) NOT NULL UNIQUE,
++     company_uuid VARCHAR(36), did_number VARCHAR(36), did_name VARCHAR(36),
++     created_at TIMESTAMP NULL, updated_at TIMESTAMP NULL, deleted_at DATETIME NULL)
++   ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
++];
++
++const MIGRATIONS = [
++  '20260921100000-c12-extension-pool.js',
++  '20260921100100-c12-manager-and-caller-id-name.js',
++  '20260921100200-c12-default-office-guard.js',
++];
++const DIR = require('path').join(__dirname, '..', '..', 'migrations') + '/';
++
++const snapshot = async (qi) => {
++  const out = {};
++  for (const t of ['companies', 'sites', 'users', 'did_numbers']) {
++    out[t] = { columns: Object.keys(await qi.describeTable(t)).sort(),
++               indexes: (await qi.showIndex(t)).map(i => i.name).sort() };
++  }
++  return JSON.stringify(out, null, 1);
++};
++
++(async () => {
++  const raw = await mysql.createConnection({ host: '127.0.0.1', port: 33061, user: 'root', database: 'c12' });
++  for (const t of ['did_numbers','users','sites','companies']) await raw.query('DROP TABLE IF EXISTS ' + t);
++  for (const ddl of DDL) await raw.query(ddl);
++  await raw.query("INSERT INTO companies (uuid,name,db_name,licenses) VALUES ('c1','Acme','mcm_c1',5)");
++  await raw.query("INSERT INTO sites (uuid,company_uuid,name,is_default,created_at) VALUES ('s1','c1','HQ','1','2025-01-01'),('s2','c1','Mumbai','0','2025-06-01')");
++  await raw.query("INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u1','c1','s1','a@x.com','2001'),('u2','c1','s2','b@x.com','2002'),('u3','c1','s2','c@x.com',NULL),('u4','c1','s2','d@x.com',NULL)");
++  await raw.end();
++
++  const sequelize = new Sequelize('c12', 'root', '', { host: '127.0.0.1', port: 33061, dialect: 'mysql', logging: false });
++  const qi = sequelize.getQueryInterface();
++
++  const before = await snapshot(qi);
++
++  for (const name of MIGRATIONS) await require(DIR + name).up(qi, Sequelize);
++  const afterFirst = await snapshot(qi);
++
++  for (const name of MIGRATIONS) await require(DIR + name).up(qi, Sequelize);
++  const afterSecond = await snapshot(qi);
++
++  console.log('IDEMPOTENT (second up changed nothing):', afterFirst === afterSecond);
++
++  const fail = async (label, sql) => {
++    try { await sequelize.query(sql); console.log('NOT REFUSED  ' + label); return false; }
++    catch (e) { console.log('REFUSED      ' + label + '  [' + (e.original && e.original.code) + ']'); return true; }
++  };
++  const pass = async (label, sql) => {
++    try { await sequelize.query(sql); console.log('ACCEPTED     ' + label); return true; }
++    catch (e) { console.log('WRONGLY REFUSED ' + label + ' ' + e.message); return false; }
++  };
++
++  const r1 = await fail('a duplicate extension in the same company',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u5','c1','s2','e@x.com','2001')");
++  const r2 = await pass('CONTROL: a free extension in the same company',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u6','c1','s2','f@x.com','2003')");
++  const r3 = await pass('CONTROL: the same extension in a DIFFERENT company',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u7','c2','s9','g@x.com','2001')");
++  const r4 = await pass('CONTROL: two people with no extension at all',
++    "INSERT INTO users (uuid,company_uuid,site_uuid,email,extension) VALUES ('u8','c1','s2','h@x.com',NULL)");
++
++  const r5 = await fail('a second default office for the same company',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s3','c1','Delhi','1')");
++  const r6 = await pass('CONTROL: another NON-default office for the same company',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s4','c1','Pune','0')");
++  const r7 = await pass('CONTROL: a default office for a DIFFERENT company',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s5','c2','Other HQ','1')");
++  const r8 = await pass('CONTROL: a SOFT-DELETED default does not block a live one',
++    "INSERT INTO sites (uuid,company_uuid,name,is_default,deleted_at) VALUES ('s6','c1','Closed HQ','1','2026-01-01')");
++  const r10 = await fail("the varchar shape 'true' counts as default too",
++    "INSERT INTO sites (uuid,company_uuid,name,is_default) VALUES ('s7','c2','Other second','true')");
++
++  const swap = await sequelize.transaction(async (t) => {
++    await sequelize.query("UPDATE sites SET is_default='0' WHERE uuid='s1'", { transaction: t });
++    await sequelize.query("UPDATE sites SET is_default='1' WHERE uuid='s2'", { transaction: t });
++    return true;
++  }).then(() => true).catch((e) => { console.log('SWAP FAILED ' + e.message); return false; });
++  console.log('handover of the default inside one transaction:', swap);
++
++  for (const name of [...MIGRATIONS].reverse()) await require(DIR + name).down(qi, Sequelize);
++  const afterDown = await snapshot(qi);
++  console.log('REVERSIBLE (down returns the shape to what it was):', afterDown === before);
++  if (afterDown !== before) { console.log('--- before ---\n' + before + '\n--- after ---\n' + afterDown); }
++
++  await sequelize.close();
++  const allOk = [r1,r2,r3,r4,r5,r6,r7,r8,r10,swap].every(Boolean)
++    && afterFirst === afterSecond && afterDown === before;
++  console.log(allOk ? 'REHEARSAL PASSED' : 'REHEARSAL FAILED');
++  process.exit(allOk ? 0 : 1);
++})().catch(e => { console.error(e); process.exit(1); });
+-- 
+2.43.0
+
