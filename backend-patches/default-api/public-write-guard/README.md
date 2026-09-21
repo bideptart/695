@@ -203,6 +203,26 @@ is deliberate and was asked for. A security control a missing variable can
 disable is normally wrong, so **report is a rollout step here, not the resting
 state.** Step 3 above is not optional.
 
+## Auditing a refusal — a seam, and why not the C9 writer
+
+Every refusal carries `outcome: "denied"` and `statusCode`, which is exactly the
+shape `auditOutcome.normaliseOutcome` accepts
+(`backend-patches/default-api/audit-outcome/install/helpers/auditOutcome.js`),
+so no second vocabulary is introduced. But the guard **writes nothing to the
+audit table**, and calls a seam instead (`PublicWriteGuard(route, { audit })`).
+
+That is deliberate: C9's write path depends on `company_audit_logs.outcome` and
+`.status_code`, added by `migrations/20260920120000-company-audit-logs-outcome.js`,
+**which has not been run on 181** — and by the programme's standing rule a
+migration is never run there by a builder. A denial recorded into a table with
+no `outcome` column is indistinguishable from a success, which is worse than
+the log line. So until that migration is applied by the owner's developer, the
+`publicWriteGuard: would-refuse …` line in the pm2 log **is** the record, and
+wiring the seam to the C9 writer is a one-line change afterwards.
+
+An audit callback that throws is caught and ignored — auditing must never
+decide whether a request is allowed. There is a test for that.
+
 ## Tests
 
 ```
