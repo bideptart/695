@@ -132,6 +132,16 @@ behaviour. The UI Engineer removes the on-screen label in a *separate* change,
 
 ---
 
+## LANE F — sheet row 55, audit trail
+
+| # | Item | Owner | State | Evidence |
+|---|---|---|---|---|
+| **F55-1** | **The audit trail could not record a refusal, and recorded nothing at all for the one read it was written for.** `dist/middlewares/AuditTrail.js` opened its finish listener with `res.statusCode < 200 \|\| >= 300`, so `company_audit_logs` held successes only. A call recording is handed over with `response.redirect(...)` (`MediaController.js:261`), which is a **302** — so in the five days 15–19 Sep nginx logged **661** recording fetches and the table holds **ZERO** `recordings.play` rows. Control: **527** rows over **22** other actions in the same window. The same route answered **4 × 401** and **3 × 403** and recorded none of them. | fullstack | **CLAIMED / TESTED** — needs an auditor | `docs/HANDOVER-AUDIT-OUTCOME-2026-09-20.md`, branch `build/audit-outcome-20260920`, bundle `backend-patches/default-api/audit-outcome/`. Two scripts, **columns first**: step 2 reads `information_schema` and **refuses** until `outcome` and `status_code` exist, because the model declares them and an insert against a table without them would stop the trail recording anything at all. Proved on 181 against the live dist bytes in a throwaway directory and a throwaway schema, both since removed — `--apply` then `ALREADY APPLIED` byte-identical, `node --check` on all four files. **The live dist is still `3fec0fc6`/`231e993b`/`16d4d32d` and the two columns still do not exist. NOTHING IS DEPLOYED.** Gate now 103 tests, up from 78, including two controls proving the *unpatched* file drops 302/403/500 while still recording a 200. |
+| **F55-2** | **`dist/helpers/auditRedaction.js` is deployed on 181 with no source twin.** `src/helpers/auditRedaction.ts` does not exist in `mcm-repos/default-api`, yet both `AuditTrail.js` and `AuditLogService.js` require it. Not lost — `backend-patches/default-api/audit-trail/helpers/auditRedaction.js` in this repo is byte-identical to the live file — but a dist patch with no source is the exact failure this project has already had once. | fullstack | OPEN | Found while building F55-1. Deliberately **not** fixed there: one builder per feature. |
+| **F55-3** | The trail still covers roughly **6%** of the mutating surface — 38 rules over 640 `POST`/`PUT`/`PATCH`/`DELETE` registrations across 45 routers, with the middleware mounted on 7. **`authRoute` (20 mutating routes) is not in the trail at all**, so sign-in and sign-out are unrecorded. F55-1 fixes *what* is recorded, not *how much*. | fullstack | OPEN | `docs/SHEET-LANE-F-FOUNDATIONS-2026-09-20.md`, row 55 hole 4. |
+
+---
+
 ## QUEUED — high priority, not started (owner's explicit deferral)
 
 | # | Item | Owner | Note |

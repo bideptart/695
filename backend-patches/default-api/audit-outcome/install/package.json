@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "//": "This repo is an ES-module package. The file under install/ here are the CommonJS the API actually runs, so they are marked as such for the tests that require them. The patch never installs this file: /var/www/prod/default-api/package.json declares no type, so node already reads these as CommonJS there."
+}
