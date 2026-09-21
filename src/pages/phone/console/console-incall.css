@@ -282,3 +282,76 @@
   font-size: 12.5px;
   color: var(--ink-1);
 }
+
+/* Number entry on the add screen: the idle dialler's own shape - flag, big
+   display, keypad - so the two places you type a number look the same. */
+.mcm-console .console-add-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  padding: 4px 6px;
+}
+.mcm-console .console-add-display {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  text-align: left;
+  padding: 6px 4px;
+}
+.mcm-console .console-add-keypad-toggle.on {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  border-color: var(--accent-edge);
+}
+.mcm-console .console-add-match {
+  margin: -2px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.mcm-console .console-add-keypad .key {
+  height: 46px;
+}
+.mcm-console .console-add-keypad .key:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-add-dial-actions {
+  display: flex;
+  gap: 8px;
+}
+.mcm-console .console-add-dial-actions .btn {
+  flex: 1;
+  height: 42px;
+}
+/* The one green thing on the screen: the button that dials. */
+.mcm-console .console-add-call {
+  background: var(--ok, #16a34a);
+  border-color: var(--ok, #16a34a);
+  color: #fff;
+  font-weight: 700;
+}
+.mcm-console .console-add-call:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+.mcm-console .console-add-call:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-add-group {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-4);
+  padding: 8px 6px 2px;
+}
+.mcm-console .console-add-results {
+  max-height: 260px;
+  overflow: auto;
+}

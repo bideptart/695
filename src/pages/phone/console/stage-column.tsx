@@ -21,6 +21,7 @@ import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import type { ConsoleCallRow } from './call-list-column';
 import { Ic } from './icons';
+import { KEYPAD_KEYS } from './keypad-keys';
 import type { ConsoleIconName } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
@@ -72,20 +73,7 @@ export const dialTargetIssue = (raw: unknown): string | null => {
   return null;
 };
 
-const KEYS: [string, string][] = [
-  ['1', ''],
-  ['2', 'ABC'],
-  ['3', 'DEF'],
-  ['4', 'GHI'],
-  ['5', 'JKL'],
-  ['6', 'MNO'],
-  ['7', 'PQRS'],
-  ['8', 'TUV'],
-  ['9', 'WXYZ'],
-  ['*', ''],
-  ['0', '+'],
-  ['#', ''],
-];
+const KEYS = KEYPAD_KEYS;
 
 type StageProps = {
   state: ConsoleCallState;

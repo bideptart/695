@@ -5,6 +5,9 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
+import NumberWithFlag from '@/components/custom/number-with-flag';
+import { KEYPAD_KEYS } from './keypad-keys';
 import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-payload';
 import { isTerminalSession } from './use-console-call';
 import { initialsOf } from './copilot-adapter';
@@ -93,6 +96,14 @@ const AddParticipant = ({
   const { users } = useUsersDirectory();
   const dialpad = useDialpad();
   const [query, setQuery] = useState('');
+  /* Open by default. The owner's report was that it was not obvious where to
+     type a number or how to place the call - a keypad you can see answers both
+     before anybody has to ask. It can be folded away for name searches. */
+  const [keypadOpen, setKeypadOpen] = useState(true);
+  /* The saved contact book, matched by name or by number - the same matcher
+     the idle dialler uses, so a stored +919004583988 answers a typed
+     90045 83988. That is how a typed number turns into a name on screen. */
+  const { matches: contactHits } = useContactSuggestions(query);
   /* The person being brought in, while it is happening. Null means the screen
      is idle and showing the picker. */
   const [pending, setPending] = useState<null | { target: string; name: string }>(null);
@@ -261,6 +272,30 @@ const AddParticipant = ({
     onClose();
   };
 
+  const pressKey = (key: string) => {
+    setFailed(null);
+    setQuery((q) => sanitizeNumber(q + key));
+  };
+  const backspace = () => setQuery((q) => q.slice(0, -1));
+
+  /* When the typed value is a number that belongs to a saved contact, the
+     contact is what gets shown - "detect directly from contact" - so the agent
+     sees a name, not a string of digits, before they add them. */
+  const matchedContact = useMemo(
+    () =>
+      typedIsNumber
+        ? contactHits.find((c) => c.phones.some((ph) => normalize(ph).endsWith(typed.slice(-10))))
+        : undefined,
+    [typedIsNumber, contactHits, typed],
+  );
+  const contactRows = useMemo(
+    () =>
+      contactHits
+        .filter((c) => c.phones.some((ph) => !alreadyOn.has(normalize(ph))))
+        .slice(0, 5),
+    [contactHits, alreadyOn],
+  );
+
   /* ---- render ----------------------------------------------------------- */
 
   if (pending) {
@@ -307,7 +342,7 @@ const AddParticipant = ({
         <span className="console-add-count">
           {presentCount} of {MAX_CONFERENCE_MEMBERS}
         </span>
-        <button type="button" className="thumb" onClick={onClose}>
+        <button type="button" className="thumb" onClick={onClose} aria-label="Close">
           <Ic n="x" size={13} />
         </button>
       </div>
@@ -321,96 +356,207 @@ const AddParticipant = ({
 
       {failed ? <p className="console-add-fail">{failed}</p> : null}
 
-      <div className="search-mini">
-        <Ic n="search" size={13} />
+      {/* The number field, in the same shape as the idle dialler: a flag when
+          it is a number, the big display, and the keypad toggle beside it. */}
+      <div className="console-add-entry">
+        <span className="dial-flag-slot">
+          {typedIsNumber ? <NumberWithFlag number={typed} isFlagOnly /> : null}
+        </span>
         <input
-          placeholder="Enter a name or a number…"
+          className="dial-display num console-add-display"
+          placeholder="Name or number"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setFailed(null);
+            setQuery(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && typedIsNumber && !isFull) {
+              add(typed, matchedContact?.name || typed);
+            }
+          }}
           disabled={isFull}
+          aria-label="Name or number"
+          autoComplete="off"
         />
+        {query ? (
+          <button
+            type="button"
+            className="thumb"
+            onClick={backspace}
+            aria-label="Delete last character"
+            title="Delete last character"
+          >
+            <Ic n="x" size={13} />
+          </button>
+        ) : (
+          <span className="dial-flag-slot" aria-hidden="true" />
+        )}
+        <button
+          type="button"
+          className={`thumb console-add-keypad-toggle${keypadOpen ? ' on' : ''}`}
+          onClick={() => setKeypadOpen((v) => !v)}
+          aria-label={keypadOpen ? 'Hide keypad' : 'Show keypad'}
+          title={keypadOpen ? 'Hide keypad' : 'Show keypad'}
+        >
+          <Ic n="grid" size={15} />
+        </button>
       </div>
 
-      <div className="dres">
-        {candidates.map((c) => (
-          <div className="console-add-row" key={c.uuid || c.extension}>
-            <span className="dres-av">{initialsOf(c.name)}</span>
-            <span className="console-add-id">
-              <span className="dres-n">{c.name}</span>
-              <span className="dres-m">
-                {c.meta ? `${c.meta} · ` : ''}
-                <span className="num">ext {c.extension}</span>
-              </span>
-            </span>
-            <span className="console-add-actions">
-              <button
-                type="button"
-                className="btn ghost console-add-btn"
-                disabled={isFull}
-                title={`Speak to ${c.name} privately first, then decide`}
-                onClick={() => askFirst(c.extension, c.name)}
-              >
-                <Ic n="headset" size={13} />
-                Ask first
-              </button>
-              <button
-                type="button"
-                className="btn primary console-add-btn"
-                disabled={isFull}
-                title={`Dial ${c.name} and join them to this call`}
-                onClick={() => add(c.extension, c.name)}
-              >
-                <Ic n="plus" size={13} />
-                Add
-              </button>
-            </span>
-          </div>
-        ))}
+      {/* A typed number that belongs to a saved contact says who it is, right
+          under the digits, before the agent commits. */}
+      {matchedContact ? (
+        <p className="console-add-match">
+          <Ic n="user" size={12} /> {matchedContact.name}
+          {matchedContact.company ? ` · ${matchedContact.company}` : ''}
+        </p>
+      ) : null}
 
-        {typedIsNumber ? (
-          <div className="console-add-row">
-            <span className="dres-av">
-              <Ic n="phone" size={13} />
-            </span>
-            <span className="console-add-id">
-              <span className="dres-n num">{typed}</span>
-              <span className="dres-m">Outside number</span>
-            </span>
-            <span className="console-add-actions">
-              <button
-                type="button"
-                className="btn ghost console-add-btn"
-                disabled={isFull}
-                onClick={() => askFirst(typed, typed)}
-              >
-                <Ic n="headset" size={13} />
-                Ask first
-              </button>
-              <button
-                type="button"
-                className="btn primary console-add-btn"
-                disabled={isFull}
-                onClick={() => add(typed, typed)}
-              >
-                <Ic n="plus" size={13} />
-                Add
-              </button>
-            </span>
-          </div>
-        ) : null}
+      {keypadOpen ? (
+        <div className="keypad console-add-keypad">
+          {KEYPAD_KEYS.map(([d, l]) => (
+            <button
+              type="button"
+              className="key"
+              key={d}
+              onClick={() => pressKey(d)}
+              disabled={isFull}
+            >
+              <b>{d}</b>
+              <i>{l}</i>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
-        {!candidates.length && !typedIsNumber ? (
-          <div className="console-add-empty">
-            {query.trim()
-              ? 'Nobody matches. Type a full number to add someone outside the company.'
-              : 'Start typing a name, or type a number.'}
-          </div>
-        ) : null}
+      {/* The call button. Green, with a handset on it, and it does one thing:
+          dial this number into this call. Ask first sits beside it, quieter. */}
+      <div className="console-add-dial-actions">
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={!typedIsNumber || isFull}
+          title={
+            typedIsNumber
+              ? `Speak to ${matchedContact?.name || typed} privately first, then decide`
+              : 'Enter a number first'
+          }
+          onClick={() => askFirst(typed, matchedContact?.name || typed)}
+        >
+          <Ic n="headset" />
+          Ask first
+        </button>
+        <button
+          type="button"
+          className="btn console-add-call"
+          disabled={!typedIsNumber || isFull}
+          title={
+            typedIsNumber
+              ? `Add ${matchedContact?.name || typed} to this call`
+              : 'Enter a number first'
+          }
+          onClick={() => add(typed, matchedContact?.name || typed)}
+        >
+          <Ic n="phone" size={18} fill />
+          Add to call
+        </button>
       </div>
+
+      {/* Suggestions, grouped and named: saved contacts first, because a name
+          the company chose to save outranks a directory entry, then people. */}
+      {contactRows.length || candidates.length ? (
+        <div className="dres console-add-results">
+          {contactRows.length ? (
+            <>
+              <div className="console-add-group">Contacts</div>
+              {contactRows.map((c) => {
+                const phone = c.phones.find((ph) => !alreadyOn.has(normalize(ph))) || c.phone;
+                return (
+                  <div className="console-add-row" key={`c-${c.id}`}>
+                    <span className="dres-av">{initialsOf(c.name || phone)}</span>
+                    <span className="console-add-id">
+                      <span className="dres-n">{c.name || phone}</span>
+                      <span className="dres-m">
+                        {c.company ? `${c.company} · ` : ''}
+                        <span className="num">{phone}</span>
+                      </span>
+                    </span>
+                    <span className="console-add-actions">
+                      <button
+                        type="button"
+                        className="btn ghost console-add-btn"
+                        disabled={isFull}
+                        title={`Speak to ${c.name || phone} privately first, then decide`}
+                        onClick={() => askFirst(phone, c.name || phone)}
+                      >
+                        <Ic n="headset" size={13} />
+                        Ask first
+                      </button>
+                      <button
+                        type="button"
+                        className="btn primary console-add-btn"
+                        disabled={isFull}
+                        title={`Dial ${c.name || phone} and join them to this call`}
+                        onClick={() => add(phone, c.name || phone)}
+                      >
+                        <Ic n="plus" size={13} />
+                        Add
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+            </>
+          ) : null}
+          {candidates.length ? (
+            <>
+              <div className="console-add-group">People</div>
+              {candidates.map((c) => (
+                <div className="console-add-row" key={c.uuid || c.extension}>
+                  <span className="dres-av">{initialsOf(c.name)}</span>
+                  <span className="console-add-id">
+                    <span className="dres-n">{c.name}</span>
+                    <span className="dres-m">
+                      {c.meta ? `${c.meta} · ` : ''}
+                      <span className="num">ext {c.extension}</span>
+                    </span>
+                  </span>
+                  <span className="console-add-actions">
+                    <button
+                      type="button"
+                      className="btn ghost console-add-btn"
+                      disabled={isFull}
+                      title={`Speak to ${c.name} privately first, then decide`}
+                      onClick={() => askFirst(c.extension, c.name)}
+                    >
+                      <Ic n="headset" size={13} />
+                      Ask first
+                    </button>
+                    <button
+                      type="button"
+                      className="btn primary console-add-btn"
+                      disabled={isFull}
+                      title={`Dial ${c.name} and join them to this call`}
+                      onClick={() => add(c.extension, c.name)}
+                    >
+                      <Ic n="plus" size={13} />
+                      Add
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </>
+          ) : null}
+        </div>
+      ) : query.trim() && !typedIsNumber ? (
+        <div className="console-add-empty">
+          Nobody matches. Type a full number on the keypad to add someone outside the company.
+        </div>
+      ) : null}
 
       <p className="console-add-note">
-        <b>Add</b> dials them and joins them to this call when they answer. <b>Ask first</b> puts
-        your caller on hold so you can speak to them privately before deciding.
+        <b>Add to call</b> dials them and joins them when they answer. <b>Ask first</b> puts your
+        caller on hold so you can speak privately before deciding.
       </p>
     </div>
   );
