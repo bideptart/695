@@ -82,7 +82,7 @@ name. Search by behaviour, never by service name.
 | **V5** | Teach `fs-configuration-api` about skills, so the `~skill` suffix survives | `fs-configuration-api` on 215 | `skill` count in the rebuilt binary is non-zero (control: `func ` 57 unchanged), and a skill-routed call reaches the right agent. |
 | **V6** | Settle the callee-leg recording question. Raise the FreeSWITCH log level or trace one live WebRTC call, and **write down which command does it** | 181 | The named command, in the log, for one traced call. Until then this stays UNVERIFIED — say so rather than guessing. |
 | **V7** | **Desk phones and WebRTC both work for a new customer.** Provisioning, registration through Kamailio, audio both ways, hold, transfer, DTMF | 181, `sip-user-data-api`, `backend-patches/desk-phones/` | Part 4's manual script (T6) passes on a real handset and in a browser, both recorded with the host named. |
-| **V8** | **Emergency calling.** Find out what happens today when someone dials 911 (or the local equivalent) and make the answer defensible. There is some `e911`/`911` code in the frontend, but its behaviour has never been audited | dialplan on 181, `src/` | A written answer to: where does the call go, what address is presented, and what does the customer see before they need it. **This may be a legal requirement in your markets — confirm with the owner before launch.** |
+| **V8** | **Emergency calling — find out, but it is no longer a launch blocker.** The owner decided on 21 Sep that an emergency-calling notice is not needed for launch. **The investigation still runs**, because it is an hour of work and you cannot answer a customer's question without it. There is `e911`/`911` code in the frontend whose behaviour has never been audited | dialplan on 181, `src/` | A written answer to three things: where does the call go, what address is presented, and what does the caller hear. Hand it to the owner. **The lawyer engaged for Part 5A item W3 is being asked separately whether an obligation exists** — if they say yes, this reopens as a blocker. |
 | **V9** | Report B-NEW-6 to the owner: 107 very short recordings were discarded in 14 days. Ask whether that is wanted | — | An owner decision recorded. |
 
 ---
@@ -94,7 +94,7 @@ and proving them costs hours, not days.
 
 ## Must land by Day 9
 
-V4, V5, V8, V9. V6 is investigation and can slip.
+V4, V5, V9. V8 is now investigate-and-report, not a blocker. V6 is investigation and can slip.
 
 ## Explicitly out of version one
 

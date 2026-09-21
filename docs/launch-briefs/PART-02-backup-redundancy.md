@@ -73,8 +73,65 @@ this brief that is a judgement call, not a task.
 | **B5** | Nobody knows if 181 restarts | **Plan and schedule a controlled reboot of 181 with the owner** before launch. Record what fails to come back and fix it. If the owner refuses, write down that this risk is accepted and unmeasured | 181 | — | After reboot: FreeSWITCH container up, Kamailio answering (`kamcmd core.uptime`), all 15 APIs responding, a real test call completes. |
 | **B6** | 87 databases have silently drifted apart | A schema-version table in every tenant database and a migration runner that records what it applied. **Do not build migrations for data that will be discarded** — build the mechanism, then a single baseline migration | `default-api` on 215 | `SequelizeMeta` or equivalent, one row per applied migration | `SequelizeMeta` present in **83 of 83**. Control: the same query today returns 0. Then a trivial no-op migration applies to all 83 and records itself once. |
 | **B7** | One machine is a single point of failure | **Do not attempt real high availability in ten days.** Instead: document the rebuild. A written runbook that takes a bare server to a working platform, naming every package, container, config file and secret, in order. Kamailio is in that list or the rebuild is useless | `docs/RECOVERY-PLAN-181.md` | — | Someone who has never seen this platform can follow it without asking a question. Test that by having a person from **another team** read it and list what they could not do. |
-| **B8** | Nothing tells you the platform is down | Basic monitoring and alerting: is the SIP port answering, is the API returning 200, is MySQL up, is disk under 80%, did the nightly backup run. Alert to the owner and the developer | 181 or an external service | — | Stop one API deliberately on a scratch port and confirm an alert arrives. Control: with everything healthy, no alert fires for an hour. |
+| **B8** | Nothing tells you the platform is down | Basic monitoring and alerting — **five alerts only**, and the monitoring **must not run on 181**. See the section below, which the owner asked for and which settles who receives what | **An external service, off-box** | — | Stop one API deliberately on a scratch port and confirm an alert arrives **on a phone**. Control: with everything healthy, no alert fires for an hour. |
 | **B9** | A retired machine holds root into production | **Ask the developer first** — it may be their own tooling, and cutting a live tunnel breaks whatever depends on it. If unclaimed, close it and firewall 181's SSH to known sources | 181 | — | `ss`/`who` shows the session gone, and the thing it was serving still works. Control: record the 3 established sessions before, 2 after. |
+
+---
+
+## Who receives the alerts, and how — answering the owner's question
+
+The owner asked for a recommendation. This is it.
+
+### The rule that decides everything else: the monitor cannot live on the box it watches
+
+**If monitoring runs on 181 and 181 dies, the monitoring dies with it and nobody
+is told.** That is the exact failure it exists to prevent. Use an external
+service — several cost a few dollars a month and at this size a free tier is
+usually enough. **Do not build this yourself.** It is the one part of the
+platform where buying is obviously right: you need it working on the day 181 is
+not.
+
+### Five alerts, and only five
+
+More alerts do not mean more safety. They mean people stop reading them.
+
+| # | Alert | How it is checked | Wakes someone up? |
+|---|---|---|---|
+| 1 | **The public SIP port is not answering** | check on 5060 **from outside** | **Yes** — customers cannot make calls |
+| 2 | **The API is not returning 200** | HTTP check on `api2.mycountrymobile.com` **from outside** | **Yes** |
+| 3 | **The website is not loading** | HTTP check on `unified.mycountrymobile.com` | **Yes** |
+| 4 | **Last night's backup did not run** | a heartbeat — the backup job pings a URL when it finishes; no ping by 06:00 raises it | **No** — email, morning |
+| 5 | **Disk above 80%, or MySQL not answering** | from the box, reported outward | **No** — email, morning |
+
+Alerts 1, 2 and 3 are checked **from outside**, which is what makes them honest:
+they test what a customer experiences, not what the server believes about itself.
+
+### Who gets them
+
+**Two people, never one.** One person is a single point of failure in exactly
+the same way one server is.
+
+| | Who | Gets |
+|---|---|---|
+| **Primary** | **The owner's developer** — the only person who performs deploys and has root | Alerts 1–3 as a **phone call or SMS**, day or night. Alerts 4–5 by email |
+| **Secondary** | **The owner** | Alerts 1–3 by SMS **only if the primary has not acknowledged within 15 minutes**. Alerts 4–5 by email, every day |
+
+**For the first two weeks that is the whole rota.** Do not build a shift pattern
+for a platform with a handful of customers — the developer is primary, the owner
+is the escalation, and the volume will be near zero. Revisit it when there are
+enough customers that being woken twice in a week becomes likely.
+
+### One page per alert, written before launch
+
+For each of the five: what it means in plain English, the first three things to
+check, and who to call if those three do not fix it. **Write them while calm.**
+Nobody composes a good diagnosis at 3am.
+
+### What "acknowledged" must mean
+
+A person pressing a button in the alerting tool — not an alert going quiet by
+itself. **An alert that resolves on its own is the most dangerous kind:** it
+looks like the problem went away, when often it means the check stopped running.
 
 ---
 

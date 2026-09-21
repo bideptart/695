@@ -108,6 +108,27 @@ mid-sprint that one more feature belongs in version one.
 | **Is the launching brand's Stripe key live** | **Yes — live. Real cards can be charged** | Payments are not a launch blocker. **But it makes accidental real charges possible during ten days of testing** — see the warning below and Part 9 item P0 |
 | **Who owns the public marketing website** | **The owner** | It has its own brief, `PART-05A-public-website.md`, for whoever maintains the site — not an eleventh dev company |
 | **Get Started connected to the website** | **Promoted to Part 5's number-one job** | Reverses board row Q-3, which called onboarding "secondary". That was right while the goal was expanding existing customers; launching reverses the goal |
+| **Terms and privacy policy** | **They need fixing.** Confirmed as work, not investigation | Part 5A item W3, and it starts **Day 1**. The brief now lists the eight things the lawyer must be told the product does |
+| **Emergency-calling notice** | **Not needed for launch** (owner, 21 Sep) | Recorded as a deliberate decision. Part 7 item V8 still investigates what the switch does, because it is an hour's work — but it is no longer a blocker. See the note below |
+| **Who receives alerts** | **Developer primary, owner as escalation.** Five alerts, checked from **outside** 181 | Part 2 item B8 now specifies which five, who is woken and who is emailed |
+| **Fallback launch date** | **Agreed in principle.** Proposed: **Wednesday 15 October 2026** | Needs one word from the owner to fix the date. See section 5a |
+
+### On the emergency-calling decision
+
+The owner has decided a 911 notice is not needed for launch and that decision
+stands. **One fact is recorded here so it is a decision and not an oversight:**
+in the United States, providers of interconnected voice service have generally
+carried emergency-calling and notice obligations for years, and they attach to
+the provider rather than to the customer. Whether they apply here depends on
+which countries are sold into and how the service is classified — which is a
+question for a lawyer, not for this document or for any of the ten teams.
+
+**Cost of settling it: one sentence in an email.** A lawyer is already being
+engaged for the terms and privacy rewrite. Part 5A item W5 adds the question to
+their list. If the answer is "no obligation", the item closes permanently. If it
+is anything else, it reopens before launch rather than after a customer needs it.
+
+---
 
 ### ⚠️ The live Stripe key is a hazard for the next ten days
 
@@ -195,6 +216,38 @@ PART-05A-public-website.md       (owner's own site — not a dev team)
 **Day 5 is the one that matters.** A feature not pushed to a branch by Friday
 evening does not ship on 1 October. No exceptions, or 1 October becomes
 8 October.
+
+---
+
+## 5a. If Day 9 says no — the fallback date
+
+**Agreed in principle by the owner, 21 September.** Proposed date:
+**Wednesday 15 October 2026**, two weeks after the target.
+
+**Why agreeing this now matters more than the date itself.** On Day 9 somebody
+will know something is not ready. If the only options are "launch anyway" or
+"admit we failed", people choose the first, quietly. If there is already a second
+date on the calendar, saying "this needs the extra two weeks" costs nothing and
+gets said out loud. **You are not planning to fail — you are removing the
+incentive to hide.**
+
+### What decides go or no-go on Day 9
+
+Not a feeling, and not a percentage. Four questions with yes/no answers:
+
+| # | Question | Owned by |
+|---|---|---|
+| 1 | Can we **restore a database** from last night's backup? Proven, timed, on Day 7 | Part 2 |
+| 2 | Can we **roll back** the live site to the previous version in under ten minutes? Proven | Part 1 |
+| 3 | Does a **brand-new company sign up, pay, get a number and make a call** with nobody touching anything? | Part 5 |
+| 4 | Are there any **critical findings** left from the penetration test? | Part 3 |
+
+**Any "no" among the first three is a no-go.** They are not features — they are
+whether you can sell, and whether you can recover. Question 4 is a judgement
+call the owner makes in writing.
+
+Everything else — a missing report, a half-finished screen, a CRM that only does
+one of two systems — **is not a reason to delay.** Launch and add it.
 
 ---
 

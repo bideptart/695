@@ -87,11 +87,32 @@ has taken real money without incident.
 |---|---|---|
 | **W1** | **Does the site's pricing match the product?** The plans are decided: Starter $30, Growth $40, Scale $50 a month, with the allowances in `docs/billing-plan-spec.md` | Open the site and the product's pricing page side by side. Every number matches. Control: change one plan's allowance in the data and confirm the product page moves and the site does not — that is the drift you are guarding against. |
 | **W2** | **Does the sign-up button work, and where does it land?** | Click it from the live site. You arrive in Get Started, not at a 404, not at the old flow. Do this from a phone as well as a computer. |
-| **W3** | **Have a lawyer read the terms and the privacy policy** against what the product actually does now: takes card payments, **records calls**, stores those recordings with a third party, sends SMS, and runs AI over conversations | A written sign-off, or a list of changes. **Call recording and AI processing are the two most likely gaps** — both usually need explicit disclosure and in some places consent. |
+| **W3** | ✅ **CONFIRMED AS WORK by the owner, 21 Sep: the terms and privacy policy need fixing.** This is no longer an investigation. Brief the lawyer on what the product actually does now — see the list below — and have them rewrite both pages | Both pages are republished, dated, and cover every item in the list below. **Also add a "last updated" date to each page**, because you will need to prove when a term changed. |
 | **W4** | **Add the pages a buyer looks for before paying:** refund and cancellation policy, acceptable use, contact and support hours, and a status page link | Each page exists and is linked from the footer. |
-| **W5** | **Emergency calling notice.** Selling phone service usually carries an obligation to tell customers what happens when they dial 911, **before** they need it. Part 7 item V8 finds out what the switch actually does; this item publishes it | The notice is on the site and shown during sign-up. **Confirm the wording with the lawyer from W3.** |
+| **W5** | ⚠️ **Owner decided 21 Sep: not needed for launch.** Recorded as a deliberate decision, not an oversight. **One condition before it closes:** the lawyer already engaged for W3 is asked the question directly — *"we sell phone numbers and calling in these countries; do we carry an emergency-calling obligation or a notice requirement?"* — and their answer is written down. It costs nothing to ask someone already reading the file | Either the lawyer's written "no obligation in your markets", or, if they say otherwise, this item reopens as a blocker. **Part 7 item V8 still runs regardless** — knowing what the switch does when someone dials 911 is worth an hour whatever the legal answer is. |
 | **W6** | ✅ **ANSWERED 21 Sep 2026: MyCountryMobile only launches on 1 October.** Acepeak follows in phase two. **No work — but check that Acepeak is not advertised or reachable as a launched product on the day** | The site sells one brand. Control: an Acepeak sign-up path either does not exist or is clearly marked as not yet available. |
 | **W7** | **Check the site is not advertising things version one does not do.** Every claim on the site should be something Part 4's twenty journeys actually prove | A list of claims, each marked true / true in phase two / remove. Anything in the middle column is reworded now, not after a customer complains. |
+
+---
+
+## What the lawyer needs to be told the product does (W3)
+
+Give them this list. **Nobody outside the project can guess these**, and a
+privacy policy written for a website does not cover a telephone platform.
+
+| What the product does | Why it is likely to need a term |
+|---|---|
+| **Records phone calls**, both legs | Recording usually needs disclosure, and in some places the consent of everyone on the call. This is the single most likely gap |
+| **Stores those recordings with a third party** (Wasabi object storage), outside our own servers | Where customer data physically lives is normally a disclosure, and sometimes a restriction |
+| **Transcribes calls and voicemail, and runs AI over conversations** — recaps, reply suggestions, an AI receptionist | Automated processing of conversation content is usually a separate disclosure from recording it |
+| **Takes card payments** and stores a card for renewals and auto top-up | Needs a refund and cancellation policy, and a statement of what recurs and when |
+| **Sends and receives SMS and MMS**, including marketing campaigns customers run | Needs opt-out language, and the customer's own obligations as the sender |
+| **Keeps call records** — who called whom, when, how long | Retention period, and who inside our company can see it |
+| **Lets a supervisor listen to and monitor an agent's calls** | Employee monitoring is regulated differently from customer recording in several places |
+| **Runs campaigns that dial lists of people** the customer supplies | Our terms should push consent and do-not-call obligations onto the customer, in writing |
+
+**The last three are the ones people forget.** Ask the lawyer about each
+explicitly rather than handing over a feature list and hoping.
 
 ---
 
@@ -102,7 +123,7 @@ what other teams do.
 
 ## Must land by Day 8
 
-W3, W4, W5, W7. **Start W3 on Day 1** — a lawyer's turnaround is not under your
+W3, W4, W7. **Start W3 on Day 1** — a lawyer's turnaround is not under your
 control, and it is the one item here that cannot be rushed at the end.
 
 ---
