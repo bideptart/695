@@ -279,13 +279,17 @@ const AdminScopePage = () => {
                   ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
                   : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
               }
-              status="active"
+              status="coming-soon"
               note={
                 <>
-                  Enforced on the server for remove, edit, role change, restore and suspend: a
-                  request outside somebody's scope is refused. Lists and reports do not filter by
-                  scope yet, so an administrator still sees everybody. The account owner always
-                  covers the whole company.
+                  <strong>Set here, and not yet enforced on the live server.</strong> The check is
+                  installed and it runs, but it is switched to watch-only: when somebody acts
+                  outside their scope the server writes down that it would have refused, and lets
+                  the request through. Measured on the live API server on 21 September 2026 — the
+                  setting is <code>ADMIN_SCOPE_ENFORCE=report</code>, and in the whole log the check
+                  has decided to refuse exactly once, and did not. Scopes you save now are stored,
+                  and start being obeyed the moment that switch is turned on. Lists and reports do
+                  not narrow by scope either way. The account owner always covers every office.
                 </>
               }
             >

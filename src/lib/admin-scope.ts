@@ -93,21 +93,23 @@ export interface LevelInfo {
 export const LEVELS: LevelInfo[] = [
   {
     level: 'company',
-    label: 'Whole company',
+    label: 'All offices',
+    /* C1: "every office" is a choice somebody makes and can be seen to have
+       made. It is never what happens because a list was left empty. */
     description:
-      'Every location, every group and every person. For a regional or whole-company admin; only the account owner can grant it.',
+      'Every office, every group and every person. This is a deliberate choice, not what happens by leaving the list below empty. Only the account owner can grant it.',
   },
   {
     level: 'location',
-    label: 'Chosen locations',
+    label: 'Chosen offices',
     description:
-      'The people at the locations you pick. One location for a location admin, several for somebody who covers a region. Nothing saved means their own location.',
+      'The people at the offices you tick. One office for an office admin, several for somebody who covers a region. Tick none and this administrator covers NOBODY. A person with no office set is never reached, whichever offices you tick.',
   },
   {
     level: 'group',
     label: 'Chosen groups',
     description:
-      'The members of the groups you pick, wherever those people sit. Nothing saved means the groups they run as manager.',
+      'The members of the groups you pick, wherever those people sit. Tick none and this administrator covers nobody. Nothing saved at all means the groups they run as manager.',
   },
 ];
 
@@ -461,7 +463,7 @@ export const checkScope = (scope: AdminScope, directory: Directory): ScopeProble
       problems.push({
         field: 'level',
         message:
-          'This covers every location you have, which is the same as the whole company. Choose "Whole company" so it stays true when you open the next location.',
+          'This ticks every office you have today, which is not the same as choosing all offices: the next office you open would not be covered. Choose "All offices" if that is what you mean.',
         blocking: false,
       });
     }

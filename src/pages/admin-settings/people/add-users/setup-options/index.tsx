@@ -21,7 +21,10 @@ const PASSWORD_OPTIONS = [
       /* "3 days" is not a guess: default-api's helpers/inviteToken.ts has
          INVITE_TTL_HOURS = 72, in source and in the deployed build. If that
          constant ever changes, this sentence has to change with it. */
-      'They get an e-mail with a link to choose their own password. The link works for 3 days. You can send it again from the People list.',
+      /* PE-7: this used to promise "You can send it again from the People list."
+         There is no such button anywhere, so the sentence sent people looking
+         for one. It says what actually happens instead. */
+      'They get an e-mail with a link to choose their own password. The link works for 3 days. There is no button to send it again yet — if the link runs out, add them again or set a password for them here.',
     tag: 'Recommended',
   },
   {

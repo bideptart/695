@@ -36,6 +36,17 @@ mig() {
 }
 
 say "0 · reload the sandbox from the real DDL and the fixtures"
+if ! docker inspect "$NAME" >/dev/null 2>&1; then
+  echo "  ...   no sandbox container; creating a throwaway one on 127.0.0.1:33061"
+  docker run -d --name "$NAME" -e MYSQL_ROOT_PASSWORD=sandbox -e MYSQL_DATABASE=mcm_sandbox \
+    -p 127.0.0.1:33061:3306 mysql:8.0 --sql-mode="" >/dev/null 2>&1
+  for _ in $(seq 1 60); do
+    docker exec "$NAME" mysqladmin -uroot -psandbox status >/dev/null 2>&1 && break
+    sleep 2
+  done
+fi
+docker exec "$NAME" mysqladmin -uroot -psandbox status >/dev/null 2>&1
+check "the sandbox server answers" "$?" "0"
 docker exec -i "$NAME" mysql -uroot -psandbox mcm_sandbox < "$HERE/live-schema.sql" >/dev/null 2>&1
 check "schema loaded" "$?" "0"
 docker exec -i "$NAME" mysql -uroot -psandbox mcm_sandbox < "$HERE/fixtures.sql" >/dev/null 2>&1
