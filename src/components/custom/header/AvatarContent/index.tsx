@@ -37,7 +37,7 @@ const AvatarContent = ({ setProfileState }: any) => {
   const companyName = String(
     user?.company_info?.company_name || info?.company_name || user?.company_info?.name || '',
   ).trim();
-  const isTrial = Boolean(user?.company_info?.is_trial);
+  const isTrial = user?.company_info?.is_trial === 'Y';
   const callerIdRaw = String(info?.caller_id || '').trim();
   const callerId = callerIdRaw
     ? callerIdRaw.startsWith('+')
