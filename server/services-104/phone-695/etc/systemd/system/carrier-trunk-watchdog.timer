@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the carrier trunk watchdog every 30 seconds
+
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=30
+AccuracySec=5
+Unit=carrier-trunk-watchdog.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=Recover the external-carrier SIP profile from the one-unanswerable-401 lockup (restarts FreeSWITCH only at 0 channels)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/carrier-trunk-watchdog.sh

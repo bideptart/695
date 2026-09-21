@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply the admin portal IP allowlist to nginx (test, reload, roll back on failure)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mcm-adminunified-allow-sync

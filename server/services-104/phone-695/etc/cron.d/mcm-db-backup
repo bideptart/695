@@ -1,0 +1,2 @@
+# Daily backup of all databases (MySQL, MongoDB, Postgres, Redis) to /home/mysql, /home/mongo and /home/redis, 14 days kept.
+30 21 * * * root /usr/local/sbin/mcm-db-backup.sh >/dev/null 2>&1
