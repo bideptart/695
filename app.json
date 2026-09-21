@@ -1,4 +1,18 @@
 {
-  "name": "MyCountryMobile",
-  "displayName": "MCM"
+  "name": "MCM",
+  "displayName": "MCM",
+  "expo": {
+    "name": "MCM",
+    "slug": "mcm",
+    "owner": "sk3group",
+    "version": "0.1.0",
+    "ios": {
+      "bundleIdentifier": "com.mycountrymobile.mcm",
+      "buildNumber": "1"
+    },
+    "android": {
+      "package": "com.mycountrymobile.mcm",
+      "versionCode": 1
+    }
+  }
 }

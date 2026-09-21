@@ -12,13 +12,21 @@
         "image": "latest"
       },
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "app-bundle",
+        "image": "latest"
       }
     },
     "preview": {
       "distribution": "internal",
-      "ios": { "simulator": false, "resourceClass": "m-medium" },
-      "android": { "buildType": "apk" }
+      "ios": {
+        "simulator": false,
+        "resourceClass": "m-medium",
+        "image": "latest"
+      },
+      "android": {
+        "buildType": "apk",
+        "image": "latest"
+      }
     }
   },
   "submit": {
