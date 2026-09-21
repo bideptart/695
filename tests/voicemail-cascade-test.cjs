@@ -70,12 +70,22 @@ const ok = (name, condition) => {
 
 /* ================================================== THE THREE LEVELS ===== */
 
-/* The company. `company_policies.voicemail.min_pin_length` is the LIVE key,
-   used here rather than C10's richer node so the test proves the cascade reads
-   what is running today. */
+/* The company, in the SHAPE READ OFF 181 on 21 September 2026 (tenant
+   mcm_1787817157170.company_settings, read-only):
+
+     company_policies   {"version":1,"voicemail":{"min_pin_length":4,
+                         "max_message_minutes":3,"transcription_default":true},…}
+     voicemail_pin      {"users":[],"value":"","override":false,
+                         "voicemail_to_text":"YES"}
+
+   Both are real sections of `company_settings`, and the PIN minimum really
+   does live in the first while everything else about voicemail lives in the
+   second. That split is why `normaliseCompanyVoicemail` exists at all. The
+   minimum is 6 here rather than the live 4 so the office exception below has
+   something to except itself from. */
 const companySixDigits = {
   company_policies: { voicemail: { min_pin_length: 6 } },
-  voicemail_pin: { apply: true, locked: false, voicemail_to_text: 'YES' },
+  voicemail_pin: { apply: true, locked: false, users: [], value: '', voicemail_to_text: 'YES' },
 };
 
 /* One office's `voicemail_pin` policy row settings, to the deployed contract. */
