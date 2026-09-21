@@ -39,9 +39,21 @@
  *   .env line 104   PERMISSION_ENFORCE=enforce
  *   .env line 113   ADMIN_SCOPE_ENFORCE=report
  *
- * The file's mtime is 2026-09-20 07:45:57 and the pm2 process (pid 3205044)
- * started 2026-09-20 07:46:18 — the process is NEWER than the file, so the
- * running service read this .env and not an older one.
+ * The file's mtime is 2026-09-20 07:45:57 and the running process is newer than
+ * it, so the service read this .env and not an older one.
+ *
+ * THE PID MOVED WHILE THIS LANE WAS WORKING, AND IT DOES NOT CHANGE THE READING.
+ * The audit recorded pid 3205044, started 2026-09-20 07:46:18. Re-checked at
+ * 11:17 UTC on 21 Sep, default-api is pid 475745, started 11:16:53 that morning
+ * — pm2 restart number 174, by somebody else; nothing in this lane has ever
+ * written to 181. The reading survives because it was taken from FILES, not
+ * from the process:
+ *   · the five dist files this lane reads are byte-identical before and after
+ *     (md5s re-verified against the fixtures in this repo after the restart);
+ *   · the .env mtime is unchanged, and the new process is still newer than it.
+ * So the restart re-read the same .env and is running the same bytes. A pid
+ * quoted as evidence goes stale on the next restart; a file md5 does not, which
+ * is why the fixture rather than the pid is what the test asserts against.
  *
  * The per-route census is the fixture
  * `backend-patches/account-people-truth/fixtures/live-dist-routes-20260921.json`

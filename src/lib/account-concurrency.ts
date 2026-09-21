@@ -567,7 +567,6 @@ export const planColumnSave = ({
 
   const loaded = asObject(loadedValue);
   const fresh = asObject(freshValue);
-  const proposed = asObject(proposedValue);
 
   /* THE MERGE. Every declared set under an owned key the person edited is
      three-way merged into the value about to be sent, so the other tab's

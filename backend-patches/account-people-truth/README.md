@@ -192,8 +192,20 @@ Both are in `npm run test:core`.
 
 | suite | what it proves | what it does not |
 |---|---|---|
-| `tests/decisions.test.cjs` | 46 checks over the three refusals, each with its pair — the refusal AND the permission | the database reads around them; the middlewares have never been mounted on a running Express |
-| `tests/patcher.test.cjs` | 50 checks: the fixtures are the live bytes by md5, `--check` writes nothing, each line lands in the right block, idempotency, rollback restores the live bytes byte-for-byte, a missing anchor refuses | that any of it runs on 181 |
+| `tests/decisions.test.cjs` | 56 checks over the three refusals and the audit line, each with its pair — the refusal AND the permission | the database reads around them |
+| `tests/patcher.test.cjs` | 105 checks: the fixtures are the live bytes by md5, `--check` writes nothing, each line lands in the right block, the md5 pin refuses a line somebody else edited, `version` refuses without the validator edit, a late refusal writes nothing at all, idempotency, and a tampered backup rolls back nothing | that any of it runs on 181 |
+| `tests/express.test.cjs` | 31 checks with the three middlewares MOUNTED on a real app and driven over a loopback socket — ordering, `req.auth` population, the JSON body, the real status codes, and every pair both ways | that any of it runs on 181, or that the models are real: they are in-memory fakes |
+
+`tests/express.test.cjs` closes the audit's second declared gap. It uses
+`node:http` and `node:assert` only; express is taken from the default-api repo
+when it resolves and a small chain runner is used when it does not. The mode is
+printed on every run, and `MCM_HTTP_RUNNER=1` forces the fallback so both paths
+are exercised rather than only the one this machine happens to take. 31 checks
+pass in both.
+
+The TypeScript source for the three new files, with a `git bundle` whose
+`verify` reports a complete history and a `.patch`, is in `source/` — the
+audit's first declared gap.
 
 `tests/fixtures/` holds the four files copied out of
 `/var/www/prod/default-api/dist` on 181 on 21 Sep 2026 with their md5 sums in
