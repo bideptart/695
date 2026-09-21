@@ -321,6 +321,11 @@ try {
   /* PE-4-a. Every backend-patches/... path named in src/ must be a real
      directory. Four were not, and they sat on the honesty flags. */
   run(process.execPath, [join(root, 'tests/backend-patch-paths-test.cjs')]);
+  /* A source bundle may not lag its src/ twin. Backend work ships twice - a
+     git bundle the developer applies and a twin later lanes edit - and eleven
+     pairs had already parted company. Carries a dated KNOWN_DRIFT list that
+     fails the moment a pair is fixed and the line is not removed. */
+  run(process.execPath, [join(root, 'tests/bundle-twin-drift-test.cjs')]);
   /* C1 was built, library-tested and unreachable. Reads the router the way the
      browser does, then sweeps every page module for one nobody can open. */
   run(process.execPath, [join(root, 'tests/page-reachability-test.cjs')]);
