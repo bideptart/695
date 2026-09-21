@@ -36,6 +36,8 @@ const {
   levelMaySet,
   pathsInColumn,
   personColumnsFor,
+  unauditedWriters,
+  unevidencedWriters,
   unguardedWriters,
 } = require('./settings-features.build.cjs');
 
@@ -239,25 +241,146 @@ SETTING_WRITERS.filter((writer) => writer.guard === 'lock-middleware').forEach((
   ok(`${writer.id}: the sweep agrees it is behind the middleware`, found.behind_middleware === true);
 });
 
-/* THE OPEN FINDING, pinned so it cannot grow quietly.
-   Nine caller-id writers reach a governed home with neither the middleware nor
-   a policy read. They are not fixed by C5 and saying otherwise would be the
-   same false mitigation the audit caught in the README. */
+/* THE FINDING C5 LEFT OPEN, NOW CLOSED.
+   C5 pinned nine `unaudited` caller-id doors here. C6 classified all nine and
+   the five more the first sweep's grep shape could not see. The list is now
+   EMPTY, and the three controls below are what stop an empty list from meaning
+   "the check stopped working". */
+is('no writer is left in the defect category', unauditedWriters(), []);
+is('and none reaches a governed home unguarded', unguardedWriters(), []);
+is('and every let-off is evidenced', unevidencedWriters(), []);
+
+/* CONTROL 1: the emptiness above is a result, not a broken function. A planted
+   `unaudited` row IS reported. */
 is(
-  'the unguarded writers are exactly the nine caller-id doors, and no more',
-  unguardedWriters().sort(),
-  [
-    'crm-delete-caller-id',
-    'did-assign-caller-id',
-    'did-create-caller-id',
-    'did-release-caller-id',
-    'did-release-caller-id-2',
-    'didww-own-create-caller-id',
-    'didww-own-release-caller-id',
-    'didww-release-caller-id',
-    'person-removal',
-  ],
+  'the check is live — a planted unaudited writer is reported',
+  unauditedWriters([
+    { id: 'planted-open-door', where: 'nowhere', columns: ['caller_id'], guard: 'unaudited', note: 'planted' },
+  ]),
+  ['planted-open-door'],
 );
+is(
+  'and it also shows up as unguarded',
+  unguardedWriters([
+    { id: 'planted-open-door', where: 'nowhere', columns: ['caller_id'], guard: 'unaudited', note: 'planted' },
+  ]),
+  ['planted-open-door'],
+);
+
+/* CONTROL 2: a `dead` row with no evidence is caught. "Nothing imports it" is
+   the easiest claim in this file to make and the hardest to check, so it is the
+   one that must not be takeable on trust. */
+is(
+  'a dead writer with no evidence is reported',
+  unevidencedWriters([
+    { id: 'dead-on-my-word', where: 'Somewhere.js:1', columns: ['caller_id'], guard: 'dead', note: 'trust me' },
+  ]),
+  ['dead-on-my-word'],
+);
+is(
+  'a dead writer whose evidence has no control is reported too',
+  unevidencedWriters([
+    {
+      id: 'dead-without-a-control',
+      where: 'Somewhere.js:1',
+      columns: ['caller_id'],
+      guard: 'dead',
+      deadEvidence: { grep: 'grep -rn Somewhere .', result: 'no hits', control: '' },
+      note: 'a zero with no control',
+    },
+  ]),
+  ['dead-without-a-control'],
+);
+/* CONTROL 3, the other way: a properly evidenced dead row is NOT reported, so
+   the check is not simply rejecting everything. */
+is(
+  'a properly evidenced dead writer is accepted',
+  unevidencedWriters([
+    {
+      id: 'dead-with-evidence',
+      where: 'Somewhere.js:1',
+      columns: ['caller_id'],
+      guard: 'dead',
+      deadEvidence: { grep: 'grep -rn Somewhere .', result: 'no importer', control: 'the same grep finds the live twin' },
+      note: 'checked',
+    },
+  ]),
+  [],
+);
+
+/* Both dead rows are the same file, and they say so. A reader who checks one
+   grep has checked both. */
+const deadRows = SETTING_WRITERS.filter((writer) => writer.guard === 'dead');
+is('exactly two writers are declared unreachable', deadRows.map((w) => w.id).sort(), [
+  'crm-delete-caller-id',
+  'crm-update-person',
+]);
+ok(
+  'and both name the top-level file, not the routed one',
+  deadRows.every((writer) => writer.where.includes('top level, not controllers/CRM/')),
+);
+
+/* The admin-audited rows are the ones C6's patchers route through the guard.
+   Nine of them, and the number is pinned so a tenth cannot be waved through
+   with the same word and no patch behind it. */
+const adminAudited = SETTING_WRITERS.filter((writer) => writer.guard === 'admin-audited').map((w) => w.id).sort();
+is('the admin-audited writers are exactly the ten C6 closed', adminAudited, [
+  'bulk-create',
+  'did-assign-caller-id',
+  'did-create-caller-id',
+  'did-release-caller-id',
+  'did-release-caller-id-2',
+  'did-unassign-caller-id',
+  'didww-own-create-caller-id',
+  'didww-own-release-caller-id',
+  'didww-release-caller-id',
+  'person-removal',
+]);
+
+/* ---- 4b. The C6 re-run of the sweep, and what it found that C5 did not -- */
+
+const C6_SWEEP = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, '..', 'backend-patches', 'default-api', 'c6-governed-writers', 'live', 'user-record-writers-c6.json'),
+    'utf8',
+  ),
+);
+
+ok('the re-run names its host', C6_SWEEP._host.includes('104.194.8.181'));
+ok('and the restart it was read after', C6_SWEEP._mtimes.process_start.includes('11:16:53'));
+ok('and carries the control for its own zeroes', C6_SWEEP._control.includes('35'));
+ok('the re-run found more writers than the first sweep', C6_SWEEP.writers.length > SWEEP.writers.length);
+
+/* Every writer the RE-RUN found that can reach a governed home has a row.
+   This is the same check as above against a wider sweep — which is the point:
+   the first sweep's grep shape could not see five of these. */
+const missingFromRerun = C6_SWEEP.writers
+  .filter((writer) => writer.columns.some((column) => governedColumns.has(column)))
+  .filter((writer) => writer.id !== 'update-user-setting-caller-id')
+  .filter((writer) => !declared.has(writer.id))
+  .map((writer) => writer.id);
+is('every governed writer in the re-run has a row in the table', missingFromRerun, []);
+
+/* The five the first grep shape could not see are named, so the reason the
+   re-run happened does not quietly disappear. */
+const newInC6 = C6_SWEEP.writers.filter((writer) => writer.new_in_c6).map((writer) => writer.id).sort();
+ok('the re-run marks what was new', newInC6.length >= 5);
+ok(
+  'including the unassign path, which writes BOTH homes through a variable',
+  newInC6.includes('did-unassign-caller-id'),
+);
+ok('and the raw-SQL profile writer no ORM grep can find', newInC6.includes('profile-self-write'));
+
+/* The dead file's evidence in the sweep and in the table agree. Two records of
+   one fact that disagree is how a false clearance survives. */
+ok('the sweep carries the dead-code finding', C6_SWEEP._dead_code_finding.file === 'controllers/CRMController.js');
+ok('with its own control', C6_SWEEP._dead_code_finding.control.includes('control'));
+C6_SWEEP.writers
+  .filter((writer) => writer.reachable === false)
+  .forEach((writer) => {
+    const row = SETTING_WRITERS.find((candidate) => candidate.id === writer.id);
+    ok(`${writer.id}: the sweep says unreachable and the table says dead`, row && row.guard === 'dead');
+  });
 
 /* CONTROL: a writer declared `not-governed` whose own paths contradict that is
    caught. This is what would have caught D-4 before it shipped. */

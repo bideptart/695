@@ -181,6 +181,25 @@ try {
     'backend-patches/default-api/c12-service-half/tests/install-resolves.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/install-patcher.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/install-http.test.cjs',
+    //   c6 patchers   the four dist patchers driven end to end against copies
+    //                 of the real live bytes: --check writes nothing (with the
+    //                 control that --apply does), --apply backs up in the same
+    //                 step, a second --apply is a no-op, --rollback is verified
+    //                 both before and after, a foreign file is refused, and
+    //                 the DidController patcher refuses to run before C5.
+    'backend-patches/default-api/c6-governed-writers/tests/patcher-contract.test.cjs',
+    //   c6 writers    the guard the patchers install, plus the PATCHED
+    //                 unassignDidNumber cut out of the live bytes and executed.
+    //                 Every locked case is paired with an unlocked control, and
+    //                 the whole suite is re-run against a deliberately broken
+    //                 guard that must fail it.
+    'backend-patches/default-api/c6-governed-writers/tests/governed-writers.test.cjs',
+    //   c6 retention  a contact centre's own voicemail retention, against C10's
+    //                 REAL module loaded from its branch: company 30 days and a
+    //                 contact centre on 365 keeps its day-31 message, a
+    //                 personal mailbox does not, a legal hold beats both, and
+    //                 an unreachable MongoDB purges nothing it cannot resolve.
+    'backend-patches/default-api/c6-governed-writers/tests/queue-retention.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
