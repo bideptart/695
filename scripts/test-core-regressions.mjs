@@ -185,6 +185,26 @@ try {
     //                 personal mailbox does not, a legal hold beats both, and
     //                 an unreachable MongoDB purges nothing it cannot resolve.
     'backend-patches/default-api/c6-governed-writers/tests/queue-retention.test.cjs',
+    //   c6b patchers  the two patchers that close the five writers C6 left
+    //                 `unaudited`, driven end to end over copies of the real
+    //                 live bytes. Same contract as C6's, plus: the module they
+    //                 install is LOADED from the bytes that land under the
+    //                 target and its exports are called, the DidController one
+    //                 refuses BOTH the original and the post-C5 bytes naming
+    //                 the patcher to run first, and the marker is checked to be
+    //                 C6b's rather than C6's - a shared marker on a file both
+    //                 patch would make the second a silent no-op.
+    'backend-patches/default-api/c6b-governed-writers-final/tests/c6b-patcher-contract.test.cjs',
+    //   c6b writers   all five handlers CUT OUT of the patched bytes and
+    //                 EXECUTED. Every refusal is paired with the identical
+    //                 request with the lock lifted, which asserts the 200 AND
+    //                 the write, so a guard that refused everything would fail.
+    //                 Covers a colleague's number refused as a caller id, a
+    //                 uuid in the body ignored, a release landing between a
+    //                 read and a write no longer undone, and the role rule
+    //                 twinned against src/lib/role-templates.ts. Re-run against
+    //                 a guard with three lines broken, which must fail.
+    'backend-patches/default-api/c6b-governed-writers-final/tests/governed-field-guard.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
