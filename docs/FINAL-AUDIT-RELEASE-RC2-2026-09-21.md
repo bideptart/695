@@ -16,6 +16,50 @@ CONFIRMED = this auditor retested it, with a control, and it held ·
 HONEST = still does not work, but the screen says so truthfully · NOT RUN = not checked this session.
 A row with a blank Evidence column is OPEN whatever the state column says.
 
+## Summary table
+
+Freshness cutoff: **21 September 2026, 21:30 UTC**. Nothing below was rechecked after that.
+Every row was run by me, this session, in a fresh clone on 215 or read-only on 181.
+
+| # | Claim | State | Host | One-line evidence |
+|---|---|---|---|---|
+| 1 | `prove-deploy-chains.sh` — 0, 233 checks, 42 rollbacks | **CONFIRMED** | 215 | exit 0, "passed: 233 failed: 0", 42 rollbacks, replica byte-for-byte back |
+| 2 | bundle-twin-drift — 20 pairs, 16 bundles complete from an empty repo | **CONFIRMED** | 215 | exit 0, 20 pairs; independent `find` = 16 bundles; the test's own two controls green |
+| 3 | `npm run test:core` passes | **OPEN** | 215 | **exit 1 in a fresh clone** — D-A1 |
+| 4 | `npx tsc -b --force` clean | **CONFIRMED** | 215 | exit 0, 0 output; a planted type error first gave exit 1 |
+| 5 | `npx eslint .` — 0 errors | **CONFIRMED** | 215 | exit 0, 101 problems, **0 errors** |
+| 6 | `vite build --mode unified` | **CONFIRMED** | 215 | exit 0, built in 48.65s |
+| 7 | Playwright mocked — 16 passed | **CONFIRMED** | 215 | exit 0, 16 passed, 0 skipped |
+| 8 | `scan-for-secrets.sh` clean | **CONFIRMED** | 215 | exit 0, three planted controls found, one allowlisted OPEN hit |
+| 9 | Live pins still valid on 181 | **CONFIRMED** | **181** | 31/31 sampled files match the dated manifests, **0 moved** |
+| 10 | A wrong pin is caught and named | **CONFIRMED** | 215 | tampered `KNOWN_MD5` → exit 1, "c10 retention sweep: got 3", file did not move |
+| 11 | A reorder refuses with an ORDERING message | **CONFIRMED** | 215 | exit 3, names the marker, the package and the remedy; PHASE ONE wrote nothing |
+| 12 | The script touches nothing outside its replica | **OPEN** | 215 | **it writes the whole replica to `/` when `mktemp` fails** — D-A9 |
+| 13 | Package standard on 8 packages | **CONFIRMED** (partial) | 215 | dry-run/apply/foreign-tree/rollback/patch-guard proven; re-apply + tampered-backup NOT RUN by me |
+| 14 | `c10-voicemail-access` control (revert to `f582210d`) | **CONFIRMED** | 215 | 87/0 → **75/12**, failing exactly on two-phase |
+| 15 | C10 retention fail-safe | **CONFIRMED** | 215 | MySQL 8.4 harness 43/0 against the **shipped** module, plus the mutant control |
+| 16 | The C10 proof is in the automated gate | **OPEN** | 215 | it is not — D-A13; and the gate's C10 test uses the wrong module — D-A2 |
+| 17 | Deploy order executable as written | **CONFIRMED** (3 defects) | 215 | every precondition traced to a line; D-A10, D-A11, D-A12 |
+| 18 | Screens honest in the API-absent state | **CONFIRMED** | 215 | 15 pages, `main` on 15/15, 0 px overflow on 30/30, labels correct and specific |
+| 19 | No competitor name in added code/UI | **CONFIRMED** | 215 | 11 added-line hits, all inside the detector itself; control found 25 files on main |
+| 20 | No customer data or credentials in `live-bytes*` | **CONFIRMED** | 215 | 8-pattern scan over 103 files + the 728-file live closure: 1 false positive; control fired on all 5 planted shapes |
+| 21 | Comments are one line | **OPEN** | 215 | 527 added multi-line blocks in `src/`, longest 126 — D-A6 |
+| 22 | The unmerged security lanes are declared unmerged | **CONFIRMED** | 215 | see below |
+
+### The lanes that are NOT in this release — the documents do say so
+
+Confirmed by reading, as asked. These were **not** audited here.
+
+- `security/hangup-tenant-proof-20260921` (V2) — RC2:91 *"Still outstanding, and NOT in RC2"*;
+  RC2:658 and DEPLOY-CHAINS:310 both say it and `call-control-tenant-proof` merge together and
+  **"neither is in this release yet"**.
+- `security/call-control-tenant-proof-20260921` — RC2:659, DEPLOY-CHAINS:311. Declared.
+- `security/unauth-write-routes-20260921` — RC2:93 and RC2:446: **"Status: OPEN. Nothing in RC2
+  closes this, and RC2 must not be read as if it did."** Declared, and unusually plainly.
+- `git branch -r --contains HEAD` returns only the release branch, so none of them is merged in.
+- **The transcript-loop follow-on is named nowhere.** `grep -c "transcript-loop"` → **0** in both
+  documents. Everything else in this list is declared; that one is not.
+
 ## 1. The fresh-clone test
 
 Clone: `git clone --branch release/customer-account-rc2-20260921 --single-branch
@@ -581,6 +625,57 @@ loud and explains itself, so it is not a skip masquerading as a pass; but no aut
 in the core gate actually renders a page at 375px. State: HONEST, with the caveat that the
 375×667 evidence in section 5 below is the only real narrow-viewport evidence this release has.
 
+## Defect list, by severity
+
+| ID | P | Title | Where |
+|---|---|---|---|
+| D-A1 | P0 | `npm run test:core` fails in a fresh clone — reads a ref outside the release branch | `backend-patches/default-api/c6-governed-writers/tests/queue-retention.test.cjs:39,69` |
+| D-A2 | P0 | …and that test proves a C10 module the release does not ship (`442e9d…` vs `798775…`, 280 lines apart) | same file, line 41 |
+| D-A7 | P1 | The core gate cannot run on any machine that is not 215; `MCM_API_NODE_MODULES` undocumented | `…/c12-service-half/tests/install-http.test.cjs:68-72` |
+| D-A9 | P1 | The chain script writes its whole replica to `/` when `mktemp` fails | `scripts/prove-deploy-chains.sh:36,57,58` |
+| D-A10 | P1 | The C13 default-api capability step is in neither the chain document nor the proof script | `backend-patches/default-api/c13-routing-options`, RC2:312 |
+| D-A13 | P1 | The MySQL harness that proves C10 against the shipped module is not in the core gate | `scripts/test-core-regressions.mjs` |
+| D-A5 | P1 | FreeSWITCH bearer token on GitHub (already tracked OPEN by the repo's own scanner) | `backend-patches/switch-live/etc/freeswitch/scripts/functions.lua:454` |
+| D-A4 | P2 | Live Kamailio DB password on GitHub; the repo's own scan does not flag it | `backend-patches/switch-live/etc/kamailio/kamailio.cfg:144` |
+| D-A6 | P2 | 527 multi-line comment blocks added to `src/`, against the owner's stated rule | `src/lib/*` |
+| D-A8 | P2 | Two scripts hardcode a path into a deleted agent worktree | `backend-patches/campaign-api/tools-stageB/{gen,prove}_patch_stageB_timers.py:11` |
+| D-A11 | P2 | e13 and audit-outcome preconditions missing from the byte-detail document; "disagree with nothing" is false | DEPLOY-CHAINS:353 vs RC2:198 |
+| D-A12 | P2 | Stale counts (37/227 vs 42/233); RC2:118 contradicts RC2:150 | DEPLOY-CHAINS:161, RC2:118, RC2:687 |
+| D-A3 | P2 | The narrow-viewport render half never runs (honestly declared) | core gate output |
+| D-A14 | P2 | Five enabled wizard tabs not reached by a 40-key walk — **qualified, needs a human** | department editor |
+
 ## Verdict
 
-_(written last)_
+**This is the most thoroughly evidenced release I have audited on this platform, and it is not
+quite ready for the deploy decision — for two small, precise reasons rather than any doubt about
+the work itself.** The heavy machinery holds up: the chain proof really does run 233 checks and
+42 rollbacks and bring the replica back byte-for-byte, and it does so in a clean clone with
+nothing borrowed from anyone's working tree. All 31 live files I re-hashed on 181 still match
+the pins, so no pin would refuse today. I attacked the proof script three ways and it caught a
+corrupted pin and refused a reordering with a message that names the offending package and the
+remedy. The screens are honest — 15 pages render, every one has a `main` landmark, none
+overflows at phone width, and the "available after the next release" labels say exactly which
+server capability is missing rather than apologising vaguely. The C10 retention fail-safe, the
+riskiest thing in the release, is proven against a real MySQL 8.4 server with real error numbers
+and a mutant control that catches the original bug.
+
+What must happen first is narrow. **`npm run test:core` does not pass in a fresh clone** — one
+test reaches for a branch that is not part of the release, and it dies. Worse than the failure
+is what fixing it naively would hide: that same test is pinned to an *older* copy of the C10
+retention module than the one this release actually deploys, and the newer copy's only real
+proof is a harness that the automated gate never runs. So the release's safety net for its
+highest-risk lane is currently pointed at the wrong file. Both need a builder, not a document
+change. Alongside that, the proof script should refuse when `mktemp` fails instead of writing
+733 files to the filesystem root — I triggered that by accident with a bad `TMPDIR`, cleaned it
+up, and have said plainly that I caused it. And one deploy step, the C13 default-api capability
+patch that the release itself says must go last, is missing from both the chain document and the
+proof script, so a developer following the order would simply never run it.
+
+None of that touches customer data or the live platform: nothing was installed, restarted,
+migrated or backfilled anywhere, 181 was read-only throughout, and the `live-bytes` copies on
+this public branch carry no credentials or customer data. Two real credentials do sit on the
+branch — a FreeSWITCH bearer token the repo's own scanner already flags, and a Kamailio database
+password it does not — and the owner should decide about those separately from the deploy.
+**Recommendation: fix D-A1 and D-A2 together, add D-A10's step to the chain, guard D-A9's
+`mktemp`, then re-run the fresh-clone battery. Everything else in this list can follow the
+deploy rather than block it.**
