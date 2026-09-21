@@ -167,9 +167,16 @@ migration but no endpoints. This is the server half, and what is still missing.
 | `ROLE_MODEL_CAPABILITY` | `GET /api/meta/role-model` | **YES** | Auth only. Returns `{capabilities:{role_model:{…}}}` with strict booleans, plus a `reasons` map for the auditor. Never hard-coded true — see below. |
 | `PERSON_SCOPE_SET` | `POST /api/person/scope/:uuid` | **YES** (already existed; hardened by D-1) | The only writer of privileged keys. Stamps `granted_by`/`granted_at`; refuses wider-than-own, self-edit and non-owner `ALL`; every outcome audited. |
 | `PERSON_SCOPES` | `POST /api/person/scope` | already existed | unchanged |
-| per-company role tree write / reset | — | **NO** | Not built. `decideRoleChange` untouched. Reserved-name refusal (C14) not implemented server-side. |
-| `membership_role` on department / contact-centre members | — | **NO** | Not built. No `group_type` validation, no supervisor-on-a-department 422. |
-| `supervisors_may_change_duty` switch | read by the PE-5 guard | guard exists; **no write endpoint** | The guard reads it; nothing yet writes it. |
+| per-company role tree write / reset | `POST /api/roles/custom/upsert`, `DELETE /api/roles/custom/remove/:uuid` | **already existed** | Not rebuilt. `decideRoleChange` untouched. Reserved-name refusal is **C14's lane** (`origin/build/c7-c9-c14-20260921`, which ships a compiled `install/lib/reservedRoleNames.js` and patches `controllers/Roles/index.ts`) — not duplicated here. |
+| `membership_role` on department / contact-centre members | `POST /api/membership/role` | **YES** | `group_type` validated: supervisor refused on a department **and** on an office with a 422 naming the rule. The id shape must match the store — 24-hex ObjectIds for contact centres and coaching teams (MongoDB `members`), uuids for offices and departments (ring_groups via tenant-api). A tenant-api failure is a 502, never a silent 200. |
+| `supervisors_may_change_duty` switch | `POST /api/membership/duty-switch` | **YES** | Writes the exact key the PE-5 guard already reads, per contact centre, with the company setting as the default. `false` is stored, not removed — the narrower answer must survive. |
+
+**A group type the brief named that the model does not have.** There is no
+`room` group type. The four are `office`, `department`, `contact_centre`,
+`coaching_team` (`src/lib/account-role-model.ts:42`, and the server's mirror).
+"Rooms operator-only" is therefore not implemented — inventing a fifth type to
+satisfy the sentence would have put a group in the model that nothing else
+knows about. Flagged rather than guessed.
 
 **One field the screens propose that this server does not accept.** The screen
 constant sends `is_admin` and `admin_office_ids` in the `PERSON_SCOPE_SET` body.
@@ -206,6 +213,7 @@ node backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs   -
   the same suite, MUTANT build (MCM_D1_MUTANT=1)                              -> 1   it can fail
 node backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs        -> 0   39 checks
 node backend-patches/c1-settings-privilege/tests/capability-contract-test.cjs  -> 0   24 checks
+node backend-patches/c1-settings-privilege/tests/contract-app-test.cjs        -> 0   43 checks (real Express app)
 node tests/patch-marker-rollback-test.cjs                                     -> 0   29 checks
 npm run test:core                                                             -> 0   all three wired in
 npx tsc -b --force                                                            -> 0
