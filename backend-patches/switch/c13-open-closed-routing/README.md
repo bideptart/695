@@ -255,6 +255,45 @@ It does **not** prove the restored file is what this host was running before
 anybody touched it — nothing on disk can. The apply-time md5 guard is what makes
 the pinned set mean something.
 
+### Rolling this patch BACK once the website capability is on
+
+This is the one sequence that can send callers somewhere nobody chose, so it is
+written out rather than left to be worked out on the night.
+
+While the capability is on, the three editors save **both** fields: the new
+`routing_options` and the older `closed_hour_action` the switch reads without
+this patch. The older field holds exactly ONE destination, so a closed
+configuration that names more than one thing — several operators rung, or
+people plus a fallback — cannot be stored in it completely.
+
+What the website does about that:
+
+- it writes the destination a caller reaches FIRST (the first operator, or the
+  fallback when nobody is rung), never the one that drops them: a `HANGUP`
+  fallback is only chosen when nothing else is set;
+- it never leaves the older field pointing at a destination the admin has just
+  removed;
+- and the panel says, in one line, what callers get until this patch is
+  installed: *"Until the next release, closed-hours calls go to X"*, with the
+  rest of the sentence when X is not everything that was configured.
+
+So a rollback does **not** strand an object with no closed-hours behaviour, and
+does not send callers to a stale destination. It does mean that any object whose
+closed half names several destinations falls back to the first of them.
+
+**Before rolling back, turn the website capability OFF first.** With the
+capability off the legacy picker is authoritative again and the editors stop
+writing `routing_options` at all, so the two fields cannot drift further apart
+while the switch is being restored. The order is the reverse of the deploy
+order: capability off, C13 `--rollback`, C4 `--rollback`.
+
+To see which objects are affected before you do it, read
+`settings.routing_options` against
+`settings.operational_hours.closed_hour_action` on every object that has both.
+On 21 September 2026 that set was empty: **0 of 205** Mongo queues and **0 of
+48** live `did_numbers` carried `routing_options`, against a control of 205
+queues that carry `settings.operational_hours`. Re-derive before relying on it.
+
 ## `--check` writes nothing, anywhere
 
 The default mode compiles the candidate in a temporary directory with

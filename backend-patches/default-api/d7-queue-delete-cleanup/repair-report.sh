@@ -23,8 +23,10 @@
 # It prints COUNTS and ids, never a customer's phone number or name.
 set -u
 
-MYSQL_ENV=/var/www/prod/tenant-api/.env
-MONGO_ENV=/var/www/prod/campaign-api/.env
+# Overridable only so the refusal below can be exercised on a throwaway pair
+# of files. On 181 they are left alone.
+MYSQL_ENV="${MYSQL_ENV:-/var/www/prod/tenant-api/.env}"
+MONGO_ENV="${MONGO_ENV:-/var/www/prod/campaign-api/.env}"
 
 say() { printf '%s\n' "$*"; }
 rule() { say "------------------------------------------------------------"; }
@@ -35,14 +37,58 @@ say "when   $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 say "mode   READ ONLY. SELECT and find only. Nothing is written anywhere."
 rule
 
+# N6: read one variable out of an env file WITHOUT letting that file touch this
+# shell. It runs in a subshell and prints the value, so nothing here can be
+# clobbered by a second .env sourced later, and no temporary file is needed.
+env_value() {
+  ( set -a; . "$1" >/dev/null 2>&1; set +a; eval "printf '%s' \"\${$2:-}\"" ) 2>/dev/null
+}
+
 [ -r "$MYSQL_ENV" ] || { say "cannot read $MYSQL_ENV -- stopping"; exit 2; }
-set -a; . "$MYSQL_ENV"; set +a
-DB_PASS_VALUE="${DB_PASS:-${DB_PASSWORD:-}}"
+
+# N6: every MySQL connection value is resolved ONCE, here, and sql() reads
+# nothing but these. The previous version interpolated ${DB_HOST} and ${DB_USER}
+# at CALL time and sourced a second .env half way down, so sections 2 and 3
+# could silently have run as a different user against a different host than
+# section 1 - and the report would not have said so.
+DB_HOST_VALUE="$(env_value "$MYSQL_ENV" DB_HOST)"
+DB_HOST_VALUE="${DB_HOST_VALUE:-127.0.0.1}"
+DB_USER_VALUE="$(env_value "$MYSQL_ENV" DB_USER)"
+DB_PASS_VALUE="$(env_value "$MYSQL_ENV" DB_PASS)"
+[ -n "$DB_PASS_VALUE" ] || DB_PASS_VALUE="$(env_value "$MYSQL_ENV" DB_PASSWORD)"
+CENTRAL="$(env_value "$MYSQL_ENV" DB_NAME)"
+CENTRAL="${CENTRAL:-mycountrymobile_db}"
+
+[ -n "$DB_USER_VALUE" ] || { say "no DB_USER in $MYSQL_ENV -- stopping"; exit 2; }
 [ -n "$DB_PASS_VALUE" ] || { say "no DB_PASS/DB_PASSWORD in $MYSQL_ENV -- stopping"; exit 2; }
 
-sql() { MYSQL_PWD="$DB_PASS_VALUE" mysql -h"${DB_HOST:-127.0.0.1}" -u"${DB_USER}" -N -B -e "$1" 2>/dev/null; }
+# N6: and if the OTHER env file names different MySQL credentials, stop rather
+# than guess which set the numbers below were measured with. DB_NAME is
+# deliberately not compared: the Mongo file's DB_NAME is a Mongo database and
+# is expected to differ, which is exactly why it is read once above.
+if [ -r "$MONGO_ENV" ]; then
+  for key in DB_HOST DB_USER DB_PASS DB_PASSWORD; do
+    other="$(env_value "$MONGO_ENV" "$key")"
+    [ -n "$other" ] || continue
+    case "$key" in
+      DB_HOST) mine="$DB_HOST_VALUE" ;;
+      DB_USER) mine="$DB_USER_VALUE" ;;
+      *)       mine="$DB_PASS_VALUE" ;;
+    esac
+    if [ "$other" != "$mine" ]; then
+      say "REFUSING: $key is set in BOTH $MYSQL_ENV and $MONGO_ENV, and they disagree."
+      say "          Nothing was queried. Say which one this report should use."
+      exit 2
+    fi
+  done
+fi
 
-CENTRAL="${DB_NAME:-mycountrymobile_db}"
+say "MySQL host/user/password/database read from  $MYSQL_ENV"
+say "  host $DB_HOST_VALUE   user $DB_USER_VALUE   database $CENTRAL"
+say "Mongo connection string read from            $MONGO_ENV"
+rule
+
+sql() { MYSQL_PWD="$DB_PASS_VALUE" mysql -h"$DB_HOST_VALUE" -u"$DB_USER_VALUE" -N -B -e "$1" 2>/dev/null; }
 
 say "1. NUMBERS  ($CENTRAL.did_numbers, live rows only)"
 say ""
@@ -112,10 +158,13 @@ fi
 # Queues are in Mongo, so their ids have to be fetched before the join can be
 # expressed. They are carried in a shell variable, never a file.
 QUEUE_IDS=""
-if [ -r "$MONGO_ENV" ]; then
-  set -a; . "$MONGO_ENV"; set +a
-  if command -v mongosh >/dev/null 2>&1 && [ -n "${DB_CONNECTION_STR:-}" ]; then
-    QUEUE_IDS=$(mongosh "$DB_CONNECTION_STR" --quiet --eval \
+# N6: the Mongo file is read through env_value, in a subshell, so it cannot
+# redefine the MySQL host or user that sections 1 to 3 have already used.
+MONGO_URI=""
+[ -r "$MONGO_ENV" ] && MONGO_URI="$(env_value "$MONGO_ENV" DB_CONNECTION_STR)"
+if [ -n "$MONGO_URI" ]; then
+  if command -v mongosh >/dev/null 2>&1; then
+    QUEUE_IDS=$(mongosh "$MONGO_URI" --quiet --eval \
       'db.queues.find({}, {_id:1}).toArray().map(q => "\x27" + String(q._id) + "\x27").join(",")' 2>/dev/null | tail -1)
   fi
 fi
@@ -204,8 +253,8 @@ fi
 
 rule
 say "4. CONTACT CENTRES  (Mongo)"
-if [ -r "$MONGO_ENV" ] && command -v mongosh >/dev/null 2>&1 && [ -n "${DB_CONNECTION_STR:-}" ]; then
-  mongosh "$DB_CONNECTION_STR" --quiet --eval '
+if [ -n "$MONGO_URI" ] && command -v mongosh >/dev/null 2>&1; then
+  mongosh "$MONGO_URI" --quiet --eval '
     const live = new Set(db.queues.find({}, {_id:1}).toArray().map(q => String(q._id)));
     const head = (v) => String(v == null ? "" : v).split("~")[0].trim();
     let qBad = 0, qOk = 0;
