@@ -37,7 +37,7 @@ fresh in this session; pids are never used as evidence.
 | 5 | AI recap guard (N-4) | **CONFIRMED** (finding) / **OPEN** (coverage) | live `routers/aiRoute.js` md5 `2b4e8378…`, three endpoints scoped by company only; other call-content endpoints still outside both narrowings | 181 |
 | 6 | Call-report routes (e13) | **CONFIRMED with a correction** | key resolves; roles established by SELECT with a working positive control. Blast radius is larger than reported | 181 |
 | 7 | `db_name` on `req.auth` | **CONFIRMED — the voicemail lane is wrong** | `AuthMiddleware.js:222` spreads `company` into `req.auth`; absent on the guest/aiBot branch (line 237-243) | 181 |
-| 8 | Voicemail access (B) | see §8 | | |
+| 8 | Voicemail access (B) | **CLAIMED** (not CONFIRMED) | live-bytes 13/13 match 181; list filter proven to run in the query; heavy half NOT RUN | 181 + 215 |
 | 9 | Unauthenticated write routes | **CONFIRMED, and there are five, not two** | live file:line + in-file controls | 181 |
 | 10 | Patcher lifecycles | **CONFIRMED** | `run-lifecycle.sh` exit 0, 243/243 | 215 |
 | 11 | Heavy gates (`test:core`, `tsc -b --force`) | **CONFIRMED** | both exit 0; compiler proved real with a planted error | 215 |
@@ -330,7 +330,113 @@ carries one.** Both packages must therefore behave correctly when `db_name` is
   unresolved role is refused (`UNRESOLVED_CALLER`, `no_tree`). Fail-closed.
 - `c10-voicemail-access` — graded in §8.
 
-## 8 · Voicemail access (branch B) — see the section below
+## 8 · Voicemail access (branch B) — mostly sound, three things to grade
+
+All 13 `live-bytes` files re-hashed on 181 at 17:5xZ: **13/13 match** (7 in
+default-api `dist`, 6 in `/var/www/prod/tenant-api/dist`). The replicas are real.
+
+**What I verified myself**
+
+- **List filters run IN THE QUERY.** `install/tenant-api/tenantVoicemailScope.js:119`
+  `listWhereFor()` returns a sequelize fragment, and
+  `patch_tenant_api_voicemail_access.py:88` splices it into `callHistoryQuery`
+  immediately before `CallsHistory.findAndCountAll(callHistoryQuery)` (anchor at
+  line 113). So counts and paging are narrowed too, and `msg_<uuid>.wav` names
+  are never handed to a caller who may not have them. This was the load-bearing
+  question and it holds.
+- **Fail-closed shapes.** `reach.unresolved === true` → `"none"`; no extensions →
+  `"none"`. Never "everything".
+- **`configure` never grants listening.** `voicemailScope.js:291,302` refuse with
+  `configure_not_listen` — a distinct reason, not a silent allow.
+- **Legal hold → 409, not 403** (`voicemailScope.js:252`), correctly separating
+  "understood and refused on state" from "not allowed".
+- **`VOICEMAIL_SCOPE_ENFORCE` is report by default**, in all four places it is
+  read (`patch_tenant_api…:89,106,131,178`); only the exact word `enforce`
+  refuses.
+- **The lane's own honesty section (§7) is accurate** on five of six points.
+  Point 6 — "`req.auth` does not carry `db_name`" — is **wrong**; see §7 above.
+  On the guest/aiBot branch it genuinely is absent, and the voicemail guard
+  refuses an unresolved caller, so the package still fails closed there.
+
+**Webhook reachability — measured, read-only, and it is bad**
+
+`smsV1Route` is mounted at `/api/v1` (`default-api/dist/app.js:216`), so the
+route is `POST /api/v1/webhook/send-voicemail` with **no auth**
+(`routers/smsV1Route.js:41`). Reachability from the public internet:
+
+- default-api binds `*:3000`, and `iptables -S MCM-APP-PORTS` DROPs NEW
+  connections to 3000-3022 from everything except loopback, `104.194.8.181/32`
+  and `172.16.0.0/12`. So the **port** is closed.
+- But nginx on 181 serves `server_name api2.mycountrymobile.com`
+  (`/etc/nginx/conf.d/ucaas-lb.conf:164`) and its `location /` (line 294)
+  `proxy_pass http://127.0.0.1:3000` (line 306) with **no allowlist and no auth**.
+- **Control that the edge-block mechanism exists and works:** the same file
+  returns 403 for `^/api/(purchase-did|didw/order)/?$` (line 291) and 404 for
+  `^/api-docs(/|$)` unless `$apidocs_allowed` (line 281). Nothing blocks the
+  webhook paths.
+
+So `POST https://api2.mycountrymobile.com/api/v1/webhook/send-voicemail` is
+reachable by anyone on the internet, and so are the five routes in §9.
+**I sent no request** — this is derived from the running configuration, not from
+a behavioural probe, and it should be confirmed with one curl from an outside
+address before anyone acts on it.
+
+**The three open decisions, graded (not fixed)**
+
+1. **Voicemail DELETE becomes a second permission.** Correct as security, wrong
+   as a rollout. In enforce, every non-admin loses "delete my own voicemail"
+   until the key is minted (README step 0). **Grade: do not flip step 7 before
+   step 0 is verified on live role trees**, and given §6's finding that 9 of 17
+   plans have no `reports` node at all, assume the same gap exists for a brand
+   new `voicemail.*` key. The README's offered alternative (allow `delete` when
+   `own` is true) is the safer default and I would take it.
+2. **Two spellings of the listen key.** The package accepts both
+   (`voicemail.action.listen` and `voicemail.action.mailbox_listen`) plus a flat
+   `listen`. `holds()` (`voicemailScope.js:156-161`) returns true if **any** of
+   the three is `true`. **Grade: acceptable but note the asymmetry** — there are
+   three ways to say yes and no way to say no. A tree holding
+   `voicemail.action.listen: false` and `voicemail.action.mailbox_listen: true`
+   grants. Filed as **D-B1** (low): pick one canonical spelling before enforce,
+   or make an explicit `false` on either spelling win.
+3. **`POST /api/tenant/voicemail/actions` un-narrowed.** Confirmed from the
+   package: it is not touched. It leaks assignee / resolved / note per
+   `call_uuid`, not audio or text. **Grade: acceptable to ship, must be on the
+   board.** It is, in the lane's own §7.
+
+**`npm run test:core` on branch B: reproduced, exit 1, cause named**
+
+```
+npm run test:core   (origin/security/voicemail-access-20260921 @6c6567c4)
+  -> exit 1    PATCH MARKERS FAILED. 81 checks, 5 failed.
+```
+
+All five are the same rule, `1.c every file the patcher writes has a way back`,
+and all five belong to **unrelated lanes**: `patch_person_office_transfer.py`,
+`patch_did_list_auth.py`, `patch_site_tenant_scope.py`,
+`patch_greeting_in_use_guard.py`, `patch_tenant_bind_loopback.py`. None is a
+voicemail patcher. **Control:** the same command on branch A
+(`hangup-tenant-proof` @f11cd0be) gives `PATCH MARKERS OK. 203 checks, 0 failed`,
+exit 0.
+
+**The cause.** The two branches are divergent — `git merge-base --is-ancestor`
+says A does not contain B, common ancestor `7ef90b1d`. Branch A carries a
+**199-line extension to `scripts/test-core-regressions.mjs`** that branch B does
+not (`git diff --stat` between the two tips over `scripts/`). B is running an
+older marker checker, on a set of patchers that has since grown. The fix already
+exists on A's side of the fork; rebasing B onto A's base clears it. The lane's
+"5 pre-existing failures" report is accurate and not caused by its own work.
+
+**What I did NOT run on branch B — NOT RUN, not "passing"**
+
+- The §5 allowed/denied pair table end to end.
+- The 9/9 mutant.
+- The full patcher lifecycle (dry run / apply / re-apply / rollback / foreign
+  tree) for `patch_default_api_voicemail_access.py` and
+  `patch_tenant_api_voicemail_access.py`.
+- Any check of `npx tsc -b --force` on branch B.
+
+Branch B is therefore **CLAIMED, not CONFIRMED**. I ran out of budget before the
+heavy half, and I will not promote a row on a read.
 
 ## 9 · Unauthenticated write routes: CONFIRMED, and there are five
 
@@ -480,6 +586,79 @@ and are reused across companies. Reachable only when `show channels` and
 records always carry a domain, so this is reported as a risk, not a proven
 exploit.
 
+### D-A8 · flipping e13's sixteen routes would refuse most non-owner users — HIGH (rollout)
+
+See §6. Nine of seventeen `role_features` rows per system role carry no
+`reports` node, and `evaluatePermission` treats absent as refused. 4,108
+non-owner users live on 181. e13 ships in report, so this is a rollout blocker,
+not a live defect. Measure per plan and backfill before `PERMISSION_ENFORCE`.
+
+### D-B1 · three ways to grant the voicemail listen key, none to deny it — LOW
+
+`voicemailScope.js:156-161`. See §8 decision 2.
+
 ## Post-deploy live procedure
 
-_(written at the end)_
+Nothing below is approved. This is what **I** would run, after the owner
+approves a deploy, before writing CONFIRMED against any hang-up row. It needs
+**two disposable companies** (call them ALPHA and BETA, created for this and
+deleted after) and **two real handsets**, one registered in each.
+
+**The control comes first, always.** A refusal only means the guard works if the
+same shape succeeded a minute earlier.
+
+1. **Prove the bytes are the ones you shipped, not a name.**
+   `md5sum /opt/esl-manager/lib/index.js /var/www/prod/socket-api/dist/src/index.js`
+   on 181 must equal the post-apply md5s the patcher printed. Then
+   `systemctl show -p ExecMainStartTimestamp esl-manager` and
+   `stat -c %y /opt/esl-manager/lib/index.js` — **the process must be newer than
+   the file.** Compare timestamps, never pids.
+
+2. **CONTROL, ordinary hang-up.** ALPHA's handset calls ALPHA's other extension.
+   The agent presses their own red button. It must hang up. (This is the SIP BYE
+   path and must keep working in every mode — if it breaks, the fault is an
+   outage, not the guard.)
+
+3. **CONTROL, supervisor rescue inside one company.** ALPHA's supervisor ends
+   that same call from the campaign board (the one button that sends `rescue`).
+   Expect: call ends; one `"kind":"hangup-tenant","decision":"allowed"` line in
+   `journalctl -u esl-manager`.
+
+4. **THE ATTACK, and the whole point.** From ALPHA's browser, with ALPHA's real
+   session, emit `call-hangup` naming a live call in **BETA** in the `uuid`
+   field. In report: call ends, and a `"decision":"would-refuse",
+   "reason":"tenant-mismatch"` line appears. In enforce: **BETA's call must stay
+   up** and the line must say `"decision":"refused"`.
+
+5. **THE ATTACK D-A1 DESCRIBES, which today succeeds.** Same browser, same
+   session: `{uuid: <ALPHA's own live call>, b_leg_uuid: <BETA's live call>}`.
+   Today both die. **This must be re-run after D-A1 is fixed, and BETA's call
+   must survive.** Until that test passes, no hang-up row may be marked
+   CONFIRMED.
+
+6. **D-A5.** Same browser: emit `remove-call-conf` with
+   `{uniqueId: <BETA's live call>}`. BETA's call must survive. It will not today.
+
+7. **D-A4.** Roll back only `apply-socket-hangup-identity.sh`, leave
+   `HANGUP_TENANT_ENFORCE=enforce`, and repeat step 4 with the browser setting
+   `data.domain` to BETA's domain. BETA's call must survive. It will not today.
+
+8. **Reach, only after the tenant half is clean for a full working day.**
+   ALPHA supervisor of queue SALES only: end a live SALES call (**must work** —
+   this is the control) then a live SUPPORT call (**must refuse** in enforce,
+   with `"gate":"MONITOR_QUEUE_ENFORCE","reason":"queue-not-in-reach"`). Both
+   queue ids must be real 24-hex ObjectIds, or both halves refuse and the test
+   proves nothing.
+
+9. **The refusal must be visible.** With `HANGUP_IDENTITY_ENFORCE=enforce`,
+   watch the browser: today the button does nothing and says nothing (D-A6).
+   Do not flip that switch until the six emitters send an acknowledgement.
+
+10. **Voicemail.** ALPHA user AMARA, listen grant, no delete key: play her own
+    message (**control, must work**), play a SUPPORT group message she holds a
+    grant for (**must work**), play a message in a group she does not reach
+    (**403**), delete one (**403 `delete_needs_grant`**). Then the same four
+    from BETA's session against ALPHA's messages — all four must refuse.
+
+11. **Then delete both companies.** Nothing in this procedure may be run against
+    a real customer's call.
