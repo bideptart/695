@@ -37,6 +37,46 @@ var building = (label, detail) => ({
   ...detail ? { detail } : {}
 });
 var PRODUCTS = [
+  /* THE BUSINESS LINE, and what its plans are called.
+   *
+   * The reference product for this ladder is Dialpad Connect, and the obvious
+   * move is to copy the word — call ours Connect too. It is the wrong move,
+   * for one reason that outlasts any redesign: "Connect" is a name, not a
+   * description. It works for Dialpad because their four ladders are Connect,
+   * Support, Sell and AI and a visitor arrives already knowing whose shop they
+   * are in. Nobody searches for "connect". They search for a business phone
+   * system, and the plan they find should be called one.
+   *
+   * So the rule this line follows, and every other line here with it:
+   *
+   *     plan name  =  product name + rung        "Business phone Pro"
+   *     rung       =  Standard / Pro / Enterprise
+   *
+   * The product name is descriptive, because that is the half a stranger
+   * types into a search box. The rung is the industry's own three words — the
+   * same three Dialpad uses — because a rung is a position on a ladder, and
+   * inventing a fresh word for "the middle one" only makes a customer work the
+   * order out for themselves.
+   *
+   * The qualifier is not decoration. Rung words repeat across the four
+   * ladders (there is an Essentials in two products and a Premium in two
+   * more), so an unqualified rung on an invoice, in a support ticket or in the
+   * admin plan list does not say which product it belongs to. The legacy plans
+   * still sitting in this line — Ultimate, Basic, Starter, Professional — are
+   * every one of them unqualified, and that is exactly why nobody can now say
+   * which ladder they were meant to be a rung of.
+   *
+   * HOW THE RUNGS ARE SOLD, and why that is said on the Enterprise tier rather
+   * than on the product. Standard and Pro are bought by the seat and started
+   * from the site; Enterprise is quoted. The obvious home for that sentence is
+   * the product's `note`, which is where a line every tier shares belongs — but
+   * this is the one product in the file without a note, and the fallback that
+   * explains a pool-priced product only ever reaches a screen through that gap
+   * (see POOL_PRODUCT_NOTE in product-plans-live.ts). Filling the gap here
+   * would make that fallback unreachable, so the quoted-pricing wording sits on
+   * the tier it belongs to instead, as the commercial lines a quoted card leads
+   * with everywhere else on this platform.
+   */
   {
     id: "business-phone",
     name: "Business phone",
@@ -96,17 +136,30 @@ var PRODUCTS = [
       {
         id: "phone-enterprise",
         name: "Enterprise",
+        /* Quoted, not free. The plan record behind this rung carries a
+           zero-cost row, and zero is the one number that must never reach the
+           card: a company that reads "$0" on the enterprise tier does not ring
+           sales, it signs up and then finds out. `null` is what makes the
+           screen print "Talk to us" and no figure at all. */
         monthlyPerSeat: null,
         minimumSeats: 25,
-        who: "A company with its own identity provider and retention rules.",
+        who: "A company whose identity provider, retention rules and paperwork decide how it is allowed to buy software.",
         builtOn: "Pro",
         features: [
-          live("Single sign-on", "SAML with Okta, Azure or Google. We set it up with you."),
+          live("Priced on a quote, not from this list", "What a quote settles is the seat floor, the retention rules, the paperwork and who runs the onboarding \u2014 not which features the switch has. You get the same phone system Pro does, with everything below added to it."),
+          live("Invoicing and a signed agreement", "Annual terms, a purchase order and a security review, rather than a card."),
+          live("Single sign-on", "SAML with Okta, Entra ID or Google. We set it up with you."),
+          live("Directory provisioning", "SCIM 2.0, so your provider creates, updates and deactivates people rather than an admin doing it twice. The owner role can never be provisioned."),
+          live("Enforced multi-factor sign-in", "Required of everyone, with a named exception list for the few who genuinely cannot."),
+          live("Sign-in restricted to your own networks", "An IP allowlist, and a record of every decision it made."),
+          live("Allowed e-mail domains", "A new person has to be on a domain you own."),
+          live("Trusted device sign-in", "A device that passed a code skips it for 30 days."),
+          live("Idle sign-out enforced at the gateway", "Checked on every request, not a browser script somebody can switch off."),
           live("Unlimited departments and sites"),
           live("Roles, permissions and admin scope"),
           live("Priority routing"),
-          live("Custom data retention"),
-          live("Trusted device sign-in", "A device that passed a code skips it for 30 days."),
+          live("Custom data retention", "Recordings and voicemail kept for exactly as long as your rules say, then swept."),
+          live("Change log", "Every settings save, who made it, and the value before and after it."),
           live("Uptime commitment and a named manager")
         ]
       }
@@ -177,9 +230,9 @@ var PRODUCTS = [
   },
   {
     id: "dialer",
-    name: "Dialer",
-    summary: "Outbound campaigns. Three dialing modes, priced on your volume.",
-    note: "Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one \u2014 the two sit side by side and share the same agents. The seat price is quoted on your volume: tell us your list size and how many agents.",
+    name: "Sales dialer",
+    summary: "Outbound campaigns \u2014 work a list, keep the talking time, log every outcome.",
+    note: "Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one \u2014 the two sit side by side and share the same agents. Preview, progressive and predictive are settings on a campaign rather than plans of their own: a rung decides which pacing you may switch on, and you switch it on campaign by campaign. The seat price is quoted on your volume: tell us your list size and how many agents.",
     includedMinutesPerSeat: 2e3,
     usage: [
       {
@@ -194,49 +247,58 @@ var PRODUCTS = [
     ],
     tiers: [
       {
-        id: "dialer-preview",
-        name: "Preview",
+        id: "dialer-essentials",
+        name: "Essentials",
+        /* Named for the dialling mode until Sep 2026. The rung is the same
+           rung; a record still saying "Preview" keeps these words. */
+        alsoKnownAs: ["Preview"],
         monthlyPerSeat: null,
         minimumSeats: 3,
-        who: "High-value lists where the agent must read before calling.",
+        who: "A small team working one list at a time, where the agent reads before calling.",
+        builtOn: "Business phone Pro",
         features: [
           live("2,000 connected minutes a seat", "Pooled across the account, so a quiet agent funds a busy one."),
-          live("Lead shown before the call is placed"),
-          live("Agent chooses to call or skip"),
-          live("Preview and wrap-up timers"),
-          live("Call scripts and dispositions"),
-          live("Lead lists, groups and imports")
+          live("Preview campaigns", "The lead is shown first, and the agent calls it or skips it."),
+          live("Preview and wrap-up timers", "How long to read, and how long to finish afterwards. Set per campaign."),
+          live("Lead lists, groups and imports"),
+          live("Call scripts"),
+          live("Dispositions", "An outcome recorded on every call, and a report of them."),
+          live("Campaign reports and call logs")
         ]
       },
       {
-        id: "dialer-progressive",
-        name: "Progressive",
+        id: "dialer-advanced",
+        name: "Advanced",
+        alsoKnownAs: ["Progressive"],
         monthlyPerSeat: null,
         minimumSeats: 3,
-        who: "Steady volume with no dead air between calls.",
-        builtOn: "Preview",
+        who: "A sales floor that wants no dead air between calls, dialling inside the rules.",
+        builtOn: "Essentials",
         recommended: true,
         features: [
-          live("One call placed per free agent"),
+          live("Progressive campaigns", "One call placed for each free agent, so nobody sits waiting."),
           live("Answering machine detection"),
           live("Calling-hour compliance", "Legal calling windows per country."),
           live("Do-not-call and blocked lists"),
-          live("Attempt limits and retry rules")
+          live("Attempt limits and retry rules"),
+          live("Consent-only dialling", "A contact with no consent recorded is never offered to an agent."),
+          building("Voicemail drop", "Leave a recorded message without waiting out the beep.")
         ]
       },
       {
-        id: "dialer-predictive",
-        name: "Predictive",
+        id: "dialer-premium",
+        name: "Premium",
+        alsoKnownAs: ["Predictive"],
         monthlyPerSeat: null,
         minimumSeats: 5,
-        who: "Large floors that need every agent talking.",
-        builtOn: "Progressive",
+        who: "A large floor that needs every agent talking, with a supervisor watching it happen.",
+        builtOn: "Advanced",
         features: [
-          live("Dials ahead and paces to the answer rate"),
+          live("Predictive campaigns", "Dials ahead of the floor and paces itself to the answer rate."),
           live("Abandon-rate control"),
-          live("Two-party consent announcements"),
-          live("Live campaign monitor"),
-          live("Screen capture"),
+          live("A floor predictive will not run below", "Under five agents on duty it paces one call per agent instead. Predicting an answer rate needs a crowd to predict from."),
+          live("Live campaign monitor", "Who is on a call, who is waiting, and how the list is going down."),
+          live("Screen capture", "The agent's screen recorded alongside the call."),
           live("Dedicated onboarding")
         ]
       }
@@ -282,21 +344,30 @@ var PRODUCTS = [
 ];
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
 var PRODUCT_NAME = {
   BUSINESS: "Business phone",
+  CX: "Support",
   SUPPORT: "Contact centre",
   SELL: "Sales dialer",
   AI: "AI agent"
 };
 var PRODUCT_BLURB = {
   BUSINESS: "Calls, texts and meetings for the whole company, on any device.",
+  CX: "A contact centre with real-time AI, for a team whose job is answering customers.",
   SUPPORT: "Queues, routing and live coaching for a team that answers customers.",
   SELL: "Dial through a list, keep the talking time, log every outcome.",
-  AI: "An agent that answers chats and calls on its own, day and night."
+  /* Chat only, on purpose. The voice half of this product has not carried a
+     call since 26 August and the switch it needs has no credentials on the
+     host, so "answers calls" is a sentence we cannot stand behind today. The
+     moment the voice runtime is provably back, the missing clause goes back
+     in here and the `ai.VOICE` row in the comparison is flipped on in the
+     record - one word here, one flag there, no new mechanism. */
+  AI: "An agent that answers your web chat on its own, from your own documents, and hands over to a person when it should."
 };
 var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
+  CX: "support",
   SUPPORT: "contact-centre",
   SELL: "sales-dialer",
   AI: "ai-agent"
@@ -308,6 +379,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";
   out["ai_agent"] = "AI";
@@ -335,9 +407,13 @@ var priceView = (plan, cycle) => {
   if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
   const monthlyCost = costFor(plan, "MONTHLY");
   const yearlyCost = costFor(plan, "YEARLY");
-  const monthly = num(monthlyCost?.original_price);
+  const monthlyList = num(monthlyCost?.original_price);
+  const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
+  const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
   if (monthly === null) return { kind: "quote", reason: "no monthly price on the record" };
   if (monthly < 0) return { kind: "quote", reason: "negative monthly price" };
+  if (monthlyList !== null && monthlyDiscounted !== null && monthlyDiscounted > monthlyList)
+    return { kind: "quote", reason: "discounted month above the list month" };
   const yearList = num(yearlyCost?.original_price);
   const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
   const yearTotal = yearDiscounted !== null && yearDiscounted > 0 ? yearDiscounted : yearList;
@@ -362,7 +438,15 @@ var priceView = (plan, cycle) => {
       savePct: savePct > 0 ? savePct : null
     };
   }
-  return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+  const monthSavePct = monthlyList !== null && monthlyList > 0 && monthly < monthlyList ? Math.round((1 - monthly / monthlyList) * 100) : 0;
+  return {
+    kind: "priced",
+    cycle: "MONTHLY",
+    perMonth: monthly,
+    perYear: null,
+    listPerMonth: monthSavePct > 0 ? monthlyList : null,
+    savePct: monthSavePct > 0 ? monthSavePct : null
+  };
 };
 var money = (n) => Number.isInteger(n) ? `$${n.toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 var tierLabel = (plan) => {
@@ -390,16 +474,39 @@ var countryList = (plan) => {
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.length} countries`;
 };
+var QUOTE_BULLETS = {
+  BUSINESS: [
+    "Everything in the plans beside it, without the seat ceiling",
+    "Volume pricing, invoicing and a signed agreement",
+    "A named contact for onboarding and support"
+  ],
+  /* The AI lines, and what each one is standing on:
+       documents/FAQs/website - src/pages/admin-settings/captain/documents.tsx
+         and faqs.tsx, both against the live captain-api, plus the site crawl
+         at /api/ai/chat-agent/site-crawl;
+       your own apps - the connector catalogue, answered live and unauthenticated
+         at /captain-api/api/captain/composio/categories, wired in actions.tsx,
+         tool-wizard.tsx and toolkit-detail.tsx. "each with your own account"
+         rather than "works with hundreds of apps", because every one of them
+         still needs its own connection before it does anything;
+       minutes and replies - ai_call_free_minutes / ai_call_rate and
+         ai_message_free_reply / ai_message_rate, which the server draws down
+         and then charges against the wallet, refusing with 402 when it cannot.
+     Deliberately absent: answering calls, Telegram, recording and transcripts,
+     and the word "credits". Each of those is either a runtime we cannot prove
+     is up or a meter we do not have. */
+  AI: [
+    "An agent set up on your own documents, FAQs and website",
+    "Connected to your own business apps, each with your own account",
+    "Included minutes and replies agreed up front, then metered at your contract rate",
+    "Volume pricing, invoicing and a named contact for setup"
+  ]
+};
 var bullets = (plan) => {
   const own = adminBullets(plan);
   if (own.length) return own;
   const model = billingModelOf(plan);
-  if (model === "QUOTE")
-    return [
-      "Everything in the plans beside it, without the seat ceiling",
-      "Volume pricing, invoicing and a signed agreement",
-      "A named contact for onboarding and support"
-    ];
+  if (model === "QUOTE") return QUOTE_BULLETS[productOf(plan)] || QUOTE_BULLETS.BUSINESS;
   const out = [];
   const view = priceView(plan, "MONTHLY");
   const pool = poolLine(plan);
@@ -485,18 +592,38 @@ var minimumSeatsOf = (plan) => {
 var flaggedPopular = (plan) => Number(plan.is_popular) === 1 || plan.is_popular === true;
 var EDITORIAL_FOR_LINE = {
   BUSINESS: "business-phone",
+  /* No editorial catalogue entry of its own yet: the Support ladder's prose
+     comes from the plan records, which is where its bullets are written. */
+  CX: "contact-centre",
   SUPPORT: "contact-centre",
   SELL: "dialer",
   AI: "ai-agent"
 };
 var editorialProduct = (line) => PRODUCTS.find((p) => p.id === EDITORIAL_FOR_LINE[line]);
 var lower = (s) => String(s || "").trim().toLowerCase();
-var proseFor = (line, plan, used) => {
+var proseFor = (line, plan, used, claimed) => {
   const product = editorialProduct(line);
   if (!product) return null;
-  const name = lower(tierLabel(plan)) || lower(plan.plan_name);
-  if (!name) return null;
-  return product.tiers.find((t) => !used.has(t.id) && lower(t.name) === name) || null;
+  const prefix = lower(PRODUCT_NAME[line]);
+  const planName = lower(plan.plan_name);
+  const candidates = [
+    lower(tierLabel(plan)),
+    planName,
+    planName.startsWith(`${prefix} `) ? planName.slice(prefix.length + 1) : ""
+  ].filter(Boolean);
+  if (!candidates.length) return null;
+  const free = (t) => !used.has(t.id);
+  for (const name of candidates) {
+    const hit = product.tiers.find((t) => free(t) && lower(t.name) === name);
+    if (hit) return hit;
+  }
+  for (const name of candidates) {
+    const hit = product.tiers.find(
+      (t) => free(t) && !claimed.has(lower(t.name)) && (t.alsoKnownAs || []).some((old) => lower(old) === name)
+    );
+    if (hit) return hit;
+  }
+  return null;
 };
 var featuresFromRecord = (plan) => bullets(plan).map((label) => ({ label, readiness: "live" }));
 var POOL_PRODUCT_NOTE = "Each plan here is a pool of conversations for the whole company, not a seat somebody sits in. The size is how many conversations are included each month.";
@@ -508,9 +635,12 @@ var productsFromPlans = (rows) => {
     if (!forLine.length) continue;
     const editorial = editorialProduct(line);
     const used = /* @__PURE__ */ new Set();
+    const claimed = new Set(
+      forLine.map((p) => lower(tierLabel(p)) || lower(p.plan_name)).filter(Boolean)
+    );
     const tiers = [];
     for (const plan of forLine) {
-      const prose = proseFor(line, plan, used);
+      const prose = proseFor(line, plan, used, claimed);
       if (prose) used.add(prose.id);
       const name = tierLabel(plan) || String(plan.plan_name || "").trim();
       const pool = poolSize(plan);

@@ -22,6 +22,7 @@ __export(get_started_flow_exports, {
   EXISTS_COPY: () => EXISTS_COPY,
   FLOW_MAX_AGE_MS: () => FLOW_MAX_AGE_MS,
   FLOW_STORAGE_KEY: () => FLOW_STORAGE_KEY,
+  GATE_STEPS: () => GATE_STEPS,
   NUMBER_TYPE_HINT: () => NUMBER_TYPE_HINT,
   PROVISION_MAX_POLLS: () => PROVISION_MAX_POLLS,
   PURCHASE_WINDOW_SECONDS: () => PURCHASE_WINDOW_SECONDS,
@@ -33,6 +34,7 @@ __export(get_started_flow_exports, {
   accountCheckPayload: () => accountCheckPayload,
   accountProblems: () => accountProblems,
   accountServerError: () => accountServerError,
+  addressProblems: () => addressProblems,
   buyNumberPayload: () => buyNumberPayload,
   buyNumberProblems: () => buyNumberProblems,
   choosePlan: () => choosePlan,
@@ -40,12 +42,17 @@ __export(get_started_flow_exports, {
   companyNameHint: () => companyNameHint,
   countdownLabel: () => countdownLabel,
   cyclesFor: () => cyclesFor,
+  detailsProblems: () => detailsProblems,
   e164: () => e164,
   effectivePath: () => effectivePath,
   emailLooksValid: () => emailLooksValid,
   existsReason: () => existsReason,
+  identifyCheckPayload: () => identifyCheckPayload,
+  identifyProblem: () => identifyProblem,
   isFreePlan: () => isFreePlan,
+  isGateStep: () => isGateStep,
   isSignupNumberCountry: () => isSignupNumberCountry,
+  isSignupNumberType: () => isSignupNumberType,
   joinNames: () => joinNames,
   money: () => money,
   nextStep: () => nextStep,
@@ -91,18 +98,23 @@ __export(get_started_flow_exports, {
   withStep: () => withStep
 });
 module.exports = __toCommonJS(get_started_flow_exports);
+const GATE_STEPS = ["identify", "verify"];
+const isGateStep = (step) => GATE_STEPS.includes(step);
 const stepsFor = (path, options = {}) => path === "trial" ? (
   /* A card is asked for before the trial starts (saved, not charged) so the
      plan carries on by itself when the trial ends - the shape most paid
      business tools use. The super-admin can switch it off per plan. */
-  options.trialNeedsCard === false ? ["account", "verify", "team", "creating", "number"] : ["account", "verify", "team", "payment", "creating", "number"]
+  options.trialNeedsCard === false ? ["account", "company", "team", "creating", "number"] : ["account", "company", "team", "payment", "creating", "number"]
 ) : path === "free" ? (
   /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
-  ["account", "verify", "creating", "number"]
-) : ["account", "verify", "plan", "payment", "creating", "number"];
+  ["account", "company", "creating", "number"]
+) : ["account", "company", "plan", "payment", "creating", "number"];
 const RAIL_LABELS = {
-  account: "Account",
+  welcome: "Account",
+  identify: "Email",
   verify: "Verify",
+  account: "Your details",
+  company: "Company",
   team: "Your team",
   plan: "Plan",
   payment: "Payment",
@@ -114,6 +126,7 @@ const RAIL_LABELS = {
 };
 const railIndexFor = (path, step, options = {}) => {
   const list = stepsFor(path, options);
+  if (isGateStep(step) || step === "welcome") return -1;
   if (step === "exists") return list.indexOf("account");
   if (step === "done") return list.length;
   return list.indexOf(step);
@@ -245,6 +258,9 @@ const passwordProblems = (value) => {
   if (!/\d/.test(text)) problems.push("a number");
   return problems;
 };
+const identifyCheckPayload = (email) => ({
+  email: String(email || "").trim().toLowerCase()
+});
 const accountCheckPayload = (form, planUuid) => ({
   email: form.email.trim().toLowerCase(),
   company_name: form.company_name.trim(),
@@ -309,6 +325,11 @@ const numberCountryOptions = (planCountries, fallbackRows) => {
   (Array.isArray(fallbackRows) ? fallbackRows : []).forEach((c) => push(c?.country_name || c?.name, c?.country_code_iso2 || c?.country_iso || c?.isoCode || c?.iso || c?.code));
   return out.length ? out : [{ ...SIGNUP_NUMBER_COUNTRY_FALLBACK }];
 };
+const SIGNUP_NUMBER_TYPE_NAMES = ["local"];
+const isSignupNumberType = (item) => {
+  const row = item;
+  return SIGNUP_NUMBER_TYPE_NAMES.includes(String(row?.name ?? row?.label ?? "").trim().toLowerCase());
+};
 const numberTypeLabel = (name) => {
   const text = String(name || "").trim().toLowerCase();
   if (text.startsWith("toll")) return "Toll-free";
@@ -356,18 +377,36 @@ const buyNumberProblems = (input) => {
   return problems;
 };
 const emailLooksValid = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || "").trim());
-const accountProblems = (form) => {
+const identifyProblem = (email) => {
+  const text = String(email || "").trim();
+  if (!text) return "Your work email is needed: the code and the sign-in details go there.";
+  if (!emailLooksValid(text)) return "That does not look like an email address (name@company.com).";
+  return "";
+};
+const detailsProblems = (form) => {
   const out = {};
   if (!form.first_name.trim()) out.first_name = "Your first name is needed.";
-  if (!form.email.trim()) out.email = "Your work email is needed: the code and the sign-in details go there.";
-  else if (!emailLooksValid(form.email)) out.email = "That does not look like an email address (name@company.com).";
   if (!form.company_name.trim()) out.company_name = "The company name is needed.";
   if (!form.phone.trim()) out.phone = "A mobile number is needed: it is your second sign-in factor.";
   else if (e164(form.phone).length < 8) out.phone = "That mobile number is too short.";
+  return out;
+};
+const addressProblems = (form) => {
+  const out = {};
   if (!form.company_address.trim()) out.company_address = "The street address is needed: emergency calls are sent from it.";
   if (!form.company_state) out.company_state = "Choose the state or region.";
   if (!form.company_postal_code.trim()) out.company_postal_code = "The postal code is needed.";
   return out;
+};
+const accountProblems = (form) => {
+  const out = {};
+  const details = detailsProblems(form);
+  const email = identifyProblem(form.email);
+  if (details.first_name) out.first_name = details.first_name;
+  if (email) out.email = email;
+  if (details.company_name) out.company_name = details.company_name;
+  if (details.phone) out.phone = details.phone;
+  return { ...out, ...addressProblems(form) };
 };
 const phonePrefix = (phonecode) => {
   const digits = String(phonecode || "").replace(/\D/g, "");
@@ -425,7 +464,7 @@ const trialNoun = (plan) => {
 const FLOW_STORAGE_KEY = "gs_flow_v1";
 const FLOW_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
 const serializeFlow = (flow) => JSON.stringify({ ...flow, form: { ...flow.form, password: "" }, savedAt: Date.now() });
-const STEPS = ["account", "verify", "team", "plan", "payment", "review", "creating", "number", "done", "exists"];
+const STEPS = ["welcome", "identify", "verify", "account", "company", "team", "plan", "payment", "review", "creating", "number", "done", "exists"];
 const restoreFlow = (raw, now = Date.now()) => {
   if (!raw || typeof raw !== "string") return null;
   try {
@@ -439,11 +478,11 @@ const restoreFlow = (raw, now = Date.now()) => {
 };
 const safeStep = (target, ctx) => {
   if (ctx.token) return target === "done" ? "done" : "creating";
-  if (target === "account" || target === "exists" || target === "verify") return "account";
-  if (target === "team" || target === "plan" || target === "payment" || target === "review") return ctx.verifiedEmail ? target : "account";
-  if (target === "creating" || target === "number") return ctx.token ? "creating" : "account";
-  if (target === "done") return ctx.token ? "done" : "account";
-  return "account";
+  if (target === "welcome") return "welcome";
+  if (isGateStep(target) || target === "exists") return "identify";
+  if (!ctx.verifiedEmail) return "identify";
+  if (target === "creating" || target === "number" || target === "done") return "account";
+  return target;
 };
 const resumeStep = (saved) => safeStep(saved.step, { verifiedEmail: saved.verifiedEmail, token: saved.result?.token });
 const stepFromParam = (raw) => {
@@ -452,7 +491,7 @@ const stepFromParam = (raw) => {
 };
 const withStep = (search, step) => {
   const q = new URLSearchParams(search);
-  if (step === "account" || step === "exists") q.delete("step");
+  if (step === "welcome" || step === "exists") q.delete("step");
   else q.set("step", step);
   const text = q.toString();
   return text ? `?${text}` : "";

@@ -3,7 +3,20 @@ import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { buyFaxDidNumbers, didAssign, didCompleteProcess, didCreateOrder } from '@/services/api';
+import {
+  allNumbersList,
+  assignDIDNumber,
+  buyFaxDidNumbers,
+  didAssign,
+  didCompleteProcess,
+  didCreateOrder,
+} from '@/services/api';
+import { watchFaxNumberArrival } from '@/lib/fax-provisioning-watch';
+import {
+  forgetPendingPurchase,
+  getPendingPurchase,
+  rememberPendingPurchase,
+} from '@/lib/pending-number-purchases';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { CloseIcon } from '@/assets/icons';
 
@@ -57,14 +70,90 @@ const PaymentModal = ({
     }
     handleClose();
     invalidateNumberLists(queryClient);
-    /* Buying a fax number does not put it in anybody's Fax inbox: that list is
-       the numbers assigned to the signed-in user (`fax/did/number/assigned`
-       filters on user_uuid). Somebody who bought one and went looking for it
-       found an empty tab and nothing explaining why. */
-    const text = isFaxNumber
-      ? `${message || 'Order Created Successfully'} Assign it to a user in Numbers before faxing from it.`
-      : message;
-    if (text) handleAlert({ text, type: 'success' });
+    /* A fax purchase is not finished here, so it is not announced as finished.
+       The server has authorized a card and queued the order; the number is
+       ordered by the Stripe webhook afterwards, and when THAT fails the
+       customer is currently told nothing at all. Somebody bought a number, was
+       told it worked, and never got one. So: say what is actually true, then
+       watch for the number and report what really happened.
+       (lib/fax-provisioning-watch.ts) */
+    if (isFaxNumber) {
+      const didNumber = String(data?.virtualNumbers?.[0]?.name || '').trim();
+      handleAlert({
+        text: didNumber
+          ? `Payment authorized. Setting up ${didNumber} - it will appear in Numbers shortly.`
+          : 'Payment authorized. Your fax number is being set up.',
+        type: 'success',
+      });
+
+      if (didNumber) {
+        /* Written down before anything else, because a toast is gone on the next
+           render and gone on refresh - which is exactly when somebody goes
+           looking for the number they just paid for. Numbers shows this until
+           the real row arrives. */
+        rememberPendingPurchase({ didNumber, startedAt: Date.now(), isFax: true });
+
+        void watchFaxNumberArrival({
+          didNumber,
+          fetchNumbers: () => allNumbersList({ page: 1, limit: 200 }),
+        }).then((outcome) => {
+          if (outcome === 'arrived') {
+            /* Assign it HERE, where the person who bought it is standing.
+
+               The numbers page can do this too, and does - but only if somebody
+               opens it, and the buyer has no reason to. Worse, this watcher
+               used to delete the record on arrival, so by the time Numbers was
+               ever opened the intention was gone for good. Whoever sees the
+               arrival first carries it out; `forgetPendingPurchase` runs only
+               once the assignment is settled. */
+            const intended = getPendingPurchase(didNumber)?.assignTo;
+
+            if (intended?.uuid) {
+              assignDIDNumber({ uuid: intended.uuid, did_number: didNumber })
+                .then(() => {
+                  forgetPendingPurchase(didNumber);
+                  invalidateNumberLists(queryClient);
+                  handleAlert({
+                    text: `${didNumber} is ready and assigned to ${intended.name}.`,
+                    type: 'success',
+                  });
+                })
+                .catch(() => {
+                  /* Left in the pending store on purpose: the numbers page
+                     retries on arrival, so a failure here is a delay rather
+                     than a loss. */
+                  invalidateNumberLists(queryClient);
+                  handleAlert({
+                    text: `${didNumber} arrived but could not be assigned to ${intended.name}. It is in Numbers - assign it there.`,
+                    type: 'error',
+                  });
+                });
+              return;
+            }
+
+            forgetPendingPurchase(didNumber);
+            invalidateNumberLists(queryClient);
+            handleAlert({
+              text: `${didNumber} is ready. Assign it to a user in Numbers before faxing from it.`,
+              type: 'success',
+            });
+            return;
+          }
+          /* Unconfirmed, NOT failed - we cannot see the webhook from here, and
+             a slow order must not be reported as a broken one. The pending row
+             is deliberately LEFT in place: it carries the number and the advice
+             long after this toast has gone. */
+          invalidateNumberLists(queryClient);
+          handleAlert({
+            text: `${didNumber} has not appeared in Numbers yet - it is still listed there as setting up.`,
+            type: 'error',
+          });
+        });
+      }
+      return;
+    }
+
+    if (message) handleAlert({ text: message, type: 'success' });
   };
 
   const { mutate: mutateDidCompleteProcess, isPending: didCompletePending } = useMutation({

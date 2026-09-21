@@ -36,7 +36,14 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
   const [amount, setAmount] = useState(0);
   const [rowData, setRowData] = useState<any>(null);
   const [features, setFeatures] = useState<any>([]);
-  const [isFaxNumber, setIsFaxNumber] = useState(false);
+  /* Permanently false. The wizard no longer sells fax - that moved to the
+     person's own row, where the line can be bought FOR somebody rather than
+     landing on whoever was signed in. The flag stays because the fax branches
+     below and in the checkout are still reached by the new dialog, which
+     passes its own `isFaxNumber`; only this wizard's copy is pinned off.
+     Restoring the wizard's fax mode means restoring the radio that set this -
+     see branch `backup/fax-radio-in-wizard`. */
+  const [isFaxNumber] = useState(false);
   const [faxReservationId, setFaxReservationId] = useState('');
   const [IDs, setIDs] = useState({
     identity_id: '',
@@ -360,7 +367,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 setStatus={setStatus}
                 setFeatures={setFeatures}
                 isFaxNumber={isFaxNumber}
-                setIsFaxNumber={setIsFaxNumber}
                 billingDetails={billingDetails}
               />
             ),
@@ -387,7 +393,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 setStatus={setStatus}
                 setFeatures={setFeatures}
                 isFaxNumber={isFaxNumber}
-                setIsFaxNumber={setIsFaxNumber}
                 billingDetails={billingDetails}
               />
             ),

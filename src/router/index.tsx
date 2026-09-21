@@ -91,6 +91,7 @@ const CompanyDutyPolicyPage = lazy(() => import('@/pages/admin-settings/company/
 const CompanyCampaignTimersPage = lazy(() => import('@/pages/admin-settings/company/company-campaign-timers'));
 const CompanyAlertsPage = lazy(() => import('@/pages/admin-settings/company/company-alerts'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
+const CompanyProfileFieldsPage = lazy(() => import('@/pages/admin-settings/company/company-profile-fields'));
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const CompanyChangeLogPage = lazy(() => import('@/pages/admin-settings/company/company-change-log'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
@@ -180,18 +181,6 @@ const Campaign = lazy(() => import('@/pages/auto-dialer/campaign'));
 const AgentRunningCampign = lazy(
   () => import('@/pages/auto-dialer/campaign/agent-running-campaign'),
 );
-const ConfigureAiAgent = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/configure-ai-agent'),
-);
-const BrowseTemplates = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/browse-templates-tabs'),
-);
-const AiAgent = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/ai-chatbot-agents'),
-);
-const CreateAgent = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/create-chatbot-agent'),
-);
 const CampaignLogs = lazy(() => import('@/pages/auto-dialer/campaign-logs'));
 const CampaignCompliance = lazy(() => import('@/pages/auto-dialer/compliance'));
 const DispositionLogs = lazy(() => import('@/pages/auto-dialer/disposition-logs'));
@@ -207,19 +196,6 @@ const MyCampaignListStandalone = lazy(
   () => import('@/components/running-campaign-outer/my-campaigns-list-standalone'),
 );
 const LeadContactLogs = lazy(() => import('@/pages/leads/lead-contact-logs'));
-const OngoingMeetings = lazy(() => import('@/pages/video-meetings/ongoing-meetings'));
-const KnowledgeBaseList = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/all-knowledge-base/know-base-list'),
-);
-const AllKnowledgeBase = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/all-knowledge-base'),
-);
-const AISettings = lazy(() => import('@/pages/admin-settings/knowledge-base/AI-settings'));
-const Playground = lazy(() => import('@/pages/admin-settings/knowledge-base/playground'));
-const AIDomain = lazy(() => import('@/pages/admin-settings/knowledge-base/domain'));
-const AiReceptionist = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-receptionist/new-ai-receptionist'),
-);
 const DLCCompaigns = lazy(() => import('@/pages/admin-settings/compliance/10DLC-compaigns'));
 const IdentitiesAndAddressesPageLayout = lazy(
   () => import('@/pages/admin-settings/numbers/identities-and-address-page-layout'),
@@ -265,9 +241,9 @@ const DirectoryRoles = lazy(() => import('@/pages/directory/roles'));
 const AdminScope = lazy(() => import('@/pages/admin-settings/roles/admin-scope'));
 const Authentication = lazy(() => import('@/pages/admin-settings/people/authentication'));
 const DefaultPermissions = lazy(() => import('@/pages/admin-settings/roles/default-permissions'));
+const OngoingMeetings = lazy(() => import('@/pages/video-meetings/ongoing-meetings'));
 const AccessControl = lazy(() => import('@/pages/admin-settings/roles/access-control'));
 const CapabilityMatrix = lazy(() => import('@/pages/admin-settings/roles/capability-matrix'));
-const AiBotSession = lazy(() => import('@/pages/admin-settings/knowledge-base/ai-bot-session'));
 const CallHistory = lazy(() => import('@/pages/reports/call-logs/call-history'));
 const LocalCallList = lazy(() => import('@/pages/reports/call-logs/local-call-list'));
 const CallRecording = lazy(() => import('@/pages/reports/call-logs/call-recording'));
@@ -780,6 +756,20 @@ export const router = createBrowserRouter([
                         element={<CompanySecurityPage />}
                         guard={{ adminOnly: true }}
                         sectionName="Security"
+                      />
+                    ),
+                  },
+                  {
+                    /* Administrator-only, matching Security next door. These
+                       definitions shape every person's record, so they are not
+                       a phone-system setting — and the values are filled in by
+                       an admin on a person, never by the person themselves. */
+                    path: 'profile-fields',
+                    element: (
+                      <ProtectedRoute
+                        element={<CompanyProfileFieldsPage />}
+                        guard={{ adminOnly: true }}
+                        sectionName="Profile fields"
                       />
                     ),
                   },
@@ -1485,147 +1475,6 @@ export const router = createBrowserRouter([
             ],
           },
 
-          {
-            path: 'knowledge',
-            id: 'knowledge',
-            children: [
-              {
-                path: 'all-knowledge',
-                id: 'all-knowledge',
-                element: (
-                  <ProtectedRoute
-                    element={<KnowledgeBaseList />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.knowledge_base.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'all-knowledge-base',
-                id: 'all-knowledge-base',
-                element: (
-                  <ProtectedRoute
-                    element={<AllKnowledgeBase />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.knowledge_base.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-agent',
-                element: (
-                  <ProtectedRoute
-                    element={<AiAgent />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-settings',
-                element: (
-                  <ProtectedRoute
-                    element={<AISettings />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'playground',
-                element: (
-                  <ProtectedRoute
-                    element={<Playground />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-bot-session',
-                element: (
-                  <ProtectedRoute
-                    element={<AiBotSession />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-receptionist',
-                element: (
-                  <ProtectedRoute
-                    element={<AiReceptionist />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'domain',
-                element: (
-                  <ProtectedRoute
-                    element={<AIDomain />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.domain.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'create-agent',
-                element: (
-                  <ProtectedRoute
-                    element={<CreateAgent />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-
-              {
-                path: 'browse-templates',
-                element: (
-                  <ProtectedRoute
-                    element={<BrowseTemplates />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'configure-ai-agent',
-                element: (
-                  <ProtectedRoute
-                    element={<ConfigureAiAgent />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-            ],
-          },
           {
             path: 'social-media-channels',
             element: (

@@ -18,13 +18,19 @@ export type Cycle = 'MONTHLY' | 'YEARLY';
    written before the columns existed has no product_line, so it falls into
    Business phone, which is where every plan we sell today lives.
    --------------------------------------------------------------------------- */
-export type ProductLine = 'BUSINESS' | 'SUPPORT' | 'SELL' | 'AI';
+/* CX is the Support ladder, priced and packaged to match the reference
+   product tier for tier. SUPPORT is the older Contact centre ladder, which is
+   our own and cheaper. The two are separate lines rather than one renamed
+   because they are sold side by side, and a record that moved between them
+   would change what an existing customer is on. */
+export type ProductLine = 'BUSINESS' | 'CX' | 'SUPPORT' | 'SELL' | 'AI';
 export type BillingModel = 'PER_SEAT' | 'POOL' | 'QUOTE';
 
-export const PRODUCT_ORDER: ProductLine[] = ['BUSINESS', 'SUPPORT', 'SELL', 'AI'];
+export const PRODUCT_ORDER: ProductLine[] = ['BUSINESS', 'CX', 'SUPPORT', 'SELL', 'AI'];
 
 export const PRODUCT_NAME: Record<ProductLine, string> = {
   BUSINESS: 'Business phone',
+  CX: 'Support',
   SUPPORT: 'Contact centre',
   SELL: 'Sales dialer',
   AI: 'AI agent',
@@ -34,9 +40,24 @@ export const PRODUCT_NAME: Record<ProductLine, string> = {
    what they are looking at before they read four prices. */
 export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
+  CX: 'A contact centre with real-time AI, for a team whose job is answering customers.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
   SELL: 'Dial through a list, keep the talking time, log every outcome.',
-  AI: 'An agent that answers chats and calls on its own, day and night.',
+  /* Chat only, on purpose. The voice half of this product has not carried a
+     call since 26 August and the switch it needs has no credentials on the
+     host, so "answers calls" is a sentence we cannot stand behind today. The
+     moment the voice runtime is provably back, the missing clause goes back
+     in here and the `ai.VOICE` row in the comparison is flipped on in the
+     record - one word here, one flag there, no new mechanism. */
+  AI: 'An agent that answers your web chat on its own, from your own documents, and hands over to a person when it should.',
+};
+
+/* A second line under the blurb, where a product is sold in a way the price
+   block cannot explain on its own. Only the AI line has one: it is the only
+   category with no list price, so the page has to say what replaces one
+   before a visitor decides we are hiding something. */
+export const PRODUCT_NOTE: Partial<Record<ProductLine, string>> = {
+  AI: 'Priced on a quote. We agree the minutes and replies included up front, and past them the meter charges the rate in your contract.',
 };
 
 /* Tabs that sell on a conversation rather than a price list: no plan cards,
@@ -48,6 +69,7 @@ export const showsPriceList = (product: ProductLine): boolean => !NO_PRICE_LIST.
 
 export const PRODUCT_SLUG: Record<ProductLine, string> = {
   BUSINESS: 'business-phone',
+  CX: 'support',
   SUPPORT: 'contact-centre',
   SELL: 'sales-dialer',
   AI: 'ai-agent',
@@ -61,6 +83,7 @@ const SLUG_TO_PRODUCT: Record<string, ProductLine> = (() => {
   }
   /* Kind to a link written with the American spelling or a stray underscore. */
   out['contact-center'] = 'SUPPORT';
+  out['support'] = 'CX';
   out['business_phone'] = 'BUSINESS';
   out['sales_dialer'] = 'SELL';
   out['ai_agent'] = 'AI';
@@ -94,6 +117,10 @@ export interface PricingPlan {
   cost?: PlanCost[] | null;
   /* Pricing-page controls set in super-admin (all optional on older records). */
   show_on_pricing?: number | boolean | null;
+  /* 'A' for a live plan. Read only by the rung check at the foot of this file;
+     the cards themselves never see a retired plan, because the list endpoint
+     does not return one. */
+  status?: string | null;
   sort_order?: number | string | null;
   is_popular?: number | boolean | null;
   trial_requires_card?: 'Y' | 'N' | null;
@@ -165,10 +192,18 @@ export const priceView = (plan: PricingPlan, cycle: Cycle): PriceView => {
   if (billingModelOf(plan) === 'QUOTE') return { kind: 'quote', reason: 'priced on a quote' };
   const monthlyCost = costFor(plan, 'MONTHLY');
   const yearlyCost = costFor(plan, 'YEARLY');
-  /* The month is read the same way as the year: the discounted figure when the
-     admin has switched one on, the list price otherwise. Reading only
-     original_price here printed the list price while the sign-up flow charged
-     the discounted one - the page and the checkout disagreed. */
+  /* The page must print the price the till takes. dist/helpers/CommonHelper.js
+     getPlanCost() is the only thing that decides money, and it reads
+
+         plan_cost_obj.discount_enabled === true ? discount_price : original_price
+
+     for EVERY row. This used to read original_price for the month and honour a
+     discount only on the year, so arming a monthly discount changed what a
+     customer was charged without changing what they were shown - a 95% gap on
+     Business phone Standard, whose live MONTHLY row carries discount_enabled
+     true against original_price 20. The same rule now applies to both cycles,
+     and the list price is carried in listPerMonth so a genuine discount reads
+     as one: was $20, now $1. */
   const monthlyList = num(monthlyCost?.original_price);
   const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
   const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
@@ -208,17 +243,19 @@ export const priceView = (plan: PricingPlan, cycle: Cycle): PriceView => {
       savePct: savePct > 0 ? savePct : null,
     };
   }
-  /* A discounted month shows the list price struck through, the same way the
-     year does, so the reduction is visible rather than silent. */
-  const monthOff =
-    monthlyList !== null && monthly < monthlyList ? Math.round((1 - monthly / monthlyList) * 100) : 0;
+  /* A discounted month shows what it costs and what it was, the way the yearly
+     column already does, rather than quietly printing the lower number. */
+  const monthSavePct =
+    monthlyList !== null && monthlyList > 0 && monthly < monthlyList
+      ? Math.round((1 - monthly / monthlyList) * 100)
+      : 0;
   return {
     kind: 'priced',
     cycle: 'MONTHLY',
     perMonth: monthly,
     perYear: null,
-    listPerMonth: monthOff > 0 ? monthlyList : null,
-    savePct: monthOff > 0 ? monthOff : null,
+    listPerMonth: monthSavePct > 0 ? monthlyList : null,
+    savePct: monthSavePct > 0 ? monthSavePct : null,
   };
 };
 
@@ -234,6 +271,17 @@ export const maxSavingPct = (plans: PricingPlan[]): number => {
   }
   return best;
 };
+
+/* Whether the Monthly / Annual switch belongs above these cards at all.
+ *
+ * The switch changes one thing: the number in a price block. A tab whose only
+ * card says "Let's talk" has no number to change, so the switch sits there
+ * offering a choice that does nothing, and the "Save up to N%" pill beside it
+ * has nothing to be a saving on. That is the shape the AI tab takes the day it
+ * becomes a single quoted card. A free plan is in the same position - $0 is $0
+ * on either cycle - so the test is for a plan that actually prints a price. */
+export const showsBillingSwitch = (plans: PricingPlan[]): boolean =>
+  plans.some((p) => priceView(p, 'MONTHLY').kind === 'priced');
 
 export const money = (n: number): string =>
   Number.isInteger(n) ? `${CURRENCY_SYMBOL}${n.toLocaleString(MONEY_LOCALE)}` : `${CURRENCY_SYMBOL}${n.toLocaleString(MONEY_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -312,6 +360,48 @@ const countryList = (plan: PricingPlan): string => {
   return `${names.length} countries`;
 };
 
+/* What a quoted card says, per product.
+ *
+ * A quoted plan has no allowances to read off, so unlike every other card on
+ * this page these lines are written rather than derived - which makes them
+ * the one place a pricing page can promise something the platform does not
+ * do. Two rules keep them honest. Nothing here describes a capability: the
+ * comparison table does that, from the records, and a bullet cannot contradict
+ * a record it is not reading. And nothing here is written for a product until
+ * somebody can point at the code that does it.
+ *
+ * BUSINESS is also the fallback, because its three lines are about how we
+ * sell rather than what we sell, and so are true of any quoted plan.
+ */
+export const QUOTE_BULLETS: Partial<Record<ProductLine, string[]>> & { BUSINESS: string[] } = {
+  BUSINESS: [
+    'Everything in the plans beside it, without the seat ceiling',
+    'Volume pricing, invoicing and a signed agreement',
+    'A named contact for onboarding and support',
+  ],
+  /* The AI lines, and what each one is standing on:
+       documents/FAQs/website - src/pages/admin-settings/captain/documents.tsx
+         and faqs.tsx, both against the live captain-api, plus the site crawl
+         at /api/ai/chat-agent/site-crawl;
+       your own apps - the connector catalogue, answered live and unauthenticated
+         at /captain-api/api/captain/composio/categories, wired in actions.tsx,
+         tool-wizard.tsx and toolkit-detail.tsx. "each with your own account"
+         rather than "works with hundreds of apps", because every one of them
+         still needs its own connection before it does anything;
+       minutes and replies - ai_call_free_minutes / ai_call_rate and
+         ai_message_free_reply / ai_message_rate, which the server draws down
+         and then charges against the wallet, refusing with 402 when it cannot.
+     Deliberately absent: answering calls, Telegram, recording and transcripts,
+     and the word "credits". Each of those is either a runtime we cannot prove
+     is up or a meter we do not have. */
+  AI: [
+    'An agent set up on your own documents, FAQs and website',
+    'Connected to your own business apps, each with your own account',
+    'Included minutes and replies agreed up front, then metered at your contract rate',
+    'Volume pricing, invoicing and a named contact for setup',
+  ],
+};
+
 /* What each plan includes, read off the record; nothing is invented. */
 export const bullets = (plan: PricingPlan): string[] => {
   const own = adminBullets(plan);
@@ -319,12 +409,7 @@ export const bullets = (plan: PricingPlan): string[] => {
   const model = billingModelOf(plan);
   /* The enterprise card stays quiet: a wall of ticks under "Talk to sales" is
      the one place a pricing page always overreaches. */
-  if (model === 'QUOTE')
-    return [
-      'Everything in the plans beside it, without the seat ceiling',
-      'Volume pricing, invoicing and a signed agreement',
-      'A named contact for onboarding and support',
-    ];
+  if (model === 'QUOTE') return QUOTE_BULLETS[productOf(plan)] || QUOTE_BULLETS.BUSINESS;
   const out: string[] = [];
   const view = priceView(plan, 'MONTHLY');
   const pool = poolLine(plan);
@@ -522,6 +607,69 @@ export const signupBase = (stored: string | null | undefined, newFlowByDefault: 
   if (stored === 'off') return '/sign-up';
   return newFlowByDefault ? '/get-started' : '/sign-up';
 };
+
+/* ---------------------------------------------------------------------------
+   Two plans on the same rung.
+   --------------------------------------------------------------------------- */
+
+/** Live, as the platform means it. A record with no status column is live. */
+export const planIsActive = (plan: PricingPlan): boolean =>
+  String(plan.status ?? 'A').trim().toUpperCase() === 'A';
+
+export interface RungCollision {
+  product: ProductLine;
+  rank: number;
+  plans: { uuid: string; name: string }[];
+}
+
+/* Where two plans are sitting on the same rung of the same ladder.
+ *
+ * The server already refuses to SAVE a plan onto a rung another plan holds —
+ * same product line, same tier_rank, both active, both shown. But that guard
+ * runs on write, so it only ever protects the admin form. It cannot see a
+ * collision that predates it, one made straight in the database, or one
+ * created by revealing a hidden plan through anything but the form. Today the
+ * business ladder has exactly that shape waiting: two plans are both written
+ * down at rank 3, and only the fact that one of them is hidden keeps them
+ * apart. Unhide it and the ladder has two third rungs — an order the page
+ * settles by price, silently, rather than by anybody's decision.
+ *
+ * So this asks the same question on READ, over the rows the page is about to
+ * draw. It is deliberately a little wider than the server's test: a record
+ * with no show_on_pricing column at all — every record written before that
+ * control existed — counts as hidden to the server's `|| 0` and as VISIBLE to
+ * this page's `shownOnPricing`. The pair a visitor can actually see is the
+ * pair that matters on a pricing page, so this counts what the visitor gets,
+ * which catches every collision the server would catch and one class it
+ * would not.
+ *
+ * Reported, never repaired. Which of two plans should move is a commercial
+ * decision, and a page that quietly dropped one of them would hide the very
+ * problem this was written to surface. */
+export const rungCollisions = (plans: PricingPlan[]): RungCollision[] => {
+  const buckets = new Map<string, RungCollision>();
+  for (const plan of plans || []) {
+    if (!plan || !plan.uuid) continue;
+    if (!planIsActive(plan) || !shownOnPricing(plan)) continue;
+    const product = productOf(plan);
+    const n = Number(plan.tier_rank);
+    const rank = Number.isFinite(n) ? Math.floor(n) : 0;
+    const key = `${product}#${rank}`;
+    const bucket = buckets.get(key) || { product, rank, plans: [] };
+    bucket.plans.push({ uuid: plan.uuid, name: String(plan.plan_name || '').trim() });
+    buckets.set(key, bucket);
+  }
+  return [...buckets.values()]
+    .filter((b) => b.plans.length > 1)
+    .sort(
+      (a, b) =>
+        PRODUCT_ORDER.indexOf(a.product) - PRODUCT_ORDER.indexOf(b.product) || a.rank - b.rank,
+    );
+};
+
+/* One collision, in the words an admin would use to fix it. */
+export const describeRungCollision = (clash: RungCollision): string =>
+  `${clash.plans.map((p) => `"${p.name}"`).join(' and ')} are both at position ${clash.rank} in the ${PRODUCT_NAME[clash.product]} line. Give one of them a different tier rank.`;
 
 export const signupHref = (base: string, planUuid: string, isTrial: boolean): string =>
   `${base}?planId=${encodeURIComponent(planUuid)}&isTrial=${isTrial ? 'true' : 'false'}`;

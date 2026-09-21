@@ -25,6 +25,7 @@ const {
   includedLines,
   userLicenceView,
 } = require('./addons.build.cjs');
+const { CATALOGUE_ADD_ONS } = require('./product-plans.build.cjs');
 
 let passed = 0;
 let failed = 0;
@@ -66,19 +67,19 @@ is('the groups between them hold every card', GROUP_ORDER.reduce((n, g) => n + a
 
 /* ---- prices come from the catalogue, not from here -------------------- */
 
-is('toll-free is the catalogue price', addOn('toll_free').monthlyPrice, 12);
-is('and charged per number', addOn('toll_free').per, 'number a month');
-is('an extra number is the catalogue price', addOn('extra_number').monthlyPrice, 3);
+is('toll-free is the catalogue price', addOn('toll-free').monthlyPrice, 12);
+is('and charged per number', addOn('toll-free').per, 'number a month');
+is('an extra number is the catalogue price', addOn('extra-number').monthlyPrice, 3);
 is('international minutes are the catalogue price', addOn('international').monthlyPrice, 20);
 is('storage is the catalogue price', addOn('storage').monthlyPrice, 0.5);
-is('AI copilot is the catalogue price', addOn('ai').monthlyPrice, 10);
-is('screen capture is the catalogue price', addOn('screen_capture').monthlyPrice, 6);
-is('spam monitoring is the catalogue price', addOn('spam_watch').monthlyPrice, 15);
-is('room device is the catalogue price', addOn('room_device').monthlyPrice, 8);
-is('large meeting is the catalogue price', addOn('large_meeting').monthlyPrice, 25);
+is('AI copilot is the catalogue price', addOn('ai-copilot').monthlyPrice, 10);
+is('screen capture is the catalogue price', addOn('screen-capture').monthlyPrice, 6);
+is('spam monitoring is the catalogue price', addOn('spam-watch').monthlyPrice, 15);
+is('room device is the catalogue price', addOn('room-device').monthlyPrice, 8);
+is('large meeting is the catalogue price', addOn('large-meeting').monthlyPrice, 25);
 /* The catalogue's own wording travels with the price, so the card and the
    pricing page cannot describe the same thing two ways. */
-is('the name is the catalogue name', addOn('ai').name, 'AI copilot');
+is('the name is the catalogue name', addOn('ai-copilot').name, 'AI copilot');
 
 /* Designed but not built: no price, and the card says so. */
 is('fax is not available', addOn('fax').available, false);
@@ -106,7 +107,7 @@ is('and is available once its record is there', voice.available, true);
 is('AI chat is priced from the record', chat.monthlyPrice, 25);
 is('with its replies', chat.included, 1000);
 is('and its rate', chat.overageRate, 0.02);
-is('pricing does not touch the catalogue cards', addOn('toll_free', priced).monthlyPrice, 12);
+is('pricing does not touch the catalogue cards', addOn('toll-free', priced).monthlyPrice, 12);
 is('and does not change the length', priced.length, ADD_ONS.length);
 
 /* Before the plan list arrives, or if the record is gone, nothing is invented. */
@@ -123,7 +124,7 @@ is('but is available, so the card says quote rather than not built', addOn('ai_v
 
 /* ---- reading whether a company already has it -------------------------- */
 
-const ai = addOn('ai');
+const ai = addOn('ai-copilot');
 
 is('a feature reported as an object with IS_SHOW true is included', addOnState({ ai: { IS_SHOW: true } }, ai), 'included');
 is('IS_SHOW false is not included', addOnState({ ai: { IS_SHOW: false } }, ai), 'not-included');
@@ -266,6 +267,25 @@ const noSeats = userLicenceView({ planRecord: std, seats: null });
 is('unknown seats are null, not zero', noSeats.seats, null);
 is('so there is no total', noSeats.monthly, null);
 is('and the label carries no count', noSeats.lines[0].label, 'Business phone Standard');
+
+/* The bug this file did not catch, and now cannot miss again.
+   A catalogue-backed card's `id` is the only identifier the server knows:
+   /company-addon/catalogue returns rows keyed `addon_key`, held rows carry
+   `addon_id`, and a purchase posts `addon_id`. The card used to be built with
+   the editorial id instead, and for seven of twelve cards the two differ - so
+   `sellable?.[addOn.id]` missed and five add-ons the server sells could not be
+   bought from the screen at all. Assert the identity the server correlates on,
+   not merely that ids are unique. */
+const catalogueKeys = new Set(CATALOGUE_ADD_ONS.map((e) => e.id));
+const catalogueCards = ADD_ONS.filter((a) => a.source && a.source.kind === 'catalogue');
+is('every catalogue-backed card exists in the catalogue', catalogueCards.length > 0, true);
+for (const card of catalogueCards) {
+  is(`card id "${card.id}" is a real catalogue key`, catalogueKeys.has(card.id), true);
+  is(`card id "${card.id}" matches its own source id`, card.id, card.source.id);
+}
+is('the seven renamed cards are addressable by catalogue key',
+  ['ai-copilot', 'screen-capture', 'toll-free', 'extra-number', 'spam-watch', 'room-device', 'large-meeting']
+    .every((k) => ADD_ONS.some((a) => a.id === k)), true);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

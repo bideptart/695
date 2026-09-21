@@ -18,6 +18,7 @@ import { SearchLine, Plus } from '@/assets/icons';
 import UpsertCallForwarding from '../set-number-forwarding';
 import AssignDIDNumber from '../assign-did';
 import PendingReleasePanel from './pending-release-panel';
+import ProvisioningPanel from './provisioning-panel';
 import SwapNumberDialog from './swap-number-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
@@ -938,7 +939,11 @@ const NumberList = () => {
             <>
             {view.isArchive ? (
               <PendingReleasePanel canUndo={Boolean(virtualNumberAccess?.action?.assign_number)} />
-            ) : null}
+            ) : (
+              /* Numbers paid for but not yet delivered. Renders nothing when there
+                 are none, so it costs an empty div on every other visit. */
+              <ProvisioningPanel />
+            )}
             <TableManager
               {...{
                 fetcherKey: view.fetcherKey,

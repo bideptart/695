@@ -161,6 +161,101 @@ if [ "$LIVE_MAIN" = "$NEW_MAIN" ]; then
   [ $APPLY = 1 ] && exit 0
 fi
 
+say "4b. does this build still contain what is already live?"
+# The failure this prevents, observed 19 Sep. Two source trees exist: the UI work
+# lives on `rescue/deployed-source`, origin/main does not have it. A build from an
+# origin/main worktree is perfectly current by step 3's test and still silently
+# reverts the whole Directory redesign - at 06:53 it dropped the index stylesheet
+# from 8137 rules to 8054 and took the pagination bars, the contacts toolbar and
+# the infotips with it. Step 3 cannot see this: the checkout is not stale, it is
+# a different lineage. So compare the artefacts instead of the commits, the same
+# way step 2 compares API origins: whatever CSS the live stylesheet defines, this
+# one should still define.
+LIVE_CSS=$(echo "$LIVE_HTML_EARLY" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.css' | head -1)
+NEW_CSS=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.css' "$BUILD/index.html" | head -1)
+if [ -z "$LIVE_CSS" ] || [ -z "$NEW_CSS" ]; then
+  echo "   (could not identify both stylesheets - skipping)"
+elif [ "$LIVE_CSS" = "$NEW_CSS" ]; then
+  echo "   identical stylesheet ($NEW_CSS) - nothing could have been lost"
+else
+  CSSTMP=$(mktemp -d)
+  if curl -s --max-time 60 -H "User-Agent: $UA" "$SITE/$LIVE_CSS" -o "$CSSTMP/live.css" \
+     && [ -s "$CSSTMP/live.css" ] && [ -s "$BUILD/$NEW_CSS" ]; then
+    classes() { grep -oE '\.[A-Za-z_][-A-Za-z0-9_]{3,}' "$1" | sort -u; }
+    classes "$CSSTMP/live.css" > "$CSSTMP/live.txt"
+    classes "$BUILD/$NEW_CSS"  > "$CSSTMP/new.txt"
+    GONE=$(comm -23 "$CSSTMP/live.txt" "$CSSTMP/new.txt")
+    GONE_N=$(printf '%s' "$GONE" | grep -c . || true)
+    LIVE_RULES=$(grep -o '{' "$CSSTMP/live.css" | wc -l)
+    NEW_RULES=$(grep -o '{' "$BUILD/$NEW_CSS" | wc -l)
+    echo "   live stylesheet: $LIVE_RULES rules / $(wc -l < "$CSSTMP/live.txt") classes"
+    echo "   this build:      $NEW_RULES rules / $(wc -l < "$CSSTMP/new.txt") classes"
+    if [ "$GONE_N" -gt 0 ]; then
+      echo "   MISSING from this build ($GONE_N):"
+      printf '%s\n' "$GONE" | head -20 | sed 's/^/     /'
+      [ "$GONE_N" -gt 20 ] && echo "     ... and $((GONE_N - 20)) more"
+      if [ "${MCM_ALLOW_CSS_LOSS:-0}" != "1" ]; then
+        rm -rf "$CSSTMP"
+        die "this build drops CSS the live site already serves, which is what a
+  build from the wrong branch looks like. Check you are building from a tree that
+  has everyone else's work - see the branch split noted on 19 Sep. If the removal
+  really is intended, re-run with MCM_ALLOW_CSS_LOSS=1."
+      fi
+      echo "   MCM_ALLOW_CSS_LOSS=1 - continuing anyway"
+    else
+      echo "   nothing live defines has gone missing"
+    fi
+  else
+    echo "   (could not fetch the live stylesheet - skipping)"
+  fi
+  rm -rf "$CSSTMP"
+fi
+
+say "4c. does this checkout contain what is live now?"
+# The failure this prevents, observed 19 Sep, twice in one afternoon. Step 4b
+# compares stylesheets, and it passed both times: the work that was lost was
+# mostly JavaScript and page-chunk CSS, which 4b never reads. At 14:19 a build
+# of bb1bc63 went out without the 48 UI commits that were live; at 14:47 a build
+# of feature/fax-line-on-person went out without those AND without bb1bc63.
+#
+# What actually distinguishes those builds is ancestry. Every deploy writes the
+# commit it shipped to the worklog. If that commit is not in the history of the
+# one about to ship, this build is missing something the site is serving now -
+# whatever it looks like on disk. Replayed against the log, this stops both of
+# those deploys and passes every legitimate one.
+DEPLOY_LOG=/var/log/mcm-web-deploys.log
+LIVE_COMMIT=$(grep 'result=ok' "$DEPLOY_LOG" 2>/dev/null | tail -1 | grep -oE 'commit=[0-9a-f]+' | cut -d= -f2)
+if [ -z "$LIVE_COMMIT" ]; then
+  echo "   (no record of what is live - skipping)"
+elif ! git -C "$HERE" cat-file -e "${LIVE_COMMIT}^{commit}" 2>/dev/null; then
+  echo "   live was deployed from $LIVE_COMMIT, which this checkout has never seen."
+  echo "   It came from another branch or another repository; this build cannot"
+  echo "   contain it."
+  if [ "${MCM_ALLOW_REVERT:-0}" != "1" ]; then
+    die "fetch and merge the branch that $LIVE_COMMIT came from, then build again.
+  If you really mean to replace what is live, re-run with MCM_ALLOW_REVERT=1."
+  fi
+  echo "   MCM_ALLOW_REVERT=1 - continuing anyway"
+elif ! git -C "$HERE" merge-base --is-ancestor "$LIVE_COMMIT" HEAD; then
+  MISSING_N=$(git -C "$HERE" rev-list --count "HEAD..$LIVE_COMMIT")
+  echo "   live is $LIVE_COMMIT, and this build is missing $MISSING_N of its commits:"
+  git -C "$HERE" log --oneline "HEAD..$LIVE_COMMIT" | head -10 | sed 's/^/     /'
+  [ "$MISSING_N" -gt 10 ] && echo "     ... and $((MISSING_N - 10)) more"
+  if [ "${MCM_ALLOW_REVERT:-0}" != "1" ]; then
+    die "this build would take those commits off the live site. Merge $LIVE_COMMIT
+  into this branch first. If removing them is the point, re-run with
+  MCM_ALLOW_REVERT=1."
+  fi
+  echo "   MCM_ALLOW_REVERT=1 - continuing anyway"
+else
+  echo "   yes - $LIVE_COMMIT is in this build's history"
+fi
+if [ -n "$(git -C "$HERE" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  echo "   NOTE: this checkout has uncommitted changes. The worklog will record"
+  echo "   HEAD, which understates what ships - commit before deploying, or the"
+  echo "   next person's 4c check cannot see this change."
+fi
+
 if [ $APPLY = 0 ]; then
   echo
   echo "Nothing was changed. Re-run with --apply (as root) when you are ready."
