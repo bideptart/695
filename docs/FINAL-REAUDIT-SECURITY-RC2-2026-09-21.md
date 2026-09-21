@@ -32,6 +32,15 @@ belongs in the owner's "needs retest" bucket, not in the ready column.
 | G6 | The replica IS the live byte-for-byte | CONFIRMED | live `/var/www/prod/socket-api/dist/src/index.js` md5 `93518945669af4363c6c261adae54400`, mtime 2026-09-21 14:03:35 — equals the reconstructed `20260921-1403` replica | 181 |
 | R1 | Rotation holder census (§8.1: 11 services + 38 `.env` backups + 4 `config.lua` backups) | **OPEN — the census is incomplete** | My own raw-substring scan, 85,085 files (lane searched 10,985): **72 holder files**. **Positive control: `/var/www/prod/default-api/.env` found = True.** See D-R1 | 181 |
 | R2 | §8.3 "Neither accepter logs anything at all" | **REFUTED — new defect D-R2** | The live credential appears **247 times** in `/root/.pm2/logs/chat-api-out-2.log` (mode 644) and **2 times** in `/root/.pm2/logs/default-api-error-23.log`. `/root` is mode **0755** and `/root/.pm2/logs` is **0755** — readable by every local account | 181 |
+| S1 | My OWN command-string sweep of esl-manager finds nothing §2.7 missed | **CONFIRMED** | Swept the live esl bundle for 34 command strings. Sites found: `uuid_kill` ×2 (`removeCallToConf`, `hangupUuid`), `uuid_transfer` ×7, `conference` ×5, `uuid_setvar` ×5, `uuid_audio_stream` ×8, `callcenter_config` ×3, `originate`, `eavesdrop`, `sofia`, `uuid_getvar`, `show channels`. **Control: `uuid_kill` >0; negative control `bogus_command_xyz` = 0.** Every site maps onto a §2.7.2 row. `uuid_bridge`, `uuid_park`, `uuid_hold`, `uuid_broadcast`, `uuid_record`, `uuid_displace`, `uuid_dual_transfer`, `uuid_answer`, `uuid_pre_answer`, `uuid_deflect`, `uuid_media`, `uuid_send_dtmf`, `hupall`, `fsctl` = **0 sites**. I found **no site absent from §2.7** | 215 |
+| S2 | The generative sweeps feed keys the handler reads but the fixture does not carry | **CONFIRMED by my own drive** | I derived the read-set from the bundle, not the fixture, and drove six of them against the real guard: nested `data.data`, `uuid` as an array, `domain` as an array, a `__proto__` payload, a numeric uuid, and `sipCallId` as a second id. **All six refused the victim.** Controls in the same run allow my own leg | 215 |
+| T1 | A `transcribe` socket binds only `transcribe-con`, `transcribe-detail`, `disconnect` | **CONFIRMED** | `SocketController.connection` dispatches on `socket.user.type` and **returns** `connectionTranscribe(socket)`, which binds exactly those three. No call-control handler is ever bound. `transcribe-detail` publishes `chat.transcribe.detail`, which is **not** one of esl-manager's eight subjects | 215 |
+| T2 | Who legitimately opens a `transcribe` socket? | **ANSWERED — NOBODY. See D-R5** | `connectionTranscribe` = **0** occurrences in every pm2 log on 181; **control `connectionRegister` = 31,362, `userType:` = 31,368**. `userType: transcribe` = 0. No `socket.io-client` anywhere in chat-api | 181 |
+| I1 | No tracked file at the RC2 tip carries the secret | **CONFIRMED** | Exact-value scan of **all 4,384 tracked blobs at `0f53e725`: 0 hits.** **Control: 8 blobs carry the redaction placeholder**, so the reader works | 215+181 |
+| I2 | All three replica paths are redacted | **CONFIRMED, and the incident doc is now stale** | The placeholder is present in **all three** paths at the RC2 tip, including `live-bytes-181/20260921T1806Z/…/socket-api/dist/src/index.js`, which the incident doc still says is "not present on this branch". Update that paragraph | 215 |
+| I3 | Which refs on origin still carry it in HISTORY | **2 blobs, 21 refs** | `backend-patches/c1-guard-dist/live-bytes/socket-api/dist/src/index.js` and `backend-patches/live-bytes-181/20260921T1806Z/…/socket-api/dist/src/index.js`. Named in full under D-R6 | 215 |
+| I4 | `scripts/scan-for-secrets.sh` catches a re-introduction | **CONFIRMED, with a defect — see D-R7** | Clean tree: exit **0**. Planted the live value into a scratch replica file: exit **1**, `IN A REPLICA: …/__scratch-plant/index.js`. Scratch file deleted immediately. **But the scanner prints the first ~50 bytes of the matched secret into its own output** | 215 |
+| I5 | Shapes the extended scan would still MISS | **4 files — see D-R8** | 136 `live-bytes*`/`rescued-*` files scanned for 14 shapes. **Controls: placeholder found in 3 files; negative control 0.** Hits the clean scanner does **not** report: 2 files with OAuth `client_secret` literals, 2 with a 7-char `PASSWORD` literal | 215 |
 | R3 | Is the FreeSWITCH-log bearer (P0-19) the SAME credential? | **NOT RUN — still OPEN** | I could not locate the FreeSWITCH log read-only from the host. `/var/log/freeswitch/*` and `/usr/local/freeswitch/log/*` do not exist; the `mcm-freeswitch` docker json.log is 555 bytes and my **control `sofia` returned 0 in every container log**, which proves I was reading the wrong file, not that the secret is absent. Docker `GraphDriver.UpperDir` is `None` so the overlay is not reachable. **Answering this needs one read INSIDE the container, which is outside my read-only remit.** Report it as OPEN | 181 |
 
 ## Prior defects D-A1..D-A8
@@ -149,6 +158,101 @@ Inert **today**, because `__mcmMonitor` never reads `tenant_proof` (0 hits in it
 pointed at the next person who adds a stamp check to the monitor path — and it
 breaks the rule the RC2 doc states, that the stamp is deleted on every accepting
 event. One line: `delete data.tenant_proof;` beside the existing `delete data.endpoint_override;`.
+
+### D-R5 · the `transcribe` login has no legitimate user and should be REMOVED, not guarded — MEDIUM
+
+The lane could not establish who opens a `transcribe` socket (README §8.5, ORDER
+step 38, "OPEN, and it is why step 37 ships in report mode"). **I established it:
+nobody does.** Host 181, counts only:
+
+| measurement | count |
+|---|---|
+| `connectionTranscribe` in every file under `/root/.pm2/logs/` | **0** |
+| `userType: transcribe` | **0** |
+| `Transcribe socket connected` | **0** |
+| **CONTROL** `connectionRegister` | **31,362** |
+| **CONTROL** `userType:` (all types) | **31,368** |
+
+The logger works and the retention covers 31 thousand real connections. Nothing
+has ever logged in this way.
+
+Source side: the only files outside socket-api itself that name
+`transcribe-con`/`transcribe-detail` are `/var/www/prod/chat-api/dist/src/index.js`
+and two files under `/root/_removed-preclone-20260910/` (a retired front end).
+chat-api has `transcribe-con` = **0**, `transcribe-detail` = 1,
+**`socket.io-client` = 0** — it is the NATS *consumer* of `chat.transcribe.detail`,
+not a socket client. It cannot open this socket.
+**Control: the same `grep -rl` for `call-hangup` returns 20+ files; the negative
+control `zzq-not-an-event-xyz` returns none.**
+
+e23 guards this path well. But a credential login with no user is attack surface
+with no benefit, and in report mode (`INTERNAL_SOCKET_ENFORCE` unset)
+`mcmInternalSocketDecide` returns `allow: !enforce` — **a valid credential from
+any address still logs in as `transcribe` today**, and that credential is
+readable from a mode-644 log (D-R2). Recommendation for the owner's developer:
+delete the branch, do not flip a switch on it. Not my change to make.
+
+### D-R6 · the secret is clean at the tip but published across 21 origin refs — HIGH (owner decision)
+
+RC2 tip `0f53e725`: **0 of 4,384 tracked blobs** carry the live value (control: 8
+carry the placeholder). Two blobs in history still do:
+
+- `backend-patches/c1-guard-dist/live-bytes/socket-api/dist/src/index.js`
+- `backend-patches/live-bytes-181/20260921T1806Z/var/www/prod/socket-api/dist/src/index.js`
+
+They are reachable from **21 refs on `origin`**: `audit/final-reaudit-security-rc2-20260921`
+(this one — it inherits the history), `audit/final-release-rc2-20260921`,
+`audit/final-security-20260921`, `audit/reaudit-security-20260921`,
+`build/c10-audit-fixes-20260921`, `build/c12-audit-fixes-20260921`,
+`build/c5-reaudit-fixes-20260921`, `build/call-control-refused-ui-20260921`,
+`build/rc-ui-fixes-20260921`, `build/telephony-reaudit-fixes-20260921`,
+`release/customer-account-rc1-20260921`, `release/customer-account-rc2-20260921`,
+`security/c1-c2-c3-audit-fixes-20260921`, `security/call-control-tenant-proof-20260921`,
+`security/esl-monitor-reconcile-20260921`, `security/governed-writers-final-20260921`,
+`security/hangup-tenant-proof-20260921`, `security/internal-secret-rotation-ready-20260921`,
+`security/reaudit-fixes-20260921`, `security/transcript-loop-tenant-proof-20260921`,
+`security/unauth-write-routes-20260921`.
+
+**Rotate first. History rewriting is a separate, later, optional decision, and
+rotation makes it merely tidy rather than urgent.**
+
+### D-R7 · the secret scanner prints the secret it found — MEDIUM
+
+`scripts/scan-for-secrets.sh` correctly fails a planted re-introduction (clean
+exit 0, planted exit 1, the file named). But its finding line includes roughly
+the first 50 bytes of the matched value. Running the scanner in CI, or pasting
+its output into a ticket, republishes the credential it was written to protect.
+It should print path, line and a hash — never matched bytes.
+
+One consequence I must report by shape and not by value: **the internal service
+credential is an HS256 JSON Web Token**, apparently minted by an online JWT
+builder. If it carries no `exp`, it never expires, and nothing on this platform
+can revoke it short of the rotation in README §8.4. The owner's developer should
+check its claims (locally, never pasted into a web tool).
+
+### D-R8 · four credentials in the repo that the extended scan does not report — MEDIUM
+
+136 `live-bytes*` / `rescued-*` files, 14 shapes. **Controls: the redaction
+placeholder found in 3 files; the negative control found in 0.** All four files
+below are **tracked at the RC2 tip** and the clean scanner run mentions none of
+them (`grep -c` for their names in the scanner output = **0**). Reported by path,
+key name and length only:
+
+| file (tracked at `0f53e725`) | key | value length |
+|---|---|---|
+| `backend-patches/live-bytes-181/20260921T1806Z/var/www/prod/default-api/dist/helpers/CommonHelper.js` | `clientSecret` | 127 |
+| `backend-patches/live-bytes-181/20260921T1806Z/var/www/prod/default-api/dist/helpers/CommonHelper.js` | `clientSecret` | 118 |
+| `backend-patches/live-bytes-181/20260921T1806Z/var/www/prod/default-api/dist/controllers/CRMController.js` | `client_secret` | 54 |
+| `backend-patches/default-api/rescued-dist-only-source/fs-xml-api/call_waiting.py` and `…/mwi.py` | `PASSWORD` | 7 each |
+
+None is an `process.env` fallback and none looks like a placeholder. The
+`fs-xml-api` `PASSWORD` is almost certainly the switch's database password — the
+same class as the Kamailio password the incident doc says it redacted.
+
+The scanner's own allowlist also still carries nine live-labelled items it calls
+"ALLOWLISTED (still OPEN)" — a hard-coded Google OAuth client id, an Auth0
+domain and an Auth0 client id, each in three replica files. Those are labelled
+honestly; I am not re-grading them, only noting they are still there.
 
 ### D-R1 · the rotation checklist misses at least 13 holder files — HIGH (rotation completeness)
 
