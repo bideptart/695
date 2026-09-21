@@ -3,6 +3,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import CustomAvatar from '@/components/custom/custom-avatar';
+import { registerCallControlRollback } from '@/lib/call-control-refusal';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
 import { handleAlert } from '@/lib/utils';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
@@ -155,6 +156,17 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
     }));
 
     mergeTimeoutRef.current = setTimeout(() => {
+      // the tick stays marked only while the switch has not refused the merge
+      registerCallControlRollback({
+        event: 'add-call-conf',
+        targets: [callerKey, childKey, payload.callerUniqueId, payload.childUniqueId],
+        rollback: () =>
+          setAddedMergeTargets((previousState) => {
+            const nextState = { ...previousState };
+            delete nextState[normalizedTarget];
+            return nextState;
+          }),
+      });
       socketEventsManager?.emit('add-call-conf', {
         data: payload,
       });
