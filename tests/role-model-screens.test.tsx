@@ -183,13 +183,19 @@ if (PRESENT) {
   has('2.11 ... naming the thing that is missing', cellOn, 'does not store a role on a contact centre membership yet');
 }
 
-/* A room rings with the team and runs nothing. OUR rule, in both states — the
-   server has no room concept, so nothing else refuses it. */
+/* A room rings with the team and runs nothing. The server enforces this as of
+   8ddf2122 — member_type 'room' is refused anything but operator or none — so
+   the screen and the server now agree rather than the screen guarding alone. */
 lacks('2.12 a room cannot be an admin', roomCell, '>Admin<');
 lacks('2.13 a room cannot be a supervisor', roomCell, '>Supervisor<');
 has('2.14 CONTROL a room CAN be an operator', roomCell, '>Operator<');
 has('2.15 CONTROL ... and "no role" is still a choice', roomCell, 'No role');
 has('2.16 CONTROL a person in the same contact centre CAN be an admin', cellOn, '>Admin<');
+
+if (PRESENT) {
+  has('2.17 the room note says the server refuses more', roomCell, 'The server refuses anything more.');
+  lacks('2.18 ... and no longer claims the screen guards it alone', roomCell, 'can only answer calls');
+}
 
 /* ================================================================== */
 /* §3  C3 · the office picker                                          */

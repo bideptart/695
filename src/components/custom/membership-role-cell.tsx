@@ -21,8 +21,15 @@
  * loads, so the two halves cannot drift apart.
  *
  * SUPERVISOR IS NOT OFFERED ON A DEPARTMENT, and a room may only be an
- * operator or nothing. The room rule is OURS ALONE: the server has no room
- * concept and no `room` group type, so nothing refuses it but this screen.
+ * operator or nothing. A ROOM IS A KIND OF MEMBER, NOT A KIND OF GROUP: the
+ * four group types are unchanged, and a room is a sip_devices row nobody owns,
+ * so there is nobody behind it to hold authority. The server enforces this
+ * too — `member_type: 'room'` is refused anything but operator or none — so
+ * this is the screen agreeing with the server rather than guarding alone.
+ *
+ * `member_type` is sent ONLY for a room. The server defaults it to 'user',
+ * which is every row saved before rooms existed, so an older server and an
+ * older row are untouched by this.
  *
  * HONEST BY DEFAULT: the capability probe reports `membership_roles` false
  * today — the server says so itself, because nothing installs a role field on
@@ -46,6 +53,7 @@ import {
 } from '@/lib/account-role-model';
 import { describeError, UNAVAILABLE_LABEL, WHO_CAN } from '@/lib/role-model-capability';
 import { wordsFor } from '@/lib/group-words';
+import { checkRoomMayHoldRole, ROOM_MEMBER_TYPE } from '@/lib/room-membership-rule';
 
 /** The one field this cell owns on a member row. */
 export const MEMBERSHIP_ROLE_FIELD = 'membership_role';
@@ -60,6 +68,9 @@ export const groupIdFitsType = (groupType: GroupType, groupId: unknown): boolean
   MONGO_GROUP_TYPES.includes(groupType)
     ? /^[0-9a-f]{24}$/i.test(String(groupId ?? '').trim())
     : isOfficeIdLike(groupId);
+
+/* The room rule lives in src/lib/room-membership-rule.ts, beside every other
+   pure rule on this screen, so a test can drive it without React. */
 
 const readRole = (value: unknown): MembershipRole =>
   value === 'admin' || value === 'operator' || value === 'supervisor' ? value : null;
@@ -121,7 +132,16 @@ export const MembershipRoleCell = ({
 
   const { mutate: save, isPending } = useMutation({
     mutationFn: (role: MembershipRole) =>
-      setMembershipRole({ group_id: groupId, group_type: groupType, user_uuid: userUuid, role }),
+      setMembershipRole({
+        group_id: groupId,
+        group_type: groupType,
+        /* For a room this carries the sip_devices uuid. Same field either way. */
+        user_uuid: userUuid,
+        role,
+        /* Omitted for a person, so the server's own default applies and every
+           row saved before rooms existed behaves identically. */
+        ...(isRoom ? { member_type: ROOM_MEMBER_TYPE } : {}),
+      }),
     /* Rolled back to what the server last accepted, not to the click. */
     onError: (failure: unknown) => {
       put(stored);
@@ -132,18 +152,23 @@ export const MembershipRoleCell = ({
 
   const change = useCallback(
     (role: MembershipRole) => {
-      /* The rule the server answers with a 422, asked here first so it lands
-         beside the picker. */
+      /* The two rules the server answers with a 422, asked here first so they
+         land beside the picker instead of after a round trip. */
       const misfit = checkRoleFitsGroup(groupType, role);
       if (misfit) {
         setProblem(misfit.message);
+        return;
+      }
+      const roomMisfit = isRoom ? checkRoomMayHoldRole(role) : null;
+      if (roomMisfit) {
+        setProblem(roomMisfit.message);
         return;
       }
       setProblem('');
       put(role);
       if (enforced && savedGroup && identified) save(role);
     },
-    [groupType, put, enforced, savedGroup, identified, save],
+    [groupType, put, enforced, savedGroup, identified, isRoom, save],
   );
 
   const note = !enforced
@@ -153,9 +178,9 @@ export const MembershipRoleCell = ({
       : !savedGroup
         ? `Save this ${words.lower} first, then set roles.`
         : !identified
-          ? 'This person has no id yet, so a role cannot be saved against them.'
+          ? `This ${isRoom ? 'room' : 'person'} has no id yet, so a role cannot be saved against ${isRoom ? 'it' : 'them'}.`
           : isRoom
-            ? 'A room handset can only answer calls.'
+            ? 'A room can ring with the team and nothing else — there is nobody behind it. The server refuses anything more.'
             : undefined;
 
   return (

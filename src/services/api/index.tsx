@@ -1735,14 +1735,20 @@ export const setPersonOfficeScope = (
   } as CustomAxiosRequestConfig);
 };
 
-/* C1 axis 2: the role somebody holds inside one group. The caller answers the
-   422 itself, inline beside the picker, so the rule lands where the choice was
-   made rather than in a toast at the corner of the screen. */
+/* C1 axis 2: the role a person OR A ROOM holds inside one group. The caller
+   answers the 422 itself, inline beside the picker, so the rule lands where the
+   choice was made rather than in a toast at the corner of the screen.
+
+   `member_type` is optional and the server defaults it to 'user', which is
+   every row saved before rooms existed. It is therefore sent ONLY for a room,
+   so an older server and an older row behave exactly as they did. For a room,
+   `user_uuid` carries the sip_devices uuid — the field name does not change. */
 export const setMembershipRole = (body: {
   group_id: string;
   group_type: string;
   user_uuid: string;
   role: string | null;
+  member_type?: 'room';
 }) => {
   return apiClient({
     method: routes.MEMBERSHIP_ROLE_SET.METHOD,

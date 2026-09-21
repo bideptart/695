@@ -18,7 +18,7 @@ const run = (program, args) => {
 };
 
 try {
-  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields', 'custom-role-ceiling', 'role-model', 'contact-center-roles', 'account-role-model', 'per-company-role-tree', 'role-model-capability', 'group-words']) {
+  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields', 'custom-role-ceiling', 'role-model', 'contact-center-roles', 'account-role-model', 'per-company-role-tree', 'role-model-capability', 'group-words', 'room-membership-rule']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
       `--outfile=${join(tests, `${name}.build.cjs`)}`,

@@ -82,15 +82,29 @@ const roleFn = fnBody('setMembershipRole');
 for (const field of ['group_id', 'group_type', 'user_uuid', 'role']) {
   ok(`3.x  the body names ${field}`, roleFn.includes(field), true);
 }
-/* The two names the coordinator's summary proposed that the implemented app
-   does not destructure. Sending either would simply be dropped. */
+/* The person is `user_uuid`, and it stays `user_uuid` for a room too — the
+   room's sip_devices uuid travels in the same field. `member_uuid` was never
+   built and must not drift back in. */
 ok('3.5  member_uuid is NOT the field name', /member_uuid/.test(roleFn), false);
-ok('3.6  member_type is NOT a field', /member_type/.test(roleFn), false);
+
+/* `member_type` IS part of the contract as of 8ddf2122: optional, 'user' |
+   'room', defaulting to 'user'. The screens send it only for a room, so an
+   older server and every row saved before rooms existed are untouched. */
+ok('3.6  member_type is an optional field on the body', /member_type\?:/.test(roleFn), true);
+ok("3.7  ... and 'room' is the only value the screens ever send",
+  /member_type\?:\s*'room'/.test(roleFn), true);
+ok('3.8  CONTROL it is optional, not required', /member_type:\s*'room'\s*;/.test(roleFn), false);
+
+const cellSrc = read('src/components/custom/membership-role-cell.tsx');
+ok('3.9  the cell sends member_type only when the member is a room',
+  cellSrc.includes('...(isRoom ? { member_type: ROOM_MEMBER_TYPE } : {})'), true);
+ok('3.10 CONTROL it does not send it unconditionally',
+  /^\s*member_type:/m.test(cellSrc), false);
 
 const dutyFn = fnBody('setSupervisorDutySwitch');
-ok('3.7  the duty body names queue_uuid', dutyFn.includes('queue_uuid'), true);
-ok('3.8  ... and enabled', dutyFn.includes('enabled'), true);
-ok('3.9  CONTROL it does not reuse group_id', /group_id/.test(dutyFn), false);
+ok('3.11 the duty body names queue_uuid', dutyFn.includes('queue_uuid'), true);
+ok('3.12 ... and enabled', dutyFn.includes('enabled'), true);
+ok('3.13 CONTROL it does not reuse group_id', /group_id/.test(dutyFn), false);
 
 /* Every one of these is called with the toast suppressed, because each answers
    its own failure inline. A toast in the corner is not an answer beside the
@@ -192,20 +206,62 @@ ok('6.5  CONTROL a uuid is NOT a 24-hex ObjectId', /^[0-9a-f]{24}$/i.test(UUID),
 ok('6.6  CONTROL a 24-hex id is not a uuid', M.isOfficeIdLike(QUEUE_ID), false);
 
 /* ================================================================== */
-console.log('§7  rooms are OUR rule, and the code says so');
+console.log('§7  a room is a kind of MEMBER, and the server enforces it too');
 /* ================================================================== */
 
-ok('7.1  there is no room group type in the model',
+/* Rooms did not become a fifth group type. They are a member whose handset
+   nobody owns, which is why there is nobody behind it to hold authority. */
+ok('7.1  there is still no room group type in the model',
   M.GROUP_TYPES.includes('room'), false);
 ok('7.2  CONTROL the four real ones are all there',
   [...M.GROUP_TYPES].sort(), ['coaching_team', 'contact_centre', 'department', 'office']);
 ok('7.3  the cell restricts a room to operator', cell.includes("restrictTo={isRoom ? ['operator'] : undefined}"), true);
+
 /* Comment markers and line wraps are collapsed first — the claim is what the
    file says, not how it happens to be wrapped. */
 const prose = (text) => text.replace(/^\s*\*+/gm, ' ').replace(/\s+/g, ' ');
-ok('7.4  ... and records that nothing else enforces it',
-  /the server has no room concept/i.test(prose(cell)), true);
-ok('7.5  CONTROL the same reading does not find an invented claim',
-  /the server enforces rooms/i.test(prose(cell)), false);
+ok('7.4  the file no longer claims the screen guards this alone',
+  /the server has no room concept/i.test(prose(cell)), false);
+ok('7.5  ... it says the server enforces it too',
+  /The server enforces this\s*too/i.test(prose(cell)), true);
+ok('7.6  ... and that a room is a member, not a group type',
+  /A ROOM IS A KIND OF MEMBER, NOT A KIND OF GROUP/i.test(prose(cell)), true);
+
+/* The refusal text, word for word with the server's ROOM_MESSAGES.AUTHORITY.
+   A hyphen rather than a dash, and "manager" rather than "admin" alone, are
+   the server's choices, kept so one rule never reads as two. */
+const R = require(join(__dirname, 'room-membership-rule.build.cjs'));
+ok('7.7  the room refusal matches the server word for word', R.ROOM_AUTHORITY_MESSAGE,
+  'That is a room phone. A room can ring with the team, but it cannot be a supervisor, a manager or an admin - there is nobody behind it.');
+ok('7.8  the not-found text matches too', R.ROOM_NOT_FOUND_MESSAGE,
+  'That is not a room phone we recognise.');
+ok('7.9  ... and the one for a handset that has an owner', R.ROOM_IS_A_PERSON_MESSAGE,
+  'That handset belongs to a person, so give the person the role, not the handset.');
+
+/* Read through the optional chain so a rule that wrongly ALLOWS one of these
+   fails as a named assertion rather than crashing on a null. */
+ok('7.10 a room may not be an admin',
+  R.checkRoomMayHoldRole('admin')?.message ?? 'ALLOWED', R.ROOM_AUTHORITY_MESSAGE);
+ok('7.11 a room may not be a supervisor',
+  R.checkRoomMayHoldRole('supervisor')?.message ?? 'ALLOWED', R.ROOM_AUTHORITY_MESSAGE);
+ok('7.12 CONTROL a room MAY be an operator', R.checkRoomMayHoldRole('operator'), null);
+ok('7.13 CONTROL clearing a room\'s role is allowed', R.checkRoomMayHoldRole(null), null);
+ok('7.14 the value sent for a room is the server\'s own', R.ROOM_MEMBER_TYPE, 'room');
+
+/* The C12 lane owns this rule in src/lib/room-operators.ts. That file is on
+   another branch; when it lands, the two must agree. Checked the same
+   conditional way the server's own contract test checks it, rather than
+   creating the file here and colliding with the lane that owns it. */
+const { existsSync } = require('node:fs');
+const roomLib = join(root, 'src/lib/room-operators.ts');
+if (existsSync(roomLib)) {
+  const rl = readFileSync(roomLib, 'utf8');
+  ok('7.15 C12 has landed, and it agrees a room may be an operator', /['"]operator['"]/.test(rl), true);
+  ok('7.16 ... and does not let a room be an admin or a supervisor',
+    /AUTHORITY_ROLES[\s\S]{0,200}(admin|supervisor)/.test(rl), true);
+} else {
+  console.log('  ...   src/lib/room-operators.ts is not on this branch (C12 lane); the rule is');
+  console.log('        mirrored in membership-role-cell.tsx and checked against the server above.');
+}
 
 console.log(`\nrole-model contract: ${checks} checks passed`);
