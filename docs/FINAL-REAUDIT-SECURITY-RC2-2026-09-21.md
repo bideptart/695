@@ -313,10 +313,144 @@ checklist does not list, and the *new* value will land in the same place unless
 whatever logs it is fixed first. **Rotating without fixing the logger re-publishes
 the new credential within hours.**
 
+## Rotation readiness (e22–e25)
+
+| Claim | Verdict | Evidence | Host |
+|---|---|---|---|
+| The literal fallback is gone from the PATCHED bundle | **CONFIRMED** | Exact-value search on the fully-chained patched bundle: **0 occurrences** of the live value; **0** occurrences of the redaction placeholder. **Control: the un-patched replica carries the placeholder exactly once** | 215+181 |
+| Env absent → credential path disabled, ordinary sockets still work | **CONFIRMED** | `mcmInternalTokenOk` returns `{ok:false, which:'secret-not-configured'}` when both variables are empty, so `mcmInternalSocketDecide` returns `matched:false` and the handshake falls through to the ordinary `socket-verify` path. `run-lifecycle.sh` §5 asserts both halves | 215 |
+| Dual secret accepted, then promoted | **CONFIRMED** | lifecycle §5: "the OLD value is still accepted", "the NEW value is accepted as well", "a third value is accepted by neither", "after promotion the OLD value opens nothing" | 215 |
+| Constant-time comparison on every accepter | **CONFIRMED** | lifecycle §6: fixed iteration count (N=512 in `mcmSameInternalSecret`, N=256 in `mcmSameSecret`), length folded in not short-circuited, no early return inside the loop, and `===` would have said false where the comparator does | 215 |
+| The four mutants are caught | **CONFIRMED** | lifecycle §7: each mutant changed the bytes AND was caught AND the detector still passes the real patched bytes | 215 |
+| **The ORDER trap is unmissable** | **OPEN — see D-R3** | README §8 and the ORDER do say socket-api must be given the secret and restarted before e22. What neither says is the *consequence of getting it wrong*: `mcmSecretOk` **fails OPEN** on an unset variable, so the nineteen internal routes become credential-free rather than unavailable. That sentence must be added, in bold, next to the warning | 215 |
+
+## Unauthenticated write routes
+
+| Claim | Verdict | Evidence | Host |
+|---|---|---|---|
+| The guard sits BEFORE the handler | **CONFIRMED (structurally)** | Both patchers insert the guard as the first middleware argument on each `router.post(...)`, ahead of the controller reference | 215 |
+| Every switch defaults to report | **CONFIRMED** | `PUBLIC_WRITE_GUARD` unset = report; "only the literal `enforce` refuses. A typo is report, never enforce." `PUBLIC_WRITE_GUARD_OWN_IPS` defaults to `104.194.8.181` | 215 |
+| `POST /api/v1/tenant/company-list` is closed | **CONFIRMED in the package** | It is one of the four routes the tenant-api patcher names, with its ARRAY-of-database-names risk written out | 215 |
+| Legitimate callers (the `/opt/mcm-livekit` agents) pass | **NOT RUN** | Needs a live request. Both agents are holders of the credential (my census), which is necessary but not sufficient | — |
+| Each route is really unguarded TODAY | **NOT RUN by me** | I did not re-issue the unauthenticated probes; re-issuing them would be a state-changing write. I rely on `docs/UNAUTHENTICATED-ROUTES-181-2026-09-21.md`'s recorded responses and did not independently confirm them | — |
+| The inbound-SMS webhook is stated as OPEN everywhere | **CONFIRMED** | `POST /api/v1/webhook/sms/inbound-sms` is described as OPEN pending a provider secret in the routes document; a forged `STOP` is named explicitly. I found no place calling it fixed | 215 |
+| Structural sweep re-run on one listener | **DONE — socket-api. It found something the routes document does not cover** | 74 accepted events, 8 esl subjects, one event (`call-monitor`) that never strips `tenant_proof` — **D-R4**. The routes document's table stops at the HTTP surface and does not reach the socket surface | 215 |
+
+## C5 apply-scope and c6b governed writers
+
+All evidence from the single `npm run test:core` run (exit **0**), host 215.
+These are the builders' own harnesses passing, with can-fail controls — not
+live proof.
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| Closed body key set; value re-read server-side; targets built server-side in scope; typed count = written count; undo restores only unchanged people | **CONFIRMED (harness)** | `c5 apply scope: 50 passed, 0 failed`; `company-apply-scope: 87 passed, 0 failed`; `c5 lock refusal (real handler on 181 bytes): 31 passed, 0 failed` |
+| A number that is not yours is refused as caller ID, your own accepted | **CONFIRMED (harness)** | `c5 did caller id (real controller on 181 bytes): 10 passed, 0 failed`, with the explicit control `PRE-FIX: own-company write also worked (the fix did not just break the feature)` |
+| The forced `UserController.js` order refuses the wrong order with an ORDERING message | **CONFIRMED** | "the wrong order is REFUSED with exit 3", "and says ORDERING", "and names the step that has to come off first" |
+| c6b governed field guard | **CONFIRMED, with a real can-fail control** | `c6b governed field guard: 78 passed, 0 failed` and `the mutant: 69 passed, 9 failed (it MUST fail)`. `c6b patcher contract: 94/0`; `c6b person-delete routing: 29/0` |
+
+**Observation, not a defect.** `patch_c5_did_caller_id.py:124` logs
+"could not record a locked caller-id change; the assignment went ahead". I
+suspected a guard failing open; **I was wrong** — `noteLockedCallerIdChange` is
+an audit note that runs *before* the write and deliberately never throws. The
+real consequence is narrower and still worth a line in the runbook: **if the
+audit database is down, a locked-caller-ID override happens with no audit row.**
+
+## Rollout safety — every switch, its default, its flip precondition
+
+| Switch | Default | Refuses anything in REPORT? | Flip precondition |
+|---|---|---|---|
+| `HANGUP_TENANT_ENFORCE` | unset = report | no | e14+e15 both applied |
+| `MONITOR_QUEUE_ENFORCE` | unset = report | no | e09+e10 applied |
+| `MONITOR_SCOPE_ENFORCE` | unset = report | no | e09 applied |
+| `HANGUP_IDENTITY_ENFORCE` | unset = report | no | **BLOCKED** until the website handles `call-control-refused` (D-A6) |
+| `INTERNAL_SOCKET_ENFORCE` | unset = report | **no — and a valid credential from any address still logs in as `transcribe`** | should be moot: remove the path (D-R5) |
+| `INTERNAL_CALL_ENFORCE` | unset = report | no | socket-api must HOLD the secret first (D-R3) |
+| `INTERNAL_WEBHOOK_ENFORCE` | unset = report | no | as above |
+| `PUBLIC_WRITE_GUARD` | unset = report | no | zero would-refuse lines for legitimate callers |
+| `RECORDING_SCOPE_ENFORCE` | unset = report | no | — |
+| `VOICEMAIL_SCOPE_ENFORCE` | unset = report | no | — |
+| `ROUTE_PERMISSION_ENFORCE` | unset = report | no | — |
+| `ADMIN_SCOPE_ENFORCE` | unset = report | no | **never before D-1 + N-1** |
+| e13 reports key | ships in report | no | **never before the role-tree migration** (D-A8: 4,108 non-owner users) |
+| `COMPANY_POLICY_LOCK` | **already enforce, live** | **yes — it is live today** | already flipped; not part of this decision |
+| `RETENTION_SWEEP_MODE` | dry-run | no | **must stay dry-run** |
+
+**"In report mode, does any package REFUSE anything for a legitimate caller?"**
+I looked for exactly this and found **no** case where a package returns a
+refusal, changes a status code or alters a response body while its switch is
+unset. The core run's own assertions say so in as many words: "report mode
+allows everything, and a typo cannot start refusing", "old socket-api + new
+esl-manager in report: nobody is refused". The only behaviour change in report
+is extra `would-refuse` log lines.
+
+**One contradiction found between the RC2 doc's flip order and a package's own
+README:** the `HANGUP_IDENTITY_ENFORCE` row. e18's `mcmStampTenant` returns
+`false` (i.e. **refuses**) when the token carries no tenant AND
+`HANGUP_IDENTITY_ENFORCE=enforce` — so flipping that one switch changes the
+behaviour of the *transcript* and *cache* loops as well as hang-up, which the
+flip order presents as a hang-up-only decision. Not a live defect; a sentence
+the runbook owes.
+
 ## Post-deploy live procedure
 
-(pending)
+**TWO disposable companies (ALPHA, BETA), two handsets, one in each. Run every
+CONTROL before its attack, so a refusal that is really an outage is visible.**
+
+1. **Control, before anything.** ALPHA's handset calls ALPHA's other extension.
+   Answer. From ALPHA's browser, press hang-up. The call must end. Repeat inside
+   BETA. If either fails, stop — the guard is refusing legitimate work.
+2. **D-A1.** ALPHA's browser, ALPHA call live, BETA call live. Emit `call-hangup`
+   with `{uuid: <ALPHA's own call>, b_leg_uuid: <BETA's call>}`. **ALPHA's call
+   must end and BETA's must keep talking.** Both dying is the old bug.
+3. **D-A5.** Same browser, emit `remove-call-conf` with `{uniqueId: <BETA's call>}`.
+   BETA must keep talking. **Control:** the same event against ALPHA's own
+   conference member must still work.
+4. **D-A3.** Emit `call-hangup` with `{requested_extension:"", supervisor_extension:"",
+   extension:"<BETA's extension>", uuid:<BETA's call>}`. BETA must keep talking.
+5. **D-R3 — the one that matters most.** From 181, loopback, `curl -X POST
+   http://127.0.0.1:<socket-api port>/api/v1/transfer-call` with body
+   `{"data":{"tenant_proof":"socket-api","domain":"<BETA's domain>",
+   "requested_extension":"<BETA's extension>","allowed_queue_uuids":null,
+   "uuid":"<BETA's live call>","value":"<ALPHA's extension>"}}`, **with no
+   Authorization header at all**. BETA's call must NOT move. **Control:** the
+   same request naming ALPHA's own call, from ALPHA's own browser, must work.
+   Run this twice: once with `PRIVATE_CALL_SECRET` set in socket-api's
+   environment and once without, because the two answers differ today.
+6. **D-R5.** Open a socket to socket-api presenting the internal credential from
+   a non-loopback address. It must be refused. **Control:** an ordinary user
+   token from the same address must connect.
+7. **D-A6.** With `HANGUP_IDENTITY_ENFORCE` still unset, press a hang-up the
+   guard would refuse and watch the browser: today nothing is shown. Do not flip
+   that switch until something is.
+8. **Rotation.** After Phase 3, re-run my holder census script with the NEW value.
+   Expect the 72 files to fall to the live ones only, and expect the two pm2 log
+   files to be **empty of the new value** — if they are not, the logger is still
+   printing it and the rotation has already leaked.
 
 ## Plain-English verdict for the owner
 
-(pending)
+The security half of this release candidate is **much better than what is live
+today, and it is not yet ready for a deploy decision.** The good news is real:
+every one of the seven defects the last audit raised about the hang-up fix has
+actually been fixed, and I proved it by attacking the real patched code myself
+rather than reading it — the trick of naming a second call in a hidden field no
+longer works, and the same attack still succeeds the moment I remove the fix, so
+I know my test can fail. The rotation tooling is genuinely good work. But three
+things must happen before anyone deploys. First, the whole design rests on one
+word, `tenant_proof`, that the call manager treats as proof of who you are — and
+two of socket-api's own internal web addresses hand that word straight through
+from whoever sent the request, so anything that can reach those addresses can
+still end or redirect any customer's call. That is one line of code to fix, in
+two places. Second, the internal password is sitting in plain text inside two log
+files that any account on the server can read, 247 times in one of them — so it
+must be treated as already leaked, and the thing that is writing it there must be
+found before it is rotated, or the new password lands in the same place within
+hours. Third, the checklist for changing that password misses at least thirteen
+copies of it, including two services it does not name at all, so following the
+checklist would leave the old password readable on the box after everyone had
+been told the job was done. I also settled a question the last lane left open:
+the mysterious "transcribe" login has never once been used by anything, in the
+entire log history — so it should be deleted, not defended. Nothing here is a
+reason to throw the work away. It is a reason to spend one more short round on
+it, and then deploy with confidence.
